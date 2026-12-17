@@ -110,8 +110,10 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
       } else if (event.replace && next.current) {
         const { retired, current } = supersede(next.current, { request: event.request, cancel: new Cancel(), cut: next.cut, replanning: false });
         effects.push({ type: "cancel", demand: retired! });
-        finish(retired!.work.request); finish(next.queued); finish(next.hint);
-        update({ current, queued: undefined, hint: undefined });
+        // A person's queued action survives the superseded read and plans from the cut the replacement settles (#532).
+        const kept = next.queued?.action ? next.queued : undefined;
+        finish(retired!.work.request); if (!kept) finish(next.queued); finish(next.hint);
+        update({ current, queued: kept, hint: undefined });
         effects.push({ type: "start", demand: current });
       } else if (!next.current) start(event.request);
       else if (event.request.intent === "hint") { finish(next.hint); update({ hint: event.request }, false); }

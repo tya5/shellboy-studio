@@ -242,6 +242,24 @@ it("keeps the accepted cut's More and Retry through a hint read; only the person
   expect(indexAction(life.state, true, true, true)).toEqual({ action: "retry", busy: false });
 });
 
+it("runs a More queued behind a hint read after a second hint supersedes that read (#532)", async () => {
+  const life = new ReadLifecycle<Rows>(() => {});
+  await life.request("hint", async () => accepted([1], 1, "old"), { newScope: true });
+  void life.request("hint", () => new Promise<ReadResult<Rows>>(() => {}), { replace: true });
+  const planned: (Rows | undefined)[] = [];
+  const more = life.request("extend", async (_cancel, cut) => { planned.push(cut?.value); return accepted([...cut!.value, 9], 2); }, {
+    action: "more", admits: state => { const shown = indexAction(state, true, true, true); return !shown.busy && shown.action === "more"; },
+  });
+  expect(life.state.queued?.action).toBe("more");
+  let settleHint!: (reply: ReadResult<Rows>) => void;
+  const second = life.request("hint", () => new Promise(resolve => { settleHint = resolve; }), { replace: true });
+  expect(life.state.queued?.action).toBe("more");
+  settleHint(accepted([3], 1, "next"));
+  await expect(second).resolves.toEqual([3]);
+  await expect(more).resolves.toEqual([3, 9]);
+  expect(planned).toEqual([[3]]);
+});
+
 it("publishes an image without losing its continuation or a pending reconcile", async () => {
   const published: Rows[] = [];
   const machine = new ReadLifecycle<Rows>(state => { if (state.cut) published.push(state.cut.value); });
