@@ -1,17 +1,11 @@
 .msg-acts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-8);min-height:var(--size-icon)}
-.msg-acts .quiet{color:var(--muted);font:var(--type-caption);text-decoration:none;opacity:0}
-.msg-acts .quiet:focus-visible{opacity:1}
-.msg-acts .quiet:hover{color:var(--accent)}
-@container app (max-width:899px){
-  .msg-acts .quiet{opacity:1;display:inline-flex;align-items:center;min-height:var(--size-touch)}
-}
 /* Keep the copy action keyboard reachable even when it is not painted. */
-.msg-acts .message-copy{opacity:0;pointer-events:none}
-.msg:hover .msg-acts .message-copy,.msg:focus-within .msg-acts .message-copy{opacity:1;pointer-events:auto}
+.msg-acts .message-copy,.msg-acts .message-rewind{opacity:0;pointer-events:none}
+.msg:hover .msg-acts .message-copy,.msg:focus-within .msg-acts .message-copy,.msg:hover .msg-acts .message-rewind,.msg:focus-within .msg-acts .message-rewind{opacity:1;pointer-events:auto}
 @container app (max-width:899px){
-  .msg-acts .message-copy{opacity:1;pointer-events:auto}
+  .msg-acts .message-copy,.msg-acts .message-rewind{opacity:1;pointer-events:auto}
 }
 @media (any-pointer:coarse){
-  .msg-acts .message-copy{opacity:1;pointer-events:auto}
-  .msg-acts .message-copy .btn{min-width:var(--size-touch);min-height:var(--size-touch)}
+  .msg-acts .message-copy,.msg-acts .message-rewind{opacity:1;pointer-events:auto}
+  .msg-acts .message-copy .btn,.msg-acts .message-rewind .btn{min-width:var(--size-touch);min-height:var(--size-touch)}
 }

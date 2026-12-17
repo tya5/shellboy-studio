@@ -16,7 +16,7 @@ an admitted reply state when the exact receipt supplies it; a failed or unknown
 receipt does not imply a state. Bind receipt demand to the visible viewport, not
 to offscreen overscan or unloaded messages. The caption does not change the message body.
 
-On phones, the sender line uses the [shared row menu](../../patterns/row-actions.md) for the saved message’s Branch or Rewind link. The desktop action remains inline, and Copy message keeps its existing placement and admission rules at both widths. Do not add the menu for a message without a Branch or Rewind target.
+On phones, the sender line uses the [shared row menu](../../patterns/row-actions.md) for the saved message’s Branch or Rewind link. The desktop action is a ghost icon button (`branch.rewindFromMessage`) beside Copy message, with the shared Tooltip showing the same label and the same link target, and Copy message keeps its existing placement and admission rules at both widths. Do not add the menu for a message without a Branch or Rewind target.
 The menu state belongs to the mounted phone action slot. Switching to desktop retires it without replacing the saved row or its Copy control.
 
 Conversation can render portable app destinations through `MessageAppLinks`. The Markdown renderer emits an inert placeholder, not an anchor; other surfaces render just its label. The Conversation binding uses the system Button and the WAI-ARIA APG button pattern (https://www.w3.org/WAI/ARIA/apg/patterns/button/) for an action that resolves only after activation. Ordinary web and mail links remain anchors.
