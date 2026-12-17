@@ -953,7 +953,7 @@ export class Operations {
     const source = (input: Extract<LayerWrite, { source: unknown }>["source"]) => input.kind === "file" ? { file: input.path } : { text: input.text };
     const command = change.kind === "add" ? "layer.add" : change.kind === "remove" ? "layer.remove" : "layer.update";
     const args = change.kind === "add" ? { id: change.id, ...source(change.source) }
-      : { ...(change.kind === "remove" ? layerTarget(change.row) : { id: change.row.id, owner: change.row.owner, ...(change.row.thread && { thread_id: change.row.thread }) }), ...(change.kind === "edit" ? source(change.source) : change.kind === "toggle" ? { enabled: change.enabled } : {}) };
+      : { ...layerTarget(change.row), ...(change.kind === "edit" ? source(change.source) : change.kind === "toggle" ? { enabled: change.enabled } : {}) };
     return this.mutate(command, args, outcomeDecoder(decodeRecord), { dispatch });
   }
   pendingHoldCut(context: ThreadContext, cancel: Cancel): Promise<ThreadReadOutcome<PendingHoldCut>> {

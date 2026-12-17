@@ -10,7 +10,7 @@ function setup() {
   link.start();
   t.open();
   let n = 0, receipt = 0;
-  const mutations = new Set(["config.set", "credentials.set", "credentials.clear", "message.send", "message.reply", "message.cancel", "owner.shutdown", "run.retry", "run.stop", "schedule.enable", "schedule.disable", "schedule.remove", "service.start", "service.stop", "shell.background", "shell.stop", "thread.archive", "thread.create", "thread.delete", "thread.delete_set", "thread.fork", "thread.rewind", "thread.set", "thread.tag", "thread.unarchive", "turn.interrupt"]);
+  const mutations = new Set(["config.set", "credentials.set", "credentials.clear", "layer.remove", "layer.update", "message.send", "message.reply", "message.cancel", "owner.shutdown", "run.retry", "run.stop", "schedule.enable", "schedule.disable", "schedule.remove", "service.start", "service.stop", "shell.background", "shell.stop", "thread.archive", "thread.create", "thread.delete", "thread.delete_set", "thread.fork", "thread.rewind", "thread.set", "thread.tag", "thread.unarchive", "turn.interrupt"]);
   t.onCall = call => { if (mutations.has(call.command) && call.operation_id === undefined) t.announce(call.id, `i1:fixture-${++receipt}`); };
   return { t, ops: new Operations(link, () => `uuid-${++n}`, () => true, undefined, fixtureReadSession) };
 }
@@ -32,6 +32,23 @@ describe("Operations", () => {
       expect(call.args).toEqual({ parent: "parent", archived: "only", count_only: true, ...(state && { state }) });
       t.okRaw(call.id, result);
       await expect(pending).resolves.toMatchObject(expected);
+    }
+  });
+
+  it("builds every layer update and removal from one target, naming the registration only when the row has one", async () => {
+    const { t, ops } = setup();
+    const saved = { id: "policy", owner: "user", registration: "R1", source: { kind: "text", text: "x" }, readOnly: false, launch: false, enabled: true } as const;
+    const project = { id: "agents", owner: "user", thread: "t", source: { kind: "file", path: "/work/AGENTS.md" }, readOnly: true, launch: false, enabled: true } as const;
+    const dispatch = { selectedInstance: "i1", canSend: () => true, onSent() {} };
+    for (const [change, command, args] of [
+      [{ kind: "toggle", row: saved, enabled: false }, "layer.update", { id: "policy", owner: "user", registration_id: "R1", enabled: false }],
+      [{ kind: "edit", row: saved, source: { kind: "text", text: "y" } }, "layer.update", { id: "policy", owner: "user", registration_id: "R1", text: "y" }],
+      [{ kind: "remove", row: saved }, "layer.remove", { id: "policy", owner: "user", registration_id: "R1" }],
+      [{ kind: "toggle", row: project, enabled: false }, "layer.update", { id: "agents", owner: "user", thread_id: "t", enabled: false }],
+    ] as const) {
+      const sent = t.request(command, () => true);
+      void ops.writeInstruction(change, dispatch);
+      expect((await sent).args).toEqual(args);
     }
   });
 
