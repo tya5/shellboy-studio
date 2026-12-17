@@ -99,7 +99,7 @@ it.each([false, true])("exposes the saved Branch/Rewind point and preserves Copy
     expect(write.mock.calls).toEqual([[instruction]]);
 
     const [trigger] = buttonsNamed(host, t("convo.messageMenu"));
-    const inline = host.querySelector<HTMLAnchorElement>(".msg-acts a.quiet");
+    const inline = host.querySelector<HTMLAnchorElement>(`.msg-acts a[aria-label="${t("branches.fromHere")}"]`);
     let action = inline;
     if (phone) {
       expect(inline).toBeNull();
@@ -111,14 +111,14 @@ it.each([false, true])("exposes the saved Branch/Rewind point and preserves Copy
     } else {
       expect(trigger).toBeUndefined();
     }
-    expect(action?.textContent?.trim()).toBe(t("branches.fromHere"));
+    expect(action?.textContent?.trim() || action?.getAttribute("aria-label")).toBe(t("branches.fromHere"));
     expect(action?.getAttribute("href")).toBe("#/branches/lead/copy-user");
     if (phone) {
       const openMenuId = trigger!.getAttribute("aria-controls")!;
       show(false);
       expect(document.getElementById(openMenuId)).toBeNull();
       expect(buttonsNamed(host, t("convo.messageMenu"))[0]).toBeUndefined();
-      expect(host.querySelector(".msg-acts a.quiet")?.getAttribute("href")).toBe("#/branches/lead/copy-user");
+      expect(host.querySelector(`.msg-acts a[aria-label="${t("branches.fromHere")}"]`)?.getAttribute("href")).toBe("#/branches/lead/copy-user");
       show(true);
       const [newTrigger] = buttonsNamed(host, t("convo.messageMenu"));
       expect(newTrigger?.getAttribute("aria-expanded")).toBe("false");

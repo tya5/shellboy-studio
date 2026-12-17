@@ -4,6 +4,8 @@ import type { ComponentChildren, ComponentProps, Ref, RefObject } from "preact";
 import { formatRoute, readRightPanelWidth, RIGHT_PANEL_WIDTH_MIN, RIGHT_PANEL_WIDTH_MAX, type AppModel } from "../../../ui-core/src";
 import { visibleFocusTarget } from "../system/focus";
 import { Button } from "../system/components/Button";
+import { Icon } from "../system/components/Icon";
+import { Tooltip } from "../system/components/Tooltip";
 import { LoadingRows } from "../system/components/LoadingRows";
 import { Notice } from "../system/components/Notice";
 import { EmptyState } from "../system/components/EmptyState";
@@ -99,5 +101,5 @@ export function SavedMessageView({ t, phone, threadId, nodeId, mark, ...message 
   const point = threadId === undefined ? undefined : formatRoute({ view: "branches", threadId, nodeId });
   return <Message {...message}
     actionMenu={phone && point ? { label: t("convo.messageMenu"), entries: [{ key: "branch-rewind", icon: "branch.rewindFromMessage", label: t("branches.fromHere"), href: point }] } : undefined}
-    actions={mark || (!phone && point) ? <>{mark}{!phone && point ? <a class="quiet" href={point}>{t("branches.fromHere")}</a> : null}</> : undefined} />;
+    actions={mark || (!phone && point) ? <>{mark}{!phone && point ? <Tooltip className="message-rewind" label={t("branches.fromHere")}><Button variant="ghost" icon href={point} label={t("branches.fromHere")}><Icon role="branch.rewindFromMessage" size="small" /></Button></Tooltip> : null}</> : undefined} />;
 }
