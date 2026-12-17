@@ -242,6 +242,23 @@ it("keeps the accepted cut's More and Retry through a hint read; only the person
   expect(indexAction(life.state, true, true, true)).toEqual({ action: "retry", busy: false });
 });
 
+it("drops only a duplicate More click behind a hint read; the queued one runs once (#532)", async () => {
+  const life = new ReadLifecycle<Rows>(() => {});
+  await life.request("hint", async () => accepted([1], 1, "old"), { newScope: true });
+  let settleHint!: (reply: ReadResult<Rows>) => void;
+  const hint = life.request("hint", () => new Promise(resolve => { settleHint = resolve; }), { replace: true });
+  const execute = vi.fn<Request<Rows>["execute"]>(async (_cancel, cut) => accepted([...cut!.value, 9], 2));
+  const admits = (state: Parameters<typeof indexAction<Rows>>[0]) => { const shown = indexAction(state, true, true, true); return !shown.busy && shown.action === "more"; };
+  const first = life.request("extend", execute, { action: "more", admits });
+  const duplicate = life.request("extend", execute, { action: "more", admits });
+  await expect(duplicate).resolves.toBeUndefined();
+  expect(life.state.queued?.action).toBe("more");
+  settleHint(accepted([3], 1, "next"));
+  await hint;
+  await expect(first).resolves.toEqual([3, 9]);
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+
 it("runs a More queued behind a hint read after a second hint supersedes that read (#532)", async () => {
   const life = new ReadLifecycle<Rows>(() => {});
   await life.request("hint", async () => accepted([1], 1, "old"), { newScope: true });
