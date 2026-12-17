@@ -1,4 +1,5 @@
 import type { DefinitionAction, ShellDefinition } from "../../data/src/schedules";
+import { lastAcceptedPage } from "./accepted-page";
 
 type DefinitionActionState = {
   connected: boolean;
@@ -9,8 +10,8 @@ type DefinitionActionState = {
 export function definitionActionReason(state: DefinitionActionState, threadId: string, target: ShellDefinition | string) {
   if (!state.connected) return "activity.actionDisconnected";
   const { facts } = state;
-  const current = facts?.value?.get(typeof target === "string" ? target : target.id);
-  if (state.threadId !== threadId || !facts || facts.stale || facts.loading || facts.error || !current
+  const current = lastAcceptedPage(facts)?.get(typeof target === "string" ? target : target.id);
+  if (state.threadId !== threadId || !current
     || (typeof target !== "string" && current !== target)) return "activity.actionRefused";
 }
 

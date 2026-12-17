@@ -435,10 +435,9 @@ describe('right panel purpose',()=>{
    await act(async()=>{
     const menu=document.getElementById(menuButton.getAttribute('aria-controls')!);
     const off=[...menu!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item=>item.textContent?.trim()==='オフにする')!;
-    expect(off.getAttribute('aria-disabled')).toBe('true');
-    expect([...menu!.querySelectorAll('[id]')].find(node => node.id === off.getAttribute('aria-describedby'))?.textContent).toBe(f.model.t.value('activity.actionRefused'));
-    off.click();
-
+    // A held read is not a state: the action decides from the accepted schedule (#530).
+    expect(off.getAttribute('aria-disabled')).not.toBe('true');
+    expect(menu!.textContent).not.toContain(f.model.t.value('activity.actionRefused'));
    });
    await act(async () => replyFromFixture(f, held));
    await act(async () => menuButton.click());
@@ -640,9 +639,9 @@ describe('right panel purpose',()=>{
     act(hint);
     const refresh = await refreshRead;
     const start = [...work.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === f.model.t.value('service.startNamed', { name: 'Fixture service' }))!;
-    expect(start.getAttribute('aria-disabled')).toBe('true');
-    expect(document.getElementById(start.getAttribute('aria-describedby')!)?.textContent).toBe(f.model.t.value('activity.actionRefused'));
-    await interact(() => start.click());
+    // A held read is not a state: Start decides from the accepted service list (#530).
+    expect(start.getAttribute('aria-disabled')).not.toBe('true');
+    expect(work.textContent).not.toContain(f.model.t.value('activity.actionRefused'));
     const context = activityGroup(f.host, f.model.t.value('contextCommands.heading'));
     expect(context.querySelector('[data-section-slot=show-all]')).toBeNull();
     const more = [...context.querySelectorAll('button')].find(button => buttonAccessibleName(button) === f.model.t.value('section.showMore'))!;

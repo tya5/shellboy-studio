@@ -996,7 +996,10 @@ describe("rolling Overview", () => {
       expect(f.panel()?.attempt).toMatchObject({ state: "settled", stopped: true });
       if (received) expect(f.panel()?.displayed).toMatchObject({ complete: false, stale: false, rows: new Map([["partial", expect.anything()]]) });
       else expect(f.panel()?.displayed).toBeUndefined();
+      const shown = f.panel()?.displayed;
       f.insights.continueBucket();
+      // Continuing the same bounds is a read in flight, not a state: the accepted ranking stays as shown.
+      expect(f.panel()?.displayed).toBe(shown);
       if (received) expect(f.call().args).toMatchObject({ cursor: "continue-here" });
       else expect(f.call().args).not.toHaveProperty("cursor");
       expect(f.panel()?.attempt.state).toBe("reading");
