@@ -14,7 +14,7 @@ for connection discovery. Selecting a pair sends both fields together. Enter on
 search commits the typed ID on the sole matching connection or on the Thread's
 current connection if the matches are empty or ambiguous. Effort
 presets apply immediately; press Enter to commit Other. The chip and selection
-mark follow the existing changed/resync Thread detail readback. The link opens Thread Settings for advanced values; the picker does not edit them.
+mark follow the saved settings: the owner's committed `thread.set` answer shows the person's own change at once, and the changed/resync Thread detail readback shows other changes. Both are compared by `detail_revision`; an older readback never replaces a newer committed value. The link opens Thread Settings for advanced values; the picker does not edit them.
 
 Model choice buttons keep their intrinsic label width, capped by the list width.
 The selected frame follows the button width rather than stretching across the list.
@@ -72,4 +72,4 @@ in-flight saved-settings read once, then recheck the fields the edit depends
 on. Effort and typed IDs without an explicit connection depend on the
 selected connection; catalogue choices name their own. Recheck freshness at
 send, report conflicts in the existing error slot, and never queue or replay
-an edit.
+an edit. A choice that is not sent shows its typed outcome in that slot: no saved settings, a read-only Thread, or unavailable loaded settings show unavailable; a connection, definition, kind or catalogue entry that no longer matches shows that the target changed. Only a write already in flight keeps the slot, under the existing pending lock.

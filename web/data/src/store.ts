@@ -11,7 +11,7 @@ import { ThreadExporter, type PageFileEffects } from "./thread-export";
 import { OwnerBinding, type BoundThread, type OwnerAvailability, type OwnerContext, type ThreadContext } from "./owner-context";
 import { EMPTY_WORK_BODIES, beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, projectCoreWork, retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type CoreWorkState, type WorkReceipt, type WorkScope } from "./store-work";
 export { coreWorkKey } from "./store-work";
-import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, currentDetail, definitionsNeeded, initObservation, qualifyObservedSettings, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope, type ObservationState, type SavedThreadSettings } from "./store-thread-observation";
+import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, commitSavedSettings, currentDetail, definitionsNeeded, initObservation, qualifyObservedSettings, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope, type ObservationState, type SavedThreadSettings } from "./store-thread-observation";
 import { INDEX_RETENTION_REFUSAL, admitsChildTotals, settleChildTotals, admitsRow, admitsDisplayRow, exactFacts, nextListPage, observeCut, projectRows, rowShape, qualifiedRows, qualifiesBoundary, settleDisplayedObservation, sameListFilter, settleCut, startList, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type RowFence, type RowProof, type PagedState, type PendingMember, type ThreadListState, type IndexValue, type IndexPage } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
@@ -93,6 +93,8 @@ export interface SavedSettingsAction {
   readonly threadId: string;
   readonly connection?: string | null;
   isCurrent(): boolean;
+  /** Shows the owner's committed `thread.set` answer for this capture's owner; an equal or newer saved revision wins. */
+  commit(details: ThreadDetails): void;
 }
 
 export interface ThreadHandle extends Handle {
@@ -183,6 +185,19 @@ class ThreadEntry {
     batch(() => {
       this.observation.value = next;
       for (const pin of retired) if (pin !== lease && pin !== savedLease) pin?.close();
+    });
+  }
+
+  commitSaved(epoch: number, details: ThreadDetails): void {
+    const previous = this.observation.peek();
+    const next = commitSavedSettings(previous, epoch, details);
+    if (next === previous) return;
+    // The committed answer is not a cached read; the pin that backed the older value is released.
+    const retired = this.savedLease;
+    this.savedLease = undefined;
+    batch(() => {
+      this.observation.value = next;
+      if (retired !== this.detailLease) retired?.close();
     });
   }
 
@@ -973,7 +988,13 @@ export class ShellboyData {
           && state.savedSettings?.token === qualified && state.detail.value?.detail_revision === revision
           && this.savedSettingsRevision(threadId) === revision;
       };
-      return isCurrent() ? { threadId, connection, isCurrent } : undefined;
+      const commit = (details: ThreadDetails) => {
+        const now = this.entryScope(e);
+        if (closed || details.thread_id !== threadId || !now.attached || now.cancelled || now.owner !== receipt.owner
+          || now.ownerEpoch !== receipt.ownerEpoch || now.cancellation !== receipt.cancellation) return;
+        e.commitSaved(receipt.ownerEpoch, details);
+      };
+      return isCurrent() ? { threadId, connection, isCurrent, commit } : undefined;
     };
     const handle: ThreadHandle = {
       context,

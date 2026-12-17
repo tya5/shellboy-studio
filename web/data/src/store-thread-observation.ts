@@ -88,11 +88,22 @@ type SavedSettingsReceipt = { ownerEpoch: number; token: object; source: ThreadD
 export function qualifyObservedSettings(s: ObservationState, epoch: number, revision: number | undefined): ObservationState {
   const source = s.detail.value;
   const retained = s.savedSettings?.ownerEpoch === epoch ? s.savedSettings : undefined;
-  const savedSettingsCurrent = !!source && s.detailEpoch === epoch && !s.detail.stale && revision !== undefined
+  const certified = !!source && s.detailEpoch === epoch && !s.detail.stale && revision !== undefined
     && Number.isSafeInteger(revision) && revision >= 0 && source.detail_revision === revision;
+  // A committed answer can be newer than the certified read; an older read never replaces it.
+  const savedSettingsCurrent = certified && !(retained && retained.source.detail_revision > revision);
   const savedSettings = savedSettingsCurrent && retained?.source !== source
     ? { ownerEpoch: epoch, token: retained?.source.detail_revision === revision ? retained.token : {}, source: source as SavedSettingsReceipt["source"] } : retained;
   return savedSettings === s.savedSettings && savedSettingsCurrent === s.savedSettingsCurrent ? s : { ...s, savedSettings, savedSettingsCurrent };
+}
+
+/** The owner's committed `thread.set` answer, admitted by revision only: it never replaces an equal or newer saved value. */
+export function commitSavedSettings(s: ObservationState, epoch: number, details: ThreadDetails): ObservationState {
+  const revision = details.detail_revision;
+  if (s.lifetime === "closed" || revision === undefined || !Number.isSafeInteger(revision) || revision < 0) return s;
+  const retained = s.savedSettings?.ownerEpoch === epoch ? s.savedSettings : undefined;
+  if (retained && retained.source.detail_revision >= revision) return s;
+  return { ...s, savedSettings: { ownerEpoch: epoch, token: {}, source: details as SavedSettingsReceipt["source"] }, savedSettingsCurrent: false };
 }
 
 export function settleDetail(s: ObservationState, receipt: EntryReceipt & { hint: number }, now: EntryScope, out: Outcome<ThreadDetails>) {
