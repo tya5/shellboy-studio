@@ -144,6 +144,30 @@ it("sends an image with no text through one draft submission (#525)", async () =
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
+it.each([
+  ["invalid_argument", "Managed attachment is not known to this Core"],
+  ["target_unavailable", "Managed attachment was removed"],
+] as const)("shows Core's %s refusal of a managed attachment ID in place (#533)", async (code, reason) => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
+  const { model, data, t } = f;
+  transfers(f);
+  const host = document.body.appendChild(document.createElement("div"));
+  try {
+    act(() => render(<ConversationComposer model={model} allowImages />, host));
+    act(() => { pick(host, [png("kept.png")]); enter(host, "With image"); });
+    const sendDraft = vi.spyOn(model, "sendComposer");
+    const pending = t.request("draft.submit", leadSubmit);
+    act(() => button(host, "Send").click());
+    const submit = await pending;
+    expect((submit.args as DraftSubmit).draft.attachments).toEqual([{ id: "managed-1", kind: "image", state: "ready", position: 10 }]);
+    await act(async () => { t.ownerError(submit.id, code, reason); await sendDraft.mock.results[0]!.value; });
+    expect(host.textContent).toContain(reason);
+    expect(host.querySelector("textarea")!.value).toBe("With image");
+    expect(host.querySelector('img[alt="kept.png"]')).not.toBeNull();
+    expect(t.calls("message.send")).toHaveLength(0);
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
+});
+
 it("settles a lost submit from its receipt and leaves the opaque saved row unscanned", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, capabilities: ["history.window", "attachment.list.page"], configure(db) { db.history.lead = []; } });
   const { model, data, t, db } = f;
@@ -249,7 +273,7 @@ it.each([{ desktop: true, allowImages: false }, { desktop: false, allowImages: t
 });
 
 type DraftUpload = { instance_id: string; draft_id: string; action: { type: string; encoded_bytes?: number; filename?: string; upload_id?: string; offset?: number; base64?: string } };
-type DraftSubmit = { thread_id: string; draft: { draft_id: string; text: string; attachments: { id: string; kind: string; path: string }[] } };
+type DraftSubmit = { thread_id: string; draft: { draft_id: string; text: string; attachments: { id: string; kind: string; path?: string }[] } };
 
 function reserveDeviceFile(t: Fixture["t"], file: File, binary: string, kind: "image" | "file", draftId?: string) {
   const request = (matches: (args: DraftUpload) => boolean) => t.request("draft.image", call => matches(call.args as DraftUpload));
@@ -321,7 +345,10 @@ it("transfers all four device image formats and a named file through one draft",
       attachments.push(uploaded.attachment);
     }
     const submit = await submitted!;
-    expect((submit.args as DraftSubmit).draft.attachments.map(({ id, kind, path }) => ({ id, kind, path }))).toEqual(attachments);
+    // Each entry names Core's managed attachment by its ID; the committed path is never sent (#533).
+    const sent = (submit.args as DraftSubmit).draft.attachments;
+    expect(sent.map(({ id, kind }) => ({ id, kind }))).toEqual(attachments.map(({ id, kind }) => ({ id, kind })));
+    expect(sent.filter(entry => "path" in entry)).toEqual([]);
     await act(async () => { t.ok(submit.id, { thread_id: "lead", message_id: "saved-formats" }); await sendDraft.mock.results[0]!.value; });
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
@@ -654,7 +681,7 @@ it("settles a held mixed device and Core-machine draft after switching Threads",
     });
     const sent = await submitting!;
     const submissions = () => t.calls("draft.submit").filter(call => leadSubmit(call) && (call.args as DraftSubmit).draft.draft_id === draftId);
-    expect((sent.args as DraftSubmit).draft.attachments).toMatchObject([attachment]);
+    expect((sent.args as DraftSubmit).draft.attachments.map(({ id, kind, path }) => ({ id, kind, path }))).toEqual([{ id: attachment.id, kind: attachment.kind, path: undefined }]);
     const retained = host.querySelector(".draft-file-chip")!;
     expect(retained.querySelector("bdi")?.textContent).toBe(file.name);
     expect(retained.textContent).toContain(formatBytes(file.size));

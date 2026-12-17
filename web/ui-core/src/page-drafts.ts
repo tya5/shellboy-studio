@@ -7,7 +7,8 @@ const COMPOSER_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/web
 export const isComposerImage = (file: File) => COMPOSER_IMAGE_TYPES.some(type => type === file.type.toLowerCase());
 export interface DraftTarget { instance: string; thread: string }
 type State = "ready" | "uploading" | "accepted" | "refused" | "unconfirmed" | "notProcessed";
-type Managed = { id: string; path: string };
+// Core names its managed file by this ID alone; a browser draft never carries a path (#533).
+type Managed = { id: string };
 // `note` is one area-note line; its crop is an ordinary image attachment.
 interface DraftImage { id: number; file?: File; name: string; size: number; kind: "image" | "file"; state: State; reason?: string; managed?: Managed; note?: string }
 type Step<Payload, Done extends string> = { kind: "none" | "refused" | Done } | { kind: "uncertain"; id: string; payload: Payload };
@@ -143,10 +144,10 @@ export class PageDrafts {
         const commit = await call({ type: "commit", upload_id });
         if (!commit.ok) { update(image, draftOutcomeUncertain(commit.error) ? "unconfirmed" : "refused", commit.error.message); break; }
         const managed = commit.value.attachment as (Partial<Managed> & { kind?: unknown }) | undefined;
-        if (commit.value.type !== "committed" || typeof managed?.id !== "string" || typeof managed.path !== "string" || (managed.kind ?? "image") !== image.kind) {
+        if (commit.value.type !== "committed" || typeof managed?.id !== "string" || (managed.kind ?? "image") !== image.kind) {
           update(image, "unconfirmed", "Core did not confirm the committed attachment"); break;
         }
-        update(image, "accepted", undefined, { id: managed.id, path: managed.path });
+        update(image, "accepted", undefined, { id: managed.id });
       }
       const images = this.get(target).images;
       if (!current() || !images.length || images.some(row => !row.managed)) return undefined;
@@ -154,7 +155,7 @@ export class PageDrafts {
       const start = new TextEncoder().encode(text).length;
       prepared = true;
       return { draft_id: id, revision: 0, text: text + "\ufffc".repeat(images.length), cursor: start + 3 * images.length,
-        attachments: images.map((row, index) => ({ ...row.managed!, position: start + 3 * index, kind: row.kind, state: "ready" })), folds: [], literal_paste: false };
+        attachments: images.map((row, index) => ({ id: row.managed!.id, position: start + 3 * index, kind: row.kind, state: "ready" })), folds: [], literal_paste: false };
     } finally { if (!prepared) change(prior => ({ ...prior, preparingImages: false })); }
   }
 }
