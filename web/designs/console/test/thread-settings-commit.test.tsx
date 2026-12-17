@@ -4,7 +4,8 @@ import { signal } from "@preact/signals-core";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it } from "vitest";
 import { render } from "../../../test/mounted-render";
-import { flush } from "../../../data/test/harness";
+import { activeCursor, details, flush, summary, type FakeTransport } from "../../../data/test/harness";
+import { signalArrival } from "../../../test-support/signal-arrival";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { DesignContext, Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
@@ -64,4 +65,46 @@ it("shows the committed inherited value after a reset with no re-read", async ()
   await act(async () => { t.ok(call.id, { ...db.details.lead, spill: null, effective_spill: true, detail_revision: 2 }); await flush(); });
   expect(t.calls("thread.get")).toHaveLength(reads);
   expect(row("spill").textContent).toContain("On");
+});
+
+it("shows a renamed title in the Settings row from the summary after-image, with no re-read", async () => {
+  const before = summary("lead", { title: "Title before", detail_revision: 1 });
+  const after = { ...before, title: "Title from image" };
+  const exact = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.list"
+    && (call.args as { thread_ids?: string[] }).thread_ids?.includes("lead") === true;
+  let rereads = false;
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["events.thread_summary", "thread.settings"],
+    ownerResponds: call => call.command !== "thread.set" && (call.command !== "thread.get" || !rereads), configure(db) {
+      db.threads = { lead: before };
+      db.details.lead = details("lead", { title: before.title, detail_revision: 1 });
+      const answer = db.answer.bind(db);
+      db.answer = call => exact(call) ? { ok: true, result: { items: [before], change_cursor: activeCursor(1) } } : answer(call);
+    } });
+  const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
+  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, setPrefs() {}, submitToken: async () => true };
+  host = document.body.appendChild(document.createElement("div"));
+  const titleRow = () => host!.querySelector<HTMLElement>('[data-setting-id="thread.title"]')!;
+  const ready = signalArrival(() => f.data.threadRows.value.get("lead")?.title === before.title && f.model.handle.value?.captureSavedSettings() ? true : undefined);
+  await act(async () => { render(<App context={context} />, host!); f.model.setPanelTab("thread"); await ready.promise; });
+  expect(titleRow().textContent).toContain(before.title);
+  act(() => titleRow().querySelector("button")!.click());
+  const input = host!.querySelector<HTMLInputElement>("dialog[open] input")!;
+  act(() => { input.value = after.title; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  const write = f.t.request("thread.set", () => true);
+  await act(async () => { host!.querySelector<HTMLButtonElement>('dialog[open] button[type="submit"]')!.click(); });
+  const call = await write;
+  expect(call.args).toEqual({ thread_id: "lead", title: after.title });
+  rereads = true;
+  const reads = f.t.calls("thread.get").length;
+  // A title change leaves detail_revision unchanged; the summary after-image carries the committed title.
+  await act(async () => {
+    f.t.ok(call.id, details("lead", { title: after.title, detail_revision: 1 }));
+    f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: ["lead"],
+      summaries: { from: activeCursor(1), to: activeCursor(2), changes: [{ seq: 2, thread_id: "lead", summary: { ...after, active: false } }] } });
+    await flush();
+  });
+  const pending = f.t.calls("thread.get").slice(reads);
+  expect(pending.every(read => !f.db.answered.has(read.id))).toBe(true);
+  expect(titleRow().textContent).toContain(after.title);
+  f.model.dispose(); f.data.stop();
 });
