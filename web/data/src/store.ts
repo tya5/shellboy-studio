@@ -118,7 +118,8 @@ export interface ThreadHandle extends Handle {
   readonly liveEpochSignal: ReadonlySignal<number>;
   captureHandoffReplacement(): readonly HandoffRecord[] | undefined;
   commitHandoffReplacement(): void;
-  releaseAcceptedHandoff(attemptId: string): void;
+  /** Release one live record by its key (`HandoffRecord.key`). */
+  releaseAcceptedHandoff(key: string): void;
   /** Counts hints for this Thread's history while the owner has `history.window`; the window reader follows it. */
   readonly historyTick: ReadonlySignal<number>;
   takeHistoryOffer(): HistoryOffer | undefined;
@@ -1046,7 +1047,7 @@ export class ShellboyData {
       liveEpochSignal: e.live.epochSignal,
       captureHandoffReplacement: () => e.live.captureReplacement(),
       commitHandoffReplacement: () => e.live.commitReplacement(),
-      releaseAcceptedHandoff: attemptId => { if (!closed && !e.closed) e.live.releaseAccepted(attemptId); },
+      releaseAcceptedHandoff: key => { if (!closed && !e.closed) e.live.releaseAccepted(key); },
       historyTick: e.historyTick,
       takeHistoryOffer: () => {
         const offer = e.historyOffer;
