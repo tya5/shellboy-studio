@@ -11,7 +11,7 @@ import { CopyButton } from "../system/components/CopyButton";
 import { Field } from "../system/components/Field";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { Notice } from "../system/components/Notice";
-import { canConfirm, indexPreview, matchesEvidence, StorageReviewSession, type Attempt, type Evidence, type PreviewRequest, type ReviewAction } from "./storage-review-state";
+import { canConfirm, indexPreview, matchesEvidence, StorageReviewSession, type Attempt, type PreviewRequest, type ReviewAction } from "./storage-review-state";
 
 function amount(t: Translate, n: unknown): string {
   return typeof n === "number" && Number.isFinite(n) && n >= 0 ? formatBytes(n) : t("storage.cleanupUnknown");
@@ -82,21 +82,21 @@ function ReviewDisclosure({ label, session, confirming, onOpen, children }: {
     })}</div></>;
 }
 
-function submit(port: ReviewPort, request: PreviewRequest, current: Evidence & { publication: ReadState<unknown> }, mode: Attempt["mode"]) {
-  if (!port.available || !port.qualifies(current.publication)) return;
+function submit(port: ReviewPort, request: PreviewRequest, publication: ReadState<unknown>, mode: Attempt["mode"]) {
+  if (!port.available || !port.qualifies(publication)) return;
   const previous = port.session.state.peek().attempt;
-  const { attempt } = port.session.accept({ type: "confirm", request, current, mode });
+  const { attempt } = port.session.accept({ type: "confirm", request, current: { owner: port.owner }, mode });
   if (attempt && attempt !== previous) port.send(attempt);
 }
 
 function useReviewPort<T>(model: AppModel, read: { value: ReadState<T>; peek(): ReadState<T> }): ReviewPort {
   const { owner, instance, canSend } = useCleanupOwner(model);
   const [session] = useState(() => new StorageReviewSession());
-  const qualifies: ReviewPort["qualifies"] = publication => canSend() && read.peek() === publication && qualifiedResource(publication) !== undefined;
+  const qualifies: ReviewPort["qualifies"] = publication => canSend() && qualifiedResource(publication) !== undefined;
   const send = (attempt: Attempt) => {
     if (!instance) return;
     const dispatch = { selectedInstance: instance, canSend: () => qualifies(read.peek()) && session.admitsSend(attempt,
-      { owner: model.data.owner.peek(), publication: read.peek() }), onSent() {} };
+      { owner: model.data.owner.peek() }), onSent() {} };
     const action = attempt.action;
     const call = action.kind === "raw" ? model.ops.collectRawStorage(dispatch)
       : action.kind === "managed" ? model.ops.collectManagedImages(dispatch)
@@ -114,19 +114,19 @@ export function StorageCollectionReview({ model, category }: { model: AppModel; 
 export function StorageCollectionReviewView({ port, publication, category, locale }: { locale?: string; port: ReviewPort; publication: ReadState<StorageFacts>; category: "raw" | "managed" }) {
   const { session, t, owner, available } = port;
   const { review, attempt, result } = session.state.value;
-  const current = { owner, publication };
+  const current = { owner };
   const facts = publication.value;
   const accepted = port.qualifies(publication);
   const managed = category === "managed";
   const request = review?.request && accepted && matchesEvidence(review.request, current) ? review.request : undefined;
   const receipt = result?.owner === owner ? result.receipt : undefined;
   const start = () => {
-    if (port.qualifies(publication)) session.accept({ type: "review", request: { owner, publication, action: { kind: category } } });
+    if (port.qualifies(publication)) session.accept({ type: "review", request: { owner, action: { kind: category } } });
   };
   return <ReviewDisclosure label={t(managed ? "storage.cleanupManagedReview" : "storage.cleanupRaw")} session={session} confirming={available ? request : undefined} onOpen={available && accepted ? start : undefined}>{focus => <>
     {managed ? <><p>{t("storage.cleanupManagedReported", { amount: amount(t, facts?.managedFileBytes) })}</p><p>{t("storage.cleanupManagedUnknown")}</p></> : facts && <p>{t(facts.reclaimableIsLowerBound ? "storage.cleanupReportedLower" : "storage.cleanupReported", { amount: amount(t, facts.reclaimableBytes) })}</p>}
     <p>{t(managed ? "storage.reclaimConfirm" : "storage.cleanupRawEffect")}</p>
-    {available && request ? <Button key="confirm" {...focus} variant="stop-confirm" onClick={() => submit(port, request, current, "apply")}>{t(managed ? "storage.reclaimNow" : "storage.cleanupRawConfirm")}</Button>
+    {available && request ? <Button key="confirm" {...focus} variant="stop-confirm" onClick={() => submit(port, request, publication, "apply")}>{t(managed ? "storage.reclaimNow" : "storage.cleanupRawConfirm")}</Button>
       : available && accepted && !attempt && <Button key="review-again" variant="ghost" onClick={start}>{t("storage.cleanupReviewAgain")}</Button>}
     {review && !request && <Notice tone="wait">{t("storage.cleanupRawExpired")}</Notice>}
     {receipt && (!receipt.ok && managed ? <Notice tone="bad"><OwnerDiagnostic t={t} message={receipt.error.message}
@@ -153,8 +153,9 @@ export function StorageIndexReview({ model }: { model: AppModel }) {
   const port = useReviewPort(model, model.insights.index);
   const catalogue = model.insights.index.value;
   const request = port.session.state.value.review;
+  const qualified = port.qualifies(catalogue);
   useEffect(() => {
-    if (!request || request.preview || !port.qualifies(catalogue) || !matchesEvidence(request.request, { owner: port.owner, publication: catalogue })) return;
+    if (!request || request.preview || !qualified || !matchesEvidence(request.request, { owner: port.owner })) return;
     const { action } = request.request;
     const owner = model.data.owner.peek();
     if (action.kind === "raw" || action.kind === "managed" || owner.state !== "connected" || owner !== port.owner) return;
@@ -164,20 +165,23 @@ export function StorageIndexReview({ model }: { model: AppModel }) {
     const call = action.kind === "remove" ? model.ops.previewIndexRemoval(action.space, instance, cancel)
       : model.ops.previewIndexShrink(action.kind === "revert", instance, cancel);
     void call.then(receipt => {
-      if (!cancel.cancelled && port.qualifies(catalogue) && matchesEvidence(request.request, { owner: model.data.owner.peek(), publication: model.insights.index.peek() }))
+      if (!cancel.cancelled && port.qualifies(model.insights.index.peek()) && matchesEvidence(request.request, { owner: model.data.owner.peek() }))
         port.session.accept({ type: "preview", request: request.request, receipt: indexPreview(action, receipt) });
     });
     return () => cancel.cancel();
-  }, [model, request, port.available, port.owner, port.session, catalogue]);
+  }, [model, request, port.available, port.owner, port.session, qualified]);
   return <StorageIndexReviewView port={port} catalogue={catalogue} />;
 }
 
 export function StorageIndexReviewView({ port, catalogue }: { port: ReviewPort; catalogue: ReadState<IndexFacts> }) {
   const { t, session, owner, available } = port;
   const { review, result, attempt } = session.state.value;
-  const evidence = { owner, publication: catalogue };
+  const evidence = { owner };
   const facts = port.qualifies(catalogue) ? catalogue.value : undefined;
-  const current = review && facts && matchesEvidence(review.request, evidence) ? review : undefined;
+  const spaces = facts?.spaces.filter(space => space.retained && !space.selected) ?? [];
+  const reviewed = review?.request.action;
+  // The reviewed Index must still be in the accepted catalogue; a refresh in flight is not a reason to retire it.
+  const current = review && facts && matchesEvidence(review.request, evidence) && (reviewed?.kind !== "remove" || spaces.some(space => space.id === reviewed.space)) ? review : undefined;
   const receipt = result?.owner === owner ? result.receipt : undefined;
   const select = (action: ReviewAction) => {
     if (port.qualifies(catalogue)) session.accept({ type: "review", request: { ...evidence, action } });
@@ -186,10 +190,9 @@ export function StorageIndexReviewView({ port, catalogue }: { port: ReviewPort; 
   const v = preview?.ok ? preview.value : undefined;
   const allowed = !!current && canConfirm(current, "apply");
   const cancelAllowed = !!current && canConfirm(current, "cancel");
-  const spaces = facts?.spaces.filter(space => space.retained && !space.selected) ?? [];
   return <ReviewDisclosure label={t("storage.cleanupIndex")} session={session} confirming={available && (allowed || cancelAllowed) ? current?.request : undefined}>{focus =>
     !available ? <p>{t("config.cardUnavailable")}</p> : <>
-    {catalogue.loading && <p role="status">{t("common.loading")}</p>}
+    {catalogue.loading && !catalogue.value && <p role="status">{t("common.loading")}</p>}
     {catalogue.error && <Notice tone="bad">{catalogue.error.message}</Notice>}
     {facts && <>
       {facts.truncated || facts.spaces.length < facts.spacesTotal ? <p>{t("storage.cleanupIndexPartial")}</p> : spaces.length === 0 && <p>{t("storage.cleanupNoIndexes")}</p>}
@@ -210,8 +213,8 @@ export function StorageIndexReviewView({ port, catalogue }: { port: ReviewPort; 
             <p>{t(v.requeue ? `storage.cleanupRequeue.${v.requeue}` : "storage.cleanupRequeueUnknown")}</p>
           </>}
         </>}
-      <Button {...focus} variant="stop-confirm" disabled={!allowed} onClick={() => submit(port, current.request, evidence, "apply")}>{t(v.kind === "remove" ? "storage.cleanupIndexConfirm" : v.kind === "revert" ? "storage.cleanupIndexConfirmRevert" : "storage.cleanupIndexConfirmShrink")}</Button>
-      {cancelAllowed && <Button {...focus} variant="stop-confirm" onClick={() => submit(port, current.request, evidence, "cancel")}>{t("storage.cleanupIndexCancel")}</Button>}
+      <Button {...focus} variant="stop-confirm" disabled={!allowed} onClick={() => submit(port, current.request, catalogue, "apply")}>{t(v.kind === "remove" ? "storage.cleanupIndexConfirm" : v.kind === "revert" ? "storage.cleanupIndexConfirmRevert" : "storage.cleanupIndexConfirmShrink")}</Button>
+      {cancelAllowed && <Button {...focus} variant="stop-confirm" onClick={() => submit(port, current.request, catalogue, "cancel")}>{t("storage.cleanupIndexCancel")}</Button>}
     </>}
     {receipt && (receipt.ok ? <p role="status">{t(receipt.value.kind === "remove" ? "storage.cleanupIndexQueued" : receipt.value.kind === "cancel" ? "storage.cleanupIndexCancelled" : "storage.cleanupIndexAccepted")}</p> : <Notice tone="bad">{receipt.error.message}</Notice>)}
   </>}</ReviewDisclosure>;

@@ -61,7 +61,6 @@ export function transitionInstructionLayers(state: State, event: Event): { state
 export class InstructionLayers {
   readonly write = signal<WriteState>({ kind: 'done' });
   readonly publication = signal<Publication>();
-  readonly loading = signal(false);
   private readonly retained: RetainedMap<string, Extract<Publication, { rows: unknown }>>;
   private state = initialInstructionState;
   private flight?: Cancel;
@@ -98,7 +97,6 @@ export class InstructionLayers {
     batch(() => {
       this.write.value = state.write;
       this.publication.value = state.publication;
-      this.loading.value = !!state.read;
       if (read) void this.load(read);
     });
   }
@@ -153,7 +151,7 @@ export class InstructionLayers {
   submit(change: LayerWrite, selectedInstance: string): boolean {
     const demand = this.state.demand;
     const publication = this.publication.peek();
-    if (!demand || demand.instance !== selectedInstance || !publication || !('rows' in publication) || this.loading.peek() || this.operation) return false;
+    if (!demand || demand.instance !== selectedInstance || !publication || !('rows' in publication) || this.operation) return false;
     if (['writing', 'awaiting'].includes(this.write.peek().kind)) return false;
     if (change.kind !== 'add') {
       const row = resolveInstruction(publication.rows, change.row);

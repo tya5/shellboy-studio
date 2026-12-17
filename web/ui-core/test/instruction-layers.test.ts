@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
-import { readLayerPage, type InstructionLayer, type OpError } from '../../data/src';
-import { initialInstructionState, resolveInstruction, transitionInstructionLayers } from '../src/instruction-layers';
+import { flush } from '../../data/test/harness';
+import { RetainedBudget } from '../../data/src/retained-budget';
+import { readLayerPage, type InstructionLayer, type LayerWrite, type OpError } from '../../data/src';
+import { InstructionLayers, initialInstructionState, resolveInstruction, transitionInstructionLayers } from '../src/instruction-layers';
 
 it('publishes in Core order with exact scoped status, not an invented Off for an older owner', () => {
   const global = { id: 'b', owner: 'user', scope: 'global', thread_id: null, read_only: false, enabled: true, applied: false, source: { kind: 'text', text: 'Global' } };
@@ -58,4 +60,31 @@ it('unchanged and refused receipts schedule no reads and do not replace the acce
 it('resolves a new publication by identity and registration, not object identity', () => {
   expect(resolveInstruction(accepted.rows, row)).toBe(accepted.rows[0]);
   expect(resolveInstruction([{ ...row, registration: 'replacement' }], row)).toBeUndefined();
+});
+
+it('writes against the last accepted rows while a hint re-read is held; a missing row or a failed read still refuses (#532)', async () => {
+  const reads: ((outcome: unknown) => void)[] = [];
+  const writes: LayerWrite[] = [];
+  const ops = {
+    threadContext: (thread: string) => ({ threadId: thread }),
+    instructionLayers: () => new Promise(resolve => { reads.push(resolve); }),
+    writeInstruction: (change: LayerWrite) => { writes.push(change); return new Promise(() => {}); },
+  } as unknown as ConstructorParameters<typeof InstructionLayers>[0];
+  const layers = new InstructionLayers(ops, new RetainedBudget());
+  const global: InstructionLayer = { ...row, thread: undefined };
+  const settle = async (outcome: unknown) => { reads.shift()!(outcome); await flush(); };
+  layers.observe({ instance: 'owner', hint: 1 });
+  await settle({ ok: true, value: { rows: [global], next: undefined } });
+  expect(layers.publication.peek()).toMatchObject({ rows: [global] });
+  layers.observe({ instance: 'owner', hint: 2 });
+  expect(reads).toHaveLength(1);
+  expect(layers.submit({ kind: 'toggle', row: global, enabled: false }, 'owner')).toBe(true);
+  expect(writes).toHaveLength(1);
+  await settle({ ok: true, value: { rows: [], next: undefined } });
+  expect(layers.submit({ kind: 'remove', row: global }, 'owner')).toBe(false);
+  layers.observe({ instance: 'owner', hint: 3 });
+  await settle({ ok: false, error: refusal });
+  expect(layers.publication.peek()).toMatchObject({ error: refusal });
+  expect(layers.submit({ kind: 'remove', row: global }, 'owner')).toBe(false);
+  expect(writes).toHaveLength(1);
 });

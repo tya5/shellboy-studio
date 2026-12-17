@@ -5,10 +5,11 @@ import { expect, it, vi } from "vitest";
 import type { LauncherState } from "../../../data/src/protocol";
 import type { OwnerView } from "../../../data/src/store";
 import { translator } from "../../../ui-core/src/i18n";
-import { readStorage } from "../../../ui-core/src/resources";
+import type { ReadState } from "../../../ui-core/src/insights";
+import { readStorage, type StorageFacts } from "../../../ui-core/src/resources";
 import { ManagedMaintenanceReview } from "../screens/ManagedMaintenance";
 
-it.each(["en", "ja"] as const)("retires Confirm and keeps progress and outcome separate (%s)", async lang => {
+it.each(["en", "ja"] as const)("keeps Confirm across a storage re-read, retires it on a failed read, and keeps progress and outcome separate (%s)", async lang => {
   const host = document.body.appendChild(document.createElement("div"));
   const elsewhere = document.body.appendChild(document.createElement("button"));
   const t = translator(lang);
@@ -17,7 +18,7 @@ it.each(["en", "ja"] as const)("retires Confirm and keeps progress and outcome s
   const owner: OwnerView = { state: "connected", info: { protocol_version: 95, instance_id: "i1", capabilities: [] } };
   const initial: LauncherState = { phase: "running", instance_id: "i1", ready_at_ms: 1, automatic_restart_available: true, restarted_after: null, failure: null };
   let launcher = initial;
-  let storage = { loading: false, readAt: "qualified", value: readStorage({ db_bytes: 8192 }), error: undefined };
+  let storage: ReadState<StorageFacts> = { loading: false, readAt: "qualified", value: readStorage({ db_bytes: 8192 }), error: undefined };
   const inputs = () => ({ owner, lifecycle: launcher, storage, enabled: true });
   const receipts: ((result: "refused" | "uncertain" | undefined) => void)[] = [];
   const send = vi.fn((_intent: { action: "vacuum" | "clear_logs"; intent_id: string }, _instance: string, canSend: () => boolean) => {
@@ -31,9 +32,16 @@ it.each(["en", "ja"] as const)("retires Confirm and keeps progress and outcome s
     const opener = button(label)!;
     const confirm = () => button(t("storage.maintenanceRun"));
     act(() => opener.click());
-    act(() => { confirm()!.focus(); elsewhere.focus(); storage = { ...storage }; draw(); });
+    const shown = confirm()!;
+    act(() => { shown.focus(); storage = { ...storage, loading: true }; draw(); });
+    expect(confirm()).toBe(shown);
+    act(() => { storage = { ...storage, loading: false, value: readStorage({ db_bytes: 4096 }) }; draw(); });
+    expect(confirm()).toBe(shown);
+    expect(document.activeElement).toBe(shown);
+    act(() => { elsewhere.focus(); storage = { ...storage, error: { kind: "invalid_response", message: "unreadable" } }; draw(); });
     expect(confirm()).toBeUndefined();
     expect(document.activeElement).toBe(elsewhere);
+    act(() => { storage = { ...storage, error: undefined }; draw(); });
     act(() => opener.click());
     act(() => opener.click());
     act(() => { confirm()!.focus(); confirm()!.click(); });

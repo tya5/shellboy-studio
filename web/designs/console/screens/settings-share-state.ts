@@ -1,4 +1,5 @@
 import type { AppModel, MessageKey } from "../../../ui-core/src";
+import { lastAcceptedPage } from "../../../ui-core/src/accepted-page";
 import { settingsPreview, type ImportScope, type ImportedSettings, type SettingsImportFailure } from "../../../ui-core/src/settings-share";
 
 type Read = AppModel["config"]["read"]["value"];
@@ -41,7 +42,8 @@ export function projectShare(state: ShareState, input: ShareFacts) {
   const facts = read.value;
   const { file, removed, receipt, ack, skipped, refusal } = state;
   const hash = receipt?.hash;
-  const ready = supported && connected && !!facts?.file.valid && !!facts.file.contentHash && !read.error && !read.loading;
+  const accepted = lastAcceptedPage(read);
+  const ready = supported && connected && !!accepted?.file.valid && !!accepted.file.contentHash;
   const locked = !!state.request || saving;
   const plan = file && facts ? settingsPreview(file.imported, facts, removed.map(({ sourcePath }) => sourcePath)) : undefined;
   const warningIdentity = plan?.routingIdentity;
@@ -57,7 +59,7 @@ export function projectShare(state: ShareState, input: ShareFacts) {
     return source !== "env" && source !== "stored" && !skipped.includes(name);
   }) : undefined;
   const restart = !!hash && saved?.hash === hash && saved.restartRequired;
-  const invalidated = hash && !confirmed && !saving && !read.loading;
+  const invalidated = hash && !confirmed && !saving;
   const block = locked ? "activity.actionPending" : !connected ? "activity.actionDisconnected" : !ready ? "config.fileUnavailable"
     : hash ? "share.alreadyApplied" : needsConfirmation ? "share.confirmRoutingNeeded"
     : refusal?.removal || !plan?.canApply || plan.limit ? "share.resolvePreview" : undefined;

@@ -293,6 +293,25 @@ it("requires fresh routing consent and owner readback, not a successful apply re
   expect(host.textContent).toContain(t("share.keyAvailable"));
 }));
 
+it("keeps Share ready and confirmed across a held re-read; a failed read or a changed accepted hash still withholds it (#532)", () => {
+  const held = (facts: ShareFacts): ShareFacts => ({ ...facts, read: { ...facts.read, loading: true } });
+  const before = shareFacts("fresh", { connections: { proxy: { api: "responses", base_url: "https://old.test/v1" } } }, { proxy: "stored" });
+  const start = picked(before);
+  expect(projectShare(start, held(before)).ready).toBe(true);
+  const ack = transitionShare(start, before, { type: "ack", checked: true });
+  const applying = transitionShare(ack, held(before), { type: "apply" });
+  expect(applying.request).toMatchObject({ kind: "apply", plan: { hash: "fresh" } });
+  const receipt = transitionShare(applying, before, { type: "applyResult", id: applying.request!.id, result: { kind: "admitted", hash: "saved" } });
+  const after = shareFacts("saved", profile, { proxy: "stored" });
+  after.saved = { hash: "saved", field: "", path: [], undo: [], restartRequired: false };
+  expect(projectShare(receipt, after)).toMatchObject({ confirmed: true, invalidated: false });
+  expect(projectShare(receipt, held(after))).toMatchObject({ ready: true, confirmed: true, invalidated: false });
+  const failed: ShareFacts = { ...after, read: { ...after.read, error: { kind: "invalid_response", message: "unreadable" } } };
+  expect(projectShare(receipt, failed)).toMatchObject({ ready: false, confirmed: false, invalidated: true });
+  const elsewhere = { ...shareFacts("elsewhere", profile, { proxy: "stored" }), saved: after.saved };
+  expect(projectShare(receipt, held(elsewhere))).toMatchObject({ confirmed: false, invalidated: true });
+});
+
 it("applies the exact preview and sends the credential only from the confirmed key form", () => mount(async (host, draw) => {
   const currentFacts = signal(shareFacts("fresh"));
   const applyChanges = vi.fn<AppModel["config"]["applyChanges"]>();

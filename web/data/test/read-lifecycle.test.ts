@@ -222,6 +222,26 @@ it.each([
   expect(life.state.cut?.value).toEqual([3]);
 });
 
+it("keeps the accepted cut's More and Retry through a hint read; only the person's own action is busy (#532)", async () => {
+  const life = new ReadLifecycle<Rows>(() => {});
+  await life.request("hint", async () => accepted([1], 1, "old"), { newScope: true });
+  expect(indexAction(life.state, true, true, true)).toEqual({ action: "more", busy: false });
+  let settleHint!: (reply: ReadResult<Rows>) => void;
+  const hint = life.request("hint", () => new Promise(resolve => { settleHint = resolve; }), { replace: true });
+  expect(life.state.current).toBeDefined();
+  expect(indexAction(life.state, true, true, true)).toEqual({ action: "more", busy: false });
+  expect(indexAction(life.state, true, false, true)).toEqual({ action: "more", busy: false });
+  const more = life.request("extend", async () => accepted([1, 2]), {
+    action: "more", admits: state => { const shown = indexAction(state, true, true, true); return !shown.busy && shown.action === "more"; },
+  });
+  settleHint(accepted([3], 1, "next"));
+  await expect(hint).resolves.toEqual([3]);
+  await expect(more).resolves.toEqual([1, 2]);
+  life.dispatch({ type: "qualification-failed", error: { kind: "busy", message: "Refused" } });
+  void life.request("hint", () => new Promise<ReadResult<Rows>>(() => {}), { replace: true });
+  expect(indexAction(life.state, true, true, true)).toEqual({ action: "retry", busy: false });
+});
+
 it("publishes an image without losing its continuation or a pending reconcile", async () => {
   const published: Rows[] = [];
   const machine = new ReadLifecycle<Rows>(state => { if (state.cut) published.push(state.cut.value); });

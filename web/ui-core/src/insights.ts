@@ -2,6 +2,7 @@
 // opening a view or on request, never per render, and each has a stated bound.
 import { batch, computed, effect, signal, type Signal } from "@preact/signals-core";
 import { Cancel, lostConnection, memoryReadIssue, type MemoryFacts, type ModelListResult, type Operations, type OpError, type Outcome, type ReadOptions, type ThreadContext } from "../../data/src";
+import { lastAcceptedPage } from "./accepted-page";
 import {
   addCoverage,
   EMPTY_COVERAGE,
@@ -198,9 +199,9 @@ export interface ReadState<T> {
   readAt?: string;
 }
 
-/** Only the current, completed evidence can authorize a resource action. */
+/** The last accepted, completed read authorizes a resource action; Core decides from live state at commit (#532). */
 export function qualifiedResource<T>(read: ReadState<T>): T | undefined {
-  return read.readAt !== undefined && !read.loading && !read.error ? read.value : undefined;
+  return read.readAt !== undefined ? lastAcceptedPage(read) : undefined;
 }
 
 const nothing: ReadState<never> = { loading: false, value: undefined, error: undefined };

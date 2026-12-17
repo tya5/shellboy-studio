@@ -30,7 +30,7 @@ function useInstructionRead({ model, thread, revision, focus, enabled = true, ca
   useLayoutEffect(() => enabled ? () => port.observe() : undefined, [port, enabled]);
   const publication = port.publication.value;
   const props: InstructionListProps = { model, instance, thread, focus,
-    rows: enabled ? port.rows(instance, thread) : undefined, loading: enabled && port.loading.value, write: enabled ? port.write.value : undefined,
+    rows: enabled ? port.rows(instance, thread) : undefined, write: enabled ? port.write.value : undefined,
     error: enabled && !!publication && 'error' in publication, submit: change => enabled && (!canWrite || canWrite()) && !!instance && port.submit(change, instance) };
   return props;
 }
@@ -46,10 +46,10 @@ export function useThreadInstructions(input: Parameters<typeof useInstructionRea
 
 type ViewModel = Pick<Model, 't' | 'ops'>;
 type InstructionListProps = {
-  model: ViewModel; instance?: string; thread?: string; focus?: string; rows?: readonly InstructionLayer[]; loading?: boolean; error?: boolean;
+  model: ViewModel; instance?: string; thread?: string; focus?: string; rows?: readonly InstructionLayer[]; error?: boolean;
   write?: WriteState; submit(change: LayerWrite): boolean;
 };
-function useInstructionList({ model, instance, thread, focus, rows, loading = false, error = false, write = { kind: 'done' }, submit: admit }: InstructionListProps) {
+function useInstructionList({ model, instance, thread, focus, rows, error = false, write = { kind: 'done' }, submit: admit }: InstructionListProps) {
   const t = model.t.value;
   const pending = write.kind === 'writing' || write.kind === 'awaiting';
   const failure = write.kind === 'failed' || write.kind === 'unavailable' ? write : undefined;
@@ -71,7 +71,7 @@ function useInstructionList({ model, instance, thread, focus, rows, loading = fa
   }, [focus, rows]);
   const phoneOpener = useContext(PhoneSectionOpener);
   const usePaneHeading = !thread && Boolean(phoneOpener);
-  const reason = pending ? t('activity.actionPending') : loading ? t('common.loading') : !rows || error ? t('instructions.unavailable') : undefined;
+  const reason = pending ? t('activity.actionPending') : !rows || error ? t('instructions.unavailable') : undefined;
   const submit = (change: LayerWrite) => {
     if (!reason && !intentChanged && admit(change)) close();
   };

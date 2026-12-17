@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { translator } from "../../../ui-core/src";
 import { fixtureModel } from "../../../ui-core/test/fixture";
-import { readStorage } from "../../../ui-core/src/resources";
+import { readStorage, type StorageFacts } from "../../../ui-core/src/resources";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { StoragePane } from "../screens/Resources";
 import { StorageCollectionReviewView } from "../screens/StorageActions";
@@ -42,29 +42,37 @@ it("coalesces retention demand at the Storage read boundary before enabling coll
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
 });
 
-it("retires managed-image confirmation on publication change and settles only its exact attempt", () => {
+it("keeps managed-image confirmation across a re-read, withholds it on a failed read or another owner, and settles only its exact attempt", () => {
   const host = document.body.appendChild(document.createElement("div"));
   const session = new StorageReviewSession(), owner = {}, t = translator("en");
   const attempts: Attempt[] = [];
   const port = { session, owner, t, available: true, qualifies: (read: ReadState<unknown>) => qualifiedResource(read) !== undefined, send: (attempt: Attempt) => { attempts.push(attempt); } };
-  const publication = (bytes: number) => ({ loading: false, error: undefined, readAt: "2026-12-06T00:00:00Z", value: readStorage({ managed_bytes: bytes }) });
-  const show = (sample: ReturnType<typeof publication>) => act(() => render(<StorageCollectionReviewView port={port} publication={sample} category="managed" />, host));
+  const publication = (bytes: number): ReadState<StorageFacts> => ({ loading: false, error: undefined, readAt: "2026-12-06T00:00:00Z", value: readStorage({ managed_bytes: bytes }) });
+  const show = (sample: ReadState<StorageFacts>, shown = port) => act(() => render(<StorageCollectionReviewView port={shown} publication={sample} category="managed" />, host));
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => node.textContent === name);
   try {
     show(publication(8192));
     const opener = button(t("storage.cleanupManagedReview"))!;
     act(() => opener.click());
     expect(host.textContent).toContain(t("storage.cleanupManagedUnknown"));
-    act(() => button(t("storage.reclaimNow"))!.focus());
-    const current = publication(4096);
-    show(current);
+    const confirm = button(t("storage.reclaimNow"))!;
+    act(() => confirm.focus());
+    show({ ...publication(8192), loading: true });
+    expect(button(t("storage.reclaimNow"))).toBe(confirm);
+    show(publication(4096));
+    expect(button(t("storage.reclaimNow"))).toBe(confirm);
+    expect(document.activeElement).toBe(confirm);
+    expect(host.textContent).not.toContain(t("storage.cleanupRawExpired"));
+    show({ ...publication(4096), error: { kind: "invalid_response", message: "unreadable" } });
     expect(button(t("storage.reclaimNow"))).toBeUndefined();
-    expect(document.activeElement).toBe(opener);
-    act(() => button(t("storage.cleanupReviewAgain"))!.click());
-    act(() => { const confirm = button(t("storage.reclaimNow"))!; confirm.focus(); confirm.click(); });
+    expect(host.textContent).toContain(t("storage.cleanupRawExpired"));
+    show(publication(4096), { ...port, owner: {} });
+    expect(button(t("storage.reclaimNow"))).toBeUndefined();
+    show(publication(4096));
+    act(() => { const again = button(t("storage.reclaimNow"))!; again.focus(); again.click(); });
     const [attempt] = attempts;
-    expect(session.admitsSend(attempt!, { owner, publication: current })).toBe(true);
-    expect(session.admitsSend(attempt!, { owner, publication: publication(2048) })).toBe(false);
+    expect(session.admitsSend(attempt!, { owner })).toBe(true);
+    expect(session.admitsSend(attempt!, { owner: {} })).toBe(false);
     act(() => { session.accept({ type: "result", attempt: attempt!, owner, receipt: { ok: true, value: {
       kind: "managed", deleted: 2, failures: 1, refusals: ["a1: kept"], deferred: true, truncated: true,
     } } }); });

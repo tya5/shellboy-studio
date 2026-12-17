@@ -333,7 +333,7 @@ it("passes typed Consult facts through the existing create/send owner", async ()
  expect(opened).toEqual(["consult"]);
 });
 
-it("retires Raw confirmation on send, keeps the result, and requires fresh explicit evidence", () => {
+it("retires Raw confirmation on send, keeps the attempt across a re-read and the result, and requires a fresh review", () => {
  const host = document.body.appendChild(document.createElement("div"));
  const owner = {}, session = new StorageReviewSession(), t = translator("en");
  const attempts: Attempt[] = [];
@@ -349,9 +349,10 @@ it("retires Raw confirmation on send, keeps the result, and requires fresh expli
   const confirm = named(host, t("storage.cleanupRawConfirm"))!;
   act(() => { confirm.focus(); confirm.click(); });
   const [attempt] = attempts;
-  expect(session.admitsSend(attempt!, { owner, publication: initial })).toBe(true);
+  expect(session.admitsSend(attempt!, { owner })).toBe(true);
   show(next);
-  expect(session.admitsSend(attempt!, { owner, publication: next })).toBe(false);
+  expect(session.admitsSend(attempt!, { owner })).toBe(true);
+  expect(session.admitsSend(attempt!, { owner: {} })).toBe(false);
   act(() => { session.accept({ type: "result", attempt: attempt!, owner, receipt: { ok: true, value: { kind: "raw", bytes: 1024, nodes: 3, deferred: true } } }); });
   expect(document.activeElement).toBe(opener);
   expect(host.textContent).toContain(t("storage.cleanupRawCount", { count: 3 }));
@@ -446,5 +447,37 @@ it("retires stale Index confirmation with focus return and localizes shrink and 
   act(() => { session.accept({ type: "result", attempt: attempts[0]!, owner, receipt: { ok: true, value: { kind: "revert" } } }); });
   expect(document.activeElement).toBe(opener);
   expect(host.textContent).toContain(t("storage.cleanupIndexAccepted"));
+ } finally { act(() => render(null, host)); host.remove(); }
+});
+
+it("keeps the Index review and its Confirm across a held re-read and a replaced catalogue, and withholds it on a failed read", () => {
+ const host = document.body.appendChild(document.createElement("div"));
+ const owner = {}, session = new StorageReviewSession(), t = translator("en");
+ const sent: Attempt[] = [];
+ const port = { owner, session, t, available: true, qualifies: (read: ReadState<unknown>) => qualifiedResource(read) !== undefined, send: (attempt: Attempt) => { sent.push(attempt); } };
+ const listing = () => published(readIndex({ spaces: [{ space_id: "older", retained_remove_with: "index remove older" }] }));
+ const first = listing();
+ const show = (catalogue: ReadState<ReturnType<typeof readIndex>>) => act(() => render(<StorageIndexReviewView port={port} catalogue={catalogue} />, host));
+ try {
+  show(first);
+  act(() => named(host, t("storage.cleanupIndex"))!.click());
+  act(() => named(host, "older")!.click());
+  const request = session.state.peek().review!.request;
+  act(() => { session.accept({ type: "preview", request, receipt: { ok: true, value: { kind: "remove", removable: true } } }); });
+  const confirm = named(host, t("storage.cleanupIndexConfirm"))!;
+  act(() => confirm.focus());
+  show({ ...first, loading: true });
+  expect(named(host, t("storage.cleanupIndexConfirm"))).toBe(confirm);
+  expect(host.textContent).not.toContain(t("common.loading"));
+  show(listing());
+  expect(named(host, t("storage.cleanupIndexConfirm"))).toBe(confirm);
+  expect(document.activeElement).toBe(confirm);
+  expect(host.textContent).not.toContain(t("storage.cleanupPreviewExpired"));
+  show({ ...listing(), error: { kind: "invalid_response", message: "unreadable" } });
+  expect(named(host, t("storage.cleanupIndexConfirm"))).toBeUndefined();
+  expect(host.textContent).toContain(t("storage.cleanupPreviewExpired"));
+  show(listing());
+  act(() => named(host, t("storage.cleanupIndexConfirm"))!.click());
+  expect(sent.map(attempt => attempt.action)).toEqual([{ kind: "remove", space: "older" }]);
  } finally { act(() => render(null, host)); host.remove(); }
 });

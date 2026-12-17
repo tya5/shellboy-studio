@@ -217,7 +217,7 @@ const indexIdle = {
   refresh: { action: "refresh", busy: false }, offline: { action: "offline", busy: false },
 } as const;
 const indexBusy = {
-  none: { busy: true }, more: { action: "more", busy: true }, retry: { action: "retry", busy: true },
+  more: { action: "more", busy: true }, retry: { action: "retry", busy: true },
   refresh: { action: "refresh", busy: true },
 } as const;
 
@@ -226,10 +226,13 @@ export function indexAction<C>(state: Lifecycle<C>, readable: boolean, boundaryQ
 } {
   if (!readable || !canStart(state.mode)) return child && (!state.cut || state.error || state.invalidated || state.cut.cursor !== undefined)
     ? indexIdle.offline : indexIdle.none;
-  if (state.current) return indexBusy[state.current.work.request.action ?? "none"];
+  // Only the person's own action is busy. A hint read keeps the action of the last accepted cut:
+  // its continuation waits behind the read and plans from the cut that read accepts (#532).
+  const acting = state.current?.work.request.action;
+  if (acting) return indexBusy[acting];
   if (state.error) return indexIdle.retry;
   if (state.cut?.cursor === undefined) return indexIdle.none;
-  return boundaryQualified && !state.invalidated ? indexIdle.more : child ? indexIdle.none : indexIdle.refresh;
+  return (boundaryQualified || !!state.current) && !state.invalidated ? indexIdle.more : child ? indexIdle.none : indexIdle.refresh;
 }
 
 export function readActivity<C>(state: Lifecycle<C>, empty: (value: C) => boolean) {

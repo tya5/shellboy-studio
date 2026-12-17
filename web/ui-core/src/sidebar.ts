@@ -98,7 +98,7 @@ export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, fla
       for (const hint of urgencyByParent.get(parent) ?? []) {
         if (!directIds.has(hint.thread_id)) { directIds.add(hint.thread_id); addUrgency(hint); }
       }
-      return { row, occurrence, query, children, depth: ancestry.length, childAvailable: available, expanded, busy: !!(page?.loading || page?.loadingMore),
+      return { row, occurrence, query, children, depth: ancestry.length, childAvailable: available, expanded, busy: !!(page?.firstLoading || page?.action === "busy" || page?.loadingMore),
         footer: expanded && (page?.action === "more" || page?.action === "retry" || !!page?.loadingMore), page, position,
         totals: scopedTotals, awaiting };
     };

@@ -544,6 +544,38 @@ it("projects the final child continuation treeitem and focuses the first newly a
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
+it("keeps the child More continuation, its label and its action through a held hint re-read (#532)", async () => {
+  const children = Object.fromEntries(Array.from({ length: 51 }, (_, index) => {
+    const id = `child-${String(index).padStart(2, "0")}`;
+    return [id, summary(id, { parent_thread_id: "parent" })];
+  }));
+  let hold = false;
+  const childPage = (call: { command: string; args?: unknown }) => call.command === "thread.list" && (call.args as { parent?: string; count_only?: boolean }).parent === "parent" && !(call.args as { count_only?: boolean }).count_only;
+  const f = await fixtureModel({ route: "conversation", threadId: "parent", ownerResponds: call => !(hold && childPage(call)), configure(db) {
+    db.threads = { parent: summary("parent"), ...children };
+    for (const id of Object.keys(db.threads)) db.details[id] = details(id);
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  const link = (id: string) => host.querySelector<HTMLAnchorElement>(`.side-list a[href="#/conversation/${id}"]`);
+  const more = () => host.querySelector<HTMLButtonElement>('button[id^="thread-tree-more-"][role="treeitem"]');
+  try {
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: change => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
+    await act(async () => { link("parent")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>('button[aria-expanded][aria-label]:not([aria-haspopup])')!.click(); });
+    await act(async () => { await settle(f.t, f.db); });
+    const continuation = more()!;
+    const label = f.model.t.value("threads.more");
+    expect(continuation.textContent).toBe(label);
+    hold = true;
+    const reread = f.t.request("thread.list", call => childPage(call));
+    await act(async () => { f.t.push({ t: "resync" }); await reread; });
+    expect(more()).toBe(continuation);
+    expect(continuation.textContent).toBe(label);
+    expect(continuation.getAttribute("aria-disabled")).toBeNull();
+    expect(continuation.closest('[role="group"]')?.getAttribute("aria-busy")).toBeNull();
+  } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
 it("keeps status updates in place, persists child folds, and moves a pinned row only after the owner event", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.tags", "thread.cwds"], configure(db) {
     db.threads = { lead: summary("lead", { cwd: "/alpha" }), child: summary("child", { cwd: "/beta", parent_thread_id: "lead", awaiting_named_count: 1 }), other: summary("other", { cwd: "/alpha", tags: ["project"] }) };

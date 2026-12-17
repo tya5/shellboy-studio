@@ -3,7 +3,7 @@ import type { CleanupResult, Outcome } from "../../../data/src";
 
 export type Receipt = Outcome<CleanupResult>;
 export type ReviewAction = { kind: "remove"; space: string } | { kind: "run" | "revert" } | { kind: "raw" } | { kind: "managed" };
-export type Evidence = { owner: object; publication: object };
+export type Evidence = { owner: object };
 export type PreviewRequest = Evidence & { action: ReviewAction };
 export type Attempt = PreviewRequest & { mode: "apply" | "cancel" };
 export const indexStates = ["ready", "running", "failed", "already_int8", "empty", "low_room", "low_disk", "no_active_index", "no_retained_source"] as const;
@@ -22,7 +22,7 @@ export type ReviewEvent =
   | { type: "confirm"; request: PreviewRequest; current: Evidence; mode: Attempt["mode"] }
   | { type: "result"; attempt: Attempt; owner: object; receipt: Receipt };
 
-export const matchesEvidence = (a: Evidence, b: Evidence) => a.owner === b.owner && a.publication === b.publication;
+export const matchesEvidence = (a: Evidence, b: Evidence) => a.owner === b.owner;
 const count = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
 const member = <T extends string>(items: readonly T[], v: unknown) => items.find(item => item === v);
 

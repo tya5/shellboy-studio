@@ -123,6 +123,22 @@ describe("config editing", () => {
     expect(t.calls("config.get")).toHaveLength(reads + 2);
   });
 
+  it("keeps the Agent draft writable across a held re-read and withholds it after a failed read or another hash (#532)", async () => {
+    const { model, t, db } = await open();
+    model.config.observeAgentOwner({ instance: "i1", epoch: "e1" });
+    expect(model.config.agentWritable(HASH)).toBe(true);
+    t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
+    const held = t.calls("config.get").at(-1)!;
+    expect(model.config.read.peek().loading).toBe(true);
+    expect(model.config.agentWritable(HASH)).toBe(true);
+    expect(model.config.agentWritable("b".repeat(64))).toBe(false);
+    db.answered.add(held.id);
+    t.ownerError(held.id, "io_failed", "unreadable");
+    await flush();
+    expect(model.config.read.peek().error).toBeDefined();
+    expect(model.config.agentWritable(HASH)).toBe(false);
+  });
+
   it.each([true, false])("settles at ACK from a prior mark read (matches save: %s)", async matches => {
     const { model, t, db, setRead } = await open();
     const reads = t.calls("config.get").length;

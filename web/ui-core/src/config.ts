@@ -3,6 +3,7 @@
 // sent back: a value containing the placeholder never becomes a change, here or on the owner.
 import { batch, computed, signal, type Signal } from "@preact/signals-core";
 import { Cancel, type OpError, type Operations, type AgentCheckFacts, type AgentReplyResult, type DispatchHooks, type TestFacts } from "../../data/src";
+import { lastAcceptedPage } from "./accepted-page";
 import type { ConfigKey } from "./resources";
 import type { MessageKey } from "./i18n";
 
@@ -310,9 +311,9 @@ export class ConfigEditor {
   }
   agentWritable(hash: string): boolean {
     const context = this.agentContext.value;
-    const read = this.read.value;
-    return !!context && this.acceptedInstance === context.instance && !read.loading && !read.error
-      && read.value?.file.valid === true && read.value.file.contentHash === hash;
+    const facts = lastAcceptedPage(this.read.value);
+    return !!context && this.acceptedInstance === context.instance
+      && facts?.file.valid === true && facts.file.contentHash === hash;
   }
   async saveAgent(name: string, argv: string[], hash: string, adding: boolean, owner: string | undefined, onConfirmed?: () => void) {
     if (!adding) return;
@@ -494,11 +495,10 @@ export class ConfigEditor {
   connectionAdmission(name: string, kind: ConnectionActionKind, intent?: ConnectionIntent, reserved = false): ConnectionAdmission {
     const owner = this.settingsOwner.value;
     const read = this.read.value;
-    const generation = this.connectionGeneration.value;
     const facts = read.value;
     if (intent && (this.closedConnectionIntents.has(intent) || (this.presentedConfirmation.value?.intent === intent && this.presentedConfirmation.value.expired) || owner !== intent.stamp.owner || read.error)) return "expired";
     if (!owner || read.error) return "unavailable";
-    if (this.settingsPublishedOwner !== owner || read.loading || this.connectionPublished !== generation) return "waiting";
+    if (this.settingsPublishedOwner !== owner) return "waiting";
     if (intent && (!facts || !this.matchesStamp(intent, facts))) return "expired";
     const path = ["connections", name];
     const target = valueAt(facts?.file.values ?? facts?.loaded.values, path);
@@ -571,8 +571,8 @@ export class ConfigEditor {
     const owner = this.settingsOwner.value;
     const read = this.read.value;
     if (owner !== receipt.intent.stamp.owner || read.error) return "written";
-    if (this.settingsPublishedOwner === owner && !read.loading && this.connectionGeneration.value === this.connectionPublished && read.value?.file.contentHash === receipt.hash) return "confirmed";
-    if (this.settingsPublishedOwner === owner && !read.loading && this.connectionGeneration.value === this.connectionPublished && read.value?.file.contentHash !== receipt.intent.stamp.hash) return "written";
+    if (this.settingsPublishedOwner === owner && read.value?.file.contentHash === receipt.hash) return "confirmed";
+    if (this.settingsPublishedOwner === owner && read.value?.file.contentHash !== receipt.intent.stamp.hash) return "written";
     return "readback";
   }
 

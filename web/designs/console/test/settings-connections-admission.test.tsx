@@ -240,6 +240,24 @@ it.each(["check", "try"] as const)("shows Changed/Reopen for the original Agent 
   } finally { dispose(); }
 });
 
+it("keeps the Agent check ready and sends the accepted hash while a hint re-read is held, and Core's hash refusal still shows Changed (#532)", async () => {
+  const { t, tr, host, button, click, change, dispose } = await mount("en", "agent-a");
+  try {
+    const held = await change();
+    expect(host.textContent).not.toContain(tr("common.loading"));
+    expect(button(tr("agentConnection.check")).disabled).toBe(false);
+    const checkRequest = t.request("connection.test", () => true);
+    click(button(tr("agentConnection.check")));
+    const check = await checkRequest;
+    expect(check.args).toEqual({ connection: "shared", expected_hash: "A" });
+    const expiry = tr("config.targetExpired");
+    const expired = domPublication(host, () => button(tr("agentConnection.check"))?.closest('[role="region"]')?.textContent?.includes(expiry) === true);
+    t.ownerError(check.id, "operation_conflict", "Saved configuration changed", { reason: "expected_hash_changed", request_may_have_been_applied: false });
+    await expired.promise;
+    act(() => { t.ok(held.id, facts("B", "stored", "agent-a")); });
+  } finally { dispose(); }
+});
+
 it.each([true, false])("renders the optional typed auth label in agent detail: %s", async labeled => {
   const { t, tr, host, button, click, contains, dispose } = await mount("en", "agent-a");
   try {

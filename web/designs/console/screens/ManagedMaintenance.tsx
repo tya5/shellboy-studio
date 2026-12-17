@@ -42,7 +42,7 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
   const { lifecycle, owner, storage, enabled } = facts;
   const isCurrent = () => {
     const current = read();
-    return current.owner === owner && current.lifecycle === lifecycle && current.storage === storage && current.enabled === enabled;
+    return current.owner === owner && current.lifecycle === lifecycle && current.enabled === enabled;
   };
   const current = lifecycle?.maintenance;
   const operation = current?.action === action ? current : undefined;
@@ -69,8 +69,8 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
   const managed = !!instance && lifecycle?.phase === "running" && lifecycle.instance_id === instance
     && enabled;
   const available = managed && qualifiedResource(storage) !== undefined;
-  const [review, setReview] = useState<{ owner: typeof owner; storage: typeof storage }>();
-  const qualified = available && review?.owner === owner && review.storage === storage;
+  const [review, setReview] = useState<{ owner: typeof owner }>();
+  const qualified = available && review?.owner === owner;
   const confirming = qualified && status !== "pending" && !maintenanceActive(current);
   const opener = useRef<HTMLButtonElement>(null);
   const focusedConfirm = useRef(false);
@@ -83,7 +83,7 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
   }, [confirming]);
   const visible = available || waiting || !!operation;
   return <StorageReview label={label} opener={opener} forceOpen={!!operation} onToggle={open => {
-    setReview(open && available ? { owner, storage } : undefined);
+    setReview(open && available ? { owner } : undefined);
     if (open) setRefused(undefined);
   }}>
     {children}
