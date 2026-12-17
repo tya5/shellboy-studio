@@ -84,6 +84,34 @@ it("keeps the committed value when an older re-read arrives after it", async () 
   } finally { model.dispose(); data.stop(); }
 });
 
+it("awaits a pending hint's re-read before the committed value allows the next edit, matching or not", async () => {
+  const { t, model, data, db, hold } = await pickerFixture();
+  try {
+    const first = t.request("thread.set", () => true);
+    const done = model.selectPickerModel({ connection: "provider", model: "next" });
+    const call = await first;
+    t.ok(call.id, committed(2, "next"));
+    await done;
+    expect(model.handle.value?.captureSavedSettings()?.isCurrent()).toBe(true);
+    hold(true);
+    const reread = t.request("thread.get", () => true);
+    t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
+    const held = await reread;
+    expect(model.handle.value?.captureSavedSettings()).toBeUndefined();
+    const second = t.request("thread.set", () => true);
+    const next = model.selectPickerModel({ connection: "provider", model: "before" });
+    expect(t.calls("thread.set")).toHaveLength(1);
+    // The re-read settles at the older revision: it does not match, and the edit still goes out.
+    t.ok(held.id, { ...db.details.lead!, detail_revision: 1, model: "before" });
+    const sent = await second;
+    expect(sent.args).toMatchObject({ model: "before" });
+    t.ok(sent.id, committed(3, "before"));
+    await next;
+    expect(model.modelPicker.value.error).toBeUndefined();
+    expect(model.handle.value?.savedSettings.value).toMatchObject({ model: "before", detail_revision: 3 });
+  } finally { model.dispose(); data.stop(); }
+});
+
 const owner = { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities } } as const;
 const scope = { route: { view: "conversation", threadId: "lead" }, owner, handle: { threadId: "lead" } } as unknown as PickerScope;
 const demand = (connections: Record<string, "agent" | "http">, status: "ready" | "pending" | "unavailable" = "ready") => ({

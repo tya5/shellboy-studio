@@ -110,11 +110,7 @@ function HeaderEditor({ handle, cwd, title, model, actions, titleButton, fallbac
       setDraft(attempt);
       const title = reset ? "" : attempt.value.trim();
       return ops.threadSetTitle(attempt.threadId, title, undefined, receipt && { canSend: receipt.isCurrent, onSent() {} });
-    }, result => {
-      // The committed answer is the saved title; no re-read is needed to show it (#527).
-      if (result.ok && result.value.thread_id === attempt.threadId) receipt?.commit(result.value);
-      setDraft(current => current !== attempt ? current : result.ok ? undefined : { ...attempt, busy: false, error: result.error.message });
-    });
+    }, result => setDraft(current => current !== attempt ? current : result.ok ? undefined : { ...attempt, busy: false, error: result.error.message }));
   };
   const opener = edit?.opener;
   const editorLabel = t(editor === "cwd" ? "header.directory" : "header.rename");

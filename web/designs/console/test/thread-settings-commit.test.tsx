@@ -28,7 +28,6 @@ async function panel() {
 }
 
 const edits = [
-  ["cwd", "/home/me/elsewhere", "/home/me/elsewhere", "/home/me/elsewhere"],
   ["max_tokens", "4096", 4096, "4,096"],
   ["auto_compact_at", "150000", 150000, "150000"],
   ["auto_compact_target_percent", "40", 40, "40"],
@@ -36,6 +35,7 @@ const edits = [
   ["spill", "on", true, "On"],
 ] as const;
 
+// Core advances detail_revision by one for an actual change to these overrides (protocol.md:1074).
 it.each(edits)("shows the committed %s answer with no re-read", async (field, wire, value, shown) => {
   const { t, db, model, row } = await panel();
   const label = model.t.value("threadSettings.changeNamed", { field: row(field).querySelector("dt")!.textContent! });
@@ -51,20 +51,6 @@ it.each(edits)("shows the committed %s answer with no re-read", async (field, wi
   expect(t.calls("thread.get")).toHaveLength(reads);
   const text = row(field).textContent!;
   expect(text.includes(shown) || row(field).querySelector(`[title="${shown}"]`) !== null).toBe(true);
-});
-
-it("shows the committed title answer with no re-read", async () => {
-  const { t, db, row } = await panel();
-  act(() => row("title").querySelector("button")!.click());
-  const input = host!.querySelector<HTMLInputElement>("dialog[open] input")!;
-  act(() => { input.value = "Renamed"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-  await act(async () => { host!.querySelector<HTMLButtonElement>('dialog[open] button[type="submit"]')!.click(); });
-  const call = t.calls("thread.set").at(-1)!;
-  expect(call.args).toEqual({ thread_id: "lead", title: "Renamed" });
-  const reads = t.calls("thread.get").length;
-  await act(async () => { t.ok(call.id, { ...db.details.lead, title: "Renamed", detail_revision: 2 }); await flush(); });
-  expect(t.calls("thread.get")).toHaveLength(reads);
-  expect(row("title").textContent).toContain("Renamed");
 });
 
 it("shows the committed inherited value after a reset with no re-read", async () => {
