@@ -4,6 +4,7 @@ import { signal } from '@preact/signals-core';
 import { act } from 'preact/test-utils';
 import { render } from '../../../test/mounted-render';
 import { domPublication } from '../../../test-support/dom-publication';
+import { signalArrival } from '../../../test-support/signal-arrival';
 import { expect,it } from 'vitest';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
 import { loadPrefs } from '../../../ui-core/src/prefs';
@@ -229,10 +230,11 @@ it('retains the accepted Settings values without a support notice while the refr
   expect(rename?.querySelector('[role=alert]')?.textContent).toContain(t('threadSettings.saveNotReady'));
   expect(rename?.querySelector('input')?.value).toBe('Accepted title');
   expect(writes(resetTitle)).toHaveLength(0);
-  const replaced = domPublication(host, () => title()?.includes('Replacement title') === true);
+  // The held detail read settles; the title row keeps the summary's title, which this detail cannot change.
+  const replaced = signalArrival(() => r.model.handle.value?.captureSavedSettings()?.isCurrent() ? true : undefined);
   r.db.details.lead = { ...r.db.details.lead!, title:'Replacement title' };
-  await act(async () => { r.t.ok(held.id,r.db.details.lead!); });
-  await replaced.promise;
+  await act(async () => { r.t.ok(held.id,r.db.details.lead!); await replaced.promise; });
+  expect(title()).toContain('Accepted title');
   expect(enabled(change())).toBe(true);
   expect(writes(undoTokens)).toHaveLength(0);
   expect(writes(saveDraft)).toHaveLength(0);

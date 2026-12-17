@@ -47,7 +47,8 @@ Thread Settings uses the selected handle’s saved settings. The committed
 to that same owner by revision, so the new value shows without waiting for a
 change/resync read; an older read never replaces it. The working folder waits for
 the readback until Core #719 covers it. The title is a summary field: the header
-shows it from the canonical row, which the summary after-image updates.
+and the Settings title row both show it from the canonical row, which the summary
+after-image updates.
 While that answer is newer than the detail read, its effective values show the inherited default.
 Undo restores the observed raw field only while the saved value still matches. The title
 row cannot Undo because Core publishes the display title, not its raw override.

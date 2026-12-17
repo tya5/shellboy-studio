@@ -17,11 +17,11 @@ export type SettingsDestination = { instance?: string; thread: string; field: Fi
 type Row<F extends FieldName = FieldName> = { field: F; label: MessageKey; own: Value; inherited?: Value; defaultable?: boolean };
 const settingId = (field: FieldName | "instructions") => `thread.${field}`;
 
-function rows(details: ThreadDetails, saved: Partial<SavedThreadSettings>) {
+function rows(details: ThreadDetails, saved: Partial<SavedThreadSettings>, title = saved.title) {
   // A committed answer newer than the detail read also carries the newer effective values.
   const d = readThreadSettings((saved.detail_revision ?? -1) > (details.detail_revision ?? -1) ? saved : details, saved);
   return [
-      { field: "title", label: "threadSettings.title", own: saved.title },
+      { field: "title", label: "threadSettings.title", own: title },
       { field: "cwd", label: "threadSettings.cwd", own: d.cwd },
       { field: "connection", label: "model.connection", own: d.connection },
       { field: "model", label: "details.model", own: d.model },
@@ -42,6 +42,7 @@ type ThreadSettingsModel = PathPickerModel & {
   data: Pick<AppModel["data"], "capabilities">;
   ops: Pick<AppModel["ops"], "setThreadSetting">;
   handle: { peek(): { threadId: string } | undefined };
+  rowById: AppModel["rowById"];
 };
 
 export function useThreadSettingsPanel({ model, details, saved, action, cwdSupported, destination, onChangeOwner, readOnly }: { model: ThreadSettingsModel; readOnly?: boolean; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; cwdSupported?: boolean; destination?: SettingsDestination | undefined; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
@@ -64,7 +65,9 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
   const offered = model.data.capabilities.value.includes("thread.settings");
   const enabled = !readOnly && connected && offered;
   const unavailable = connected ? offered ? undefined : t("threadSettings.unavailable") : t("activity.actionDisconnected");
-  const [title, cwd, connection, chosenModel, effort, maxTokens, compactAt, compactPercent, maxChars, spill] = rows(details, saved);
+  // The title is a summary fact: read it from the canonical row, as the header does, when the row is present.
+  const summaryTitle = model.rowById.value.get(details.thread_id)?.summary.title;
+  const [title, cwd, connection, chosenModel, effort, maxTokens, compactAt, compactPercent, maxChars, spill] = rows(details, saved, summaryTitle ?? saved.title);
   const options = { model, details, saved, action, enabled, unavailable, highlight };
   const directory = useThreadSetting({ ...options, row: cwd, cwdSupported });
   const tokens = useThreadSetting({ ...options, row: maxTokens });
