@@ -83,7 +83,8 @@ export function currentDetail(s: ObservationState, receipt: EntryReceipt, now: E
 const savedSettingFields = ["connection", "model", "effort", "agents_path", "cwd", "title", "auto_compact_at",
   "auto_compact_target_percent", "summary_max_chars", "max_tokens", "spill"] as const;
 export type SavedThreadSettings = Pick<ThreadDetails, typeof savedSettingFields[number]> & { detail_revision: number };
-type SavedSettingsReceipt = { ownerEpoch: number; token: object; source: ThreadDetails & { detail_revision: number } };
+/** `committed` marks the owner's own `thread.set` answer: it is its own proof until a newer revision is seen. */
+type SavedSettingsReceipt = { ownerEpoch: number; token: object; source: ThreadDetails & { detail_revision: number }; committed?: true };
 
 export function qualifyObservedSettings(s: ObservationState, epoch: number, revision: number | undefined): ObservationState {
   const source = s.detail.value;
@@ -103,7 +104,7 @@ export function commitSavedSettings(s: ObservationState, epoch: number, details:
   if (s.lifetime === "closed" || revision === undefined || !Number.isSafeInteger(revision) || revision < 0) return s;
   const retained = s.savedSettings?.ownerEpoch === epoch ? s.savedSettings : undefined;
   if (retained && retained.source.detail_revision >= revision) return s;
-  return { ...s, savedSettings: { ownerEpoch: epoch, token: {}, source: details as SavedSettingsReceipt["source"] }, savedSettingsCurrent: false };
+  return { ...s, savedSettings: { ownerEpoch: epoch, token: {}, source: details as SavedSettingsReceipt["source"], committed: true }, savedSettingsCurrent: false };
 }
 
 export function settleDetail(s: ObservationState, receipt: EntryReceipt & { hint: number }, now: EntryScope, out: Outcome<ThreadDetails>) {
