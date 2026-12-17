@@ -28,7 +28,7 @@ export function LayoutSeparator({ side, label, controls, width, min, max, disabl
   const direction = side === "left" ? 1 : -1;
   const update = (next: number) => onWidth(Math.min(max, Math.max(min, next)));
   return <div class="layout-separator" data-edge={side} role="separator" aria-orientation="vertical"
-    aria-label={label} aria-controls={controls} aria-valuemin={min} aria-valuemax={max} aria-valuenow={width} tabIndex={0}
+    aria-label={label} aria-controls={controls} aria-valuemin={min} aria-valuemax={Number.isFinite(max) ? max : undefined} aria-valuenow={width} tabIndex={0}
     onPointerDown={event => {
       if (drag.current || !event.isPrimary || event.button !== 0) return;
       event.preventDefault();

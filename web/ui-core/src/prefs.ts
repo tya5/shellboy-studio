@@ -45,19 +45,17 @@ export interface DesignChoice {
 
 /** Falls back field by field: a removed design or a damaged value never blocks startup. */
 export const SIDEBAR_WIDTH_MIN = 220;
-export const SIDEBAR_WIDTH_MAX = 420;
 export const SIDEBAR_WIDTH_DEFAULT = 260;
 
 export function readSidebarWidth(v: unknown): number {
-  return typeof v === "number" && Number.isFinite(v) ? Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, v)) : SIDEBAR_WIDTH_DEFAULT;
+  return typeof v === "number" && Number.isFinite(v) ? Math.max(SIDEBAR_WIDTH_MIN, v) : SIDEBAR_WIDTH_DEFAULT;
 }
 
 export const RIGHT_PANEL_WIDTH_MIN = 280;
-export const RIGHT_PANEL_WIDTH_MAX = 480;
 export const RIGHT_PANEL_WIDTH_DEFAULT = 340;
 
 export function readRightPanelWidth(v: unknown): number {
-  return typeof v === "number" && Number.isFinite(v) ? Math.min(RIGHT_PANEL_WIDTH_MAX, Math.max(RIGHT_PANEL_WIDTH_MIN, v)) : RIGHT_PANEL_WIDTH_DEFAULT;
+  return typeof v === "number" && Number.isFinite(v) ? Math.max(RIGHT_PANEL_WIDTH_MIN, v) : RIGHT_PANEL_WIDTH_DEFAULT;
 }
 
 const validWeight = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
