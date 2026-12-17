@@ -155,7 +155,8 @@ function useThreadSetting({ model, row, details, saved, action, enabled, unavail
     const result = rows(out.value, out.value).find(r => r.field === row.field);
     setSettle({ expected: result?.own, previous: row.own, before: saved });
     // The committed answer is the saved value; no re-read is needed to show it (#527).
-    action.commit(out.value);
+    // `detail_revision` does not cover cwd yet (Core #719), so cwd keeps waiting for the readback.
+    if (row.field !== "cwd") action.commit(out.value);
     close();
   };
   const displayed = shown === unreadable ? t("common.notReadable") : typeof shown === "boolean" ? t(shown ? "config.on" : "config.off")
