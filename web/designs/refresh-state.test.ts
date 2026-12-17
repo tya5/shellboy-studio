@@ -5,9 +5,16 @@ import { expect, it } from "vitest";
 
 /**
  * Tripwire for the #202 / #530 class: a refresh in flight is not a display state.
- * Every read of `.loading` or `.stale` in Studio's model and screens is listed here with the reason it
+ * Every read of `loading` or `stale` in Studio's model and screens is listed here with the reason it
  * does not turn a refresh into a visible state. A new read fails this test: decide from the accepted page
  * through `lastAcceptedPage` (or the section's `panelReadStatus`) instead, or add a row with its reason.
+ *
+ * What it counts: property reads (`x.loading`, `x?.stale`) and destructured reads in `const/let/var { … } =`,
+ * `function f({ … })` and `({ … }) =>` patterns, including renames (`{ loading: busy }`).
+ * What it does not catch: flags derived under another name (`busy`, `refreshing`, `indexBusy`,
+ * `firstLoading`, `actionBusy`) and their uses; destructuring nested deeper than one brace level or
+ * assigned outside those patterns; `web/data/src`, which produces these flags. Counts are per file,
+ * so one added read can hide behind one removed read in the same file.
  */
 const READS: Record<string, readonly [count: number, reason: string]> = {
   "ui-core/src/apps.ts": [2, "busy/loading only before the first accepted page or for an explicit refresh"],
@@ -23,16 +30,17 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "ui-core/src/sidebar.ts": [1, "pending #532: child continuation footer busy may relabel or hide More during a hint re-read"],
   "ui-core/src/window.ts": [1, "message body read completeness"],
   "designs/console/screens/App.tsx": [3, "first load (`!loaded`); child continuation footer is pending #532"],
+  "designs/console/screens/AppFrame.tsx": [2, "props that receive first-load flags only (`!loaded && loading`)"],
   "designs/console/screens/Apps.tsx": [1, "first load (`!loaded`)"],
   "designs/console/screens/Awaiting.tsx": [1, "Refresh waits only for first load, an explicit Refresh or More"],
   "designs/console/screens/Branches.tsx": [1, "first load of the family"],
-  "designs/console/screens/Conversation.tsx": [17, "body/output reads; first load through panelReadStatus; card membership waits for an accepted complete cut"],
+  "designs/console/screens/Conversation.tsx": [18, "body/output reads (incl. destructured shell output `loading`); first load through panelReadStatus; card membership waits for an accepted complete cut; For you coverage reads only before the first accepted page or for an explicit More"],
   "designs/console/screens/EnrolledInbox.tsx": [2, "first load (`!loaded`)"],
   "designs/console/screens/Inbox.tsx": [4, "first load (`!loaded`)"],
-  "designs/console/screens/Instructions.tsx": [1, "pending #532: Instructions shows a Reading reason during a re-read"],
-  "designs/console/screens/LargeThreads.tsx": [2, "own `stale`: the list changed since a manual cut"],
+  "designs/console/screens/Instructions.tsx": [2, "pending #532: Instructions shows a Reading reason during a re-read (destructured `loading` prop)"],
+  "designs/console/screens/LargeThreads.tsx": [3, "own `stale`: the list changed since a manual cut; destructured `loading` is the explicit manual page read (hints only set `stale`)"],
   "designs/console/screens/OwnerSwitch.tsx": [2, "approved RemoteThreadList Reload blocker; first load (`!loaded`)"],
-  "designs/console/screens/Resources.tsx": [6, "first load (no read time) and Retry after a failure"],
+  "designs/console/screens/Resources.tsx": [8, "first load (no read time) and Retry after a failure; Head destructures that `loading`"],
   "designs/console/screens/RollingOverview.tsx": [2, "bucket ranking for other bounds or after a failure"],
   "designs/console/screens/SettingsConfig.tsx": [1, "first load (no facts)"],
   "designs/console/screens/SettingsView.tsx": [2, "first load (no facts)"],
@@ -48,11 +56,21 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
 
 const web = resolve(import.meta.dirname, "..");
 
+const BRACES = String.raw`\{((?:[^{}]|\{[^{}]*\})*)\}`;
+const DESTRUCTURING = [
+  new RegExp(String.raw`(?:const|let|var)\s*` + BRACES + String.raw`\s*=`, "g"),
+  new RegExp(String.raw`function\s*\w*\s*\(\s*` + BRACES, "g"),
+  new RegExp(String.raw`\(\s*` + BRACES + String.raw`\s*(?::[^)]*)?\)\s*(?::[^=]*)?=>`, "g"),
+];
+
 function readsIn(path: string): number {
   const source = readFileSync(path, "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "")
     .replace(/(["'`])(?:\\.|(?!\1)[^\\\n])*\1/g, '""');
-  return (source.match(/[\w)\]?]\.(?:loading|stale)\b/g) ?? []).length;
+  const access = (source.match(/[\w)\]?]\.(?:loading|stale)\b/g) ?? []).length;
+  const destructured = DESTRUCTURING.flatMap(pattern => [...source.matchAll(pattern)])
+    .reduce((n, match) => n + (match[1]!.match(/(?<![\w.$])(?:loading|stale)\b(?=\s*(?:[,:=]|$))/g) ?? []).length, 0);
+  return access + destructured;
 }
 
 function scan(dir: string, out: Record<string, number>): Record<string, number> {
