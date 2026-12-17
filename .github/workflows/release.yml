@@ -173,21 +173,22 @@ jobs:
         env:
           STUDIO_BINARY: ${{ steps.studio.outputs.binary }}
         run: '"$STUDIO_BINARY" --version'
-      - name: Build bundled Core for the Linux desktop AppImage
+      - name: Bundle the published Core release asset for the Linux desktop AppImage
         if: matrix.archive == 'AppImage'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           core_pin=$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["dependencies"]["shellboy"]["rev"])')
           owner="$RUNNER_TEMP/linux-owner-source"
+          assets="$RUNNER_TEMP/linux-core-assets"
           git init "$owner"
           git -C "$owner" remote add origin https://github.com/tya5/shellboy
           git -C "$owner" fetch --depth 1 origin "$core_pin"
           git -C "$owner" checkout --detach "$core_pin"
           python tools/verify-desktop-core.py --owner "$owner" --release
-          cargo +1.99.1 install --target-dir "$GITHUB_WORKSPACE/target" --locked --path "$owner" --root "$RUNNER_TEMP/linux-owner" --target "$RELEASE_TARGET"
+          python tools/fetch-core-release.py --target "$RELEASE_TARGET" --out "$RUNNER_TEMP/linux-owner" --assets "$assets"
           "$RUNNER_TEMP/linux-owner/bin/shellboy" --version > "$RUNNER_TEMP/linux-owner-version.txt"
-          python tools/verify-desktop-core.py --owner "$owner" --release --binary-version "$RUNNER_TEMP/linux-owner-version.txt"
+          python tools/verify-desktop-core.py --owner "$owner" --release --target "$RELEASE_TARGET" --core-assets "$assets" --binary-version "$RUNNER_TEMP/linux-owner-version.txt"
       - name: Build and smoke desktop AppImage
         if: matrix.archive == 'AppImage'
         env:

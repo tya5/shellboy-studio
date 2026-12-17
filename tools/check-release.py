@@ -63,6 +63,7 @@ def main():
     subprocess.run([sys.executable, str(ROOT / ".github/scripts/test-packaging-proof.py")], check=True)
     subprocess.run([sys.executable, str(ROOT / "tools/test-exact-owner.py")], check=True)
     subprocess.run([sys.executable, str(ROOT / "tools/test-owner-binary-cache.py")], check=True)
+    subprocess.run([sys.executable, str(ROOT / "tools/test-core-release.py")], check=True)
     subprocess.run([sys.executable, str(ROOT / "tools/test-macos-package.py")], check=True)
     if sys.platform == "linux":
         subprocess.run([sys.executable, str(ROOT / "tools/test-linux-package.py")], check=True)
