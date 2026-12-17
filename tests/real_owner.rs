@@ -4952,7 +4952,7 @@ async fn managed_png_composer_commands_reach_the_pinned_owner() {
     assert_eq!(std::fs::read(path).unwrap(), png);
     let submit = call("draft.submit", json!({"thread_id":thread,"create":{},"deliver":"next","draft":{
         "draft_id":draft_id,"revision":0,"text":"PNG\u{fffc}","cursor":6,
-        "attachments":[{"id":image["id"],"path":path,"kind":"image","state":"ready","position":3}],"folds":[],"literal_paste":false
+        "attachments":[{"id":image["id"],"kind":"image","state":"ready","position":3}],"folds":[],"literal_paste":false
     }})).await;
     let listed = call("attachment.list", json!({"thread_id":thread,"limit":50})).await;
     let [saved] = listed["items"].as_array().unwrap().as_slice() else {
