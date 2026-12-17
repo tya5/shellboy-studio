@@ -944,10 +944,16 @@ describe('right panel purpose',()=>{
    expect(row()?.textContent).toContain('Pending fixture message');
    expect(count()).toBe('1');
    expect(count()).toBe(sectionCount());
+   const queued=()=>f.host.querySelector('[data-canonical-queued="pending"]')?.outerHTML;
+   const accepted=queued();
+   expect(accepted).toContain(text('work.cancel'));
+   expect(accepted).not.toContain(text('activity.actionRefused'));
    f.db.work.lead=[];
    const workRead = threadRead(f, 'status');
    act(hint);
    const refresh = await workRead;
+   // A Work refresh in flight changes nothing visible on the held row (#530).
+   expect(queued()).toBe(accepted);
    expect(row()?.textContent).toContain('Pending fixture message');
    expect(count()).toBe('1');
    expect(count()).toBe(sectionCount());
@@ -958,9 +964,8 @@ describe('right panel purpose',()=>{
    const canonical=f.host.querySelector<HTMLElement>('[data-canonical-queued="pending"]')!;
    expect(document.activeElement).toBe(canonical);
    const cancel=[...canonical.querySelectorAll<HTMLButtonElement>('button')].find(item=>item.textContent===text('work.cancel'));
-   expect(cancel?.getAttribute('aria-disabled')).toBe('true');
-   expect(document.getElementById(cancel!.getAttribute('aria-describedby')!)?.textContent).toBe(text('activity.actionRefused'));
-   await act(async()=>cancel!.click());
+   expect(cancel?.getAttribute('aria-disabled')).not.toBe('true');
+   expect(canonical.textContent).not.toContain(text('activity.actionRefused'));
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!.click());
    const reopened=f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]')!;
    expect(reopened.open).toBe(true);
@@ -975,6 +980,27 @@ describe('right panel purpose',()=>{
    expect(row()).toBeNull();
    expect(count()).toBeUndefined();
    expect(f.host.querySelector('#panel-page-work:not([hidden])')!.querySelector(`button[aria-label="${text('activity.runningActions')}"]`)).not.toBeNull();
+  } finally {f.model.dispose();f.data.stop();}
+ });
+
+ it('still refuses the held Cancel when the Work read fails', async () => {
+  const f=await setup(undefined, undefined, "header");
+  const hint=()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
+  const text=f.model.t.value;
+  const cancel=()=>[...f.host.querySelectorAll<HTMLButtonElement>('[data-canonical-queued="pending"] button')].find(item=>item.textContent===text('work.cancel'));
+  try {
+   f.db.bodies.pending='Pending fixture message';
+   f.db.work.lead=[{kind:'message',id:'pending',message_id:'pending',thread_id:'lead',state:'held'}];
+   await act(async()=>{hint();});
+   await observePublication(f.host, () => !!cancel());
+   expect(cancel()!.getAttribute('aria-disabled')).not.toBe('true');
+   const workRead = threadRead(f, 'status');
+   act(hint);
+   const failed = await workRead;
+   expect(cancel()!.getAttribute('aria-disabled')).not.toBe('true'); // in flight: not the refusal
+   await act(async () => f.t.ownerError(failed.id, 'internal', 'work read failed'));
+   await observePublication(f.host, () => cancel()?.getAttribute('aria-disabled') === 'true');
+   expect(document.getElementById(cancel()!.getAttribute('aria-describedby')!)?.textContent).toBe(text('activity.actionRefused'));
   } finally {f.model.dispose();f.data.stop();}
  });
 
