@@ -9,6 +9,8 @@ Conversation title, owner status, and desktop actions. Design system v2 header: 
 
 Only the phone Conversation header overflow overrides the shared row-action size and hit-inset tokens. It reserves a 44 × 44 CSS px layout slot (`size-touch`) with a small hit inset for the rounded corners, rather than keeping a compact button and extending only its hit region. Desktop overflow and row actions elsewhere keep their shared geometry.
 
+The title is one line at every width: the title slot (`conversation-header-name`) is nowrap and ellipsized like the folder, and the header stays one row tall. When space runs out the folder shrinks before the title; the status lane and actions keep their reserved space. The title never wraps to a second line. The full text is offered through the shared truncation Tooltip ([Studio #541](https://github.com/tya5/shellboy-studio/issues/541)).
+
 Styles: style.css in this directory.
 
 Status uses a reserved caption lane on desktop and a mark-width lane on phone; it does not size the adjacent title or actions.
