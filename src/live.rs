@@ -10,6 +10,7 @@
 //! of text counting `DELTA_OVERHEAD` per delta, oldest whole deltas dropped first. Per tab the
 //! cost is one `Seen` per watched Thread (at most `hub::MAX_WATCH`) and one dirty mark each.
 use serde::Serialize;
+use shellboy_protocol::history_reply::ReplyPosition;
 use std::collections::{BTreeMap, VecDeque};
 
 pub const MAX_ATTEMPTS: usize = 16;
@@ -41,6 +42,10 @@ pub struct Entry {
     pub reply_id: Option<String>,
     pub input_through_node_id: Option<String>,
     pub input_operation_id: Option<String>,
+    /// Core's placement of the reply at the reservation commit, valid only at its revision (#538).
+    pub position: Option<ReplyPosition>,
+    /// The placement moved after this page's cut; a later page carries the new one.
+    pub position_superseded: bool,
     /// Text after the caller's position was lost.
     pub gap: bool,
     pub deltas: Vec<Delta>,
@@ -51,6 +56,10 @@ struct Attempt {
     reply_id: Option<String>,
     input_through_node_id: Option<String>,
     input_operation_id: Option<String>,
+    position: Option<ReplyPosition>,
+    position_superseded: bool,
+    /// Changes whenever the owner's placement for this reply changes.
+    placed: u64,
     /// Changes whenever earlier text may no longer line up (new attempt, or a gap).
     epoch: u64,
     gap: bool,
@@ -81,6 +90,7 @@ impl Attempt {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Seen {
     epoch: u64,
+    placed: u64,
     end: u64,
 }
 
@@ -93,6 +103,8 @@ pub enum Out {
         reply_id: Option<String>,
         input_through_node_id: Option<String>,
         input_operation_id: Option<String>,
+        position: Option<ReplyPosition>,
+        position_superseded: bool,
         gap: bool,
         deltas: Vec<Delta>,
     },
@@ -147,6 +159,9 @@ impl Store {
                         reply_id: entry.reply_id,
                         input_through_node_id: entry.input_through_node_id,
                         input_operation_id: entry.input_operation_id,
+                        position: entry.position.clone(),
+                        position_superseded: entry.position_superseded,
+                        placed: 0,
                         epoch: self.next_epoch,
                         gap: entry.gap,
                         deltas: VecDeque::new(),
@@ -157,6 +172,15 @@ impl Store {
                 changed.push(entry.thread_id.clone());
             }
             if let Some(attempt) = self.attempts.get_mut(&entry.thread_id) {
+                if same
+                    && (attempt.position != entry.position
+                        || attempt.position_superseded != entry.position_superseded)
+                {
+                    attempt.position = entry.position;
+                    attempt.position_superseded = entry.position_superseded;
+                    attempt.placed += 1;
+                    changed.push(entry.thread_id.clone());
+                }
                 let mut grew = false;
                 for delta in entry.deltas {
                     grew |= attempt.push(delta);
@@ -184,6 +208,7 @@ impl Store {
             });
         };
         let fresh = seen.is_none_or(|s| s.epoch != attempt.epoch);
+        let moved = seen.is_some_and(|s| s.placed != attempt.placed);
         let from = if fresh { 0 } else { seen.map_or(0, |s| s.end) };
         let lost = !fresh && attempt.deltas.front().is_some_and(|d| d.offset > from);
         let deltas: Vec<Delta> = attempt
@@ -192,11 +217,12 @@ impl Store {
             .filter(|d| fresh || lost || d.end() > from)
             .cloned()
             .collect();
-        if !fresh && !lost && deltas.is_empty() {
+        if !fresh && !lost && !moved && deltas.is_empty() {
             return None;
         }
         *seen = Some(Seen {
             epoch: attempt.epoch,
+            placed: attempt.placed,
             end: attempt.end,
         });
         Some(Out::Text {
@@ -205,6 +231,8 @@ impl Store {
             reply_id: attempt.reply_id.clone(),
             input_through_node_id: attempt.input_through_node_id.clone(),
             input_operation_id: attempt.input_operation_id.clone(),
+            position: attempt.position.clone(),
+            position_superseded: attempt.position_superseded,
             gap: if fresh { attempt.gap } else { lost },
             deltas,
         })
@@ -229,6 +257,8 @@ mod tests {
             reply_id: None,
             input_through_node_id: None,
             input_operation_id: None,
+            position: None,
+            position_superseded: false,
             gap,
             deltas,
         }
@@ -317,6 +347,49 @@ mod tests {
             deltas.iter().map(|d| d.text.len() + 40).sum::<usize>()
                 <= MAX_ATTEMPT_BYTES + big.len()
         );
+    }
+
+    #[test]
+    fn a_declaration_and_each_moved_placement_reach_the_tab_with_no_text() {
+        let mut s = Store::default();
+        let mut seen = None;
+        let at = |revision, ordinal| Some(ReplyPosition { revision, ordinal });
+        let declared = |position: Option<ReplyPosition>, superseded: bool| Entry {
+            reply_id: Some("r".into()),
+            position,
+            position_superseded: superseded,
+            ..e("t", "a", false, vec![])
+        };
+        s.apply(vec![declared(at(5, 5), false)], false);
+        let Some(Out::Text {
+            position, deltas, ..
+        }) = s.out("t", &mut seen)
+        else {
+            panic!()
+        };
+        assert_eq!((position, deltas.len()), (at(5, 5), 0));
+        assert!(s.apply(vec![declared(at(5, 5), false)], false).is_empty());
+        assert_eq!(
+            s.out("t", &mut seen),
+            None,
+            "an unmoved placement is not resent"
+        );
+        assert_eq!(s.apply(vec![declared(None, true)], false), ["t"]);
+        let Some(Out::Text {
+            position,
+            position_superseded,
+            gap,
+            ..
+        }) = s.out("t", &mut seen)
+        else {
+            panic!()
+        };
+        assert_eq!((position, position_superseded, gap), (None, true, false));
+        s.apply(vec![declared(at(6, 6), false)], false);
+        let Some(Out::Text { position, .. }) = s.out("t", &mut seen) else {
+            panic!()
+        };
+        assert_eq!(position, at(6, 6));
     }
 
     #[test]

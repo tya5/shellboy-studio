@@ -1304,7 +1304,8 @@ export class ShellboyData {
             });
             entry.historyOffer = undefined;
           }
-          if (entry) void this.requestThread(id, !offer && !ends, true);
+          // An unmoved selected-path revision means no saved node changed: nothing to read (#538).
+          if (entry) void this.requestThread(id, !offer && !ends && !f.history_unchanged?.includes(id), true);
         }
         const inboxIds = this.inboxThreadIdsSig.peek();
         const indexed = new Set(this.listRefs ? this.indexEntries().flatMap(target => target.state.peek().items) : []);
@@ -1340,7 +1341,10 @@ export class ShellboyData {
       }
       case "live":
         { const entry=this.entries.get(f.thread_id);
-          if (entry?.liveOrdinal) entry.live.apply(f); }
+          if (!entry?.liveOrdinal) break;
+          entry.live.apply(f);
+          // The declared placement moved past this frame's cut: the one bounded re-read places it.
+          if (f.position_superseded) entry.notifyHistory(); }
         break;
       case "attempt_end": {
         const entry = this.entries.get(f.thread_id);

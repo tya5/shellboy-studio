@@ -184,6 +184,7 @@ async fn observe<O, F, Read>(
             args.named_request_recipient = Some("human".into());
             args.named_request_fence = selected_named.as_ref().map(|(_, fence)| fence.clone());
         }
+        let history_keys = args.history_thread_ids.clone();
         let wait = owner.call_with_welcome(Command::EventsWait(args), None, None);
         tokio::pin!(wait);
         let outcome = loop {
@@ -423,6 +424,7 @@ async fn observe<O, F, Read>(
         } else {
             &[]
         };
+        let history_unchanged = history_unchanged(&history_keys, history_changes);
         let summaries = from
             .filter(|from| {
                 summary_capable && !owner_changed && !reset && *from != result.change_cursor
@@ -463,6 +465,7 @@ async fn observe<O, F, Read>(
                 output: result.output.unwrap_or_default(),
                 summaries,
                 history_changes,
+                history_unchanged,
                 named,
             },
         );
@@ -490,6 +493,30 @@ fn is_capacity_busy(error: &ApiError) -> bool {
         })
 }
 
+/// Requested History keys whose changes in one page saved no node. Core omits `history_revision`
+/// for a requested key whose selected path did not move (protocol.md, selected History
+/// after-images); an image or a lost coverage is a saved change (#538).
+fn history_unchanged(
+    keys: &[String],
+    changes: &[shellboy_protocol::event_reply::EventChange],
+) -> std::collections::BTreeSet<String> {
+    keys.iter()
+        .filter(|id| {
+            let mut keyed = changes
+                .iter()
+                .filter(|change| change.thread_id == **id)
+                .peekable();
+            keyed.peek().is_some()
+                && keyed.all(|change| {
+                    change.history_revision.is_none()
+                        && !change.history_coverage_lost
+                        && change.history.is_none()
+                })
+        })
+        .cloned()
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -503,6 +530,31 @@ mod tests {
         protocol::{Origin, Response},
     };
     use tokio::sync::{Mutex, mpsc, oneshot};
+
+    #[test]
+    fn only_a_requested_key_whose_every_change_left_the_path_is_unchanged() {
+        let change = |thread: &str, fields: Value| -> shellboy_protocol::event_reply::EventChange {
+            let mut value = json!({"thread_id": thread, "seq": 1});
+            value
+                .as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            serde_json::from_value(value).unwrap()
+        };
+        let keys = ["kept", "moved", "lost", "twice", "absent"].map(String::from);
+        let changes = [
+            change("kept", json!({})),
+            change("moved", json!({"history_revision": 4})),
+            change("lost", json!({"history_coverage_lost": true})),
+            change("twice", json!({})),
+            change("twice", json!({"history_revision": 5})),
+            change("unrequested", json!({})),
+        ];
+        assert_eq!(
+            history_unchanged(&keys, &changes),
+            std::collections::BTreeSet::from(["kept".to_owned()])
+        );
+    }
 
     type Reply = Result<(Welcome, Response<Value>), ApiError>;
     type StatusReply = (Reply, oneshot::Sender<()>);

@@ -978,6 +978,8 @@ async fn live_text_frames_reach_only_the_tab_that_watches_and_are_one_frame_per_
         reply_id: None,
         input_through_node_id: None,
         input_operation_id: None,
+        position: None,
+        position_superseded: false,
         gap: false,
         deltas: vec![Delta {
             offset,

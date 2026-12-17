@@ -145,12 +145,13 @@ export type ServerFrame =
   | { t: "operation_id"; id: number; operation_id: string }
   | { t: "measurement_retired"; id: number }
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
-  | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; index_changed?: boolean; retention_changed?: boolean; summaries?: unknown; history?: unknown; history_ends?: unknown }
+  /** `history_unchanged`: keyed Threads whose selected-path revision did not move in this change (#538). */
+  | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; index_changed?: boolean; retention_changed?: boolean; summaries?: unknown; history?: unknown; history_ends?: unknown; history_unchanged?: string[] }
   | { t: "pending_hold"; thread_id: string; update: unknown }
   | { t: "pending_hold_lost"; thread_ids: string[] }
   | { t: "execution_selection"; selection: number; owned: boolean }
   | { t: "execution"; selection: number; execution: ThreadExecution | null }
-  | { t: "live"; thread_id: string; attempt_id: string; reply_id?: string; position?: ReplyPosition; input_through_node_id?: string | null; input_operation_id?: string; gap: boolean; deltas: { offset: number; reasoning: boolean; text: string }[] }
+  | { t: "live"; thread_id: string; attempt_id: string; reply_id?: string; position?: ReplyPosition; position_superseded?: boolean; input_through_node_id?: string | null; input_operation_id?: string; gap: boolean; deltas: { offset: number; reasoning: boolean; text: string }[] }
   | { t: "shell_output"; thread_id: string; execution_id: string; seq: number; output_at: string }
   | { t: "shell_placement"; thread_id: string; execution_id: string; seq: number }
   | { t: "attempt_end"; thread_id: string; attempt_id: string; reply_id?: string; outcome: "adopted" | "not_adopted"; output_limit?: AttemptOutputLimit | null; seq: number }
@@ -250,7 +251,9 @@ export function parseServerFrame(text: string): ParsedFrame {
       if (!isStrings(v.thread_ids)) return bad("bad fields");
       return { ok: true, frame: { t: "pending_hold_lost", thread_ids: v.thread_ids } };
     case "changed":
-      if (!isStrings(v.thread_ids) || typeof v.list !== "boolean" || typeof v.config_changed !== "boolean") return bad("bad fields");
+      if (!isStrings(v.thread_ids) || typeof v.list !== "boolean" || typeof v.config_changed !== "boolean"
+        || (v.history_unchanged !== undefined && (!isStrings(v.history_unchanged)
+          || !v.history_unchanged.every(id => (v.thread_ids as string[]).includes(id))))) return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
     case "execution_selection":
       if (!Number.isSafeInteger(v.selection) || typeof v.owned !== "boolean") return bad("bad fields");
@@ -272,6 +275,7 @@ export function parseServerFrame(text: string): ParsedFrame {
         (v.position !== undefined && (v.reply_id === undefined || !isObject(v.position)
           || !Number.isSafeInteger(v.position.revision) || (v.position.revision as number) < 0
           || !Number.isSafeInteger(v.position.ordinal) || (v.position.ordinal as number) < 0)) ||
+        (v.position_superseded !== undefined && (v.position_superseded !== true || v.reply_id === undefined || v.position !== undefined)) ||
         (v.input_operation_id !== undefined && !admitInputOperationId(v.input_operation_id)) ||
         (v.input_through_node_id != null && typeof v.input_through_node_id !== "string") ||
         typeof v.gap !== "boolean" ||
