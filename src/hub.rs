@@ -37,20 +37,26 @@ impl PartialEq for HistoryBody {
 }
 
 /// What a session has not been told yet.
+/// One pending changed Thread. Its facts live in the same entry, so they leave with it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct PendingThread {
+    /// Every coalesced change was a requested History key that left the selected path
+    /// unmoved: no saved node changed (#538).
+    pub history_unchanged: bool,
+}
+
 #[derive(Debug, Default, PartialEq)]
 pub struct Pending {
     pub(crate) named: Option<crate::envelope::NamedOffer>,
     pub owner: Option<OwnerEvent>,
     pub locations: bool,
     pub resync: bool,
-    pub threads: BTreeSet<String>,
+    pub threads: BTreeMap<String, PendingThread>,
     pub config_changed: bool,
     pub index_changed: bool,
     pub retention_changed: bool,
     pub summaries: Option<SummaryPage>,
     history: BTreeMap<String, HistoryBody>,
-    /// Pending keyed Threads whose every coalesced change left the selected path unmoved.
-    history_unchanged: BTreeSet<String>,
     pub(crate) pending_hold: Option<(String, Arc<str>)>,
     pub(crate) pending_hold_lost: BTreeSet<String>,
     pub execution_selection: Option<(u64, bool)>,
@@ -66,7 +72,7 @@ pub struct Pending {
 impl Pending {
     fn changed_frame(&self, history: Vec<Arc<serde_json::value::RawValue>>) -> ServerFrame {
         ServerFrame::Changed {
-            thread_ids: self.threads.iter().cloned().collect(),
+            thread_ids: self.threads.keys().cloned().collect(),
             list: false,
             config_changed: self.config_changed,
             index_changed: self.index_changed,
@@ -74,7 +80,12 @@ impl Pending {
             summaries: self.summaries.clone(),
             history,
             history_ends: self.history_ends.clone(),
-            history_unchanged: self.history_unchanged.iter().cloned().collect(),
+            history_unchanged: self
+                .threads
+                .iter()
+                .filter(|(_, thread)| thread.history_unchanged)
+                .map(|(id, _)| id.clone())
+                .collect(),
         }
     }
 
@@ -498,7 +509,7 @@ impl Hub {
                 .history_ends
                 .retain(|end| watch.contains(&end.thread_id));
             if !list_continues {
-                session.pending.threads.retain(|id| watch.contains(id));
+                session.pending.threads.retain(|id, _| watch.contains(id));
                 session.pending.summaries = None;
             }
             session
@@ -605,7 +616,6 @@ impl Hub {
         session.pending.output.clear();
         session.pending.summaries = None;
         session.pending.history.clear();
-        session.pending.history_unchanged.clear();
         session.pending.pending_hold = None;
         session.pending.pending_hold_lost.clear();
         session.pending.history_ends.clear();
@@ -614,14 +624,18 @@ impl Hub {
     }
 
     fn mark_thread_dirty(session: &mut Session, id: &str) -> bool {
-        if session.pending.resync || session.pending.threads.contains(id) {
+        if session.pending.resync || session.pending.threads.contains_key(id) {
             return false;
         }
         if session.pending.threads.len() >= MAX_PENDING_THREADS {
             Self::supersede_with_resync(session);
             return true;
         }
-        session.pending.threads.insert(id.to_owned())
+        session
+            .pending
+            .threads
+            .insert(id.to_owned(), PendingThread::default())
+            .is_none()
     }
 
     /// Hints from the long-poll: mark dirty for sessions that watch the Thread or show the list.
@@ -635,7 +649,9 @@ impl Hub {
             for id in thread_ids.clone() {
                 if session.watch.contains(id) || session.list {
                     touched |= session.pending.history.remove(id).is_some();
-                    session.pending.history_unchanged.remove(id);
+                    if let Some(thread) = session.pending.threads.get_mut(id) {
+                        thread.history_unchanged = false;
+                    }
                     touched |= Self::mark_thread_dirty(session, id);
                 }
             }
@@ -909,26 +925,22 @@ impl Hub {
                 // If an earlier change for this key is still pending, the tab
                 // can only requalify from the hint, not skip a change.
                 for id in thread_ids.clone() {
-                    let fresh = !session.pending.threads.contains(id);
+                    let fresh = !session.pending.threads.contains_key(id);
                     session.pending.history.remove(id);
                     if let Some((_, body)) = history.as_ref().filter(|(key, _)| {
                         *key == id
                             && session.watch.contains(id)
-                            && !session.pending.threads.contains(id)
+                            && !session.pending.threads.contains_key(id)
                     }) {
                         session.pending.history.insert(id.to_owned(), body.clone());
                     }
                     if session.watch.contains(id) || session.list {
                         touched |= Self::mark_thread_dirty(session, id);
                     }
-                    if history_unchanged.contains(id)
-                        && session.watch.contains(id)
-                        && session.pending.threads.contains(id)
-                        && (fresh || session.pending.history_unchanged.contains(id))
-                    {
-                        session.pending.history_unchanged.insert(id.to_owned());
-                    } else {
-                        session.pending.history_unchanged.remove(id);
+                    if let Some(thread) = session.pending.threads.get_mut(id) {
+                        thread.history_unchanged = history_unchanged.contains(id)
+                            && session.watch.contains(id)
+                            && (fresh || thread.history_unchanged);
                     }
                 }
                 for end in ends
@@ -948,7 +960,7 @@ impl Hub {
                         && history_marks
                             .get(end.thread_id.as_str())
                             .is_some_and(|seq| end.seq < *seq)
-                        && session.pending.threads.contains(&end.thread_id)
+                        && session.pending.threads.contains_key(&end.thread_id)
                     {
                         session.pending.history_ends.push(end.clone());
                     } else {
@@ -1047,7 +1059,9 @@ impl Hub {
         for session in inner.sessions.values_mut() {
             session.pending.attempt_ends.clear();
             session.pending.history.clear();
-            session.pending.history_unchanged.clear();
+            for thread in session.pending.threads.values_mut() {
+                thread.history_unchanged = false;
+            }
             session.pending.pending_hold = None;
             session.pending.pending_hold_lost.clear();
             session.pending.history_ends.clear();
@@ -1145,6 +1159,10 @@ pub fn connected(
 mod tests {
     use super::*;
 
+    fn ids(pending: Pending) -> Vec<String> {
+        pending.threads.into_keys().collect()
+    }
+
     #[test]
     fn an_unmoved_history_revision_reaches_the_tab_only_while_every_coalesced_change_left_it() {
         use shellboy_protocol::event_reply::EventChange;
@@ -1197,6 +1215,38 @@ mod tests {
     }
 
     #[test]
+    fn a_watch_switch_takes_the_unmoved_revision_with_its_thread_and_keeps_the_next_change() {
+        let hub = Hub::new();
+        let (tab, _) = hub.register().unwrap();
+        hub.watch(&tab, vec!["a".into(), "b".into()], false, None)
+            .unwrap();
+        hub.take(&tab);
+        let reservation: shellboy_protocol::event_reply::EventChange =
+            serde_json::from_value(serde_json::json!({"thread_id": "a", "seq": 1})).unwrap();
+        hub.apply_events(
+            None,
+            ["a"],
+            None,
+            Vec::new(),
+            EventUpdate {
+                history_changes: &[reservation],
+                history_unchanged: BTreeSet::from(["a".to_owned()]),
+                ..EventUpdate::default()
+            },
+        );
+        hub.watch(&tab, vec!["b".into()], false, None).unwrap();
+        hub.apply_events(None, ["b"], None, Vec::new(), EventUpdate::default());
+        let frame = hub.take(&tab).0.changed().unwrap();
+        let wire = serde_json::to_string(&frame).unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&wire).unwrap(),
+            serde_json::json!({"t": "changed", "thread_ids": ["b"], "list": false,
+                "config_changed": false, "index_changed": false, "retention_changed": false}),
+            "the frame names only B, with no fact left over from A"
+        );
+    }
+
+    #[test]
     fn newest_exact_execution_selection_does_not_replace_ordinary_watches() {
         let hub = Hub::new();
         let (first, _) = hub.register().unwrap();
@@ -1217,11 +1267,8 @@ mod tests {
         hub.select_execution(&first, 2, None).unwrap();
         assert_eq!(demand.borrow().as_ref().unwrap().thread_id, "second");
         hub.hint(["first", "second"]);
-        assert_eq!(hub.take(&first).0.threads, BTreeSet::from(["first".into()]));
-        assert_eq!(
-            hub.take(&second).0.threads,
-            BTreeSet::from(["second".into()])
-        );
+        assert_eq!(ids(hub.take(&first).0), ["first"]);
+        assert_eq!(ids(hub.take(&second).0), ["second"]);
         drop(second);
         assert!(demand.borrow().is_none());
     }
@@ -1237,12 +1284,9 @@ mod tests {
             hub.hint(["t1", "t2"]);
         }
         let (pa, _) = hub.take(&a);
-        assert_eq!(pa.threads, BTreeSet::from(["t1".to_owned()]));
+        assert_eq!(ids(pa), ["t1"]);
         let (pb, _) = hub.take(&b);
-        assert_eq!(
-            pb.threads,
-            BTreeSet::from(["t1".to_owned(), "t2".to_owned()])
-        );
+        assert_eq!(ids(pb), ["t1", "t2"]);
         assert!(hub.take(&a).0.is_empty());
     }
 
@@ -1259,7 +1303,7 @@ mod tests {
             EventUpdate::default(),
         );
         let pending = hub.take(&list_tab).0;
-        assert_eq!(pending.threads, BTreeSet::from(["unwatched".to_owned()]));
+        assert_eq!(ids(pending), ["unwatched"]);
     }
 
     #[test]
@@ -1335,7 +1379,7 @@ mod tests {
         assert!(gap.coverage_lost);
         assert_eq!((gap.from.as_str(), gap.to.as_str()), ("first", "last"));
         assert!(gap.changes.is_empty());
-        assert_eq!(pending.threads, BTreeSet::from(["a".into(), "b".into()]));
+        assert_eq!(pending.threads.keys().collect::<Vec<_>>(), ["a", "b"]);
     }
 
     #[test]
