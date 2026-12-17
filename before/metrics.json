@@ -1,0 +1,170 @@
+[
+ {
+  "width": 1280,
+  "name": "1-zero",
+  "row": null,
+  "status": {
+   "top": 651.6,
+   "bottom": 691.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 691.6,
+   "bottom": 793,
+   "height": 101.4
+  },
+  "viewport": {
+   "top": 48,
+   "bottom": 651.6,
+   "height": 603.6
+  },
+  "innerHeight": 844
+ },
+ {
+  "width": 1280,
+  "name": "2-held3",
+  "row": null,
+  "status": {
+   "top": 48,
+   "bottom": 88,
+   "height": 40
+  },
+  "composer": {
+   "top": 734.5,
+   "bottom": 835.9,
+   "height": 101.4
+  },
+  "viewport": {
+   "top": 48,
+   "bottom": 80,
+   "height": 32
+  },
+  "innerHeight": 844
+ },
+ {
+  "width": 1280,
+  "name": "3-panel",
+  "row": null,
+  "status": {
+   "top": 48,
+   "bottom": 88,
+   "height": 40
+  },
+  "composer": {
+   "top": 734.5,
+   "bottom": 835.9,
+   "height": 101.4
+  },
+  "viewport": {
+   "top": 48,
+   "bottom": 80,
+   "height": 32
+  },
+  "innerHeight": 844
+ },
+ {
+  "width": 1280,
+  "name": "4-unconfirmed",
+  "row": null,
+  "status": {
+   "top": 596.6,
+   "bottom": 636.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 691.6,
+   "bottom": 793,
+   "height": 101.4
+  },
+  "viewport": {
+   "top": 48,
+   "bottom": 596.6,
+   "height": 548.6
+  },
+  "innerHeight": 844
+ },
+ {
+  "width": 390,
+  "name": "1-zero",
+  "row": null,
+  "status": {
+   "top": 576.6,
+   "bottom": 616.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "viewport": {
+   "top": 48,
+   "bottom": 576.6,
+   "height": 528.6
+  },
+  "innerHeight": 844
+ },
+ {
+  "width": 390,
+  "name": "2-held3",
+  "row": null,
+  "status": {
+   "top": 48,
+   "bottom": 88,
+   "height": 40
+  },
+  "composer": {
+   "top": 1095.8,
+   "bottom": 1209.2,
+   "height": 113.4
+  },
+  "viewport": {
+   "top": 48,
+   "bottom": 72,
+   "height": 24
+  },
+  "innerHeight": 844
+ },
+ {
+  "width": 390,
+  "name": "3-panel",
+  "row": null,
+  "status": {
+   "top": 48,
+   "bottom": 88,
+   "height": 40
+  },
+  "composer": {
+   "top": 1095.8,
+   "bottom": 1209.2,
+   "height": 113.4
+  },
+  "viewport": {
+   "top": 48,
+   "bottom": 72,
+   "height": 24
+  },
+  "innerHeight": 844
+ },
+ {
+  "width": 390,
+  "name": "4-unconfirmed",
+  "row": null,
+  "status": {
+   "top": 450.1,
+   "bottom": 490.1,
+   "height": 40
+  },
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "viewport": {
+   "top": 48,
+   "bottom": 450.1,
+   "height": 402.1
+  },
+  "innerHeight": 844
+ }
+]
