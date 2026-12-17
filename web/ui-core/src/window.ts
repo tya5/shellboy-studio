@@ -46,6 +46,9 @@ function sameReplyRows(a: readonly PlannedReplyRow[] | undefined, b: readonly Pl
   return (a ?? []).every((row, index) => row.nodeId === b![index]!.nodeId && row.ordinal === b![index]!.ordinal && row.writing === b![index]!.writing);
 }
 
+const sameReply = (a: WindowAcceptedSnapshot['observedReply'], b: WindowAcceptedSnapshot['observedReply']): boolean =>
+  a === b || !!a && !!b && a.reply_id === b.reply_id && a.position.revision === b.position.revision && a.position.ordinal === b.position.ordinal;
+
 export interface WindowAcceptedSnapshot {
   readonly displayPlan?: ConversationDisplayPlan;
   readonly ownerPlacement?: boolean;
@@ -590,9 +593,12 @@ export class ConversationWindow {
     const planned = this.planReplies(ref, ref.rows, ref.heldReplies, ref.replyRows?.find(row => row.writing)?.nodeId, ref.promotedReply);
     const sameMembership = sameReplyRows(planned.replyRows, ref.replyRows) && sameReplyRows(planned.heldReplies, ref.heldReplies)
       && planned.promotedReply === ref.promotedReply;
-    if (sameMembership && prior?.ref === ref && identify && conversationIdentityEqual(prior.identity, identify())) return true;
+    // A declared reply is the cut's settlement obligation even before its text is admitted.
+    const sameFacts = sameMembership && planned.outstandingReplyId === ref.outstandingReplyId
+      && sameReply(planned.observedReply, ref.observedReply);
+    if (sameFacts && prior?.ref === ref && identify && conversationIdentityEqual(prior.identity, identify())) return true;
     const input=this.captureConversationInput(planned);
-    if(sameMembership&&prior?.ref===ref&&conversationIdentityEqual(prior.identity,input.identity))return true;
+    if(sameFacts&&prior?.ref===ref&&conversationIdentityEqual(prior.identity,input.identity))return true;
     const generation=this.nextAcceptedGeneration();
     const old = prior?.ref === ref ? prior.identity : undefined;
     const retained = sameMembership && old && old.rows === input.identity.rows && old.revision === input.identity.revision
@@ -730,10 +736,16 @@ export class ConversationWindow {
   private planReplies(snapshot: WindowAcceptedSnapshot, rows: readonly HistoryItem[], held: WindowAcceptedSnapshot['heldReplies'],
     presented: string | undefined, promoted: string | undefined): WindowAcceptedSnapshot {
     const receipt = snapshot.placement?.terminal;
-    const admitted = new Set(this.currentThread?.handle.handoff.peek().flatMap(record => record.replyId && record.text ? [record.replyId] : []));
-    const membership = planReplyRows({ ...snapshot, rows }, { saved: snapshot.savedReply, live: snapshot.observedReply, admitted,
+    const records = this.currentThread?.handle.handoff.peek() ?? [];
+    const admitted = new Set(records.flatMap(record => record.replyId && record.text ? [record.replyId] : []));
+    // Core's declaration frame places the streaming reply at the cut's revision with no read (#538).
+    const declared = snapshot.revision === undefined ? undefined : [...records].reverse().find(record => record.replyId !== undefined
+      && record.replyId !== receipt?.reply_id && record.status === 'streaming' && record.position?.revision === snapshot.revision);
+    const observedReply = declared ? { reply_id: declared.replyId!, position: declared.position! } : snapshot.observedReply;
+    const outstandingReplyId = snapshot.outstandingReplyId ?? declared?.replyId;
+    const membership = planReplyRows({ ...snapshot, rows }, { saved: snapshot.savedReply, live: observedReply, admitted,
       held, previousNode: presented, receiptNode: receipt?.state === 'saved' ? receipt.reply_id : undefined, hydrated: this.hydrated });
-    return { ...snapshot, replyRows: membership.rows, heldReplies: membership.held, replyBodies: membership.bodies, promotedReply: membership.saved ?? promoted };
+    return { ...snapshot, observedReply, outstandingReplyId, replyRows: membership.rows, heldReplies: membership.held, replyBodies: membership.bodies, promotedReply: membership.saved ?? promoted };
   }
 
   private bump(capability: AcceptedCapability = this.acceptedView.currentCapability, ownerRead = false, afterCommit?: () => void, adopted?: AdoptedBeforeRead, page?: HistoryWindowResult): void {

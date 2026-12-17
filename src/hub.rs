@@ -49,6 +49,8 @@ pub struct Pending {
     pub retention_changed: bool,
     pub summaries: Option<SummaryPage>,
     history: BTreeMap<String, HistoryBody>,
+    /// Pending keyed Threads whose every coalesced change left the selected path unmoved.
+    history_unchanged: BTreeSet<String>,
     pub(crate) pending_hold: Option<(String, Arc<str>)>,
     pub(crate) pending_hold_lost: BTreeSet<String>,
     pub execution_selection: Option<(u64, bool)>,
@@ -72,6 +74,7 @@ impl Pending {
             summaries: self.summaries.clone(),
             history,
             history_ends: self.history_ends.clone(),
+            history_unchanged: self.history_unchanged.iter().cloned().collect(),
         }
     }
 
@@ -157,6 +160,8 @@ pub struct EventUpdate<'a> {
     pub summaries: Option<SummaryPage>,
     pub named: Option<NamedEvent>,
     pub history_changes: &'a [shellboy_protocol::event_reply::EventChange],
+    /// Requested History keys whose changes in this page did not move the selected path.
+    pub history_unchanged: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -600,6 +605,7 @@ impl Hub {
         session.pending.output.clear();
         session.pending.summaries = None;
         session.pending.history.clear();
+        session.pending.history_unchanged.clear();
         session.pending.pending_hold = None;
         session.pending.pending_hold_lost.clear();
         session.pending.history_ends.clear();
@@ -629,6 +635,7 @@ impl Hub {
             for id in thread_ids.clone() {
                 if session.watch.contains(id) || session.list {
                     touched |= session.pending.history.remove(id).is_some();
+                    session.pending.history_unchanged.remove(id);
                     touched |= Self::mark_thread_dirty(session, id);
                 }
             }
@@ -779,6 +786,7 @@ impl Hub {
             retention_changed,
             summaries,
             history_changes,
+            history_unchanged,
             shell_placements,
             named,
         }: EventUpdate<'_>,
@@ -901,6 +909,7 @@ impl Hub {
                 // If an earlier change for this key is still pending, the tab
                 // can only requalify from the hint, not skip a change.
                 for id in thread_ids.clone() {
+                    let fresh = !session.pending.threads.contains(id);
                     session.pending.history.remove(id);
                     if let Some((_, body)) = history.as_ref().filter(|(key, _)| {
                         *key == id
@@ -911,6 +920,15 @@ impl Hub {
                     }
                     if session.watch.contains(id) || session.list {
                         touched |= Self::mark_thread_dirty(session, id);
+                    }
+                    if history_unchanged.contains(id)
+                        && session.watch.contains(id)
+                        && session.pending.threads.contains(id)
+                        && (fresh || session.pending.history_unchanged.contains(id))
+                    {
+                        session.pending.history_unchanged.insert(id.to_owned());
+                    } else {
+                        session.pending.history_unchanged.remove(id);
                     }
                 }
                 for end in ends
@@ -1029,6 +1047,7 @@ impl Hub {
         for session in inner.sessions.values_mut() {
             session.pending.attempt_ends.clear();
             session.pending.history.clear();
+            session.pending.history_unchanged.clear();
             session.pending.pending_hold = None;
             session.pending.pending_hold_lost.clear();
             session.pending.history_ends.clear();
@@ -1125,6 +1144,57 @@ pub fn connected(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unmoved_history_revision_reaches_the_tab_only_while_every_coalesced_change_left_it() {
+        use shellboy_protocol::event_reply::EventChange;
+        let hub = Hub::new();
+        let (tab, _) = hub.register().unwrap();
+        hub.watch(&tab, vec!["t1".into()], false, None).unwrap();
+        hub.take(&tab);
+        let apply = |seq: u64, moved: bool| {
+            let change: EventChange = serde_json::from_value(serde_json::json!({
+                "thread_id": "t1", "seq": seq, "history_revision": moved.then_some(seq),
+            }))
+            .unwrap();
+            hub.apply_events(
+                None,
+                ["t1"],
+                None,
+                Vec::new(),
+                EventUpdate {
+                    history_changes: &[change],
+                    history_unchanged: if moved {
+                        BTreeSet::new()
+                    } else {
+                        BTreeSet::from(["t1".to_owned()])
+                    },
+                    ..EventUpdate::default()
+                },
+            );
+        };
+        let delivered = || {
+            let frame = hub.take(&tab).0.changed().unwrap();
+            serde_json::to_value(frame).unwrap()["history_unchanged"].clone()
+        };
+        apply(1, false);
+        assert_eq!(delivered(), serde_json::json!(["t1"]));
+        apply(2, true);
+        apply(3, false);
+        assert!(
+            delivered().is_null(),
+            "a moved revision coalesced before it"
+        );
+        apply(4, false);
+        apply(5, false);
+        assert_eq!(delivered(), serde_json::json!(["t1"]));
+        apply(6, false);
+        hub.hint(["t1"]);
+        assert!(
+            delivered().is_null(),
+            "an unqualified hint coalesced after it"
+        );
+    }
 
     #[test]
     fn newest_exact_execution_selection_does_not_replace_ordinary_watches() {
@@ -1335,6 +1405,8 @@ mod tests {
             reply_id: None,
             input_through_node_id: None,
             input_operation_id: None,
+            position: None,
+            position_superseded: false,
             gap: false,
             deltas: vec![Delta {
                 offset: 0,
@@ -1502,6 +1574,8 @@ mod tests {
             reply_id: None,
             input_through_node_id: None,
             input_operation_id: None,
+            position: None,
+            position_superseded: false,
             gap: false,
             deltas: vec![Delta {
                 offset,

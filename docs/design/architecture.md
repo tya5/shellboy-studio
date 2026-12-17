@@ -252,8 +252,8 @@ Bridge → browser:
 |---|---|---|
 | `hello` | bridge version, the owner's data directory, owner `{protocol_version, instance_id, capabilities}` or `unreachable` | first frame; frontend enables features by capability |
 | `result` | `id`, owner `Response` or bridge error `{code, message}` | reply to `call` |
-| `changed` | `thread_ids`, `list` | coalesced changed IDs: all owner-listed IDs for list tabs, watched IDs only for other tabs; overflow resyncs |
-| `live` | `thread_id`, `attempt_id`, `gap`, `deltas[{offset, reasoning, text}]` | unsaved model text this tab has not been sent; bounded, lossy with an explicit gap (the tab discards first). Capability `live.text` |
+| `changed` | `thread_ids`, `list`, optional `history_unchanged` | coalesced changed IDs: all owner-listed IDs for list tabs, watched IDs only for other tabs; overflow resyncs. `history_unchanged` lists the watched IDs whose every coalesced change left the selected-path revision unmoved (Core omits `history_revision` for a requested History key): no saved node changed, so the tab reads no History (#538) |
+| `live` | `thread_id`, `attempt_id`, `gap`, `deltas[{offset, reasoning, text}]`, optional `reply_id`, `position{revision, ordinal}`, `position_superseded` | unsaved model text this tab has not been sent; bounded, lossy with an explicit gap (the tab discards first). Capability `live.text`. `position` is Core's reply placement from the reservation commit, valid only at its revision; a moved placement is resent with no text; `position_superseded` asks for the one bounded History re-read (#538) |
 | `live_end` | `thread_id` | no text is held for the Thread any more; saved output follows |
 | `resync` | — | re-read everything shown |
 | `owner` | `connected` / `unreachable` / `restarted` | owner reachability |
@@ -849,7 +849,7 @@ The existing B12 eight-row/serial-excerpt and bounded-family budgets do not chan
 ### Conversation Handoff (ADR-C1, Supported Final Projection)
 
 Each watched Thread owns a live handoff ledger charged to Studio's shared
-per-tab retained budget. A ledger record is one reply: Core's `reply_id`, else the unkeyed attempt. A delegated attempt streams several replies in turn, so records, their terminal facts and accepted release use that key, never the bare attempt (#529). Live preview and send escrow are not cached read results.
+per-tab retained budget. A ledger record is one reply: Core's `reply_id`, else the unkeyed attempt. A delegated attempt streams several replies in turn, so records, their terminal facts and accepted release use that key, never the bare attempt (#529). A record keeps the latest frame `position`; the window owner places the streaming reply from it when its revision equals the accepted cut's revision, so a reservation needs no `history.window` read. Resync, revision change, `position_superseded` and the attempt end keep the one bounded re-read (#538). Live preview and send escrow are not cached read results.
 If live text cannot be retained, keep previously visible material and mark the
 preview incomplete without stopping Core's stream. Saved History uses separately
 qualified request-cache entries, with the viewport and render margin pinned even

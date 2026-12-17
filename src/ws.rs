@@ -380,6 +380,8 @@ impl From<crate::live::Out> for ServerFrame {
                 reply_id,
                 input_through_node_id,
                 input_operation_id,
+                position,
+                position_superseded,
                 gap,
                 deltas,
             } => ServerFrame::Live {
@@ -388,6 +390,8 @@ impl From<crate::live::Out> for ServerFrame {
                 reply_id,
                 input_through_node_id,
                 input_operation_id,
+                position,
+                position_superseded,
                 gap,
                 deltas,
             },

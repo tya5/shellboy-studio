@@ -71,6 +71,8 @@ fn live_entries(result: &EventsWaitResult) -> Option<Vec<Entry>> {
                 reply_id: e.reply_id.clone(),
                 input_through_node_id: e.input_through_node_id.clone(),
                 input_operation_id: e.input_operation_id.clone(),
+                position: e.position.clone(),
+                position_superseded: e.position_superseded,
                 gap: e.gap,
                 deltas: e
                     .deltas

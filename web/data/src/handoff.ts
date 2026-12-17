@@ -1,6 +1,6 @@
 import { batch, computed, signal, type ReadonlySignal } from '@preact/signals-core';
 import { LiveText, type LiveFrame, type Preview, type PreviewDiscardReason, type Schedule } from './live';
-import type { AttemptOutputLimit } from './protocol';
+import type { AttemptOutputLimit, ReplyPosition } from './protocol';
 
 import { RetainedMap, retainedStringBytes, type RetainedBudget } from './retained-budget';
 
@@ -13,6 +13,8 @@ export interface HandoffRecord {
   readonly clientOrdinal: number;
   readonly inputThroughNodeId?: string | null;
   readonly inputOperationId?: string;
+  /** Core's placement from the latest declaration frame, valid only at its revision (#538). */
+  readonly position?: ReplyPosition;
   readonly text: string;
   readonly incomplete: boolean;
   readonly status: HandoffStatus;
@@ -25,6 +27,12 @@ interface Held {
 }
 /** One reply's identity: Core's reply ID, else the unkeyed attempt. A delegated attempt streams several replies (#529). */
 const recordKey = (attemptId: string, replyId: string | undefined): string => replyId ?? `handoff:${attemptId}`;
+/** The record with the frame's placement; an unchanged placement keeps the record. */
+const placed = (record: HandoffRecord, position: ReplyPosition | undefined): HandoffRecord => {
+  const { position: held, ...rest } = record;
+  if (position === undefined) return held === undefined ? record : rest;
+  return held?.revision === position.revision && held.ordinal === position.ordinal ? record : { ...rest, position };
+};
 
 /** One ledger per watched Thread. No queue, spill, or timer; retained bytes are bounded. */
 export class Handoff {
@@ -71,7 +79,7 @@ export class Handoff {
       const unpin = this.payloads.pin(token);
       if (this.active) this.finish();
       const source = new LiveText(this.schedule);
-      const record: HandoffRecord = Object.freeze({ key, attemptId: frame.attempt_id, clientOrdinal: this.nextOrdinal(), ...(frame.reply_id !== undefined ? { replyId: frame.reply_id } : {}), ...(frame.input_through_node_id !== undefined ? { inputThroughNodeId: frame.input_through_node_id } : {}), ...(frame.input_operation_id !== undefined ? { inputOperationId: frame.input_operation_id } : {}), text: '', incomplete: frame.gap, status: 'streaming' });
+      const record: HandoffRecord = Object.freeze({ key, attemptId: frame.attempt_id, clientOrdinal: this.nextOrdinal(), ...(frame.reply_id !== undefined ? { replyId: frame.reply_id } : {}), ...(frame.input_through_node_id !== undefined ? { inputThroughNodeId: frame.input_through_node_id } : {}), ...(frame.input_operation_id !== undefined ? { inputOperationId: frame.input_operation_id } : {}), ...(frame.position ? { position: frame.position } : {}), text: '', incomplete: frame.gap, status: 'streaming' });
       h = { baseBytes, token, unpin, source, stop: () => {}, record };
       const held = h;
       this.held.push(h);
@@ -85,6 +93,8 @@ export class Handoff {
     this.discarded.value = undefined;
     this.active = key;
     const held = h;
+    const record = placed(held.record, frame.position);
+    if (record !== held.record) { this.updateRecord(held, record); this.publish(); }
     held.source.apply(frame, (before, additional) => {
       // The published prefix and the pending assembly may differ until the next tick.
       const bytes = held.baseBytes + retainedStringBytes(held.record.text)

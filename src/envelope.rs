@@ -190,6 +190,9 @@ pub enum ServerFrame {
         history: Vec<std::sync::Arc<serde_json::value::RawValue>>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         history_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
+        /// Keyed Threads whose selected-path revision did not move: no saved node changed (#538).
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        history_unchanged: Vec<String>,
     },
     PendingHold {
         thread_id: String,
@@ -218,6 +221,11 @@ pub enum ServerFrame {
         input_through_node_id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         input_operation_id: Option<String>,
+        /// Core's reply placement from the reservation commit (#538); valid only at its revision.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        position: Option<shellboy_protocol::history_reply::ReplyPosition>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        position_superseded: bool,
         gap: bool,
         deltas: Vec<crate::live::Delta>,
     },

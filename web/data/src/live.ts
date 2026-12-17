@@ -44,7 +44,10 @@ export interface LiveDelta {
 export interface LiveFrame {
   attempt_id: string;
   reply_id?: string;
+  /** Core's placement of the reply, valid only at `position.revision` (#538). */
   position?: import("./protocol").ReplyPosition;
+  /** The placement moved after this frame's cut; a later frame carries the new one. */
+  position_superseded?: boolean;
   input_through_node_id?: string | null;
   input_operation_id?: string;
   gap: boolean;
