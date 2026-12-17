@@ -440,6 +440,7 @@ async fn observe<O, F, Read>(
                         active: change.active,
                         active_unchanged: change.active_unchanged,
                         history_revision: None,
+                        outputs: change.outputs.clone(),
                         history_coverage_lost: false,
                         pending_hold: None,
                         thread_facts_seq: change.thread_facts_seq,
