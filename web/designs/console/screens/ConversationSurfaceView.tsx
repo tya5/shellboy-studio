@@ -1,7 +1,8 @@
 import { useShellExtent } from "../system/shell-extent";
+import type { WidthBounds } from "../system/layout";
 import { useRef } from "preact/hooks";
 import type { ComponentChildren, ComponentProps, Ref, RefObject } from "preact";
-import { formatRoute, readRightPanelWidth, RIGHT_PANEL_WIDTH_MIN, RIGHT_PANEL_WIDTH_MAX, type AppModel } from "../../../ui-core/src";
+import { formatRoute, type AppModel } from "../../../ui-core/src";
 import { visibleFocusTarget } from "../system/focus";
 import { Button } from "../system/components/Button";
 import { LoadingRows } from "../system/components/LoadingRows";
@@ -45,11 +46,11 @@ export function PanelToggle({ t, opener }: { t: AppModel["t"]["value"]; opener: 
 type Reader = NonNullable<AppModel["longReader"]["value"]>;
 
 export function ConversationSurfaceView({ t, root, admitted, diagnostic, createThread, history, historyFallback, status, unconfirmed, composer,
-  panel, panelView, panelCollapsed, panelWidth, resizePanel, sheetLabel, focusSheetClose,
+  panel, panelView, panelCollapsed, panelBounds, resizePanel, sheetLabel, focusSheetClose,
   shellStop, closeShellStop, returnShellFocus, confirmShellStop }: {
   t: AppModel["t"]["value"]; root?: Ref<HTMLDivElement>; admitted: boolean; diagnostic?: Reader["diagnostic"]["value"];
   createThread(): void; history?: ComponentChildren; historyFallback?: ComponentChildren; status: ComponentChildren; unconfirmed?: ComponentChildren; composer?: ComponentChildren;
-  panel?: ComponentChildren; panelView: ConversationPanel; panelCollapsed: boolean; panelWidth?: number | undefined; resizePanel?: ((width: number) => void) | undefined;
+  panel?: ComponentChildren; panelView: ConversationPanel; panelCollapsed: boolean; panelBounds?: WidthBounds | undefined; resizePanel?: ((width: number) => void) | undefined;
   sheetLabel?: string | undefined; focusSheetClose: boolean;
   shellStop?: ShellStopTarget | undefined; closeShellStop(): void; returnShellFocus(): HTMLElement | null; confirmShellStop(executionId: string): void;
 }) {
@@ -68,8 +69,8 @@ export function ConversationSurfaceView({ t, root, admitted, diagnostic, createT
         {"opener" in panelView && panelView.opener.slot === "footer" ? <div class="compact-panel-footer"><ShellFooter side="right"><PanelToggle t={t} opener={panelView.opener} /></ShellFooter></div> : null}
       </div>
     </div>
-    {panelView.kind === "docked" && resizePanel ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
-      width={readRightPanelWidth(panelWidth)} min={RIGHT_PANEL_WIDTH_MIN} max={RIGHT_PANEL_WIDTH_MAX}
+    {panelView.kind === "docked" && resizePanel && panelBounds ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
+      width={panelBounds.width} min={panelBounds.min} max={panelBounds.max}
       disabled={panelCollapsed} onWidth={resizePanel} /> : null}
     {panelView.kind === "docked" || panelView.kind === "sheet-closed" ? panel : null}
     {panelView.kind === "sheet-open" ? <WorkSheet open title={sheetLabel ? `${t("panel.title")}: ${sheetLabel}` : t("panel.title")}

@@ -245,3 +245,8 @@ describe("solid status foreground contrast", () => {
     }
   });
 });
+
+it("keeps the shell layout bounds in step with the docking breakpoint written in layout.css", async () => {
+  const { DOCK_MIN_APP_WIDTH } = await import("../system/layout");
+  expect(systemSources["../system/layout.css"]).toContain(`@container app (width < ${DOCK_MIN_APP_WIDTH}px)`);
+});

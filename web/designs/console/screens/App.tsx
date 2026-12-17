@@ -26,7 +26,7 @@ import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { threadMenuEntries } from "../system/components/thread-menu";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type MutableRef } from "preact/hooks";
-import { isImeKeydown, CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, readSidebarWidth, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, viewShortcut, navShortcut, panelShortcut, type AppModel, type DesignContext, type ThreadPresentation, type ViewName } from "../../../ui-core/src";
+import { isImeKeydown, CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, viewShortcut, navShortcut, panelShortcut, type AppModel, type DesignContext, type ThreadPresentation, type ViewName } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Field } from "../system/components/Field";
 import { FilterChips } from "../system/components/FilterChips";
@@ -55,7 +55,7 @@ import { Setup } from "./Setup";
 import { SettingsView } from "./SettingsView";
 import { AuthPrompt } from "./AuthPrompt";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
-import { layoutWidthStyle } from "../system/layout";
+import { layoutWidthStyle, shellWidths, type ShellFacts } from "../system/layout";
 
 const SEARCH_DEBOUNCE_MS = 200;
 // Every sidebar scope reserves one tag filter for the Pinned band.
@@ -177,6 +177,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const { settings, query, filters } = frame;
   const setDrawer = (open: boolean) => frameIntent({ type: "drawer", open });
   const shellRef = useRef<HTMLDivElement>(null);
+  const [appWidth, setAppWidth] = useState(0);
   const drawerOpener = useRef<HTMLButtonElement>(null);
   const drawerClose = useRef<HTMLButtonElement>(null);
   const fallback = () => {
@@ -196,6 +197,7 @@ function AppSurface({ context }: { context: DesignContext }) {
     if (!app || !shell) return;
     const fit = () => {
       const style = getComputedStyle(shell);
+      setAppWidth(app.clientWidth);
       frameIntent({ type: "measure", narrow: style.getPropertyValue("--thread-sidebar-mode").trim() === "drawer",
         compactPanel: style.getPropertyValue("--conversation-panel-mode").trim() === "compact" });
     };
@@ -426,7 +428,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const shell: AppShellFacts = { context, model, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, moreItems,
     threadSelection, layout, route, renameThread, selected, fallback, actions, settings, panelView, frameIntent, drawerOpener, setDrawer, editThreadTags,
     moveThread, title, conn, launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move, listed, archived, pinned,
-    deleteThread, resolveSidebarLink, shellRef, chrome, managedDesktop, sidebar };
+    deleteThread, resolveSidebarLink, shellRef, chrome, managedDesktop, sidebar, appWidth };
 
   return <div class="app" ref={appRef}>
     {layoutNotice}
@@ -528,19 +530,22 @@ type AppShellFacts = {
   move: AppModel["threadActions"]["value"]["move"]["value"]; listed: AppModel["data"]["threadList"]["value"]["acceptedRows"];
   archived: AppModel["data"]["archivedList"]["value"]["acceptedRows"]; pinned: AppModel["data"]["pinnedThreads"]["value"];
   deleteThread: AppModel["threadActions"]["value"]["deletion"]["value"]; resolveSidebarLink(linkId: string, threadId?: string): HTMLElement | null | undefined;
-  shellRef: RefObject<HTMLDivElement>; chrome: ReturnType<typeof projectAppConnection>; managedDesktop: boolean; sidebar: AppSidebarFacts;
+  appWidth: number; shellRef: RefObject<HTMLDivElement>; chrome: ReturnType<typeof projectAppConnection>; managedDesktop: boolean; sidebar: AppSidebarFacts;
 };
 
 function AppShell({ shell }: { shell: AppShellFacts }) {
   const { context, model, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, moreItems, threadSelection, layout,
     route, renameThread, selected, fallback, actions, settings, panelView, frameIntent, drawerOpener, setDrawer, editThreadTags, moveThread, title, conn,
     launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move, listed, archived, pinned, deleteThread, resolveSidebarLink,
-    shellRef, chrome, managedDesktop, sidebar } = shell;
+    shellRef, chrome, managedDesktop, sidebar, appWidth } = shell;
+  const facts: ShellFacts = { appWidth, sidebarCollapsed: !!context.prefs.value.navCollapsed,
+    rightPanel: route.view !== "conversation" || remote || panelView.kind !== "docked" ? "absent" : context.prefs.value.panelCollapsed ? "collapsed" : "expanded" };
+  const widths = shellWidths(context.prefs.value, facts);
   return (
-    <AppFrame collapsed={context.prefs.value.navCollapsed} style={layoutWidthStyle(context.prefs.value)} shellRef={shellRef}>
+    <AppFrame collapsed={context.prefs.value.navCollapsed} style={layoutWidthStyle(context.prefs.value, facts)} shellRef={shellRef}>
       {!remote && <InboxBadgeDemand model={model} />}
       <LayoutSeparator side="left" label={t("threads.resizeSidebar")} controls="thread-sidebar"
-        width={readSidebarWidth(context.prefs.value.sidebarWidth)} min={SIDEBAR_WIDTH_MIN} max={SIDEBAR_WIDTH_MAX}
+        width={widths.sidebar.width} min={widths.sidebar.min} max={widths.sidebar.max}
         disabled={context.prefs.value.navCollapsed} onWidth={sidebarWidth => context.setPrefs({ sidebarWidth })} />
       <AppSidebar narrow={narrow} showDestinations={showDestinations} dialog={dialog} t={t} closeRef={drawerClose} onClose={closeDrawer}
         destinations={remote ? [] : [conversationNav, inboxNav, ...moreItems]}
@@ -580,7 +585,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
           {route.view === "apps" ? null : route.view === "conversation" ? <Conversation ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.setPrefs({ panelCollapsed: false })} phoneLayout={narrow} onRenameThread={() => {
             const handle = model.handle.peek();
             renameThread.current?.(() => handle === model.handle.peek() ? handle?.captureSavedSettings() : undefined);
-          }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
+          }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanel={widths.right} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
           </SectionLayoutContext.Provider>
         </section>}
         </ConsoleRegion>
