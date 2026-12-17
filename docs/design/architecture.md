@@ -1087,19 +1087,19 @@ ID when a message saves the image, and keeps the file named by its managed_file
 ID (`managed/clipboard/<managed id>.<extension>`), so the attachment ID never
 names the file. The bridge still refuses any path that is not an ordinary
 `<uuid>.<extension>` file directly in the data directory's `managed/clipboard`,
-or whose bytes do not match the extension. A draft attachment is different: it
-is the managed file Core's upload returned, so `draft.submit` admission keeps
-binding the draft attachment ID to the file name.
-
-Core's `draft.submit` accepts any readable path, so this bridge check is the
-boundary that keeps browser submissions to managed uploads (Studio #525; the
-ID-only Core form is shellboy#718). It compares file identity, not spelling:
-Core canonicalizes its data directory (a `\\?\` prefix on Windows), so the
-bridge resolves both its own `managed/clipboard` and the reported path with
+or whose bytes do not match the extension. Only this preview uses the
+attachment identity check: it compares file identity, not spelling. Core
+canonicalizes its data directory (a `\\?\` prefix on Windows), so the bridge
+resolves both its own `managed/clipboard` and the reported path with
 `std::fs::canonicalize` and requires the resolved file's parent to be the
 resolved clipboard directory. A path that does not resolve, a linked leaf, a
-`..` escape or any other folder is refused. Preview and `draft.submit` share
-this check. A draft with attachments and no text can be sent.
+`..` escape or any other folder is refused.
+
+A draft attachment is different: a browser `draft.submit` carries the managed
+attachment ID Core's upload returned, and no path (Core shellboy#718, Studio
+#533). Core resolves and refuses the ID. The bridge enforces the shape: any
+entry that carries a `path` is refused as `not_allowed`, including Core's own
+clipboard path. A draft with attachments and no text can be sent.
 
 ### Sidebar Archive band (Studio #126)
 
