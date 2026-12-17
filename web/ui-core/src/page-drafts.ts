@@ -27,6 +27,8 @@ export const draftMessageText = (draft: Pick<PageDraft, "text" | "images">) => {
   const notes = draft.images.flatMap(image => image.note ? [image.note] : []);
   return notes.length ? [draft.text.trim(), ...notes].filter(Boolean).join("\n\n") : draft.text;
 };
+/** Typed text, area notes, or device attachments: Core accepts a draft with attachments and no text. */
+export const draftHasContent = (draft: Pick<PageDraft, "text" | "images">) => draft.images.length > 0 || !!draftMessageText(draft).trim();
 const key = ({ instance, thread }: DraftTarget) => JSON.stringify([instance, thread]);
 // Core DRAFT_IMAGE_CHUNK_BYTES (decoded bytes, not base64 length).
 const chunkBytes = 1024 * 1024;
