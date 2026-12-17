@@ -986,9 +986,10 @@ export class ShellboyData {
         if (state.savedSettings?.token !== qualified) return false;
         if (!committed) return currentDetail(state, receipt, now, !closed) && state.detail.value?.detail_revision === revision
           && this.savedSettingsRevision(threadId) === revision;
-        // The committed answer needs no re-read; any newer revision seen by a read or the row retires it.
+        // The committed answer needs no re-read of its own. A pending hint's re-read is awaited as for a read
+        // basis, whether or not it matches; any newer revision seen by a read or the row retires it.
         const listed = this.savedSettingsRevision(threadId), seen = state.detail.value?.detail_revision;
-        return canObserve(state, now, !closed) && receipt.owner === now.owner && receipt.ownerEpoch === now.ownerEpoch
+        return canObserve(state, now, !closed) && !state.detail.stale && receipt.owner === now.owner && receipt.ownerEpoch === now.ownerEpoch
           && receipt.cancellation === now.cancellation && saved.ownerEpoch === now.ownerEpoch
           && (listed === undefined || listed <= revision) && (seen === undefined || seen <= revision);
       };

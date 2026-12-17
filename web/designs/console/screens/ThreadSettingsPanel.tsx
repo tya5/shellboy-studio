@@ -18,7 +18,8 @@ type Row<F extends FieldName = FieldName> = { field: F; label: MessageKey; own: 
 const settingId = (field: FieldName | "instructions") => `thread.${field}`;
 
 function rows(details: ThreadDetails, saved: Partial<SavedThreadSettings>) {
-  const d = readThreadSettings(details, saved);
+  // A committed answer newer than the detail read also carries the newer effective values.
+  const d = readThreadSettings((saved.detail_revision ?? -1) > (details.detail_revision ?? -1) ? saved : details, saved);
   return [
       { field: "title", label: "threadSettings.title", own: saved.title },
       { field: "cwd", label: "threadSettings.cwd", own: d.cwd },
@@ -153,6 +154,8 @@ function useThreadSetting({ model, row, details, saved, action, enabled, unavail
     if (out.value.thread_id !== thread) { setError(t("common.notReadable")); return; }
     const result = rows(out.value, out.value).find(r => r.field === row.field);
     setSettle({ expected: result?.own, previous: row.own, before: saved });
+    // The committed answer is the saved value; no re-read is needed to show it (#527).
+    action.commit(out.value);
     close();
   };
   const displayed = shown === unreadable ? t("common.notReadable") : typeof shown === "boolean" ? t(shown ? "config.on" : "config.off")
