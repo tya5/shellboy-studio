@@ -978,15 +978,19 @@ export class ShellboyData {
     const captureSavedSettings = () => {
       const receipt = this.entryScope(e);
       const { savedSettings: saved, savedSettingsCurrent } = e.observation.value;
-      if (!savedSettingsCurrent) return undefined;
-      if (!saved) return undefined;
+      if (!saved || !saved.committed && !savedSettingsCurrent) return undefined;
       const { detail_revision: revision, connection } = saved.source;
-      const qualified = saved.token;
+      const { token: qualified, committed } = saved;
       const isCurrent = () => {
-        const state = e.observation.peek();
-        return currentDetail(state, receipt, this.entryScope(e), !closed)
-          && state.savedSettings?.token === qualified && state.detail.value?.detail_revision === revision
+        const state = e.observation.peek(), now = this.entryScope(e);
+        if (state.savedSettings?.token !== qualified) return false;
+        if (!committed) return currentDetail(state, receipt, now, !closed) && state.detail.value?.detail_revision === revision
           && this.savedSettingsRevision(threadId) === revision;
+        // The committed answer needs no re-read; any newer revision seen by a read or the row retires it.
+        const listed = this.savedSettingsRevision(threadId), seen = state.detail.value?.detail_revision;
+        return canObserve(state, now, !closed) && receipt.owner === now.owner && receipt.ownerEpoch === now.ownerEpoch
+          && receipt.cancellation === now.cancellation && saved.ownerEpoch === now.ownerEpoch
+          && (listed === undefined || listed <= revision) && (seen === undefined || seen <= revision);
       };
       const commit = (details: ThreadDetails) => {
         const now = this.entryScope(e);

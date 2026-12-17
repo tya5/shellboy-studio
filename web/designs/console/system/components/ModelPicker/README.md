@@ -14,7 +14,7 @@ for connection discovery. Selecting a pair sends both fields together. Enter on
 search commits the typed ID on the sole matching connection or on the Thread's
 current connection if the matches are empty or ambiguous. Effort
 presets apply immediately; press Enter to commit Other. The chip and selection
-mark follow the saved settings: the owner's committed `thread.set` answer shows the person's own change at once, and the changed/resync Thread detail readback shows other changes. Both are compared by `detail_revision`; an older readback never replaces a newer committed value. The link opens Thread Settings for advanced values; the picker does not edit them.
+mark follow the saved settings: the owner's committed `thread.set` answer shows the person's own change at once, and the changed/resync Thread detail readback shows other changes. Both are compared by `detail_revision`; an older readback never replaces a newer committed value. The committed answer is also the settings basis for the next edit until a newer revision is seen, so a second pick needs no re-read. The link opens Thread Settings for advanced values; the picker does not edit them.
 
 Model choice buttons keep their intrinsic label width, capped by the list width.
 The selected frame follows the button width rather than stretching across the list.

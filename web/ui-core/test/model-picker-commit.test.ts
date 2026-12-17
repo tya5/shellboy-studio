@@ -41,6 +41,24 @@ it("shows the committed thread.set answer when no re-read follows", async () => 
   } finally { model.dispose(); data.stop(); }
 });
 
+it("sends and shows two picks in a row with no re-read in between", async () => {
+  const { t, model, data } = await pickerFixture();
+  try {
+    const reads = t.calls("thread.get").length;
+    for (const [revision, pick] of [[2, "next"], [3, "before"]] as const) {
+      const write = t.request("thread.set", call => (call.args as { model?: string }).model === pick);
+      const done = model.selectPickerModel({ connection: "provider", model: pick });
+      const call = await write;
+      t.ok(call.id, committed(revision, pick));
+      await done;
+      expect(model.modelPicker.value.error).toBeUndefined();
+      expect(model.handle.value?.savedSettings.value).toMatchObject({ model: pick, detail_revision: revision });
+    }
+    expect(t.calls("thread.set").map(call => (call.args as { model?: string }).model)).toEqual(["next", "before"]);
+    expect(t.calls("thread.get")).toHaveLength(reads);
+  } finally { model.dispose(); data.stop(); }
+});
+
 it("keeps the committed value when an older re-read arrives after it", async () => {
   const { t, model, data, db, hold } = await pickerFixture();
   try {
