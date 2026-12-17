@@ -69,6 +69,8 @@ Install Node and the pinned Rust toolchain, then build the frontend:
 
 Follow the [isolated-owner guide](docs/development/isolated-owner.md) to start the paired Core and Studio with temporary data, configuration, and authentication.
 
+Move the Core pin with `tools/pin-core.sh <full Core commit SHA>`. It rewrites the two `rev` lines in `Cargo.toml`, updates `Cargo.lock` with `cargo update -p shellboy -p shellboy-protocol --precise`, and moves the `source` of the reviewed Core entries in `tools/notice-sources/sources.json`. It fails before touching the notice sources if Core's license text differs from its reviewed sha256; that change needs a review. Update the comment above the `rev` lines (revision, IPC, Issues) by hand.
+
 The bridge embeds the built frontend; plain Vite runs only the frontend. See [AGENTS.md](AGENTS.md), the [architecture](docs/design/architecture.md), and the [terminology glossary](docs/README.md). Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` from the root, and `npm run check` from `web/`. The explicit `real-owner-tests` suite uses the exact paired Core and temporary data in CI; owner-free checks are not integration evidence.
 
 MIT. See [LICENSE](LICENSE). For dependency notices in Studio v0.9.1 packages, see [Third-party notices](docs/guides/user-guide.md#third-party-notices).

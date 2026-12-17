@@ -11,7 +11,8 @@ covered by the scan, and every selected full SPDX requirement must have a
 corresponding text association before the notice can be written.
 CC0 approval is scoped to `dunce 1.0.5` and `notify 8.2.0` and their
 checksum-verified shipped texts. For a missing scanner source, reviewed
-package/version and source evidence with pinned digests is required. Only
+package/version and source evidence with pinned digests is required. The
+reviewed Core entries move with the Core pin through `tools/pin-core.sh`. Only
 explicitly approved crates that declare MIT and ship no license text can
 use the standard MIT template with a missing-copyright disclosure; the
 template supplies no holder.
