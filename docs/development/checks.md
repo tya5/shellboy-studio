@@ -84,7 +84,7 @@ Release desktop packages (macOS ZIP, Windows ZIP, Linux AppImage) bundle the
 published Core release asset for the pinned Core tag, not a Core compiled by the
 release workflow. `tools/fetch-core-release.py` downloads
 `shellboy-vX.Y.Z-<target>.{tar.gz,zip}` and `SHA256SUMS` from the Core release
-(`tya5/shellboy`), and `tools/core_release.py` requires the release to be
+(`tya5/shellboy`), and `tools/core_release.py` requires the asset to be
 listed exactly once in `SHA256SUMS` with a matching archive digest, then
 unpacks the executable. Before the fetch, `tools/verify-desktop-core.py --release`
 requires the pinned commit to be the published stable Core tag; after it, the
