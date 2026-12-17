@@ -96,7 +96,7 @@
       ],
       "package_file": "../../LICENSE",
       "sha256": "d9a37ab1701e60d820ff0a73848fb5735765b4796bfffb3a90fb4df57cdf1e8f",
-      "source": "git+https://github.com/tya5/shellboy?rev=4d6392eade06d9c239b19506d254c31695f9a20d#4d6392eade06d9c239b19506d254c31695f9a20d"
+      "source": "git+https://github.com/tya5/shellboy?rev=89b36c7f8d1c3e2ddf5e2cfdcb7ca03bf4a65330#89b36c7f8d1c3e2ddf5e2cfdcb7ca03bf4a65330"
     },
     "shellboy-tui 0.28.0": {
       "licenses": [
@@ -104,7 +104,7 @@
       ],
       "package_file": "../../LICENSE",
       "sha256": "d9a37ab1701e60d820ff0a73848fb5735765b4796bfffb3a90fb4df57cdf1e8f",
-      "source": "git+https://github.com/tya5/shellboy?rev=4d6392eade06d9c239b19506d254c31695f9a20d#4d6392eade06d9c239b19506d254c31695f9a20d"
+      "source": "git+https://github.com/tya5/shellboy?rev=89b36c7f8d1c3e2ddf5e2cfdcb7ca03bf4a65330#89b36c7f8d1c3e2ddf5e2cfdcb7ca03bf4a65330"
     },
     "sqlite-vec 0.1.9": {
       "licenses": [
