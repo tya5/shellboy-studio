@@ -649,14 +649,14 @@ export class ConversationWindow {
         if (snapshot.ownerPlacement) {
           for (const record of binding.handle.handoff.peek()) {
             if (record.replyId && replyCommitted(snapshot.rows, record.replyId, this.hydrated)) {
-              binding.handle.releaseAcceptedHandoff(record.attemptId);
+              binding.handle.releaseAcceptedHandoff(record.key);
             }
           }
         }
         if (!snapshot.ownerPlacement) {
           const savedAttempts = savedAttemptIds(snapshot.rows);
           for (const record of binding.handle.handoff.peek()) {
-            if (record.replyId === undefined && (savedAttempts.has(record.attemptId) || (record.adopted && retiring?.has(record.attemptId)))) binding.handle.releaseAcceptedHandoff(record.attemptId);
+            if (record.replyId === undefined && (savedAttempts.has(record.attemptId) || (record.adopted && retiring?.has(record.attemptId)))) binding.handle.releaseAcceptedHandoff(record.key);
           }
         }
         afterCommit();

@@ -9,7 +9,7 @@ describe("accepted window live retirement", () => {
     h.apply({ attempt_id: "live", gap: false, deltas: [{ offset: 0, reasoning: false, text: "saved body" }] });
     h.finish();
     expect(h.records.value[0]?.text).toBe("saved body");
-    h.releaseAccepted("live");
+    h.releaseAccepted(h.records.value[0]!.key);
     expect(h.records.value).toEqual([]);
   });
 

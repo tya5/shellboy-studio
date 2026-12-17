@@ -21,8 +21,10 @@ export interface HandoffRecord {
   readonly outputLimit?: AttemptOutputLimit;
 }
 interface Held {
-  baseBytes: number; token: symbol; unpin: () => void; attemptId: string; source: LiveText; stop: () => void; record: HandoffRecord
+  baseBytes: number; token: symbol; unpin: () => void; source: LiveText; stop: () => void; record: HandoffRecord
 }
+/** One reply's identity: Core's reply ID, else the unkeyed attempt. A delegated attempt streams several replies (#529). */
+const recordKey = (attemptId: string, replyId: string | undefined): string => replyId ?? `handoff:${attemptId}`;
 
 /** One ledger per watched Thread. No queue, spill, or timer; retained bytes are bounded. */
 export class Handoff {
@@ -46,7 +48,7 @@ export class Handoff {
   readonly overflow: ReadonlySignal<boolean> = this.overflowSig;
   readonly preview: ReadonlySignal<Preview> = computed(() => {
     const records = this.records.value;
-    const r = records.find(r => r.attemptId === this.active) ?? (this.replacing ? records.at(-1) : undefined);
+    const r = records.find(r => r.key === this.active) ?? (this.replacing ? records.at(-1) : undefined);
     return r ? { kind: 'live', attemptId: r.attemptId, text: r.text, incomplete: r.incomplete, ending: r.status !== 'streaming' } : { kind: 'none', ...(this.discarded.value ? { discarded: this.discarded.value } : {}) };
   });
   constructor(private readonly schedule: Schedule, private readonly nextOrdinal: () => number, budget: RetainedBudget) {
@@ -57,12 +59,11 @@ export class Handoff {
   advanceEpoch(): void { this.epochState.value = this.epochState.peek() + 1; }
 
   apply(frame: LiveFrame): void {
-    if (this.terminalBlocked || this.terminal.peek(frame.attempt_id)) return;
-    let h = this.held.find(h => h.attemptId === frame.attempt_id);
-    if (h && h.record.replyId !== frame.reply_id) return;
-    if (h && this.active !== h.attemptId && h.record.status !== "streaming") return;
+    const key = recordKey(frame.attempt_id, frame.reply_id);
+    if (this.terminalBlocked || this.terminal.peek(key)) return;
+    let h = this.held.find(h => h.record.key === key);
+    if (h && this.active !== key && h.record.status !== "streaming") return;
     if (!h) {
-      const key = frame.reply_id ?? `handoff:${frame.attempt_id}`;
       const baseBytes = 512 + retainedStringBytes(key) + retainedStringBytes(frame.attempt_id)
         + retainedStringBytes(frame.input_through_node_id ?? '') + retainedStringBytes(frame.input_operation_id ?? '');
       const token = Symbol();
@@ -71,7 +72,7 @@ export class Handoff {
       if (this.active) this.finish();
       const source = new LiveText(this.schedule);
       const record: HandoffRecord = Object.freeze({ key, attemptId: frame.attempt_id, clientOrdinal: this.nextOrdinal(), ...(frame.reply_id !== undefined ? { replyId: frame.reply_id } : {}), ...(frame.input_through_node_id !== undefined ? { inputThroughNodeId: frame.input_through_node_id } : {}), ...(frame.input_operation_id !== undefined ? { inputOperationId: frame.input_operation_id } : {}), text: '', incomplete: frame.gap, status: 'streaming' });
-      h = { baseBytes, token, unpin, attemptId: frame.attempt_id, source, stop: () => {}, record };
+      h = { baseBytes, token, unpin, source, stop: () => {}, record };
       const held = h;
       this.held.push(h);
       h.stop = source.preview.subscribe(p => {
@@ -82,7 +83,7 @@ export class Handoff {
       });
     }
     this.discarded.value = undefined;
-    this.active = frame.attempt_id;
+    this.active = key;
     const held = h;
     held.source.apply(frame, (before, additional) => {
       // The published prefix and the pending assembly may differ until the next tick.
@@ -94,11 +95,11 @@ export class Handoff {
     });
   }
   end(attemptId: string, outcome: "adopted" | "not_adopted", outputLimit?: AttemptOutputLimit | null, replyId?: string): void {
-    const held = this.held.find(h => h.attemptId === attemptId);
-    if (held && held.record.replyId !== replyId) return;
-    if (this.terminal.peek(attemptId)) return;
-    if (!this.terminalBlocked && this.terminal.set(attemptId, true, 64 + retainedStringBytes(attemptId))) {
-      this.terminal.pin(attemptId);
+    const key = recordKey(attemptId, replyId);
+    const held = this.held.find(h => h.record.key === key);
+    if (this.terminal.peek(key)) return;
+    if (!this.terminalBlocked && this.terminal.set(key, true, 64 + retainedStringBytes(key))) {
+      this.terminal.pin(key);
     } else if (!this.terminalBlocked) {
       // Without dedup evidence, accepting a later preview could resurrect this attempt.
       this.terminalBlocked = true;
@@ -107,24 +108,24 @@ export class Handoff {
     }
     if (outcome === "adopted" && held) {
       this.updateRecord(held, { ...held.record, status: "ended", adopted: true, ...(outputLimit?.stop ? { outputLimit } : {}) });
-      if (this.active === attemptId) this.active = undefined;
+      if (this.active === key) this.active = undefined;
       this.publish();
       held.source.finish();
     } else if (outcome === "not_adopted") {
-      if (this.active === attemptId) this.active = undefined;
-      if (!held?.record.replyId) this.releaseAccepted(attemptId);
+      if (this.active === key) this.active = undefined;
+      if (!held?.record.replyId) this.releaseAccepted(key);
       else held.source.finish();
     }
   }
 
   finish(): void {
-    const h = this.held.find(h => h.attemptId === this.active);
+    const h = this.held.find(h => h.record.key === this.active);
     // Text availability does not settle a keyed reply.
     if (h && h.record.replyId === undefined) h.source.finish();
   }
-  /** Release a matching source after accepted-window ownership is published. */
-  releaseAccepted(attemptId: string): void {
-    const h = this.held.find(h => h.attemptId === attemptId);
+  /** Release a record by its key after accepted-window ownership is published. */
+  releaseAccepted(key: string): void {
+    const h = this.held.find(h => h.record.key === key);
     if (!h) return;
     h.stop(); this.held = this.held.filter(x => x !== h);
     this.publish(); this.dropPayload(h);

@@ -849,7 +849,7 @@ The existing B12 eight-row/serial-excerpt and bounded-family budgets do not chan
 ### Conversation Handoff (ADR-C1, Supported Final Projection)
 
 Each watched Thread owns a live handoff ledger charged to Studio's shared
-per-tab retained budget. Live preview and send escrow are not cached read results.
+per-tab retained budget. A ledger record is one reply: Core's `reply_id`, else the unkeyed attempt. A delegated attempt streams several replies in turn, so records, their terminal facts and accepted release use that key, never the bare attempt (#529). Live preview and send escrow are not cached read results.
 If live text cannot be retained, keep previously visible material and mark the
 preview incomplete without stopping Core's stream. Saved History uses separately
 qualified request-cache entries, with the viewport and render margin pinned even
