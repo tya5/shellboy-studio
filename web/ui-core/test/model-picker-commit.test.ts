@@ -1,0 +1,111 @@
+import { expect, it } from "vitest";
+import { details } from "../../data/test/harness";
+import { signalArrival } from "../../test-support/signal-arrival";
+import { closedPicker, transitionModelPicker, type PickerScope } from "../src/model-picker";
+import { fixtureModel } from "./fixture";
+
+const capabilities = ["thread.settings", "config.edit"];
+const committed = (revision: number, model: string) => details("lead", { detail_revision: revision, connection: "provider", model });
+
+async function pickerFixture() {
+  let holdDetails = false;
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities,
+    ownerResponds: call => call.command !== "thread.set" && (!holdDetails || call.command !== "thread.get"),
+    configure(db) {
+      Object.assign(db.details.lead!, { connection: "provider", model: "before" });
+      const answer = db.answer.bind(db);
+      db.answer = call => call.command === "config.get"
+        ? { ok: true, result: { loaded: { values: { connections: { provider: { kind: "http", definition_id: "provider-id" } } } } } }
+        : call.command === "model.list" ? { ok: true, result: { connection: "provider", api: "responses", models: ["before", "next"] } }
+          : answer(call);
+    } });
+  await signalArrival(() => f.model.handle.value?.savedSettings.value?.model === "before" || undefined).promise;
+  f.model.openModelPicker();
+  await signalArrival(() => f.model.modelPicker.value.choices.some(row => row.model === "next") || undefined).promise;
+  return { ...f, hold: (held: boolean) => { holdDetails = held; } };
+}
+
+it("shows the committed thread.set answer when no re-read follows", async () => {
+  const { t, model, data } = await pickerFixture();
+  try {
+    const write = t.request("thread.set", () => true);
+    const done = model.selectPickerModel({ connection: "provider", model: "next" });
+    const call = await write;
+    expect(call.args).toMatchObject({ thread_id: "lead", connection: "provider", model: "next" });
+    const reads = t.calls("thread.get").length;
+    t.ok(call.id, committed(2, "next"));
+    await done;
+    expect(model.handle.value?.savedSettings.value).toMatchObject({ model: "next", detail_revision: 2 });
+    expect(model.modelPicker.value.error).toBeUndefined();
+    expect(t.calls("thread.get")).toHaveLength(reads);
+  } finally { model.dispose(); data.stop(); }
+});
+
+it("keeps the committed value when an older re-read arrives after it", async () => {
+  const { t, model, data, db, hold } = await pickerFixture();
+  try {
+    const write = t.request("thread.set", () => true);
+    const done = model.selectPickerModel({ connection: "provider", model: "next" });
+    const call = await write;
+    t.ok(call.id, committed(2, "next"));
+    await done;
+    hold(true);
+    const reread = t.request("thread.get", () => true);
+    t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
+    const older = await reread;
+    t.ok(older.id, { ...db.details.lead!, detail_revision: 1, model: "before" });
+    await signalArrival(() => model.handle.value?.detail.value.value?.detail_revision === 1 && !model.handle.value.detail.value.loading || undefined).promise;
+    expect(model.handle.value?.savedSettings.value).toMatchObject({ model: "next", detail_revision: 2 });
+    // The matching re-read certifies the committed value again.
+    hold(false);
+    db.threads.lead = { ...db.threads.lead!, detail_revision: 2 };
+    Object.assign(db.details.lead!, { detail_revision: 2, model: "next" });
+    t.push({ t: "changed", thread_ids: ["lead"], list: true, config_changed: false });
+    await signalArrival(() => model.handle.value?.captureSavedSettings()?.isCurrent() || undefined).promise;
+    expect(model.handle.value?.savedSettings.value).toMatchObject({ model: "next", detail_revision: 2 });
+  } finally { model.dispose(); data.stop(); }
+});
+
+const owner = { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities } } as const;
+const scope = { route: { view: "conversation", threadId: "lead" }, owner, handle: { threadId: "lead" } } as unknown as PickerScope;
+const demand = (connections: Record<string, "agent" | "http">, status: "ready" | "pending" | "unavailable" = "ready") => ({
+  owner: scope.owner, qualified: status === "ready", configStatus: status,
+  definitions: new Map(Object.keys(connections).map(name => [name, `${name}-id`])), kinds: new Map(Object.entries(connections)),
+});
+const settings = { threadId: "lead", connection: "provider", isCurrent: () => true, commit: () => {} };
+
+function listed() {
+  const ready = demand({ provider: "http" });
+  const opened = transitionModelPicker(closedPicker, { type: "open", scope }).state;
+  const loading = transitionModelPicker(opened, { type: "list", scope, demand: ready, settings }).state;
+  const receipt = loading.listings!.get("provider")!.receipt;
+  return transitionModelPicker(loading, { type: "listed", scope, demand: ready, receipt, settings, outcome: { ids: ["next"] } }).state;
+}
+
+it.each([
+  ["read-only Thread", { permitted: false, demand: demand({ provider: "http" }), connection: "provider", choice: { kind: "effort", effort: "high" } }, "unavailable"],
+  ["loaded settings unavailable", { permitted: true, demand: demand({ provider: "http" }, "unavailable"), connection: "provider", choice: { kind: "effort", effort: "high" } }, "unavailable"],
+  ["no saved settings", { permitted: true, demand: demand({ provider: "http" }), connection: undefined, choice: { kind: "effort", effort: "high" } }, "unavailable"],
+  ["connection left the config", { permitted: true, demand: demand({ other: "http" }), connection: "provider", choice: { kind: "effort", effort: "high" } }, "changed"],
+  ["catalogue entry gone", { permitted: true, demand: demand({ provider: "http" }), connection: "provider", choice: { kind: "catalog", choice: { connection: "provider", model: "gone" } } }, "changed"],
+  ["catalogue definition replaced", { permitted: true, demand: { ...demand({ provider: "http" }), definitions: new Map([["provider", "replaced"]]) }, connection: "provider", choice: { kind: "catalog", choice: { connection: "provider", model: "next" } } }, "changed"],
+  ["typed ID on an agent connection", { permitted: true, demand: demand({ provider: "agent" }), connection: "provider", choice: { kind: "typed", id: "typed" } }, "changed"],
+] as const)("shows a typed outcome instead of sending: %s", (_name, event, kind) => {
+  const out = transitionModelPicker(listed(), { type: "write", scope, ...event } as Parameters<typeof transitionModelPicker>[1]);
+  expect(out.write).toBeUndefined();
+  expect(out.state.view.error).toEqual({ kind });
+});
+
+it("leaves the outcome slot to a write already in flight", () => {
+  const ready = demand({ provider: "http" });
+  const first = transitionModelPicker(listed(), { type: "write", scope, demand: ready, permitted: true, connection: "provider", choice: { kind: "effort", effort: "high" } });
+  expect(first.write).toBeDefined();
+  const second = transitionModelPicker(first.state, { type: "write", scope, demand: ready, permitted: true, connection: "provider", choice: { kind: "effort", effort: "low" } });
+  expect(second.write).toBeUndefined();
+  expect(second.state).toBe(first.state);
+});
+
+it("lets the owner validate a typed ID, including an empty one", () => {
+  const out = transitionModelPicker(listed(), { type: "write", scope, demand: demand({ provider: "http" }), permitted: true, connection: "provider", choice: { kind: "typed", id: "  " } });
+  expect(out.write?.changes).toEqual({ connection: "provider", model: "" });
+});

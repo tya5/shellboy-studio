@@ -117,28 +117,23 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
       return { state: demand.qualified ? listState(next, previous.listings ?? new Map(), demand, settings) : next };
     }
     case "write": {
-      if (!event.permitted || event.demand.configStatus === "unavailable" || event.demand.owner !== session.scope.owner || previous.write) return { state: previous };
+      // The in-flight write owns the outcome slot; the lock notice already shows activity.actionPending.
+      if (previous.write) return { state: previous };
+      const refuse = (error: SubmitError) => ({ state: { ...previous, view: { ...view, error } } });
+      if (!event.permitted || event.demand.configStatus === "unavailable") return refuse({ kind: "unavailable" });
       const { choice } = event;
       const selected = choice.kind === "effort" || choice.kind === "typed" && choice.connection === undefined;
       const connection = choice.kind === "catalog" ? choice.choice.connection
         : choice.kind === "typed" ? choice.connection ?? event.connection : event.connection;
-      if (!connection) return { state: previous };
+      if (!connection) return refuse({ kind: "unavailable" });
       const kind = event.demand.kinds.get(connection), definition = event.demand.definitions.get(connection);
-      if (!kind || !definition) return { state: previous };
-      let changes: Changes;
+      if (!kind || !definition) return refuse({ kind: "changed" });
       const catalogue = choice.kind === "catalog" ? choice.choice : undefined;
-      if (catalogue) {
-        if (previous.listings?.get(connection)?.receipt.definition !== definition
-          || !hasChoice(view, catalogue)) return { state: previous };
-        changes = catalogue;
-      } else if (choice.kind === "typed") {
-        const model = choice.id.trim();
-        if (!model || kind !== "http") return { state: previous };
-        changes = { connection, model };
-      } else if (choice.kind === "effort") {
-        // An agent applies effort through its own thought-level option before the next prompt.
-        changes = { effort: choice.effort };
-      } else return { state: previous };
+      if (catalogue && (previous.listings?.get(connection)?.receipt.definition !== definition || !hasChoice(view, catalogue))) return refuse({ kind: "changed" });
+      if (choice.kind === "typed" && kind !== "http") return refuse({ kind: "changed" });
+      // The owner validates a typed ID, including an empty one.
+      // An agent applies effort through its own thought-level option before the next prompt.
+      const changes: Changes = choice.kind === "catalog" ? choice.choice : choice.kind === "typed" ? { connection, model: choice.id.trim() } : { effort: choice.effort };
       const receipt = { scope: session.scope };
       const target = { connection, definition, kind, selected, ...(catalogue ? { catalogue } : {}) };
       return { state: { ...previous, write: receipt, view: { ...view, error: undefined } }, write: { receipt, thread: view.thread, changes, target } };
@@ -299,20 +294,19 @@ export class ModelPicker {
   }
   async write(choice: Extract<Event, { type: "write" }>["choice"]) {
     const demand = this.demand.peek();
+    // Without a scope the picker is closed (the scope effect retires its session), so there is no outcome slot.
     const scope = this.scope();
-    const handle = this.inputs.handle.peek();
-    const shown = handle?.savedSettings.peek();
-    if (!scope || !handle || !shown) return;
     const permitted = () => this.data.capabilities.peek().includes("thread.settings");
-    const { write } = this.advance({ type: "write", scope, demand, permitted: permitted(), connection: shown.connection, choice });
-    if (!write) return;
+    const shown = scope && this.inputs.handle.peek()?.savedSettings.peek();
+    const { write } = this.advance({ type: "write", scope, demand, permitted: permitted(), connection: shown ? shown.connection : undefined, choice });
+    if (!write || !scope) return;
+    const handle = this.inputs.handle.peek()!;
     const active = () => this.state.peek().write === write.receipt && sameScope(write.receipt.scope, this.scope()) === true;
     const { target } = write;
     const finish = (error?: SubmitError) => this.advance({ type: "written", receipt: write.receipt, scope: this.scope(), error });
     const configPublication = demand.configStatus === "pending" ? this.config.settleLoadedConnections() : undefined;
     const settingsPublication = handle.savedSettingsPublication();
     if (configPublication || settingsPublication) await Promise.all([configPublication, settingsPublication]);
-    if (!active()) return;
     const settings = this.currentSettings();
     const fresh = this.demand.peek();
     const current = () => active() && this.demand.peek() === fresh && permitted();
@@ -328,7 +322,8 @@ export class ModelPicker {
       canSend: () => current() && settings.isCurrent(),
       onSent: () => { sent = true; },
     });
-    if (out.ok) finish();
+    // The committed answer is what the chip shows; a later, older re-read cannot replace it.
+    if (out.ok) { settings.commit(out.value); finish(); }
     else if (!sent && (!current() || !settings.isCurrent())) finish({ kind: "unavailable" });
     else finish({ kind: "owner", message: out.error.message });
   }

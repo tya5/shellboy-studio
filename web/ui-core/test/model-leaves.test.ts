@@ -57,7 +57,7 @@ it("requires an admitted kind for catalog, typed, and effort writes", () => {
   expect(picker(failed, { type: "write", scope, demand: httpDemand, permitted: true, choice: typed }).write)
     .toMatchObject({ thread: "lead", changes: { connection: "provider", model: "typed/model" } });
   const replacement = picker(again, { type: "list", scope, demand: agentDemand }).state;
-  const agent = picker(replacement, { type: "listed", demand: agentDemand, receipt: replacement.listings!.get("provider")!.receipt, scope, outcome: { ids: [] }, settings: { threadId: scope.handle.threadId, connection: "another", isCurrent: () => true } }).state;
+  const agent = picker(replacement, { type: "listed", demand: agentDemand, receipt: replacement.listings!.get("provider")!.receipt, scope, outcome: { ids: [] }, settings: { threadId: scope.handle.threadId, connection: "another", isCurrent: () => true, commit: () => {} } }).state;
   expect(picker(agent, { type: "write", scope, demand: agentDemand, permitted: true, choice: typed }).write).toBeUndefined();
   expect(picker(agent, { type: "write", scope, demand: agentDemand, permitted: true, connection: "provider", choice: { kind: "effort", effort: "high" } }).write)
     .toMatchObject({ changes: { effort: "high" } });
@@ -78,7 +78,7 @@ it.each(["check", "catalogue"] as const)("keeps the unsent %s phase through refr
   const opened = picker(closedPicker, { type: "open", scope }).state;
   const loading = picker(opened, { type: "list", scope, demand: agentDemand }).state;
   const receipt = loading.listings!.get("provider")!.receipt;
-  const settings = { threadId: "lead", connection: "provider", isCurrent: () => true };
+  const settings = { threadId: "lead", connection: "provider", isCurrent: () => true, commit: () => {} };
   let state = picker(loading, { type: "listed", scope, demand: agentDemand, receipt, settings, outcome: { ids: [] } }).state;
   if (phase === "catalogue") state = picker(state, { type: "discovered", scope, demand: agentDemand, discovery: state.discovery!, settings, outcome: "catalogue" }).state;
   const pending = { ...agentDemand, qualified: false, configStatus: "pending" as const };
@@ -166,7 +166,7 @@ it("holds picker writes during a config hint and retires only the replaced defin
   const setThreadModel = vi.fn<Operations["setThreadModel"]>(async () => ({ ok: false, error: { kind: "owner", code: "io_failed", message: "Write refused" } }));
   const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel, agentConnectionTest: vi.fn(async () => ({ ok: false as const, error: { kind: "cancelled" as const, message: "Cancelled" } })) } }, config,
     { route: signal({ view: "conversation", threadId: "lead" }), selected: signal("lead"),
-      handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: { ...details, detail_revision: 0 } }), savedSettings: signal({ ...details, detail_revision: 0 }), captureSavedSettings: () => ({ threadId: "lead", connection: details.connection, isCurrent: () => true }), savedSettingsPublication: () => undefined }) });
+      handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: { ...details, detail_revision: 0 } }), savedSettings: signal({ ...details, detail_revision: 0 }), captureSavedSettings: () => ({ threadId: "lead", connection: details.connection, isCurrent: () => true, commit: () => {} }), savedSettingsPublication: () => undefined }) });
   const manual = { kind: "typed", id: "typed/id", connection: "provider" } as const;
   const effort = { kind: "effort", effort: "high" } as const;
   const accepted = { kind: "catalog", choice: { connection: "accepted", model: "keep" } } as const;
@@ -215,7 +215,7 @@ it("settles an empty agent catalogue separately from refusal and keeps declared 
   const opened = picker(closedPicker, { type: "open", scope }).state;
   const loading = picker(opened, { type: "list", scope, demand: agentDemand }).state;
   const receipt = loading.listings!.get("provider")!.receipt;
-  const empty = picker(loading, { type: "listed", scope, demand: agentDemand, receipt, outcome: { ids: [] }, settings: { threadId: scope.handle.threadId, connection: "another", isCurrent: () => true } }).state;
+  const empty = picker(loading, { type: "listed", scope, demand: agentDemand, receipt, outcome: { ids: [] }, settings: { threadId: scope.handle.threadId, connection: "another", isCurrent: () => true, commit: () => {} } }).state;
   expect(empty.view).toMatchObject({ choices: [{ connection: "provider", model: "" }], catalogErrors: [], loading: false });
   const error = "provider: unavailable";
   const refused = picker(loading, { type: "listed", scope, demand: agentDemand, receipt, outcome: { error } }).state;
@@ -255,7 +255,7 @@ it("replaces a redacted definition only when the loaded ID changes, not on a ref
   const setThreadModel = vi.fn<Operations["setThreadModel"]>(async () => ({ ok: true, value: details }));
   const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel, agentConnectionTest: vi.fn(async () => ({ ok: false as const, error: { kind: "cancelled" as const, message: "Cancelled" } })) } }, config,
     { route: signal({ view: "conversation", threadId: "lead" }), selected: signal("lead"),
-      handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: { ...details, detail_revision: 0 } }), savedSettings: signal({ ...details, detail_revision: 0 }), captureSavedSettings: () => ({ threadId: "lead", connection: details.connection, isCurrent: () => true }), savedSettingsPublication: () => undefined }) });
+      handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: { ...details, detail_revision: 0 } }), savedSettings: signal({ ...details, detail_revision: 0 }), captureSavedSettings: () => ({ threadId: "lead", connection: details.connection, isCurrent: () => true, commit: () => {} }), savedSettingsPublication: () => undefined }) });
   const old = { kind: "catalog", choice: { connection: "provider", model: "old" } } as const;
   try {
     const catalogue = await publication(picker.view, view => view.choices.length === 2, () => picker.open());
