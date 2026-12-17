@@ -85,11 +85,10 @@ published Core release asset for the pinned Core tag, not a Core compiled by the
 release workflow. `tools/fetch-core-release.py` downloads
 `shellboy-vX.Y.Z-<target>.{tar.gz,zip}` and `SHA256SUMS` from the Core release
 (`tya5/shellboy`), and `tools/core_release.py` requires the release to be
-published and stable, the asset to be listed exactly once in `SHA256SUMS`, and the
-archive digest to match, then unpacks the executable. The desktop jobs then run
-`tools/verify-desktop-core.py --release --target T --core-assets DIR`, which
-repeats the tag and checksum check and compares the binary's `--version` with the
-pin. A missing release, missing asset or checksum mismatch fails the job; there
+listed exactly once in `SHA256SUMS` with a matching archive digest, then
+unpacks the executable. Before the fetch, `tools/verify-desktop-core.py --release`
+requires the pinned commit to be the published stable Core tag; after it, the
+same script compares the binary's `--version` with the pin. A missing release, missing asset or checksum mismatch fails the job; there
 is no fallback to a source build. Core publishes assets for
 `aarch64-apple-darwin`, `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu`;
 `tools/test-core-release.py` requires every Studio recipe target to map to one of

@@ -1,6 +1,5 @@
 """Fetch and verify the published Core release asset bundled in release desktop packages."""
 import hashlib
-import json
 from pathlib import Path
 import re
 import stat
@@ -33,14 +32,6 @@ def asset_name(tag, target):
 
 def executable(target):
     return "shellboy.exe" if target.endswith("-windows-msvc") else "shellboy"
-
-
-def require_published(tag, *, run=subprocess.check_output):
-    wanted = {"isDraft": False, "isPrerelease": False, "tagName": tag}
-    release = json.loads(run(["gh", "release", "view", tag, "--repo", CORE_REPO,
-                              "--json", ",".join(wanted)], text=True))
-    if release != wanted:
-        raise ValueError(f"Core {tag} is not a published stable release")
 
 
 def download(tag, target, assets, *, run=subprocess.run):
@@ -87,7 +78,6 @@ def member_bytes(archive, tag, target):
 def fetch(root, target, out, scratch):
     """Download, verify and unpack the Core executable to out/bin/. Returns the executable path."""
     tag = locked_core_tag(root)
-    require_published(tag)
     scratch = Path(scratch)
     scratch.mkdir(parents=True, exist_ok=True)
     download(tag, target, scratch)
