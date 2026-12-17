@@ -43,6 +43,8 @@ right-aligned. In a non-Picker footer, use `afterFooterActions` for an approved
 action-owned Notice rather than putting a blocked caption inside the action row.
 Only the blocked action refers to that Notice; Cancel stays available.
 
+`footerActions`, `afterFooterActions` and `confirmation` render only in the footer, so the props type admits them only with `close.placement` `footer` or `compact-footer` (and `footerNote`, `pickerLayout`, `previewLayout` only with the Picker layout). A sheet with the default header placement cannot be given them: the compiler refuses the call instead of the sheet dropping the action (#537). Header sheets put their actions in the body.
+
 The `close` control describes its label, placement, and focus.
 Use `compact-footer` when confirmation and refusal share the compact title,
 body and footer spacing. Pass the destructive action as `footerActions` only

@@ -38,3 +38,22 @@ it('shows one ordered Thread list and previews a disabled layer without a write'
     expect(submit).not.toHaveBeenCalled();
   } finally { act(() => render(null, host)); host.remove(); }
 });
+
+it.each(['remove', 'edit'] as const)('shows the %s sheet action beside Cancel and sends it from the pointer (#537)', kind => {
+  const t = translator('en');
+  const row: InstructionLayer = { id: 'g', owner: 'user', registration: 'g1', source: { kind: 'text', text: 'Global policy' }, launch: false, readOnly: false, enabled: true, applied: false };
+  const submit = vi.fn(() => true);
+  const model = { t: signal(t), ops: { layerFilePage: vi.fn(), threadContext: () => { throw new Error('Unexpected Thread lookup'); } } };
+  const host = document.body.appendChild(document.createElement('div'));
+  const button = (label: string) => [...host.ownerDocument.querySelectorAll('dialog button')].find(node => node.textContent === label) as HTMLButtonElement | undefined;
+  try {
+    act(() => render(<OverlayHost><InstructionList {...{ model, submit }} instance="selected" rows={[row]} /></OverlayHost>, host));
+    act(() => host.querySelector<HTMLButtonElement>(`button[aria-label="${t('instructions.actions', { name: 'Global policy' })}"]`)!.click());
+    act(() => [...host.ownerDocument.querySelectorAll('button')].find(node => node.textContent === t(kind === 'remove' ? 'instructions.remove' : 'instructions.edit'))!.click());
+    const action = button(t(kind === 'remove' ? 'instructions.remove' : 'instructions.save'));
+    expect(action).toBeDefined();
+    expect(button(t('core.cancel'))).toBeDefined();
+    act(() => action!.click());
+    expect(submit).toHaveBeenCalledWith(kind === 'remove' ? { kind: 'remove', row } : { kind: 'edit', row, source: { kind: 'text', text: 'Global policy' } });
+  } finally { act(() => render(null, host)); host.remove(); }
+});

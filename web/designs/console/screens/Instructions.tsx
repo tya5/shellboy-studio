@@ -115,7 +115,7 @@ export function InstructionOverlay({ model, instance, intent, close, returnFocus
     {failure !== undefined ? <Notice tone="bad">{failure}</Notice> : null}
     {intent && instance && (intent.kind === 'preview' ? <Preview {...{ model, instance, intent, close, returnFocus }} />
       : intent.kind === 'remove' ? <WorkSheet open role="alertdialog" title={t('instructions.confirm', { name: nameOf(intent.row) })}
-        close={{ label: t('core.cancel'), focus: 'initial' }} onClose={close} getReturnFocusTarget={returnFocus}
+        close={{ label: t('core.cancel'), placement: 'footer', focus: 'initial' }} onClose={close} getReturnFocusTarget={returnFocus}
         footerActions={<Button variant="stop-confirm" disabled={!!reason || intentChanged} disabledReason={intentChanged ? t('instructions.targetChanged') : reason} onClick={() => submit({ kind: 'remove', row: intent.row })}>{t('instructions.remove')}</Button>}>
         <p>{t('instructions.removeNote')}</p>
         {intentChanged && <Notice tone="bad">{t('instructions.targetChanged')}</Notice>}
@@ -139,7 +139,7 @@ function EditLayer({ model, intent, close, returnFocus, reason, submit, intentCh
   const [file, setFile] = useState(row?.source.kind === 'file' ? row.source.path : '');
   const [text, setText] = useState(row?.source.kind === 'text' ? row.source.text : '');
   const form = useId();
-  return <WorkSheet open title={t(row ? 'instructions.edit' : 'instructions.add')} close={{ label: t('core.cancel'), focus: 'initial' }} onClose={close}
+  return <WorkSheet open title={t(row ? 'instructions.edit' : 'instructions.add')} close={{ label: t('core.cancel'), placement: 'footer', focus: 'initial' }} onClose={close}
     getReturnFocusTarget={returnFocus} footerActions={<Button type="submit" form={form} variant="primary" disabled={intentChanged || !!reason || !(kind === 'file' ? file.trim() : text.trim())} disabledReason={intentChanged ? t('instructions.targetChanged') : reason}>{t('instructions.save')}</Button>}>
     {intentChanged && <Notice tone="bad">{t('instructions.targetChanged')}</Notice>}
     <form class="stack" id={form} onSubmit={event => {
