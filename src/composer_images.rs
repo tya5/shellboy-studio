@@ -69,20 +69,6 @@ fn managed_image(path: &Path) -> Option<(&str, &'static PreviewFormat)> {
     Some((stem, format))
 }
 
-fn managed_name(path: &Path, id: &str, kind: &str) -> bool {
-    match kind {
-        // A draft attachment is the managed file Core's upload returned, so its ID names the file.
-        "image" => managed_image(path).is_some_and(|(managed, _)| managed == id),
-        // Core's attachment upload owns filename validation; the bridge binds the managed ID.
-        "file" if uuid(id) => path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .and_then(|name| name.strip_prefix(id)?.strip_prefix("--"))
-            .is_some_and(|name| !name.is_empty()),
-        _ => false,
-    }
-}
-
 pub(crate) fn submit_scope(args: &DraftSubmitArgs) -> bool {
     args.thread_id
         .as_ref()
@@ -99,18 +85,16 @@ pub(crate) fn submit_scope(args: &DraftSubmitArgs) -> bool {
         && args.draft.edit.is_none()
         && args.draft.folds.is_empty()
         && !args.draft.attachments.is_empty()
+        // A browser draft names Core's managed attachment by its ID alone; Core resolves
+        // and refuses unknown, other-Thread or removed IDs (Core #718). The path form stays
+        // for trusted local clients, so the bridge refuses it outright (#533).
         && args.draft.attachments.iter().all(|item| {
             uuid(&item.id)
+                && item.path.is_none()
                 && matches!(item.kind.as_str(), "image" | "file")
                 && item.state == "ready"
                 && item.position.is_some()
         })
-}
-
-pub(crate) fn submit_paths(args: &DraftSubmitArgs, root: &Path) -> bool {
-    args.draft.attachments.iter().all(|item| {
-        managed_name(&item.path, &item.id, &item.kind) && managed_file(root, &item.path).is_some()
-    })
 }
 
 fn ordinary(meta: &fs::Metadata) -> bool {
@@ -124,7 +108,7 @@ fn ordinary(meta: &fs::Metadata) -> bool {
     !meta.is_symlink()
 }
 
-/// Resolves a Core-reported path to a managed clipboard file by identity, not spelling.
+/// Resolves the path Core reports for a saved preview to a managed clipboard file by identity, not spelling.
 /// Core canonicalizes its data dir (a `\\?\` prefix on Windows), so both sides are resolved
 /// with the same `fs::canonicalize` before comparing. A path that does not resolve is refused.
 fn managed_file(root: &Path, path: &Path) -> Option<PathBuf> {
@@ -377,33 +361,35 @@ mod tests {
         }
     }
 
-    #[test]
-    fn draft_submit_binds_the_managed_file_to_its_id() {
-        let file = format!("{ATTACHMENT}--notes.txt");
-        assert!(managed_name(Path::new(&file), ATTACHMENT, "file"));
-        assert!(!managed_name(Path::new(&file), ATTACHMENT, "image"));
-        let image = format!("{ATTACHMENT}.png");
-        assert!(managed_name(Path::new(&image), ATTACHMENT, "image"));
-        assert!(!managed_name(Path::new(&image), MANAGED, "image"));
-        assert!(!managed_name(
-            Path::new(&file),
-            "00000000-0000-4000-8000-000000000000",
-            "file"
-        ));
-    }
-
-    fn submission(path: &Path, id: &str) -> DraftSubmitArgs {
+    fn submission(entry: Value) -> DraftSubmitArgs {
         let command: Command = serde_json::from_value(json!({"command":"draft.submit","args":{
             "thread_id":THREAD,"create":{},"deliver":"next","draft":{
                 "draft_id":Uuid::new_v4().to_string(),"revision":0,"text":"\u{fffc}","cursor":3,
-                "attachments":[{"id":id,"path":path,"kind":"image","state":"ready","position":0}],
-                "folds":[],"literal_paste":false}}}))
+                "attachments":[entry],"folds":[],"literal_paste":false}}}))
         .unwrap();
         let Command::DraftSubmit(args) = command else {
             unreachable!()
         };
-        assert!(submit_scope(&args));
         *args
+    }
+
+    #[test]
+    fn draft_submit_names_managed_attachments_by_id_and_never_by_path() {
+        let entry = json!({"id":MANAGED,"kind":"image","state":"ready","position":0});
+        assert!(submit_scope(&submission(entry.clone())));
+        assert!(submit_scope(&submission(
+            json!({"id":MANAGED,"kind":"file","state":"ready","position":0})
+        )));
+        // Core still opens the path form for trusted local clients; a browser never sends it,
+        // not even for Core's own managed file (#533).
+        for path in [
+            "/etc/passwd".to_owned(),
+            format!("/core/managed/clipboard/{MANAGED}.png"),
+        ] {
+            let mut named = entry.clone();
+            named["path"] = json!(path);
+            assert!(!submit_scope(&submission(named)), "{path}");
+        }
     }
 
     /// A data dir with one managed clipboard image, as Core's upload leaves it.
@@ -417,16 +403,16 @@ mod tests {
     }
 
     #[test]
-    fn draft_submit_compares_file_identity_not_spelling() {
-        let (dir, image) = clipboard_image("submit");
+    fn preview_file_compares_identity_not_spelling() {
+        let (dir, image) = clipboard_image("identity");
         let root = dir.0.as_path();
         // Core canonicalizes its data dir and reports that spelling; Studio's config may not.
         let reported = fs::canonicalize(&image).unwrap();
-        assert!(submit_paths(&submission(&reported, MANAGED), root));
-        assert!(submit_paths(&submission(&image, MANAGED), root));
+        assert!(managed_file(root, &reported).is_some());
+        assert!(managed_file(root, &image).is_some());
         // A non-canonical data dir spelling still names the same folder.
         let dotted = root.join("managed").join("..");
-        assert!(submit_paths(&submission(&reported, MANAGED), &dotted));
+        assert!(managed_file(&dotted, &reported).is_some());
 
         // Outside the clipboard folder, `..` escapes, and paths that do not resolve are refused.
         let outside = root.join(format!("{MANAGED}.png"));
@@ -440,41 +426,36 @@ mod tests {
             .join(format!("{MANAGED}.png"));
         let missing = image.with_file_name(format!("{ATTACHMENT}.png"));
         for refused in [&outside, &sibling, &escape, &missing] {
-            assert!(
-                !submit_paths(&submission(refused, MANAGED), root),
-                "{refused:?}"
-            );
+            assert!(managed_file(root, refused).is_none(), "{refused:?}");
         }
-        // The ID still binds the managed file name.
-        assert!(!submit_paths(&submission(&reported, ATTACHMENT), root));
     }
 
     #[cfg(unix)]
     #[test]
-    fn draft_submit_accepts_a_symlinked_data_dir_but_not_a_linked_leaf() {
+    fn preview_file_accepts_a_symlinked_data_dir_but_not_a_linked_leaf() {
         let (dir, image) = clipboard_image("linked");
         let link = dir.0.with_extension("link");
         std::os::unix::fs::symlink(&dir.0, &link).unwrap();
         let _link = TestDirectory(link.clone());
         let reported = fs::canonicalize(&image).unwrap();
-        assert!(submit_paths(&submission(&reported, MANAGED), &link));
+        assert!(managed_file(&link, &reported).is_some());
         // A link inside the clipboard folder that resolves to another file is not that file.
         let outside = dir.0.join("outside.png");
         fs::write(&outside, b"png").unwrap();
         let named = image.with_file_name(format!("{ATTACHMENT}.png"));
         std::os::unix::fs::symlink(&outside, &named).unwrap();
-        assert!(!submit_paths(&submission(&named, ATTACHMENT), &link));
+        assert!(managed_file(&link, &named).is_none());
     }
 
     #[cfg(windows)]
     #[test]
-    fn draft_submit_accepts_the_verbatim_path_core_reports() {
+    fn preview_file_accepts_the_verbatim_path_core_reports() {
         let (dir, image) = clipboard_image("verbatim");
         // Core reports `\\?\C:\...` from its canonicalized data dir (#525).
         let reported = fs::canonicalize(&image).unwrap();
         assert!(reported.to_str().unwrap().starts_with(r"\\?\"));
         assert!(!dir.0.to_str().unwrap().starts_with(r"\\?\"));
-        assert!(submit_paths(&submission(&reported, MANAGED), &dir.0));
+        assert!(managed_file(&dir.0, &reported).is_some());
     }
 
     #[tokio::test]

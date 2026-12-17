@@ -1160,19 +1160,16 @@ fn handle_frame<O: Owner>(
                         ),
                     ));
                 }
-                Command::DraftSubmit(args)
+                Command::DraftSubmit(_)
                     if !selected_instance.as_deref().is_some_and(|instance| {
                         crate::composer_images::desktop_owner(state, instance)
-                    }) || !crate::composer_images::submit_paths(
-                        args,
-                        &state.config.data_dir,
-                    ) =>
+                    }) =>
                 {
                     return Some(result_error(
                         id,
                         BridgeError::new(
                             "not_allowed",
-                            "draft submission requires managed attachments on the selected desktop Core",
+                            "draft submission requires the selected desktop Core",
                         ),
                     ));
                 }
