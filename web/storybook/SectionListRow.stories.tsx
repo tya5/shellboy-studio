@@ -66,7 +66,8 @@ export const NarrowTracks: StoryObj = {
       }
       near(wideDate.getBoundingClientRect().width, wideElapsed.getBoundingClientRect().width, 'wide date and elapsed slots share a width');
       const wideTime = wideDate.querySelector('time');
-      if (!wideTime?.title || wideTime.title !== wideTime.textContent) throw Error('Wide date has no full-date tooltip');
+      // #541: the truncated date reaches its full text through the shared Tooltip owner, not a native title.
+      if (!wideTime || wideTime.title || !wideDate.hasAttribute('data-truncatable')) throw Error('Wide date has no full-date tooltip');
       const clock = wide.querySelector<HTMLElement>('[data-panel-row-id=wall-clock] time');
       const clockSlot = clock?.parentElement;
       if (!clock || !clockSlot || clock.clientWidth <= 0 || clockSlot.scrollWidth > clockSlot.clientWidth + 1 ||
