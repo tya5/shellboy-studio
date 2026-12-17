@@ -3,6 +3,7 @@ import { RowMenu, RowMenuTrigger, useRowMenu } from "../useRowMenu";
 import type { MenuEntry, MenuItem } from "../Menu";
 import { ExecutionLine, type ExecutionLineProps } from "../WorkElementRow";
 import { Icon, type IconRole } from "../Icon";
+import { TooltipBubble, truncatedText, useTooltip } from "../Tooltip";
 
 export type RowTarget =
   | { kind: "link"; href: string; onNavigate?: () => void }
@@ -75,27 +76,28 @@ function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, 
     disabled: action.disabled, disabledReason: action.disabledReason, onSelect: action.run, href: action.href }));
   const options = entries?.length ? { label: menuLabel ?? `Actions for ${title}`, entries } : undefined;
   const menu = useRowMenu(options);
+  const tip = useTooltip({ measure: truncatedText });
   const marked = leading !== undefined;
   const pendingInput = titleLane === "pending-input";
   const line = facts && (facts.left != null || facts.right != null) ? <span class="panel-list-secondary-line" data-section-slot="line2" data-row-timestamp={facts.right?.kind === "full-timestamp" || undefined}>
-    {facts.left != null && <span class="panel-list-fact-left">{facts.left}</span>}
-    {facts.right && <span class="panel-list-fact-right">{facts.right.kind === "full-timestamp"
-      ? <time dateTime={facts.right.iso} title={facts.right.label}>{facts.right.label}</time> : facts.right.content}</span>}
+    {facts.left != null && <span class="panel-list-fact-left" data-truncatable="">{facts.left}</span>}
+    {facts.right && <span class="panel-list-fact-right" data-truncatable="">{facts.right.kind === "full-timestamp"
+      ? <time dateTime={facts.right.iso}>{facts.right.label}</time> : facts.right.content}</span>}
   </span> : null;
-  const status = facts?.status ? <span class="panel-list-secondary-status" data-section-slot="value" title={facts.status.label}>{facts.status.label}</span> : null;
+  const status = facts?.status ? <span class="panel-list-secondary-status" data-section-slot="value" data-truncatable="">{facts.status.label}</span> : null;
   const hasFacts = !!holder || !!subtitle || !!line || !!status || !!children;
-  const sub = subtitle || line ? <span class="panel-list-subtitle">{subtitle ?? line}</span> : null;
-  const titleLine = <span class="panel-list-title" data-row-title data-icon-label={icon && !stacked ? "" : undefined}>{title}</span>;
+  const sub = subtitle || line ? <span class="panel-list-subtitle" data-truncatable={subtitle ? "" : undefined}>{subtitle ?? line}</span> : null;
+  const titleLine = <span class="panel-list-title" data-truncatable="" data-row-title data-icon-label={icon && !stacked ? "" : undefined}>{title}</span>;
   const primary = execution ? <><ExecutionLine {...execution} statusWord={false} />{target.kind !== "read-only" && !options && <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span>}</> : <>{leading !== undefined ? <span class="panel-list-leading">{leading}</span> : icon ? <Icon role={icon} size="small" /> : null}
     {command || meta ? <span class="panel-list-copy">{titleLine}
-      {command ? <span class="panel-list-title mono muted caption">{command}</span> : null}
+      {command ? <span class="panel-list-title mono muted caption" data-truncatable="">{command}</span> : null}
       {meta ? <span class="panel-list-meta">{meta}</span> : null}</span> : titleLine}
     {stacked ? (!pendingInput || hasFacts) && <span class={typeof stacked === "object" ? "panel-list-facts panel-list-request-facts" : "panel-list-facts"}>
-      {typeof stacked === "object" && stacked.label ? <><span class="panel-list-party">{stacked.label}</span>{sub ? <span aria-hidden="true">·</span> : null}</> : null}
+      {typeof stacked === "object" && stacked.label ? <><span class="panel-list-party" data-truncatable="">{stacked.label}</span>{sub ? <span aria-hidden="true">·</span> : null}</> : null}
       {holder && <span class="panel-list-holder" data-section-slot="holder">{holder}</span>}{sub}{status}{children}</span> : <>{sub}{children}</>}
-    {trailingValue && <span class="panel-list-value" data-section-slot="value">{trailingValue}</span>}
+    {trailingValue && <span class="panel-list-value" data-section-slot="value" data-truncatable="">{trailingValue}</span>}
     {!trailingValue && (navigation || marked) && target.kind !== "read-only" ? <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span> : null}</>;
-  const trigger = { class: "panel-list-main", "data-panel-row-trigger": "", "data-wrap-title": wrapTitle || undefined };
+  const trigger = { class: "panel-list-main", "data-panel-row-trigger": "", "data-wrap-title": wrapTitle || undefined, ...tip.handlers };
   return <><div class="list-row" data-row-menu-owner="" data-panel-row-id={id} data-setting-id={settingId} data-row-family={sectionFamily} data-row-title-lane={titleLane} data-has-row-control={!!afterActions || undefined} data-panel-row-marked={marked || undefined}
     data-panel-row-navigation={navigation || undefined} data-card-row={card || undefined} data-panel-row-stacked={!!stacked || undefined}
     data-waiting={waiting || undefined} data-row-selected={selected || undefined} data-menu-open={menu.open || undefined}
@@ -104,7 +106,8 @@ function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, 
       if (!target.onNavigate || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault(); target.onNavigate();
     }}>{primary}</a> : target.kind === "button" ? <button {...trigger} ref={target.triggerRef} type="button" disabled={target.disabled}
-      onClick={event => target.onSelect(event.currentTarget)}>{primary}</button> : <div class="panel-list-main">{primary}</div>}
+      onClick={event => target.onSelect(event.currentTarget)}>{primary}</button> : <div class="panel-list-main" {...tip.handlers}>{primary}</div>}
+    <TooltipBubble {...tip.bubble} />
     {options ? <span class="list-row-action" data-row-action=""><RowMenuTrigger menu={menu} /></span> : null}
     {afterActions ? <ActionSlot>{afterActions}</ActionSlot> : null}<RowMenu menu={menu} />
   </div>{error ? <div role="alert" data-section-slot={sectionFamily ? "feedback" : undefined}>{error}</div> : null}{feedback ? <div class="list-row-feedback" data-section-slot={sectionFamily ? "feedback" : undefined}>{feedback}</div> : null}</>;

@@ -91,7 +91,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     actions: row.menu?.items.map(item => ({ key: item.id, icon: item.icon, label: item.label, disabled: item.disabled, disabledReason: item.disabledReason,
       destructive: item.destructive, modalHandoff: item.modalHandoff, run: item.run, href: item.href })),
     subtitle: storage ? <span class="section-storage-facts" data-section-slot="line2">
-      <span>{storage.unavailable !== undefined ? storage.unavailable : <CountPhrase locale={language} pattern={t("studioStorage.items")} facts={{ count: storage.count }} />}</span>
+      <span data-truncatable="">{storage.unavailable !== undefined ? storage.unavailable : <CountPhrase locale={language} pattern={t("studioStorage.items")} facts={{ count: storage.count }} />}</span>
       <ByteSizeValue bytes={storage.bytes} />
     </span> : undefined,
     facts: line || row.valuePlacement === "secondary" ? {
