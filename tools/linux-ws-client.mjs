@@ -13,14 +13,13 @@ input.on('line', line => {
     socket.send(JSON.stringify({ t: 'call', id: 1, command: 'config.get', args: {} }));
     return;
   }
-  const sendQuit = () => socket.send(JSON.stringify({ t: 'launcher', action: 'exit' }), error => {
+  // Quit is its own answered call; the socket closes once the bridge accepts or refuses it.
+  const sendQuit = () => socket.send(JSON.stringify({ t: 'call', id: 2, command: 'bridge.studio_exit' }), error => {
     if (error) {
       console.error(error.message);
       process.exitCode = 1;
-    } else {
-      quitSent = true;
+      socket.close();
     }
-    socket.close();
   });
   if (socket.readyState === WebSocket.OPEN) sendQuit();
   else socket.once('open', sendQuit);
@@ -46,11 +45,16 @@ socket.on('message', data => {
       owner_instance: owner?.state === 'connected' ? owner.info.instance_id : null,
       launcher_instance: launcher?.phase === 'running' ? launcher.instance_id : null }));
   }
+  if (frame.t === 'result' && frame.id === 2) {
+    if (frame.response?.result?.accepted === true) quitSent = true;
+    else console.error(`Quit refused: ${JSON.stringify(frame.error ?? frame.response)}`);
+    socket.close();
+  }
 });
 socket.on('close', () => {
   input.close();
   if (!quitSent) {
-    console.error('authenticated Quit send did not complete');
+    console.error('authenticated Quit was not accepted');
     process.exitCode = 1;
   }
   process.exit(process.exitCode ?? 0);
