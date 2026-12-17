@@ -195,6 +195,37 @@ it('keeps an archived direct child question in Decisions', async () => {
  } finally { f.model.dispose(); f.data.stop(); }
 });
 
+it('keeps an emptied For you card unchanged while the human list re-reads (#530)', async () => {
+ const own = pendingReply('own-question', 'lead', { kind: 'name', name: 'human' }, 'Question from this Thread');
+ const far = Array.from({ length: 30 }, (_, i) => pendingReply(`far-${i}`, 'far', { kind: 'name', name: 'human' }, `Far question ${i}`));
+ const f = await setupExposedPanel({ realPending: true, configure(db) {
+  db.threads.lead = summary('lead', { has_children: false });
+  db.threads.far = summary('far');
+  db.replies = [own, ...far];
+ } });
+ try {
+  const t = f.model.t.value;
+  const tab = [...f.host.querySelectorAll<HTMLButtonElement>('[role=tab]')]
+   .find(button => button.getAttribute('aria-label')?.startsWith(t('panel.tab.decisions')))!;
+  const forYou = () => namedRegion(f.host, t('panel.forYou'));
+  const hint = () => f.t.push({ t: 'changed', thread_ids: ['lead'], list: false, index_changed: true, config_changed: false });
+  await act(async () => tab.click());
+  await observePublication(f.host, () => !!forYou()?.textContent?.includes(own.excerpt));
+  expect(f.model.pending.complete?.value).toBe(false);
+  f.db.replies = f.db.replies.filter(row => row.message_id !== own.message_id);
+  await interact(hint);
+  await observePublication(f.host, () => !!forYou() && !forYou()!.textContent?.includes(own.excerpt) && f.model.pending.loading?.value === false);
+  const accepted = forYou()!.outerHTML;
+  const held = f.t.request('message.list', call => (call.args as { to?: string }).to === 'human');
+  act(hint);
+  const read = await held;
+  await act(async () => {});
+  expect(f.model.pending.loading?.value).toBe(true);
+  expect(forYou()!.outerHTML).toBe(accepted);
+  await act(async () => replyFromFixture(f, read));
+ } finally { f.model.dispose(); f.data.stop(); }
+});
+
 it.each(['pending', 'replied', 'different-recipient', 'retired', 'later-complete'] as const)('qualifies a Decisions request outside the loaded human Inbox page (%s)', async outcome => {
  const target = pendingReply('outside-human', 'lead', { kind: 'name', name: 'human' }, 'The exact older question');
  const newer = Array.from({ length: 16 }, (_, i) => pendingReply(`new-${i}`, 'other', { kind: 'name', name: 'human' }, `Newer question ${i}`));

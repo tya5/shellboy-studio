@@ -1301,7 +1301,9 @@ function projectInspectorDecisions(model: AppModel, context: ThreadContext, memb
   const sent = pages && admitsInspectorPage(pages.asked_by.value, context) ? pages.asked_by.value : undefined;
   const connected = model.data.owner.value.state === "connected" && model.data.connection.value === "open";
   const humanPartial = !connected || !model.pending.complete?.value || childPartial;
-  const humanCoverage: Parameters<AppModel["t"]["value"]>[0] | undefined = !connected ? "common.notReadable" : !humanPartial ? undefined : model.pending.error?.value ? "activity.listReadFailed" : model.pending.loading?.value ? "common.loading" : "panel.partial";
+  const humanCoverage: Parameters<AppModel["t"]["value"]>[0] | undefined = !connected ? "common.notReadable" : !humanPartial ? undefined : model.pending.error?.value ? "activity.listReadFailed"
+    // Reading shows only before the first accepted page or for an explicit More; a hint re-read is not a state (#530).
+    : model.pending.loadingMore?.value || model.pending.loading?.value && model.pending.loaded?.value !== true ? "common.loading" : "panel.partial";
   const owedRows = owed?.items.filter(row => !facts.represented.has(row.message_id)) ?? [];
   const sentRows = sent?.items.filter(row => !facts.represented.has(row.message_id)) ?? [];
   const directionalCard = (side: string, page: typeof owed, rows: typeof owedRows) => {
@@ -1338,7 +1340,7 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, membe
     : workRead?.error ? rowCount ? "stale" : "failed"
     : rowCount ? "ready" : complete ? "empty" : work.coverage === "partial" ? "partial" : "loading";
   const childRows = [...direct.values()];
-  const childCoverage = childPartial ? childPage?.error ? "sidebar.childReadFailed" as const : childPage?.loading ? "common.loading" as const : "panel.partial" as const : undefined;
+  const childCoverage = childPartial ? childPage?.error ? "sidebar.childReadFailed" as const : childPage?.firstLoading || childPage?.loadingMore ? "common.loading" as const : "panel.partial" as const : undefined;
   return { runId, childCoverage: !ownerReady ? "common.notReadable" as const : childCoverage, hasChildren, childAction: childPage?.action,
     work: { work, shells, modelStep, count, state }, cards: {
     children: membership("children", !!childRows.length, ownerReady && !childPartial && !childPage?.loading) ? {
