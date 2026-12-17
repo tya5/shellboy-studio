@@ -7,3 +7,5 @@ If the tooltip repeats the trigger's accessible name, pass only `label`; the bub
 Omit `label` only when a trigger needs the same wrapper across a state transition to retain focus but has no tooltip text in one state. An unlabeled Tooltip does not open a bubble or describe the trigger. Keep the trigger mounted and give it its own accessible name.
 
 Styles: style.css in this directory
+
+A shared row that cannot take a wrapper element (a row whose layout selects its direct children) uses `useTooltip` on its existing focusable trigger and renders `TooltipBubble` with the returned `bubble` as a sibling. Its text comes from `measure`: `truncatedText` reads every `data-truncatable` slot under the trigger that is cut off at that moment (`scrollWidth > clientWidth` or `scrollHeight > clientHeight`, measured on the element when the pointer or focus arrives) and returns their full text, one slot per line. A row with nothing cut off opens no bubble. The text gets no focus stop of its own, and touch pointers open nothing.

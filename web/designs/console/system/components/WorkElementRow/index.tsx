@@ -69,12 +69,12 @@ export function ExecutionLine({ facts, t, clock, statusWord = true }: ExecutionL
   const status = facts.status === undefined ? undefined : <StatusMark shell status={facts.status} label={activityStatusLabel(t, facts.status)} word={statusWord} />;
   return <span class="execution-line" data-mark-leading={!statusWord || undefined} data-execution-line="">
     <span class="work-element-row__icon">{leadingStatus ? status : <Icon role={facts.icon} size="small" />}</span>
-    <span class="work-element-row__content" data-row-title="" data-icon-label="">{facts.title}</span>
+    <span class="work-element-row__content" data-truncatable="" data-row-title="" data-icon-label="">{facts.title}</span>
     {statusWord && <StableValue kind="status" className="work-element-row__state" value={status} />}
     {facts.placement === "foreground" && <span class="execution-line__placement-label" data-section-slot="placement" role="img" aria-label={t("work.foreground")} />}
     {statusWord && <StableValue kind="elapsed" className="execution-line__time" value={facts.time?.kind === "duration" ? formatDuration(facts.time.ms) : clock && start !== undefined && <ExecutionElapsed clock={clock} start={start} />} />}
     {(facts.command || facts.placement === "background" || (!statusWord)) && <span class="execution-line__facts" data-section-slot="line2">
-      <code>{facts.command && displayExecutionCommand(facts.command, facts.qualifiedHome)}</code>
+      <code data-truncatable="">{facts.command && displayExecutionCommand(facts.command, facts.qualifiedHome)}</code>
       {facts.placement === "background" && <span data-section-slot="placement" role="img" aria-label={t("work.background")}>
         <Icon role="work.backgroundPlacement" size="small" />
       </span>}
