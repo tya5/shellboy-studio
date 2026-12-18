@@ -440,22 +440,6 @@ function RecoveryActions({ model }: { model: AppModel }) {
   </>;
 }
 
-/** The full recovery content, first in the Work tab: diagnosis, re-billing note and what continues the Thread. */
-function RecoveryDetail({ model }: { model: AppModel }) {
-  const recovery = model.recovery.value;
-  const t = model.t.value;
-  if (!recovery) return null;
-  const { retry } = recovery;
-  return <Notice tone="wait" title={t("status.recovery")} actions={recovery.configuration ? <ConnectionRecovery model={model} /> : undefined}>
-    <div data-recovery-detail="">
-      <OwnerDiagnostic t={t} {...recovery}
-        message={recovery.agentFailureReason ? t(`recovery.agentFailure.${recovery.agentFailureReason}`) : recovery.message} />
-      {"reason" in retry ? <div>{t(retry.reason)}</div> : <div data-retry-note>{t("recovery.body")}</div>}
-      <div>{t("recovery.continue")}</div>
-    </div>
-  </Notice>;
-}
-
 type OutputProps = { model: AppModel; id: string; command: string; complete: boolean; boxed?: boolean };
 
 function useOutputBody({ model, id, command, complete }: OutputProps, inline = false) {
@@ -1001,9 +985,11 @@ function property(id: string, label: string, value: PropertyValue): PropertyRowS
   return { family: "property", id, label, value };
 }
 
-export function PendingDetail({ t, back, row, body, action, operation }: {
+export function PendingDetail({ t, back, row, body, action, operation, heldAtAcceptance }: {
   t: AppModel["t"]["value"]; back?: ComponentChildren; row?: AppModel["work"]["value"]["pending"][number];
   body?: { text?: string; loading?: boolean }; action?: ReturnType<typeof panelCancel>; operation?: PanelOperation;
+  /** This client's own send was held when Core accepted it: the owner's hint and operation ID stay with the message. */
+  heldAtAcceptance?: { hint?: string; operationId?: string } | undefined;
 }) {
   const error = operationError(t, operation);
     return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}{!row && <h3>{t("work.pending")}</h3>}</div>
@@ -1011,6 +997,7 @@ export function PendingDetail({ t, back, row, body, action, operation }: {
         property("message", t("work.pending"), { kind: "scope", name: body?.text ?? (row.label || t("work.textUnavailable")) }),
         property("status", t("details.status"), { kind: "delivery", state: row.state }),
       ] }} /> : <p class="muted caption">{t("work.textUnavailable")}</p>}
+      {heldAtAcceptance ? <p class="caption muted" data-held-at-acceptance=""><OwnerDiagnostic t={t} code="held" message={t("diagnostic.heldAtAcceptance")} hint={heldAtAcceptance.hint} operationId={heldAtAcceptance.operationId} /></p> : null}
       {action ? <Button disabled={action.disabled} reasonSlot disabledReason={action.disabledReason} onClick={action.run}>{action.label}</Button> : null}
       {error ? <p role="alert">{error}</p> : null}
       {body?.loading ? <p role="status">{t("convo.loadingBody")}</p> : null}
@@ -1071,7 +1058,8 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   if (detail.kind === "message") {
     const row = model.work.value.pending.find(item => item.id === detail.id);
     const action = row ? panelCancel(model, row.id) : undefined;
-    return <PendingDetail t={t} back={back} row={row} body={detailBody} action={action} operation={operation} />;
+    const heldAtAcceptance = model.acceptedOwnMessages.value.find(own => own.messageId === detail.id)?.heldAtAcceptance;
+    return <PendingDetail t={t} back={back} row={row} body={detailBody} action={action} operation={operation} heldAtAcceptance={heldAtAcceptance} />;
   }
   if (detail.kind === "artifact") return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}</div><ArtifactDetail model={model} platform={artifactPlatform} /></div>;
   if (detail.kind === "attachment") {
@@ -1236,8 +1224,7 @@ function PublishedInspectorParts({ context, sections, runtime }: {
   return <>
     {sections.includes("settings") && settings?.details && settings.saved ? <InspectorSettingsScope key={JSON.stringify([instance ?? owner.state, context.threadId])}
       context={context} sections={sections} runtime={bound} details={settings.details} saved={settings.saved} action={settings.action} instance={instance} />
-    : <InspectorRuntime.Provider value={bound}><InspectorTab context={context} sections={sections} parts={inspectorParts}
-      lead={live && sections.includes("work") ? <RecoveryDetail model={model} /> : undefined} /></InspectorRuntime.Provider>}
+    : <InspectorRuntime.Provider value={bound}><InspectorTab context={context} sections={sections} parts={inspectorParts} /></InspectorRuntime.Provider>}
     <AttachmentRemovalOverlay {...removal.overlay} />
     <DefinitionListOverlay notices={service.overlay} /><DefinitionListOverlay notices={schedule.overlay} />
     {confirmationTarget && <RunStopConfirmation model={runtime.model} target={confirmationTarget}
@@ -1362,7 +1349,24 @@ function projectInspectorThread(model: AppModel, handle?: InspectorHandle) {
   } as const;
 }
 
+/** The recovery wait's full content, the first card of the Work tab; the status row carries its reason and actions (#539). */
+function useInspectorRecovery(context: ThreadContext) {
+  const runtime = useContext(InspectorRuntime);
+  if (!runtime || runtime.actions !== context) return null;
+  const { model } = runtime;
+  const recovery = model.recovery.value;
+  if (!recovery) return null;
+  const t = model.t.value;
+  const { retry } = recovery;
+  return { t, subject: "recovery", language: model.lang.value, spec: { title: t("status.recovery"), state: "ready",
+    headingAction: recovery.configuration ? { kind: "action" as const, label: t("setup.openConnection"), href: formatRoute({ view: "setup" }) } : undefined,
+    view: { kind: "diagnostic", code: recovery.code, hint: recovery.hint,
+      message: recovery.agentFailureReason ? t(`recovery.agentFailure.${recovery.agentFailureReason}`) : recovery.message,
+      notes: ["reason" in retry ? t(retry.reason) : t("recovery.body"), t("recovery.continue")] } } } as const;
+}
+
 const inspectorParts = {
+  recovery: useInspectorRecovery,
   "for-you": useInspectorForYou,
   "thread-requests": useInspectorThreadRequests,
   work: useInspectorWork,

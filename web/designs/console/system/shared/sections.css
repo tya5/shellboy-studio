@@ -4,3 +4,5 @@
 .sect-source code{font:var(--type-code)}
 
 .sect-count{margin-inline-start:var(--space-8);font:var(--type-caption);color:var(--muted);font-variant-numeric:tabular-nums}
+.section-diagnostic{display:grid;gap:var(--space-8);overflow-wrap:anywhere}
+.section-diagnostic>p{margin:0}

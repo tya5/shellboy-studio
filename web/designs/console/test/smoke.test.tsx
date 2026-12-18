@@ -761,10 +761,10 @@ describe("Conversation", () => {
     // The full content is the first card of the Work tab, opened from the row.
     act(() => status.querySelector<HTMLButtonElement>(`button[aria-label="${model.t.value("status.recovery")}"]`)!.click());
     expect(model.panelTab.value).toBe("work");
-    const diagnostic = el.querySelector("#panel-page-work [data-recovery-detail] [data-owner-diagnostic]")!;
+    const diagnostic = el.querySelector("#panel-page-work [data-embedded-view=diagnostic] [data-owner-diagnostic]")!;
     expect(text(diagnostic)).toContain("provider: connection interrupted");
     expect(text(diagnostic)).toContain("Choose an action");
-    expect(text(el.querySelector("#panel-page-work [data-recovery-detail]")!)).toContain(model.t.value("recovery.body"));
+    expect(text(el.querySelector("#panel-page-work [data-embedded-view=diagnostic]")!)).toContain(model.t.value("recovery.body"));
   });
   it("starts Usage only when shown and retains its lease across tab switches", async () => {
     const observers = new Map<Element, ResizeObserverCallback>();

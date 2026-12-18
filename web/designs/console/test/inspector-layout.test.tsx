@@ -25,7 +25,8 @@ it("passes an exact Thread context to independently ordered parts", () => {
   const owner = { endpoint: "fixture" };
   const context = { owner, threadId: "thread-b" };
   const part = (subject: "work" | "direct-children", name: string): ThreadPart => context => ({ subject, t: translator("en"), spec: { title: `${name}: ${context.threadId}`, state: "ready", rows: [] } });
-  const parts = { work: part("work", "Work"), "direct-children": part("direct-children", "Direct children") };
+  // Without a recovery wait the recovery part publishes nothing.
+  const parts = { recovery: () => null, work: part("work", "Work"), "direct-children": part("direct-children", "Direct children") };
   act(() => render(<InspectorTab context={context} sections={conversationInspectorLayout.work} parts={parts} />, host));
   expect([...host.querySelectorAll("h3")].map(row => row.textContent)).toEqual(["Work: thread-b", "Direct children: thread-b"]);
   act(() => render(<InspectorTab context={context} sections={["direct-children"]} parts={parts} />, host));

@@ -49,7 +49,7 @@ const statusText = (el: HTMLElement) => footer(el).querySelector("[data-status-d
 /** The full recovery content is the first card of the right panel's Work tab, opened from the status row (#539). */
 function recoveryDetail(el: HTMLElement, label: string) {
   act(() => footer(el).querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click());
-  return el.querySelector<HTMLElement>("#panel-page-work [data-recovery-detail]")!;
+  return el.querySelector<HTMLElement>("#panel-page-work [data-embedded-view=diagnostic]")!;
 }
 const retryButtons = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>("button")].filter(button => button.textContent?.trim() === "Retry");
 async function headerMenu(el: HTMLElement): Promise<string[]> {
@@ -146,9 +146,9 @@ describe("Open Thread facts (#103)", () => {
       // The charge warning stays reachable in the Work tab's first card, not above the composer.
       const detail = recoveryDetail(el, model.t.value("status.recovery"));
       expect(detail.querySelector("[data-owner-diagnostic]")?.textContent).toContain("provider: connection interrupted");
-      const note = detail.querySelector<HTMLElement>("[data-retry-note]")!;
-      expect(footer(el).contains(note)).toBe(false);
-      expect(note.textContent).toBe(model.t.value("recovery.body"));
+      // A plain Section card: the diagnostic, then the re-billing note and the next action as their own paragraphs.
+      expect(detail.closest("section")?.getAttribute("aria-label")).toBe(model.t.value("status.recovery"));
+      expect([...detail.querySelectorAll(":scope > div > p:not([data-owner-diagnostic])")].map(p => p.textContent)).toEqual([model.t.value("recovery.body"), model.t.value("recovery.continue")]);
       expect(detail.textContent).toContain(model.t.value("recovery.continue"));
       expect(retryButtons(el)[0]!.hasAttribute("title")).toBe(false);
       expect(el.querySelector("[data-conversation-header] [data-status]")?.getAttribute("data-status")).toBe("error");
@@ -302,7 +302,7 @@ describe("Open Thread facts (#103)", () => {
       const detail = recoveryDetail(el, model.t.value("status.recovery"));
       expect(detail.querySelector("[data-owner-diagnostic]")?.textContent).toContain("provider: connection interrupted");
       expect(detail.textContent).toContain(model.t.value("action.retryNoRun"));
-      expect(detail.querySelector("[data-retry-note]")).toBeNull();
+      expect(detail.textContent).not.toContain(model.t.value("recovery.body"));
     } finally { model.dispose(); }
   });
 
