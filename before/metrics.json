@@ -1,0 +1,190 @@
+{
+ "1000-panel-closed": {
+  "image": "1000-panel-closed.png",
+  "state": "panel-closed",
+  "viewport": [
+   1000,
+   800
+  ],
+  "toggle": {
+   "x0": 950,
+   "x1": 1000,
+   "y0": 728.5,
+   "y1": 764.5
+  },
+  "toggle_expanded": "false",
+  "toggle_in": "own toggle row",
+  "band": {
+   "x0": 260,
+   "x1": 1000,
+   "y0": 764,
+   "y1": 800
+  },
+  "slot": {
+   "x0": 950,
+   "x1": 1000,
+   "y0": 765,
+   "y1": 800
+  },
+  "slot_children": 0,
+  "own_toggle_row": {
+   "x0": 260,
+   "x1": 1000,
+   "y0": 728,
+   "y1": 764
+  },
+  "live_updates": {
+   "x0": 902,
+   "x1": 950,
+   "y0": 773.5,
+   "y1": 791.5
+  },
+  "composer": {
+   "x0": 284,
+   "x1": 976,
+   "y0": 610.6,
+   "y1": 712
+  }
+ },
+ "1000-sheet-open": {
+  "image": "1000-sheet-open.png",
+  "state": "sheet-open",
+  "viewport": [
+   1000,
+   800
+  ],
+  "toggle": {
+   "x0": 950,
+   "x1": 1000,
+   "y0": 728.5,
+   "y1": 764.5
+  },
+  "toggle_expanded": "true",
+  "toggle_in": "own toggle row",
+  "band": {
+   "x0": 260,
+   "x1": 1000,
+   "y0": 764,
+   "y1": 800
+  },
+  "slot": {
+   "x0": 950,
+   "x1": 1000,
+   "y0": 765,
+   "y1": 800
+  },
+  "slot_children": 0,
+  "own_toggle_row": {
+   "x0": 260,
+   "x1": 1000,
+   "y0": 728,
+   "y1": 764
+  },
+  "live_updates": {
+   "x0": 902,
+   "x1": 950,
+   "y0": 773.5,
+   "y1": 791.5
+  },
+  "composer": {
+   "x0": 284,
+   "x1": 976,
+   "y0": 610.6,
+   "y1": 712
+  }
+ },
+ "1179-panel-closed": {
+  "image": "1179-panel-closed.png",
+  "state": "panel-closed",
+  "viewport": [
+   1179,
+   800
+  ],
+  "toggle": {
+   "x0": 1129,
+   "x1": 1179,
+   "y0": 728.5,
+   "y1": 764.5
+  },
+  "toggle_expanded": "false",
+  "toggle_in": "own toggle row",
+  "band": {
+   "x0": 260,
+   "x1": 1179,
+   "y0": 764,
+   "y1": 800
+  },
+  "slot": {
+   "x0": 1129,
+   "x1": 1179,
+   "y0": 765,
+   "y1": 800
+  },
+  "slot_children": 0,
+  "own_toggle_row": {
+   "x0": 260,
+   "x1": 1179,
+   "y0": 728,
+   "y1": 764
+  },
+  "live_updates": {
+   "x0": 1081,
+   "x1": 1129,
+   "y0": 773.5,
+   "y1": 791.5
+  },
+  "composer": {
+   "x0": 284,
+   "x1": 1155,
+   "y0": 610.6,
+   "y1": 712
+  }
+ },
+ "1179-sheet-open": {
+  "image": "1179-sheet-open.png",
+  "state": "sheet-open",
+  "viewport": [
+   1179,
+   800
+  ],
+  "toggle": {
+   "x0": 1129,
+   "x1": 1179,
+   "y0": 728.5,
+   "y1": 764.5
+  },
+  "toggle_expanded": "true",
+  "toggle_in": "own toggle row",
+  "band": {
+   "x0": 260,
+   "x1": 1179,
+   "y0": 764,
+   "y1": 800
+  },
+  "slot": {
+   "x0": 1129,
+   "x1": 1179,
+   "y0": 765,
+   "y1": 800
+  },
+  "slot_children": 0,
+  "own_toggle_row": {
+   "x0": 260,
+   "x1": 1179,
+   "y0": 728,
+   "y1": 764
+  },
+  "live_updates": {
+   "x0": 1081,
+   "x1": 1129,
+   "y0": 773.5,
+   "y1": 791.5
+  },
+  "composer": {
+   "x0": 284,
+   "x1": 1155,
+   "y0": 610.6,
+   "y1": 712
+  }
+ }
+}
