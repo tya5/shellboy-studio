@@ -67,6 +67,7 @@
     "motion-spin": {"kind":"number","min":1.2000000000000002,"max":2,"unit":"s","default":1.6},
     "composer-image-size": {"kind":"number","min":66,"max":110,"unit":"px","default":88},
     "size-image-thumb": {"kind":"number","min":111,"max":185,"unit":"px","default":148},
+    "size-image-inline": {"kind":"number","min":360,"max":600,"unit":"px","default":480},
     "size-image-viewer": {"kind":"number","min":750,"max":1250,"unit":"px","default":1000},
     "size-image-note": {"kind":"number","min":184,"max":306,"unit":"px","default":245},
     "size-area-note-thumb": {"kind":"number","min":36,"max":60,"unit":"px","default":48},

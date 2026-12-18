@@ -66,6 +66,8 @@
   --composer-image-size: 88px;
   /* Fixed thumbnail width in a Markdown image grid. */
   --size-image-thumb: 148px;
+  /* Width of the fixed 16:9 box of an inline Markdown image, capped at its container. */
+  --size-image-inline: 480px;
   /* Maximum width of the shared image viewer dialog. */
   --size-image-viewer: 1000px;
   /* Note column beside the image in the image viewer. */
@@ -282,6 +284,8 @@
   --composer-image-size: 88px;
   /* Fixed thumbnail width in a Markdown image grid. */
   --size-image-thumb: 148px;
+  /* Width of the fixed 16:9 box of an inline Markdown image, capped at its container. */
+  --size-image-inline: 480px;
   /* Maximum width of the shared image viewer dialog. */
   --size-image-viewer: 1000px;
   /* Note column beside the image in the image viewer. */

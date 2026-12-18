@@ -29,6 +29,10 @@ Markdown images use native browser `<img>` and link behavior (#385): HTTPS image
 
 Local Markdown previews use `RetainedImage`, the same read and decoded-image owner as saved attachment items. Its decoded source is independent of the link destination: the link uses the current authorized bridge URL and is inert while no destination is eligible. The image and load-error fallback retain their existing presentation.
 
+### Inline image box (#582)
+
+Outside a grid, every Markdown image owns a fixed 16:9 box before it loads, so a row's first committed frame is its final size. The width is `min(100%, size-image-inline)` (480px, a theme token with the other `size-*` tokens, capped at the container); the image is `object-fit: scale-down`, so one smaller than the box is never enlarged and a larger one is shrunk to fit, on the `stage` background with a `line` border and the grid's radius. A plain click on it opens the shared ImageViewer like any image link. A failed external image keeps the empty box with its alt text inside it. Every state of a local inline image (inert, pending, loaded, failed) is drawn in the same box (`message-image-box` for the text states), so a state change never changes the height. The grid thumbnails keep their own fixed box (`size-image-thumb`). No placeholder height is used: the box is the image's size, not a guess of it. Witnesses: `message-inline-image.test.tsx` (states) and `design-system.test.ts` (the box on the stylesheet). See the [mock and decision](https://github.com/tya5/shellboy-studio/issues/582).
+
 ### Image grid and viewer (#522)
 
 Consecutive image-only lines in one Markdown (also when separated by blank lines) render as one thumbnail grid when the run has at least two images; a lone image, or an image sharing its line with text, keeps the inline form. Each thumbnail has the fixed `size-image-thumb` width and a 16:9 contained image with its alt text as caption, and the rows wrap. The grid belongs to this Markdown image owner, so local and HTTPS images use the same markup; local thumbnails still go through `RetainedImage` and the file-link resolver.
