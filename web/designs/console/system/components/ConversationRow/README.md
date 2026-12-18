@@ -53,6 +53,15 @@ error character (state word 「送信受付未確認」), the message text, the 
 Check receipt / Retry / Discard, then ›. The whole-row button rule yields here
 only; the leading lane stays identical. No notice is mounted for it.
 
+**Rescue variant (#553).** The Rescue conversation has one footer row: the held
+row only, always mounted directly above the composer; it has no status row, no
+Work panel, no › and no count. Idle shows the neutral character and the muted
+state word 「送信待ちなし」 ("No pending send"). An unconfirmed own send switches
+the same instance to the action variant (error character, the message text,
+Send again, Discard, and Check outcome when there is a receipt). The leading
+lane keeps the character at one x in both states, and the phone side gutter is
+the Conversation's (12 px, `HelpChat/style.css`).
+
 **Held row.** Otherwise the whole row is one button to the right panel's Work tab, where
 each held message has its full text, state and Cancel. Text is the newest held
 message; the count sits directly before ›, exact when the Work read is

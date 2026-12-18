@@ -14,7 +14,6 @@ export function RescueChat({ view, onIntent, children }: { view: RescueChatView;
   const pending = !!local.pending;
   return <HelpChatArea>
     {(!mainReady || open) && !state.closing && <HelpChat title={t("rescue.ask")} open={open} onToggle={pending || open ? undefined : () => onIntent("open")}>
-      <p>{t("rescue.disclosure")}</p>
       {mainReady && <p role="status">{t("rescue.mainReady")}</p>}
       {state.starting && <p role="status">{t("rescue.starting")}</p>}
       {state.seed_problem && <p role="status">{t(`rescue.seed.${state.seed_problem.kind}`, { reason: state.seed_problem.reason })}</p>}

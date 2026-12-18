@@ -148,7 +148,7 @@ export function ConversationComposerView({ t, turn, allowStop, canStop, stopMode
   </>;
 }
 
-/** Check receipt, Retry and Discard for an unconfirmed own send: the held row actions in Conversation and the Rescue banner actions. */
+/** Check receipt, Retry and Discard for an unconfirmed own send: the held row actions in Conversation and in Rescue. */
 export function UnconfirmedSendActions({ model }: { model: AppModel }) {
   const t = model.t.value;
   const pending = model.pendingOwnMessage.value;
@@ -160,10 +160,4 @@ export function UnconfirmedSendActions({ model }: { model: AppModel }) {
     {(!receipt || retry) && <Button variant={receipt ? "outline" : "warn"} disabled={!retry} reasonSlot disabledReason={t("composer.retryUnavailable")} onClick={() => void retry?.()}>{t("composer.retry")}</Button>}
     <Button variant="outline" onClick={() => model.discardUnconfirmed()}>{t("composer.discard")}</Button>
   </>;
-}
-
-/** Rescue has no held row; it keeps the unconfirmed send as a banner above its composer. */
-export function UnconfirmedSendNotice({ model }: { model: AppModel }) {
-  if (model.sendState.value.kind !== "unconfirmed") return null;
-  return <Notice tone="wait" actions={<UnconfirmedSendActions model={model} />}>{model.t.value("composer.unconfirmed")}</Notice>;
 }

@@ -3,4 +3,5 @@
 .help-chat{min-inline-size:0;}
 .help-chat > summary{cursor:pointer;padding:var(--space-8) var(--space-16);font:var(--type-label)}
 .help-chat-body{display:grid;min-inline-size:0;gap:var(--space-12);padding:var(--space-12) var(--space-16) var(--space-16);}
+@container app (max-width:899px){.help-chat-body{padding-inline:0}}
 .help-chat-body p{margin:0;overflow-wrap:anywhere}
