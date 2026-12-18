@@ -7,7 +7,7 @@ import { manualScheduler } from "../../../test-support/manual-scheduler";
 import { domPublication } from "../../../test-support/dom-publication";
 
 import { signalArrival } from "../../../test-support/signal-arrival";
-import { buttonAccessibleName } from "./fixtures/accessible-name";
+import { accessibleDescription, buttonAccessibleName, visibleText } from "./fixtures/accessible-name";
 import "@preact/signals";
 import { childPageKey, type ChildPageState } from "../../../data/src/store";
 import { DELETE_SET_LIMIT } from "../../../data/src";
@@ -78,8 +78,8 @@ it("marks All only after a fenced Active read settles incomplete", async () => {
         await partial.promise;
       });
       expect(hasMark()).toBe(true);
-      expect(buttonAccessibleName(heading())).toContain(description);
-      expect(heading().textContent).not.toContain(description);
+      expect(accessibleDescription(heading())).toContain(description);
+      expect(visibleText(heading())).not.toContain(description);
     } finally { partial.dispose(); }
   } finally {
     initial?.dispose();
@@ -198,8 +198,8 @@ it("resets legacy band preferences once and keeps visible folds on reload", asyn
     act(() => render(<App context={context} />, host));
   };
   const links = (name: string, id: string) => host.querySelector(`section[aria-label="${name}"] a[href="#/conversation/${id}"]`);
-  const toggle = (label: string) => {
-    const button = host.querySelector<HTMLButtonElement>(`button:is([aria-label="${label}"], [aria-label^="${label},"])`);
+  const toggle = (label: string, expanded: boolean) => {
+    const button = host.querySelector<HTMLButtonElement>(`section[aria-label="${label}"] .tgroup-toggle[aria-expanded="${expanded}"]`);
     expect(button, label).not.toBeNull();
     button!.click();
   };
@@ -213,12 +213,12 @@ it("resets legacy band preferences once and keeps visible folds on reload", asyn
     expect(links("Pinned", "pin")).not.toBeNull();
     expect(links("All", "live")).not.toBeNull();
     expect(links("Archived", "archived")).toBeNull();
-    await act(async () => { toggle("Collapse Pinned"); toggle("Collapse All"); toggle("Expand Archived"); });
+    await act(async () => { toggle("Pinned", true); toggle("All", true); toggle("Archived", false); });
     reload();
     expect(links("Pinned", "pin")).toBeNull();
     expect(links("All", "live")).toBeNull();
     expect(links("Archived", "archived")).not.toBeNull();
-    await act(async () => { toggle("Expand Pinned"); toggle("Expand All"); });
+    await act(async () => { toggle("Pinned", false); toggle("All", false); });
     reload();
     expect(links("Pinned", "pin")).not.toBeNull();
     expect(links("All", "live")).not.toBeNull();
@@ -625,9 +625,9 @@ it("keeps status updates in place, persists child folds, and moves a pinned row 
     expect(link("child")).toBeNull();
     expect(treeItem(link("lead"))).toBe(parent);
     expect(document.activeElement).toBe(parent);
-    await act(async () => { host.querySelector<HTMLButtonElement>('.side-list button[aria-label^="Collapse All,"]')!.click(); });
+    await act(async () => { host.querySelector<HTMLButtonElement>('.side-list section[aria-label="All"] .tgroup-toggle[aria-expanded="true"]')!.click(); });
     expect(link("lead")).toBeNull();
-    await act(async () => { host.querySelector<HTMLButtonElement>('.side-list button[aria-label^="Expand All,"]')!.click(); await flush(); });
+    await act(async () => { host.querySelector<HTMLButtonElement>('.side-list section[aria-label="All"] .tgroup-toggle[aria-expanded="false"]')!.click(); await flush(); });
     await act(async () => { await flush(); await settle(f.t, f.db); });
     await act(async () => { open("ArrowRight"); await flush(); });
     await act(async () => { await flush(); await settle(f.t, f.db); });
@@ -1034,7 +1034,7 @@ it("bolds a background completion only after the list hint and clears on open or
 it("keeps the bulk checkbox separate while the rest of its heading toggles", async () => {
   const host = document.createElement("div"); document.body.append(host);
   const selected: boolean[] = [], toggled: boolean[] = [];
-  const fold = { open: false, show: "Open", hide: "Close", showLabel: "Open folder", hideLabel: "Close folder", onToggle: () => toggled.push(!fold.open) };
+  const fold = { open: false, show: "Open", hide: "Close", onToggle: () => toggled.push(!fold.open) };
   try {
     await act(async () => render(<ThreadGroup label="folder" count={countFact(3)} selectLabel="Select folder" onSelect={value => selected.push(value)} fold={fold} />, host));
     const checkbox = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
@@ -1042,7 +1042,8 @@ it("keeps the bulk checkbox separate while the rest of its heading toggles", asy
     expect(toggle.className).toBe("btn tgroup-toggle");
     expect(host.querySelector<HTMLElement>(".tgroup")?.dataset.groupHeading).toBe("section");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(toggle.getAttribute("aria-label")).toBe("Open folder, 3");
+    expect(toggle.getAttribute("aria-label")).toBe("folder, 3");
+    expect(accessibleDescription(toggle)).toBe("Open");
     expect(toggle.querySelector(".tgroup-chevron .i")).not.toBeNull();
     expect(toggle.contains(checkbox)).toBe(false);
     expect(host.querySelectorAll("button")).toHaveLength(1);
@@ -1080,7 +1081,7 @@ it("shows every pinned Thread older than the loaded page and marks lower-bound a
     expect(band("Pinned").querySelectorAll("a.tree-link")).toHaveLength(60);
     expect(band("Pinned").querySelector('a[href="#/conversation/old59"]')).not.toBeNull();
     expect(row("new0").querySelector(".count")?.textContent).toBe("9+");
-    expect(row("new0").getAttribute("aria-label")).toContain("17+");
+    expect(accessibleDescription(row("new0").closest('[role="treeitem"]')!)).toContain("17+");
     expect(row("new1").querySelector(".count")?.textContent).toBe("2");
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });

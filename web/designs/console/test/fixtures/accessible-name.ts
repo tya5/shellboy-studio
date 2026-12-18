@@ -7,3 +7,16 @@ export function buttonAccessibleName(button: HTMLButtonElement): string {
   content.querySelectorAll('[aria-hidden="true"], [hidden]').forEach(node => node.remove());
   return (content.textContent ?? "").trim().replace(/\s+/g, " ");
 }
+
+// The aria-describedby text of an element, read from its referenced (possibly hidden) nodes.
+export function accessibleDescription(element: Element): string {
+  return (element.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean)
+    .map(id => (element.getRootNode() as ParentNode).querySelector(`[id="${id}"]`)?.textContent?.trim() ?? "").filter(Boolean).join(" ");
+}
+
+// The rendered text of an element: hidden description nodes are not shown.
+export function visibleText(element: Element): string {
+  const content = element.cloneNode(true) as Element;
+  content.querySelectorAll("[hidden]").forEach(node => node.remove());
+  return content.textContent ?? "";
+}

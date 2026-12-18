@@ -8,7 +8,7 @@ import { backToConnections, connectionButton, connectionRowButton, openConnectio
 import { animationClock } from "../../../test-support/animation-clock";
 import { AppRescueConversation } from "../screens/app-rescue";
 import { parseServerFrame } from "../../../data/src/protocol";
-import { buttonAccessibleName } from "./fixtures/accessible-name";
+import { accessibleDescription, buttonAccessibleName } from "./fixtures/accessible-name";
 import { ANALYTICS_NOW, analyticsPeriodFixture } from "../../../ui-core/test/analytics-period-fixture";
 import { namedInput, selectProvider } from "./setup-controls";
 import { pendingReply } from "../../../data/test/harness";
@@ -227,7 +227,7 @@ describe("Desktop navigation", () => {
       expect(el.querySelector(".main > .top .crumb")?.textContent).toBe(t("view.settings"));
       expect(pane.querySelector('.subview-nav a[href="#/settings/general"]')).not.toBeNull();
       expect(pane.querySelector(".secnav-label")?.textContent).toBe(t("set.title"));
-      expect(pane.querySelector(".subview-main h1")?.textContent).toBe(t("set.section.general"));
+      expect(pane.querySelector(".subview-main h2")?.textContent).toBe(t("set.section.general"));
       expect(pane.querySelector(":scope > header")).toBeNull();
       expect([...pane.querySelectorAll("a[aria-label]")].some(a => a.getAttribute("aria-label") === t("common.close"))).toBe(false);
       const link = el.querySelector<HTMLAnchorElement>(selector)!;
@@ -554,9 +554,9 @@ describe("Conversation live text", () => {
         db.threads.lead = summary("lead", { ...db.threads.lead, activity, awaiting_named_count: count });
         await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: true, config_changed: false }); await settle(t, db); });
         expect(mark()).toBe(status);
-        const link = el.querySelector('a[href="#/conversation/lead"]');
+        const row = el.querySelector('a[href="#/conversation/lead"]')!.closest('[role="treeitem"]')!;
         const questionLabel = model.t.value("sidebar.ownQuestions", { n: String(count) });
-        expect(link?.getAttribute("aria-label")?.includes(questionLabel) ?? false).toBe(count > 0);
+        expect(accessibleDescription(row).includes(questionLabel)).toBe(count > 0);
         if (status === "running") expect(footer()).not.toContain(model.t.value("status.completed"));
         else expect(footer()).toBe("");
         expect(el.querySelector("[data-conversation-header] [data-status]")?.getAttribute("data-status")).toBe(status);
@@ -2952,7 +2952,7 @@ describe("Character status information", () => {
       // The separately accepted reply page must not override the summary's activity.
       checkWaiting();
       const ownQuestions = tr("sidebar.ownQuestions", { n: "1" });
-      const attention = domPublication(el, () => list()?.getAttribute("aria-label")?.includes(ownQuestions) ?? false);
+      const attention = domPublication(el, () => { const row = list()?.closest('[role="treeitem"]'); return !!row && accessibleDescription(row).includes(ownQuestions); });
       try {
         await act(async () => {
           db.threads.lead = { ...db.threads.lead!, awaiting_named_count: 1 };

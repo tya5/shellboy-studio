@@ -113,7 +113,7 @@ it("keeps Awaiting and owner sections when selecting or restoring a #439 layout"
   const local = () => ownerSection(t("owners.local"));
   const remote = () => ownerSection("enrolled.example");
   const awaiting = () => [...sidebar().querySelectorAll("button")].find(el =>
-    el.getAttribute("aria-label") === t("sidebar.expandGroup", { name: t("sidebar.needsYou") }))!;
+    el.getAttribute("aria-label") === t("sidebar.needsYou"))!;
   const revision = "a".repeat(64);
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);

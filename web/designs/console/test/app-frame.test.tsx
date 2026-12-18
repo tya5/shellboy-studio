@@ -10,6 +10,7 @@ import { initialFrame, projectFrame, transitionFrame } from "../screens/app-fram
 import { Button } from "../system/components/Button";
 import { formatRoute, parseRoute, type Route } from "../../../ui-core/src/route";
 import { OverlayHost } from "../system/components/OverlayHost";
+import { accessibleDescription } from "./fixtures/accessible-name";
 import { ThreadItem } from "../system/components/ThreadItem";
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 
@@ -125,7 +126,8 @@ it("renders the approved section disclosure and emits the exact fold without cha
     const toggle = group.querySelector<HTMLButtonElement>(".tgroup-toggle")!;
     expect(toggle.classList.contains("btn")).toBe(true);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(toggle.getAttribute("aria-label")).toBe("Collapse All, Threads: 2");
+    expect(toggle.getAttribute("aria-label")).toBe("All, Threads: 2");
+    expect(accessibleDescription(toggle)).toBe("Collapse");
     expect(toggle.querySelector(".tgroup-chevron .i")?.getAttribute("aria-hidden")).toBe("true");
     expect(group.querySelector(".tgroup-leading,.tcheck-gap,.tgroup-name .i,.tgroup-toggle > .i,.tgroup-fold,header a")).toBeNull();
     expect([...pinned.querySelectorAll(".tgroup-toggle .i")].every(icon => icon.closest(".tgroup-chevron"))).toBe(true);
@@ -137,7 +139,8 @@ it("renders the approved section disclosure and emits the exact fold without cha
     expect(folds).toEqual([["all", true]]);
     draw(false);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(toggle.getAttribute("aria-label")).toBe("Expand All, Threads: 2");
+    expect(toggle.getAttribute("aria-label")).toBe("All, Threads: 2");
+    expect(accessibleDescription(toggle)).toBe("Expand");
     expect(group.querySelectorAll("[data-thread-row]")).toHaveLength(0);
     expect(pinned.querySelectorAll("[data-thread-row]")).toHaveLength(1);
   } finally { act(() => render(null, host)); }

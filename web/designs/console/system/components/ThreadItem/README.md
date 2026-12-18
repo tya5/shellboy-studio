@@ -16,7 +16,7 @@ when the action is revealed or the menu opens. Truncate only if the title text
 exceeds its available width. The menu follows shadcn/ui
 `DropdownMenu` / Radix and the WAI-ARIA APG Menu Button pattern.
 
-`pending` is the projected count of this Thread's own questions, not its descendants'. When positive, keep only the localized numeral in the existing badge. Append `+` only when `pendingExact` is false (a lower bound). The link’s accessible name includes the title, activity label if present, and localized count context once (for example, `Questions: 17+`).
+`pending` is the projected count of this Thread's own questions, not its descendants'. When positive, keep only the localized numeral in the existing badge. Append `+` only when `pendingExact` is false (a lower bound). Names start with the visible text (Studio 559, WCAG 2.5.3 Label in Name). The treeitem is named by its visible slots in visual order: title, the pending badge when shown, then age. The link has no `aria-label`; its name is its content. The status label and the full localized count context (for example, `Questions: 17+`) are the treeitem's `aria-describedby` description, once; a row outside the tree puts the count on its link's description.
 
 The caller's `linkId` identifies the title link and names the stable treeitem. The
 treeitem owns both the row and its optional child group, and carries the sidebar's

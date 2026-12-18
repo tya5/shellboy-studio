@@ -70,10 +70,9 @@ export function AppSidebarBand({ label, count, lang, partial, loading, open, onF
   label: string; count?: CountFact; lang?: Lang; partial?: boolean; loading: boolean; open: boolean; onFold(add: boolean): void;
   t: Translate; rows?: ComponentChildren; continuation?: ComponentChildren;
 }) {
-  const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), showLabel: t("sidebar.expandGroup", { name: label }), hideLabel: t("sidebar.collapseGroup", { name: label }), onToggle: () => onFold(open) };
-  const partialLabel = partial ? t("threads.activePartial") : undefined;
-  return <ThreadGroup label={label} count={count} countCaption={n => t("org.bandCount", { n })} lowerBoundLabel={value => t("org.bandCountMinimum", { value })} locale={lang} countPartial={partial} countLoading={loading}
-    fold={partialLabel ? { ...fold, hideLabel: `${fold.hideLabel}, ${partialLabel}`, showLabel: `${fold.showLabel}, ${partialLabel}` } : fold}>
+  const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), onToggle: () => onFold(open) };
+  return <ThreadGroup label={label} count={count} countCaption={n => t("org.bandCount", { n })} lowerBoundLabel={value => t("org.bandCountMinimum", { value })} locale={lang} countPartial={partial ? t("threads.activePartial") : undefined} countLoading={loading}
+    fold={fold}>
     {open && rows ? <SidebarTree name={label}>{rows}</SidebarTree> : null}
     {open ? continuation : null}
   </ThreadGroup>;
