@@ -415,7 +415,7 @@ it("keeps all three Decisions Sections with one empty line through a refresh in 
   const stopInbox = f.model.pending.observe?.();
   try {
     act(() => render(<ConversationInspectorParts context={f.data.threadContext("other")} sections={["for-you", "thread-requests"]}
-      runtime={{ model: f.model, shown: true, visible: true, jumpQueued() {}, artifactPlatform: undefined }} />, host));
+      runtime={{ model: f.model, shown: true, visible: true, jumpQueued() { return false; }, artifactPlatform: undefined }} />, host));
     expect(sections().every(section => section !== null && section.getAttribute("data-section-state") !== "empty")).toBe(true);
     await domPublication(host, allEmpty).promise;
     hold = true;
