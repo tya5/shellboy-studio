@@ -368,7 +368,7 @@ describe("App request and guide", () => {
     expect(t.calls("thread.create")).toHaveLength(0);
     act(() => review.click());
     const preview = section.querySelector<HTMLTextAreaElement>("textarea[readonly]")!;
-    expect(preview.value).toContain("$SHELLBOY_DATA_DIR/studio/agent-guide.md");
+    expect(preview.value).toContain("shellboy docs get --id studio/agent-guide.md");
     expect(preview.value).toContain("Make a board");
     expect(t.calls("thread.create")).toHaveLength(0);
     model.dispose();

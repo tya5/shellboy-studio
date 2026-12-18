@@ -9,7 +9,7 @@ has it: `shellboy docs search --source studio-guide --query shellboy.call`. Stud
 this launch source only when it starts Core and the
 guide folder exists. If the source was configured manually, use its registered
 name. Read the result with the returned `shellboy docs get` command. If the
-current Core has no source for the Studio guides, read `docs/app-guide.md` next
+current Core has no source for the Studio guides, read `app-guide.md` next
 to this installed agent guide for the layout, sandbox, APIs and limits. An app is a frontend folder (the artifact) plus, when it needs a
 backend, a named Core service owned by the same Thread; the guide shows how pages call it. Services may be shared by several pages, or combined by one page. An app is a folder you write anywhere you like and register with
 `shellboy artifact add --uri shellboy-app:./FOLDER`; there is no apps directory.
@@ -18,7 +18,7 @@ Test app logic and the backend service locally. Ask the person to open Apps in S
 the app, and report any displayed errors. Do not claim that browser or device
 checks were performed unless they were actually performed.
 
-Studio rewrites this guide on each startup. Edits to the installed copy are lost.
+Studio rewrites this guide on each startup (Docs id `studio/agent-guide.md`). Edits to the installed copy are lost.
 
 Read the bundled user guide with `shellboy-studio guide user` for connection and
 phone pairing. Never request or copy Studio tokens, pairing codes, real
@@ -100,7 +100,7 @@ a native editor jump. Backticks and paths in prose do not create file actions.
 
 ## Show a file in a viewer app
 
-Read the Viewer starters section of `docs/app-guide.md`. Copy a complete starter from
+Read the Viewer starters section of `app-guide.md` (Docs id `studio/app-guide.md`). Copy a complete starter from
 `$SHELLBOY_DATA_DIR/studio/docs/viewers/` to a writable project folder and register it as a
 `shellboy-app:` artifact. Use its actual folder basename and percent-encode the `path` value:
 
