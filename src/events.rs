@@ -424,7 +424,11 @@ async fn observe<O, F, Read>(
         } else {
             &[]
         };
-        let history_unchanged = history_unchanged(&history_keys, history_changes);
+        let history_unchanged = history_unchanged(
+            &history_keys,
+            history_changes,
+            text.as_deref().unwrap_or_default(),
+        );
         let summaries = from
             .filter(|from| {
                 summary_capable && !owner_changed && !reset && *from != result.change_cursor
@@ -493,14 +497,23 @@ fn is_capacity_busy(error: &ApiError) -> bool {
         })
 }
 
-/// Requested History keys whose changes in one page saved no node. Core omits `history_revision`
-/// for a requested key whose selected path did not move (protocol.md, selected History
-/// after-images); an image or a lost coverage is a saved change (#538).
+/// Requested History keys whose one page of changes needs no History read. Core omits
+/// `history_revision` for a requested key whose selected path did not move (protocol.md,
+/// selected History after-images), but only the reservation commit's bare change is fully
+/// answered by what the page carries: the reply's declared position (#538). Any other change
+/// without a revision (an accepted input, an attempt end) moves placement facts that only a
+/// read delivers, so it keeps its read.
 fn history_unchanged(
     keys: &[String],
     changes: &[shellboy_protocol::event_reply::EventChange],
+    declarations: &[crate::live::Entry],
 ) -> std::collections::BTreeSet<String> {
     keys.iter()
+        .filter(|id| {
+            declarations
+                .iter()
+                .any(|entry| entry.thread_id == **id && entry.position.is_some())
+        })
         .filter(|id| {
             let mut keyed = changes
                 .iter()
@@ -532,7 +545,7 @@ mod tests {
     use tokio::sync::{Mutex, mpsc, oneshot};
 
     #[test]
-    fn only_a_requested_key_whose_every_change_left_the_path_is_unchanged() {
+    fn only_a_declared_reservation_change_that_left_the_path_needs_no_read() {
         let change = |thread: &str, fields: Value| -> shellboy_protocol::event_reply::EventChange {
             let mut value = json!({"thread_id": thread, "seq": 1});
             value
@@ -541,17 +554,46 @@ mod tests {
                 .extend(fields.as_object().unwrap().clone());
             serde_json::from_value(value).unwrap()
         };
-        let keys = ["kept", "moved", "lost", "twice", "absent"].map(String::from);
+        let declaration = |thread: &str, position: bool| crate::live::Entry {
+            thread_id: thread.into(),
+            attempt_id: "a".into(),
+            reply_id: Some("r".into()),
+            input_through_node_id: None,
+            input_operation_id: None,
+            position: position.then_some(shellboy_protocol::history_reply::ReplyPosition {
+                revision: 5,
+                ordinal: 5,
+            }),
+            position_superseded: false,
+            gap: false,
+            deltas: Vec::new(),
+        };
+        let keys = [
+            "kept", "bare", "moved", "lost", "twice", "unplaced", "absent",
+        ]
+        .map(String::from);
         let changes = [
             change("kept", json!({})),
+            // An accepted input or an attempt end: no revision, but nothing declared a placement.
+            change("bare", json!({})),
             change("moved", json!({"history_revision": 4})),
             change("lost", json!({"history_coverage_lost": true})),
             change("twice", json!({})),
             change("twice", json!({"history_revision": 5})),
+            change("unplaced", json!({})),
             change("unrequested", json!({})),
         ];
+        let declarations = [
+            declaration("kept", true),
+            declaration("moved", true),
+            declaration("lost", true),
+            declaration("twice", true),
+            declaration("unplaced", false),
+            declaration("absent", true),
+            declaration("unrequested", true),
+        ];
         assert_eq!(
-            history_unchanged(&keys, &changes),
+            history_unchanged(&keys, &changes, &declarations),
             std::collections::BTreeSet::from(["kept".to_owned()])
         );
     }
