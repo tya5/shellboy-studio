@@ -280,3 +280,20 @@ describe("Section heading lanes (issue 551)", () => {
     expect(css).toMatch(/@container app \(max-width:899px\)\{\.section-heading\{--section-action-lane:var\(--size-row-action-touch\)\}\}/);
   });
 });
+
+it("sizes the narrow list row title and status slot only in ListRow style.css, and keeps two title lines for stacked rows (#568)", () => {
+  const row = "../system/components/ListRow/style.css";
+  const css = systemSources[row]!;
+  const narrow = css.match(/@container section-list \(max-width:20rem\) \{(.*)\n\}/s)?.[1] ?? "";
+  expect(narrow).toContain(':not([data-panel-row-stacked]) > .panel-list-main:has(> .panel-list-value):not(:has(> [data-execution-line])){grid-template-columns:var(--size-icon) minmax(0,1fr) max-content}');
+  expect(narrow).toContain(':not([data-panel-row-stacked]) .panel-list-value{inline-size:auto}');
+  // The two-line title belongs to stacked rows only: no narrow title rule reaches a non-stacked row.
+  const titleRules = narrow.split("\n").filter(line => /\.panel-list-title/.test(line) && /-webkit-line-clamp/.test(line));
+  expect(titleRules).toHaveLength(1);
+  expect(titleRules[0]).toContain("[data-panel-row-stacked] > .panel-list-main > .panel-list-title");
+  expect(titleRules[0]).toContain("-webkit-line-clamp:2");
+  // Nothing else narrows a list row's status track or title lines.
+  const others = Object.entries(systemSources).filter(([path, source]) => path.endsWith(".css") && path !== row
+    && /section-list[^{]*\{[^]*(?:panel-list-value|panel-list-title)/.test(source)).map(([path]) => path);
+  expect(others).toEqual([]);
+});
