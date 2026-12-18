@@ -64,7 +64,6 @@ export function AwaitingPlacement({ model, owners, local, remote, close }: {
   const label = t("sidebar.needsYou");
   return <ThreadGroup label={label} count={undefined} fold={{ open,
     show: t("sidebar.expand"), hide: t("sidebar.collapse"),
-    showLabel: t("sidebar.expandGroup", { name: label }), hideLabel: t("sidebar.collapseGroup", { name: label }),
     onToggle: () => {
       if (!open && !owners.signInNeeded.peek()) owners.enableAwaiting(remote);
       setOpen(!open);

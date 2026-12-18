@@ -2,19 +2,23 @@ import { LoadingCount } from "../LoadingRows";
 import { type CountFact } from "../StableValue";
 import { describeCount, fullCount } from "../StableValue/spelling";
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useId, useRef } from "preact/hooks";
 import { Icon } from "../Icon";
 import { Button, IconButton } from "../Button";
 
 /** A heading over rows that belong together, with one checkbox for all of them. */
-export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerBoundLabel, locale, countLoading, countPartial, all, some, selectLabel, onSelect, fold, refresh, children }: { label: string; mono?: boolean; verbatim?: boolean; count?: CountFact; countCaption?: (numeral: string) => string; lowerBoundLabel?: (caption: string) => string; locale?: string; countLoading?: boolean; countPartial?: boolean; all?: boolean; some?: boolean; selectLabel?: string; onSelect?: ((on: boolean) => void) | undefined; fold?: { open: boolean; show: string; hide: string; showLabel: string; hideLabel: string; onToggle: () => void } | undefined; refresh?: { label: string; disabled?: boolean; busy?: boolean; run(): void }; children?: ComponentChildren }) {
+export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerBoundLabel, locale, countLoading, countPartial, all, some, selectLabel, onSelect, fold, refresh, children }: { label: string; mono?: boolean; verbatim?: boolean; count?: CountFact; countCaption?: (numeral: string) => string; lowerBoundLabel?: (caption: string) => string; locale?: string; countLoading?: boolean; countPartial?: string; all?: boolean; some?: boolean; selectLabel?: string; onSelect?: ((on: boolean) => void) | undefined; fold?: { open: boolean; show: string; hide: string; onToggle: () => void } | undefined; refresh?: { label: string; disabled?: boolean; busy?: boolean; run(): void }; children?: ComponentChildren }) {
   const box = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (box.current) box.current.indeterminate = !!some && !all;
   }, [all, some]);
-  const foldName = fold && [fold.open ? fold.hideLabel : fold.showLabel, describeCount(count, locale, countCaption, lowerBoundLabel)].filter(Boolean).join(", ");
   const numeral = fullCount(count, locale ?? "en", false);
   const caption = numeral === undefined ? undefined : countCaption?.(numeral) ?? numeral;
+  // The fold's name starts with its visible text, the name then the full count (Studio 559);
+  // the action and the partial note describe it. aria-expanded carries the state.
+  const foldName = fold && [label, describeCount(count, locale, countCaption, lowerBoundLabel)].filter(Boolean).join(", ");
+  const foldFacts = fold && [fold.open ? fold.hide : fold.show, countPartial].filter(Boolean).join(", ");
+  const factsId = useId();
   const headerRefresh = fold?.open && !onSelect ? refresh : undefined;
   const content = (
     <>
@@ -22,6 +26,7 @@ export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerB
       <span class={["tgroup-name", mono ? "mono" : verbatim ? "tgroup-name-verbatim" : "", ].filter(Boolean).join(" ")} data-icon-label={fold ? "" : undefined}>{label}</span>
       <span class="tgroup-count caption muted">{caption === undefined ? null : <span title={caption}>{caption}</span>}{!count && countLoading && <LoadingCount />}{countPartial && <span aria-hidden="true"> !</span>}</span>
       {fold ? <span class="tgroup-chevron"><Icon role={fold.open ? "group.collapse" : "group.expand"} size="small" /></span> : null}
+      {fold ? <span id={factsId} hidden>{foldFacts}</span> : null}
     </>
   );
   return (
@@ -33,7 +38,7 @@ export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerB
           </label>
         ) : null}
         {fold ? (
-          <Button class="tgroup-toggle" aria-busy={countLoading || undefined} aria-expanded={fold.open} label={foldName} onClick={fold.onToggle}>{content}</Button>
+          <Button class="tgroup-toggle" aria-busy={countLoading || undefined} aria-expanded={fold.open} label={foldName} aria-describedby={factsId} onClick={fold.onToggle}>{content}</Button>
         ) : content}
         {headerRefresh && <span class="tgroup-refresh">
           <IconButton glyph="action.refresh" compactIcon label={headerRefresh.label} disabled={headerRefresh.disabled} aria-busy={headerRefresh.busy || undefined} onClick={headerRefresh.run} />
