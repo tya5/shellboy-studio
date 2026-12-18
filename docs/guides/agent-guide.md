@@ -172,6 +172,23 @@ include parts inside containers.
 | `app` | `leftSidebar`, `rightSidebar`, `main`, or `footer` | No | 0 or more, within the node limit | A registered App. In `footer`, place Apps directly after `connection-status`. |
 | `owner-picker` (legacy) | `leftSidebar` | No | 0 or 1 | Accepted for compatibility but does not render. Select a Thread in its owner section instead. |
 
+Where an App renders depends on its region, not on a header Studio adds. Studio
+never adds a title, header or disclosure to an App: it shows exactly what the
+App draws, and a heading is the App's own job.
+- `leftSidebar`: the Threads section is the heading "Threads" with its selection
+  menu plus `thread-tools`, `thread-list` and `remote-thread-list`. Adjacent
+  Threads parts form one section. An App, `awaiting` or a container placed
+  between them splits it; the heading belongs to the first part in file order,
+  so a later run has no heading of its own. An App or `awaiting` is a separate
+  top-level section: first in the list it appears under the fixed destinations
+  and above the Threads heading; a middle App sits between Threads parts. Apps
+  that follow every other leaf, with no containers among them, are pinned at the
+  bottom of the sidebar and stay visible while the Thread list scrolls above
+  them. An App anywhere else scrolls with the list.
+- `rightSidebar` and `main`: an App renders where it is placed, in file order,
+  inside its container or tab; nothing is pinned.
+- `footer`: Apps directly after `connection-status` are pinned in the footer.
+
 In `leftSidebar`, `rightSidebar`, and `main`, use `horizontal` for equal-width
 sections, `vertical` for stacked sections, or `tabs` for keyboard-navigable
 pages. On phones, horizontal sections stack in the same order; tabs stay

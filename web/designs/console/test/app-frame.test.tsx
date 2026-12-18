@@ -29,7 +29,7 @@ it("opens the phone drawer and returns focus to its opener on Close", () => {
     return <AppFrame shellRef={shellRef} style={undefined}>
       <AppSidebar {...view} dialog={dialog} t={t} closeRef={closeRef} onClose={onClose}
         destinations={[{ key: "inbox", href: "#/inbox", role: "nav.inbox", label: t("view.inbox"), current: false }]}
-        selection={null} footer={null}>{null}</AppSidebar>
+        footer={null}>{null}</AppSidebar>
       <Button buttonRef={opener} onClick={() => send({ type: "drawer", open: true })}>{t("threads.open")}</Button>
     </AppFrame>;
   }
@@ -71,7 +71,7 @@ it("selects the destination and closes the phone drawer without consuming native
       <Button onClick={() => send({ type: "drawer", open: true })}>{t("threads.open")}</Button>
       <AppSidebar {...view} dialog={dialog} t={t} closeRef={closeRef} onClose={onClose}
         destinations={[{ key: "settings", href: formatRoute({ view: "settings" }), role: "nav.settings", label: t("view.settings"), current: route.view === "settings" }]}
-        selection={null} footer={null}>{null}</AppSidebar>
+        footer={null}>{null}</AppSidebar>
       <h1>{t(`view.${route.view}`)}</h1>
     </>;
   }

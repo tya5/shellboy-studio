@@ -22,9 +22,9 @@ export function AppFrame({ collapsed, shellRef, style, children }: { collapsed?:
   return <div class={collapsed ? "shell nav-collapsed" : "shell"} style={style} ref={shellRef}>{children}</div>;
 }
 
-export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onClose, destinations, selection, children, apps, appsHidden, footer }: {
+export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onClose, destinations, children, apps, appsHidden, footer }: {
   narrow: boolean; showDestinations: boolean; dialog: ComponentProps<"dialog">; t: Translate; closeRef: Ref<HTMLButtonElement>; onClose(): void;
-  destinations: readonly (Omit<ComponentProps<typeof NavItem>, "onSelect"> & { key: string })[]; selection: ComponentChildren; children: ComponentChildren; apps?: ComponentChildren; appsHidden?: boolean; footer: ComponentChildren;
+  destinations: readonly (Omit<ComponentProps<typeof NavItem>, "onSelect"> & { key: string })[]; children: ComponentChildren; apps?: ComponentChildren; appsHidden?: boolean; footer: ComponentChildren;
 }) {
   const content = <>
     <div class="side-body">
@@ -36,7 +36,7 @@ export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onCl
       </div>
     </div>
     <ShellPriority sidebar slots={apps} hidden={appsHidden}>
-      <AppSidebarContent showDestinations={showDestinations} narrow={narrow} t={t} onClose={onClose} destinations={destinations} selection={selection}>
+      <AppSidebarContent showDestinations={showDestinations} narrow={narrow} t={t} onClose={onClose} destinations={destinations}>
         {children}
       </AppSidebarContent>
     </ShellPriority>
@@ -48,16 +48,20 @@ export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onCl
   return narrow ? <dialog {...dialog} {...attributes}>{content}</dialog> : <aside {...attributes}>{content}</aside>;
 }
 
-function AppSidebarContent({showDestinations, narrow, t, onClose, destinations, selection, children}: Pick<ComponentProps<typeof AppSidebar>, "showDestinations" | "narrow" | "t" | "onClose" | "destinations" | "selection" | "children">) {
+function AppSidebarContent({showDestinations, narrow, t, onClose, destinations, children}: Pick<ComponentProps<typeof AppSidebar>, "showDestinations" | "narrow" | "t" | "onClose" | "destinations" | "children">) {
   const nav = useShellExtent<HTMLElement>("leading");
-  const heading = useShellExtent<HTMLDivElement>("leading");
   return <div class="side-middle">
     {showDestinations ? <nav ref={nav} class="nav" aria-label={t("nav.views")}>{destinations.map(({key, ...item}) => <NavItem key={key} {...item} onSelect={narrow ? onClose : undefined} />)}</nav> : null}
-    <div ref={heading} class="sidehead">
-      <h2 id="sidebar-thread-list-heading" class="group-label" tabIndex={-1}>{t("threads.title")}</h2>
-      {selection}
-    </div>
     {children}
+  </div>;
+}
+
+/** The Threads section's heading and selection menu. The layout owner renders it inside the Threads section, never above the arrangeable region. */
+export function ThreadsHeading({ t, selection }: { t: Translate; selection: ComponentChildren }) {
+  const heading = useShellExtent<HTMLDivElement>("leading");
+  return <div ref={heading} class="sidehead">
+    <h2 id="sidebar-thread-list-heading" class="group-label" tabIndex={-1}>{t("threads.title")}</h2>
+    {selection}
   </div>;
 }
 

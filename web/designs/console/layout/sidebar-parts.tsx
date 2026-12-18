@@ -5,6 +5,7 @@ import type { OwnerContext } from "../../../data/src";
 import type { DesignContext } from "../../../ui-core/src";
 import type { ConsoleLayout, RequiredSidebarPart } from "../../../ui-core/src/layout";
 import { AwaitingPlacement } from "../screens/Awaiting";
+import { ThreadsHeading } from "../screens/AppFrame";
 import { RemoteThreadList } from "../screens/OwnerSwitch";
 import { ThreadGroup } from "../system/components/ThreadGroup";
 import { OwnerThreadSelection } from "./owner-thread-selection";
@@ -36,7 +37,7 @@ function OwnerSection({ owner, context, children }: { owner: OwnerContext; conte
   </ThreadGroup></div>;
 }
 
-type SidebarProps = PartProps & { slots: SidebarSlots };
+type SidebarProps = PartProps & { slots: SidebarSlots; selection: ComponentChildren };
 const catalogue = {
   "thread-tools": ({ context, slots }: SidebarProps) => context.owners?.selected.value ? null : slots["thread-tools"](),
   "thread-list": ({ context, slots }: SidebarProps) => {
@@ -68,6 +69,8 @@ const catalogue = {
   },
 };
 
+const threadsParts: ReadonlySet<string> = new Set<RequiredSidebarPart | "remote-thread-list">(["thread-tools", "thread-list", "remote-thread-list"]);
+
 export function SidebarParts({parts, ...props}: SidebarProps & { parts: ConsoleLayout["leftSidebar"] }) {
   const { context } = props;
   const t = context.model.t.value;
@@ -83,5 +86,10 @@ export function SidebarParts({parts, ...props}: SidebarProps & { parts: ConsoleL
     app={spec => layoutApp(context, spec)} render={part => {
       const Part = catalogue[part];
       return <Part {...props} />;
-    }} />;
+    }}
+    // The Threads parts form one section per run of adjacent parts; its heading and selection menu belong to the first run only.
+    // An App leaf and Awaiting are top-level siblings, never inside it (#575).
+    runs={{ is: part => threadsParts.has(part), wrap: (children, first) => first
+      ? <section data-sidebar-section="threads" aria-labelledby="sidebar-thread-list-heading"><ThreadsHeading t={t} selection={props.selection} />{children}</section>
+      : <div data-sidebar-section="threads">{children}</div> }} />;
 }
