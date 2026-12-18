@@ -17,10 +17,12 @@
 
 .section-value-row > .section-value-help,.section-value-row > dd[role]{grid-column:1 / -1;white-space:normal;color:var(--muted);font:var(--type-caption)}
 
-.section-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-8);min-block-size:var(--size-row-action);margin-block-end:var(--space-4)}
-.section-title{min-inline-size:0;flex:1 1 var(--size-section-heading-basis)}
-.section-title > h3{margin:0;font:var(--type-label);font-weight:600;color:var(--fg);display:flex;align-items:baseline;gap:var(--space-8)}
-.section-heading[data-section-compact-action]{display:grid;grid-template-columns:minmax(0,1fr) auto}
+/* One heading band for every Section (issue 551): title | end-aligned count lane | action lane.
+   The count lane and the action lane are always reserved, so every heading count shares one column. */
+.section-heading{--section-action-lane:var(--size-row-action);display:grid;grid-template-columns:minmax(0,1fr) minmax(var(--section-action-lane),max-content);align-items:center;gap:var(--space-8);min-block-size:var(--size-row-action);margin-block-end:var(--space-4)}
+@container app (max-width:899px){.section-heading{--section-action-lane:var(--size-row-action-touch)}}
+.section-title{min-inline-size:0}
+.section-title > h3{margin:0;font:var(--type-label);font-weight:600;color:var(--fg);display:grid;grid-template-columns:minmax(0,1fr) var(--size-stable-numeral);align-items:baseline;gap:var(--space-8)}
 .section-heading-label{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .section-heading .sect-count{font:var(--type-caption);color:var(--muted);font-variant-numeric:tabular-nums}
 .section-status{margin:0;font:var(--type-caption);color:var(--muted)}
