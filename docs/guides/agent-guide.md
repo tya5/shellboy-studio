@@ -187,6 +187,9 @@ App draws, and a heading is the App's own job.
   that follow every other leaf, with no containers among them, are pinned at the
   bottom of the sidebar and stay visible while the Thread list scrolls above
   them. An App anywhere else scrolls with the list.
+  When the person collapses the left sidebar into the rail, the rail shows only the
+  fixed destinations: every left-sidebar part, Apps included, is hidden and comes back
+  unchanged on expanding.
 - `rightSidebar` and `main`: an App renders where it is placed, in file order,
   inside its container or tab; nothing is pinned.
 - `footer`: Apps directly after `connection-status` are pinned in the footer.

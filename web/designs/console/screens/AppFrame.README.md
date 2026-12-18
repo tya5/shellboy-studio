@@ -5,7 +5,9 @@ existing WorkSheet dialog binding for the narrow modal drawer and an aside for
 the desktop dock. It places NavItem destinations above the arrangeable sidebar region,
 except while selecting Threads in the drawer. It does not render the Threads
 heading: the layout owner renders `ThreadsHeading` (the h2 and the selection menu)
-inside the Threads section ([layout README](../layout/README.md#app-placement-575)). Do not use it for the Conversation
+inside the Threads section ([layout README](../layout/README.md#app-placement-575)).
+Everything after the destinations sits in one `.side-region` container, which the collapsed
+rail hides as a whole ([layout README](../layout/README.md#collapsed-rail-581)). Do not use it for the Conversation
 side panel or another modal. Leave focus measurement and return in the binding.
 
 `AppSidebarBand` follows the Console ThreadGroup section disclosure and

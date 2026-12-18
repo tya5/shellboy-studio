@@ -81,6 +81,21 @@ Apps by region, after `connection-status`. The witness
 (`test/sidebar-app-containment.test.tsx`) covers an App at the first, a middle
 and the trailing position.
 
+## Collapsed rail (#581)
+
+Collapsing the left sidebar (desktop, width 900px and up) leaves a rail that shows
+only the brand mark, the fixed destinations and the toggle. Every arrangeable
+`leftSidebar` part is region content, whatever its kind (Threads parts, `awaiting`,
+an App, a container or a tab page), and lives in one of two containers: `.side-region`
+(everything after `nav.nav` in `.side-middle`, rendered by `AppSidebarContent`) and the
+pinned App slot (`.shell-app-slots`, hidden through `appsHidden` under the same
+condition). The rail hides those containers: one rule, `.nav-collapsed .side-region`,
+in the rail block of `layout.css`, plus the pinned slot's own `hidden` attribute. It
+never names a part class, so a new part kind is hidden without a CSS change; do not add
+one to the rail list. Expanding shows them unchanged, and the phone drawer is not a rail
+and is unaffected. A new rail presentation of an App (an icon, say) would be a new look
+and needs a mock and the user's OK. Witness: `test/sidebar-collapsed.test.tsx`.
+
 ## Containers (#445)
 
 The region catalogue admits the complete tree before mounting anything. Left
