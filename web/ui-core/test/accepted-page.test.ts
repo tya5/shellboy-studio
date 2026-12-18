@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lastAcceptedPage } from "../src/accepted-page";
+import { countFromCut, lastAcceptedPage, panelPageState, subjectState, type SubjectRead } from "../src/accepted-page";
 
 describe("lastAcceptedPage", () => {
   const page = { items: ["held"] };
@@ -10,4 +10,48 @@ describe("lastAcceptedPage", () => {
     ["failed read", { value: page, loading: false, stale: true, error: { kind: "connection_lost" } }, undefined],
     ["no page yet", { value: undefined, loading: true, stale: false, error: undefined }, undefined],
   ] as const)("%s", (_, read, expected) => expect(lastAcceptedPage(read)).toBe(expected));
+});
+
+// #558 §0: no accepted cut is unknown, a partial cut is a lower bound (0+ included), only a complete cut is exact.
+describe("countFromCut", () => {
+  it.each([
+    ["no cut", undefined, 0, undefined],
+    ["read before the first cut", { loaded: false }, 0, undefined],
+    ["read before the first cut, rows ignored", { loaded: false, complete: true }, 4, undefined],
+    ["partial empty cut (0+)", { loaded: true, complete: false }, 0, { count: 0, exact: false }],
+    ["partial cut", { loaded: true, complete: false }, 50, { count: 50, exact: false }],
+    ["completeness unknown", { loaded: true }, 3, { count: 3, exact: false }],
+    ["complete empty cut (exact zero)", { loaded: true, complete: true }, 0, { count: 0, exact: true }],
+    ["complete cut", { loaded: true, complete: true }, 7, { count: 7, exact: true }],
+    ["complete pages, partial coverage", { loaded: true, complete: true, coverage: "partial" }, 2, { count: 2, exact: false }],
+    ["complete pages and coverage", { loaded: true, complete: true, coverage: "complete" }, 2, { count: 2, exact: true }],
+  ] as const)("%s", (_, cut, n, expected) => expect(countFromCut(cut, n)).toEqual(expected));
+});
+
+describe("subjectState", () => {
+  const read = (patch: Partial<SubjectRead>): SubjectRead => ({ loaded: true, firstLoading: false, readiness: "ready", ...patch });
+  it.each([
+    ["first read in flight", read({ loaded: false, firstLoading: true }), "loading"],
+    ["refresh in flight is not a state", read({ firstLoading: true }), "ready"],
+    ["accepted rows", read({}), "ready"],
+    ["complete empty cut", read({ emptyAllowed: true }), "empty"],
+    ["failed with retained rows", read({ error: { kind: "x" } }), "stale"],
+    ["failed with no cut", read({ loaded: false, error: { kind: "x" } }), "failed"],
+    ["disconnected with retained rows", read({ readiness: "unavailable" }), "stale"],
+    ["disconnected with no cut", read({ loaded: false, firstLoading: true, readiness: "unavailable" }), "unavailable"],
+    ["sign-in needed", read({ readiness: "denied" }), "sign-in-needed"],
+  ] as const)("%s", (_, input, expected) => expect(subjectState(input)).toBe(expected));
+
+  it("keeps the panel page state of every read shape (no visible change)", () => {
+    for (const loaded of [undefined, false, true]) for (const loading of [false, true]) for (const error of [undefined, { kind: "x" }])
+      for (const emptyAllowed of [undefined, false, true]) for (const disconnected of [false, true]) for (const waiting of [undefined, false, true]) {
+        const page = { loaded, loading, error, emptyAllowed };
+        const wait = waiting ?? loading;
+        const expected = !disconnected && !loaded && wait ? "loading"
+          : disconnected || error ? loaded ? "stale" : disconnected ? "unavailable" : "failed"
+          : emptyAllowed ? "empty" : "ready";
+        expect(panelPageState(page, disconnected, waiting)).toBe(expected);
+      }
+    expect(panelPageState(undefined, false)).toBe("loading");
+  });
 });

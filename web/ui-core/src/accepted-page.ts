@@ -1,3 +1,5 @@
+import type { MessageKey } from "./i18n";
+
 /**
  * The one rule for deciding from a refreshed read (#202, #530): the last accepted page decides.
  * A hint, a read in flight or a superseded read is not a state, so `loading` and `stale` never
@@ -6,4 +8,67 @@
  */
 export function lastAcceptedPage<T>(read: { readonly value?: T | undefined; readonly error?: unknown } | undefined): T | undefined {
   return read && read.error === undefined ? read.value : undefined;
+}
+
+/**
+ * A count from accepted owner evidence (Section README: counts). `undefined` is unknown, never zero.
+ * `exact` is false for a lower bound, including `0+` on a partial cut.
+ */
+export type CountEvidence = { readonly count: number; readonly exact: boolean } | undefined;
+
+/** The accepted cut a count is taken from. `loaded` means a cut was accepted; a later failure retains it. */
+export type CountCut = { readonly loaded?: boolean; readonly complete?: boolean; readonly coverage?: "complete" | "partial" } | undefined;
+
+/**
+ * The one rule for a count over an accepted cut: no accepted cut is unknown, a partial cut is a
+ * lower bound (`0+` included), and only a complete cut is exact (an exact zero is a complete empty cut).
+ */
+export function countFromCut(cut: CountCut, n: number): CountEvidence {
+  if (!cut?.loaded) return undefined;
+  return { count: n, exact: cut.complete === true && cut.coverage !== "partial" };
+}
+
+/** The display state of one subject (Section README: state vocabulary). */
+export type SubjectState = "ready" | "loading" | "partial" | "empty" | "failed" | "stale" | "sign-in-needed" | "unavailable" | "retained-unavailable";
+
+/** For a card that is ready whenever it is shown (recovery, stop settlement). */
+export const SUBJECT_READY = "ready" satisfies SubjectState;
+
+/** A reason is an i18n key, never translated text, so a projection stays plain data. */
+export type Reason = MessageKey;
+
+/** The read facts a subject's state is decided from (PageRun / ReadLifecycle). */
+export type SubjectRead = {
+  /** A cut was accepted (it may be retained after a failure). */
+  readonly loaded: boolean;
+  /** A read is in flight before the first accepted cut. A refresh is not a display state (#202). */
+  readonly firstLoading: boolean;
+  readonly error?: unknown;
+  /** The reader admits the accepted cut as a complete empty cut. */
+  readonly emptyAllowed?: boolean;
+  readonly readiness: "ready" | "unavailable" | "denied";
+};
+
+/** `loading` only before the first accepted cut; `stale` is retained facts plus a failure. */
+export function subjectState(read: SubjectRead): SubjectState {
+  if (read.readiness === "denied") return "sign-in-needed";
+  const unavailable = read.readiness === "unavailable";
+  if (!unavailable && !read.loaded && read.firstLoading) return "loading";
+  if (unavailable || read.error !== undefined) return read.loaded ? "stale" : unavailable ? "unavailable" : "failed";
+  return read.emptyAllowed ? "empty" : "ready";
+}
+
+type SectionRead = { value: unknown; loading: boolean; error?: unknown };
+
+export function panelReadStatus(resource: SectionRead | undefined, disconnected?: boolean, partial?: boolean) {
+  const loaded = resource?.value !== undefined;
+  if (!disconnected && !loaded && !partial && resource?.loading) return "loading";
+  if (disconnected || resource?.error !== undefined) return loaded ? "refreshFailed" : "unavailable";
+}
+
+/** PageRun owns empty eligibility; request activity can only show first loading. */
+export function panelPageState(page: { loaded?: boolean; loading: boolean; error?: unknown; emptyAllowed?: boolean } | undefined,
+  disconnected: boolean, waiting = page?.loading ?? true): SubjectState {
+  return subjectState({ loaded: !!page?.loaded, firstLoading: waiting, error: page?.error, emptyAllowed: page?.emptyAllowed,
+    readiness: disconnected ? "unavailable" : "ready" });
 }
