@@ -49,6 +49,14 @@ function Lead({ children }: { children: ComponentChildren }) {
   return <span class="conversation-line-lead" data-row-lane="lead">{children}</span>;
 }
 
+/**
+ * The trailing open lane: the same element, class and fixed width in every variant, so the open glyph (›) of the
+ * status row and the held row share one x whether it is an IconButton (action variant) or a bare icon (whole-row button).
+ */
+function Trail({ children }: { children: ComponentChildren }) {
+  return <span class="conversation-line-open" data-row-lane="open">{children}</span>;
+}
+
 /** Text, or the state word as muted text when the row has none; phone width hides the word (style.css). */
 function rowText(text: string | undefined, word: string, muted: boolean | undefined) {
   return text ? { value: text, muted, word: false } : { value: word || undefined, muted: true, word: !!word };
@@ -66,7 +74,7 @@ function ActionRow({ kind, character, word, text, muted, facts, actions, open }:
       <span class="conversation-status-facts">{facts}</span>
     </span>
     {actions ? <span class="conversation-line-actions">{actions}</span> : null}
-    {open ? <IconButton glyph="list.openDetail" label={open.label} onClick={open.run} /> : null}
+    {open ? <Trail><IconButton glyph="list.openDetail" label={open.label} onClick={open.run} /></Trail> : null}
   </div>;
 }
 
@@ -81,7 +89,7 @@ function NavigationRow({ kind, character, word, text, muted, facts, open }: RowP
           data-state-word={shown.word ? "" : undefined} aria-hidden={shown.word ? true : undefined}>{shown.value}</span>
         <span class="conversation-status-facts">{facts}</span>
       </span>
-      <span class="conversation-line-open"><Icon role="list.openDetail" size="small" /></span>
+      <Trail><Icon role="list.openDetail" size="small" /></Trail>
     </button>
     <TooltipBubble {...bubble} />
   </>;

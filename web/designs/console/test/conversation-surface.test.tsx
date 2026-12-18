@@ -229,6 +229,12 @@ it("keeps the status row, held row and composer in place for 0 or N held message
   expect(open).toHaveBeenCalledTimes(2);
 });
 
+/** The trailing open lane (#569): its element class, lane mark and the open glyph count inside it; undefined when the row has no open control. */
+const openLane = (row: Element) => {
+  const lane = row.querySelector(":scope > [data-row-lane=open]");
+  return lane ? [lane.className, lane.getAttribute("data-row-lane"), lane.querySelectorAll("svg").length, lane.parentElement === row] : undefined;
+};
+
 /** The leading lane of a footer row: the element path to the character and to the text, from the row root. */
 const lanes = (row: Element) => {
   const [lead, text] = [...row.children];
@@ -259,6 +265,8 @@ it("takes an unconfirmed send into the held row in place, with the status row's 
   expect(row("held").getAttribute("data-row-variant")).toBe("whole");
   expect(row("status").getAttribute("data-row-variant")).toBe("action");
   expect(lanes(row("held"))).toEqual(lanes(row("status")));
+  // The whole-row variant's bare glyph sits in the same trailing lane element as the action variant's open button.
+  expect(openLane(row("held"))).toEqual(["conversation-line-open", "open", 1, true]);
   for (const recovery of [false, true]) {
     show(true, recovery);
     expect(chrome()).toEqual(["status", "held", "dock"]);
@@ -266,6 +274,8 @@ it("takes an unconfirmed send into the held row in place, with the status row's 
     expect(held.getAttribute("data-row-variant")).toBe("action");
     expect(lanes(held)).toEqual(lanes(row("status")));
     expect(lanes(held).lead).toEqual(["conversation-line-lead", "lead", 1]);
+    expect(openLane(held)).toEqual(["conversation-line-open", "open", 1, true]);
+    if (recovery) expect(openLane(row("status"))).toEqual(openLane(held));
     expect(lanes(held).text).toEqual(["conversation-status-run", "text", 1]);
     expect(held.querySelector("[data-status-description]")?.textContent).toBe("Please also check the Windows build");
     expect(held.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(t("composer.pending.unconfirmed"));

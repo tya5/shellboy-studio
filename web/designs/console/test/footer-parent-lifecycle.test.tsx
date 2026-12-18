@@ -52,6 +52,8 @@ it('uses the existing conversation gutter tokens without changing footer height'
  // #547: one leading lane for the plain (whole-row button) and the action variant, so the character and the
  // text start keep one x. The gutter selector names the shared class, never an element or variant.
  expect(rows).toMatch(/\.conversation-line>\.conversation-line-lead\{[^}]*flex:none[^}]*inline-size:var\(--size-conversation-character\)/);
+ // #569: one trailing open lane, fixed width, glyph centred, for the whole-row button's bare icon and the action variant's button.
+ expect(rows).toMatch(/\.conversation-line>\.conversation-line-open\{[^}]*place-items:center[^}]*inline-size:var\(--size-control\)/);
  const rules=[...rows.matchAll(/([^{}]+)\{([^}]*)\}/g)].map(rule=>({selector:rule[1]!.trim(),body:rule[2]!}));
  const variantSelectors=rules.filter(rule=>/(^|[\s>,])(button|div)\.conversation-line|data-row-variant/.test(rule.selector));
  expect(variantSelectors.filter(rule=>/padding|margin|gap|inline-size|width|left|inset/.test(rule.body)).map(rule=>rule.selector)).toEqual([]);

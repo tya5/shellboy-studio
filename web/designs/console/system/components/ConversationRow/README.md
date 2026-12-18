@@ -8,9 +8,13 @@
 Both instances are always mounted while a Thread is admitted, have the same
 height, gutter, ground and type, and change only in place. Under coarse pointers the row and its targets are size-touch (#548): the row is size-touch, the visible buttons stay size-control with a size-touch hit area, and fine pointers are unchanged.
 
-**One leading lane (#547).** The whole-row button and the action variant render
-the same lanes: a fixed-width leading lane (`.conversation-line-lead`, the
-character size) and then the text lane. The gutter rule selects the shared
+**One leading lane (#547) and one trailing open lane (#569).** The whole-row
+button and the action variant render the same lanes: a fixed-width leading lane
+(`.conversation-line-lead`, the character size), then the text lane, and the
+open control (›) in a fixed-width trailing lane (`.conversation-line-open`,
+`--size-control` wide, glyph centred; the action variant's IconButton fills it,
+the whole-row button's bare icon is centred in it), so the status row's and the
+held row's › share one x. The gutter rule selects the shared
 `.conversation-line` class only, never an element or variant. In every state
 the status row's and the held row's characters share one x, and their text
 starts at one x. `footer-parent-lifecycle.test.tsx` and
