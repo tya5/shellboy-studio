@@ -53,7 +53,7 @@ import { HumanInbox } from "../../data/src";
 import { formatRoute, type Route, type ViewName } from "./route";
 import { isThreadRecovery } from "./status"
 import { projectThread, threadTree, type ThreadPresentation, type ThreadRow } from "./threads"
-import { contextFacts, needsConnectionSetup, recoveryFacts, retryRefused, type ContextFacts, type RecoveryFacts } from "./usage";
+import { contextFacts, needsConnectionSetup, recoveryFacts, isRefusal, type ContextFacts, type RecoveryFacts } from "./usage";
 
 import { lastAcceptedPage } from "./accepted-page";
 import { ModelPicker } from "./model-picker";
@@ -564,7 +564,7 @@ export class AppModel {
       const stop = ownerId !== undefined && runId ? { ownerId, runId } : undefined;
       const facts = recoveryFacts(current);
       // A policy refusal is never retried blindly; the person continues with a new instruction (#566).
-      const retry: RecoveryProjection["retry"] = retryRefused(facts) ? { reason: "recovery.continue" } : stop && retryReady ? { target: stop } : {
+      const retry: RecoveryProjection["retry"] = isRefusal(facts) ? { reason: "recovery.continue" } : stop && retryReady ? { target: stop } : {
         reason: row?.activity === "stopping" ? "recovery.retryStopping"
           : ownerId === undefined ? "recovery.retryDisconnected"
           : !current ? "recovery.retryChecking" : !runId ? "action.retryNoRun" : "recovery.retryNotReady",
@@ -1756,7 +1756,7 @@ export class AppModel {
   async retry(threadId: string): Promise<void> {
     const details = await this.ops.threadGet(this.data.threadContext(threadId));
     if (!details.ok) return this.report("action.retry", details);
-    if (retryRefused(recoveryFacts(details.value))) { this.actionError.value = this.t.value("recovery.agentFailure.refused"); return; }
+    if (isRefusal(recoveryFacts(details.value))) { this.actionError.value = this.t.value("recovery.agentFailure.refused"); return; }
     const runId = details.value.run_id;
     if (runId === undefined) { this.actionError.value = this.t.value("action.retryNoRun"); return; }
     await this.retryRun(runId);

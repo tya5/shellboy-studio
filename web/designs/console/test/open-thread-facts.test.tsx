@@ -204,11 +204,14 @@ describe("Open Thread facts (#103)", () => {
     } finally { model.dispose(); model.data.stop(); }
   });
 
-  it("shows the agent's policy refusal and never offers Retry for it (#566)", async () => {
+  it.each([
+    [{ agent_stopped: { stop_reason: "refusal" } }, "The agent refused to continue the Turn."],
+    ["refused", "The agent refused the request."],
+  ] as const)("shows the agent's refusal and never offers Retry for it (%j, #566)", async (reason, coreMessage) => {
     for (const lang of ["en", "ja"] as const) {
       const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "broken", lang, configure(db) {
-        db.details.broken!.recovery_reason = JSON.stringify({ code: "invalid_input", message: "The agent refused to continue the Turn.",
-          details: { agent_failure_reason: { agent_stopped: { stop_reason: "refusal" } } } });
+        db.details.broken!.recovery_reason = JSON.stringify({ code: "invalid_input", message: coreMessage,
+          details: { agent_failure_reason: reason } });
       } });
       try {
         const el = draw(model);
@@ -224,7 +227,7 @@ describe("Open Thread facts (#103)", () => {
         expect(t.calls("run.retry")).toHaveLength(0);
         const detail = recoveryDetail(el, tr("status.recovery"));
         expect(detail.textContent).toContain(tr("recovery.agentFailure.refused"));
-        expect(detail.textContent).not.toContain("The agent refused to continue the Turn.");
+        expect(detail.textContent).not.toContain(coreMessage);
         // No charge note for a Retry that is not offered, and the next action once.
         expect([...detail.querySelectorAll(":scope > div > p:not([data-owner-diagnostic])")].map(p => p.textContent)).toEqual([tr("recovery.continue")]);
       } finally { render(null, host!); host?.remove(); host = undefined; model.dispose(); model.data.stop(); }
