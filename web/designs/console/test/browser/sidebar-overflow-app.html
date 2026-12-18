@@ -1,0 +1,15 @@
+<!doctype html><meta charset=utf-8>
+<link rel="stylesheet" href="/_shellboy/ui.css">
+<script src="/_shellboy/api.js"></script>
+<style>
+body{margin:0;padding:var(--space-8) var(--space-12);font:var(--type-label)}
+h1{font:var(--type-heading);margin:0 0 var(--space-8)}
+.row{display:grid;grid-template-columns:5.5em 1fr 3em;gap:var(--space-8);align-items:center;margin-bottom:var(--space-6)}
+.bar{height:8px;border-radius:var(--radius-s);background:var(--inset);border:1px solid var(--line);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.muted{color:var(--muted);font:var(--type-caption)}
+</style>
+<h1>Usage monitor</h1>
+<div class=row><span>Weekly</span><span class=bar><i style="width:62%"></i></span><span>62%</span></div>
+<div class=row><span>5-hour</span><span class=bar><i style="width:18%"></i></span><span>18%</span></div>
+<div class="muted">Sample App (synthetic data) · resets Wed 14:00</div>
