@@ -1,5 +1,5 @@
 import { WorkGroupHeading, type WorkHeadingFact } from "../system/components/WorkGroupHeading";
-import { countFact } from "../system/components/StableValue";
+import { countFact, sumCounts } from "../system/components/StableValue";
 import { pageContinuationBlock } from "../../../data/src";
 import { defaultConsoleLayout, type InspectorTabPart } from "../layout";
 import type { AcceptedWorkGroup } from "../../../ui-core/src/conversation-display-plan";
@@ -1127,7 +1127,7 @@ function RightPanel({ model, context, layout, layoutContext, panelCollapsed = fa
   const panelHandle = useInspectorThread(model, context);
   const publication = useInspectorPublication(model, context, panelHandle);
   const tabParts = {
-    decisions: { id: "decisions", label: t("panel.tab.decisions"), icon: "panel.reply_needed" as const, count: publication?.decisions.cards.forYou?.count },
+    decisions: { id: "decisions", label: t("panel.tab.decisions"), icon: "panel.reply_needed" as const, count: sumCounts(publication?.decisions.cards.forYou?.count, publication?.decisions.cards.owed_by?.count) },
     activity: { id: "work", label: t("panel.tab.work"), icon: "panel.work" as const, count: publication?.activity.work.count },
     outputs: { id: "outputs", label: t("panel.tab.outputs"), icon: "panel.outputs" as const },
     thread: { id: "thread", label: t("panel.tab.thread"), icon: "panel.information" as const },
