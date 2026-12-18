@@ -9,7 +9,7 @@ Shared list shell for one item with an in-flow action slot when that item has a 
 menu state, placement and keyboard handling through `useRowMenu`. Actions reveal
 on hover, row focus, selection or while open; touch always shows the action.
 
-Panel items provide a title, an optional `command` caption, and an explicit `target`: a link for a destination, a button for an action, or `readOnlyRow` for static facts. `rowButton` passes the actual row button for focus return. `subtitle` is noninteractive row metadata inside the selection button: text, or a
+Panel items provide a title, an optional `command` caption, and an explicit `target`: a link for a destination, a button for an action, `rowChoice` for one option of a single-choice list, or `readOnlyRow` for static facts. `rowButton` passes the actual row button for focus return. `subtitle` is noninteractive row metadata inside the selection button: text, or a
 component that updates on its own (an elapsed-time caption reads the clock itself, so a tick re-renders
 only that caption, not the row or its list). Never put controls or links in it. Use `error` for a per-target error, or `feedback` for custom
 status and alert content. ListRow places feedback on its own line after the row,
@@ -61,6 +61,18 @@ An Activity attachment row may use the visible action slot for Remove. Keep the 
 Picker Places opt into wrapped titles; Picker results can provide a distinct Enter/double-click activation without changing ordinary selection.
 
 Picker result buttons use native click/keyboard for folder navigation and ignore repeated clicks in a multi-click gesture. File results may supply a separate Choose activation.
+
+### Choice rows (#557)
+
+Use `rowChoice` when activating the row chooses it among the rows of one list, for example a theme file, a
+layout file or an artifact version. `selected` marks the chosen row: its button carries
+`aria-pressed="true"` (others `"false"`), following the WAI-ARIA APG toggle Button pattern that ButtonGroup uses, so the state needs no extra label and the row's name stays its visible
+title. The chosen row shows the `list.chosen` check in the trailing lane and keeps the selected surface
+(`accent-bg`); a choice row never shows the disclosure chevron, and the check lane keeps its width on unchosen rows.
+Do not also set `aria-current` (ListRow sets it only on non-choice selected rows). A row that cannot be chosen now
+(an invalid file) is `readOnlyRow` with its reason as the row error; `disabled` covers a choice that is briefly
+unavailable, such as while the owner verifies another choice. Do not use a choice row to open a destination or to
+toggle several independent options.
 
 ### Navigation rows
 

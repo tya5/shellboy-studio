@@ -30,7 +30,7 @@ function compiledTokens(value: unknown): Record<string, string> {
 
 export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, setPrefs: (change: Partial<Prefs>) => void): CustomThemes & { restore(): Promise<void> } {
   const catalogue = signal<ThemeCatalogue>({ status: "loading" });
-  const attempt = signal<{ pending: boolean; rejection?: string }>({ pending: false });
+  const attempt = signal<{ pending: boolean; rejection?: { id: string; reason: string } }>({ pending: false });
   const verifying = computed(() => attempt.value.pending);
   const rejection = computed(() => attempt.value.rejection);
   const applied = signal<Applied>();
@@ -84,10 +84,10 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
           attempt.value = { pending: false };
         });
       } else {
-        attempt.value = { pending: false, rejection: answer.reason };
+        attempt.value = { pending: false, rejection: { id, reason: answer.reason } };
       }
     } catch {
-      if (attempt.peek() === request) attempt.value = { pending: false, rejection: "verification" };
+      if (attempt.peek() === request) attempt.value = { pending: false, rejection: { id, reason: "verification" } };
     }
   }
 
@@ -97,7 +97,6 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
       closeCatalogue();
       const request = new AbortController();
       scan = request;
-      catalogue.value = { status: "loading" };
       try {
         const response = await fetch("/themes", { cache: "no-store", signal: request.signal });
         if (!response.ok) throw new Error("cannot read themes");

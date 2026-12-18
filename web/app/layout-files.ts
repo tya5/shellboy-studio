@@ -58,7 +58,6 @@ export function createLayoutFiles(saved: string | undefined, persist: (id: strin
     async refresh() {
       closeCatalogue();
       const request = scan = new AbortController();
-      catalogue.value = undefined;
       try {
         const response = await fetch("/layout-files", {cache: "no-store", signal: request.signal});
         if (!response.ok) throw Error("read");

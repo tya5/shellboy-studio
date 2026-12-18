@@ -157,7 +157,6 @@ section-state screens/Analytics.tsx ready
 section-state screens/Analytics.tsx stale
 section-state screens/Analytics.tsx stale
 section-state screens/Appearance.tsx ready
-section-state screens/Appearance.tsx ready
 section-state screens/ArtifactPanel.tsx failed
 section-state screens/ArtifactPanel.tsx ready
 section-state screens/ArtifactPanel.tsx ready

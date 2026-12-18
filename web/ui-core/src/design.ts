@@ -30,7 +30,8 @@ export interface CustomThemes {
   catalogue: ReadonlySignal<ThemeCatalogue>;
   frameTheme?: ReadonlySignal<{theme: string; tokens?: Readonly<Record<string, string>>}>;
   appliedId: ReadonlySignal<string | undefined>;
-  rejection: ReadonlySignal<string | undefined>;
+  /** The last refused selection: the file and the owner's reason code. */
+  rejection: ReadonlySignal<{ readonly id: string; readonly reason: string } | undefined>;
   verifying: ReadonlySignal<boolean>;
   refresh(): Promise<void>;
   closeCatalogue(): void;

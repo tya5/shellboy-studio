@@ -67,7 +67,7 @@ Console defaults. For example, `accent` must contrast with `accent-bg`, and
 
 Ask the person to open **Settings > Appearance > Theme files**, choose **Reload
 themes** if the file was just written or changed, and select the filename
-without `.json`. Invalid entries show a reason instead of a selection action.
+without `.json`. Invalid entries show a reason instead of being selectable.
 Studio checks the selected revision again before applying it; if the file changed
 or verification fails, the current theme stays in place. Reload the list after
 fixing the file. Writing a file does not select it.
@@ -149,9 +149,10 @@ direct Thread-list endpoint remains read-only.
 Write `$SHELLBOY_DATA_DIR/studio/layouts/<name>.json`. Use a slug of up to 32
 lowercase letters, digits or hyphens, starting with a letter or digit. Keep the
 file within 32 KiB of UTF-8; the catalogue scans at most 64 directory entries.
-The person opens **Settings > Appearance > Layout files** and selects it.
-Writing never applies a layout. A rejected file falls back to the default; **Use
-default design** clears the selection without affecting the theme.
+The person opens **Settings > Appearance > Layout** and selects it.
+Writing never applies a layout. A rejected file falls back to the default; the
+**Built-in default** row (or **Use default design** on the rejection notice)
+clears the selection without affecting the theme.
 
 Version 1 has five named regions. Counts below are for the authored JSON and
 include parts inside containers.

@@ -16,7 +16,7 @@ it("offers built-ins, custom selection, and a file-specific rejection in Appeara
   setPrefs({ customTheme: "marine" });
   const appliedId = signal<string>();
   const catalogue = signal<ThemeCatalogue>({ status: "loading" });
-  const rejection = signal<string | undefined>("missing");
+  const rejection = signal<{ id: string; reason: string } | undefined>({ id: "marine", reason: "missing" });
   const customThemes = {
     catalogue, appliedId, rejection, verifying: signal(false),
     refresh: async () => {}, closeCatalogue: () => {},
@@ -25,37 +25,43 @@ it("offers built-ins, custom selection, and a file-specific rejection in Appeara
   };
   const context = { model, prefs, designs, setPrefs, customThemes, submitToken: async () => false };
   const t = model.t.value;
-  const statuses = () => [...host.querySelectorAll('[role="status"]')].map(row => row.textContent);
   const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent === label);
+  const files = () => host.querySelector<HTMLElement>(`section[aria-label="${t("settings.themeFiles")}"]`)!;
+  // A file row: its single-choice button (absent when it cannot be chosen), its error line, and whether it is the chosen file.
+  const row = (name: string) => {
+    const element = files().querySelector<HTMLElement>(`[data-panel-row-id="file:${name}"]`);
+    const choice = element?.querySelector<HTMLButtonElement>("button") ?? undefined;
+    const error = element?.nextElementSibling?.getAttribute("role") === "alert" ? element.nextElementSibling.textContent : undefined;
+    return element && { choice, pressed: choice?.getAttribute("aria-pressed"), name: choice?.textContent, error, chosen: element.dataset.rowSelected === "true",
+      check: !!element.querySelector(".panel-list-choice svg"), chevron: !!element.querySelector(".panel-list-chevron") };
+  };
   try {
     act(() => render(<AppearanceChoices context={context} />, host));
     expect(button("Console")?.getAttribute("aria-pressed")).toBe("true");
-    expect(button("marine")).toBeUndefined();
-    expect(host.querySelector('[role="status"]')?.textContent).toBe(t("settings.themeMissingFile"));
+    expect(files().dataset.sectionState).toBe("loading");
+    // A refused restore of a file the catalogue does not list keeps a row with the reason and no choice.
+    act(() => { catalogue.value = { status: "complete", files: [] }; });
+    expect(row("marine")).toMatchObject({ choice: undefined, error: t("settings.themeMissingFile"), chosen: false });
     act(() => { catalogue.value = { status: "complete", files: [
       { id: "marine", status: "ready", revision: "a".repeat(64) },
       { id: "washed", status: "invalid", reason: "contrast:fg/bg" },
     ] }; });
-    expect([...host.querySelectorAll('[role="status"]')].some(row => row.textContent?.includes(t("settings.themeContrast", { pair: "fg/bg" })))).toBe(true);
-    expect(button("washed")).toBeUndefined();
-    expect(button("marine")?.getAttribute("aria-pressed")).toBe("false");
-    await act(async () => { button("marine")!.click(); });
-    expect(button("marine")?.getAttribute("aria-pressed")).toBe("true");
-    const appliedStatus = t("settings.themeApplied", { name: "marine" });
-    expect(statuses()).not.toContain(appliedStatus);
+    expect(row("washed")).toMatchObject({ choice: undefined, error: t("settings.themeContrast", { pair: "fg/bg" }), chosen: false });
+    expect(row("marine")).toMatchObject({ pressed: "false", name: "marine", error: t("settings.themeMissingFile"), check: false, chevron: false });
+    await act(async () => { row("marine")!.choice!.click(); });
+    expect(row("marine")).toMatchObject({ pressed: "true", name: "marine", error: undefined, chosen: true, check: true, chevron: false });
+    expect(files().querySelector('[aria-current]')).toBeNull();
     for (const next of [
-      { status: "loading" },
       { status: "failed" },
       { status: "complete", files: [] },
       { status: "complete", files: [{ id: "marine", status: "invalid", reason: "format" }] },
     ] satisfies ThemeCatalogue[]) {
       act(() => { catalogue.value = next; });
-      expect(statuses()).toContain(appliedStatus);
-      expect(button("marine")).toBeUndefined();
+      expect(row("marine")).toMatchObject({ choice: undefined, chosen: true });
     }
-    expect(statuses().some(status => status?.includes(t("settings.themeFormat")))).toBe(true);
+    expect(row("marine")?.error).toBe(t("settings.themeFormat"));
     act(() => button("Terminal")!.click());
-    expect(statuses()).not.toContain(appliedStatus);
+    expect(row("marine")).toMatchObject({ choice: undefined, chosen: false, error: t("settings.themeFormat") });
     expect(prefs.value).toMatchObject({ design: "console", theme: "terminal", customTheme: undefined });
     expect(button("Terminal")?.getAttribute("aria-pressed")).toBe("true");
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }

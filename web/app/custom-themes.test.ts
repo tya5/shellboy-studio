@@ -36,7 +36,7 @@ it("applies only after exact validation and keeps the last applied theme on reje
   expect(prefs.value).toMatchObject({ design: "console", theme: "light", customTheme: "marine" });
   reply({ status: "rejected", reason: "changed" });
   await themes.select("marine");
-  expect(themes.rejection.value).toBe("changed");
+  expect(themes.rejection.value).toEqual({ id: "marine", reason: "changed" });
   expect(root.style.getPropertyValue("--accent")).toBe("#50cdfa");
 });
 
@@ -54,20 +54,26 @@ it("keeps a restore rejection through catalogue reads and until a successful sel
   const { root, themes, reply, fetch } = fixture({ customTheme: "marine" });
   reply({ status: "rejected", reason: "missing" });
   await themes.restore();
-  expect(themes.rejection.value).toBe("missing");
+  expect(themes.rejection.value).toEqual({ id: "marine", reason: "missing" });
   expect(root.dataset.ds).toBe("light");
   const respond = reserve(fetch);
   const refresh = themes.refresh();
   expect(themes.catalogue.value.status).toBe("loading");
-  expect(themes.rejection.value).toBe("missing");
+  expect(themes.rejection.value).toEqual({ id: "marine", reason: "missing" });
   respond(ready);
   await refresh;
   expect(themes.catalogue.value.status).toBe("complete");
+  // A later read keeps the listed files until its own result replaces them.
+  const again = reserve(fetch);
+  const reread = themes.refresh();
+  expect(themes.catalogue.value).toEqual({ status: "complete", files: expect.any(Array) });
+  again(ready);
+  await reread;
   expect(themes.appliedId.value).toBeUndefined();
-  expect(themes.rejection.value).toBe("missing");
+  expect(themes.rejection.value).toEqual({ id: "marine", reason: "missing" });
   const confirm = reserve(fetch);
   const selecting = themes.select("marine");
-  expect(themes.rejection.value).toBe("missing");
+  expect(themes.rejection.value).toEqual({ id: "marine", reason: "missing" });
   confirm(confirmed);
   await selecting;
   expect(themes.rejection.value).toBeUndefined();
