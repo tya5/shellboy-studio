@@ -1,0 +1,98 @@
+{
+ "recovery/console/1280": {
+  "before": {
+   "statusGlyphX": 900,
+   "heldGlyphX": 908.5
+  },
+  "after": {
+   "statusGlyphX": 900,
+   "heldGlyphX": 900
+  },
+  "diffBefore": 8.5,
+  "diffAfter": 0
+ },
+ "idle/console/1280": {
+  "before": {
+   "statusGlyphX": null,
+   "heldGlyphX": 908.5
+  },
+  "after": {
+   "statusGlyphX": null,
+   "heldGlyphX": 900
+  },
+  "diffBefore": null,
+  "diffAfter": null
+ },
+ "recovery/console/390": {
+  "before": {
+   "statusGlyphX": 362,
+   "heldGlyphX": 370.5
+  },
+  "after": {
+   "statusGlyphX": 362,
+   "heldGlyphX": 362
+  },
+  "diffBefore": 8.5,
+  "diffAfter": 0
+ },
+ "idle/console/390": {
+  "before": {
+   "statusGlyphX": null,
+   "heldGlyphX": 370.5
+  },
+  "after": {
+   "statusGlyphX": null,
+   "heldGlyphX": 362
+  },
+  "diffBefore": null,
+  "diffAfter": null
+ },
+ "recovery/light/1280": {
+  "before": {
+   "statusGlyphX": 900,
+   "heldGlyphX": 908.5
+  },
+  "after": {
+   "statusGlyphX": 900,
+   "heldGlyphX": 900
+  },
+  "diffBefore": 8.5,
+  "diffAfter": 0
+ },
+ "idle/light/1280": {
+  "before": {
+   "statusGlyphX": null,
+   "heldGlyphX": 908.5
+  },
+  "after": {
+   "statusGlyphX": null,
+   "heldGlyphX": 900
+  },
+  "diffBefore": null,
+  "diffAfter": null
+ },
+ "recovery/light/390": {
+  "before": {
+   "statusGlyphX": 362,
+   "heldGlyphX": 370.5
+  },
+  "after": {
+   "statusGlyphX": 362,
+   "heldGlyphX": 362
+  },
+  "diffBefore": 8.5,
+  "diffAfter": 0
+ },
+ "idle/light/390": {
+  "before": {
+   "statusGlyphX": null,
+   "heldGlyphX": 370.5
+  },
+  "after": {
+   "statusGlyphX": null,
+   "heldGlyphX": 362
+  },
+  "diffBefore": null,
+  "diffAfter": null
+ }
+}
