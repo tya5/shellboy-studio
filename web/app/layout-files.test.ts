@@ -18,14 +18,18 @@ it("lists without applying and publishes only a verified explicit selection", as
   const {files, fetch, persist} = app();
   fetch.mockResolvedValueOnce(Response.json({work: revision}));
   await files.refresh();
-  expect(files.catalogue.value).toEqual([{id: "work", revision}]);
+  expect(files.catalogue.value).toEqual({status: "complete", files: [{id: "work", revision}]});
   let reread!: (response: Response) => void;
   fetch.mockReturnValueOnce(new Promise(resolve => { reread = resolve; }));
   const refresh = files.refresh();
-  expect(files.catalogue.value).toEqual([{id: "work", revision}]);
+  expect(files.catalogue.value).toEqual({status: "complete", files: [{id: "work", revision}]});
   reread(Response.json({work: revision, more: null}));
   await refresh;
-  expect(files.catalogue.value).toEqual([{id: "work", revision}, {id: "more", revision: null}]);
+  expect(files.catalogue.value).toEqual({status: "complete", files: [{id: "work", revision}, {id: "more", revision: null}]});
+  // A failed re-read keeps the files the last scan listed (#202).
+  fetch.mockResolvedValueOnce(new Response(null, {status: 503}));
+  await files.refresh();
+  expect(files.catalogue.value).toEqual({status: "failed", files: [{id: "work", revision}, {id: "more", revision: null}]});
   expect(files.arrangement.value).toBeUndefined();
   expect(persist).not.toHaveBeenCalled();
   fetch.mockResolvedValueOnce(reply(document));

@@ -1,5 +1,5 @@
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals-core";
-import { isCustomThemeId, type CustomThemes, type Prefs, type ThemeCatalogue, type ThemeFile } from "../ui-core/src";
+import { catalogueFiles, isCustomThemeId, type CustomThemes, type Prefs, type ThemeCatalogue, type ThemeFile } from "../ui-core/src";
 
 type Applied = { id: string; tokens: Readonly<Record<string, string>> };
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -103,7 +103,7 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
         const files = catalog(await response.json());
         if (scan === request) catalogue.value = { status: "complete", files };
       } catch {
-        if (scan === request) catalogue.value = { status: "failed" };
+        if (scan === request) catalogue.value = { status: "failed", files: catalogueFiles(catalogue.peek()) };
       } finally {
         if (scan === request) scan = undefined;
       }
@@ -115,7 +115,7 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
     },
     async select(id) {
       const list = catalogue.peek();
-      const row = list.status === "complete" ? list.files.find(file => file.id === id) : undefined;
+      const row = catalogueFiles(list).find(file => file.id === id);
       if (row?.status !== "ready" || verifying.peek()) return;
       restoreId = undefined;
       await apply(id, row.revision);

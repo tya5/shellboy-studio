@@ -2,10 +2,15 @@
 import { signal } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { loadPrefs, type Prefs, type ThemeCatalogue } from "../../../ui-core/src";
 import { AppearanceChoices } from "../screens/Appearance";
+import { domPublication } from "../../../test-support/dom-publication";
+import { DESIGNS } from "../../registry";
+import { customThemes } from "../../../app/custom-themes";
+import { createLayoutFiles } from "../../../app/layout-files";
+import { admitConsoleLayout } from "../layout";
 
 it("offers built-ins, custom selection, and a file-specific rejection in Appearance", async () => {
   const { model, data } = await fixtureModel({ lang: "en" });
@@ -65,4 +70,43 @@ it("offers built-ins, custom selection, and a file-specific rejection in Appeara
     expect(prefs.value).toMatchObject({ design: "console", theme: "terminal", customTheme: undefined });
     expect(button("Terminal")?.getAttribute("aria-pressed")).toBe("true");
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
+});
+
+// A refresh in flight or a failed re-read is not a display state (#202): the rows the last scan listed stay, as the same
+// elements, under the Section's stale state, for both theme files and layout files (the real owners, a stubbed bridge).
+it("keeps the listed theme and layout files as the same rows when a re-read fails", async () => {
+  const { model, data } = await fixtureModel({ lang: "en" });
+  const host = document.body.appendChild(document.createElement("div"));
+  const prefs = signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS));
+  const setPrefs = (change: Partial<Prefs>) => { prefs.value = { ...prefs.value, ...change }; };
+  const themes = customThemes(document.documentElement, prefs, setPrefs);
+  const layouts = createLayoutFiles(undefined, layoutFile => setPrefs({ layoutFile }), admitConsoleLayout);
+  const revision = "d".repeat(64);
+  let fail = false;
+  vi.stubGlobal("fetch", vi.fn(async (input: string) => fail ? new Response(null, { status: 503 })
+    : input === "/themes" ? Response.json({ alpha: { status: "ready", revision }, beta: { status: "ready", revision }, gamma: { status: "invalid", reason: "format" } })
+    : Response.json({ one: revision, two: revision, three: null })));
+  const t = model.t.value;
+  const section = (title: string) => host.querySelector<HTMLElement>(`section[aria-label="${title}"]`);
+  const rows = (title: string) => [...section(title)?.querySelectorAll<HTMLElement>("[data-panel-row-id]") ?? []];
+  const listed = () => [rows(t("settings.themeFiles")).length, rows(t("layout.setting")).length];
+  const context = { model, prefs, setPrefs, designs: DESIGNS, customThemes: themes, layoutFiles: layouts, submitToken: async () => false };
+  try {
+    const scanned = domPublication(host, () => listed()[0] === 3 && listed()[1] === 4);
+    try { act(() => render(<AppearanceChoices context={context} searchable />, host)); await scanned.promise; } finally { scanned.dispose(); }
+    const before = { themes: rows(t("settings.themeFiles")), layouts: rows(t("layout.setting")) };
+    expect(before.themes.map(row => row.textContent)).toEqual(["alpha", "beta", expect.stringContaining("gamma")]);
+    expect(before.layouts.map(row => row.textContent)).toEqual([t("layout.defaultChoice"), "one", "two", expect.stringContaining("three")]);
+    fail = true;
+    await act(async () => { await themes.refresh(); await layouts.refresh(); });
+    expect(section(t("settings.themeFiles"))?.dataset.sectionState).toBe("stale");
+    expect(section(t("layout.setting"))?.dataset.sectionState).toBe("stale");
+    // The same elements, not re-created rows, and every one still offers its choice.
+    expect(rows(t("settings.themeFiles"))).toEqual(before.themes);
+    rows(t("settings.themeFiles")).forEach((row, i) => expect(row).toBe(before.themes[i]));
+    rows(t("layout.setting")).forEach((row, i) => expect(row).toBe(before.layouts[i]));
+    expect(rows(t("layout.setting"))).toHaveLength(4);
+    expect(before.themes.slice(0, 2).map(row => row.querySelector("button")?.textContent)).toEqual(["alpha", "beta"]);
+    expect(before.layouts.slice(0, 3).map(row => row.querySelector("button")?.textContent)).toEqual([t("layout.defaultChoice"), "one", "two"]);
+  } finally { act(() => render(null, host)); host.remove(); themes.closeCatalogue(); layouts.closeCatalogue(); model.dispose(); data.stop(); vi.unstubAllGlobals(); }
 });
