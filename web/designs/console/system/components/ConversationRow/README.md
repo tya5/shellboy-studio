@@ -6,7 +6,7 @@
 - **Source:** [Studio #539](https://github.com/tya5/shellboy-studio/issues/539) (integrated spec, user OK 12/18); [Studio #547](https://github.com/tya5/shellboy-studio/issues/547) (rows that mounted above the composer fold into these two rows, user OK 12/18); pending messages are a current projection, not History (Shellboy `pending-messages.md`); whole-row navigation follows [Apple HIG lists](https://developer.apple.com/design/human-interface-guidelines/lists-and-tables) and [Material 3 lists](https://m3.material.io/components/lists/guidelines).
 
 Both instances are always mounted while a Thread is admitted, have the same
-height, gutter, ground and type, and change only in place.
+height, gutter, ground and type, and change only in place. Under coarse pointers the row and its targets are size-touch (#548): the row is size-touch, the visible buttons stay size-control with a size-touch hit area, and fine pointers are unchanged.
 
 **One leading lane (#547).** The whole-row button and the action variant render
 the same lanes: a fixed-width leading lane (`.conversation-line-lead`, the

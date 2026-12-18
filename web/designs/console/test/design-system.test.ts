@@ -250,6 +250,15 @@ describe("solid status foreground contrast", () => {
   });
 });
 
+it("makes both ConversationRow rows size-touch under coarse pointers with a size-touch hit area on row buttons (#548)", () => {
+  const css = readFileSync(new URL("../system/components/ConversationRow/style.css", import.meta.url), "utf8").split(/\r?\n/).join("");
+  const block = css.match(/@media \(any-pointer:coarse\)\{(.*?)\n?\}(?=\/\*|$)/)?.[1] ?? "";
+  expect(block).toMatch(/\.conversation-line\{height:var\(--size-touch\);min-height:var\(--size-touch\);max-height:var\(--size-touch\)\}/);
+  expect(block).toMatch(/\.conversation-line \.btn\{[^}]*flex:none;min-width:var\(--size-touch\)\}/);
+  expect(block).toMatch(/\.conversation-line \.btn::after\{[^}]*inset:calc\(\(var\(--size-control\) - var\(--size-touch\)\) \/ 2\) 0\}/);
+  expect(block).toMatch(/\.conversation-line \.btn-icon\{width:var\(--size-touch\)\}/);
+});
+
 it("keeps the shell layout bounds in step with the docking breakpoint written in layout.css", async () => {
   const { DOCK_MIN_APP_WIDTH } = await import("../system/layout");
   expect(systemSources["../system/layout.css"]).toContain(`@container app (width < ${DOCK_MIN_APP_WIDTH}px)`);
