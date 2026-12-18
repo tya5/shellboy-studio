@@ -211,18 +211,23 @@ function PropertyUpdate({ editor, label, value, t, blockedBy }: { blockedBy?: st
   </div>;
 }
 
+/** One diagnostic fact as Section's own Property row; an absent fact takes no row (Studio issue 549). */
+function DiagnosticRow({ label, children }: { label: string; children: ComponentChildren }) {
+  return <dl class="section-value-row" data-row-family="property"><dt>{label}</dt><dd>{children}</dd></dl>;
+}
+
 function EmbeddedView({ view, title, t, language }: { view: ViewSpec; title: string; t: Translate; language: string }) {
   switch (view.kind) {
     case "composition-bar": return <CompositionBar total={view.total} subtotal={view.subtotal} parts={[...view.parts]} />;
     case "qr-code": return <PairingQr value={view.url} label={view.label} url={view.url} />;
     case "log": return <LogBlock text={view.text} boxed />;
     case "diagnostic": return <div class="section-diagnostic">
-      <p data-owner-diagnostic="">
-        {view.code ? <span>{t("diagnostic.code")} <code>{view.code}</code>{" "}</span> : null}
-        {view.message ? <span>{view.message}{" "}</span> : null}
-        {view.hint ? <span>{t("diagnostic.hint")} {view.hint}{" "}</span> : null}
-        {view.operationId ? <span>{t("diagnostic.operation")} <code>{view.operationId}</code></span> : null}
-      </p>
+      {view.code || view.message || view.hint || view.operationId ? <div data-owner-diagnostic="">
+        {view.code ? <DiagnosticRow label={t("diagnostic.field.code")}><code>{view.code}</code></DiagnosticRow> : null}
+        {view.message ? <DiagnosticRow label={t("diagnostic.field.reason")}>{view.message}</DiagnosticRow> : null}
+        {view.hint ? <DiagnosticRow label={t("diagnostic.field.hint")}>{view.hint}</DiagnosticRow> : null}
+        {view.operationId ? <DiagnosticRow label={t("diagnostic.field.operation")}><code>{view.operationId}</code></DiagnosticRow> : null}
+      </div> : null}
       {view.notes.map((note, index) => <p key={index}>{note}</p>)}
     </div>;
     case "editor": return <textarea aria-label={title} value={view.value} onInput={event => view.change(event.currentTarget.value)} />;

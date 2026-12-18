@@ -176,6 +176,10 @@ describe("Open Thread facts (#103)", () => {
         const detail = recoveryDetail(el, translator(lang)("status.recovery"));
         expect(detail.textContent).toContain(expected);
         if (known) expect(detail.textContent).not.toContain(generic);
+        // An absent fact takes no row: the agent case carries only its reason (#549).
+        expect([...detail.querySelectorAll('[data-owner-diagnostic] dl.section-value-row[data-row-family=property]')]
+          .map(row => [row.querySelector('dt')?.textContent, row.querySelector('dd')?.textContent]))
+          .toEqual([[translator(lang)("diagnostic.field.reason"), expected]]);
         expect(el.textContent).not.toContain("untrusted agent output");
       } finally { render(null, el); el.remove(); model.dispose(); model.data.stop(); }
     }
@@ -411,14 +415,24 @@ for (const lang of ['en', 'ja'] as const) {
       if (state === 'bridge_refusal') {
         expect(text).toContain('Bridge refused admission');
       } else {
-        expect(text).toContain(lang === 'ja' ? 'コード:' : 'Code:');
+        if (state === 'recovery_wait') {
+          // The Work tab recovery card: one Property row per present fact, colon-free labels (#549).
+          const rows = [...initial!.querySelectorAll('dl.section-value-row[data-row-family=property]')]
+            .map(row => [row.querySelector('dt')?.textContent, row.querySelector('dd')?.textContent]);
+          expect(rows).toEqual([
+            [lang === 'ja' ? 'コード' : 'Code', 'io_failed'],
+            [lang === 'ja' ? '理由' : 'Reason', 'provider: connection interrupted'],
+            [lang === 'ja' ? '次の操作' : 'Next action', 'Choose an action'],
+          ]);
+          expect(initial!.querySelector('dd code')?.textContent).toBe('io_failed');
+        } else expect(text).toContain(lang === 'ja' ? 'コード:' : 'Code:');
         expect(text).toContain(state === 'held' ? 'held' : 'io_failed');
         if (state === 'held') {
           expect(text).toContain(lang === 'ja' ? '受理時は保留中でした。' : 'Held at acceptance.');
           expect(text).not.toContain(lang === 'ja' ? '次の操作:' : 'Next action:');
         } else {
           expect(text).toContain(state === 'failed' ? 'Saved evidence' : 'provider: connection interrupted');
-          expect(text).toContain(`${lang === 'ja' ? '次の操作:' : 'Next action:'} Choose an action`);
+          if (state !== 'recovery_wait') expect(text).toContain(`${lang === 'ja' ? '次の操作:' : 'Next action:'} Choose an action`);
         }
       }
       const receiptLabel = lang === 'ja' ? '操作ID:' : 'Operation ID:';
