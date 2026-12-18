@@ -35,7 +35,7 @@ import { AppRequests } from "./app-request";
 // Screen logic over the data layer: which Thread is open, what the views show, the send, stop,
 // retry and archive flows. Saved facts stay in the data layer; nothing here is optimistic.
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
-import { Cancel, messageCancelFailure, type Handle, type ArchiveResult, type MessageAccepted, type Operations, type OpError, type Outcome, type ShellboyData, type ThreadContext, type ThreadDetails, type ThreadSummary, type ThreadHandle, type ReplyCount } from "../../data/src";
+import { Cancel, messageCancelFailure, type Handle, type ArchiveResult, type MessageAccepted, type Operations, type OpError, type Outcome, type ShellboyData, type ThreadContext, type ThreadDetails, type ThreadSummary, type ThreadHandle } from "../../data/src";
 import { ThreadPanelReads, CAPABILITY_HISTORY_WINDOW, CAPABILITY_HISTORY_WINDOW_PLACEMENT, type ReplySide } from "../../data/src";
 import { workRegions, type WorkRegions } from "./work";
 import { ConversationWindow, type WindowAcceptedSnapshot } from "./window";
@@ -55,7 +55,7 @@ import { isThreadRecovery } from "./status"
 import { projectThread, threadTree, type ThreadPresentation, type ThreadRow } from "./threads"
 import { contextFacts, needsConnectionSetup, recoveryFacts, type ContextFacts, type RecoveryFacts } from "./usage";
 
-import { lastAcceptedPage } from "./accepted-page";
+import { countFromCut, lastAcceptedPage, type CountEvidence } from "./accepted-page";
 import { ModelPicker } from "./model-picker";
 
 export type ConnectionView = import("../../data/src").OwnerAvailability;
@@ -256,7 +256,8 @@ export class AppModel {
 
   readonly rows: ReadonlySignal<ThreadRow[]>;
   /** Retained awaiting-you questions; inexact while Core has more than the loaded pages. */
-  readonly pendingCount: ReadonlySignal<ReplyCount>;
+  /** Total awaiting you: the human page cut the Inbox rows show (#308; Studio issue 558 step 4). */
+  readonly pendingCount: ReadonlySignal<CountEvidence>;
   readonly connection: ReadonlySignal<ConnectionView>;
 
   /** The Thread the conversation shows: from the route, else the last one, else the newest. */
@@ -520,7 +521,7 @@ export class AppModel {
       return rows;
     });
     this.sidebarRow = projectThread;
-    this.pendingCount = computed(() => ({ count: this.pending.items.value.length, exact: this.pending.complete?.value ?? !this.pending.hasMore?.value }));
+    this.pendingCount = computed(() => countFromCut({ loaded: this.pending.loaded?.value, complete: this.pending.complete?.value }, this.pending.items.value.length));
     this.connection = this.data.availability;
     this.picker = new ModelPicker(this.data, this.config, { route: this.route, handle: this.handle, selected: this.selectedId });
     this.modelPicker = this.picker.view;

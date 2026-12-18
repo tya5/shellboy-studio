@@ -743,7 +743,7 @@ Default token/session authentication and restart behaviour remain unchanged.
 
 ### Human Inbox Bound (#37, #105)
 
-Requests by recipient reads `message.recipients` for group membership and counts. The You group reads `message.list --awaiting --to human` in keyset pages of 16
+Requests by recipient reads `message.recipients` for group membership and the named groups' counts. The You group's count is the accepted human page cut it shows (`AppModel.pendingCount`, from `countFromCut`): a lower bound while more pages exist, exact only when the read is complete. The nav badge shows the same fact (#308, #558 step 4). The You group reads `message.list --awaiting --to human` in keyset pages of 16
 (`REPLY_PAGE_SIZE`) through the shared `PageRun` owner, the same one that
 serves reply directions, attachments and artifacts. It retains at most 128
 questions (`HUMAN_RETAINED`, = `REPLY_RETENTION`). There are no per-Thread

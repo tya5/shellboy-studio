@@ -29,6 +29,8 @@ const badge = (el: HTMLElement) => el.querySelector("a[href='#/inbox'] [data-cou
 const moreButton = (el: HTMLElement, model: AppModel) => [...el.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === model.t.value("inbox.more"));
 const humanReads = (calls: { command: string; args?: unknown }[]) => calls.filter(c => c.command === "message.list" && (c.args as { to?: string }).to === "human");
 
+// Test 2 (Studio issue 558 design §4): the nav badge and the "You" divider show one fact, the human page cut (#308),
+// a lower bound while the page has more, never the directory's separate total.
 it("Show more keeps the earlier questions and the badge marks the loaded count as a lower bound", async () => {
   const { model, t, db } = await fixtureModel({ route: "inbox", realPending: true, configure: db => { db.replies = questions(20); } });
   try {
@@ -37,12 +39,15 @@ it("Show more keeps the earlier questions and the badge marks the loaded count a
     expect(rows(el).length).toBeLessThan(20);
     expect(badge(el)?.textContent).toBe("9+");
     expect(badge(el)?.getAttribute("title")).toBe(`${rows(el).length}+`);
-    expect(countShown(region(el, "You")!, "20")).toBe(true);
+    expect(countShown(region(el, "You")!, `${rows(el).length}+`)).toBe(true);
+    expect(countShown(region(el, "You")!, badge(el)!.getAttribute("title")!)).toBe(true);
+    expect(countShown(region(el, "You")!, "20")).toBe(false);
     await act(async () => { moreButton(el, model)!.click(); await settle(t, db); });
     expect(rows(el).map(r => r.textContent?.match(/Question \d+/)?.[0])).toEqual(questions(20).map(q => q.excerpt));
     expect(badge(el)?.textContent).toBe("9+");
     expect(badge(el)?.getAttribute("title")).toBe("20");
     expect(moreButton(el, model)).toBeUndefined();
+    expect(countShown(region(el, "You")!, "20")).toBe(true);
   } finally { model.dispose(); }
 });
 
@@ -158,14 +163,16 @@ it("retains human rows when the recipients directory omits You", async () => {
   try {
     const el = draw(model);
     await act(async () => { await settle(t, db); });
-    expect(countShown(region(el, "You")!, "5+")).toBe(true);
+    // The divider counts the rows' cut, not the directory's 5+ (#308).
+    expect(countShown(region(el, "You")!, "2")).toBe(true);
+    expect(countShown(region(el, "You")!, "5+")).toBe(false);
     expect(rows(el)).toHaveLength(2);
     expect(badge(el)?.textContent).toBe("2");
     humanInDirectory = false;
     await act(async () => { t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false }); await settle(t, db); });
     expect(region(el, "You")).toBeDefined();
     expect(rows(el)).toHaveLength(2);
-    expect(countShown(region(el, "You")!, "2")).toBe(false);
+    expect(countShown(region(el, "You")!, "2")).toBe(true);
     expect(el.querySelector("textarea")).toBeTruthy();
     expect(badge(el)?.textContent).toBe("2");
   } finally { model.dispose(); }
