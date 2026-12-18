@@ -662,10 +662,15 @@ export class ShellboyData {
     };
   }
 
-  private invalidateThreadReads(id: string): void {
+  /**
+   * `history: false` is a change that left the selected path at its revision (`history_unchanged`):
+   * a History cut in flight is still that revision's cut, and nothing would read its successor (#554).
+   */
+  private invalidateThreadReads(id: string, history = true): void {
     this.reads.invalidate(id);
     const entry = this.entries.get(id);
     entry?.transition("invalidateReads");
+    if (history) entry?.transition("invalidateHistory");
     for (const notify of [...this.hintWatchers.get(id)?.keys() ?? []]) notify("data");
   }
 
@@ -1059,7 +1064,7 @@ export class ShellboyData {
         const observation = e.observation.peek();
         const refused = windowRefusal(observation, !closed, this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW));
         if (refused) return refused;
-        const receipt = { ownerEpoch: this.readQualificationEpoch, liveEpoch: e.live.epoch, hint: observation.detailHint };
+        const receipt = { ownerEpoch: this.readQualificationEpoch, liveEpoch: e.live.epoch, hint: observation.historyHint };
         const owner = this.owner.peek();
         const out = await this.operations.historyWindow(e.context, args, { cancel });
         if (out.ok && args.include_placement) {
@@ -1290,7 +1295,10 @@ export class ShellboyData {
         if (f.config_changed) this.configChanged.value++;
         for (const id of f.thread_ids) {
           const entry = this.entries.get(id);
-          this.invalidateThreadReads(id);
+          // An unmoved selected-path revision means no saved node changed: nothing to read, and the
+          // History cut in flight stays current, so the window presents it when it lands (#538, #554).
+          const unchanged = f.history_unchanged?.includes(id) === true;
+          this.invalidateThreadReads(id, !unchanged);
           if (entry) {
             entry.transition("changed");
             entry.workState.value = markThreadWork(entry.workState.peek(), "hint");
@@ -1304,8 +1312,7 @@ export class ShellboyData {
             });
             entry.historyOffer = undefined;
           }
-          // An unmoved selected-path revision means no saved node changed: nothing to read (#538).
-          if (entry) void this.requestThread(id, !offer && !ends && !f.history_unchanged?.includes(id), true);
+          if (entry) void this.requestThread(id, !offer && !ends && !unchanged, true);
         }
         const inboxIds = this.inboxThreadIdsSig.peek();
         const indexed = new Set(this.listRefs ? this.indexEntries().flatMap(target => target.state.peek().items) : []);

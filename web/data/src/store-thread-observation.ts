@@ -25,16 +25,18 @@ export interface ObservationState {
   definitionGeneration: number;
   definitions: Record<DefinitionKind, Resource<DefinitionRows>>;
   detailHint: number;
+  /** Retires History cuts in flight: a change that may have moved the selected path (#554). */
+  historyHint: number;
   historyTick: number;
 }
 
 export function initObservation(): ObservationState {
   return { refs: 0, lifetime: "reading", detail: empty(false), definitionRefs: 0, definitionGeneration: 0,
-    definitions: { schedule: empty(true), service: empty(true) }, detailHint: 0, historyTick: 0 };
+    definitions: { schedule: empty(true), service: empty(true) }, detailHint: 0, historyHint: 0, historyTick: 0 };
 }
 
 type ObservationEvent = "attach" | "release" | "pause" | "resume" | "observeDefinitions" | "releaseDefinitions"
-  | "invalidateReads" | "historyNotification" | "changed" | "disconnected" | "initiallyUnavailable";
+  | "invalidateReads" | "invalidateHistory" | "historyNotification" | "changed" | "disconnected" | "initiallyUnavailable";
 
 export function transitionObservation(s: ObservationState, event: ObservationEvent): ObservationState {
   switch (event) {
@@ -49,6 +51,7 @@ export function transitionObservation(s: ObservationState, event: ObservationEve
         schedule: { ...s.definitions.schedule, loading: false }, service: { ...s.definitions.service, loading: false },
       } : s.definitions };
     case "invalidateReads": return { ...s, detailHint: s.detailHint + 1 };
+    case "invalidateHistory": return { ...s, historyHint: s.historyHint + 1 };
     case "historyNotification": return { ...s, historyTick: s.historyTick + 1 };
     case "changed": return { ...s, definitions: s.definitionRefs ? s.definitions : staleDefinitions(s, false), detailEpoch: undefined, detail: { ...s.detail, stale: true } };
     case "disconnected": return { ...s, detail: s.detail.value === undefined ? s.detail : { ...s.detail, stale: true },
@@ -159,7 +162,7 @@ export function settleWindow(s: ObservationState, receipt: WindowReceipt, now: P
   handleOpen: boolean; attached: boolean; cancelled: boolean; readable: boolean;
 }, out: ThreadReadOutcome<HistoryWindowInput>): ThreadReadOutcome<HistoryWindowInput> {
   if (!now.handleOpen || !now.attached || s.lifetime !== "reading" || now.cancelled || !now.readable
-    || receipt.hint !== s.detailHint || receipt.ownerEpoch !== now.ownerEpoch || receipt.liveEpoch !== now.liveEpoch) {
+    || receipt.hint !== s.historyHint || receipt.ownerEpoch !== now.ownerEpoch || receipt.liveEpoch !== now.liveEpoch) {
     return { ok: false, error: { kind: "cancelled", message: "The selected Core changed" }, ...(out.source && { source: out.source }) };
   }
   return out;
