@@ -172,3 +172,15 @@ it("describes named settings actions with their own blocker and refuses activati
     host.remove();
   }
 });
+
+it("ends every heading count in one trailing lane before the reserved action lane (#551)", () => {
+  const host = document.createElement("div");
+  render(<><Section t={t} language="en" subject="a" spec={{ title: "No count", state: "empty", rows: [] }} />
+    <Section t={t} language="en" subject="b" spec={{ title: "Counted", state: "empty", rows: [], count: countFact(0) }} /></>, host);
+  expectSectionAnatomy(host, 2);
+  for (const heading of host.querySelectorAll('[data-section-slot="heading"]')) {
+    expect(heading.lastElementChild?.matches('[data-section-slot="action-lane"]')).toBe(true);
+    expect(heading.querySelector("h3")?.lastElementChild?.matches('[data-stable-value="count"]')).toBe(true);
+  }
+  render(null, host);
+});

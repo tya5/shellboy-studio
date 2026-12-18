@@ -1,5 +1,19 @@
 import { expect } from "vitest";
 
+/** #551: title | count lane (the h3's trailing child) | always-reserved action lane, so every heading count ends at one x. */
+function expectHeadingLanes(heading: HTMLElement) {
+  const lanes = [...heading.children];
+  expect(lanes.map(lane => lane.matches(".section-title") ? "title" : lane.matches('[data-section-slot="action-lane"]') ? "action" : lane.tagName)).toEqual(["title", "action"]);
+  const h3 = lanes[0]!.children;
+  expect(h3).toHaveLength(1);
+  const parts = [...h3[0]!.children];
+  expect(parts).toHaveLength(2);
+  expect(parts[0]!.matches("span:not([data-stable-value])")).toBe(true);
+  expect(parts[1]!.matches('span.sect-count[data-stable-value="count"]')).toBe(true);
+  expect(heading.querySelectorAll('[data-stable-value="count"]')).toHaveLength(1);
+  expect(lanes[1]!.children.length).toBeLessThanOrEqual(1);
+}
+
 /** Assert structural rules without assuming a title, row count or row family. */
 export function expectSectionAnatomy(scope: ParentNode, minimum: number) {
   const sections = [...scope.querySelectorAll<HTMLElement>("section, [data-section], [data-section-state]")];
@@ -12,6 +26,7 @@ export function expectSectionAnatomy(scope: ParentNode, minimum: number) {
     }
     expect(section.getAttribute("aria-label")).toBeTruthy();
     expect(section.querySelectorAll(':scope > [data-section-slot="heading"] h3')).toHaveLength(1);
+    expectHeadingLanes(section.querySelector<HTMLElement>(':scope > [data-section-slot="heading"]')!);
     expect(section.querySelector("section")).toBeNull();
     expect(section.parentElement?.closest("section[data-section]")).toBeNull();
     const bodies = section.querySelectorAll(":scope > [data-section-body]");
