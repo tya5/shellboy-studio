@@ -211,6 +211,9 @@
   /* Branch topology line and stroke width. */
   --size-lane-line: 2px;
   --shadow-popover: 0px 4px 10px rgba(25, 35, 45, 0.14);
+  /* Header height per width class: wide = desktop (control, brand mark), narrow = below 900px (touch target). */
+  --header-fit-wide: max(var(--size-header), var(--size-control) + 1px, var(--size-brand-mark) + 1px);
+  --header-fit-narrow: max(var(--size-header), var(--size-touch) + 1px);
 }
 @media (prefers-color-scheme: light) { :root[data-ds="auto"] {
   color-scheme: light;
@@ -424,4 +427,7 @@
   /* Branch topology line and stroke width. */
   --size-lane-line: 2px;
   --shadow-popover: 0px 4px 10px rgba(25, 35, 45, 0.14);
+  /* Header height per width class: wide = desktop (control, brand mark), narrow = below 900px (touch target). */
+  --header-fit-wide: max(var(--size-header), var(--size-control) + 1px, var(--size-brand-mark) + 1px);
+  --header-fit-narrow: max(var(--size-header), var(--size-touch) + 1px);
 } }

@@ -102,56 +102,34 @@ fn theme_pixels(tokens: &BTreeMap<String, Value>, role: &str) -> f64 {
     })
 }
 
-/// Room the header's rows ask for: the tallest content plus both insets plus the divider.
-fn header_required(tokens: &BTreeMap<String, Value>) -> f64 {
+/// The header is drawn by layout.css as `max(size-header, tallest control + divider)` for each width
+/// class (`--header-fit-*`, generated from the same schema `header.classes`), for built-in themes and
+/// files alike. A file that omits `size-header` therefore gets exactly the height its controls need.
+/// A file that sets it must not set it below what any class needs.
+fn fit_custom_header(tokens: &BTreeMap<String, Value>) -> Result<(), String> {
     let header = &TOKENS["header"];
-    let pixels = |role: &str| theme_pixels(tokens, role);
-    header["rows"]
+    let height = header["height"].as_str().expect("generated header role");
+    let Some(actual) = tokens.get(height).and_then(Value::as_f64) else {
+        return Ok(());
+    };
+    let divider = header["divider"]
+        .as_f64()
+        .expect("generated header divider");
+    let fits = header["classes"]
         .as_array()
-        .expect("generated header rows")
+        .expect("generated header classes")
         .iter()
-        .map(|row| {
-            let content = row["content"]
+        .all(|class| {
+            let content = class["content"]
                 .as_array()
                 .expect("generated content roles")
                 .iter()
-                .map(|role| pixels(role.as_str().unwrap()))
+                .map(|role| theme_pixels(tokens, role.as_str().unwrap()))
                 .fold(0.0, f64::max);
-            content
-                + 2.0 * pixels(row["inset"].as_str().unwrap())
-                + header["divider"].as_f64().unwrap()
-        })
-        .fold(0.0, f64::max)
-}
-
-/// Console is the empty token set, and its `size-header` already holds what its own tokens ask of
-/// the header. A file is never shorter than Console, and the layout grows the header only for room
-/// the file's own values ask beyond Console's, so a file that does not touch the header keeps
-/// `size-header` as the built-in themes do.
-fn fit_custom_header(
-    tokens: &BTreeMap<String, Value>,
-    output: &mut BTreeMap<String, String>,
-) -> Result<(), String> {
-    let header = &TOKENS["header"];
-    let height = header["height"].as_str().expect("generated header role");
-    let console = BTreeMap::new();
-    let required = header_required(tokens);
-    let grows = required > header_required(&console);
-    let floor = if grows {
-        required
-    } else {
-        theme_pixels(&console, height)
-    };
-    let actual = if tokens.contains_key(height) {
-        theme_pixels(tokens, height)
-    } else {
-        theme_pixels(tokens, height).max(floor)
-    };
-    if actual < floor || actual > header["maximum"].as_f64().unwrap() {
+            content + divider <= actual
+        });
+    if !fits || actual > header["maximum"].as_f64().unwrap() {
         return Err("header_fit".into());
-    }
-    if grows {
-        output.insert("custom-header-min".into(), format!("{required}px"));
     }
     Ok(())
 }
@@ -300,7 +278,7 @@ fn validate(bytes: &[u8]) -> Result<BTreeMap<String, String>, String> {
             ),
         );
     }
-    fit_custom_header(&file.tokens, &mut values)?;
+    fit_custom_header(&file.tokens)?;
     check_custom_rail(&file.tokens)?;
     let contrast = &TOKENS["contrast"];
     let minimum = contrast["minimum"]
@@ -587,61 +565,61 @@ mod tests {
     }
 
     #[test]
-    fn custom_header_checks_composed_usable_height() {
-        let file = |tokens: &str| format!(r#"{{"version":1,"tokens":{tokens}}}"#);
-        let tall =
-            file(r#"{"size-touch":55,"space-12":15,"size-shell-column":55,"size-shell-rail":56}"#);
+    fn header_fit_checks_a_set_size_header_against_each_width_class() {
+        let compiled =
+            |tokens: &str| validate(format!(r#"{{"version":1,"tokens":{tokens}}}"#).as_bytes());
+        // The file's own header is exactly its tallest control plus the divider: wide 32+1, narrow 44+1.
+        assert!(compiled(r#"{"size-header":45}"#).is_ok());
+        assert_eq!(compiled(r#"{"size-header":44}"#), Err("header_fit".into()));
+        assert_eq!(compiled(r#"{"size-header":36}"#), Err("header_fit".into()));
+        // Raising the touch target raises the narrow class only; wide still needs 33.
+        assert!(
+            compiled(
+                r#"{"size-touch":55,"size-shell-column":55,"size-shell-rail":56,"size-header":56}"#
+            )
+            .is_ok()
+        );
         assert_eq!(
-            validate(tall.as_bytes()).unwrap()["custom-header-min"],
-            "86px"
+            compiled(
+                r#"{"size-touch":55,"size-shell-column":55,"size-shell-rail":56,"size-header":55}"#
+            ),
+            Err("header_fit".into())
         );
-        let short = file(
-            r#"{"size-header":60,"size-touch":55,"space-12":15,"size-shell-column":55,"size-shell-rail":56}"#,
+        // The wide class (control or brand mark) never exceeds the narrow one: touch is at least 44.
+        assert!(compiled(r#"{"size-control":40,"size-brand-mark":30,"size-header":45}"#).is_ok());
+        assert!(
+            compiled(
+                r#"{"size-touch":55,"size-shell-column":55,"size-shell-rail":56,"size-header":86}"#
+            )
+            .is_ok()
         );
-        assert_eq!(validate(short.as_bytes()), Err("header_fit".into()));
-        assert_eq!(
-            validate(file(r#"{"size-header":86,"size-touch":55,"space-12":15,"size-shell-column":55,"size-shell-rail":56}"#).as_bytes())
-                .unwrap()["size-header"],
-            "86px"
-        );
+        // The inset is padding, not part of the rule.
+        assert!(compiled(r#"{"space-8":10,"space-12":15,"size-header":45}"#).is_ok());
     }
 
     #[test]
-    fn a_file_that_does_not_ask_for_header_room_keeps_the_console_height() {
+    fn a_file_that_does_not_set_size_header_emits_nothing_for_the_header() {
         let compiled =
             |tokens: &str| validate(format!(r#"{{"version":1,"tokens":{tokens}}}"#).as_bytes());
-        let pixels = |values: &BTreeMap<String, String>, key: &str| {
-            values
-                .get(key)
-                .map(|value| value.trim_end_matches("px").parse::<f64>().unwrap())
-        };
-        // The header the layout draws: max(size-header, custom-header-min), as in layout.css.
-        let height = |values: &BTreeMap<String, String>| {
-            pixels(values, "size-header")
-                .unwrap_or_else(|| theme_pixels(&BTreeMap::new(), "size-header"))
-                .max(pixels(values, "custom-header-min").unwrap_or(0.0))
-        };
-        let console = compiled("{}").unwrap();
-        assert!(!console.contains_key("custom-header-min"));
-        assert_eq!(height(&console), 48.0);
+        // The layout draws every header from --header-fit-*, so no header value is compiled for a file.
+        assert!(compiled("{}").unwrap().is_empty());
         for tokens in [
             r##"{"accent":"#50cdfa","radius":5}"##,
-            r#"{"size-header":48}"#,
+            r#"{"size-touch":55,"size-shell-column":55,"size-shell-rail":56,"space-12":15}"#,
             r#"{"size-control":30,"space-8":6}"#,
-            r#"{"size-header":60}"#,
         ] {
             let values = compiled(tokens).unwrap_or_else(|reason| panic!("{tokens}: {reason}"));
-            assert!(!values.contains_key("custom-header-min"), "{tokens}");
-            assert!(height(&values) >= 48.0, "{tokens}");
+            assert!(
+                values
+                    .keys()
+                    .all(|key| !key.contains("header") && key != "size-header"),
+                "{tokens}"
+            );
         }
-        assert_eq!(height(&compiled(r#"{"radius":5}"#).unwrap()), 48.0);
-        // Shorter than Console, or too short for room the file asks beyond Console's, is still refused.
-        assert_eq!(compiled(r#"{"size-header":40}"#), Err("header_fit".into()));
         assert_eq!(
-            compiled(r#"{"size-header":60,"space-12":15}"#),
-            Err("header_fit".into())
+            compiled(r#"{"size-header":48}"#).unwrap()["size-header"],
+            "48px"
         );
-        assert_eq!(height(&compiled(r#"{"space-12":15}"#).unwrap()), 75.0);
     }
 
     #[test]

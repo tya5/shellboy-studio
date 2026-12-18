@@ -78,6 +78,32 @@ describe("accent-following approved brand", () => {
   });
 });
 
+describe("the header fit rule", () => {
+  const header = tokens.layout.customHeader;
+  const layout = readFileSync(join(system, "layout.css"), "utf8");
+  const px = (v: Map<string, string>, role: string) => {
+    const value = v.get(role);
+    expect(value, role).toMatch(/^[\d.]+px$/);
+    return parseFloat(value!);
+  };
+  it.each(THEMES)("%s satisfies it at every width class by construction", theme => {
+    const v = parse(fileFor(theme));
+    for (const c of header.classes) {
+      const required = Math.max(...c.content.map((role: string) => px(v, role))) + header.divider;
+      expect(required, `${theme} ${c.name}`).toBeLessThanOrEqual(px(v, header.height));
+      // The layout reads the generated height; it adds nothing of its own.
+      expect(v.get(`header-fit-${c.name}`)).toBe(`max(var(--${header.height}), ${c.content.map((role: string) => `var(--${role}) + ${header.divider}px`).join(", ")})`);
+    }
+  });
+  it("is the only source of header height, for built-in themes and theme files alike", () => {
+    expect(layout).not.toMatch(/custom-header-min/);
+    expect(layout).not.toMatch(/max\(var\(--size-header\)/);
+    expect(layout).toMatch(/\.top\{[^}]*height:var\(--header-fit-wide\)/);
+    expect(layout).toMatch(/\.brand\{[^}]*height:var\(--header-fit-wide\)/);
+    expect(layout).toMatch(/\.top\{height:calc\(var\(--header-fit-narrow\) \+ env\(safe-area-inset-top\)\)/);
+  });
+});
+
 describe("one source of tokens", () => {
   it("the token files are what tokens.json generates", () => {
     expect(readFileSync(new URL("../system/theme-schema.json", import.meta.url), "utf8")).toBe(themeSchema(tokens));
