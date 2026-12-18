@@ -68,7 +68,11 @@ try {
     const brand = document.querySelector('.side .brand');
     const rect = header.getBoundingClientRect(), target = control.getBoundingClientRect();
     const style = getComputedStyle(header);
+    const row = document.querySelector('.subview .secnav-toolbar');
+    const rowRect = row?.getBoundingClientRect();
+    const rowTarget = row?.querySelector('button')?.getBoundingClientRect();
     return { height: rect.height, brand: brand.getBoundingClientRect().height, target: target.height,
+      row: rowRect && rowRect.height, rowFits: rowTarget && rowTarget.top >= rowRect.top && rowTarget.bottom <= rowRect.bottom,
       fits: target.top >= rect.top && target.bottom <= rect.bottom - parseFloat(style.borderBottomWidth) };
   })()`);
   const desktop = await measure();
@@ -77,11 +81,13 @@ try {
   await width(400);
   const phone = await measure();
   assert.equal(phone.height, 48);
+  assert.equal(phone.row, 48);
   await evaluate(`button('header-fit').click(); true`);
   await evaluate(`waitFor(() => button('header-fit')?.getAttribute('aria-pressed') === 'true')`);
   const customPhone = await measure();
   assert.equal(customPhone.target, 55);
   assert(customPhone.fits && customPhone.height === 56, JSON.stringify(customPhone));
+  assert(customPhone.row === customPhone.height && customPhone.rowFits, JSON.stringify(customPhone));
   await width(1100);
   const customDesktop = await measure();
   assert.equal(customDesktop.brand, customDesktop.height);
