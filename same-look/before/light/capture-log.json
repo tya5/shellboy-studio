@@ -1,0 +1,26 @@
+[
+ {
+  "width": 1280,
+  "scene": "default",
+  "ready": true,
+  "setup": "default layout=default rej= theme=light frames=0"
+ },
+ {
+  "width": 1280,
+  "scene": "appearance",
+  "ready": true,
+  "setup": "appearance layout=usage-pinned rej= theme=light frames=1"
+ },
+ {
+  "width": 390,
+  "scene": "default",
+  "ready": true,
+  "setup": "default layout=default rej= theme=light frames=0"
+ },
+ {
+  "width": 390,
+  "scene": "appearance",
+  "ready": true,
+  "setup": "appearance layout=usage-pinned rej= theme=light frames=1"
+ }
+]
