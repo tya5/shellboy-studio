@@ -892,15 +892,20 @@ function QueuedCancel({ model, id }: { model: AppModel; id: string | undefined }
   return <>{action ? <Button variant="ghost" disabled={action.disabled} reasonSlot disabledReason={action.disabledReason} onClick={action.run}>{action.label}</Button> : null}{error ? <p role="alert">{error}</p> : null}</>;
 }
 
-function replySection({ model, side, decisions, pages, context, live, details }: { model: AppModel; pages: ReplyPages; context: ThreadContext; live: boolean; details: ThreadHandle["detail"]["value"]["value"]; side: "owed_by" | "asked_by"; decisions: ReturnType<typeof projectInspectorDecisions> }) {
+/** One state vocabulary for the three Decisions subjects; unconfirmed absence is never shown as empty. */
+function decisionState(coverage: string | undefined, rows: number, more = false): SectionState {
+  if (coverage === "common.notReadable") return rows || more ? "stale" : "unavailable";
+  if (coverage === "activity.listReadFailed") return rows || more ? "stale" : "failed";
+  if (rows || more) return "ready";
+  return coverage === "common.loading" ? "loading" : coverage === "panel.partial" ? "partial" : "empty";
+}
+
+function replySection({ model, side, decisions, pages, context, live, details }: { model: AppModel; pages: ReplyPages | undefined; context: ThreadContext; live: boolean; details: ThreadHandle["detail"]["value"]["value"]; side: "owed_by" | "asked_by"; decisions: ReturnType<typeof projectInspectorDecisions> }) {
   const t = model.t.value;
-  const card = decisions.cards[side];
-  const page = card?.page ?? decisions.unloaded[side];
-  if (!card && !page?.cursor) return undefined;
-  const count = card?.count, coverage = card?.coverage;
-  const more: ContinuationSpec | undefined = page?.cursor ? { hidden: "unknown", blocked: pageContinuationBlock(page), pending: page.loadingMore, open: () => pages.more(side) } : undefined;
+  const { page, count, coverage } = decisions.cards[side];
+  const more: ContinuationSpec | undefined = page?.cursor && pages ? { hidden: "unknown", blocked: pageContinuationBlock(page), pending: page.loadingMore, open: () => pages.more(side) } : undefined;
   const askedBack = side === "owed_by" ? details?.pending_replies?.awaiting_own_ask : undefined;
-  const rows = (card?.rows ?? []).map((reply): ListRowSpec => {
+  const rows = decisions.cards[side].rows.map((reply): ListRowSpec => {
     const peer = side === "owed_by" ? reply.sender.thread_id : reply.recipient.kind === "thread" ? reply.recipient.thread_id : undefined;
     const sender = speakerOf({ kind: "message", provenance: { sender: reply.sender } });
     const recipient = peer ? model.rowById.value.get(peer)?.summary.title || peer : reply.recipient.kind === "name" ? reply.recipient.name === "human" ? t("convo.you") : reply.recipient.name : undefined;
@@ -920,8 +925,7 @@ function replySection({ model, side, decisions, pages, context, live, details }:
       menu: items.length ? { label: t("panel.rowActions"), items } : undefined, feedback: failure ? { kind: "error", message: failure } : undefined,
     };
   });
-  const state: SectionState = coverage === "common.notReadable" || coverage === "activity.listReadFailed" ? rows.length ? "stale" : coverage === "common.notReadable" ? "unavailable" : "failed"
-    : !coverage && page?.complete && !rows.length ? "empty" : "ready";
+  const state = decisionState(coverage, rows.length, !!more);
   return { state, rows, count, more, title: t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply") };
 }
 
@@ -1256,24 +1260,12 @@ function useInspectorThread(model: AppModel, context: ThreadContext | undefined)
   return binding && binding.context === context && binding.result.ok ? binding.result.value : undefined;
 }
 
-/** Partial cuts can prove presence, but only a complete cut can prove absence. */
-function acceptedCardMembership() {
-  const admitted = new Set<string>();
-  return (id: string, hasFacts: boolean, complete: boolean) => {
-    if (hasFacts) admitted.add(id);
-    else if (complete) admitted.delete(id);
-    return admitted.has(id);
-  };
-}
-type CardMembership = ReturnType<typeof acceptedCardMembership>;
-
 function useInspectorPublication(model: AppModel, context: ThreadContext | undefined, handle: InspectorHandle | undefined) {
   const signals = useMemo(() => {
     if (!context || model.data.ownerContext !== context.owner) return;
-    const decisions = acceptedCardMembership(), activity = acceptedCardMembership();
     return {
-      decisions: computed(() => projectInspectorDecisions(model, context, decisions, handle?.panelReads.replies)),
-      activity: computed(() => projectInspectorActivity(model, context, activity, handle)),
+      decisions: computed(() => projectInspectorDecisions(model, context, handle?.panelReads.replies)),
+      activity: computed(() => projectInspectorActivity(model, context, handle)),
       thread: computed(() => projectInspectorThread(model, handle)),
     };
   }, [model, context, handle]);
@@ -1293,7 +1285,8 @@ function admitsInspectorPage<T extends { context?: ThreadContext }>(page: T, con
   return !page.context || (page.context.threadId === context.threadId && page.context.owner === context.owner);
 }
 
-function projectInspectorDecisions(model: AppModel, context: ThreadContext, membership: CardMembership, pages?: ReplyPages) {
+/** Every Decisions subject is published in every read state; rows and counts come only from accepted cuts (#546). */
+function projectInspectorDecisions(model: AppModel, context: ThreadContext, pages?: ReplyPages) {
   const { children, childPartial } = inspectorChildren(model, context);
   const archivedChildren = [...model.rowById.value.values()].map(row => row.summary)
     .filter(row => row.archived_at && row.parent_thread_id === context.threadId);
@@ -1307,21 +1300,20 @@ function projectInspectorDecisions(model: AppModel, context: ThreadContext, memb
     : model.pending.loadingMore?.value || model.pending.loading?.value && model.pending.loaded?.value !== true ? "common.loading" : "panel.partial";
   const owedRows = owed?.items.filter(row => !facts.represented.has(row.message_id)) ?? [];
   const sentRows = sent?.items.filter(row => !facts.represented.has(row.message_id)) ?? [];
-  const directionalCard = (side: string, page: typeof owed, rows: typeof owedRows) => {
-    if (!page?.loaded || !membership(side, !!rows.length, connected && !!page.complete && !page.loading && !page.error)) return undefined;
-    const coverage: Parameters<AppModel["t"]["value"]>[0] | undefined = !connected ? "common.notReadable" : page?.error ? "activity.listReadFailed" : page?.loadingMore ? "common.loading" : !page?.complete ? "panel.partial" : undefined;
+  const directionalCard = (page: typeof owed, rows: typeof owedRows) => {
+    const coverage: Parameters<AppModel["t"]["value"]>[0] | undefined = !connected ? "common.notReadable" : page?.error ? "activity.listReadFailed"
+      : !page?.loaded || page.loadingMore ? "common.loading" : !page.complete ? "panel.partial" : undefined;
     return { page, rows, coverage, count: acceptedCount(rows.length, connected && !!page?.complete && !page.error) } as const;
   };
   const cards = {
-    forYou: membership("for-you", !!facts.questions.length, !humanPartial && !model.pending.loading?.value && !model.pending.error?.value)
-      ? { rows: facts.questions, coverage: humanCoverage, count: acceptedCount(facts.questions.length, !humanPartial) } : undefined,
-    owed_by: directionalCard("owed_by", owed, owedRows),
-    asked_by: directionalCard("asked_by", sent, sentRows),
+    forYou: { rows: facts.questions, coverage: humanCoverage, count: acceptedCount(facts.questions.length, !humanPartial) },
+    owed_by: directionalCard(owed, owedRows),
+    asked_by: directionalCard(sent, sentRows),
   } as const;
-  return { direct: facts.direct, cards, humanCoverage, unloaded: { owed_by: owed, asked_by: sent } } as const;
+  return { direct: facts.direct, cards } as const;
 }
 
-function projectInspectorActivity(model: AppModel, context: ThreadContext, membership: CardMembership, handle?: InspectorHandle) {
+function projectInspectorActivity(model: AppModel, context: ThreadContext, handle?: InspectorHandle) {
   const { childPage, children, childPartial, hasChildren } = inspectorChildren(model, context);
   const { direct, questions } = panelDecisions(context, model.data.ownerContext, children, model.pending.items.value);
   const ownerReady = model.data.owner.value.state === "connected" && model.connection.value === "connected";
@@ -1344,11 +1336,11 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, membe
   const childCoverage = childPartial ? childPage?.error ? "sidebar.childReadFailed" as const : childPage?.firstLoading || childPage?.loadingMore ? "common.loading" as const : "panel.partial" as const : undefined;
   return { runId, childCoverage: !ownerReady ? "common.notReadable" as const : childCoverage, hasChildren, childAction: childPage?.action,
     work: { work, shells, modelStep, count, state }, cards: {
-    children: membership("children", !!childRows.length, ownerReady && !childPartial && !childPage?.loading) ? {
+    children: {
       rows: childRows, questions, action: childPage?.action,
       count: acceptedCount(childRows.length, ownerReady && !childPartial),
       coverage: !ownerReady ? "common.notReadable" as const : childCoverage,
-    } : undefined,
+    },
   } } as const;
 }
 
@@ -1405,16 +1397,12 @@ function useInspectorForYou(context: ThreadContext) {
   const t = model.t.value;
   const decisions = runtime.publication?.decisions;
   const card = decisions?.cards.forYou;
-  if (decisions && !card) return null;
   const rows = card?.rows.map((question): ListRowSpec => ({
     family: "list", id: question.id, title: question.question, mark: { kind: "thread-status", state: "awaiting" },
     line2: question.threadId === context.threadId ? undefined : { left: { kind: "party", name: decisions?.direct.get(question.threadId)?.title ?? question.threadId, relation: "sender" } },
     target: { kind: "link", href: formatRoute({ view: "inbox", messageId: question.id }), navigate: () => model.openInboxQuestion(question.id) },
   })) ?? [];
-  const coverage = decisions?.humanCoverage;
-  const state: SectionState = !decisions || coverage === "common.loading" && !rows.length ? "loading"
-    : coverage === "activity.listReadFailed" || coverage === "common.notReadable" ? rows.length ? "stale" : coverage === "common.notReadable" ? "unavailable" : "failed"
-    : !coverage && !rows.length ? "empty" : "ready";
+  const state: SectionState = card ? decisionState(card.coverage, rows.length) : "loading";
   return { t, subject: "for-you",
     spec: { title: t("panel.forYou"), rows, state, count: card?.count } } as const;
 }
@@ -1425,13 +1413,11 @@ function useInspectorThreadRequests(context: ThreadContext) {
   const pages = handle?.panelReads.replies;
   useEffect(() => pages?.observe(context), [pages, context]);
   const decisions = runtime?.publication?.decisions;
-  if (!runtime || !pages || !decisions) return null;
+  if (!runtime || !decisions) return null;
   const { model } = runtime;
   const props = { model, context, live: runtime.actions === context, visible: runtime.visible, pages, details: handle?.detail.value.value, decisions };
-  return (["owed_by", "asked_by"] as const).flatMap(side => {
-    const spec = replySection({ ...props, side });
-    return spec ? [{ t: model.t.value, subject: side, language: model.lang.value, clock: runtime.visible ? model.now : undefined, spec }] : [];
-  });
+  return (["owed_by", "asked_by"] as const).map(side => ({ t: model.t.value, subject: side, language: model.lang.value,
+    clock: runtime.visible ? model.now : undefined, spec: replySection({ ...props, side }) }));
 }
 
 function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
@@ -1495,7 +1481,8 @@ function useInspectorDirectChildren(context: ThreadContext) {
   const activity = runtime.publication?.activity;
   const card = activity?.cards.children;
   const action = activity?.childAction;
-  if (!card && activity?.hasChildren !== true && action !== "more" && action !== "retry") return null;
+  // Children is a conditional subject: Core's has_children fact or accepted rows admit it.
+  if (!card?.rows.length && activity?.hasChildren !== true && action !== "more" && action !== "retry") return null;
   const coverage = activity?.childCoverage;
   const rows = card?.rows.map((row): ListRowSpec => {
     const question = card.questions.find(item => item.threadId === row.thread_id);

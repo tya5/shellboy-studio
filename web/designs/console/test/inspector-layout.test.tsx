@@ -206,7 +206,7 @@ it("offers a named Requests continuation without inventing hidden rows", async (
   const card = () => host.querySelector(`section[aria-label="${label}"]`);
   try {
     act(() => render(<ConversationInspectorParts context={context} sections={["thread-requests"]} runtime={runtime} />, host));
-    expect(card()).toBeNull();
+    expect(card()?.getAttribute("data-section-state")).toBe("loading");
     await published(host, f.model.t.value("section.showMore"));
     expect(card()?.querySelector("[data-panel-row-id]")).toBeNull();
     expect(card()?.querySelector("[data-section-slot=show-all]")).toBeNull();
@@ -396,4 +396,36 @@ it("reopens Settings with a newer exact summary and publishes only the matching 
     f.model.dispose();
     f.data.stop();
   }
+});
+
+it("keeps all three Decisions Sections with one empty line through a refresh in flight (#546)", async () => {
+  let hold = false;
+  const isList = (call: { command: string }) => call.command === "message.list";
+  const f = await fixtureModel({ realPending: true, ownerResponds: call => !(hold && isList(call)), configure(db) {
+    db.threads.other = summary("other", { title: "Quiet Thread" });
+    db.details.other = details("other");
+  } });
+  const host = document.createElement("div");
+  const t = f.model.t.value;
+  const titles = [t("panel.forYou"), t("panel.heading.reply_needed"), t("panel.heading.awaiting_reply")];
+  const sections = () => titles.map(title => host.querySelector(`section[aria-label="${title}"]`));
+  const allEmpty = () => sections().every(section => section?.getAttribute("data-section-state") === "empty"
+    && [...section.querySelectorAll("[data-section-body] p")].map(line => line.textContent).join("|") === t("panel.emptyList"));
+  const stopInbox = f.model.pending.observe?.();
+  try {
+    act(() => render(<ConversationInspectorParts context={f.data.threadContext("other")} sections={["for-you", "thread-requests"]}
+      runtime={{ model: f.model, shown: true, visible: true, jumpQueued() {}, artifactPlatform: undefined }} />, host));
+    expect(sections().every(section => section !== null && section.getAttribute("data-section-state") !== "empty")).toBe(true);
+    await domPublication(host, allEmpty).promise;
+    hold = true;
+    const refresh = f.t.request("message.list", isList);
+    act(() => f.t.push({ t: "changed", config_changed: false, list: true, thread_ids: ["other"] }));
+    const held = await refresh;
+    expect(allEmpty()).toBe(true);
+    hold = false;
+    const answer = f.db.answer(held);
+    if (!answer.ok) throw Error("Fixture refused the reply list");
+    await act(async () => { f.t.ok(held.id, answer.result); });
+    expect(allEmpty()).toBe(true);
+  } finally { act(() => render(null, host)); stopInbox?.(); f.model.dispose(); f.data.stop(); }
 });
