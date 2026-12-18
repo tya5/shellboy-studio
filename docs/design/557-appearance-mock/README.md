@@ -63,8 +63,8 @@ Place after "Use a theme file" in `docs/guides/user-guide.md`.
 > [layout authoring guide](agent-guide.md#write-a-studio-layout) for the path, parts and limits (`shellboy-studio guide agent`
 > prints the bundled copy). In global **Settings > Appearance**, find **Layout** and choose the file's name. Writing a file never
 > applies it, and the list is read when you open **Appearance**, so reopen it to find new or changed files. If an entry shows a
-> reason instead of being selectable, ask the Thread to correct it. If the chosen file later fails validation or is removed,
-> Studio shows the built-in design. Choose **Built-in default** or **Use default design** to go back; neither changes your theme.
+> reason instead of being selectable, ask the Thread to correct it. A rejected file leaves the built-in design in place. Choose
+> **Built-in default** or **Use default design** to go back; neither changes your theme.
 
 Also in the same file: "Use a theme file" lists three built-in themes; the screen offers four. Change the last sentence to "...or
 choose a built-in theme such as **Console**, **Light**, **Terminal** or **Auto**."
