@@ -145,7 +145,7 @@ export type ServerFrame =
   | { t: "operation_id"; id: number; operation_id: string }
   | { t: "measurement_retired"; id: number }
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
-  /** `history_unchanged`: keyed Threads whose selected-path revision did not move in this change (#538). */
+  /** `history_unchanged`: keyed Threads whose change is the reservation commit that declared the reply, with the selected-path revision unmoved (#538). */
   | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; index_changed?: boolean; retention_changed?: boolean; summaries?: unknown; history?: unknown; history_ends?: unknown; history_unchanged?: string[] }
   | { t: "pending_hold"; thread_id: string; update: unknown }
   | { t: "pending_hold_lost"; thread_ids: string[] }
