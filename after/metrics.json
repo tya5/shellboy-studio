@@ -1,0 +1,202 @@
+[
+ {
+  "width": 1280,
+  "started": true,
+  "ready": true,
+  "setup": "idle",
+  "rewrite": "rewritten",
+  "scene": "idle",
+  "mode": "after",
+  "innerHeight": 800,
+  "panel": {
+   "x0": 24,
+   "x1": 729.8,
+   "top": 12,
+   "bottom": 551.3,
+   "height": 539.3
+  },
+  "body": {
+   "x0": 24,
+   "x1": 729.8,
+   "top": 47.5,
+   "bottom": 551.3,
+   "height": 503.8
+  },
+  "notice": null,
+  "row": {
+   "x0": 40,
+   "x1": 713.8,
+   "top": 337.9,
+   "bottom": 377.9,
+   "height": 40
+  },
+  "characterX": 48,
+  "text": {
+   "x0": 80,
+   "x1": 697.8,
+   "top": 357.9,
+   "bottom": 357.9,
+   "height": 0
+  },
+  "composer": {
+   "x0": 40,
+   "x1": 713.8,
+   "top": 389.9,
+   "bottom": 491.3,
+   "height": 101.4
+  },
+  "historyBottom": 309.9,
+  "rowFromHistory": 28,
+  "composerFromHistory": 80
+ },
+ {
+  "width": 1280,
+  "started": true,
+  "ready": true,
+  "setup": "unconfirmed",
+  "rewrite": "rewritten",
+  "scene": "unconfirmed",
+  "mode": "after",
+  "innerHeight": 800,
+  "panel": {
+   "x0": 24,
+   "x1": 729.8,
+   "top": 12,
+   "bottom": 604.7,
+   "height": 592.7
+  },
+  "body": {
+   "x0": 24,
+   "x1": 729.8,
+   "top": 47.5,
+   "bottom": 604.7,
+   "height": 557.2
+  },
+  "notice": null,
+  "row": {
+   "x0": 40,
+   "x1": 713.8,
+   "top": 391.3,
+   "bottom": 431.3,
+   "height": 40
+  },
+  "characterX": 48,
+  "text": {
+   "x0": 80,
+   "x1": 526.3,
+   "top": 400.5,
+   "bottom": 422.2,
+   "height": 21.7
+  },
+  "composer": {
+   "x0": 40,
+   "x1": 713.8,
+   "top": 443.3,
+   "bottom": 544.7,
+   "height": 101.4
+  },
+  "historyBottom": 363.3,
+  "rowFromHistory": 28,
+  "composerFromHistory": 80
+ },
+ {
+  "width": 390,
+  "started": true,
+  "ready": true,
+  "setup": "idle",
+  "rewrite": "rewritten",
+  "scene": "idle",
+  "mode": "after",
+  "innerHeight": 844,
+  "panel": {
+   "x0": 12,
+   "x1": 378,
+   "top": 12,
+   "bottom": 664.9,
+   "height": 652.9
+  },
+  "body": {
+   "x0": 12,
+   "x1": 378,
+   "top": 56,
+   "bottom": 664.9,
+   "height": 608.9
+  },
+  "notice": null,
+  "row": {
+   "x0": 28,
+   "x1": 362,
+   "top": 427.5,
+   "bottom": 467.5,
+   "height": 40
+  },
+  "characterX": 36,
+  "text": {
+   "x0": 68,
+   "x1": 346,
+   "top": 447.5,
+   "bottom": 447.5,
+   "height": 0
+  },
+  "composer": {
+   "x0": 28,
+   "x1": 362,
+   "top": 479.5,
+   "bottom": 592.9,
+   "height": 113.4
+  },
+  "historyBottom": 403.5,
+  "rowFromHistory": 24,
+  "composerFromHistory": 76
+ },
+ {
+  "width": 390,
+  "started": true,
+  "ready": true,
+  "setup": "unconfirmed",
+  "rewrite": "rewritten",
+  "scene": "unconfirmed",
+  "mode": "after",
+  "innerHeight": 844,
+  "panel": {
+   "x0": 12,
+   "x1": 378,
+   "top": 12,
+   "bottom": 739.9,
+   "height": 727.9
+  },
+  "body": {
+   "x0": 12,
+   "x1": 378,
+   "top": 56,
+   "bottom": 739.9,
+   "height": 683.9
+  },
+  "notice": null,
+  "row": {
+   "x0": 28,
+   "x1": 362,
+   "top": 502.6,
+   "bottom": 542.6,
+   "height": 40
+  },
+  "characterX": 36,
+  "text": {
+   "x0": 68,
+   "x1": 174.5,
+   "top": 511.7,
+   "bottom": 533.4,
+   "height": 21.7
+  },
+  "composer": {
+   "x0": 28,
+   "x1": 362,
+   "top": 554.6,
+   "bottom": 667.9,
+   "height": 113.4
+  },
+  "historyBottom": 478.6,
+  "rowFromHistory": 24,
+  "composerFromHistory": 76
+ }
+]
