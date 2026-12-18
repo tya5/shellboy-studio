@@ -974,10 +974,11 @@ describe('right panel purpose',()=>{
    expect(row()?.textContent).toContain('Pending fixture message');
    expect(count()).toBe('1');
    expect(count()).toBe(sectionCount());
-   const queued=()=>f.host.querySelector('[data-canonical-queued="pending"]')?.outerHTML;
+   // The footer held row summarizes the held message; its per-message Cancel lives in the Work detail (#539).
+   const queued=()=>f.host.querySelector('[data-conversation-row="held"]')?.outerHTML;
    const accepted=queued();
-   expect(accepted).toContain(text('work.cancel'));
-   expect(accepted).not.toContain(text('activity.actionRefused'));
+   expect(accepted).toContain('Pending fixture message');
+   expect(f.host.querySelector('[data-conversation-row="held"] [data-stable-value=count]')?.textContent).toBe('1');
    f.db.work.lead=[];
    const workRead = threadRead(f, 'status');
    act(hint);
@@ -990,16 +991,13 @@ describe('right panel purpose',()=>{
    expect(row()!.closest('section')!.querySelector('[role=status], [data-section-slot=continuation]')).toBeNull();
    expect(activity()).not.toContain(text('work.stale'));
    await act(async()=>row()!.querySelector<HTMLButtonElement>('[data-panel-row-trigger]')!.click());
-   expect(sheet.open).toBe(false);
-   const canonical=f.host.querySelector<HTMLElement>('[data-canonical-queued="pending"]')!;
-   expect(document.activeElement).toBe(canonical);
-   const cancel=[...canonical.querySelectorAll<HTMLButtonElement>('button')].find(item=>item.textContent===text('work.cancel'));
+   expect(sheet.open).toBe(true);
+   const detail=sheet.querySelector<HTMLElement>('[data-panel-detail]')!;
+   expect(detail.textContent).toContain('Pending fixture message');
+   const cancel=[...detail.querySelectorAll<HTMLButtonElement>('button')].find(item=>item.textContent===text('work.cancel'));
    expect(cancel?.getAttribute('aria-disabled')).not.toBe('true');
-   expect(canonical.textContent).not.toContain(text('activity.actionRefused'));
-   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!.click());
-   const reopened=f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]')!;
-   expect(reopened.open).toBe(true);
-   await act(async()=>reopened.querySelector<HTMLButtonElement>('[data-panel-tab="work"]')!.click());
+   expect(detail.textContent).not.toContain(text('activity.actionRefused'));
+   await act(async()=>sheet.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    expect(row()?.textContent).toContain('Pending fixture message');
    expect(count()).toMatch(/^1\+?$/);
    expect(count()).toBe(sectionCount());
@@ -1017,11 +1015,18 @@ describe('right panel purpose',()=>{
   const f=await setup(undefined, undefined, "header");
   const hint=()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
   const text=f.model.t.value;
-  const cancel=()=>[...f.host.querySelectorAll<HTMLButtonElement>('[data-canonical-queued="pending"] button')].find(item=>item.textContent===text('work.cancel'));
+  const cancel=()=>[...f.host.querySelectorAll<HTMLButtonElement>('[data-panel-detail] button')].find(item=>item.textContent===text('work.cancel'));
+  const trigger=()=>f.host.querySelector<HTMLButtonElement>('#panel-page-work [data-panel-row-id="pending"] [data-panel-row-trigger]');
   try {
    f.db.bodies.pending='Pending fixture message';
    f.db.work.lead=[{kind:'message',id:'pending',message_id:'pending',thread_id:'lead',state:'held'}];
    await act(async()=>{hint();});
+   // The footer held row opens the Work tab; the row opens that message's detail with Cancel (#539).
+   await observePublication(f.host, () => !!f.host.querySelector('[data-conversation-row="held"] [data-status-description]')?.textContent?.includes('Pending fixture message'));
+   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-conversation-row="held"]')!.click());
+   expect(f.model.panelTab.value).toBe('work');
+   await observePublication(f.host, () => !!trigger());
+   await act(async()=>trigger()!.click());
    await observePublication(f.host, () => !!cancel());
    expect(cancel()!.getAttribute('aria-disabled')).not.toBe('true');
    const workRead = threadRead(f, 'status');
@@ -1233,7 +1238,9 @@ describe('right panel purpose',()=>{
    const queued=f.host.querySelector<HTMLButtonElement>('#panel-page-work [data-panel-row-id="queued"] [data-panel-row-trigger]')!;
    expect(queued.textContent).toContain('受付済み');
    await act(async()=>queued.click());
-   expect(document.activeElement).toBe(f.host.querySelector('[data-canonical-queued="queued"]'));
+   const queuedDetail=f.host.querySelector<HTMLElement>('#panel-page-work [data-panel-detail]')!;
+   expect(queuedDetail.textContent).toContain('受付済み');
+   await act(async()=>queuedDetail.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    for (const [name,state] of [['applied-file.txt','反映済み'],['held-file.txt','保留中'],['cancelled-file.txt','取消済み']] as const) {
     const {panel,row}=await open(t('panel.tab.outputs'),t('panel.attachments'),name);
     expect(panel.textContent).toContain(name);
@@ -1853,8 +1860,12 @@ describe('right panel purpose',()=>{
    expect(document.activeElement).toBe(opener);
    const queued=sheet()!.querySelector<HTMLButtonElement>('[data-panel-row-id="queued"] [data-panel-row-trigger]')!;
    await act(async()=>queued.click());
+   // A held message without a History row opens its own detail in the same sheet (#539).
+   expect(sheet()?.querySelector('[data-panel-detail]')?.textContent).toContain(f.model.t.value('work.cancel'));
+   await act(async()=>sheet()!.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
+   expect(document.activeElement).toBe(sheet()!.querySelector('[data-panel-row-id="queued"] [data-panel-row-trigger]'));
+   await act(async()=>sheet()!.querySelector<HTMLButtonElement>('.work-sheet-head button')!.click());
    expect(sheet()).toBeNull();
-   expect(document.activeElement?.getAttribute('data-canonical-queued')).toBe('queued');
    await act(async()=>{shortcut();});
    await act(async()=>{shortcut();});
    expect(sheet()).not.toBeNull();

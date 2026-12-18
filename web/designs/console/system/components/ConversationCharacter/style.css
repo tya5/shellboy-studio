@@ -1,6 +1,10 @@
-.character-status{width:var(--size-conversation-character);height:var(--size-conversation-character);flex:none}
-.character-thinking{display:grid}
-.character-thinking>svg,.character-dot-motion{grid-area:1/1;width:100%;height:100%}
+.character-status{display:grid;width:var(--size-conversation-character);height:var(--size-conversation-character);flex:none;border-radius:calc(var(--size-conversation-character) * 50 / 390);background-color:var(--muted)}
+.character-status[data-tone="accent"]{background-color:var(--accent)}
+.character-status[data-tone="wait"]{background-color:var(--wait)}
+.character-status[data-tone="bad"]{background-color:var(--bad)}
+.character-status>svg,.character-dot-motion{grid-area:1/1;width:100%;height:100%}
+/* Light schemes keep the approved bright bubble; dark schemes use the app ground, at least 3:1 on every tile (README). */
+.character-bubble{fill:var(--logo-bright);fill:light-dark(var(--logo-bright),var(--bg))}
 .character-dot-motion{display:grid;place-items:center}
 .character-dot-motion>svg{width:100%;height:100%}
 @media (prefers-reduced-motion:no-preference){

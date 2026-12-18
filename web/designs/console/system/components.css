@@ -55,6 +55,7 @@
 @import "./components/AppCard/style.css";
 @import "./components/BrandLogo/style.css";
 @import "./components/ConversationCharacter/style.css";
+@import "./components/ConversationRow/style.css";
 @import "./components/Button/style.css";
 @import "./components/Tooltip/style.css";
 @import "./components/CopyButton/style.css";

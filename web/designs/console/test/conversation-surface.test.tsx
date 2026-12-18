@@ -11,7 +11,7 @@ import { fixtureConversation } from "../../../ui-core/test/fixture";
 import { SavedConversationItems } from "../screens/Conversation";
 import { conversationViewport } from "../screens/conversationViewport";
 import { ConversationComposerView } from "../screens/ConversationComposer";
-import { ConversationStatusView } from "../screens/ConversationStatusView";
+import { ConversationHeldView, ConversationStatusView } from "../screens/ConversationStatusView";
 import { ConversationHistoryView, ConversationSurfaceView, PanelToggle, useConversationPanel, type ConversationHistoryInput } from "../screens/ConversationSurfaceView";
 import { qualifiedSettingsDestination, transitionConversationSurface } from "../screens/conversation-surface-state";
 
@@ -155,8 +155,11 @@ it("updates one visible status and polite announcement as accepted activity comp
     expect(accepted.contains(status) || accepted.contains(announcement)).toBe(false);
     expect(status.checkVisibility()).toBe(true);
     expect(status.hasAttribute("role")).toBe(false);
-    // A quiet status is an icon with an accessible name rather than visible text.
-    expect(status.textContent?.trim() || status.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(expected);
+    // The state word is never visible text: it is the character's accessible name and Tooltip.
+    const visible = status.cloneNode(true) as Element;
+    visible.querySelectorAll(".tooltip-bubble").forEach(bubble => bubble.remove());
+    expect(visible.textContent?.trim()).toBe("");
+    expect(status.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(expected);
     expect(announcement.textContent?.trim()).toBe(expected);
     return { status, announcement, accepted };
   };
@@ -168,13 +171,55 @@ it("updates one visible status and polite announcement as accepted activity comp
   expect(completed.announcement).toBe(running.announcement);
   expect(completed.accepted).toBe(running.accepted);
   show("completed", true);
-  expect(completed.status.querySelector('[role="img"]')?.getAttribute("title")).toBe(t("core.runInterrupted"));
+  expect(completed.status.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(t("core.runInterrupted"));
   expect(completed.announcement.textContent).toContain(statusLabel(t, "idle"));
   expect(completed.announcement.textContent).toContain(t("core.runInterrupted"));
   show("waiting", true);
-  expect(completed.status.textContent?.trim()).toBe(t("core.runInterrupted"));
+  expect(completed.status.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(t("core.runInterrupted"));
+  expect(completed.status.querySelector("[data-character]")?.getAttribute("data-character")).toBe("thinking");
   expect(completed.announcement.textContent).toContain(statusLabel(t, "waiting"));
   expect(completed.announcement.textContent).toContain(t("core.runInterrupted"));
+});
+
+it("keeps the status row, held row and composer in place for 0 or N held messages and a recovery wait (#539)", () => {
+  const ja = translator("ja");
+  const clock = signal(0);
+  const open = vi.fn();
+  const held = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `held-${i}`, state: "held", label: `Held message ${i}` }));
+  const show = (pending: ReturnType<typeof held>, recovery = false) => act(() => render(
+    <ConversationSurfaceView {...baseSurface} t={ja} admitted history={<section data-accepted-history />}
+      status={<ConversationStatusView t={ja} lang="ja" activity={recovery ? "recovery" : "tools"} status={recovery ? "error" : "running"} interruptedByShutdown={false}
+        work={{ running: [], pending, coverage: "complete" }} clock={clock}
+        recovery={recovery ? { reason: "provider: connection interrupted", actions: <button type="button">retry</button>, open } : undefined} />}
+      held={<ConversationHeldView t={ja} lang="ja" work={{ running: [], pending, coverage: "complete" }} open={open} />}
+      composer={<textarea />} />, host));
+  const chrome = () => [...host.querySelector(".conversation-column-chrome")!.children].filter(node => !node.matches(".conversation-announcement, .tooltip-bubble"));
+  show([]);
+  const rows = chrome();
+  expect(rows.map(node => node.getAttribute("data-conversation-row") ?? node.className)).toEqual(["status", "held", "dock"]);
+  const heldRow = host.querySelector<HTMLButtonElement>('[data-conversation-row="held"]')!;
+  expect(heldRow.querySelector("[data-status-description]")?.textContent).toBe("保留なし");
+  expect(heldRow.querySelector("[data-stable-value=count]")?.textContent).toBe("0");
+  expect(heldRow.querySelector("[data-character]")?.getAttribute("data-character")).toBe("neutral");
+  const character = heldRow.querySelector(".character-status");
+  for (const [pending, recovery] of [[held(3), false], [held(1), false], [[], true], [held(3), true], [[], false]] as const) {
+    show([...pending], recovery);
+    expect(chrome()).toEqual(rows);
+    expect(heldRow.querySelector(".character-status")).toBe(character);
+  }
+  show(held(3));
+  expect(heldRow.querySelector("[data-status-description]")?.textContent).toBe("Held message 2");
+  expect(heldRow.querySelector("[data-stable-value=count]")?.textContent).toBe("3");
+  expect(heldRow.querySelector("[data-character]")?.getAttribute("data-character")).toBe("thinking");
+  expect(heldRow.querySelector("[data-running]")).toBeNull();
+  act(() => heldRow.click());
+  expect(open).toHaveBeenCalledTimes(1);
+  show([], true);
+  const status = host.querySelector('[data-conversation-row="status"]')!;
+  expect(status.querySelector("[data-status-description]")?.textContent).toBe("provider: connection interrupted");
+  expect(status.querySelector("[data-character]")?.getAttribute("data-tone")).toBe("bad");
+  act(() => status.querySelector<HTMLButtonElement>(`button[aria-label="${ja("status.recovery")}"]`)!.click());
+  expect(open).toHaveBeenCalledTimes(2);
 });
 
 it("renders no selection, loading, and unsupported History without a fallback reader", () => {

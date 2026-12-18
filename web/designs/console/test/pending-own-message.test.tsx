@@ -1271,7 +1271,7 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
 });
 
 
-it.each(['idle', 'during a Run'] as const)('owner placement moves a send %s from the Outbox to its History row', async state => {
+it.each(['idle', 'during a Run'] as const)('owner placement shows a send %s only at its History row, with a fixed footer', async state => {
  const thread = 't', text = 'Write this once', operation = 'owner-placement-send', node = 'owner-placement-node', reply = '00000000-0000-4000-8000-000000000001';
  const host = document.createElement('div'); document.body.append(host);
  const f = await fixtureModel({ capabilities: ['history.window', 'history.window.placement'], route: 'analytics', announceMutations: false, ownerResponds: call => call.command !== 'history.window', configure(db) {
@@ -1303,7 +1303,11 @@ it.each(['idle', 'during a Run'] as const)('owner placement moves a send %s from
      const call = await send;
      f.t.announce(call.id, operation); f.t.ok(call.id, { thread_id: thread, message_id: node });
    });
-   expect(host.querySelector('[data-conversation-outbox]')?.textContent).toContain(text);
+   // Without a Core position the send is not shown in History, and nothing is added above the composer (#539).
+   const chrome = () => [...host.querySelector('.conversation-column-chrome')!.children];
+   const footer = chrome();
+   expect(host.querySelector('.scroll')?.textContent ?? '').not.toContain(text);
+   expect(host.querySelector('[data-conversation-row="held"]')).not.toBeNull();
    expect(host.querySelector(`[data-node="${node}"]`)).toBeNull();
    const row = (id: string) => host.querySelector(`[data-node="${id}"]`);
    const writing = (id: string) => row(id)?.querySelector('[data-live-overlay]');
@@ -1330,7 +1334,7 @@ it.each(['idle', 'during a Run'] as const)('owner placement moves a send %s from
        gap: false, deltas: [{ offset: 0, reasoning: false, text: draft }] });
    });
    try { await textVisible.promise; } finally { textVisible.stop(); }
-   expect(host.querySelector('[data-conversation-outbox]')?.textContent).toContain(text);
+   expect(chrome()).toEqual(footer);
    const placed = window([operation], reply);
    const placedVisible = mounted(() => !!row(node));
    const user = { node_id: node, kind: 'user', selection: { ordinal: 0 }, provenance: { sender: { kind: 'human' } } } as const;
@@ -1341,7 +1345,7 @@ it.each(['idle', 'during a Run'] as const)('owner placement moves a send %s from
      ], placement: { instance_id: 'i1', read_sequence: 3, live: { reply_id: reply, position: { revision: 1, ordinal: 1 } }, outstanding_inputs: [{ client_operation_id: operation, position: { node_id: node, ordinal: 0 } }] } });
    });
    try { await placedVisible.promise; } finally { placedVisible.stop(); }
-   expect(host.querySelector('[data-conversation-outbox]')).toBeNull();
+   expect(chrome()).toEqual(footer);
    const userShell = row(node);
    const liveShell = row(reply);
    expect(userShell).not.toBeNull();
