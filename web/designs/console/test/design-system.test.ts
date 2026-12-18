@@ -259,6 +259,13 @@ it("makes both ConversationRow rows size-touch under coarse pointers with a size
   expect(block).toMatch(/\.conversation-line \.btn-icon\{width:var\(--size-touch\)\}/);
 });
 
+it("makes Menu items size-touch under coarse pointers, owned by Menu style.css and nowhere else (#559)", () => {
+  const menu = "../system/components/Menu/style.css";
+  expect(systemSources[menu]).toContain("@media (any-pointer:coarse){.menu-item:is(button,a){min-height:var(--size-touch)}}");
+  const owners = Object.entries(systemSources).filter(([path, source]) => path.endsWith(".css") && /\.menu-item[^{}]*\{[^{}]*--size-touch/.test(source)).map(([path]) => path);
+  expect(owners).toEqual([menu]);
+});
+
 it("keeps the shell layout bounds in step with the docking breakpoint written in layout.css", async () => {
   const { DOCK_MIN_APP_WIDTH } = await import("../system/layout");
   expect(systemSources["../system/layout.css"]).toContain(`@container app (width < ${DOCK_MIN_APP_WIDTH}px)`);
