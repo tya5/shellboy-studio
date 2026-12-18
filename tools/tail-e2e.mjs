@@ -234,6 +234,16 @@ try {
     });
   };
   const state = () => evaluate(readState);
+  // Diagnostic only (#579): every mounted viewport slot in DOM order, message or not. The follow range counts
+  // slots, so a slot that one view has and the other lacks moves which rows are mounted.
+  const readSlots = () => Array.from(document.querySelectorAll('.convo .scroll [data-viewport-key]')).map(slot => ({
+    key: slot.dataset.viewportKey,
+    kind: slot.querySelector('.msg') ? 'message' : slot.dataset.workItemKey ? 'work' : slot.querySelector('[data-item-heading]') ? 'heading' : slot.className,
+    node: slot.dataset.node,
+    hidden: slot.hidden || slot.getClientRects().length === 0,
+    height: Math.round(slot.getBoundingClientRect().height),
+    text: (slot.innerText ?? '').trim().replace(/\s+/g, ' ').slice(0, 60),
+  }));
   const capture = async name => {
     if (!captures) return;
     const { data } = await call('Page.captureScreenshot', { format: 'png' });
@@ -414,7 +424,7 @@ try {
     const [user, answer] = ${JSON.stringify([user, answer])};
     const first = view.findIndex(row => row.node === user.node && row.text === user.text);
     const last = view.findIndex(row => row.node === answer.node && row.text === answer.text);
-    return first >= 0 && first < last && view;
+    return first >= 0 && first < last && { view, slots: (${readSlots})() };
   })`, true, uniqueContextId);
   const rendered = view => view.map(({ header, text }) => ({ header, text }));
   await call('Page.enable');
@@ -632,14 +642,14 @@ try {
     if (trimmed) assert(!saved.path.some(item => item.node_id === trimmed), 'compaction must remove the selected prefix');
     const published = uniqueContextId => waitPublished({ node: saved.user, text: message }, { node: saved.answer, text: answer }, uniqueContextId);
     enter(`${scenario}: render exact saved nodes live`);
-    const live = await published();
+    const { view: live, slots: liveSlots } = await published();
     if (scenario === 'stream' && !toolPreviewRepro) {
       assert.equal(saved.source, 'image', 'the held send must adopt from the committed History image');
       assert.equal(historyReadCount, readsBeforeRelease, 'covered adoption must not send a History window request');
     }
     enter(`${scenario}: reload and render the same saved nodes`);
-    const reloaded = await observeReload(published);
-    assert.deepEqual(rendered(live), rendered(reloaded), 'visible live conversation sequence differs from fresh reload');
+    const { view: reloaded, slots: reloadedSlots } = await observeReload(published);
+    assert.deepEqual(rendered(live), rendered(reloaded), `visible live conversation sequence differs from fresh reload; mounted slots live ${JSON.stringify(liveSlots)} reload ${JSON.stringify(reloadedSlots)}`);
     console.log(`${scenario}: fresh reload contains the saved send and answer; live matches`);
   }
   if (toolPreviewRepro) {
