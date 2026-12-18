@@ -10,7 +10,7 @@ export default { title: 'Console/ThreadItem', component: ThreadItem } satisfies 
 type Story = StoryObj;
 const noop = () => {};
 const row = { href: '#thread', depth: 0, status: 'running', statusLabel: 'Running', title: 'Review the populated catalogue and its long model names', current: false } as const;
-const fold = { label: 'Child Threads', count: countFact(12), running: countFact(1), awaiting: countFact(2), onToggle: noop };
+const fold = { label: 'Child Threads', count: countFact(12), running: countFact(1), awaiting: countFact(2), urgency: 'awaiting' as const, onToggle: noop };
 const menu: ComponentProps<typeof ThreadItem>['menu'] = { label: 'Thread actions', entries: [{ key: 'archive', label: 'Archive', icon: 'action.archive', onSelect: noop }] };
 const sidebar = (children: ComponentChildren) => <OverlayHost><div class="side-list" style={{ inlineSize: 'min(100%, var(--size-sidebar))' }}>{children}</div></OverlayHost>;
 
@@ -22,7 +22,7 @@ export const Loading: Story = { render: () => sidebar(<><ThreadItem {...row} sid
 export const Refused: Story = { render: () => sidebar(<div role="tree" aria-label="Threads"><ThreadItem {...row} sidebar linkId="refused-parent" treePosition={{ setsize: 1, posinset: 1 }} childrenFold={{ ...fold, open: true }} group={<div role="group" aria-label={row.title}><div role="status">Could not load more child Threads.</div><ThreadItemContinuation tabIndex={-1} aria-level={2} aria-setsize={-1} aria-posinset={1}>Retry</ThreadItemContinuation></div>} /></div>) };
 export const Reconnecting: Story = { render: () => sidebar(<><ThreadItem {...row} sidebar childrenFold={{ ...fold, open: true }} /><div role="status">Waiting for Core to reconnect.</div></>) };
 
-export const Uncounted: Story = { render: () => sidebar(<ThreadItem {...row} sidebar age="12m" childrenFold={{ ...fold, count: undefined, running: undefined, awaiting: undefined, open: false }} />) };
+export const Uncounted: Story = { render: () => sidebar(<ThreadItem {...row} sidebar age="12m" childrenFold={{ ...fold, count: undefined, running: undefined, awaiting: undefined, urgency: undefined, open: false }} />) };
 function ThreadSelection() {
   const [checked, setChecked] = useState(true);
   return sidebar(<ThreadItem {...row} sidebar age="12m" beforeLink={<RowCheckbox label={`Select ${row.title}`} checked={checked} onToggle={() => setChecked(!checked)} />} />);

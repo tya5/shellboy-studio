@@ -39,5 +39,29 @@ it.each([
   expect(projectThread(row)).toMatchObject({ awaiting, attention });
   const awaitingChild = sidebarTree({ pages: new Map(), pins: [], pinIds: [], listed: [summary("p", { has_children: true }), summary("t", { parent_thread_id: "p", ...extra })],
     archived: [], flat: false, visible: true, closed: [], open: [], allMore: false, archiveMore: false });
-  expect(awaitingChild.groups.find(band => band.key === "all")?.roots[0]?.awaiting ?? 0).toBe(attention === "awaiting" ? 1 : 0);
+  expect(awaitingChild.groups.find(band => band.key === "all")?.roots[0]?.awaiting.count).toBe(attention === "awaiting" ? 1 : 0);
+});
+
+// Studio issue 558, A8: child totals are a lower bound on a partial child page, and the chip urgency is projected.
+it.each([
+  ["complete page", false, undefined, { count: 1, exact: true }, "awaiting"],
+  ["partial page", true, undefined, { count: 1, exact: false }, "awaiting"],
+  ["partial nested page", "nested", undefined, { count: 1, exact: false }, "awaiting"],
+  ["nothing awaiting, running known", false, 2, { count: 0, exact: true }, "running"],
+  ["nothing awaiting, zero running", false, 0, { count: 0, exact: true }, undefined],
+] as const)("child totals: %s", (_, partial, running, awaiting, urgency) => {
+  const key = (...parts: string[]) => JSON.stringify(parts);
+  const parent = summary("parent", { has_children: true });
+  const middle = summary("middle", { parent_thread_id: "parent", has_children: true });
+  const asking = summary("asking", { parent_thread_id: partial === "nested" ? "middle" : "parent", awaiting_named_count: running === undefined ? 1 : 0 });
+  const page = (owner: string, rows: ReturnType<typeof summary>[], open: boolean): ChildPageState => ({ parent: fixtureThread(owner), rows, items: rows.map(row => row.thread_id), loaded: true, loading: false, stale: false, loadingMore: false, error: undefined, nextCursor: open ? "next" : undefined, partial: open, complete: !open } as ChildPageState);
+  const pages = new Map(partial === "nested"
+    ? [[childPageKey("parent", "exclude"), page("parent", [middle], false)], [childPageKey("middle", "exclude"), page("middle", [asking], true)]]
+    : [[childPageKey("parent", "exclude"), page("parent", [asking], partial === true)]]);
+  const totals = new Map(running === undefined ? [] : [[childPageKey("parent", "exclude"), { count: 1, running }]]);
+  const tree = sidebarTree({ pages, totals, pins: [], pinIds: [], listed: [parent], archived: [], flat: false, visible: true, closed: [],
+    open: [key("all", "parent"), key("all", "parent", "middle")], allMore: false, archiveMore: false });
+  const root = tree.groups.find(band => band.key === "all")!.roots[0]!;
+  expect(root.awaiting).toEqual(awaiting);
+  expect(root.urgency).toBe(urgency);
 });

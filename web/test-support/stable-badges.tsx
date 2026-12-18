@@ -74,7 +74,7 @@ Object.assign(window, {
     const fact = countFact(Number.MAX_SAFE_INTEGER, false);
     render(<OverlayHost key={`${depth}:${mask}`}><main style={{ container: "app / inline-size" }}><div class="side-list" style={{ inlineSize: innerWidth < 500 ? "100%" : "var(--size-sidebar)" }}><ThreadItem
       sidebar unread current={selected} href="#thread" title={title} depth={depth} age="12m" status={mask & 4 ? "running" : "idle"} statusLabel={mask & 4 ? "Running" : "Idle"}
-      pending={mask & 2 ? fact : undefined} childrenFold={mask & 1 ? { label: "Child Threads", count: fact, awaiting: mask & 8 ? fact : undefined, running: mask & 4 ? fact : undefined, open: false, onToggle: noop } : undefined}
+      pending={mask & 2 ? fact : undefined} childrenFold={mask & 1 ? { label: "Child Threads", count: fact, awaiting: mask & 8 ? fact : undefined, running: mask & 4 ? fact : undefined, urgency: mask & 8 ? "awaiting" : mask & 4 ? "running" : undefined, open: false, onToggle: noop } : undefined}
       menu={{ label: "Thread actions", entries: [{ key: "archive", label: "Archive", icon: "action.archive", onSelect: noop }] }} />
       <AppSidebarBand label="This Studio" count={countFact(99)} t={t} loading={false} open={false} onFold={noop} />
     </div></main></OverlayHost>, root);
@@ -98,7 +98,7 @@ Object.assign(window, {
       countShown: countText(count).text === '99', refreshEnabled: !(refresh as HTMLButtonElement).disabled };
   },
   cappedTree() {
-    const childrenFold = { label: "Child Threads", count: undefined, awaiting: undefined, running: undefined, open: true, onToggle: noop };
+    const childrenFold = { label: "Child Threads", count: undefined, awaiting: undefined, running: undefined, urgency: undefined, open: true, onToggle: noop };
     const node = (depth: number, group?: ComponentChildren) => <ThreadItem sidebar current={false} href="#thread" linkId={`deep-${depth}`} title={`Thread ${depth}`} depth={depth} treePosition={{setsize: 1, posinset: 1}} status={undefined} statusLabel="" childrenFold={childrenFold} group={group}/>;
     render(<div class="side-list" style={{ inlineSize: "var(--size-sidebar)" }}>{node(0)}{node(4, <div role="group">{node(5)}<ThreadItemLoadingRows rows={1}/><ThreadItemContinuation aria-level={6}>More</ThreadItemContinuation></div>)}</div>, root);
     const parent = root.querySelector('[aria-level="5"]')!;
@@ -225,7 +225,7 @@ Object.assign(window, {
       <div data-case="band" style={{ inlineSize: innerWidth < 500 ? "100%" : "var(--size-sidebar)" }}><AppSidebarBand label={local("owners.local")} count={fact} lang={locale} t={local} loading={false} open={false} onFold={noop} /></div>
       <div data-case="nav"><NavItem href="#inbox" role="panel.reply_needed" label="Inbox" current={false} count={fact} /></div>
       <div data-case="thread"><ThreadItem title="Unread stays bold" href="#thread" depth={0} current={false} sidebar unread pending={fact}
-        status="running" statusLabel="Running" age="12m" childrenFold={{ locale, label: "Child Threads", count: fact, awaiting: fact, running: fact, open: false, onToggle: noop }} /></div>
+        status="running" statusLabel="Running" age="12m" childrenFold={{ locale, label: "Child Threads", count: fact, awaiting: fact, running: fact, urgency: "awaiting", open: false, onToggle: noop }} /></div>
       <div data-case="question"><QuestionItem locale={locale} title="Question title" question="Question text" count={fact} age="15m" current={false} onClick={noop} /></div>
       <div data-case="header"><ConversationHeader title={<button>Conversation title</button>} label="Actions" entries={[]}
         status={wideStatus ? <StatusMark shell status="completed" label={longStatus} word={innerWidth > 500} /> : undefined} actions={<button>Stop</button>} /></div>
