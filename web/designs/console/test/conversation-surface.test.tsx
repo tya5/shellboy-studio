@@ -110,7 +110,7 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
   const headerModel: Parameters<typeof ThreadHeader>[0]["model"] = {
     t: model.t, data: model.data,
     selectedRow: signal({ summary: summary("lead", { title: "Lead" }), status: undefined, depth: 0, childCount: 0,
-      parentTitle: undefined, pending: 0, pendingExact: true }),
+      parentTitle: undefined, attention: undefined, awaiting: undefined }),
   };
   const actions: Parameters<typeof ThreadHeader>[0]["actions"] = { run: unexpected, claimFeedback: unexpected, scope: { key: 1, admit: unexpected } };
   const show = (scope: { instance?: string; thread?: string }, instance = "selected") => act(() => render(<OverlayHost>

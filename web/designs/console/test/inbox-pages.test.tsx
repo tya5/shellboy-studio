@@ -189,3 +189,26 @@ it("keeps a linked request's status while the human list re-reads (#530)", async
     expect(status()).toBe(model.t.value("panel.requestUnavailable"));
   } finally { model.dispose(); }
 });
+
+// Studio issue 558, fact #1: the sidebar row, the Inbox question row and threadAttention read one count.
+it("counts a Thread's open questions the same in the sidebar and the Inbox", async () => {
+  const { threadAttention } = await import("../../../ui-core/src/threads");
+  const facts = { absent: {}, exact: { awaiting_named_count: 3 }, lower: { awaiting_named_count: 17, awaiting_named_count_exact: false } } as const;
+  const { model, t, db } = await fixtureModel({ route: "inbox", realPending: true, configure: db => {
+    for (const [id, extra] of Object.entries(facts)) db.threads[id] = summary(id, { title: `Thread ${id}`, ...extra }) as typeof db.threads[string];
+    db.replies = Object.keys(facts).map(id => pendingReply(`q-${id}`, id, { kind: "name", name: "human" }, `Question for ${id}`));
+  } });
+  try {
+    const el = draw(model);
+    await act(async () => { await settle(t, db); });
+    const numeral = (evidence: ReturnType<typeof threadAttention>["awaiting"]) => evidence && evidence.count > 0 ? `${evidence.count}${evidence.exact ? "" : "+"}` : undefined;
+    const expected = { absent: undefined, exact: "3", lower: "17+" };
+    for (const id of Object.keys(facts) as (keyof typeof facts)[]) {
+      const projected = numeral(threadAttention(model.data.threadRows.value.get(id)!).awaiting);
+      const inbox = buttons(el).find(b => b.textContent?.includes(`Question for ${id}`))?.querySelector("[data-stable-value=count]")?.textContent || undefined;
+      const link = el.querySelector(`a[href="#/conversation/${id}"]`)?.getAttribute("aria-label") ?? undefined;
+      const sidebar = link?.match(/Questions: (\d+\+?)/)?.[1];
+      expect({ id, projected, inbox, sidebar }).toEqual({ id, projected: expected[id], inbox: expected[id], sidebar: expected[id] });
+    }
+  } finally { model.dispose(); }
+});

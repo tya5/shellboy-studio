@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import { summary } from "../../data/test/harness";
 import { childPageKey, type ChildPageState } from "../../data/src/store";
 import { sidebarTree } from "../src/sidebar";
+import { projectThread, threadAttention } from "../src/threads";
 
 it("uses the exact accepted child scope without admitting the pinned parent in All", () => {
   const key = (...parts: string[]) => JSON.stringify(parts);
@@ -24,4 +25,19 @@ it("uses the exact accepted child scope without admitting the pinned parent in A
   const flat = sidebarTree({ ...options, pins: [archived], archived: [archived], flat: true, open: [key("all", "parent")] });
   expect(flat.groups.map(group => [group.key, group.roots.map(node => node.row.thread_id)])).toEqual([["all", ["parent", "first", "nested", "second"]], ["archive", ["parent"]]]);
   expect(flat.demand.size).toBe(0);
+});
+
+// Studio issue 558, fact #1: the summary count with its own flag, never a loaded-page fallback.
+it.each([
+  ["count absent is unknown", {}, undefined, "running"],
+  ["exact count", { awaiting_named_count: 3 }, { count: 3, exact: true }, "awaiting"],
+  ["lower bound", { awaiting_named_count: 17, awaiting_named_count_exact: false }, { count: 17, exact: false }, "awaiting"],
+  ["exact zero", { awaiting_named_count: 0 }, { count: 0, exact: true }, "running"],
+] as const)("threadAttention: %s", (_, extra, awaiting, attention) => {
+  const row = summary("t", { activity: "running", ...extra });
+  expect(threadAttention(row)).toEqual({ status: "running", attention, awaiting });
+  expect(projectThread(row)).toMatchObject({ awaiting, attention });
+  const awaitingChild = sidebarTree({ pages: new Map(), pins: [], pinIds: [], listed: [summary("p", { has_children: true }), summary("t", { parent_thread_id: "p", ...extra })],
+    archived: [], flat: false, visible: true, closed: [], open: [], allMore: false, archiveMore: false });
+  expect(awaitingChild.groups.find(band => band.key === "all")?.roots[0]?.awaiting ?? 0).toBe(attention === "awaiting" ? 1 : 0);
 });
