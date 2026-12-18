@@ -7,7 +7,7 @@ mod fixture;
 use fixture::{Fixture, backend, request, request_path, socket_ready};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
-use std::{fs, path::Path, time::Duration};
+use std::{fs, path::Path};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{UnixListener, UnixStream},
@@ -44,15 +44,17 @@ async fn a_socket_peer_with_the_wrong_uid_is_refused_before_http() {
     let token = cancel.clone();
     let task =
         tokio::spawn(async move { shellboy_studio::team::serve(&config, token).await.unwrap() });
-    socket_ready(&front).await;
+    crate::common::hang::guard("the front socket", socket_ready(&front)).await;
     let mut peer = UnixStream::connect(&front).await.unwrap();
     let _ = peer
         .write_all(b"GET / HTTP/1.1\r\nHost: studio.example.test\r\nX-Team-Identity: alice\r\n\r\n")
         .await;
     let mut byte = [0];
-    let read = tokio::time::timeout(Duration::from_secs(5), peer.read(&mut byte))
-        .await
-        .unwrap();
+    let read = crate::common::hang::guard(
+        "the front to close the untrusted peer",
+        peer.read(&mut byte),
+    )
+    .await;
     assert!(
         matches!(read, Ok(0) | Err(_)),
         "untrusted peer received HTTP data: {read:?}"
@@ -69,7 +71,7 @@ async fn backend_maps_owner_startup_loss_and_recovery_without_rebinding() {
         hub::Hub,
         server::{ServerConfig, Shared, serve_team_backend},
     };
-    tokio::time::timeout(Duration::from_secs(10), async {
+    crate::common::hang::guard("the backend through owner startup loss and recovery", async {
         let f = Fixture::new();
         // SAFETY: geteuid takes no inputs and does not change process state.
         let uid = unsafe { libc::geteuid() };
@@ -135,7 +137,7 @@ async fn backend_maps_owner_startup_loss_and_recovery_without_rebinding() {
         await_connected(&front, &backend_path).await;
         front_cancel.cancel(); front_task.await.unwrap();
         back_cancel.cancel(); back_task.await.unwrap();
-    }).await.unwrap();
+    }).await;
 }
 
 async fn await_status(front: &Path, expected: u16) {
@@ -172,7 +174,7 @@ async fn await_connected(front: &Path, backend: &Path) {
 
 #[tokio::test]
 async fn resolver_admits_then_refuses_the_same_signed_in_member() {
-    tokio::time::timeout(Duration::from_secs(15), async {
+    crate::common::hang::guard("the resolver to admit and then refuse the member", async {
         let f = Fixture::new();
         let uid = unsafe { libc::geteuid() };
         let (front, owner, resolver, config) = (f.path("front"), f.path("owner"), f.path("lookup"), f.path("config"));
@@ -227,5 +229,5 @@ async fn resolver_admits_then_refuses_the_same_signed_in_member() {
         drop(ws);
         front_cancel.cancel(); task.await.unwrap();
         owner_cancel.cancel(); owner_task.await.unwrap();
-    }).await.unwrap();
+    }).await;
 }

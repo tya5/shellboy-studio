@@ -84,12 +84,9 @@ pub(super) async fn request_path(path: &Path, identity: Option<&str>, target: &s
     result
 }
 
+/// Callers bound this wait with their test's hang guard.
 pub(super) async fn socket_ready(path: &Path) {
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        while !path.exists() {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
+    while !path.exists() {
+        tokio::task::yield_now().await;
+    }
 }

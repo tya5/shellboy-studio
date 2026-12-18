@@ -37,9 +37,8 @@ async fn connect(
 
 async fn next(ws: &mut Ws) -> Value {
     loop {
-        let message = tokio::time::timeout(Duration::from_secs(10), ws.next())
+        let message = crate::common::hang::guard("the next frame", ws.next())
             .await
-            .expect("frame in time")
             .expect("socket open")
             .expect("ws ok");
         if let Message::Text(text) = message {
@@ -517,9 +516,7 @@ async fn a_lost_websocket_announcement_does_not_undo_or_repeat_the_owner_write()
     )
     .await;
     // The recipient loses the transport without consuming the queued announcement or result.
-    tokio::time::timeout(std::time::Duration::from_secs(5), applied.notified())
-        .await
-        .unwrap();
+    crate::common::hang::guard("the owner to apply thread.create", applied.notified()).await;
     drop(failed_delivery);
     let mut reconnected = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
     next_t(&mut reconnected, "hello").await;
@@ -561,8 +558,8 @@ async fn lost_gateway_announcement_reaches_client_escrow() {
     let (addr, state, cancel) = start(owner, false).await;
     let cookie = login(addr, &state).await;
     let mut command = tokio::process::Command::new("node");
-    let result = tokio::time::timeout(
-        std::time::Duration::from_secs(30),
+    let output = crate::common::hang::guard(
+        "the gateway escrow client witness",
         command
             .kill_on_drop(true)
             .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/web"))
@@ -577,9 +574,7 @@ async fn lost_gateway_announcement_reaches_client_escrow() {
     )
     .await;
     cancel.cancel();
-    let output = result
-        .expect("client witness watchdog")
-        .expect("start Node");
+    let output = output.expect("start Node");
     assert!(
         output.status.success(),
         "{}\n{}",
@@ -2067,37 +2062,37 @@ exit 93
         tokio::spawn(connection);
         sender.send_request(request).await.unwrap()
     }
-    let (origin, addr) = tokio::time::timeout(Duration::from_secs(5), async {
-        use tokio::io::AsyncReadExt;
-        tokio::select! {
-            byte = entered.read_u8() => assert_eq!(byte.unwrap(), b'x'),
-            exit = child.wait() => panic!("bundle server exited before Core serve: {exit:?}"),
-        }
-        let marker: Value =
-            serde_json::from_slice(&fs::read(settings.join("running.json")).unwrap()).unwrap();
-        let addr: std::net::SocketAddr = marker["address"].as_str().unwrap().parse().unwrap();
-        assert!(addr.ip().is_loopback());
-        let origin = format!("http://{addr}");
-        let response = http(
-            addr,
-            Request::get("/healthz")
-                .header(header::HOST, addr.to_string())
-                .body(Body::empty())
-                .unwrap(),
-        )
+    let (origin, addr) =
+        crate::common::hang::guard("verified HTTP while Core serve is still starting", async {
+            use tokio::io::AsyncReadExt;
+            tokio::select! {
+                byte = entered.read_u8() => assert_eq!(byte.unwrap(), b'x'),
+                exit = child.wait() => panic!("bundle server exited before Core serve: {exit:?}"),
+            }
+            let marker: Value =
+                serde_json::from_slice(&fs::read(settings.join("running.json")).unwrap()).unwrap();
+            let addr: std::net::SocketAddr = marker["address"].as_str().unwrap().parse().unwrap();
+            assert!(addr.ip().is_loopback());
+            let origin = format!("http://{addr}");
+            let response = http(
+                addr,
+                Request::get("/healthz")
+                    .header(header::HOST, addr.to_string())
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = axum::body::to_bytes(Body::new(response.into_body()), 256)
+                .await
+                .unwrap();
+            assert_eq!(
+                body.as_ref(),
+                marker["identity"].as_str().unwrap().as_bytes()
+            );
+            (origin, addr)
+        })
         .await;
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = axum::body::to_bytes(Body::new(response.into_body()), 256)
-            .await
-            .unwrap();
-        assert_eq!(
-            body.as_ref(),
-            marker["identity"].as_str().unwrap().as_bytes()
-        );
-        (origin, addr)
-    })
-    .await
-    .expect("verified HTTP must answer while Core serve is still starting");
     assert_eq!(
         fs::read_to_string(core.with_file_name("config-path")).unwrap(),
         config.to_str().unwrap()
@@ -2136,7 +2131,7 @@ exit 93
             expected: &str,
             mut matches: impl FnMut(&Value) -> bool,
         ) -> Value {
-            tokio::time::timeout(Duration::from_secs(15), async {
+            crate::common::hang::guard(expected, async {
                 loop {
                     let Message::Text(text) = ws.next().await.unwrap().unwrap() else {
                         continue;
@@ -2148,7 +2143,6 @@ exit 93
                 }
             })
             .await
-            .unwrap_or_else(|_| panic!("waiting for {expected}"))
         }
         fn is_phase(frame: &Value, phase: &str) -> bool {
             frame["t"] == "launcher_state" && frame["state"]["phase"] == phase
@@ -2183,9 +2177,8 @@ exit 93
             true
         );
         assert!(
-            tokio::time::timeout(Duration::from_secs(5), child.wait())
+            crate::common::hang::guard("the bundle server to exit after Quit", child.wait())
                 .await
-                .unwrap()
                 .unwrap()
                 .success()
         );
@@ -2330,10 +2323,10 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
                 ..State::starting()
             });
             put(&mut ws, maintenance(25, instance)).await;
-            let request = tokio::time::timeout(Duration::from_secs(2), requests.recv())
-                .await
-                .unwrap()
-                .unwrap();
+            let request =
+                crate::common::hang::guard("the maintenance admission request", requests.recv())
+                    .await
+                    .unwrap();
             let Request::Maintenance {
                 intent_id,
                 action,
@@ -2371,9 +2364,7 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
             )
             .await;
             assert!(matches!(
-                tokio::time::timeout(Duration::from_secs(2), requests.recv())
-                    .await
-                    .unwrap(),
+                crate::common::hang::guard("the restart request for the spawned instance", requests.recv()).await,
                 Some(Request::Lifecycle { action: Action::Restart, instance_id: Some(actual) }) if actual == instance
             ));
         }
@@ -2386,9 +2377,8 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
         assert_eq!(down["owner"], json!({"state":"unreachable"}));
         put(&mut ws, json!({"t":"launcher","action":"restart"})).await;
         assert!(matches!(
-            tokio::time::timeout(Duration::from_secs(2), requests.recv())
-                .await
-                .unwrap(),
+            crate::common::hang::guard("the restart request with no instance", requests.recv())
+                .await,
             Some(Request::Lifecycle {
                 action: Action::Restart,
                 instance_id: None
@@ -2404,17 +2394,18 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
         next_t(&mut ws, "result").await["response"]["result"]["accepted"],
         true
     );
-    tokio::time::timeout(Duration::from_secs(2), exit_requested.cancelled())
-        .await
-        .unwrap();
+    crate::common::hang::guard(
+        "Quit to request the desktop exit",
+        exit_requested.cancelled(),
+    )
+    .await;
     assert!(
         !cancel.is_cancelled(),
         "Quit must keep the handoff server alive during drain"
     );
     cancel.cancel();
-    tokio::time::timeout(Duration::from_secs(2), server)
+    crate::common::hang::guard("the handoff server to stop after cancel", server)
         .await
-        .unwrap()
         .unwrap()
         .unwrap();
     assert!(cancel.is_cancelled());

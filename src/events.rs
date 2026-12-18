@@ -806,9 +806,7 @@ mod tests {
             );
             cancel.cancel();
         };
-        tokio::time::timeout(Duration::from_secs(3), exercise)
-            .await
-            .unwrap();
+        crate::test_hang::guard("the reconnect exercise", exercise).await;
         observer.await.unwrap();
     }
 
@@ -924,11 +922,10 @@ mod tests {
             Some(data.path().to_owned()),
             None,
         );
-        tokio::time::timeout(Duration::from_secs(5), async {
+        crate::test_hang::guard("the observer to publish both handshake outcomes", async {
             tokio::join!(observer, exercise);
         })
-        .await
-        .expect("observer must publish both handshake outcomes");
+        .await;
     }
 
     #[tokio::test]
@@ -1011,10 +1008,12 @@ mod tests {
                 }
             },
         );
-        tokio::time::timeout(Duration::from_secs(5), async {
-            tokio::join!(observer, admission.run(&hub, &cancel), exercise);
-        })
-        .await
-        .expect("observer must reconnect before releasing the rich read");
+        crate::test_hang::guard(
+            "the observer to reconnect before releasing the rich read",
+            async {
+                tokio::join!(observer, admission.run(&hub, &cancel), exercise);
+            },
+        )
+        .await;
     }
 }

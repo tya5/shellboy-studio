@@ -1272,7 +1272,7 @@ mod tests {
             tungstenite::{Error, client::IntoClientRequest, error::ProtocolError},
         };
 
-        tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        crate::test_hang::guard("the routed requests and retired assignments", async {
             let f = Fixture::new();
             let uid = unsafe { libc::geteuid() };
             let (front_path, a, b, routes) = (f.path("front"), f.path("a"), f.path("b"), f.path("routes"));
@@ -1325,7 +1325,7 @@ mod tests {
             front_task.await.unwrap();
             a_task.await.unwrap();
             b_task.await.unwrap();
-        }).await.unwrap();
+        }).await;
     }
 
     fn resolver_fixture() -> (SocketDir, Arc<Front>, UnixListener, UnixListener) {

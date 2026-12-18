@@ -51,3 +51,8 @@ pub mod team;
 
 #[cfg(unix)]
 pub mod team_oidc;
+
+/// The one test hang guard (#565), shared with the integration tests.
+#[cfg(test)]
+#[path = "../tests/common/hang.rs"]
+pub(crate) mod test_hang;

@@ -237,13 +237,9 @@ mod tests {
                 .await
                 .unwrap();
             let mut bytes = Vec::new();
-            tokio::time::timeout(
-                std::time::Duration::from_secs(5),
-                stream.read_to_end(&mut bytes),
-            )
-            .await
-            .unwrap()
-            .unwrap();
+            crate::test_hang::guard("the asset response body", stream.read_to_end(&mut bytes))
+                .await
+                .unwrap();
             let split = bytes.windows(4).position(|x| x == b"\r\n\r\n").unwrap();
             let headers = std::str::from_utf8(&bytes[..split])
                 .unwrap()

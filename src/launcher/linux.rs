@@ -45,9 +45,6 @@ pub(super) enum PayloadOutcome {
     Retired,
 }
 
-#[cfg(test)]
-const RETIRE_REAP_SECS: u64 = 5;
-
 pub(super) async fn wait_for_payload(
     mut child: Child,
     retirement: super::desktop::Retirement,
@@ -157,13 +154,9 @@ mod tests {
             .args(["-c", "exit 0"])
             .spawn()
             .unwrap();
-        let status = tokio::time::timeout(
-            std::time::Duration::from_secs(RETIRE_REAP_SECS),
-            child.wait(),
-        )
-        .await
-        .expect("witness child did not exit before watchdog")
-        .unwrap();
+        let status = crate::test_hang::guard("the witness child to exit", child.wait())
+            .await
+            .unwrap();
         assert!(status.success());
         assert!(matches!(
             wait_for_payload(
