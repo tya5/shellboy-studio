@@ -531,10 +531,10 @@ describe("Conversation live text", () => {
     try {
       const el = draw(model);
       await act(async () => { const more = model.data.loadMoreThreads(); await settle(t, db); await more; });
-      const footer = () => el.querySelector(".conversation-status")?.textContent;
+      const footer = () => { const row = el.querySelector(".conversation-status")?.cloneNode(true) as Element | undefined; row?.querySelectorAll(".tooltip-bubble").forEach(bubble => bubble.remove()); return row?.textContent?.trim(); };
       const mark = () => [...el.querySelectorAll('[data-sidebar-row]')].find(row => row.querySelector('a[href*="lead"]'))?.querySelector('[data-status]')?.getAttribute('data-status');
       expect(footer()).toBe("");
-      expect(el.querySelector('.conversation-status [data-status="idle"]')?.getAttribute("aria-label")).toBe("No activity");
+      expect(el.querySelector('.conversation-status [role="img"]')?.getAttribute("aria-label")).toBe("No activity");
       expect(el.querySelector('[data-conversation-header] [data-status="idle"]')?.textContent).toBe("");
       expect(mark()).toBe("idle");
       for (const [activity, count, status] of [["awaiting_model", 0, "running"], ["tools", 0, "running"], ["completed", 1, "idle"], ["completed", 0, "idle"]] as const) {
@@ -552,8 +552,9 @@ describe("Conversation live text", () => {
         db.threads.lead = summary("lead", { ...db.threads.lead, activity, awaiting_named_count: 0 });
         await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: true, config_changed: false }); await settle(t, db); });
         const status = el.querySelector(".conversation-status")!;
-        expect(status.textContent).toContain(label);
-        expect(status.querySelector(".character-status")?.getAttribute("src")).toBe(characterAssets.error);
+        expect(status.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(label);
+        expect(status.querySelector(".character-status")?.getAttribute("data-character")).toBe("error");
+        expect(status.querySelector(".character-status")?.getAttribute("data-tone")).toBe("bad");
       }
     } finally { model.dispose(); }
   });
@@ -608,7 +609,7 @@ describe("Conversation live text", () => {
     }
     expect(box.textContent).toContain("word word word");
     expect(box.textContent).toContain("Writing");
-    expect(el.querySelector(".conversation-column-chrome > .conversation-status")?.textContent).toContain("Running");
+    expect(el.querySelector('.conversation-column-chrome > .conversation-status [role="img"]')?.getAttribute("aria-label")).toContain("Running");
     expect(box.querySelector(".conversation-status")).toBeNull();
     expect(el.querySelectorAll(".conversation-status")).toHaveLength(1);
   });
@@ -752,11 +753,18 @@ describe("Conversation", () => {
       model.openThread("broken");
       await (await import("../../../data/test/harness")).settle(t, db);
     });
-    const notice = el.querySelector(".dock .notice")!;
-    const diagnostic = notice.querySelector("[data-owner-diagnostic]")!;
+    // The status row carries the short reason and the actions; nothing is added above the composer (#539).
+    const status = el.querySelector('[data-conversation-row="status"]')!;
+    expect(el.querySelector(".dock .notice")).toBeNull();
+    expect(text(status.querySelector("[data-status-description]")!)).toBe("provider: connection interrupted");
+    expect([...el.querySelectorAll("button")].filter(button => text(button).trim() === "Retry").map(button => status.contains(button))).toEqual([true]);
+    // The full content is the first card of the Work tab, opened from the row.
+    act(() => status.querySelector<HTMLButtonElement>(`button[aria-label="${model.t.value("status.recovery")}"]`)!.click());
+    expect(model.panelTab.value).toBe("work");
+    const diagnostic = el.querySelector("#panel-page-work [data-recovery-detail] [data-owner-diagnostic]")!;
     expect(text(diagnostic)).toContain("provider: connection interrupted");
     expect(text(diagnostic)).toContain("Choose an action");
-    expect([...el.querySelectorAll("button")].filter(button => text(button).trim() === "Retry").map(button => notice.contains(button))).toEqual([true]);
+    expect(text(el.querySelector("#panel-page-work [data-recovery-detail]")!)).toContain(model.t.value("recovery.body"));
   });
   it("starts Usage only when shown and retains its lease across tab switches", async () => {
     const observers = new Map<Element, ResizeObserverCallback>();

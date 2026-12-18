@@ -47,11 +47,11 @@ export function PanelToggle({ t, opener }: { t: AppModel["t"]["value"]; opener: 
 
 type Reader = NonNullable<AppModel["longReader"]["value"]>;
 
-export function ConversationSurfaceView({ t, root, admitted, diagnostic, createThread, history, historyFallback, status, unconfirmed, composer,
+export function ConversationSurfaceView({ t, root, admitted, diagnostic, createThread, history, historyFallback, status, held, unconfirmed, composer,
   panel, panelView, panelCollapsed, panelBounds, resizePanel, sheetLabel, focusSheetClose,
   shellStop, closeShellStop, returnShellFocus, confirmShellStop }: {
   t: AppModel["t"]["value"]; root?: Ref<HTMLDivElement>; admitted: boolean; diagnostic?: Reader["diagnostic"]["value"];
-  createThread(): void; history?: ComponentChildren; historyFallback?: ComponentChildren; status: ComponentChildren; unconfirmed?: ComponentChildren; composer?: ComponentChildren;
+  createThread(): void; history?: ComponentChildren; historyFallback?: ComponentChildren; status: ComponentChildren; held?: ComponentChildren; unconfirmed?: ComponentChildren; composer?: ComponentChildren;
   panel?: ComponentChildren; panelView: ConversationPanel; panelCollapsed: boolean; panelBounds?: WidthBounds | undefined; resizePanel?: ((width: number) => void) | undefined;
   sheetLabel?: string | undefined; focusSheetClose: boolean;
   shellStop?: ShellStopTarget | undefined; closeShellStop(): void; returnShellFocus(): HTMLElement | null; confirmShellStop(executionId: string): void;
@@ -67,7 +67,7 @@ export function ConversationSurfaceView({ t, root, admitted, diagnostic, createT
           <Button variant="primary" onClick={createThread}>{t("action.new")}</Button>
         </EmptyState>}
         {status}
-        {admitted ? <>{unconfirmed}<div class="dock">{composer}</div></> : null}
+        {admitted ? <>{held}{unconfirmed}<div class="dock">{composer}</div></> : null}
         {"opener" in panelView && panelView.opener.slot === "footer" ? <div class="compact-panel-footer"><ShellFooter side="right"><PanelToggle t={t} opener={panelView.opener} /></ShellFooter></div> : null}
       </div>
     </div>

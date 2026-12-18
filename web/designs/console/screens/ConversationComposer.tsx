@@ -10,9 +10,9 @@ import { AreaNoteList, AreaNoteRow, Composer, ComposerAttachmentPicker, DraftFil
 import { Notice } from "../system/components/Notice";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 
-export function ConversationComposer({ model, start, context, allowStop = false, recovery, configurationRecovery, allowImages = false }: {
+export function ConversationComposer({ model, start, context, allowStop = false, configurationRecovery, allowImages = false }: {
   model: AppModel; allowImages?: boolean; start?: ComponentChildren; context?: ComponentChildren;
-  allowStop?: boolean; recovery?: ComponentChildren; configurationRecovery?: ComponentChildren;
+  allowStop?: boolean; configurationRecovery?: ComponentChildren;
 }) {
   const enabled = allowImages && model.data.desktop.value;
   const target = enabled ? model.composerTarget() : undefined;
@@ -30,12 +30,12 @@ export function ConversationComposer({ model, start, context, allowStop = false,
     remove={id => { if (target) model.pageDrafts.remove(target, id); }} removePath={() => { if (target) model.pageDrafts.removePath(target); }}
     read={() => model.pageDrafts.get(target).text} update={text => { if (target) model.pageDrafts.text(target, text); }}
     admission={text => model.localSendAdmission(text)} onSend={(text, onReserved) => target ? model.sendComposer(target, text) : model.send(text, onReserved)}
-    start={start} context={context} recovery={recovery} configurationRecovery={configurationRecovery} />;
+    start={start} context={context} configurationRecovery={configurationRecovery} />;
 }
 
 export function ConversationComposerView({ t, turn, allowStop, canStop, stopModel, send, pending, enabled, hasTarget, draft, local, coreBrowseReason,
   connected, ownSendBlocked, scope, corePicker, pick, remove: removeImage, removePath, read, update, admission, onSend,
-  start, context, recovery, configurationRecovery }: {
+  start, context, configurationRecovery }: {
   t: AppModel["t"]["value"]; turn: string | null | undefined; allowStop: boolean; canStop: boolean; stopModel(turn: string): void;
   send: AppModel["sendState"]["value"]; pending?: AppModel["pendingOwnMessage"]["value"];
   enabled?: boolean; hasTarget?: boolean; draft: ReturnType<AppModel["pageDrafts"]["get"]>; local?: boolean; coreBrowseReason?: ReturnType<typeof pathPickerUnavailable>;
@@ -43,7 +43,7 @@ export function ConversationComposerView({ t, turn, allowStop, canStop, stopMode
   corePicker(close: () => void, returnFocus: () => HTMLButtonElement | null): ComponentChildren;
   pick(files: readonly File[]): void; remove(id: number): void; removePath(): void; read(): string; update(text: string): void;
   admission: AppModel["localSendAdmission"]; onSend: ComponentProps<typeof Composer>["onSend"];
-  start?: ComponentChildren; context?: ComponentChildren; recovery?: ComponentChildren; configurationRecovery?: ComponentChildren;
+  start?: ComponentChildren; context?: ComponentChildren; configurationRecovery?: ComponentChildren;
 }) {
   const stop = {
     label: t("composer.stop"),
@@ -88,7 +88,6 @@ export function ConversationComposerView({ t, turn, allowStop, canStop, stopMode
   const status = (failure?.state === "unconfirmed" ? failure.reason ? `${t("composer.images.lost")} ${failure.reason}` : t("composer.images.lost") : failure?.reason);
   return <>
       {send.kind === "failed" ? <Notice tone="bad" actions={send.configuration ? configurationRecovery : undefined}><OwnerDiagnostic t={t} {...send.diagnostic} message={t("composer.failed", { message: send.message })} /></Notice> : null}
-      {recovery}
       {draft.images.some(row => row.state === "uploading") && <Notice tone="wait">{t("composer.images.uploading")}</Notice>}
       {picking && local && hasTarget && corePicker(() => setPicking(false), () => picker.current)}
       {status && <Notice tone={lost ? "wait" : "bad"}>{status}</Notice>}

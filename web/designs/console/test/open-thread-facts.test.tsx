@@ -44,6 +44,13 @@ function outsideList(db: FakeOwnerDb, extra: Record<string, unknown> = {}) {
 }
 
 const footer = (el: HTMLElement) => el.querySelector<HTMLElement>(".conversation-status")!;
+const statusWord = (el: HTMLElement) => footer(el).querySelector('[role="img"]')?.getAttribute("aria-label");
+const statusText = (el: HTMLElement) => footer(el).querySelector("[data-status-description]")?.textContent ?? "";
+/** The full recovery content is the first card of the right panel's Work tab, opened from the status row (#539). */
+function recoveryDetail(el: HTMLElement, label: string) {
+  act(() => footer(el).querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click());
+  return el.querySelector<HTMLElement>("#panel-page-work [data-recovery-detail]")!;
+}
 const retryButtons = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>("button")].filter(button => button.textContent?.trim() === "Retry");
 async function headerMenu(el: HTMLElement): Promise<string[]> {
   const trigger = el.querySelector<HTMLButtonElement>("[data-conversation-header] [aria-haspopup=menu]")!;
@@ -131,16 +138,18 @@ describe("Open Thread facts (#103)", () => {
       const el = draw(model);
       await act(async () => { await settle(t, db); });
       expect(model.data.listThreadIds.value).not.toContain("broken");
-      expect(footer(el).textContent).toContain("Recovery wait");
-      expect(el.querySelector("[data-owner-diagnostic]")?.textContent).toContain("provider: connection interrupted");
+      expect(statusWord(el)).toBe("Recovery wait");
+      expect(statusText(el)).toBe("provider: connection interrupted");
       expect(retryButtons(el)).toHaveLength(1);
-      expect(el.querySelector(".dock .notice")?.contains(retryButtons(el)[0]!)).toBe(true);
-      // The charge warning remains visible, and is associated with the Retry action.
-      const note = el.querySelector<HTMLElement>("[data-retry-note]")!;
+      expect(footer(el).contains(retryButtons(el)[0]!)).toBe(true);
+      expect(el.querySelector(".dock .notice")).toBeNull();
+      // The charge warning stays reachable in the Work tab's first card, not above the composer.
+      const detail = recoveryDetail(el, model.t.value("status.recovery"));
+      expect(detail.querySelector("[data-owner-diagnostic]")?.textContent).toContain("provider: connection interrupted");
+      const note = detail.querySelector<HTMLElement>("[data-retry-note]")!;
       expect(footer(el).contains(note)).toBe(false);
-      expect(el.querySelector(".dock .notice")?.contains(note)).toBe(true);
       expect(note.textContent).toBe(model.t.value("recovery.body"));
-      expect(retryButtons(el)[0]!.getAttribute("aria-describedby")).toBe(note.id);
+      expect(detail.textContent).toContain(model.t.value("recovery.continue"));
       expect(retryButtons(el)[0]!.hasAttribute("title")).toBe(false);
       expect(el.querySelector("[data-conversation-header] [data-status]")?.getAttribute("data-status")).toBe("error");
       const entries = await headerMenu(el);
@@ -163,9 +172,10 @@ describe("Open Thread facts (#103)", () => {
       } });
       const el = draw(model);
       try {
-        const notice = el.querySelector(".dock .notice");
-        expect(notice?.textContent).toContain(expected);
-        if (known) expect(notice?.textContent).not.toContain(generic);
+        expect(statusText(el)).toBe(expected);
+        const detail = recoveryDetail(el, translator(lang)("status.recovery"));
+        expect(detail.textContent).toContain(expected);
+        if (known) expect(detail.textContent).not.toContain(generic);
         expect(el.textContent).not.toContain("untrusted agent output");
       } finally { render(null, el); el.remove(); model.dispose(); model.data.stop(); }
     }
@@ -180,12 +190,19 @@ describe("Open Thread facts (#103)", () => {
     try {
       const el = draw(model);
       await act(async () => { await settle(t, db); });
-      const notice = el.querySelector(".dock .notice")!;
-      expect(notice.textContent).toContain("No request sent");
-      expect(notice.textContent).toContain(model.t.value("recovery.retryStopping"));
-      expect(notice.textContent).toContain(model.t.value("recovery.continue"));
-      expect(retryButtons(el)).toHaveLength(0);
-      const action = (label: string) => [...notice.querySelectorAll("button")].find(button => button.textContent?.trim() === label)!;
+      expect(el.querySelector(".dock .notice")).toBeNull();
+      expect(statusText(el)).toBe("No request sent");
+      // Retry stays in place, blocked, with its reason in the shared Tooltip as its description.
+      expect(retryButtons(el).map(button => button.getAttribute("aria-disabled"))).toEqual(["true"]);
+      const reason = document.getElementById(retryButtons(el)[0]!.getAttribute("aria-describedby")!);
+      expect(reason?.textContent).toBe(model.t.value("recovery.retryStopping"));
+      const detail = recoveryDetail(el, model.t.value("status.recovery"));
+      expect(detail.textContent).toContain("No request sent");
+      expect(detail.textContent).toContain(model.t.value("recovery.retryStopping"));
+      expect(detail.textContent).toContain(model.t.value("recovery.continue"));
+      await act(async () => { retryButtons(el)[0]!.click(); await settle(t, db); });
+      expect(t.calls("run.retry")).toHaveLength(0);
+      const action = (label: string) => [...footer(el).querySelectorAll("button")].find(button => button.textContent?.trim() === label)!;
       await act(async () => { action(model.t.value("recovery.changeModel")).click(); await settle(t, db); });
       const picker = [...el.querySelectorAll('[role="dialog"]')].find(dialog => dialog.getAttribute("aria-label") === model.t.value("model.change"));
       expect(picker?.textContent).toContain(model.t.value("model.note"));
@@ -205,7 +222,7 @@ describe("Open Thread facts (#103)", () => {
     try {
       const el = draw(model);
       await act(async () => { await settle(t, db); });
-      const stop = () => [...el.querySelectorAll<HTMLButtonElement>(".dock button")]
+      const stop = () => [...footer(el).querySelectorAll<HTMLButtonElement>("button")]
         .find(button => button.textContent?.trim() === model.t.value("action.stop"));
       const confirmation = () => document.querySelector('[role="alertdialog"]');
       act(() => stop()!.click());
@@ -229,7 +246,7 @@ describe("Open Thread facts (#103)", () => {
     try {
       const el = draw(model);
       await act(async () => { await settle(t, db); });
-      const stop = () => [...el.querySelectorAll<HTMLButtonElement>(".dock button")]
+      const stop = () => [...footer(el).querySelectorAll<HTMLButtonElement>("button")]
         .find(button => button.textContent?.trim() === model.t.value("action.stop"));
       const confirmation = () => document.querySelector('[role="alertdialog"]');
       act(() => stop()!.click());
@@ -269,9 +286,9 @@ describe("Open Thread facts (#103)", () => {
       const el = draw(model);
       await act(async () => { await settle(t, db); });
       expect(el.querySelector('[data-conversation-header] [data-status="error"]')).not.toBeNull();
-      expect(el.querySelector("[data-owner-diagnostic]")?.textContent).toContain("provider: connection interrupted");
+      expect(statusText(el)).toBe("provider: connection interrupted");
       expect(retryButtons(el)).toHaveLength(1);
-      expect(el.querySelector(".dock .notice")?.contains(retryButtons(el)[0]!)).toBe(true);
+      expect(footer(el).contains(retryButtons(el)[0]!)).toBe(true);
     } finally { model.dispose(); }
   });
 
@@ -280,9 +297,12 @@ describe("Open Thread facts (#103)", () => {
     try {
       const el = draw(model);
       await act(async () => { await settle(t, db); });
-      expect(el.querySelector("[data-owner-diagnostic]")?.textContent).toContain("provider: connection interrupted");
-      expect(retryButtons(el)).toHaveLength(0);
-      expect(el.querySelector("[data-retry-note]")).toBeNull();
+      expect(statusText(el)).toBe("provider: connection interrupted");
+      expect(retryButtons(el).map(button => button.getAttribute("aria-disabled"))).toEqual(["true"]);
+      const detail = recoveryDetail(el, model.t.value("status.recovery"));
+      expect(detail.querySelector("[data-owner-diagnostic]")?.textContent).toContain("provider: connection interrupted");
+      expect(detail.textContent).toContain(model.t.value("action.retryNoRun"));
+      expect(detail.querySelector("[data-retry-note]")).toBeNull();
     } finally { model.dispose(); }
   });
 
@@ -296,7 +316,7 @@ describe("Open Thread facts (#103)", () => {
         await settle(t, db);
       });
       expect(model.data.threadRows.value.has("broken")).toBe(true);
-      expect(footer(el).textContent).toContain("Recovery wait");
+      expect(statusWord(el)).toBe("Recovery wait");
       expect(el.querySelector("[data-conversation-header] [data-status]")?.getAttribute("data-status")).toBe("error");
     } finally { model.dispose(); }
   });
@@ -347,13 +367,13 @@ describe("Open Thread's own hint (#103, defect seen on main in #111)", () => {
       const sidebar = () => el.querySelector('.side-list a[href="#/conversation/lead"]')?.closest("[data-thread-row]")?.querySelector("[data-status]")?.getAttribute("data-status");
       const header = () => el.querySelector("[data-conversation-header] [data-status]")?.getAttribute("data-status");
       expect([sidebar(), header()]).toEqual(["idle", "idle"]);
-      expect(footer(el).querySelector('[data-status="idle"]')).not.toBeNull();
+      expect(footer(el).querySelector(".character-status")?.getAttribute("data-character")).toBe("neutral");
       const rowReads = t.calls("thread.list").length;
       db.threads.lead = summary("lead", { ...db.threads.lead, state: "running", activity: "tools" });
       await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); await settle(t, db); });
       expect(t.calls("thread.list").slice(rowReads).map(call => call.args)).toContainEqual({ thread_ids: ["lead"] });
       expect([sidebar(), header()]).toEqual(["running", "running"]);
-      expect(footer(el).querySelector('[data-status="idle"]')).toBeNull();
+      expect(footer(el).querySelector(".character-status")?.getAttribute("data-character")).toBe("thinking");
       expect(footer(el).querySelector(".character-status")?.hasAttribute("data-running")).toBe(true);
     } finally { model.dispose(); }
   });

@@ -1,8 +1,10 @@
 # Conversation surface
 
 Use `ConversationSurfaceView` as the screen-local Conversation layout. Supply
-one status for the surface, outside the scrolling History slot. Supply History,
-Composer and panel content for the admitted Thread only. Without admission, the
+one status row for the surface, outside the scrolling History slot. Supply
+History, the held row, Composer and panel content for the admitted Thread only.
+The status and held rows ([ConversationRow](../system/components/ConversationRow/README.md)) are the only rows
+between History and the composer, in that order. Without admission, the
 surface renders the no-selection action instead of mounting those slots.
 
 Use `ConversationHistoryView` for the loading, unsupported, or bound window
@@ -17,8 +19,8 @@ or body observation, or own phone visibility. The screen binding supplies those
 facts and callbacks, including return focus for the sheets.
 
 With footer Apps, the surface declares one composite extent for the fixed
-Conversation column: history placeholders, status and stop note, unconfirmed
-send, composer and its recovery/outbox/queue, and the compact panel opener.
+Conversation column: history placeholders, status row and stop note, held row, unconfirmed
+send, composer, and the compact panel opener.
 Put new in-flow neighbors of History in that block, not beside it. The bound
 History viewport declares its own minimum; its rows and banners scroll inside
 it. Out-of-flow announcements, diagnostics and inspector sheets are not part

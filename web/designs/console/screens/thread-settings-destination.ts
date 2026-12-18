@@ -49,6 +49,10 @@ export function useThreadSettingsDestination({ instance, thread, tab, requestedD
   }, [destination, requestedDestination, instance, thread, tab]);
   const clearDestination = () => dispatch({ type: "destination", destination: undefined });
   const openPhonePanelIfHidden = () => { if (panel.kind === "sheet-closed") panel.open(); };
+  const revealPanel = () => {
+    openPhonePanelIfHidden();
+    if (panel.kind === "docked" && panelCollapsed) onExpandDockedPanel?.();
+  };
   const [disclosure, setDisclosure] = useState<{ kind: "info" | "settings"; key: number }>();
   const openThreadPanel = (tab: "info" | "settings", field: SettingsDestination["field"] = "connection") => {
     setDisclosure(prev => ({ kind: tab, key: (prev?.key ?? 0) + 1 }));
@@ -57,13 +61,18 @@ export function useThreadSettingsDestination({ instance, thread, tab, requestedD
       dispatch({ type: "destination", destination: next });
     } else clearDestination();
     setTab("thread");
-    openPhonePanelIfHidden();
-    if (panel.kind === "docked" && panelCollapsed) onExpandDockedPanel?.();
+    revealPanel();
+  };
+  /** The Conversation footer rows open the Work tab: held messages and the full recovery content. */
+  const openWorkPanel = () => {
+    clearDestination();
+    setTab("work");
+    revealPanel();
   };
   useLayoutEffect(() => {
     if (!request) return;
     if (request.thread === thread && request.instance === instance) openThreadPanel("settings", request.field);
     binding?.consume();
   }, [request, thread, instance]);
-  return { destination, clearDestination, disclosure, openThreadPanel, openPhonePanelIfHidden };
+  return { destination, clearDestination, disclosure, openThreadPanel, openWorkPanel, openPhonePanelIfHidden };
 }

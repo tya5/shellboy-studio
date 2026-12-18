@@ -93,7 +93,7 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
     };
   } });
   const host = document.createElement("div");
-  const runtime = { model: f.model, visible: true, shown: true, jumpQueued() {}, artifactPlatform: undefined,
+  const runtime = { model: f.model, visible: true, shown: true, jumpQueued() { return false; }, artifactPlatform: undefined,
     disclosure: { kind: "info" as const, key: 1 } };
   const draw = (id: string) => act(() => render(
     <ConversationInspectorParts context={f.data.threadContext(id)} sections={[part]} runtime={runtime} />, host));
@@ -139,7 +139,7 @@ it.each([
     ];
   } });
   const host = document.createElement("div");
-  const runtime = { model: f.model, shown: true, visible: true, jumpQueued() {}, artifactPlatform: undefined };
+  const runtime = { model: f.model, shown: true, visible: true, jumpQueued() { return false; }, artifactPlatform: undefined };
   const context = f.data.threadContext("other");
   try {
     act(() => render(<ConversationInspectorParts context={context} sections={[part]} runtime={runtime} />, host));
@@ -167,7 +167,7 @@ it("switches the standalone Usage lease to B while Conversation A stays selected
     };
   } });
   const host = document.createElement("div");
-  const runtime = { model: f.model, shown: true, visible: true, jumpQueued() {}, artifactPlatform: undefined,
+  const runtime = { model: f.model, shown: true, visible: true, jumpQueued() { return false; }, artifactPlatform: undefined,
     disclosure: { kind: "info" as const, key: 1 } };
   const draw = (id: string) => act(() => render(
     <ConversationInspectorParts context={f.data.threadContext(id)} sections={["usage"]} runtime={runtime} />, host));
@@ -199,7 +199,7 @@ it("offers a named Requests continuation without inventing hidden rows", async (
     };
   } });
   const host = document.createElement("div");
-  const runtime = { model: f.model, shown: true, visible: true, jumpQueued() {}, artifactPlatform: undefined };
+  const runtime = { model: f.model, shown: true, visible: true, jumpQueued() { return false; }, artifactPlatform: undefined };
   const context = f.data.threadContext("other");
   const label = f.model.t.value("panel.heading.reply_needed");
   const more = f.model.t.value("panel.attachmentsMore");
@@ -232,7 +232,7 @@ it("publishes renewed Work labels independently of a held shell page", async () 
     db.shells.other = [shell("exec-b-old", "Old shell label")];
   } });
   const host = document.createElement("div");
-  const runtime = { model: f.model, shown: true, visible: true, jumpQueued() {}, artifactPlatform: undefined };
+  const runtime = { model: f.model, shown: true, visible: true, jumpQueued() { return false; }, artifactPlatform: undefined };
   const context = f.data.threadContext("other");
   const heldPage = f.t.request("shell.list", isBPage);
   try {
@@ -266,7 +266,7 @@ it("keeps Work loading, failure and partial coverage distinct from accepted empt
   try {
     const first = f.t.request("status", isWork);
     act(() => render(<ConversationInspectorParts sections={["work"]} context={f.data.threadContext("other")}
-      runtime={{ model: f.model, visible: true, shown: true, jumpQueued() {}, artifactPlatform: undefined }} />, host));
+      runtime={{ model: f.model, visible: true, shown: true, jumpQueued() { return false; }, artifactPlatform: undefined }} />, host));
     const call = await first;
     expect(section()?.querySelector('[role="status"]')?.textContent).toBe(t("common.loading"));
     expect(section()?.textContent).not.toContain(t("panel.emptyList"));
@@ -325,7 +325,7 @@ it("opens only negotiated Output subjects and settles the held first read", asyn
   try {
     const first = f.t.request("attachment.list", call => (call.args as { thread_id: string }).thread_id === "lead");
     act(() => render(<ConversationInspectorParts context={f.data.threadContext("lead")} sections={["outputs"]}
-      runtime={{ model: f.model, shown: true, visible: true, jumpQueued() {}, artifactPlatform: undefined }} />, host));
+      runtime={{ model: f.model, shown: true, visible: true, jumpQueued() { return false; }, artifactPlatform: undefined }} />, host));
     const call = await first;
     await published(host, t("common.loading"));
     expect(subject(t("artifact.band"))).toBeNull();
@@ -346,7 +346,7 @@ it("reopens Settings with a newer exact summary and publishes only the matching 
   } });
   const host = document.createElement("div");
   const context = f.data.threadContext(id);
-  const runtime = { model: f.model, visible: true, shown: true, jumpQueued() {}, artifactPlatform: undefined };
+  const runtime = { model: f.model, visible: true, shown: true, jumpQueued() { return false; }, artifactPlatform: undefined };
   const draw = () => render(<ConversationInspectorParts context={context} sections={["settings"]} runtime={runtime} />, host);
   const row = () => host.querySelector('[data-setting-id="thread.model"]');
   const observations: { dispose(): void }[] = [];

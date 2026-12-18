@@ -56,13 +56,11 @@ import { Cancel } from "../../../data/src/operations";
 import { RowMenu, RowMenuTrigger, useRowMenu } from "../system/components/useRowMenu";
 import type { SavedItemProjection } from "../../../ui-core/src/conversation-items";
 import { ConversationItems, type ConversationItem, type ConversationToolSummary } from "./ConversationItems";
-import { ConversationStatusView } from "./ConversationStatusView";
-export { statusCharacter } from "./ConversationStatusView";
+import { ConversationHeldView, ConversationStatusView } from "./ConversationStatusView";
 import { computed, effect } from "@preact/signals-core";
 import { memo } from "preact/compat";
 import { flushSync } from "preact/compat";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
-import { deliveryStateLabel } from "../../../ui-core/src/status";
 import { collectExecutionSteps, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatNumber, formatTokens, type UsageFacts, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
 import { SettingPathPicker, useThreadSettingsPanel, type RoutedThreadSetting, type SettingsDestination } from "./ThreadSettingsPanel";
 import { WindowedScroll } from "./WindowedScroll";
@@ -79,6 +77,7 @@ import { QuestionCard } from "../system/components/QuestionCard";
 import { RequestParties, type RequestParty } from "../system/components/RequestParties";
 import { StatusMark } from "../system/components/StatusMark";
 import { SummaryStrip } from "../system/components/SummaryStrip";
+import { Tooltip } from "../system/components/Tooltip";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { OutputLimitNotice as OutputLimitNoticeRow } from "../system/components/OutputLimitNotice";
 
@@ -365,17 +364,6 @@ function OwnSendContent({model,snapshot,plan,trailing,openThreadSettings}: {mode
     trailing={trailing} openThreadSettings={openThreadSettings}/>;
 }
 
-function ConversationOutbox({ model }: { model: AppModel }) {
-  const view = model.longReader.value?.acceptedView;
-  const snapshot = view?.current;
-  const messages = snapshot?.ownerPlacement && view?.isCurrent(snapshot) ? snapshot.displayPlan?.localRegion.localRows : undefined;
-  if (!messages?.length) return null;
-  return <div data-conversation-outbox="">{messages.map(message => <aside key={message.operationId} data-pending-own-message={message.operationId} data-pending-phase={message.phase} data-canonical-queued={message.messageId} tabIndex={-1}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.phase === "sending" || message.phase === "accepted" ? "composer.pending.waiting" : `composer.pending.${message.phase}`)} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
-    {message.heldAtAcceptance ? <div class="caption muted"><OwnerDiagnostic t={model.t.value} code="held" message={model.t.value("diagnostic.heldAtAcceptance")} hint={message.heldAtAcceptance.hint} operationId={message.heldAtAcceptance.operationId} /></div> : null}
-    <QueuedCancel model={model} id={message.messageId} />
-    {message.phase==="failed"?<><Button variant="ghost" disabled={!model.canResend(message)} reasonSlot disabledReason={model.t.value("composer.retryUnavailable")} onClick={()=>void model.resend(message)}>{model.t.value("action.retry")}</Button></>:null}</aside>)}</div>;
-}
-
 export function SavedWindowContent({ model, snapshot, openThreadSettings }: { model: AppModel; snapshot: WindowAcceptedSnapshot; openThreadSettings?: OpenThreadSettings }) {
   const handle = model.handle.value;
   const acceptedPlan = snapshot.displayPlan;
@@ -403,10 +391,18 @@ function ConnectionRecovery({ model }: { model: AppModel }) {
   return <><a class="nav-link" href={formatRoute({ view: "setup" })}>{t("setup.openConnection")}</a><External href={FIRST_SETUP_GUIDE}>{t("setup.guide")}</External></>;
 }
 
-export function ConversationStatus({ model }: { model: AppModel }) {
+export function ConversationStatus({ model, openWork }: { model: AppModel; openWork?: () => void }) {
   const row = model.selectedRow.value;
-  return <ConversationStatusView t={model.t.value} lang={model.lang.value} activity={row?.summary.activity} status={row?.status}
-    interruptedByShutdown={row?.summary.latest_run_stop_reason === "app_shutdown"} work={model.work.value} clock={model.now} />;
+  const recovery = model.recovery.value;
+  const t = model.t.value;
+  return <ConversationStatusView t={t} lang={model.lang.value} activity={row?.summary.activity} status={row?.status}
+    interruptedByShutdown={row?.summary.latest_run_stop_reason === "app_shutdown"} work={model.work.value} clock={model.now}
+    recovery={recovery ? { reason: recovery.agentFailureReason ? t(`recovery.agentFailure.${recovery.agentFailureReason}`) : recovery.message ?? "",
+      actions: <RecoveryActions model={model} />, open: openWork } : undefined} />;
+}
+
+function ConversationHeld({ model, openWork }: { model: AppModel; openWork: () => void }) {
+  return <ConversationHeldView t={model.t.value} lang={model.lang.value} work={model.work.value} open={openWork} />;
 }
 
 type RunStopTarget = { runId: string; opener: HTMLElement };
@@ -429,22 +425,34 @@ function RecoveryStop({ model, action }: { model: AppModel; action: RecoveryRunT
   </>;
 }
 
-function RecoveryNotice({ model }: { model: AppModel }) {
+/** The recovery wait's actions in the status row; a blocked Retry keeps its reason in the shared Tooltip. */
+function RecoveryActions({ model }: { model: AppModel }) {
   const recovery = model.recovery.value;
   const t = model.t.value;
-  const note = useId();
+  const reason = useId();
   if (!recovery) return null;
   const { retry, stop, changeModel } = recovery;
-  return <Notice tone="wait" title={t("status.recovery")} actions={<>
-    {"target" in retry ? <Button aria-describedby={note} onClick={() => void model.retryRecovery(retry.target)}>{t("action.retry")}</Button> : null}
+  return <>
+    {"target" in retry ? <Button onClick={() => void model.retryRecovery(retry.target)}>{t("action.retry")}</Button>
+      : <Tooltip label={t(retry.reason)} descriptionId={reason}><Button aria-disabled aria-describedby={reason}>{t("action.retry")}</Button></Tooltip>}
     {stop ? <RecoveryStop key={JSON.stringify([stop.ownerId, stop.runId])} model={model} action={stop} /> : null}
     {changeModel ? <Button variant="ghost" onClick={() => model.changeRecoveryModel(changeModel)}>{t("recovery.changeModel")}</Button> : null}
-    {recovery.configuration ? <ConnectionRecovery model={model} /> : null}
-  </>}>
-    <OwnerDiagnostic t={t} {...recovery}
-      message={recovery.agentFailureReason ? t(`recovery.agentFailure.${recovery.agentFailureReason}`) : recovery.message} />
-    {"reason" in retry ? <div>{t(retry.reason)}</div> : <div id={note} data-retry-note>{t("recovery.body")}</div>}
-    <div>{t("recovery.continue")}</div>
+  </>;
+}
+
+/** The full recovery content, first in the Work tab: diagnosis, re-billing note and what continues the Thread. */
+function RecoveryDetail({ model }: { model: AppModel }) {
+  const recovery = model.recovery.value;
+  const t = model.t.value;
+  if (!recovery) return null;
+  const { retry } = recovery;
+  return <Notice tone="wait" title={t("status.recovery")} actions={recovery.configuration ? <ConnectionRecovery model={model} /> : undefined}>
+    <div data-recovery-detail="">
+      <OwnerDiagnostic t={t} {...recovery}
+        message={recovery.agentFailureReason ? t(`recovery.agentFailure.${recovery.agentFailureReason}`) : recovery.message} />
+      {"reason" in retry ? <div>{t(retry.reason)}</div> : <div data-retry-note>{t("recovery.body")}</div>}
+      <div>{t("recovery.continue")}</div>
+    </div>
   </Notice>;
 }
 
@@ -875,15 +883,6 @@ function contextCommandsViewSection({ t, state, disconnected, rows = [], more }:
     count: state.loaded ? countFact(state.items.length, state.complete === true) : undefined } };
 }
 
-function QueuedConversationMessages({ model }: { model: AppModel }) {
-  const t = model.t.value;
-  const own = new Set(model.acceptedOwnMessages.value.map(row => row.messageId));
-  return <>{model.work.value.pending.filter(row => !own.has(row.id)).map(row => <aside key={row.id} data-canonical-queued={row.id} tabIndex={-1}>
-    <Message bot={false} who={t("work.pending")} text={row.label} at={deliveryStateLabel(t, row.state)} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} />
-    <QueuedCancel model={model} id={row.id} />
-  </aside>)}</>;
-}
-
 function QueuedCancel({ model, id }: { model: AppModel; id: string | undefined }) {
   const row = model.work.value.pending.find(item => item.id === id);
   if (!row) return null;
@@ -1131,7 +1130,7 @@ function acceptedCount(n: number, complete: boolean) {
   return complete || n ? countFact(n, complete) : undefined;
 }
 
-function RightPanel({ model, context, layout, layoutContext, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { context: ThreadContext; layout: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; jumpQueued(id: string): void; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
+function RightPanel({ model, context, layout, layoutContext, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { context: ThreadContext; layout: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; jumpQueued(id: string): boolean; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
   const t = model.t.value;
   const selected = model.panelTab.value;
   const owner = model.data.owner.value;
@@ -1191,7 +1190,7 @@ type InspectorRuntimeValue = {
   settings?: readonly InspectorSection[];
   removal?: AttachmentListControls;
   attachmentHeading?: Ref<HTMLHeadingElement>;
-  jumpQueued(id: string): void; artifactPlatform: ReturnType<typeof useArtifactReveal>;
+  jumpQueued(id: string): boolean; artifactPlatform: ReturnType<typeof useArtifactReveal>;
 };
 const InspectorRuntime = createContext<InspectorRuntimeValue | undefined>(undefined);
 
@@ -1237,7 +1236,8 @@ function PublishedInspectorParts({ context, sections, runtime }: {
   return <>
     {sections.includes("settings") && settings?.details && settings.saved ? <InspectorSettingsScope key={JSON.stringify([instance ?? owner.state, context.threadId])}
       context={context} sections={sections} runtime={bound} details={settings.details} saved={settings.saved} action={settings.action} instance={instance} />
-    : <InspectorRuntime.Provider value={bound}><InspectorTab context={context} sections={sections} parts={inspectorParts} /></InspectorRuntime.Provider>}
+    : <InspectorRuntime.Provider value={bound}><InspectorTab context={context} sections={sections} parts={inspectorParts}
+      lead={live && sections.includes("work") ? <RecoveryDetail model={model} /> : undefined} /></InspectorRuntime.Provider>}
     <AttachmentRemovalOverlay {...removal.overlay} />
     <DefinitionListOverlay notices={service.overlay} /><DefinitionListOverlay notices={schedule.overlay} />
     {confirmationTarget && <RunStopConfirmation model={runtime.model} target={confirmationTarget}
@@ -1437,7 +1437,7 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
   const live = runtime.actions === context;
   const card = runtime.publication?.activity.work;
   const runId = runtime.publication?.activity.runId;
-  const open = (id: string, opener: HTMLButtonElement) => model.openInPanel({ kind: "step", id }, panelFocusReturn(opener), true);
+  const open = (id: string, opener: HTMLButtonElement, kind: "step" | "message" = "step") => model.openInPanel({ kind, id }, panelFocusReturn(opener), true);
   const rows: ListRowSpec[] = [];
   const modelStepTitle = t("work.modelResponding");
   const runLabel = card?.modelStep ? card.modelStep.model || modelStepTitle : undefined;
@@ -1464,7 +1464,7 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
       line2: !heldBy || row.startedAt ? { left: !heldBy ? { kind: "delivery", state: row.state } : undefined,
         right: row.startedAt ? { kind: "clock-time", iso: row.startedAt } : undefined } : undefined,
       control: executionId ? { kind: "icon", icon: "output.openDetails", label: t("panel.openExecution"), run: opener => { if (opener) open(executionId, opener); } } : undefined,
-      target: live ? { kind: "open", open: () => jumpQueued(row.id) } : { kind: "none" } });
+      target: live ? { kind: "open", open: opener => { if (!jumpQueued(row.id)) open(row.id, opener, "message"); } } : { kind: "none" } });
   }
   return { t, subject: "work", language: model.lang.value, clock: runtime.visible ? model.now : undefined, spec: {
     title: t("panel.liveWork"), count: card?.count, rows, state: card?.state ?? "loading",
@@ -1631,7 +1631,7 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
   }, [hasComposer]);
   const setSheetLabel = useCallback((label: string | undefined) => dispatch({ type: "sheet-label", label }), []);
   const owner = model.data.owner.value;
-  const { destination, clearDestination, disclosure, openThreadPanel, openPhonePanelIfHidden } = useThreadSettingsDestination({
+  const { destination, clearDestination, disclosure, openThreadPanel, openWorkPanel, openPhonePanelIfHidden } = useThreadSettingsDestination({
     instance: owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined, thread: handle?.threadId,
     tab: model.panelTab.value, requestedDestination, dispatch, panel: panelView, panelCollapsed,
     setTab: next => model.setPanelTab(next), onExpandDockedPanel,
@@ -1646,13 +1646,14 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
   const historyFallback = !win ? model.historySupport === "unsupported" ? "unsupported" : "loading" : undefined;
 
   const openSettings: OpenThreadSettings = field => openThreadPanel("settings", field);
+  // Only an own send that an older owner placed in History has a row to jump to; other held messages open their detail.
   const jumpQueued = (id: string) => {
+    const row = root.current?.querySelector<HTMLElement>(`.scroll [data-canonical-queued="${CSS.escape(id)}"]`);
+    if (!row) return false;
     if (panelView.kind === "sheet-open") flushSync(panelView.close);
-    const row = root.current?.querySelector<HTMLElement>(`[data-canonical-queued="${CSS.escape(id)}"]`);
-    if (row?.closest(".scroll")) {
-      row.focus({ preventScroll: true });
-      revealHistory.current?.(row);
-    } else row?.focus(); // The composer outbox is outside the History scrollport.
+    row.focus({ preventScroll: true });
+    revealHistory.current?.(row);
+    return true;
   };
   const closeShellStop = () => dispatch({ type: "shell-stop", target: undefined });
   return <RequestShellStop.Provider value={requestShellStop}>
@@ -1662,14 +1663,14 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
         <PhoneMessageActions.Provider value={phoneLayout}><OrderedHistory model={model} handle={handle} win={win} t={t} openThreadSettings={openSettings} reveal={revealHistory} /></PhoneMessageActions.Provider>
       </OpenPhonePanelIfHidden.Provider> : undefined}
       historyFallback={historyFallback && <ConversationHistoryView t={t} history={{kind: historyFallback}} />}
-      status={<ConversationStatus key="permanent-conversation-status" model={model} />}
+      status={<ConversationStatus key="permanent-conversation-status" model={model} openWork={openWorkPanel} />}
+      held={handle && <ConversationHeld model={model} openWork={openWorkPanel} />}
       unconfirmed={handle && <UnconfirmedSendNotice model={model} />}
-      composer={handle && <><ConversationOutbox model={model} /><QueuedConversationMessages model={model} /><ConversationComposer model={model} allowImages allowStop
+      composer={handle && <ConversationComposer model={model} allowImages allowStop
         configurationRecovery={<ConnectionRecovery model={model} />}
-        recovery={<RecoveryNotice key={handle.threadId} model={model} />}
         start={handle?.savedSettings.value ? <ModelPicker model={model} details={handle.savedSettings.value} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
         context={<>{ownerLabel && <span class="caption muted" data-composer-owner="">{ownerLabel}</span>}{context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}</>}
-      /></>}
+      />}
       panel={handle && <RightPanel key={handle.threadId} model={model} context={handle.context} layout={inspectorLayout} layoutContext={layoutContext} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
         jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} />}
       panelCollapsed={panelCollapsed} panelBounds={rightPanel} resizePanel={onPanelWidth}

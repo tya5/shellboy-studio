@@ -200,9 +200,12 @@ Hooks return data and handlers, and element bindings stay in their own render: s
 
 ### Conversation status artwork
 
-The permanent one-line Conversation footer shows the existing status artwork, activity, count, and elapsed time. Only the description may ellipsize. The Notice above the composer owns the saved recovery reason and applicable actions (Retry, Stop, and Change model). The charge warning wraps in the Notice and Retry references it with `aria-describedby`. Retry uses accepted recovery activity and the current Run from `thread.get`, not the merged attention mark or a Work slice. Sending a new instruction explicitly continues recovery.
+Two permanent one-line rows sit between History and the composer, both from the shared [ConversationRow](components/ConversationRow/README.md): the status row, then the held row. They have one fixed height and change only in place; nothing is added above the composer for a recovery wait or a held message (#539).
 
-The `ConversationCharacter` component owns running-only dot motion inside the existing artwork.
+- **Status row:** the status artwork, the running description or the short recovery reason (the only text that ellipsizes, full text in the shared Tooltip), then the running count and elapsed time. In a recovery wait its trailing slot holds the recovery actions Retry, Stop and Change model, and › opens the right panel's Work tab, whose first card holds the full content: the owner diagnostic, the charge warning or the reason Retry is unavailable, and that a new instruction continues. Retry uses accepted recovery activity and the current Run from `thread.get`, not the merged attention mark or a Work slice. Sending a new instruction explicitly continues recovery.
+- **Held row:** the same character slot (thinking still when messages are held, neutral when none), the newest held message, and its exact count before ›; the whole row opens the Work tab's pending list.
+
+The state word is not visible in either row; it is the character's accessible name and Tooltip. The `ConversationCharacter` component owns the artwork, the state-token tile and running-only dot motion.
 
 ## Shell panels
 
