@@ -5,7 +5,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { CallReply, RescueRequest, RescueState } from "../../../data/src";
 import { translator } from "../../../ui-core/src/i18n";
 import { RescueChat, type RescueChatView } from "../screens/RescueChat";
-import { AppRescue, AppRescuePlacement } from "../screens/app-rescue";
+import { AppRescue, AppRescueConversation, AppRescuePlacement } from "../screens/app-rescue";
+import { fixtureDb, fixtureModel } from "../../../ui-core/test/fixture";
+import { FakeTransport, settle } from "../../../data/test/harness";
 import { transitionRescueChat as step, type RescueChatState, type RescueIntent } from "../screens/rescue-chat-state";
 
 const t = translator("en");
@@ -113,4 +115,26 @@ it("does not attach late refusals to a newer request or an advanced launcher sta
   expect(step(close, { type: "result", rescue: { ...active, closing: true }, request: close.pending!, reply: refusing }).feedback).toBeUndefined();
   const open = intent({}, idle, "open");
   expect(step(open, { type: "result", rescue: active, request: open.pending!, reply: refusing }).feedback).toBeUndefined();
+});
+
+it("shows the Rescue conversation in the main app's language and follows a change of it", async () => {
+  const main = await fixtureModel({ lang: "ja" });
+  const transport = new FakeTransport();
+  host = document.body.appendChild(document.createElement("div"));
+  const root = host;
+  act(() => render(<AppRescueConversation main={main.model} session="rescue" thread="lead" transport={transport} />, root));
+  await act(async () => {
+    transport.open();
+    transport.push({ t: "hello", bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: ["history.window"] } } });
+    await settle(transport, fixtureDb());
+  });
+  const ja = translator("ja"), en = translator("en");
+  const placeholder = () => root.querySelector("textarea")?.getAttribute("placeholder");
+  expect(placeholder()).toBe(ja("composer.placeholder"));
+  expect(root.querySelector(`button[aria-label="${ja("composer.send")}"]`)).not.toBeNull();
+  expect(ja("composer.placeholder")).not.toBe(en("composer.placeholder"));
+  await act(async () => { main.model.lang.value = "en"; });
+  expect(placeholder()).toBe(en("composer.placeholder"));
+  render(null, root);
+  main.model.dispose(); main.data.stop();
 });
