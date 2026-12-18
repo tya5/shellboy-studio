@@ -742,7 +742,8 @@ describe("AppModel over the fake transport", () => {
 
   it("pending items come only from the adapter and mark their Thread", async () => {
     const empty = await fixtureModel();
-    expect(empty.model.pendingCount.value).toEqual({ count: 0, exact: true });
+    // No accepted cut is unknown, never an exact zero (Studio issue 558 step 4).
+    expect(empty.model.pendingCount.value).toBeUndefined();
     const { model } = await fixtureModel({ pending: fixturePendingAdapter() });
     expect(model.pendingCount.value).toEqual({ count: 2, exact: true });
   });

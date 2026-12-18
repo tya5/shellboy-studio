@@ -15,7 +15,7 @@ const t = translator("en");
 const question = { id: "question", threadId: "lead", question: "Synthetic question", askedAt: undefined, recipient: "human", sender: undefined };
 const empty: InboxViewState = {
   t, titles: new Map(), directory: { items: [], loading: false, complete: true },
-  human: { items: [], complete: true, loaded: true, loading: false, error: undefined, hasMore: false, loadingMore: false },
+  human: { items: [], complete: true, loaded: true, loading: false, error: undefined, hasMore: false, loadingMore: false, count: { count: 0, exact: true } },
   groups: [], held: [], canCancel: true, canDiscard: true, canRecover: true, local: {}, ages: new Map(),
 };
 const error = { kind: "owner", code: "synthetic", message: "Synthetic error" } as const;

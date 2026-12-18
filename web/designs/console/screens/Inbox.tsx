@@ -26,6 +26,8 @@ function inboxFacts(model: AppModel, inbox: NamedInbox) {
       items: pending.items.value.map(item => ({ ...item, recipient: "human", sender: undefined })),
       loaded: pending.loaded?.value, loading: pending.loading?.value, error: pending.error?.value,
       hasMore: pending.hasMore?.value, loadingMore: pending.loadingMore?.value, complete: pending.complete?.value,
+      // The same projection as the nav badge: the page cut, not the directory total (#308).
+      count: model.pendingCount.value,
     },
     held: pending.held?.() ?? [], canRecover: !!pending.recover, canDiscard: !!pending.discard, canCancel: !!pending.cancel,
     groups: directory.items.filter(row => row.name !== "human").map(row => {
@@ -106,7 +108,6 @@ export function Inbox({ model }: { model: AppModel }) {
 
 export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: InboxViewState; onIntent(action: InboxIntent): void; enrolledAnswers?: AppModel["enrolledAnswers"]; locale?: string }) {
   const { t, directory, human: pending, groups, held, titles, local, ages } = view;
-  const human = directory.items.find(row => row.name === "human");
   const visible = [...pending.items, ...groups.flatMap(group => group.items)];
   const current = local.current === undefined ? undefined : visible.find(item => item.id === local.current) ?? (view.target?.id === local.current ? view.target : undefined);
   const readOnly = current !== undefined && current.recipient !== "human";
@@ -134,7 +135,7 @@ export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: I
         {!directory.loaded && directory.loading ? <p class="muted caption" role="status">{t("inbox.loadingRecipients")}</p> : null}
         {directory.error ? <p role="alert">{t(directory.loaded ? "inbox.refreshFailed" : "inbox.recipientsFailed")}</p> : null}
         {showHumanSection ? <div class="stack" role="region" aria-label={t("inbox.recipientYou")}>
-          <ListDivider locale={locale} label={t("inbox.recipientYou")} count={human && countFact(human.pending.count, human.pending.exact)} />
+          <ListDivider locale={locale} label={t("inbox.recipientYou")} count={countFact(pending.count)} />
           {visible.filter(p => p.recipient === "human").map(renderRow)}
           {pending.loading && !pending.loaded && !pending.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
 

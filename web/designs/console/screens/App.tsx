@@ -273,8 +273,7 @@ function AppSurface({ context }: { context: DesignContext }) {
 
   const nav = (view: ViewName, role: IconRole, count?: CountFact) => ({ key: view, href: formatRoute({ view }), role, label: t(`view.${view}`), current: route.view === view, ...(count !== undefined ? { count } : {}) });
   const conversationNav = nav("conversation", "nav.conversation");
-  const pending = model.pendingCount.value;
-  const inboxNav = nav("inbox", "nav.inbox", countFact(pending.count, pending.exact));
+  const inboxNav = nav("inbox", "nav.inbox", countFact(model.pendingCount.value));
   const moreItems = ([["apps", "nav.apps"], ["branches", "nav.branches"], ["analytics", "nav.analytics"], ["settings", "nav.settings"]] as const).map(([view, role]) => nav(view, role));
 
   const list = model.data.threadList.value;
