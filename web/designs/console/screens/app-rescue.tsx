@@ -1,6 +1,6 @@
 import { SchedulerContext } from "../system/scheduler-context";
 import type { ComponentChildren } from "preact";
-import { useSignal } from "@preact/signals";
+import { effect, useSignal } from "@preact/signals";
 import { useContext, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { ShellboyData, WebSocketTransport, type CallReply, type RescueRequest, type RescueState, type Transport } from "../../../data/src";
 import { AppModel } from "../../../ui-core/src";
@@ -56,11 +56,13 @@ export function AppRescueConversation({ main, session, thread, transport }: { ma
       rescueSession: session,
       schedule: callback => void scheduler.frame(callback),
     });
-    const model = new AppModel({ data, scheduler });
+    // The preference has one owner: the main app's model, which setPrefs keeps current. Rescue mirrors it, it never resolves its own.
+    const model = new AppModel({ data, scheduler, lang: main.lang.peek() });
+    const followLanguage = effect(() => { model.lang.value = main.lang.value; });
     model.applyRoute({ view: "conversation", threadId: thread });
     model.start();
     setConversation(model);
-    return () => { model.dispose(); data.stop(); };
+    return () => { followLanguage(); model.dispose(); data.stop(); };
   }, [main, session, thread, transport, scheduler]);
   if (!conversation) return null;
   const handle = conversation.handle.value;
