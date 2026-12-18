@@ -216,6 +216,15 @@ function EmbeddedView({ view, title, t, language }: { view: ViewSpec; title: str
     case "composition-bar": return <CompositionBar total={view.total} subtotal={view.subtotal} parts={[...view.parts]} />;
     case "qr-code": return <PairingQr value={view.url} label={view.label} url={view.url} />;
     case "log": return <LogBlock text={view.text} boxed />;
+    case "diagnostic": return <div class="section-diagnostic">
+      <p data-owner-diagnostic="">
+        {view.code ? <span>{t("diagnostic.code")} <code>{view.code}</code>{" "}</span> : null}
+        {view.message ? <span>{view.message}{" "}</span> : null}
+        {view.hint ? <span>{t("diagnostic.hint")} {view.hint}{" "}</span> : null}
+        {view.operationId ? <span>{t("diagnostic.operation")} <code>{view.operationId}</code></span> : null}
+      </p>
+      {view.notes.map((note, index) => <p key={index}>{note}</p>)}
+    </div>;
     case "editor": return <textarea aria-label={title} value={view.value} onInput={event => view.change(event.currentTarget.value)} />;
     case "app-frame": return <AppFrame title={view.title} url={view.admittedUrl} hidden={view.hidden} />;
     case "compaction-table": return <CompactionTable t={t} language={language} events={view.events} weights={view.weights} dateKey={view.dateKey} />;

@@ -174,6 +174,21 @@ it('refuses a stale Pending cancel without admitting a command and shows one pla
  } finally { act(() => render(null, host)); }
 });
 
+it('keeps the held-at-acceptance diagnostic of an own send with its Work pending detail (#539)', () => {
+ const t = translator('en');
+ const host = document.createElement('div');
+ try {
+  act(() => render(<PendingDetail t={t} row={{ id: 'own', state: 'held', label: 'Own held send' }} heldAtAcceptance={{ hint: 'Wait for the Turn to end', operationId: 'owner-receipt' }} />, host));
+  const fact = host.querySelector('[data-held-at-acceptance] [data-owner-diagnostic]')!;
+  expect(fact.textContent).toContain('held');
+  expect(fact.textContent).toContain(t('diagnostic.heldAtAcceptance'));
+  expect(fact.textContent).toContain('Wait for the Turn to end');
+  expect(fact.textContent).toContain('owner-receipt');
+  act(() => render(<PendingDetail t={t} row={{ id: 'other', state: 'held', label: 'Not ours' }} />, host));
+  expect(host.querySelector('[data-held-at-acceptance]')).toBeNull();
+ } finally { act(() => render(null, host)); }
+});
+
 it('keeps an archived direct child question in Decisions', async () => {
  const question = pendingReply('archived-question', 'archived-child', { kind: 'name', name: 'human' }, 'Question from the archived child');
  const f = await setupExposedPanel({ realPending: true, configure(db) {

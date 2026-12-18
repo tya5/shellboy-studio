@@ -179,6 +179,8 @@ export type ViewSpec =
   | ({ readonly kind: "data-table" } & TableShape<IndexCell>)
   | ({ readonly kind: "analytics-table" } & TableShape<AnalyticsCell>)
   | { readonly kind: "log"; readonly text: string }
+  /** An owner diagnostic (code, message, next action, operation ID), then plain paragraphs. */
+  | { readonly kind: "diagnostic"; readonly code?: string; readonly message?: string; readonly hint?: string; readonly operationId?: string; readonly notes: readonly string[] }
   | { readonly kind: "editor"; readonly value: string; readonly change: (value: string) => void }
   | { readonly kind: "app-frame"; readonly title: string; readonly admittedUrl: string; readonly hidden: boolean };
 
