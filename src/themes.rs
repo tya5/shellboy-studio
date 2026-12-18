@@ -102,14 +102,11 @@ fn theme_pixels(tokens: &BTreeMap<String, Value>, role: &str) -> f64 {
     })
 }
 
-fn fit_custom_header(
-    tokens: &BTreeMap<String, Value>,
-    output: &mut BTreeMap<String, String>,
-) -> Result<(), String> {
+/// Room the header's rows ask for: the tallest content plus both insets plus the divider.
+fn header_required(tokens: &BTreeMap<String, Value>) -> f64 {
     let header = &TOKENS["header"];
-    let height = header["height"].as_str().expect("generated header role");
     let pixels = |role: &str| theme_pixels(tokens, role);
-    let required = header["rows"]
+    header["rows"]
         .as_array()
         .expect("generated header rows")
         .iter()
@@ -124,16 +121,38 @@ fn fit_custom_header(
                 + 2.0 * pixels(row["inset"].as_str().unwrap())
                 + header["divider"].as_f64().unwrap()
         })
-        .fold(0.0, f64::max);
-    let actual = if tokens.contains_key(height) {
-        pixels(height)
+        .fold(0.0, f64::max)
+}
+
+/// Console is the empty token set, and its `size-header` already holds what its own tokens ask of
+/// the header. A file is never shorter than Console, and the layout grows the header only for room
+/// the file's own values ask beyond Console's, so a file that does not touch the header keeps
+/// `size-header` as the built-in themes do.
+fn fit_custom_header(
+    tokens: &BTreeMap<String, Value>,
+    output: &mut BTreeMap<String, String>,
+) -> Result<(), String> {
+    let header = &TOKENS["header"];
+    let height = header["height"].as_str().expect("generated header role");
+    let console = BTreeMap::new();
+    let required = header_required(tokens);
+    let grows = required > header_required(&console);
+    let floor = if grows {
+        required
     } else {
-        pixels(height).max(required)
+        theme_pixels(&console, height)
     };
-    if actual < required || actual > header["maximum"].as_f64().unwrap() {
+    let actual = if tokens.contains_key(height) {
+        theme_pixels(tokens, height)
+    } else {
+        theme_pixels(tokens, height).max(floor)
+    };
+    if actual < floor || actual > header["maximum"].as_f64().unwrap() {
         return Err("header_fit".into());
     }
-    output.insert("custom-header-min".into(), format!("{required}px"));
+    if grows {
+        output.insert("custom-header-min".into(), format!("{required}px"));
+    }
     Ok(())
 }
 
@@ -585,6 +604,44 @@ mod tests {
                 .unwrap()["size-header"],
             "86px"
         );
+    }
+
+    #[test]
+    fn a_file_that_does_not_ask_for_header_room_keeps_the_console_height() {
+        let compiled =
+            |tokens: &str| validate(format!(r#"{{"version":1,"tokens":{tokens}}}"#).as_bytes());
+        let pixels = |values: &BTreeMap<String, String>, key: &str| {
+            values
+                .get(key)
+                .map(|value| value.trim_end_matches("px").parse::<f64>().unwrap())
+        };
+        // The header the layout draws: max(size-header, custom-header-min), as in layout.css.
+        let height = |values: &BTreeMap<String, String>| {
+            pixels(values, "size-header")
+                .unwrap_or_else(|| theme_pixels(&BTreeMap::new(), "size-header"))
+                .max(pixels(values, "custom-header-min").unwrap_or(0.0))
+        };
+        let console = compiled("{}").unwrap();
+        assert!(!console.contains_key("custom-header-min"));
+        assert_eq!(height(&console), 48.0);
+        for tokens in [
+            r##"{"accent":"#50cdfa","radius":5}"##,
+            r#"{"size-header":48}"#,
+            r#"{"size-control":30,"space-8":6}"#,
+            r#"{"size-header":60}"#,
+        ] {
+            let values = compiled(tokens).unwrap_or_else(|reason| panic!("{tokens}: {reason}"));
+            assert!(!values.contains_key("custom-header-min"), "{tokens}");
+            assert!(height(&values) >= 48.0, "{tokens}");
+        }
+        assert_eq!(height(&compiled(r#"{"radius":5}"#).unwrap()), 48.0);
+        // Shorter than Console, or too short for room the file asks beyond Console's, is still refused.
+        assert_eq!(compiled(r#"{"size-header":40}"#), Err("header_fit".into()));
+        assert_eq!(
+            compiled(r#"{"size-header":60,"space-12":15}"#),
+            Err("header_fit".into())
+        );
+        assert_eq!(height(&compiled(r#"{"space-12":15}"#).unwrap()), 75.0);
     }
 
     #[test]
