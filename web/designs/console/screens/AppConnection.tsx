@@ -1,25 +1,33 @@
 import { useShellExtent } from "../system/shell-extent";
 import { createContext, type ComponentChildren } from "preact";
-import { useId, useState } from "preact/hooks";
+import { useId, useRef, useState } from "preact/hooks";
 import type { StartupStage } from "../../../data/src/protocol";
 import type { StartupProgressRecord } from "../../../data/src/startup-progress";
 import { formatRoute } from "../../../ui-core/src";
 import type { Translate } from "../../../ui-core/src/i18n";
-import { Button } from "../system/components/Button";
+import { Button, IconButton } from "../system/components/Button";
+import { Tooltip } from "../system/components/Tooltip";
+import { WorkSheet } from "../system/components/WorkSheet";
 import { Popover } from "../system/components/Popover";
 import { BrandLogo } from "../system/components/BrandLogo";
 import { StatusMark } from "../system/components/StatusMark";
 import { ShellToggleSlot } from "../system/components/ShellToggle";
 import { StartupProgress } from "./StartupPlan";
 import { protocolRefusalText } from "./StartupTroubleshooting";
-import type { projectAppConnection, QuitView } from "./app-connection-state";
+import type { BandNotice, projectAppConnection, QuitView } from "./app-connection-state";
 
 type View = ReturnType<typeof projectAppConnection>;
 
-export function AppConnectionFooter({ view: { status, refusal }, t, coreStatus, panelToggle, phone = false }: { view: View; t: Translate; coreStatus?: ComponentChildren; panelToggle?: ComponentChildren; phone?: boolean }) {
+/** What the band slot shows, chosen by `bandNotice`; `details` is the Startup details body for a setup warning or diagnostic. */
+export type BandNoticeView = { fact?: BandNotice | undefined; dismiss?: (() => void) | undefined; details?: ComponentChildren };
+
+export function AppConnectionFooter({ view: { status, refusal }, t, coreStatus, panelToggle, phone = false, band: { fact, dismiss, details } = {} }: { view: View; t: Translate; coreStatus?: ComponentChildren; panelToggle?: ComponentChildren; phone?: boolean; band?: BandNoticeView }) {
   const extent = useShellExtent<HTMLElement>("block");
   const id = useId();
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  // The fact the details sheet was opened for; the sheet shows only while that fact is current.
+  const [detailsFor, setDetailsFor] = useState<string>();
+  const detailsOpener = useRef<HTMLElement | null>(null);
   const close = () => setAnchor(null);
   const connected = status === "connected";
   const label = t(`conn.${status}`);
@@ -27,26 +35,51 @@ export function AppConnectionFooter({ view: { status, refusal }, t, coreStatus, 
   const guidance = connected ? null : status === "mismatch" ? refusal && protocolRefusalText(refusal, t) : t(`conn.guidance.${status}`);
   const setup = (onClick?: () => void) => <a class="nav-link" href={formatRoute({ view: "setup" })} onClick={onClick}>{t("setup.openConnection")}</a>;
   const releaseNotes = (onClick?: () => void) => <a class="nav-link" href="https://github.com/tya5/shellboy-studio/releases" onClick={onClick}>{t("conn.releaseNotes")}</a>;
+  const text = !fact ? "" : fact.kind === "release" ? t("studio.updates.available", { version: fact.version }) : fact.text;
+  const hasDetails = (fact?.kind === "setup" || fact?.kind === "diagnostic") && details !== undefined;
+  const openDetails = (opener: HTMLElement) => { detailsOpener.current = opener; setDetailsFor(text); };
+  // The slot's actions: inline on desktop, in the status popover on phone (Studio 552).
+  const slotActions = (after?: () => void) => fact ? <>
+    {fact.kind === "release" ? <a class="nav-link" href={`https://github.com/tya5/shellboy-studio/releases/tag/${fact.version}`} target="_blank" rel="noopener noreferrer" onClick={after}>{t("studio.updates.open")}</a> : null}
+    {hasDetails ? <Button variant="ghost" onClick={event => { const opener = phone ? anchor : event.currentTarget; after?.(); if (opener) openDetails(opener); }}>{t("desktop.failure.details")}</Button> : null}
+    {(fact.kind === "release" || fact.kind === "error") && dismiss ? <IconButton glyph="settings.close" label={t(fact.kind === "release" ? "studio.updates.dismiss" : "conn.noticeDismiss")}
+      onClick={() => { after?.(); dismiss(); }} /> : null}
+  </> : null;
+  const sheet = hasDetails && detailsFor === text ? <WorkSheet open title={t("desktop.failure.details")} close={{ label: t("common.close") }}
+    onClose={() => setDetailsFor(undefined)} getReturnFocusTarget={() => detailsOpener.current?.isConnected ? detailsOpener.current : null}>{details}</WorkSheet> : null;
+  // An error is announced as an alert, as the bad Notice above the view was; other facts are a status.
+  const role = fact?.kind === "error" ? "alert" : "status";
+  // Always mounted: the slot changes in place and never moves the band layout.
+  const slot = (actions: ComponentChildren) => <div class="status-notice" data-band-notice={fact?.kind ?? ""} data-tone={fact?.kind === "error" ? "bad" : undefined}>
+    {!text ? null : phone ? <span class="status-notice-text"><span data-truncatable role={role}>{text}</span></span>
+      : <Tooltip label={text} className="status-notice-text"><span data-truncatable role={role} tabIndex={0}>{text}</span></Tooltip>}
+    {actions}
+  </div>;
   if (phone) {
     const open = anchor?.isConnected === true;
     const follow = () => { anchor?.focus(); close(); };
     return <footer ref={extent} class="status status-phone">
       <Button variant="ghost" class="status-phone-trigger" aria-expanded={open} aria-controls={open ? id : undefined}
         onClick={event => setAnchor(event.currentTarget)}>{mark}</Button>
+      {slot(null)}
       <Popover open={open} anchor={anchor} onClose={close} className="status-phone-popover" focusOnOpen>
         <div id={id} class="status-phone-details">
           <span>{connected ? t("conn.live") : guidance}</span>
           {setup(follow)}
           {status === "mismatch" && releaseNotes(follow)}
+          {fact ? <><span>{text}</span>{slotActions(close)}</> : null}
         </div>
       </Popover>
+      {sheet}
     </footer>;
   }
   return <footer ref={extent} class={`status${connected ? "" : " status-attention"}`}>
     {connected && coreStatus ? coreStatus : mark}
     {connected ? null : <span>{guidance}</span>}
     {status === "mismatch" ? releaseNotes() : status === "disconnected" ? setup() : null}
+    {slot(slotActions())}
     <div class="right">{connected ? <span>{t("conn.live")}</span> : null}<ShellToggleSlot>{panelToggle}</ShellToggleSlot></div>
+    {sheet}
   </footer>;
 }
 

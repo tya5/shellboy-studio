@@ -47,16 +47,18 @@ export function PanelToggle({ t, opener }: { t: AppModel["t"]["value"]; opener: 
 
 type Reader = NonNullable<AppModel["longReader"]["value"]>;
 
-export function ConversationSurfaceView({ t, root, admitted, diagnostic, createThread, history, historyFallback, status, held, composer,
+export function ConversationSurfaceView({ t, root, admitted: handleAdmitted, openError, diagnostic, createThread, history, historyFallback, status, held, composer,
   panel, panelView, panelCollapsed, panelBounds, resizePanel, sheetLabel, focusSheetClose,
   shellStop, closeShellStop, returnShellFocus, confirmShellStop }: {
-  t: AppModel["t"]["value"]; root?: Ref<HTMLDivElement>; admitted: boolean; diagnostic?: Reader["diagnostic"]["value"];
+  t: AppModel["t"]["value"]; root?: Ref<HTMLDivElement>; admitted: boolean; openError?: string | undefined; diagnostic?: Reader["diagnostic"]["value"];
   createThread(): void; history?: ComponentChildren; historyFallback?: ComponentChildren; status: ComponentChildren; held?: ComponentChildren; composer?: ComponentChildren;
   panel?: ComponentChildren; panelView: ConversationPanel; panelCollapsed: boolean; panelBounds?: WidthBounds | undefined; resizePanel?: ((width: number) => void) | undefined;
   sheetLabel?: string | undefined; focusSheetClose: boolean;
   shellStop?: ShellStopTarget | undefined; closeShellStop(): void; returnShellFocus(): HTMLElement | null; confirmShellStop(executionId: string): void;
 }) {
   const chromeExtent = useShellExtent<HTMLDivElement>("block");
+  // A refused open takes the place of the Thread in the body until the next navigation clears it (#552).
+  const admitted = handleAdmitted && !openError;
   return <>
     <div ref={root} class="convo" data-conversation-panel={panelView.kind}>
       {diagnostic ? <output hidden data-window-diagnostic="true"
@@ -64,9 +66,10 @@ export function ConversationSurfaceView({ t, root, admitted, diagnostic, createT
       {/* A History fallback (loading rows, unsupported owner) is a History state: it fills the History viewport, so the chrome keeps its idle place (#547). */}
       {admitted ? historyFallback ? <div class="conversation-history-fallback">{historyFallback}</div> : history : null}
       <div class="conversation-column-chrome" ref={chromeExtent}>
-        {admitted ? null : <EmptyState role="empty.noThread" title={t("convo.noThread")} body={t("convo.noThreadBody")}>
-          <Button variant="primary" onClick={createThread}>{t("action.new")}</Button>
-        </EmptyState>}
+        {admitted ? null : openError ? <EmptyState role="empty.noThread" title={t("convo.openFailed")} body={openError} />
+          : <EmptyState role="empty.noThread" title={t("convo.noThread")} body={t("convo.noThreadBody")}>
+            <Button variant="primary" onClick={createThread}>{t("action.new")}</Button>
+          </EmptyState>}
         {status}
         {admitted ? <>{held}<div class="dock">{composer}</div></> : null}
       </div>

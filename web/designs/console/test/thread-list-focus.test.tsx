@@ -291,7 +291,7 @@ describe("sidebar exact-set delete", () => {
     } finally { await unmount(rig); }
   });
 
-  it("keeps newer bulk Delete feedback when an earlier Stop receipt arrives", async () => {
+  it("discards an earlier Stop error once a newer bulk Delete is claimed", async () => {
     const { rig, open, button, click } = await setup(true);
     try {
       rig.model.ops.threadGet = vi.fn(async () => ({ ok: true, value: { run_id: "held-run" } })) as never;
@@ -306,11 +306,10 @@ describe("sidebar exact-set delete", () => {
       expect(stop).toHaveBeenCalledWith("held-run");
       await open();
       await click(button("Delete selected Threads")!);
-      const deleted = rig.model.t.value("thread.deleteDone");
-      expect(rig.host.querySelector(".alerts")?.textContent).toContain(deleted);
+      const slot = rig.host.querySelector("footer.status [data-band-notice]")!;
+      expect(slot.textContent).toBe("");
       await act(async () => finishStop());
-      expect(rig.host.querySelector(".alerts")?.textContent).toContain(deleted);
-      expect(rig.host.querySelector(".alerts")?.textContent).not.toContain("stale Stop result");
+      expect(slot.textContent).not.toContain("stale Stop result");
     } finally { await unmount(rig); }
   });
 

@@ -14,8 +14,8 @@ import { AppRescue, AppRescueConversation, AppRescuePlacement } from "./app-resc
 import { useSignal } from "@preact/signals";
 import { type ComponentChildren, type ComponentProps, type ComponentType, type RefObject } from "preact";
 import { visibleFocusTarget } from "../system/focus";
-import { AppConnectionFooter, AppQuit, AppStartupChrome } from "./AppConnection";
-import { isDatabaseStage, projectAppConnection, runQuit, transitionAppConnection, type AppConnectionState } from "./app-connection-state";
+import { AppConnectionFooter, AppQuit, AppStartupChrome, type BandNoticeView } from "./AppConnection";
+import { bandNotice, isDatabaseStage, projectAppConnection, runQuit, transitionAppConnection, type AppConnectionState } from "./app-connection-state";
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { sidebarAge, useClockPane } from "./clock-display";
 import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
@@ -42,7 +42,7 @@ import { ThreadMovePicker } from "../system/components/ThreadMovePicker";
 import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
 import { SidebarSelectionBar, SidebarSelectionCheckbox, SidebarSelectionDialog, SidebarSelectionStart, useSidebarThreadSelection, type SidebarThreadSelectionState } from "../system/components/SidebarThreadSelection";
 import { countFact, type CountFact } from "../system/components/StableValue";
-import { ReleaseNotice } from "./StudioUpdates";
+import { pendingRelease } from "./StudioUpdates";
 import { ThreadHeader } from "./ThreadHeader";
 import { Conversation } from "./Conversation";
 import { PanelToggle, useConversationPanel } from "./ConversationSurfaceView";
@@ -563,32 +563,24 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         </header>}</ConsoleRegion>
         {!remote && <>
         {settings ? <Settings context={context} onClose={() => frameIntent({ type: "settings", action: "close" })} /> : null}
-        <div class="alerts">
-          <ReleaseNotice context={context} t={t} />
-          {conn === "authNeeded" ? <AuthPrompt context={context} /> : null}
-          {conn === "ownerDown" && !model.data.coreManagement.value ? <Notice tone="wait">{t("banner.ownerDown")}</Notice> : null}
-          {conn === "connected" && launcher?.setup_warning ? <SetupWarning t={t} warning={launcher.setup_warning} dataDir={model.data.dataDir.value} log={launcher.studio_log} /> : null}
-          {desktopDiagnostic ? <Notice tone="wait">{desktopDiagnostic}</Notice> : null}
-          {model.threadOpenError.value ? <Notice tone="wait">{model.threadOpenError.value}</Notice> : null}
-          {actions.feedback.value ? <Notice tone={actions.feedback.value.kind === "error" ? "bad" : undefined}>{actions.feedback.value.text}</Notice> : null}
-          {model.actionError.value ? <Notice tone={model.actionError.value.kind === "error" ? "bad" : undefined}>{model.actionError.value.text}</Notice> : null}
-        </div>
         {tagDraft.open && tagDraft.target ? <ThreadTagEditor key={`${actions.scope.key}:${tagDraft.id}`} model={model} actions={actions} threadId={tagDraft.target} opener={() => visibleSidebarTarget(tagOpener)} fallback={fallback} /> : null}
         {move.kind !== "idle" ? <ThreadMovePicker key={`${actions.scope.key}:${move.threadId}`} model={model} actions={actions} opener={() => visibleSidebarTarget(moveOpener)} fallback={fallback} /> : null}
         <SidebarSelectionDialog selection={threadSelection} titleOf={id => model.data.threadRows.value.get(id)?.title ?? [...(listed ?? []), ...(archived ?? []), ...pinned].find(row => row.thread_id === id)?.title} />
         {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} actions={actions} target={deleteThread} getReturnFocusTarget={id => (deleteThread.rowKey ? visibleSidebarTarget(resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)) : visibleSidebarTarget(deleteThread.opener)) ?? fallback()} onClose={() => { if (actions.deletion.peek() === deleteThread) actions.deletion.value = undefined; }} /> : null}
         </>}
         <ConsoleRegion name="main" layout={layout} context={context} footer={remote ? null : <AppConnectionFooter key={narrow ? "phone" : "desktop"} phone={narrow} view={chrome} t={t} coreStatus={managedDesktop ? <CoreStatusLink model={model} /> : undefined}
+          band={appBandNotice(context, model, actions, conn, launcher, desktopDiagnostic)}
           panelToggle={facts.rightPanel !== "absent" ? <ShellToggle panel expanded={facts.rightPanel === "expanded"} label={t(facts.rightPanel === "collapsed" ? "panel.expand" : "panel.collapse")} onClick={() => model.togglePanel()} />
             : route.view === "conversation" && "opener" in panelView && panelView.opener.slot === "band" ? <PanelToggle t={t} opener={panelView.opener} /> : null} />}>
         {remote ? <section class="view" aria-label={remote.title.value ?? t("view.conversation")}><RemoteConversation context={context} owners={remote} /></section> : <section class="view" aria-label={title}>
-          <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, setPrefs: patch => context.setPrefs(patch), t }}>
+          {/* Until a token is accepted the prompt is the view's content (Studio 552). */}
+          {conn === "authNeeded" ? <div class="auth-view"><AuthPrompt context={context} /></div> : <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, setPrefs: patch => context.setPrefs(patch), t }}>
           <AppsHost context={context} />
           {route.view === "apps" ? null : route.view === "conversation" ? <Conversation ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.setPrefs({ panelCollapsed: false })} phoneLayout={narrow} onRenameThread={() => {
             const handle = model.handle.peek();
             renameThread.current?.(() => handle === model.handle.peek() ? handle?.captureSavedSettings() : undefined);
           }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanel={widths.right} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
-          </SectionLayoutContext.Provider>
+          </SectionLayoutContext.Provider>}
         </section>}
         </ConsoleRegion>
         {!remote && <nav class="tabbar" aria-label={t("nav.views")}>
@@ -599,4 +591,19 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
       </div>
     </AppFrame>
   );
+}
+
+/** The App binding's facts for the band slot; `bandNotice` decides which one shows (Studio 552). */
+function appBandNotice(context: DesignContext, model: AppModel, actions: AppModel["threadActions"]["value"], conn: AppModel["connection"]["value"],
+  launcher: AppModel["data"]["launcher"]["value"], diagnostic: AppModel["data"]["desktopDiagnostic"]["value"]): BandNoticeView {
+  const t = model.t.value;
+  const setupWarning = conn === "connected" ? launcher?.setup_warning : undefined;
+  const fact = bandNotice({ threadError: actions.feedback.value, actionError: model.actionError.value, setupWarning, diagnostic, release: pendingRelease(context) });
+  if (!fact) return {};
+  switch (fact.kind) {
+    case "error": return { fact, dismiss: fact.source === "thread" ? () => actions.dismissFeedback() : () => { model.actionError.value = undefined; } };
+    case "release": return { fact, dismiss: () => context.setPrefs({ dismissedRelease: fact.version }) };
+    case "setup": return { fact, details: <SetupWarning t={t} warning={fact.text} dataDir={model.data.dataDir.value} log={launcher?.studio_log} /> };
+    case "diagnostic": return { fact, details: <SetupWarning t={t} title={t("desktop.failure.diagnostic")} warning={fact.text} dataDir={model.data.dataDir.value} log={launcher?.studio_log} /> };
+  }
 }

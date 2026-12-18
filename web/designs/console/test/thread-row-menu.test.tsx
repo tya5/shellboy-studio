@@ -92,7 +92,7 @@ describe("Thread row menu and delete", () => {
       const actions = new ThreadActions(model.ops, new ThreadActionScope());
       const entry = threadMenuEntries(model, { ...row, activity: "recovery" }, vi.fn(), actions).find((item) => item.key === "retry") as Exclude<MenuEntry, { separator: true }>;
       await act(async () => { await entry.onSelect!(null, null); });
-      return actions.feedback.value?.text;
+      return actions.feedback.value;
     };
     expect(await retry(async () => ({ ok: true, value: { thread_id: "t1" } }))).toBe("action.retryNoRun");
     expect(await retry(async () => ({ ok: false, error: { kind: "owner", message: "thread not found" } }))).toBe("thread not found");
