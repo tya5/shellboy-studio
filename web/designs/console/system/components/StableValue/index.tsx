@@ -1,5 +1,5 @@
 import { cappedBadgeCount, countSpelling, describeCount, fullCount, maxBadgeSpelling, phraseSpelling, type CountFact } from "./spelling";
-export { countFact, hiddenCount, type CountFact, type ExactCountFact } from "./spelling";
+export { countFact, hiddenCount, sumCounts, type CountFact, type ExactCountFact } from "./spelling";
 import type { ComponentChildren } from "preact";
 import "./style.css";
 
