@@ -34,10 +34,16 @@ it("renders the exact selected URI and preview, and emits version, latest and re
   const view = { ...facts(latest), platform: "finder" as const };
   try {
     act(() => render(<ArtifactDetailView view={view} onIntent={onIntent} />, host));
-    act(() => host.querySelector<HTMLButtonElement>('[data-panel-row-id="report:v1"] button')?.click());
+    const versionRow = () => host.querySelector<HTMLElement>('[data-panel-row-id="report:v1"]')!;
+    expect(versionRow().querySelector("button")?.getAttribute("aria-pressed")).toBe("false");
+    act(() => versionRow().querySelector("button")!.click());
     expect(onIntent).toHaveBeenLastCalledWith({ type: "select", version: 1 });
     act(() => render(<ArtifactDetailView view={{ ...view, selection: 1, version: selected, action: artifactAction(selected, true),
       preview: { kind: "text", value: "Earlier report" }, revealStatus: "revealed" }} onIntent={onIntent} />, host));
+    // The versions list is a single-choice list: the chosen version is pressed and checked, with no disclosure chevron.
+    expect(versionRow().querySelector("button")?.getAttribute("aria-pressed")).toBe("true");
+    expect(versionRow().querySelector(".panel-list-choice svg")).not.toBeNull();
+    expect(versionRow().querySelector(".panel-list-chevron")).toBeNull();
     const uri = [...host.querySelectorAll("[data-row-family=property] dt")].find(label => label.textContent === "URI");
     expect(uri?.nextElementSibling?.textContent).toBe(selected.uri);
     expect(host.querySelector(".artifact-preview")?.textContent).toContain("Earlier report");

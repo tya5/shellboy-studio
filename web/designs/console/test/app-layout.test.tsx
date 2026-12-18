@@ -153,7 +153,7 @@ it("keeps Awaiting and owner sections when selecting or restoring a #439 layout"
   }
 });
 
-it("offers the built-in and named layouts as choices and keeps reset when discovery fails", async () => {
+it("offers the built-in and named layouts as choices and keeps the built-in choice when discovery fails", async () => {
   const fixture = await publicConversationFixture({nodes: []});
   const host = document.body.appendChild(document.createElement("div"));
   const prefs = signal(loadPrefs({read: () => JSON.stringify({theme: "light"}), write() {}}, DESIGNS));
@@ -164,35 +164,34 @@ it("offers the built-in and named layouts as choices and keeps reset when discov
   const revision = "c".repeat(64);
   const fetch = vi.fn().mockResolvedValueOnce(Response.json({work: revision}));
   vi.stubGlobal("fetch", fetch);
-  const buttons = (root: ParentNode, name: string) => [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === name);
-  const inCatalogue = (name: string) => {
-    const group = host.querySelector(`[role="group"][aria-label="${t("layout.files")}"]`);
-    return group ? buttons(group, name) : undefined;
-  };
+  const layout = () => host.querySelector<HTMLElement>(`section[aria-label="${t("layout.setting")}"]`);
+  // The single-choice button of a Layout row (absent when the row cannot be chosen), and whether the row is the chosen one.
+  const choice = (name: string) => [...layout()?.querySelectorAll("button") ?? []].find(button => button.textContent?.trim() === name);
+  const chosen = (name: string) => [...layout()?.querySelectorAll<HTMLElement>("[data-panel-row-id]") ?? []]
+    .find(row => row.textContent?.trim() === name)?.dataset.rowSelected === "true";
   const afterPublication = async (published: () => boolean, trigger: () => void) => {
     const observer = domPublication(host, published);
     try { act(trigger); await observer.promise; } finally { observer.dispose(); }
   };
   try {
-    await afterPublication(() => !!inCatalogue("work"), () => render(<AppearanceChoices context={context} searchable />, host));
-    expect(inCatalogue(t("layout.defaultChoice"))?.getAttribute("aria-pressed")).toBe("true");
-    expect(inCatalogue("work")?.getAttribute("aria-pressed")).toBe("false");
+    await afterPublication(() => !!choice("work"), () => render(<AppearanceChoices context={context} searchable />, host));
+    expect([...layout()!.querySelectorAll("button")].map(button => button.textContent?.trim())).toEqual([t("layout.defaultChoice"), "work"]);
+    expect(choice(t("layout.defaultChoice"))?.getAttribute("aria-pressed")).toBe("true");
+    expect(choice("work")?.getAttribute("aria-pressed")).toBe("false");
     fetch.mockResolvedValueOnce(new Response(JSON.stringify(custom), {headers: {etag: `"${revision}"`}}));
-    await afterPublication(() => inCatalogue("work")?.getAttribute("aria-pressed") === "true", () => inCatalogue("work")!.click());
-    expect(inCatalogue("work")?.getAttribute("aria-pressed")).toBe("true");
-    expect(inCatalogue(t("layout.defaultChoice"))?.getAttribute("aria-pressed")).toBe("false");
-    const active = () => [...host.querySelectorAll('[role="status"]')].some(row => row.textContent === t("layout.applied", {name: "work"}));
-    expect(active()).toBe(false);
+    await afterPublication(() => choice("work")?.getAttribute("aria-pressed") === "true", () => choice("work")!.click());
+    expect(choice(t("layout.defaultChoice"))?.getAttribute("aria-pressed")).toBe("false");
     for (const response of [Response.json({}), Response.json({work: null}), new Response(null, {status: 503})]) {
       fetch.mockResolvedValueOnce(response);
       await act(() => files.refresh());
-      expect(inCatalogue("work")).toBeUndefined();
-      expect(active()).toBe(true);
-      expect(inCatalogue(t("layout.defaultChoice"))?.getAttribute("aria-pressed")).toBe("false");
+      expect(choice("work")).toBeUndefined();
+      expect(chosen("work")).toBe(true);
+      expect(choice(t("layout.defaultChoice"))?.getAttribute("aria-pressed")).toBe("false");
     }
-    act(() => buttons(host, t("layout.reset"))!.click());
-    expect(active()).toBe(false);
-    expect(inCatalogue(t("layout.defaultChoice"))?.getAttribute("aria-pressed")).toBe("true");
+    expect(layout()?.dataset.sectionState).toBe("stale");
+    act(() => choice(t("layout.defaultChoice"))!.click());
+    expect(choice(t("layout.defaultChoice"))?.getAttribute("aria-pressed")).toBe("true");
+    expect(layout()?.textContent).not.toContain("work");
     expect(prefs.value).toMatchObject({theme: "light", layoutFile: undefined});
   } finally {
     act(() => render(null, host)); host.remove(); fixture.model.dispose(); fixture.data.stop(); vi.unstubAllGlobals();

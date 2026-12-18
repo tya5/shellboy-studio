@@ -19,6 +19,13 @@ it("lists without applying and publishes only a verified explicit selection", as
   fetch.mockResolvedValueOnce(Response.json({work: revision}));
   await files.refresh();
   expect(files.catalogue.value).toEqual([{id: "work", revision}]);
+  let reread!: (response: Response) => void;
+  fetch.mockReturnValueOnce(new Promise(resolve => { reread = resolve; }));
+  const refresh = files.refresh();
+  expect(files.catalogue.value).toEqual([{id: "work", revision}]);
+  reread(Response.json({work: revision, more: null}));
+  await refresh;
+  expect(files.catalogue.value).toEqual([{id: "work", revision}, {id: "more", revision: null}]);
   expect(files.arrangement.value).toBeUndefined();
   expect(persist).not.toHaveBeenCalled();
   fetch.mockResolvedValueOnce(reply(document));
