@@ -331,3 +331,24 @@ it("keeps the inspector's outline place in one owner: PanelTabs renders no headi
   expect(section, "a Section heading takes its level from HeadingLevel").toContain("<Heading ");
   expect(section).not.toMatch(/<h[1-6][\s>]/);
 });
+
+it("keeps a menu trigger's touch hit area inside the inset its container leaves, so a narrow sidebar never scrolls sideways (#583)", () => {
+  const css = (path: string) => systemSources[`../system/${path}`]!;
+  const token = (name: string) => Number(new RegExp(`--${name}:\\s*(-?[\\d.]+)px`).exec(css("tokens/console.css"))![1]);
+  // Evaluate a calc() of px tokens from the stylesheet source.
+  const px = (expression: string, extra: Record<string, number> = {}): number => {
+    const substituted = expression.replace(/calc|var\(--([\w-]+)\)/g, (match, name?: string) => name === undefined ? "" : String(name in extra ? extra[name] : token(name)));
+    return Function(`return (${substituted})`)() as number;
+  };
+  const rowActions = css("shared/row-actions.css");
+  const narrow = /@container app \(max-width:899px\)\{\s*:where\([^)]*\)[^{]*\{([^}]*)\}/.exec(rowActions)![1]!;
+  const declared = (block: string, name: string) => new RegExp(`--${name}:\\s*([^;]+);`).exec(block)![1]!;
+  const button = token("size-row-action-touch");
+  const inset = px(declared(narrow, "row-action-hit-inset"), { "row-action-button-size": button });
+  const reach = -inset;
+  const target = (token("size-touch") - button) / 2;
+  expect(reach, "the hit area reaches the size-touch target and no further").toBeLessThanOrEqual(target);
+  // The Threads heading row (and every fixed-inset row holding a trigger) leaves at least that reach beside the trigger.
+  const heading = /\.sidehead\{[^}]*padding-inline:var\(--([\w-]+)\)/.exec(css("layout.css"))![1]!;
+  expect(reach, "the heading's inline inset contains the hit area").toBeLessThanOrEqual(token(heading));
+});

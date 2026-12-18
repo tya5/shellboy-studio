@@ -9,7 +9,10 @@
 @container app (max-width:899px){
   :where([data-row-menu-owner], .row-menu-trigger:not([data-row-menu-owner] *)) {
     --row-action-button-size:var(--size-row-action-touch);
-    --row-action-hit-inset:calc((var(--row-action-button-size) - var(--size-touch))/2 - var(--space-2));
+    /* The hit area reaches exactly the size-touch target and no further, so a container that leaves (size-touch - button)/2 beside its trigger
+       contains it. The action column still reserves a space-2 gutter on each side of that target. */
+    --row-action-hit-inset:calc((var(--row-action-button-size) - var(--size-touch))/2);
+    --row-action-hit-width:calc(var(--row-action-button-size) - 2 * var(--row-action-hit-inset) + 2 * var(--space-2));
   }
 }
 
