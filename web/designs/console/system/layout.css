@@ -5,7 +5,9 @@
 .app{container:app / inline-size;--conversation-viewport-height:100dvh;height:min(100dvh,var(--conversation-viewport-height));display:flex;flex-direction:column;background:var(--bg);overflow:hidden}
 .shell{flex:1;min-height:0;display:grid;grid-template-columns:var(--size-sidebar) minmax(0,1fr)}
 
-.side{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.side{background:var(--panel);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+/* The column boundary ends at the shared bottom band; the band row has no vertical line. */
+.side-body{flex:1;min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
 .side-header{flex:none}
 .side-middle{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
 .brand{box-sizing:border-box;flex:none;height:max(var(--size-header),var(--custom-header-min));min-height:max(var(--size-header),var(--custom-header-min));display:flex;align-items:center;gap:var(--space-8);padding:var(--space-12) var(--space-16);padding-inline-start:calc((var(--size-shell-column) - var(--size-brand-mark)) / 2);font:var(--type-heading);border-bottom:1px solid var(--line)}
@@ -49,7 +51,8 @@
 .nav-collapsed .side-middle>.layout-container{display:flex}
 }
 
-.view{flex:1;min-height:0;display:flex}
+/* The view is the region between the header and the bottom band; the right column boundary spans it. */
+.view{flex:1;min-height:0;display:flex;position:relative}
 /* Required controls reserve their laid-out extent before slots take space. */
 .shell-priority{--shell-required-space:0px}
 .shell-priority,.shell-required{display:contents}
@@ -59,8 +62,9 @@
 .shell-priority[data-shell-overflow]:has(>.shell-app-slots:not([hidden])){grid-template-rows:var(--shell-required-space) max-content;overflow:auto}
 .shell-app-slots{min-block-size:0;overflow:auto;overscroll-behavior:contain}
 
-.status{display:flex;align-items:center;gap:var(--space-16);padding:var(--space-8) var(--space-16);border-top:1px solid var(--line);background:var(--panel);font:var(--type-caption);color:var(--muted);white-space:nowrap;overflow:hidden}
+.status{box-sizing:border-box;min-block-size:var(--size-shell-footer);display:flex;align-items:center;gap:var(--space-16);padding:0 0 0 var(--space-16);border-top:1px solid var(--line);background:var(--panel);font:var(--type-caption);color:var(--muted);white-space:nowrap;overflow:hidden}
 .status-attention{flex-wrap:wrap;white-space:normal;gap:var(--space-4) var(--space-8)}
+@media (any-pointer:coarse){.status{min-block-size:var(--size-touch)}}
 .status.status-phone{display:none;box-sizing:border-box;flex:none;block-size:calc(var(--size-touch) + 1px);padding:0 var(--space-12)}
 .status-phone .status-phone-trigger{justify-content:flex-start;min-inline-size:0;inline-size:100%;block-size:var(--size-touch);padding-inline:var(--space-8);font:var(--type-caption)}
 .status-phone .status-phone-trigger .st{min-inline-size:0}
@@ -94,8 +98,6 @@
 .details{width:var(--size-details);flex:none;border-left:1px solid var(--line);background:var(--panel);overflow:hidden;padding:var(--space-16);padding-bottom:0;display:flex;flex-direction:column;gap:var(--space-12)}
 .details[data-panel-root]{box-sizing:border-box;width:var(--size-right-panel)}
 .details.details-collapsed{width:var(--size-shell-rail);padding:0;gap:0;overflow:hidden}
-.details>.shell-footer-right{margin-inline:calc(-1 * var(--space-16));margin-top:auto}
-.details.details-collapsed>.shell-footer-right{margin-inline:0}
 .details .panel-pages:not([hidden]){flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .details .panel-pages [role=tabpanel]:not([hidden]){flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto}
 .details .panel-list{display:flex;flex:1;flex-direction:column;gap:var(--space-12);min-height:0;overflow:auto}
@@ -202,6 +204,7 @@
   .side{display:none}
   .side:modal{box-sizing:border-box;display:flex;position:fixed;inset:0 auto 0 0;margin:0;width:min(320px,85%);height:100dvh;max-height:none;max-width:none;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);border:0;border-right:1px solid var(--line-strong);color:var(--fg)}
   .side::backdrop{background:var(--scrim)}
+  .side-body{border-right:0}
   .status:not(.status-phone){display:none}
   .status.status-phone{display:flex}
   .apps-section-layout{grid-template-rows:minmax(0,1fr)}

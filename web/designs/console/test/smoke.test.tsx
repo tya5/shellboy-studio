@@ -275,12 +275,13 @@ describe("Desktop navigation", () => {
     model.dispose();
   });
 
-  it("anchors the right footer toggle to the rail tab column and keeps counts on rail icons", async () => {
+  it("puts the right panel toggle in the shared bottom band and keeps counts on rail icons", async () => {
     const { model } = await fixtureModel({ route: "conversation" });
     const el = draw(model);
     Object.defineProperty(el.querySelector(".app"), "clientWidth", { configurable: true, value: 1300 });
     const panel = el.querySelector<HTMLElement>(".details")!;
-    const toggle = () => panel.querySelector<HTMLButtonElement>(".shell-footer-right .shell-toggle")!;
+    expect(panel.querySelector(".shell-footer, .shell-toggle")).toBeNull();
+    const toggle = () => el.querySelector<HTMLButtonElement>(".status .shell-toggle-slot .shell-toggle-panel")!;
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
     expect(panel.querySelector(".panel-tabs-rail")).toBeNull();
     const openCounts = [...panel.querySelectorAll(".panel-tab-count")].map(node => text(node));
@@ -292,6 +293,16 @@ describe("Desktop navigation", () => {
     expect(toggle().querySelector(".shell-toggle-strip.filled")).toBeNull();
     act(() => toggle().click());
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    model.dispose();
+  });
+
+  it("keeps the band's right toggle slot reserved and empty without a right panel", async () => {
+    const { model } = await fixtureModel({ route: "inbox" });
+    const el = draw(model);
+    const slot = el.querySelector(".status:not(.status-phone) .shell-toggle-slot");
+    expect(slot).not.toBeNull();
+    expect(slot!.childElementCount).toBe(0);
+    expect(el.querySelector(".details")).toBeNull();
     model.dispose();
   });
 });

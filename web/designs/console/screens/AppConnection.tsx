@@ -9,13 +9,14 @@ import { Button } from "../system/components/Button";
 import { Popover } from "../system/components/Popover";
 import { BrandLogo } from "../system/components/BrandLogo";
 import { StatusMark } from "../system/components/StatusMark";
+import { ShellToggleSlot } from "../system/components/ShellToggle";
 import { StartupProgress } from "./StartupPlan";
 import { protocolRefusalText } from "./StartupTroubleshooting";
 import type { projectAppConnection, QuitView } from "./app-connection-state";
 
 type View = ReturnType<typeof projectAppConnection>;
 
-export function AppConnectionFooter({ view: { status, refusal }, t, coreStatus, phone = false }: { view: View; t: Translate; coreStatus?: ComponentChildren; phone?: boolean }) {
+export function AppConnectionFooter({ view: { status, refusal }, t, coreStatus, panelToggle, phone = false }: { view: View; t: Translate; coreStatus?: ComponentChildren; panelToggle?: ComponentChildren; phone?: boolean }) {
   const extent = useShellExtent<HTMLElement>("block");
   const id = useId();
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
@@ -45,7 +46,7 @@ export function AppConnectionFooter({ view: { status, refusal }, t, coreStatus, 
     {connected && coreStatus ? coreStatus : mark}
     {connected ? null : <span>{guidance}</span>}
     {status === "mismatch" ? releaseNotes() : status === "disconnected" ? setup() : null}
-    <div class="right">{connected ? <span>{t("conn.live")}</span> : null}</div>
+    <div class="right">{connected ? <span>{t("conn.live")}</span> : null}<ShellToggleSlot>{panelToggle}</ShellToggleSlot></div>
   </footer>;
 }
 

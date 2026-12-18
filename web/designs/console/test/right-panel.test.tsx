@@ -1715,7 +1715,7 @@ describe('right panel purpose',()=>{
      {part: "app", name: "work-monitor", threadId: "lead", height: "compact", params: {}}]}]}] : undefined}
     layoutTab={model.panelLayoutTab.value} onLayoutTab={id => model.setPanelLayoutTab(id)}
     renderApp={() => <p>Work monitor</p>}
-    panelCollapsed={false} onSelect={id => model.setPanelTab(id)} onCloseDetail={() => model.closePanelDetail()} onToggle={() => {}}
+    panelCollapsed={false} onSelect={id => model.setPanelTab(id)} onCloseDetail={() => model.closePanelDetail()}
     renderList={() => <div class="panel-list" data-panel-list="work"><Section t={t} subject="work" spec={{ title: t("panel.liveWork"), state: "ready", rows: [{
       family: "list", id: row.id, title: row.label, mark: { kind: "execution-status", state: "running" },
       selected: model.panelOpener.value.work?.id === row.id,

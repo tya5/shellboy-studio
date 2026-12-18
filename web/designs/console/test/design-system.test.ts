@@ -161,7 +161,11 @@ describe("shell footer toggles", () => {
     expect(layout.match(/\.nav-collapsed \.nav-item\{/g)).toHaveLength(1);
     expect(layout.indexOf(collapsedNavRule)).toBeGreaterThan(layout.indexOf("@container app (min-width:900px){"));
     expect(layout.indexOf(collapsedItemRule)).toBeGreaterThan(layout.indexOf("@container app (min-width:900px){"));
-    expect(layout).toContain("margin-inline:calc(-1 * var(--space-16));margin-top:auto}");
+    // #544: one bottom band; the right panel has no footer row and the band reserves the right toggle column.
+    expect(layout).not.toContain(".details>.shell-footer-right");
+    expect(layout).toContain(".side-body{flex:1;min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}");
+    expect(layout).toContain("min-block-size:var(--size-shell-footer)");
+    expect(footer).toContain(".shell-toggle-slot{flex:none;align-self:stretch;display:flex;width:var(--size-shell-column)}");
     expect(layout).not.toContain("margin-bottom:var(--space-16)}");
     expect(footer).not.toContain("transform-origin");
     expect(layout).toContain(".side-middle{flex:1;min-height:0;overflow:auto");

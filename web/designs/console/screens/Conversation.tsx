@@ -1160,7 +1160,6 @@ function RightPanel({ model, context, layout, layoutContext, panelCollapsed = fa
     layout={layout} layoutTab={model.panelLayoutTab.value} onLayoutTab={id => { clearDestination(); model.setPanelLayoutTab(id); }}
     appsAvailable={!!layoutContext && layoutAppsAvailable(layoutContext)} renderApp={spec => layoutContext && layoutApp(layoutContext, spec)}
     onSelect={select} onCloseDetail={() => model.closePanelDetail()}
-    onToggle={() => model.togglePanel()}
     renderList={(id, visible) => Object.hasOwn(conversationInspectorLayout, id) ?
       <PublishedInspectorParts context={context} sections={conversationInspectorLayout[id as keyof typeof conversationInspectorLayout]}
         runtime={{ model, shown: panelExposed, visible: shown && visible, disclosure, destination, onChangeOwner, jumpQueued, artifactPlatform, actions: context, publication, panelHandle }} /> : null}

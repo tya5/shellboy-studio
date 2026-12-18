@@ -1,6 +1,6 @@
 .top .menu{display:none}
 .top .right{margin-left:auto;display:flex;align-items:center;gap:var(--space-12)}
-.status .right{margin-left:auto;display:flex;gap:var(--space-16)}
+.status .right{margin-left:auto;align-self:stretch;display:flex;align-items:center}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:var(--space-12)}
 .stack{display:flex;flex-direction:column;gap:var(--space-12);min-width:0}
 @container app (width < 900px){
