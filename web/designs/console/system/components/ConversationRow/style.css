@@ -13,7 +13,8 @@
 /* Row actions stay inside the fixed row height at every width. */
 .conversation-line .btn{min-height:var(--size-control);min-width:var(--size-control)}
 .conversation-line .btn-icon{width:var(--size-control)}
-.conversation-line-open{display:flex;color:var(--muted)}
+/* The trailing open lane mirrors the leading lane: one fixed-width element in both variants, the glyph centred, so the two rows' open glyphs share one x. */
+.conversation-line>.conversation-line-open{display:grid;flex:none;place-items:center;inline-size:var(--size-control);block-size:var(--size-control);color:var(--muted)}
 button.conversation-line{border:0;font:inherit;color:var(--fg);text-align:start;cursor:pointer}
 button.conversation-line:hover{background:var(--hover)}
 /* Coarse pointers: both rows are size-touch tall; the visible buttons stay size-control and reach size-touch through an inset hit area inside the row. The reason text yields first, the actions never shrink. */
