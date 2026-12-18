@@ -9,12 +9,6 @@ export function countFact(count: number, exact = true): CountFact {
   return { [countPayload]: { count, exact } };
 }
 
-/** Sum of owner counts; an absent part is unknown, so it makes the sum a lower bound. Absent when every part is unknown. */
-export function sumCounts(...facts: readonly (CountFact | undefined)[]): CountFact | undefined {
-  if (facts.every(fact => !fact)) return undefined;
-  return countFact(facts.reduce((n, fact) => n + (fact?.[countPayload].count ?? 0), 0), facts.every(fact => fact?.[countPayload].exact));
-}
-
 /** Continuation needs the exact total, never the lower bound or formatted text. */
 export function hiddenCount(shown: number, known: number, fact?: CountFact): ExactCountFact | undefined {
   const value = fact?.[countPayload];
