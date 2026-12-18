@@ -6,11 +6,11 @@ import thinking from '../../../../../app/public/characters/thinking-24.svg?raw';
 export type CharacterTone = 'accent' | 'wait' | 'bad' | 'muted';
 
 // One source per artwork: the tracked SVG's tile is left unfilled so the state token behind it shows,
-// and its bubble takes a theme fill from CSS.
+// and its bubble (the artwork's only even-odd path) takes a theme fill from CSS.
 const inline = (svg: string) => svg.slice(svg.indexOf('<rect'), svg.lastIndexOf('</svg>'))
   .replace(/ id="[^"]*"/g, '')
   .replace(/(<rect\b[^>]*?)fill="[^"]*"/, '$1fill="none"')
-  .replace(/(<path\b[^>]*?)fill="#FEF2D1"([^>]*fill-rule="evenodd")/i, '$1class="character-bubble"$2');
+  .replace(/(<path\b[^>]*?)fill="[^"]*"([^>]*fill-rule="evenodd")/, '$1class="character-bubble"$2');
 // Keep each dot in its own wrapper so its hop transform does not target an SVG root.
 const dotPattern = /<circle\b[^>]*\/>/g;
 const thinkingArt = inline(thinking);

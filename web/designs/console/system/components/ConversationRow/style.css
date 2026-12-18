@@ -1,4 +1,4 @@
-/* The status and held rows share one fixed height, ground and type; contents change in place. The column gutter is in layout.css. */
+/* The status and held rows share one fixed height, ground and type; contents change in place. The column gutter belongs to the shell layout stylesheet. */
 .conversation-line{display:flex;flex-direction:row;align-items:center;flex-wrap:nowrap;gap:var(--space-8);white-space:nowrap;overflow:hidden;overflow-wrap:normal;box-sizing:border-box;height:calc(var(--size-conversation-character) + 2 * var(--space-8));min-height:calc(var(--size-conversation-character) + 2 * var(--space-8));max-height:calc(var(--size-conversation-character) + 2 * var(--space-8));min-width:0;padding:var(--space-8);background:var(--inset)}
 .conversation-line>span{flex:none}
 .conversation-line-character{display:grid}
