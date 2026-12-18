@@ -28,6 +28,14 @@ pub(crate) fn generated_outputs(folder: &Path) -> impl Iterator<Item = Generated
             path: folder.join("app-guide.md"),
             contents: Contents::Bundled(crate::apps::GUIDE),
         },
+        GeneratedCopy {
+            path: folder.join("agent-guide.md"),
+            contents: Contents::Bundled(include_str!("../docs/guides/agent-guide.md")),
+        },
+        GeneratedCopy {
+            path: folder.join("enrolled-answers.md"),
+            contents: Contents::Bundled(include_str!("../docs/guides/enrolled-answers.md")),
+        },
     ]
     .into_iter()
     .chain(viewers(folder))
@@ -114,4 +122,30 @@ pub(crate) fn guide_args(data: &Path, recipes: Option<&Path>) -> Vec<std::ffi::O
         }
     }
     args
+}
+
+#[cfg(test)]
+mod tests {
+    /// Every bundled guide must be installed, so Docs search can reach it.
+    #[test]
+    fn every_bundled_guide_is_a_generated_output() {
+        let folder = std::path::Path::new("docs-out");
+        let outputs: Vec<_> = super::generated_outputs(folder)
+            .map(|copy| copy.path)
+            .collect();
+        let guides = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/guides");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(guides).unwrap() {
+            let name = entry.unwrap().file_name();
+            let name = name.to_str().unwrap();
+            if name.ends_with(".md") {
+                seen += 1;
+                assert!(
+                    outputs.contains(&folder.join(name)),
+                    "{name} is not installed through generated_outputs"
+                );
+            }
+        }
+        assert!(seen >= 3, "guide folder scan found {seen} guides");
+    }
 }

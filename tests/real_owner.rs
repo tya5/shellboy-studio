@@ -598,6 +598,27 @@ async fn attached_studio_never_recreates_a_user_removed_docs_registration() {
     let section = command_json(read).await;
     let text = section["result"]["text"].as_str().unwrap();
     assert!(text.contains("shellboy.call"), "{text}");
+    let layout = cli_json(
+        &bin,
+        &root,
+        &[
+            "docs",
+            "search",
+            "--source",
+            "studio",
+            "--query",
+            "leftSidebar",
+        ],
+    )
+    .await;
+    assert!(
+        layout["result"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == "studio/agent-guide.md"),
+        "{layout}"
+    );
     // Only the person creates the saved row; Studio installs files, not registrations.
     let mut removed = cli_json(
         &bin,

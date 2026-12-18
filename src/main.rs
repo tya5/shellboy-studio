@@ -65,13 +65,12 @@ enum GuideKind {
 const USER_GUIDE: &str = include_str!("../docs/guides/user-guide.md");
 const AGENT_GUIDE: &str = include_str!("../docs/guides/agent-guide.md");
 
-fn install_agent_guide(data_dir: &std::path::Path) -> std::io::Result<()> {
+fn install_pointer(data_dir: &std::path::Path) -> std::io::Result<()> {
     let dir = data_dir.join("studio");
     std::fs::create_dir_all(&dir)?;
-    std::fs::write(dir.join("agent-guide.md"), AGENT_GUIDE)?;
     std::fs::write(
         dir.join("agent-pointer.md"),
-        "When asked to make an app or web tool, first read $SHELLBOY_DATA_DIR/studio/agent-guide.md.\n",
+        "Studio guides (apps, layouts, viewers, enrolled answers): shellboy docs list --parent studio\n",
     )
 }
 
@@ -344,11 +343,11 @@ fn bridge_state(
 
 fn install_guides(data_dir: &std::path::Path) -> Vec<String> {
     let mut failures = Vec::new();
-    let agent = install_agent_guide(data_dir);
+    let agent = install_pointer(data_dir);
     if let Err(error) = &agent {
         setup_error(
             &mut failures,
-            format!("Cannot install the agent guide: {error}"),
+            format!("Cannot install the Studio agent pointer: {error}"),
         );
     }
     let user = shellboy_studio::docs_source::install(data_dir, USER_GUIDE);
@@ -586,17 +585,19 @@ mod tests {
     #[test]
     fn installed_guide_is_replaced_on_next_install() {
         let root = std::env::temp_dir().join(format!("studio-guide-{}", uuid::Uuid::new_v4()));
-        super::install_agent_guide(&root).unwrap();
-        let path = root.join("studio").join("agent-guide.md");
+        super::install_pointer(&root).unwrap();
+        assert!(!root.join("studio").join("agent-guide.md").exists());
         let pointer = std::fs::read(root.join("studio").join("agent-pointer.md")).unwrap();
         assert!(pointer.len() <= 8192);
         assert!(
             std::str::from_utf8(&pointer)
                 .unwrap()
-                .contains("agent-guide.md")
+                .contains("docs list --parent studio")
         );
+        let docs = shellboy_studio::docs_source::install(&root, super::USER_GUIDE).unwrap();
+        let path = docs.join("agent-guide.md");
         std::fs::write(&path, "edited").unwrap();
-        super::install_agent_guide(&root).unwrap();
+        shellboy_studio::docs_source::install(&root, super::USER_GUIDE).unwrap();
         assert_eq!(std::fs::read_to_string(path).unwrap(), super::AGENT_GUIDE);
         std::fs::remove_dir_all(root).unwrap();
     }
