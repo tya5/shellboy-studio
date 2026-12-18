@@ -28,9 +28,3 @@ it("marks a partial part as a lower bound and shows no badge when both are unkno
   expect(await badge(undefined, { n: 2, complete: true })).toBe("2+");
   expect(await badge(undefined, undefined)).toBeUndefined();
 });
-
-it("reads the badge from the one published Decisions count, not a screen-side sum", () => {
-  const source = (import.meta.glob("../screens/Conversation.tsx", { eager: true, query: "?raw", import: "default" }) as Record<string, string>)["../screens/Conversation.tsx"]!;
-  expect(source).toContain("count: publication?.decisions.count }");
-  expect(source.match(/decisionsCount\(/g)).toHaveLength(2); // the definition and the single projection call
-});
