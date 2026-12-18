@@ -25,6 +25,7 @@ import { CurrentSavedView } from "./conversation-fixture";
 import { details, summary } from "../../../data/test/harness";
 import { ConversationHeader } from "../system/components/ConversationHeader";
 import { OverlayHost } from "../system/components/OverlayHost";
+import { ShellToggleSlot } from "../system/components/ShellToggle";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 
 const t = translator("en");
@@ -36,7 +37,7 @@ const noFocus = () => null;
 const baseSurface = { t, createThread: noop, panelCollapsed: false, panelView: { kind: "absent" } as const, focusSheetClose: false,
   closeShellStop: noop, returnShellFocus: noFocus, confirmShellStop: noop };
 
-it.each(["header", "footer"] as const)("qualifies the %s sheet to the admitted Thread and restores its opener", placement => {
+it.each(["header", "band"] as const)("qualifies the %s sheet to the admitted Thread and restores its opener", placement => {
   function AdmittedConversation() {
     const [requestedThread, setRequestedThread] = useState<string | undefined>("different-thread");
     const panel = useConversationPanel({ placement, admittedThread: "lead", requestedThread,
@@ -46,11 +47,12 @@ it.each(["header", "footer"] as const)("qualifies the %s sheet to the admitted T
         "opener" in panel && panel.opener.slot === "header" ? <PanelToggle t={t} opener={panel.opener} /> : undefined} />
       <ConversationSurfaceView {...baseSurface} admitted status={null} panelView={panel}
         panel={<div>Accepted panel content</div>} />
+      <footer class="status"><ShellToggleSlot>{"opener" in panel && panel.opener.slot === "band" ? <PanelToggle t={t} opener={panel.opener} /> : null}</ShellToggleSlot></footer>
     </>;
   }
   act(() => render(<OverlayHost><AdmittedConversation /></OverlayHost>, host));
   const opener = host.querySelector<HTMLButtonElement>(placement === "header"
-    ? "[data-conversation-header] .shell-toggle-panel" : ".compact-panel-footer .shell-toggle-panel")!;
+    ? "[data-conversation-header] .shell-toggle-panel" : ".status .shell-toggle-slot .shell-toggle-panel")!;
   expect(host.querySelectorAll(".shell-toggle-panel")).toHaveLength(1);
   expect(host.querySelector("dialog[open]")).toBeNull();
   expect(opener.getAttribute("aria-expanded")).toBe("false");

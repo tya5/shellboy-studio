@@ -1,6 +1,6 @@
 import type { ListFilter } from "../../../data/src/store";
 
-export type PanelPlacement = "header" | "footer" | "dock";
+export type PanelPlacement = "header" | "band" | "dock";
 
 export type FrameState = { mode?: "drawer" | "dock"; compactPanel?: boolean; drawer: boolean; settings: boolean; query: string; filters: ListFilter };
 export const initialFrame: FrameState = { drawer: false, settings: false, query: "", filters: {} };
@@ -24,7 +24,7 @@ export function transitionFrame(state: FrameState, intent: FrameIntent): FrameSt
 }
 export function projectFrame(state: FrameState, collapsed: boolean, selecting: boolean) {
   const narrow = state.mode === "drawer";
-  const panelPlacement: PanelPlacement = narrow ? "header" : state.compactPanel ? "footer" : "dock";
+  const panelPlacement: PanelPlacement = narrow ? "header" : state.compactPanel ? "band" : "dock";
   return { narrow, panelPlacement, drawerOpen: narrow && state.drawer, sidebarVisible: state.mode !== undefined && (narrow ? state.drawer : !collapsed), showDestinations: !(narrow && selecting) };
 }
 
