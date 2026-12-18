@@ -11,6 +11,7 @@ import { pendingReply, settle, summary } from "../../../data/test/harness";
 import type { DesignContext, Prefs, AppModel } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
+import { accessibleDescription } from "./fixtures/accessible-name";
 
 let host: HTMLElement | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; });
@@ -206,8 +207,8 @@ it("counts a Thread's open questions the same in the sidebar and the Inbox", asy
     for (const id of Object.keys(facts) as (keyof typeof facts)[]) {
       const projected = numeral(threadAttention(model.data.threadRows.value.get(id)!).awaiting);
       const inbox = buttons(el).find(b => b.textContent?.includes(`Question for ${id}`))?.querySelector("[data-stable-value=count]")?.textContent || undefined;
-      const link = el.querySelector(`a[href="#/conversation/${id}"]`)?.getAttribute("aria-label") ?? undefined;
-      const sidebar = link?.match(/Questions: (\d+\+?)/)?.[1];
+      const row = el.querySelector(`a[href="#/conversation/${id}"]`)?.closest('[role="treeitem"]');
+      const sidebar = (row ? accessibleDescription(row) : "").match(/Questions: (\d+\+?)/)?.[1];
       expect({ id, projected, inbox, sidebar }).toEqual({ id, projected: expected[id], inbox: expected[id], sidebar: expected[id] });
     }
   } finally { model.dispose(); }
