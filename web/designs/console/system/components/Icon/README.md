@@ -269,3 +269,5 @@ SOFTWARE.
 ```
 
 `panel.outputs` identifies the Outputs tab (artifacts and attachments), not an archive action.
+
+For a small status beside a larger title (Conversation header: mark and status word after the title), the lane element carries `data-cap-lane`: the lane aligns on the title baseline, so the status word shares it, and the mark's centre sits on the title's capital-height centre by the shared `--title-cap` offset (see the Icon style). This is the only cross-size pair; same-size pairs use `data-icon-label`. Do not add per-screen offsets.
