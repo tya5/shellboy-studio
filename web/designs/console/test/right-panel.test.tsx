@@ -72,7 +72,7 @@ let host: HTMLElement | undefined;
 let frameStyle: HTMLStyleElement | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; frameStyle?.remove(); frameStyle = undefined; });
 
-async function setup(capabilities?: string[], configure?: Parameters<typeof fixtureModel>[0], placement: "dock" | "header" | "footer" = "dock") {
+async function setup(capabilities?: string[], configure?: Parameters<typeof fixtureModel>[0], placement: "dock" | "header" | "band" = "dock") {
  const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,realPending:configure?.realPending,pending:configure?.pending,ownerResponds:configure?.ownerResponds ?? (() => true),configure(db){
   db.threads={lead:summary('lead',{cwd:'/fixture/panel'})};
   db.details.child=details("child",{title:"Child review Thread"});
@@ -1127,9 +1127,9 @@ describe('right panel purpose',()=>{
  });
 
  it('reads back a reply detail inside the right-panel sheet', async () => {
-  const f=await setup(undefined, undefined, "footer");
+  const f=await setup(undefined, undefined, "band");
   try {
-   await act(async()=>f.host.querySelector<HTMLButtonElement>('.compact-panel-footer .shell-toggle-panel')!.click());
+   await act(async()=>f.host.querySelector<HTMLButtonElement>('.status .shell-toggle-slot .shell-toggle-panel')!.click());
    const sheet=f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]')!;
    await act(async()=>sheet.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
    await observePublication(f.host, () => !!sheet.querySelector('[data-panel-row-id=owed-human]'));
@@ -1854,11 +1854,11 @@ describe('right panel purpose',()=>{
  });
 
  it.each([390, 1179])('opens Activity details by Alt+9 below the dock threshold at %ipx', async width => {
-  const f=await setup(undefined, undefined, width === 390 ? "header" : "footer");
+  const f=await setup(undefined, undefined, width === 390 ? "header" : "band");
   const shortcut=()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'9',code:'Digit9',altKey:true,bubbles:true,cancelable:true}));
   const sheet=()=>f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]');
   const toggle=()=>f.host.querySelector<HTMLButtonElement>(width === 390
-   ? '[data-conversation-header] .shell-toggle-panel' : '.compact-panel-footer .shell-toggle-panel')!;
+   ? '[data-conversation-header] .shell-toggle-panel' : '.status .shell-toggle-slot .shell-toggle-panel')!;
   try {
    await act(async()=>f.context.setPrefs({panelCollapsed:true}));
    const stored=f.stored.value;
@@ -1908,14 +1908,14 @@ describe('right panel purpose',()=>{
    await act(async()=>f.model.togglePanel());
    const saved=f.stored.value;
    const shell=f.host.querySelector<HTMLElement>('.shell')!;
-   const frame=async (placement: 'header' | 'footer' | 'dock') => {
+   const frame=async (placement: 'header' | 'band' | 'dock') => {
     await act(async()=>{
      shell.style.setProperty('--thread-sidebar-mode', placement === 'header' ? 'drawer' : 'dock');
-     shell.style.setProperty('--conversation-panel-mode', placement === 'footer' ? 'compact' : 'dock');
+     shell.style.setProperty('--conversation-panel-mode', placement === 'band' ? 'compact' : 'dock');
      measure!();
     });
    };
-   for (const placement of ['header','footer'] as const) {
+   for (const placement of ['header','band'] as const) {
     await frame(placement);
     await act(async()=>f.model.openInPanel({kind:'step',id:'shell-running'}));
     expect(f.model.panelDetail.peek()).toBeUndefined();

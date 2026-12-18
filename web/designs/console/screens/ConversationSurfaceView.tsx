@@ -11,15 +11,15 @@ import { LoadingRows } from "../system/components/LoadingRows";
 import { Notice } from "../system/components/Notice";
 import { EmptyState } from "../system/components/EmptyState";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
-import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
+import { ShellToggle } from "../system/components/ShellToggle";
 import { Message } from "../system/components/Message";
 import { WorkSheet } from "../system/components/WorkSheet";
 import type { ShellStopTarget } from "./conversation-surface-state";
 
 import type { PanelPlacement } from "./app-frame-state";
 
-/** Data for the sheet toggle; `PanelToggle` renders it at the header or footer site. */
-export type PanelOpener = { slot: "header" | "footer"; expanded: boolean; ref: RefObject<HTMLButtonElement>; toggle(): void };
+/** Data for the sheet toggle; `PanelToggle` renders it in the phone header or in the bottom band's `ShellToggleSlot`. */
+export type PanelOpener = { slot: "header" | "band"; expanded: boolean; ref: RefObject<HTMLButtonElement>; toggle(): void };
 export type ConversationPanel =
   | { kind: "absent" }
   | { kind: "docked" }
@@ -68,7 +68,6 @@ export function ConversationSurfaceView({ t, root, admitted, diagnostic, createT
         </EmptyState>}
         {status}
         {admitted ? <>{held}{unconfirmed}<div class="dock">{composer}</div></> : null}
-        {"opener" in panelView && panelView.opener.slot === "footer" ? <div class="compact-panel-footer"><ShellFooter side="right"><PanelToggle t={t} opener={panelView.opener} /></ShellFooter></div> : null}
       </div>
     </div>
     {panelView.kind === "docked" && resizePanel && panelBounds ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
