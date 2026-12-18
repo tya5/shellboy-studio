@@ -1,6 +1,7 @@
 import { childPageKey, type ChildPageState } from "../../data/src/store";
 import type { ThreadSummary } from "../../data/src";
 import { threadAttention } from "./threads";
+import type { CountEvidence } from "./accepted-page";
 
 export const SIDEBAR_PIN_TAG = "pin";
 export type SidebarBand = "pins" | "all" | "archive";
@@ -18,7 +19,10 @@ export interface SidebarOccurrence {
   page?: ChildPageState;
   position: { posinset: number; setsize: number };
   totals?: { count?: number; running?: number };
-  awaiting: number;
+  /** Awaiting descendants: exact only when every contributing child page is complete (Studio issue 558, A8). */
+  awaiting: NonNullable<CountEvidence>;
+  /** The chip's urgency: awaiting first, then running. */
+  urgency: "awaiting" | "running" | undefined;
 }
 
 export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, flat, visible, closed, open, allMore, archiveMore, selected }: {
@@ -85,6 +89,8 @@ export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, fla
       const setsize = page?.partial ? -1 : direct.length;
       const directIds = new Set<string>();
       let awaiting = 0;
+      // A partial child page anywhere in the branch makes the total a lower bound.
+      let exact = !page?.partial;
       const addUrgency = (candidate: ThreadSummary) => {
         if (isAwaiting(candidate)) awaiting++;
       };
@@ -92,7 +98,8 @@ export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, fla
         directIds.add(child.thread_id);
         addUrgency(child);
         const node = visit(child, path, { posinset: index + 1, setsize });
-        awaiting += node.awaiting;
+        awaiting += node.awaiting.count;
+        exact &&= node.awaiting.exact;
         return node;
       });
       // Listed urgency can annotate a branch but cannot admit children or complete a page.
@@ -101,7 +108,8 @@ export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, fla
       }
       return { row, occurrence, query, children, depth: ancestry.length, childAvailable: available, expanded, busy: !!(page?.firstLoading || page?.action === "busy" || page?.loadingMore),
         footer: expanded && (page?.action === "more" || page?.action === "retry" || !!page?.loadingMore), page, position,
-        totals: scopedTotals, awaiting };
+        totals: scopedTotals, awaiting: { count: awaiting, exact },
+        urgency: awaiting > 0 ? "awaiting" : (scopedTotals?.running ?? 0) > 0 ? "running" : undefined };
     };
     // Band roots stay independent of folded or expansion-loaded occurrences.
     const base = flat || key === "pins" ? rows : rows.filter(({ parent_thread_id: parent }) =>

@@ -107,7 +107,7 @@ export function AppSidebarOccurrence({ node, presentation, firstLoading, selecte
     status={status} statusLabel={status ? statusLabel(t, status) : ""}
     depth={node.depth} current={id === selected && selection?.active !== false} pending={countFact(awaiting)}
     lang={lang}
-    childrenFold={node.childAvailable ? { locale: lang, count: count === undefined ? undefined : countFact(count), awaiting: node.awaiting ? countFact(node.awaiting) : undefined, running: running === undefined ? undefined : countFact(running), open: node.expanded, loading: firstLoading,
+    childrenFold={node.childAvailable ? { locale: lang, count: count === undefined ? undefined : countFact(count), awaiting: node.awaiting.count ? countFact(node.awaiting) : undefined, urgency: node.urgency, running: running === undefined ? undefined : countFact(running), open: node.expanded, loading: firstLoading,
       label: t("sidebar.childrenAvailable"), captions: { total: n => t("sidebar.children", { n }), awaiting: n => t("sidebar.childrenAwaiting", { n }), running: n => t("sidebar.childrenRunning", { n }) },
       onToggle: onFold } : undefined} />;
 }
