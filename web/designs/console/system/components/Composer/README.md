@@ -7,6 +7,8 @@
 
 The composer contains a two-row text area and one action row: model picker and concise pending or admission feedback at the start; context, Stop model, and Send at the end. Stop takes the same space while idle and running. When disabled, its shared Button tooltip explains why on hover or keyboard focus; if a Turn ends while Stop has focus, focus stays there. Do not add a destination row, delivery-timing row, shell placeholder, or EOF action. Keep the model picker in the composer, not the conversation header. Enter sends, Shift+Enter inserts a newline, and IME conversion never sends. The shared Send tooltip describes the shortcut on pointer hover or keyboard focus while preserving the Send action name; the shortcut is not a permanent status hint. The draft is bounded per Thread and stores only text. The composer uses `AppModel.send`, which always requests default (`next`) delivery.
 
+**Footer rhythm (#572).** In the Conversation column the composer box is the reference for the footer band above it: the ConversationRow band's inline edges equal the composer's, and the gap band to composer equals the gap composer to bottom bar (the dock's bottom token, space-16, space-12 on phone). The composer adds no margin of its own for this; the dock's top padding in `layout.css` carries it, and the composer top keeps its y in every state. See [ConversationRow](../ConversationRow/README.md).
+
 Styles are colocated in `style.css`.
 
 Styles: style.css in this directory.
