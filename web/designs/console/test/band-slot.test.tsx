@@ -130,6 +130,48 @@ describe('band slot priority', () => {
   });
 });
 
+describe('the details sheet belongs to the person', () => {
+  it('stays open with its content while the fact changes, and never reopens after close', async () => {
+    const f = await fixtureModel({ route: 'conversation', threadId: 'lead', lang: 'en' });
+    const { step, slot } = await mount(f);
+    const button = (label: string) => [...slot()[0]!.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === label || b.textContent?.trim() === label)!;
+    const sheet = () => document.querySelector<HTMLDialogElement>('dialog[open]');
+    await step(() => f.t.push({ t: 'launcher_state', state: launcher('Fixture setup warning') }));
+    await step(() => button(f.model.t.value('desktop.failure.details')).click());
+    const opened = sheet()!;
+    expect(opened.textContent).toContain('Fixture setup warning');
+    await step(() => { f.model.actionError.value = 'Fixture action error'; });
+    expect(slot()[0]!.dataset.bandNotice).toBe('error');
+    expect(sheet()).toBe(opened);
+    expect(opened.textContent).toContain('Fixture setup warning');
+    await step(() => f.t.push({ t: 'launcher_diagnostic', message: 'Fixture diagnostic' }));
+    expect(sheet()).toBe(opened);
+    await step(() => [...opened.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === f.model.t.value('common.close'))!.click());
+    expect(sheet()).toBeNull();
+    await step(() => button(f.model.t.value('conn.noticeDismiss')).click());
+    expect(slot()[0]!.dataset.bandNotice).toBe('setup');
+    expect(sheet()).toBeNull();
+  });
+});
+
+describe('an error replacing a status is announced', () => {
+  it('mounts the alert as a new node, while a status-to-status change updates in place', async () => {
+    const f = await fixtureModel({ route: 'conversation', threadId: 'lead', lang: 'en' });
+    const { step, slot } = await mount(f);
+    const textNode = () => slot()[0]!.querySelector<HTMLElement>('[data-truncatable]');
+    await step(() => f.t.push({ t: 'release_notice', state: { enabled: true, version: 'v9.9.9' } }));
+    const release = textNode()!;
+    expect(release.getAttribute('role')).toBe('status');
+    await step(() => f.t.push({ t: 'launcher_diagnostic', message: 'Fixture diagnostic' }));
+    expect(textNode()).toBe(release);
+    await step(() => { f.model.actionError.value = 'Fixture action error'; });
+    const alert = textNode()!;
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(alert).not.toBe(release);
+    expect(release.isConnected).toBe(false);
+  });
+});
+
 describe('errors persist without a timer', () => {
   it('keeps a Thread action error until dismissal or the next action', () => {
     vi.useFakeTimers();
