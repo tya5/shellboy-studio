@@ -17,7 +17,7 @@ export type InspectorLayout<Part extends string> = Readonly<Record<RightPanelTab
 
 export const conversationInspectorLayout = {
   decisions: ["for-you", "thread-requests"],
-  work: ["recovery", "work", "direct-children"],
+  work: ["stop-settlement", "recovery", "work", "direct-children"],
   outputs: ["outputs"],
   thread: ["usage", "settings", "automation"],
 } as const satisfies InspectorLayout<string>;

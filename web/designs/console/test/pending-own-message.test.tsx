@@ -1605,8 +1605,10 @@ it('keeps each attempt row in place across commentary, tool work and the reply, 
  const answer: HistoryItem = { node_id: nextReply, kind: 'assistant_response', selection: { ordinal: 2 },
    items: [{ kind: 'text', item_identity: 'answer', text: 'answer', text_complete: true }] };
  // Progress has one place outside the scroll content; the tail rows never include it.
+ // The status row's visible state word (desktop) repeats the character's name; the cue is the name itself.
+ const statusText = () => { const row = host.querySelector('.conversation-status')?.cloneNode(true) as Element | undefined; row?.querySelectorAll('[data-state-word]').forEach(word => word.remove()); return row?.textContent ?? ''; };
  const cue = () => host.querySelector('.scroll')?.textContent?.includes("Running tools") ? -1
-   : (host.querySelector('.conversation-status')?.textContent ?? '').split("Running tools").length - 1;
+   : statusText().split("Running tools").length - 1;
  const writing = (id: string) => [...host.querySelectorAll(`[data-node="${id}"] .message-sender small`)]
    .find(node => node.textContent?.trim() === "Writing");
  const savedAnswer = () => host.querySelector(`[data-node="${nextReply}"] .message-markdown`);

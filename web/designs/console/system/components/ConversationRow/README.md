@@ -3,17 +3,25 @@
 - **Use for:** The two permanent Conversation footer rows between History and the composer: the status row (`ConversationStatusView`) and the held row (`ConversationHeldView`), in that order.
 - **Do not use for:** History rows, Work list rows (Section and ListRow), notices, or a third footer row.
 - **Why:** One fixed-height row with typed slots keeps the composer top and the History viewport bottom in place for every status and for 0 or N held messages; nothing appears or disappears above the composer (#539).
-- **Source:** [Studio #539](https://github.com/tya5/shellboy-studio/issues/539) (integrated spec, user OK 12/18); pending messages are a current projection, not History (Shellboy `pending-messages.md`); whole-row navigation follows [Apple HIG lists](https://developer.apple.com/design/human-interface-guidelines/lists-and-tables) and [Material 3 lists](https://m3.material.io/components/lists/guidelines).
+- **Source:** [Studio #539](https://github.com/tya5/shellboy-studio/issues/539) (integrated spec, user OK 12/18); [Studio #547](https://github.com/tya5/shellboy-studio/issues/547) (rows that mounted above the composer fold into these two rows, user OK 12/18); pending messages are a current projection, not History (Shellboy `pending-messages.md`); whole-row navigation follows [Apple HIG lists](https://developer.apple.com/design/human-interface-guidelines/lists-and-tables) and [Material 3 lists](https://m3.material.io/components/lists/guidelines).
 
 Both instances are always mounted while a Thread is admitted, have the same
 height, gutter, ground and type, and change only in place.
+
+**One leading lane (#547).** The whole-row button and the action variant render
+the same lanes: a fixed-width leading lane (`.conversation-line-lead`, the
+character size) and then the text lane. The gutter rule selects the shared
+`.conversation-line` class only, never an element or variant. In every state
+the status row's and the held row's characters share one x, and their text
+starts at one x. `footer-parent-lifecycle.test.tsx` and
+`conversation-surface.test.tsx` assert this structurally.
 
 Slots, left to right, each fact in its own slot:
 
 | Slot | Content |
 | --- | --- |
-| Character | `ConversationCharacter`, one mounted instance per row; artwork, tile and motion change by props. The state word is its accessible name (`role="img"`) and opens the shared Tooltip on hover and keyboard focus. It is never visible text. Touch has no Tooltip path. |
-| Text | One line, ellipsized; the full text opens in the shared Tooltip. |
+| Character | `ConversationCharacter`, one mounted instance per row, in the leading lane; artwork, tile and motion change by props. The state word is its accessible name (`role="img"`) and opens the shared Tooltip on hover and keyboard focus. Touch has no Tooltip path. |
+| Text | One line, ellipsized; the full text opens in the shared Tooltip. When the row has no text of its own, the slot shows the state word in the row's muted text style (the same token and type as 「保留なし」), at desktop width only; phone width keeps the character alone. The word's single source is the `word` prop, and the visible copy is hidden from assistive technology because the character already carries it. |
 | Trailing | Facts (tabular), then actions, then the open control (›). |
 
 | State | Artwork | Tile |
@@ -21,7 +29,7 @@ Slots, left to right, each fact in its own slot:
 | Running | thinking, dots hop | `accent` |
 | Waiting (inside `shellboy wait`) | thinking, still | `muted` |
 | Awaiting | ask | `wait` |
-| Recovery or failed | error | `bad` |
+| Recovery or failed; stop not confirmed; unconfirmed own send (held row) | error | `bad` |
 | Idle and other states | neutral, still | `muted` |
 | Held ≥ 1 | thinking, still | `muted` |
 | Held 0 | neutral, still | `muted` |
@@ -31,12 +39,21 @@ wait the short recovery reason. Facts are the running count and the Run's
 elapsed time. In a recovery wait the trailing slot holds Retry, Stop and Change
 model (a blocked Retry keeps its reason in the shared Tooltip) and › opens the
 right panel's Work tab, whose first card holds the full recovery content:
-diagnosis, the re-billing note and what continues the Thread. The status row is
+diagnosis, the re-billing note and what continues the Thread. When Core reports
+a stop it could not confirm (and no recovery wait is shown), the text slot holds
+the short stop-settlement text with the error character, and › opens the Work
+tab, whose first card (a Section `diagnostic` view, a peer of the recovery card)
+holds the full text. It is information, not a Stop action. The status row is
 the only owner of the Working cue; History renders none. One polite live
-announcement carries the state word. An informational Stop settlement note is
-not a Stop action.
+announcement carries the state word.
 
-**Held row.** The whole row is one button to the right panel's Work tab, where
+**Held row, unconfirmed send (#547).** While the person's own send is
+unconfirmed, the same held row instance switches to the action variant: the
+error character (state word 「送信受付未確認」), the message text, the actions
+Check receipt / Retry / Discard, then ›. The whole-row button rule yields here
+only; the leading lane stays identical. No notice is mounted for it.
+
+**Held row.** Otherwise the whole row is one button to the right panel's Work tab, where
 each held message has its full text, state and Cancel. Text is the newest held
 message; the count sits directly before ›, exact when the Work read is
 complete and a lower bound otherwise. With a complete read and nothing held the

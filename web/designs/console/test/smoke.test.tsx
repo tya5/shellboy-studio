@@ -542,10 +542,12 @@ describe("Conversation live text", () => {
     try {
       const el = draw(model);
       await act(async () => { const more = model.data.loadMoreThreads(); await settle(t, db); await more; });
-      const footer = () => { const row = el.querySelector(".conversation-status")?.cloneNode(true) as Element | undefined; row?.querySelectorAll(".tooltip-bubble").forEach(bubble => bubble.remove()); return row?.textContent?.trim(); };
+      // Text other than the visible state word, which repeats the character's accessible name (#547).
+      const footer = () => { const row = el.querySelector(".conversation-status")?.cloneNode(true) as Element | undefined; row?.querySelectorAll(".tooltip-bubble, [data-state-word]").forEach(node => node.remove()); return row?.textContent?.trim(); };
       const mark = () => [...el.querySelectorAll('[data-sidebar-row]')].find(row => row.querySelector('a[href*="lead"]'))?.querySelector('[data-status]')?.getAttribute('data-status');
       expect(footer()).toBe("");
       expect(el.querySelector('.conversation-status [role="img"]')?.getAttribute("aria-label")).toBe("No activity");
+      expect(el.querySelector('.conversation-status [data-state-word]')?.textContent).toBe("No activity");
       expect(el.querySelector('[data-conversation-header] [data-status="idle"]')?.textContent).toBe("");
       expect(mark()).toBe("idle");
       for (const [activity, count, status] of [["awaiting_model", 0, "running"], ["tools", 0, "running"], ["completed", 1, "idle"], ["completed", 0, "idle"]] as const) {

@@ -47,11 +47,11 @@ export function PanelToggle({ t, opener }: { t: AppModel["t"]["value"]; opener: 
 
 type Reader = NonNullable<AppModel["longReader"]["value"]>;
 
-export function ConversationSurfaceView({ t, root, admitted, diagnostic, createThread, history, historyFallback, status, held, unconfirmed, composer,
+export function ConversationSurfaceView({ t, root, admitted, diagnostic, createThread, history, historyFallback, status, held, composer,
   panel, panelView, panelCollapsed, panelBounds, resizePanel, sheetLabel, focusSheetClose,
   shellStop, closeShellStop, returnShellFocus, confirmShellStop }: {
   t: AppModel["t"]["value"]; root?: Ref<HTMLDivElement>; admitted: boolean; diagnostic?: Reader["diagnostic"]["value"];
-  createThread(): void; history?: ComponentChildren; historyFallback?: ComponentChildren; status: ComponentChildren; held?: ComponentChildren; unconfirmed?: ComponentChildren; composer?: ComponentChildren;
+  createThread(): void; history?: ComponentChildren; historyFallback?: ComponentChildren; status: ComponentChildren; held?: ComponentChildren; composer?: ComponentChildren;
   panel?: ComponentChildren; panelView: ConversationPanel; panelCollapsed: boolean; panelBounds?: WidthBounds | undefined; resizePanel?: ((width: number) => void) | undefined;
   sheetLabel?: string | undefined; focusSheetClose: boolean;
   shellStop?: ShellStopTarget | undefined; closeShellStop(): void; returnShellFocus(): HTMLElement | null; confirmShellStop(executionId: string): void;
@@ -61,13 +61,14 @@ export function ConversationSurfaceView({ t, root, admitted, diagnostic, createT
     <div ref={root} class="convo" data-conversation-panel={panelView.kind}>
       {diagnostic ? <output hidden data-window-diagnostic="true"
         data-reason={diagnostic.reason} data-generation={diagnostic.generation} data-revision={diagnostic.revision ?? ""} data-owner-epoch={diagnostic.ownerEpoch} /> : null}
-      {admitted ? history : null}
+      {/* A History fallback (loading rows, unsupported owner) is a History state: it fills the History viewport, so the chrome keeps its idle place (#547). */}
+      {admitted ? historyFallback ? <div class="conversation-history-fallback">{historyFallback}</div> : history : null}
       <div class="conversation-column-chrome" ref={chromeExtent}>
-        {admitted ? historyFallback : <EmptyState role="empty.noThread" title={t("convo.noThread")} body={t("convo.noThreadBody")}>
+        {admitted ? null : <EmptyState role="empty.noThread" title={t("convo.noThread")} body={t("convo.noThreadBody")}>
           <Button variant="primary" onClick={createThread}>{t("action.new")}</Button>
         </EmptyState>}
         {status}
-        {admitted ? <>{held}{unconfirmed}<div class="dock">{composer}</div></> : null}
+        {admitted ? <>{held}<div class="dock">{composer}</div></> : null}
       </div>
     </div>
     {panelView.kind === "docked" && resizePanel && panelBounds ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"

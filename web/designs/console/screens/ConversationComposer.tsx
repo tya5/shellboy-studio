@@ -8,7 +8,6 @@ import { formatBytes, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { AreaNoteList, AreaNoteRow, Composer, ComposerAttachmentPicker, DraftFileChip, ImageThumbnail, ImageThumbnailStrip } from "../system/components/Composer";
 import { Notice } from "../system/components/Notice";
-import { OwnerDiagnostic } from "./OwnerDiagnostic";
 
 export function ConversationComposer({ model, start, context, allowStop = false, configurationRecovery, allowImages = false }: {
   model: AppModel; allowImages?: boolean; start?: ComponentChildren; context?: ComponentChildren;
@@ -32,6 +31,16 @@ export function ConversationComposer({ model, start, context, allowStop = false,
     admission={text => model.localSendAdmission(text)} onSend={(text, onReserved) => target ? model.sendComposer(target, text) : model.send(text, onReserved)}
     start={start} context={context} configurationRecovery={configurationRecovery} />;
 }
+
+/** The failed send's diagnostic for the start-slot text's shared Tooltip: message, code, next action, operation ID. */
+function failedSendDetail(t: AppModel["t"]["value"], send: Extract<AppModel["sendState"]["value"], { kind: "failed" }>) {
+  const d = send.diagnostic;
+  return [t("composer.failed", { message: send.message }), d?.code ? `${t("diagnostic.code")} ${d.code}` : undefined,
+    d?.hint ? `${t("diagnostic.hint")} ${d.hint}` : undefined, d?.operationId ? `${t("diagnostic.operation")} ${d.operationId}` : undefined].filter(Boolean).join("\n");
+}
+
+/** A refused or lost draft image's reason, for its thumbnail Tooltip. */
+const imageDetail = (image: { state: string; reason?: string }) => (image.state === "refused" || image.state === "unconfirmed") && image.reason ? image.reason : undefined;
 
 export function ConversationComposerView({ t, turn, allowStop, canStop, stopModel, send, pending, enabled, hasTarget, draft, local, coreBrowseReason,
   connected, ownSendBlocked, scope, corePicker, pick, remove: removeImage, removePath, read, update, admission, onSend,
@@ -64,7 +73,6 @@ export function ConversationComposerView({ t, turn, allowStop, canStop, stopMode
     focusAfterRemoval.current = undefined;
     (next === "picker" ? picker.current : removers.current.get(next) ?? picker.current)?.focus();
   });
-  const failure = draft.images.find(row => row.state === "refused" || row.state === "unconfirmed");
   const lost = draft.images.some(row => row.state === "unconfirmed");
   const disconnected = !connected;
   const sendBlock = disconnected ? "activity.actionDisconnected" : ownSendBlocked ? "composer.pending.capacity"
@@ -85,14 +93,12 @@ export function ConversationComposerView({ t, turn, allowStop, canStop, stopMode
   } : undefined;
   const notes = draft.images.flatMap((image, index) => image.note ? [{ image, index, note: image.note }] : []);
   const files = draft.images.flatMap((image, index) => image.note ? [] : [{ image, index }]);
-  const status = (failure?.state === "unconfirmed" ? failure.reason ? `${t("composer.images.lost")} ${failure.reason}` : t("composer.images.lost") : failure?.reason);
   return <>
-      {send.kind === "failed" ? <Notice tone="bad" actions={send.configuration ? configurationRecovery : undefined}><OwnerDiagnostic t={t} {...send.diagnostic} message={t("composer.failed", { message: send.message })} /></Notice> : null}
-      {draft.images.some(row => row.state === "uploading") && <Notice tone="wait">{t("composer.images.uploading")}</Notice>}
       {picking && local && hasTarget && corePicker(() => setPicking(false), () => picker.current)}
-      {status && <Notice tone={lost ? "wait" : "bad"}>{status}</Notice>}
       <Composer label={t("composer.label")} placeholder={t("composer.placeholder")} shortcutHint={t("composer.hint")}
-        feedback={pending ? t(`composer.pending.${pending.phase}`) : undefined}
+        feedback={pending ? t(`composer.pending.${pending.phase}`) : send.kind === "failed" ? t("composer.failed", { message: send.message }) : undefined}
+        feedbackDetail={send.kind === "failed" ? failedSendDetail(t, send) : undefined}
+        feedbackActions={send.kind === "failed" && send.configuration ? configurationRecovery : undefined}
         draftStatus={text => {
           const readiness = admission(draftMessageText({ text, images: draft.images }));
           return { blocked: readiness !== "ready", feedback: readiness === "slotsfull" ? t("composer.pending.slotsfull") : readiness === "bytesfull" ? t("composer.pending.bytesfull") : undefined };
@@ -111,13 +117,13 @@ export function ConversationComposerView({ t, turn, allowStop, canStop, stopMode
         hasContent={enabled && hasTarget && draftHasContent(draft)}
         attachments={enabled && hasTarget && (draft.images.length || draft.pathAttachment) ? <>{notes.length ? <AreaNoteList heading={notes.length === 1 ? t("composer.notes.one") : t("composer.notes.many", { n: notes.length })}>
           {notes.map(({ image, index, note }) => <AreaNoteRow key={image.id} file={image.file} name={image.name} line={note}
-            status={image.state === "ready" ? undefined : t(`composer.images.${image.state}`)} remove={removal(image, index)} />)}
+            status={image.state === "ready" ? undefined : t(`composer.images.${image.state}`)} detail={imageDetail(image)} remove={removal(image, index)} />)}
         </AreaNoteList> : null}{files.length || draft.pathAttachment ? <ImageThumbnailStrip>{files.map(({ image, index }) => {
           const status = image.state === "ready" ? undefined : t(`composer.images.${image.state}`);
           const remove = removal(image, index);
           return image.kind === "image"
-            ? <ImageThumbnail key={image.id} file={image.file} name={image.name} status={status} remove={remove} />
-            : <DraftFileChip key={image.id} name={image.name} size={formatBytes(image.size)} status={status} remove={remove} />;
+            ? <ImageThumbnail key={image.id} file={image.file} name={image.name} status={status} detail={imageDetail(image)} remove={remove} />
+            : <DraftFileChip key={image.id} name={image.name} size={formatBytes(image.size)} status={status} detail={imageDetail(image)} remove={remove} />;
         })}{draft.pathAttachment && (() => {
           const item = draft.pathAttachment;
           const remove = controls.removePath ? { label: t("composer.images.remove", { name: item.name }),
@@ -142,19 +148,22 @@ export function ConversationComposerView({ t, turn, allowStop, canStop, stopMode
   </>;
 }
 
-export function UnconfirmedSendNotice({ model }: { model: AppModel }) {
+/** Check receipt, Retry and Discard for an unconfirmed own send: the held row actions in Conversation and the Rescue banner actions. */
+export function UnconfirmedSendActions({ model }: { model: AppModel }) {
   const t = model.t.value;
-  const send = model.sendState.value;
   const pending = model.pendingOwnMessage.value;
-  if (send.kind !== "unconfirmed") return null;
   const receipt = pending?.phase === "unconfirmed" && pending.receiptId ? () => model.checkSendReceipt(pending) : undefined;
   const retry = model.canReplayPathSend(pending) ? () => model.replayPathSend(pending)
     : model.canResend(pending) ? () => model.resend(pending) : undefined;
-  return <Notice tone="wait" actions={<>
-      {receipt && <Button variant="warn" onClick={() => void receipt()}>{t("composer.checkReceipt")}</Button>}
-      {(!receipt || retry) && <Button variant={receipt ? "outline" : "warn"} disabled={!retry} reasonSlot disabledReason={t("composer.retryUnavailable")} onClick={() => void retry?.()}>{t("composer.retry")}</Button>}
-      <Button variant="outline" onClick={() => model.discardUnconfirmed()}>{t("composer.discard")}</Button>
-    </>}>
-      {t("composer.unconfirmed")}
-    </Notice>;
+  return <>
+    {receipt && <Button variant="warn" onClick={() => void receipt()}>{t("composer.checkReceipt")}</Button>}
+    {(!receipt || retry) && <Button variant={receipt ? "outline" : "warn"} disabled={!retry} reasonSlot disabledReason={t("composer.retryUnavailable")} onClick={() => void retry?.()}>{t("composer.retry")}</Button>}
+    <Button variant="outline" onClick={() => model.discardUnconfirmed()}>{t("composer.discard")}</Button>
+  </>;
+}
+
+/** Rescue has no held row; it keeps the unconfirmed send as a banner above its composer. */
+export function UnconfirmedSendNotice({ model }: { model: AppModel }) {
+  if (model.sendState.value.kind !== "unconfirmed") return null;
+  return <Notice tone="wait" actions={<UnconfirmedSendActions model={model} />}>{model.t.value("composer.unconfirmed")}</Notice>;
 }

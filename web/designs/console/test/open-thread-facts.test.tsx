@@ -409,7 +409,10 @@ for (const lang of ['en', 'ja'] as const) {
           await settle(t, db);
         });
       }
-      const diagnostic = () => el.querySelector('[data-owner-diagnostic]');
+      // A failed send has no row (#547): its diagnostic is the shared Tooltip of the composer's start-slot text.
+      const diagnostic = () => state === 'failed' || state === 'bridge_refusal'
+        ? el.querySelector(`#${CSS.escape(el.querySelector('.composer-hint')?.getAttribute('aria-describedby') ?? 'none')}`)
+        : el.querySelector('[data-owner-diagnostic]');
       const initial = diagnostic();
       const text = initial?.textContent;
       if (state === 'bridge_refusal') {
