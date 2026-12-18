@@ -1,0 +1,369 @@
+[
+ {
+  "ready": true,
+  "scene": "idle",
+  "mode": "before",
+  "viewport": [
+   390,
+   844
+  ],
+  "status": {
+   "x0": 0,
+   "x1": 390,
+   "y0": 536.6,
+   "y1": 576.6,
+   "w": 390,
+   "h": 40
+  },
+  "held": {
+   "x0": 0,
+   "x1": 390,
+   "y0": 576.6,
+   "y1": 616.6,
+   "w": 390,
+   "h": 40
+  },
+  "composer": {
+   "x0": 12,
+   "x1": 378,
+   "y0": 616.6,
+   "y1": 730,
+   "w": 366,
+   "h": 113.4
+  },
+  "targets": [
+   {
+    "row": "status",
+    "target": "row",
+    "kind": "container",
+    "x0": 0,
+    "x1": 390,
+    "y0": 536.6,
+    "y1": 576.6,
+    "w": 390,
+    "h": 40
+   },
+   {
+    "row": "status",
+    "target": "character",
+    "kind": "tooltip trigger, no tap action",
+    "x0": 12,
+    "x1": 36,
+    "y0": 544.6,
+    "y1": 568.6,
+    "w": 24,
+    "h": 24
+   },
+   {
+    "row": "status",
+    "target": "text",
+    "kind": "tooltip trigger, no tap action",
+    "text": "",
+    "x0": 44,
+    "x1": 370,
+    "y0": 556.6,
+    "y1": 556.6,
+    "w": 326,
+    "h": 0
+   },
+   {
+    "row": "held",
+    "target": "row",
+    "kind": "whole-row button",
+    "x0": 0,
+    "x1": 390,
+    "y0": 576.6,
+    "y1": 616.6,
+    "w": 390,
+    "h": 40,
+    "hit_h": 40,
+    "hit_w": 390
+   },
+   {
+    "row": "held",
+    "target": "character",
+    "kind": "tooltip trigger, no tap action",
+    "x0": 12,
+    "x1": 36,
+    "y0": 584.6,
+    "y1": 608.6,
+    "w": 24,
+    "h": 24
+   },
+   {
+    "row": "held",
+    "target": "text",
+    "kind": "tooltip trigger, no tap action",
+    "text": "保留なし",
+    "x0": 44,
+    "x1": 283,
+    "y0": 585.8,
+    "y1": 607.5,
+    "w": 239,
+    "h": 21.7
+   }
+  ]
+ },
+ {
+  "ready": true,
+  "scene": "recovery",
+  "mode": "before",
+  "viewport": [
+   390,
+   844
+  ],
+  "status": {
+   "x0": 0,
+   "x1": 390,
+   "y0": 536.6,
+   "y1": 576.6,
+   "w": 390,
+   "h": 40
+  },
+  "held": {
+   "x0": 0,
+   "x1": 390,
+   "y0": 576.6,
+   "y1": 616.6,
+   "w": 390,
+   "h": 40
+  },
+  "composer": {
+   "x0": 12,
+   "x1": 378,
+   "y0": 616.6,
+   "y1": 730,
+   "w": 366,
+   "h": 113.4
+  },
+  "targets": [
+   {
+    "row": "status",
+    "target": "row",
+    "kind": "container",
+    "x0": 0,
+    "x1": 390,
+    "y0": 536.6,
+    "y1": 576.6,
+    "w": 390,
+    "h": 40
+   },
+   {
+    "row": "status",
+    "target": "character",
+    "kind": "tooltip trigger, no tap action",
+    "x0": 12,
+    "x1": 36,
+    "y0": 544.6,
+    "y1": 568.6,
+    "w": 24,
+    "h": 24
+   },
+   {
+    "row": "status",
+    "target": "text",
+    "kind": "tooltip trigger, no tap action",
+    "text": "provider: connection interrupted",
+    "x0": 44,
+    "x1": 117.6,
+    "y0": 545.8,
+    "y1": 567.5,
+    "w": 73.6,
+    "h": 21.7
+   },
+   {
+    "row": "status",
+    "target": "再試行",
+    "kind": "text button",
+    "x0": 133.6,
+    "x1": 190.6,
+    "y0": 540.6,
+    "y1": 572.6,
+    "w": 57,
+    "h": 32,
+    "hit_h": 32,
+    "hit_w": 57
+   },
+   {
+    "row": "status",
+    "target": "停止",
+    "kind": "text button",
+    "x0": 194.6,
+    "x1": 238.6,
+    "y0": 540.6,
+    "y1": 572.6,
+    "w": 44,
+    "h": 32,
+    "hit_h": 32,
+    "hit_w": 44
+   },
+   {
+    "row": "status",
+    "target": "モデルを変更",
+    "kind": "text button",
+    "x0": 242.6,
+    "x1": 338,
+    "y0": 540.6,
+    "y1": 572.6,
+    "w": 95.4,
+    "h": 32,
+    "hit_h": 32,
+    "hit_w": 95.4
+   },
+   {
+    "row": "status",
+    "target": "復旧待ち",
+    "kind": "icon button",
+    "x0": 346,
+    "x1": 378,
+    "y0": 540.6,
+    "y1": 572.6,
+    "w": 32,
+    "h": 32,
+    "hit_h": 32,
+    "hit_w": 32
+   },
+   {
+    "row": "held",
+    "target": "row",
+    "kind": "whole-row button",
+    "x0": 0,
+    "x1": 390,
+    "y0": 576.6,
+    "y1": 616.6,
+    "w": 390,
+    "h": 40,
+    "hit_h": 40,
+    "hit_w": 390
+   },
+   {
+    "row": "held",
+    "target": "character",
+    "kind": "tooltip trigger, no tap action",
+    "x0": 12,
+    "x1": 36,
+    "y0": 584.6,
+    "y1": 608.6,
+    "w": 24,
+    "h": 24
+   },
+   {
+    "row": "held",
+    "target": "text",
+    "kind": "tooltip trigger, no tap action",
+    "text": "保留なし",
+    "x0": 44,
+    "x1": 283,
+    "y0": 585.8,
+    "y1": 607.5,
+    "w": 239,
+    "h": 21.7
+   }
+  ]
+ },
+ {
+  "ready": true,
+  "scene": "held",
+  "mode": "before",
+  "viewport": [
+   390,
+   844
+  ],
+  "status": {
+   "x0": 0,
+   "x1": 390,
+   "y0": 536.6,
+   "y1": 576.6,
+   "w": 390,
+   "h": 40
+  },
+  "held": {
+   "x0": 0,
+   "x1": 390,
+   "y0": 576.6,
+   "y1": 616.6,
+   "w": 390,
+   "h": 40
+  },
+  "composer": {
+   "x0": 12,
+   "x1": 378,
+   "y0": 616.6,
+   "y1": 730,
+   "w": 366,
+   "h": 113.4
+  },
+  "targets": [
+   {
+    "row": "status",
+    "target": "row",
+    "kind": "container",
+    "x0": 0,
+    "x1": 390,
+    "y0": 536.6,
+    "y1": 576.6,
+    "w": 390,
+    "h": 40
+   },
+   {
+    "row": "status",
+    "target": "character",
+    "kind": "tooltip trigger, no tap action",
+    "x0": 12,
+    "x1": 36,
+    "y0": 544.6,
+    "y1": 568.6,
+    "w": 24,
+    "h": 24
+   },
+   {
+    "row": "status",
+    "target": "text",
+    "kind": "tooltip trigger, no tap action",
+    "text": "Run fmt, clippy and the web checks",
+    "x0": 44,
+    "x1": 339.5,
+    "y0": 545.8,
+    "y1": 567.5,
+    "w": 295.5,
+    "h": 21.7
+   },
+   {
+    "row": "held",
+    "target": "row",
+    "kind": "whole-row button",
+    "x0": 0,
+    "x1": 390,
+    "y0": 576.6,
+    "y1": 616.6,
+    "w": 390,
+    "h": 40,
+    "hit_h": 40,
+    "hit_w": 390
+   },
+   {
+    "row": "held",
+    "target": "character",
+    "kind": "tooltip trigger, no tap action",
+    "x0": 12,
+    "x1": 36,
+    "y0": 584.6,
+    "y1": 608.6,
+    "w": 24,
+    "h": 24
+   },
+   {
+    "row": "held",
+    "target": "text",
+    "kind": "tooltip trigger, no tap action",
+    "text": "Task 3, line 1: keep the change small, c",
+    "x0": 44,
+    "x1": 283,
+    "y0": 585.8,
+    "y1": 607.5,
+    "w": 239,
+    "h": 21.7
+   }
+  ]
+ }
+]
