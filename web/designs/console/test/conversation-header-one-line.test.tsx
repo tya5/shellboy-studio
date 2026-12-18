@@ -21,3 +21,19 @@ it("puts the title in a one-line ellipsized slot that shrinks after the folder",
   expect(shrink(".conversation-header-folder")).toBeGreaterThan(shrink(".conversation-header-name"));
   expect(rule(".conversation-header-status")).toContain("flex:none");
 });
+
+// #570: the title group is the shared cap lane; the shared Icon rule centres the mark on the title cap height and shares the baseline.
+// Measured offsets (mark centre minus title cap centre, word baseline minus title baseline) are in the #570 capture table.
+it("makes the title group a cap lane whose mark offset and baseline come from the shared Icon rule", () => {
+  const host = document.createElement("div");
+  render(<ConversationHeader title="Release" label="menu" entries={[]} />, host);
+  expect(host.querySelector(".conversation-header-title")?.hasAttribute("data-cap-lane")).toBe(true);
+  expect(rule(".conversation-header .conversation-header-title")).not.toContain("align-items");
+  const icon: string = readFileSync("designs/console/system/components/Icon/style.css", "utf8");
+  expect(icon).toContain("[data-cap-lane]{--title-cap:1cap;align-items:baseline}");
+  expect(icon).toContain("[data-cap-lane] .st > .mark{position:relative;top:calc((var(--size-icon-small) - var(--title-cap)) / 2)}");
+  const qitem: string = readFileSync("designs/console/system/components/QuestionItem/style.css", "utf8");
+  expect(qitem).toContain(".qitem small{align-items:baseline}");
+  expect(qitem).toContain(".qitem > span{display:block;margin-top");
+  expect(qitem).toContain(".qitem small:has(> .mono){padding-block-end:var(--space-4)}");
+});

@@ -16,3 +16,5 @@ Styles: style.css in this directory
 Keep accepted questions visible but disable selection while their owner is unavailable.
 
 Keep the accepted pending count separate from the title, with a fixed lane beside the age.
+
+The count and the age sit on the title baseline (#570). The title keeps its position; only the question text below carries the top margin, so the age is no longer pushed down by it; a row with an age keeps its previous height through the line's own bottom padding.

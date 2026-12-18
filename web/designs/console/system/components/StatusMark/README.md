@@ -22,3 +22,5 @@ Styles: style.css in this directory
 Use `idleWord` alongside the usual status words in summaries where idle has its own labelled row.
 
 A visible status word follows [Icon alignment](../Icon/README.md); mark-only displays have no label to align.
+
+Beside a larger title the mark is centred on the title's capital height and the word shares the title baseline when the container is a `data-cap-lane` (ConversationHeader); see [Icon alignment](../Icon/README.md).
