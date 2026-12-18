@@ -1,0 +1,366 @@
+[
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "idle",
+  "rewrite": "rewritten",
+  "scene": "idle",
+  "mode": "after",
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "held": {
+   "top": 606.6,
+   "bottom": 646.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "chromeNotices": 0,
+  "innerHeight": 800,
+  "sendState": "idle"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "unconfirmed",
+  "rewrite": "rewritten",
+  "scene": "unconfirmed",
+  "mode": "after",
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "held": {
+   "top": 606.6,
+   "bottom": 646.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "chromeNotices": 0,
+  "innerHeight": 800,
+  "sendState": "unconfirmed"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "failed",
+  "rewrite": "rewritten",
+  "scene": "failed",
+  "mode": "after",
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "held": {
+   "top": 606.6,
+   "bottom": 646.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "chromeNotices": 0,
+  "innerHeight": 800,
+  "sendState": "failed"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "draft uploading",
+  "rewrite": "rewritten",
+  "scene": "uploading",
+  "mode": "after",
+  "status": {
+   "top": 462.6,
+   "bottom": 502.6,
+   "height": 40
+  },
+  "held": {
+   "top": 502.6,
+   "bottom": 542.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 542.6,
+   "bottom": 748,
+   "height": 205.4
+  },
+  "chromeNotices": 0,
+  "innerHeight": 800,
+  "sendState": "idle"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "draft refused",
+  "rewrite": "rewritten",
+  "scene": "refused",
+  "mode": "after",
+  "status": {
+   "top": 462.6,
+   "bottom": 502.6,
+   "height": 40
+  },
+  "held": {
+   "top": 502.6,
+   "bottom": 542.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 542.6,
+   "bottom": 748,
+   "height": 205.4
+  },
+  "chromeNotices": 0,
+  "innerHeight": 800,
+  "sendState": "idle"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "stop",
+  "rewrite": "rewritten",
+  "scene": "stop",
+  "mode": "after",
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "held": {
+   "top": 606.6,
+   "bottom": 646.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "chromeNotices": 0,
+  "innerHeight": 800,
+  "sendState": "idle"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "unsupported",
+  "rewrite": "rewritten",
+  "scene": "unsupported",
+  "mode": "after",
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "held": {
+   "top": 606.6,
+   "bottom": 646.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "chromeNotices": 0,
+  "innerHeight": 800,
+  "sendState": "idle"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "idle",
+  "rewrite": "rewritten",
+  "scene": "idle",
+  "mode": "after",
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "held": {
+   "top": 576.6,
+   "bottom": 616.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "chromeNotices": 0,
+  "innerHeight": 844,
+  "sendState": "idle"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "unconfirmed",
+  "rewrite": "rewritten",
+  "scene": "unconfirmed",
+  "mode": "after",
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "held": {
+   "top": 576.6,
+   "bottom": 616.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "chromeNotices": 0,
+  "innerHeight": 844,
+  "sendState": "unconfirmed"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "failed",
+  "rewrite": "rewritten",
+  "scene": "failed",
+  "mode": "after",
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "held": {
+   "top": 576.6,
+   "bottom": 616.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "chromeNotices": 0,
+  "innerHeight": 844,
+  "sendState": "failed"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "draft uploading",
+  "rewrite": "rewritten",
+  "scene": "uploading",
+  "mode": "after",
+  "status": {
+   "top": 432.6,
+   "bottom": 472.6,
+   "height": 40
+  },
+  "held": {
+   "top": 472.6,
+   "bottom": 512.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 512.6,
+   "bottom": 730,
+   "height": 217.4
+  },
+  "chromeNotices": 0,
+  "innerHeight": 844,
+  "sendState": "idle"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "draft refused",
+  "rewrite": "rewritten",
+  "scene": "refused",
+  "mode": "after",
+  "status": {
+   "top": 432.6,
+   "bottom": 472.6,
+   "height": 40
+  },
+  "held": {
+   "top": 472.6,
+   "bottom": 512.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 512.6,
+   "bottom": 730,
+   "height": 217.4
+  },
+  "chromeNotices": 0,
+  "innerHeight": 844,
+  "sendState": "idle"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "stop",
+  "rewrite": "rewritten",
+  "scene": "stop",
+  "mode": "after",
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "held": {
+   "top": 576.6,
+   "bottom": 616.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "chromeNotices": 0,
+  "innerHeight": 844,
+  "sendState": "idle"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "unsupported",
+  "rewrite": "rewritten",
+  "scene": "unsupported",
+  "mode": "after",
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "held": {
+   "top": 576.6,
+   "bottom": 616.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "chromeNotices": 0,
+  "innerHeight": 844,
+  "sendState": "idle"
+ }
+]

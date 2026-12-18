@@ -1,0 +1,366 @@
+[
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "idle",
+  "rewrite": "before",
+  "scene": "idle",
+  "mode": "before",
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "held": {
+   "top": 606.6,
+   "bottom": 646.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "chromeNotices": 0,
+  "innerHeight": 800,
+  "sendState": "idle"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "unconfirmed",
+  "rewrite": "before",
+  "scene": "unconfirmed",
+  "mode": "before",
+  "status": {
+   "top": 511.6,
+   "bottom": 551.6,
+   "height": 40
+  },
+  "held": {
+   "top": 551.6,
+   "bottom": 591.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "chromeNotices": 1,
+  "innerHeight": 800,
+  "sendState": "unconfirmed"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "failed",
+  "rewrite": "before",
+  "scene": "failed",
+  "mode": "before",
+  "status": {
+   "top": 503.4,
+   "bottom": 543.4,
+   "height": 40
+  },
+  "held": {
+   "top": 543.4,
+   "bottom": 583.4,
+   "height": 40
+  },
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "chromeNotices": 1,
+  "innerHeight": 800,
+  "sendState": "failed"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "draft uploading",
+  "rewrite": "before",
+  "scene": "uploading",
+  "mode": "before",
+  "status": {
+   "top": 419.1,
+   "bottom": 459.1,
+   "height": 40
+  },
+  "held": {
+   "top": 459.1,
+   "bottom": 499.1,
+   "height": 40
+  },
+  "composer": {
+   "top": 542.6,
+   "bottom": 748,
+   "height": 205.4
+  },
+  "chromeNotices": 1,
+  "innerHeight": 800,
+  "sendState": "idle"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "draft refused",
+  "rewrite": "before",
+  "scene": "refused",
+  "mode": "before",
+  "status": {
+   "top": 419.1,
+   "bottom": 459.1,
+   "height": 40
+  },
+  "held": {
+   "top": 459.1,
+   "bottom": 499.1,
+   "height": 40
+  },
+  "composer": {
+   "top": 542.6,
+   "bottom": 748,
+   "height": 205.4
+  },
+  "chromeNotices": 1,
+  "innerHeight": 800,
+  "sendState": "idle"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "stop",
+  "rewrite": "before",
+  "scene": "stop",
+  "mode": "before",
+  "status": {
+   "top": 493.6,
+   "bottom": 533.6,
+   "height": 40
+  },
+  "held": {
+   "top": 606.6,
+   "bottom": 646.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "chromeNotices": 1,
+  "innerHeight": 800,
+  "sendState": "idle"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "unsupported",
+  "rewrite": "before",
+  "scene": "unsupported",
+  "mode": "before",
+  "status": {
+   "top": 103,
+   "bottom": 143,
+   "height": 40
+  },
+  "held": {
+   "top": 143,
+   "bottom": 183,
+   "height": 40
+  },
+  "composer": {
+   "top": 183,
+   "bottom": 284.4,
+   "height": 101.4
+  },
+  "chromeNotices": 1,
+  "innerHeight": 800,
+  "sendState": "idle"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "idle",
+  "rewrite": "before",
+  "scene": "idle",
+  "mode": "before",
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "held": {
+   "top": 576.6,
+   "bottom": 616.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "chromeNotices": 0,
+  "innerHeight": 844,
+  "sendState": "idle"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "unconfirmed",
+  "rewrite": "before",
+  "scene": "unconfirmed",
+  "mode": "before",
+  "status": {
+   "top": 410.1,
+   "bottom": 450.1,
+   "height": 40
+  },
+  "held": {
+   "top": 450.1,
+   "bottom": 490.1,
+   "height": 40
+  },
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "chromeNotices": 1,
+  "innerHeight": 844,
+  "sendState": "unconfirmed"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "failed",
+  "rewrite": "before",
+  "scene": "failed",
+  "mode": "before",
+  "status": {
+   "top": 453.9,
+   "bottom": 493.9,
+   "height": 40
+  },
+  "held": {
+   "top": 493.9,
+   "bottom": 533.9,
+   "height": 40
+  },
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "chromeNotices": 1,
+  "innerHeight": 844,
+  "sendState": "failed"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "draft uploading",
+  "rewrite": "before",
+  "scene": "uploading",
+  "mode": "before",
+  "status": {
+   "top": 389.1,
+   "bottom": 429.1,
+   "height": 40
+  },
+  "held": {
+   "top": 429.1,
+   "bottom": 469.1,
+   "height": 40
+  },
+  "composer": {
+   "top": 512.6,
+   "bottom": 730,
+   "height": 217.4
+  },
+  "chromeNotices": 1,
+  "innerHeight": 844,
+  "sendState": "idle"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "draft refused",
+  "rewrite": "before",
+  "scene": "refused",
+  "mode": "before",
+  "status": {
+   "top": 369.6,
+   "bottom": 409.6,
+   "height": 40
+  },
+  "held": {
+   "top": 409.6,
+   "bottom": 449.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 512.6,
+   "bottom": 730,
+   "height": 217.4
+  },
+  "chromeNotices": 1,
+  "innerHeight": 844,
+  "sendState": "idle"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "stop",
+  "rewrite": "before",
+  "scene": "stop",
+  "mode": "before",
+  "status": {
+   "top": 441.9,
+   "bottom": 481.9,
+   "height": 40
+  },
+  "held": {
+   "top": 576.6,
+   "bottom": 616.6,
+   "height": 40
+  },
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "chromeNotices": 1,
+  "innerHeight": 844,
+  "sendState": "idle"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "unsupported",
+  "rewrite": "before",
+  "scene": "unsupported",
+  "mode": "before",
+  "status": {
+   "top": 122.5,
+   "bottom": 162.5,
+   "height": 40
+  },
+  "held": {
+   "top": 162.5,
+   "bottom": 202.5,
+   "height": 40
+  },
+  "composer": {
+   "top": 202.5,
+   "bottom": 315.9,
+   "height": 113.4
+  },
+  "chromeNotices": 1,
+  "innerHeight": 844,
+  "sendState": "idle"
+ }
+]
