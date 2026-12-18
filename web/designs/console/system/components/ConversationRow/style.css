@@ -16,6 +16,13 @@
 .conversation-line-open{display:flex;color:var(--muted)}
 button.conversation-line{border:0;font:inherit;color:var(--fg);text-align:start;cursor:pointer}
 button.conversation-line:hover{background:var(--hover)}
+/* Coarse pointers: both rows are size-touch tall; the visible buttons stay size-control and reach size-touch through an inset hit area inside the row. The reason text yields first, the actions never shrink. */
+@media (any-pointer:coarse){
+  .conversation-line{height:var(--size-touch);min-height:var(--size-touch);max-height:var(--size-touch)}
+  .conversation-line .btn{position:relative;flex:none;min-width:var(--size-touch)}
+  .conversation-line .btn::after{content:"";position:absolute;inset:calc((var(--size-control) - var(--size-touch)) / 2) 0}
+  .conversation-line .btn-icon{width:var(--size-touch)}
+}
 /* Phone width keeps the character alone: the visible state word is desktop-only; the accessible name stays. */
 @container app (max-width:899px){
   .conversation-status-run [data-state-word]{display:none}
