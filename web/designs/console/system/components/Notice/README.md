@@ -5,7 +5,7 @@
 - **Why:** A notice gives screen-wide conditions one clear location without misattributing them to a row. The banner is part of the layout grid, so drawers and panels start below it instead of being covered.
 - **Source:** [VS Code Workspace Trust (Restricted Mode banner)](https://code.visualstudio.com/docs/editor/workspace-trust), [WAI-ARIA APG Alert](https://www.w3.org/WAI/ARIA/apg/patterns/alert/), [shadcn/ui Alert](https://ui.shadcn.com/docs/components/alert)
 
-A borderless, tinted line for a message that belongs to the screen, not to one row: connection trouble, a failed action. For a Thread in recovery wait, place the Notice above the composer with the saved reason and recovery actions (#252). Keep the status line informational. `bad` for failures, `wait` for things in progress, plain otherwise. Say what happened and what to do; put the action in it. Use ghost buttons or text links for ordinary follow-ups; keep the established treatment for explicit confirmation and forms. An optional semantic `icon` leads the text at `size-icon-small`.
+A borderless, tinted line for a message that belongs to the screen, not to one row: connection trouble, a failed action. For a Thread in recovery wait, place the Notice above the composer with the saved reason and recovery actions (#252). Keep the status line informational. `bad` for failures, `wait` for things in progress, `advisory` for a quiet accent tint, plain otherwise. Say what happened and what to do; put the action in it. Use ghost buttons or text links for ordinary follow-ups; keep the established treatment for explicit confirmation and forms. An optional semantic `icon` leads the text at `size-icon-small`.
 
 ## Banner
 
@@ -15,7 +15,7 @@ Do not insert a banner into the mounted Console for a managed Core outage. Keep 
 
 ## Placement
 
-Place a nonblocking update status below the main column header, before page content. Use the `advisory` tone for a quiet accent tint, with a text link and a ghost dismiss action. Other notices retain their existing tone and wrapping.
+Never mount a notice strip between the main column header and the view (#552). The Studio release notice, the setup warning, the desktop diagnostic and App action errors are not Notices: they share the bottom band's AppConnection slot (see [AppConnection](../../../screens/AppConnection.README.md)). The token prompt is the view content while authNeeded, and a refused Thread open fills the conversation body. Other notices retain their existing tone and wrapping inside their own region.
 
 Styles: style.css in this directory
 

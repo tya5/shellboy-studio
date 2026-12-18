@@ -5,9 +5,38 @@ Console StatusMark and navigation links for connection feedback. The managed Cor
 status link stays in the connected desktop footer; this is not conversation status
 or a substitute for Core Settings.
 
+## Band slot (#552)
+
+The desktop footer reserves one typed slot between the connection text and the
+right side (Live updates and the right ShellToggle). It is always mounted, one
+line high, and changes in place: a fact arriving or leaving never mounts or
+unmounts footer layout or anything above the column. It shows one fact at a time,
+chosen by the single priority function `bandNotice` in `app-connection-state`:
+
+1. an action error: `ThreadActions.feedback` (Thread menu, header, delete dialog)
+   before `AppModel.actionError` (Stop, Interrupt, Retry, Archive, New, shell
+   actions). It persists until the person dismisses it or starts the next action
+   of the same owner (and is cleared by the owner's existing scope or route
+   reset). No timer retires it. A success publishes no text.
+2. the launcher setup warning (while connected),
+3. the desktop diagnostic,
+4. a newer release the person has not dismissed.
+
+Each fact is one short, ellipsized line with its full text in a Tooltip. A
+release adds the release link and Dismiss (this version); an error adds Dismiss.
+A setup warning or diagnostic adds **Startup details**, which opens the existing
+SetupWarning Section (with Copy details) in a WorkSheet; the band never grows to
+hold it. The App binding (`appBandNotice` in App.tsx) supplies the facts and the
+dismiss/details bindings; the footer owns only layout and the sheet's open state.
+
+At phone width the slot shows the short text only, after the connection
+trigger. Its actions (release link, Dismiss, Startup details) and the full text
+live in the status popover (`status-phone-details`).
+
 At phone width the same App footer reserves one fixed-height touch line between
 route content (below the Conversation composer) and bottom navigation. The line
-shows only the existing connection mark and word in every connection state.
+shows the existing connection mark and word in every connection state, and the
+band slot's short text.
 Its Button opens a portaled [Popover](../system/components/Popover/README.md)
 with the existing guidance (or Live updates while connected) and the existing
 connection setup link. The link stays available as the state changes while the

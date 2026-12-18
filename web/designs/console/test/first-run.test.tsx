@@ -236,9 +236,13 @@ it('keeps the app usable and lets the person copy setup facts without a retry ac
         restarted_after: null, failure: null, setup_warning: 'fixture recipe registration failed', studio_log: '/fixture/studio.log',
       } }));
       expect(host.querySelector('nav')).not.toBeNull();
-      expect(host.textContent).toContain('fixture recipe registration failed');
+      expect(host.querySelector('[data-band-notice="setup"]')?.textContent).toContain('fixture recipe registration failed');
       expect(button(host, 'Retry setup')).toBeUndefined();
-      await step(() => button(host, 'Copy details').click());
+      expect(button(host, 'Copy details')).toBeUndefined();
+      await step(() => button(host, 'Startup details').click());
+      const sheet = document.querySelector<HTMLDialogElement>('dialog[open]')!;
+      expect(sheet.textContent).toContain('fixture recipe registration failed');
+      await step(() => button(sheet, 'Copy details').click());
       const copied = writeText.mock.calls[0]?.[0];
       expect(copied).toContain('fixture recipe registration failed');
       expect(copied).toContain('/fixture/studio.log');

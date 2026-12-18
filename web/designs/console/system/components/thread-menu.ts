@@ -11,12 +11,11 @@ export function threadMenuEntries(model: Pick<AppModel, "t">, row: ThreadSummary
   const activity = statusOfActivity(row.activity);
   const liveRun = activity === "running" || activity === "waiting" || isThreadRecovery(row.activity);
   type Result = { ok: boolean; error?: { message: string } };
-  const feedback = (action: string, result: Result, announceSuccess = true) => result.ok
-    ? (announceSuccess ? { kind: "success" as const, text: model.t.value("action.succeeded", { action }) } : undefined)
-    : { kind: "error" as const, text: result.error?.message ?? model.t.value("action.failed", { action }) };
-  const report = (action: string, work: (ops: Operations) => Promise<Result>, announceSuccess = true) => {
+  // A success publishes nothing: the row, list or status shows the result (Studio 552).
+  const feedback = (action: string, result: Result) => result.ok ? undefined : result.error?.message ?? model.t.value("action.failed", { action });
+  const report = (action: string, work: (ops: Operations) => Promise<Result>) => {
     const publish = actions.claimFeedback();
-    return actions.run(work, result => publish(feedback(action, result, announceSuccess)));
+    return actions.run(work, result => publish(feedback(action, result)));
   };
   const runAction = (verb: "stop" | "retry") => {
     const action = model.t.value(verb === "stop" ? "action.stop" : "action.retry");
@@ -41,7 +40,7 @@ export function threadMenuEntries(model: Pick<AppModel, "t">, row: ThreadSummary
       { key: "pin", icon: "thread.pinned" as const, label: pinLabel, onSelect: () => void report(pinLabel, async ops => {
         const result = await ops.threadTag({ thread_ids: [row.thread_id], ...(pinned ? { remove: [SIDEBAR_PIN_TAG] } : { add: [SIDEBAR_PIN_TAG] }) });
         return result.ok && result.value.not_found.includes(row.thread_id) ? { ok: false } : result;
-      }, false) },
+      }) },
       { key: "edit-tags", modalHandoff: true, icon: "action.editTags" as const, label: model.t.value("sidebar.editTags"), establish: establish(opts.onEditTags) },
     ] : []),
     { key: "archive", icon: archived ? "action.unarchive" : "action.archive", label: archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), onSelect: () => void report(archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), ops => archived ? ops.threadUnarchive([row.thread_id], { descendants: false }) : ops.threadArchive([row.thread_id], { descendants: false })) },

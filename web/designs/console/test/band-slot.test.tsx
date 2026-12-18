@@ -1,0 +1,166 @@
+// @vitest-environment happy-dom
+// Studio 552: nothing mounts between the header and the view; the bottom band's slot carries one fact at a time.
+import '@preact/signals';
+import { signal } from '@preact/signals-core';
+import { render } from '../../../test/mounted-render';
+import { act } from 'preact/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fixtureModel, settle } from '../../../ui-core/test/fixture';
+import { loadPrefs } from '../../../ui-core/src/prefs';
+import { ThreadActions } from '../../../ui-core/src/branching';
+import { ThreadActionScope } from '../../../data/src/thread-action-scope';
+import type { DesignContext, Prefs } from '../../../ui-core/src';
+import { App } from '../screens/App';
+import { bandNotice } from '../screens/app-connection-state';
+
+type Fixture = Awaited<ReturnType<typeof fixtureModel>>;
+/** The refused-open state the model's own settleOpen writes; the fixture owner opens every Thread, so it is assigned here. */
+const refuseOpen = (f: Fixture) => {
+  const model = f.model as unknown as { selection: { value: { error?: string } } };
+  model.selection.value = { ...model.selection.value, error: 'Fixture open refusal' };
+};
+let cleanup: (() => void) | undefined;
+afterEach(() => { cleanup?.(); cleanup = undefined; vi.useRealTimers(); });
+
+async function mount(f: Fixture) {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const prefs = signal<Prefs>({ ...loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }]), lang: 'en' });
+  const context: DesignContext = { model: f.model, prefs, designs: [], setPrefs: change => { prefs.value = { ...prefs.value, ...change }; }, submitToken: async () => false };
+  const step = async (work: () => void) => { await act(async () => { work(); await settle(f.t, f.db); }); };
+  await step(() => render(<App context={context} />, host));
+  cleanup = () => { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); };
+  const slot = () => host.querySelectorAll<HTMLElement>('footer.status [data-band-notice]');
+  return { host, step, slot };
+}
+
+/** The `.main` children between the header and the one holding `.view`: only top-layer dialogs may sit there. */
+function betweenHeaderAndView(host: HTMLElement): string[] {
+  const main = host.querySelector('.main')!;
+  const children = [...main.children];
+  const header = children.findIndex(child => child.matches('header') || !!child.querySelector(':scope > header'));
+  const view = children.findIndex(child => child.matches('.view') || !!child.querySelector('.view'));
+  expect(header).toBeGreaterThanOrEqual(0);
+  expect(view).toBeGreaterThan(header);
+  return children.slice(header + 1, view).filter(child => !child.matches('dialog')).map(child => child.outerHTML.slice(0, 80));
+}
+
+const launcher = (setup_warning?: string) => ({ phase: 'running', instance_id: 'i1', ready_at_ms: 1, automatic_restart_available: false,
+  restarted_after: null, failure: null, studio_log: '/fixture/studio.log', ...(setup_warning ? { setup_warning } : {}) }) as const;
+
+describe('header-to-view invariant and the always-present band slot', () => {
+  it('mounts nothing between the header and the view and keeps one slot node in every state', async () => {
+    const f = await fixtureModel({ route: 'conversation', threadId: 'lead', lang: 'en' });
+    const { host, step, slot } = await mount(f);
+    expect(slot()).toHaveLength(1);
+    const node = slot()[0];
+    const states: [string, () => void][] = [
+      ['release', () => f.t.push({ t: 'release_notice', state: { enabled: true, version: 'v9.9.9' } })],
+      ['diagnostic', () => f.t.push({ t: 'launcher_diagnostic', message: 'Fixture diagnostic' })],
+      ['setup', () => f.t.push({ t: 'launcher_state', state: launcher('Fixture setup warning') })],
+      ['thread error', () => f.model.threadActions.value.claimFeedback()('Fixture thread error')],
+      ['action error', () => { f.model.actionError.value = 'Fixture action error'; }],
+      ['open error', () => refuseOpen(f)],
+      ['owner down', () => f.t.push({ t: 'owner', event: 'unreachable', owner: { state: 'unreachable' } })],
+    ];
+    expect(betweenHeaderAndView(host)).toEqual([]);
+    for (const [name, change] of states) {
+      await step(change);
+      expect(betweenHeaderAndView(host), name).toEqual([]);
+      expect(slot(), name).toHaveLength(1);
+      expect(slot()[0], name).toBe(node);
+    }
+    expect(host.querySelector('.alerts')).toBeNull();
+  });
+
+  it('shows a refused open where the Thread would be', async () => {
+    const f = await fixtureModel({ route: 'conversation', threadId: 'lead', lang: 'en' });
+    const { host, step } = await mount(f);
+    await step(() => refuseOpen(f));
+    const body = host.querySelector('.view .conversation-column-chrome')!;
+    expect(body.textContent).toContain(f.model.t.value('convo.openFailed'));
+    expect(body.textContent).toContain('Fixture open refusal');
+    expect(host.querySelector('.view .dock')).toBeNull();
+  });
+
+  it('makes the token prompt the view content while authNeeded', async () => {
+    const f = await fixtureModel({ route: 'conversation', threadId: 'lead', lang: 'en' });
+    const { host, step } = await mount(f);
+    await step(() => { f.t.drop(); f.t.handlers!.onClose(); });
+    expect(f.model.connection.value).toBe('authNeeded');
+    const view = host.querySelector('.view')!;
+    expect(view.querySelector('.auth-view input[type="password"]')).not.toBeNull();
+    expect(view.querySelector('.convo')).toBeNull();
+    expect(betweenHeaderAndView(host)).toEqual([]);
+  });
+});
+
+describe('band slot priority', () => {
+  it('orders action error > setup warning > desktop diagnostic > release', () => {
+    const all = { threadError: 'thread', actionError: 'action', setupWarning: 'setup', diagnostic: 'diag', release: 'v1' };
+    expect(bandNotice(all)).toEqual({ kind: 'error', text: 'thread', source: 'thread' });
+    expect(bandNotice({ ...all, threadError: undefined })).toEqual({ kind: 'error', text: 'action', source: 'model' });
+    expect(bandNotice({ ...all, threadError: undefined, actionError: undefined })).toEqual({ kind: 'setup', text: 'setup' });
+    expect(bandNotice({ diagnostic: 'diag', release: 'v1' })).toEqual({ kind: 'diagnostic', text: 'diag' });
+    expect(bandNotice({ release: 'v1' })).toEqual({ kind: 'release', version: 'v1' });
+    expect(bandNotice({})).toBeUndefined();
+  });
+
+  it('changes the one slot in place as facts arrive and are dismissed', async () => {
+    const f = await fixtureModel({ route: 'conversation', threadId: 'lead', lang: 'en' });
+    const { host, step, slot } = await mount(f);
+    const kind = () => slot()[0]!.dataset.bandNotice;
+    const button = (label: string) => [...slot()[0]!.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === label || b.textContent?.trim() === label)!;
+    expect(kind()).toBe('');
+    await step(() => f.t.push({ t: 'release_notice', state: { enabled: true, version: 'v9.9.9' } }));
+    expect(kind()).toBe('release');
+    await step(() => f.t.push({ t: 'launcher_diagnostic', message: 'Fixture diagnostic' }));
+    expect(kind()).toBe('diagnostic');
+    await step(() => f.t.push({ t: 'launcher_state', state: launcher('Fixture setup warning') }));
+    expect(kind()).toBe('setup');
+    await step(() => button(f.model.t.value('desktop.failure.details')).click());
+    expect(document.querySelector('dialog[open]')?.textContent).toContain('Fixture setup warning');
+    await step(() => { f.model.actionError.value = 'Fixture action error'; });
+    expect(kind()).toBe('error');
+    expect(slot()[0]!.textContent).toContain('Fixture action error');
+    await step(() => button(f.model.t.value('conn.noticeDismiss')).click());
+    expect(f.model.actionError.value).toBeUndefined();
+    expect(kind()).toBe('setup');
+    expect(host.querySelectorAll('footer.status')).toHaveLength(1);
+  });
+});
+
+describe('errors persist without a timer', () => {
+  it('keeps a Thread action error until dismissal or the next action', () => {
+    vi.useFakeTimers();
+    const ops = {} as ConstructorParameters<typeof ThreadActions>[0];
+    const actions = new ThreadActions(ops, new ThreadActionScope());
+    actions.claimFeedback()('Fixture error');
+    vi.advanceTimersByTime(24 * 60 * 60 * 1000);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(actions.feedback.value).toBe('Fixture error');
+    actions.claimFeedback();
+    expect(actions.feedback.value).toBeUndefined();
+    actions.claimFeedback()('Second error');
+    actions.dismissFeedback();
+    expect(actions.feedback.value).toBeUndefined();
+  });
+
+  it('keeps an App action error in the band until dismissed, and a success shows no text', async () => {
+    const f = await fixtureModel({ route: 'conversation', threadId: 'lead', lang: 'en' });
+    const { step, slot } = await mount(f);
+    let outcome: { ok: boolean; error?: { kind: string; code: string; message: string } } = { ok: false, error: { kind: 'owner', code: 'not_found', message: 'no such thread' } };
+    f.model.ops.threadArchive = vi.fn(async () => outcome) as never;
+    await step(() => void f.model.archive('lead'));
+    expect(slot()[0]!.textContent).toContain('no such thread');
+    vi.useFakeTimers();
+    vi.advanceTimersByTime(24 * 60 * 60 * 1000);
+    vi.useRealTimers();
+    await step(() => {});
+    expect(slot()[0]!.textContent).toContain('no such thread');
+    outcome = { ok: true };
+    await step(() => void f.model.archive('lead'));
+    expect(f.model.actionError.value).toBeUndefined();
+    expect(slot()[0]!.textContent).toBe('');
+  });
+});

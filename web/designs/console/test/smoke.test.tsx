@@ -973,11 +973,12 @@ describe("Frame", () => {
     act(() => { toggle().dispatchEvent(new Event("pointerdown", { bubbles: true })); toggle().click(); });
     expect(el.querySelector(".panel")).toBeNull();
   });
-  it("names the owner being down", async () => {
+  it("names the owner being down in the band only (#552)", async () => {
     const { model, t } = await fixtureModel();
     const el = draw(model);
     act(() => t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } }));
-    expect(text(el)).toContain("Shellboy isn't reachable");
+    expect(text(el.querySelector("footer.status")!)).toContain(model.t.value("conn.guidance.disconnected"));
+    expect(text(el)).not.toContain("shellboy serve");
   });
   it("shows a token prompt when the bridge keeps refusing the browser", async () => {
     const { model, t } = await fixtureModel();
@@ -986,8 +987,8 @@ describe("Frame", () => {
       t.drop();
       t.handlers!.onClose();
     });
-    expect(text(el)).toContain("Connect to Studio");
-    expect(el.querySelector('input[type="password"]')).toBeTruthy();
+    expect(text(el.querySelector(".view")!)).toContain("Connect to Studio");
+    expect(el.querySelector('.view .auth-view input[type="password"]')).toBeTruthy();
   });
 });
 
@@ -1912,7 +1913,7 @@ describe("Settings controls previously colocated with Threads", () => {
       act(() => t.push({ t: "hello", bridge_version: "0.0.1", owner: { state: "unreachable" } }));
       expect(destination()).toBe(setup);
 
-      act(() => t.push({ t: "launcher_diagnostic", message: "Version mismatch" }));
+      act(() => t.push({ t: "launcher_diagnostic", message: "Fixture launcher diagnostic" }));
       expect(destination()).toBe(setup);
       expect(footer()).not.toContain(model.t.value("conn.mismatch"));
 

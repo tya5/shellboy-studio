@@ -257,3 +257,20 @@ it("renders Core startup activity and qualified estimates independently of the l
   expect(el.querySelector(".startup-plan")).toBeNull();
   expect(quit.ownerDocument.activeElement).toBe(quit);
 });
+
+it("shows the band slot's text only on phone and keeps its actions in the status popover (Studio 552)", () => {
+  document.body.append(el);
+  const dismiss = vi.fn();
+  act(() => render(<OverlayHost><AppConnectionFooter phone view={projectAppConnection({ wasConnected: true }, { ...desktop, connection: "connected" })} t={t}
+    band={{ fact: { kind: "release", version: "v9.9.9" }, dismiss }} /></OverlayHost>, el));
+  const footer = el.querySelector("footer")!;
+  const slot = footer.querySelector<HTMLElement>("[data-band-notice]")!;
+  expect(slot.dataset.bandNotice).toBe("release");
+  expect(slot.textContent).toBe(t("studio.updates.available", { version: "v9.9.9" }));
+  expect(slot.querySelector("a, button")).toBeNull();
+  act(() => footer.querySelector<HTMLButtonElement>(".status-phone-trigger")!.click());
+  const details = document.querySelector(".status-phone-details")!;
+  expect(details.querySelector("a[href$='/releases/tag/v9.9.9']")).not.toBeNull();
+  act(() => details.querySelector<HTMLButtonElement>(`button[aria-label="${t("studio.updates.dismiss")}"]`)!.click());
+  expect(dismiss).toHaveBeenCalledOnce();
+});

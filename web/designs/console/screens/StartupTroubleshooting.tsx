@@ -81,8 +81,8 @@ export function CopyDetails({ t, text }: { t: Translate; text: string }) {
   </>;
 }
 
-export function SetupWarning({ t, warning, dataDir, log }: { t: Translate; warning: string; dataDir?: string; log?: string | null }) {
-  const title = t("desktop.setup.warning");
+/** Startup details for a setup warning or a desktop diagnostic; the band's 起動の詳細 sheet shows it (#552). */
+export function SetupWarning({ t, title = t("desktop.setup.warning"), warning, dataDir, log }: { t: Translate; title?: string; warning: string; dataDir?: string; log?: string | null }) {
   const rows = [
     { key: t("desktop.failure.happened"), value: warning },
     ...(dataDir ? [{ key: t("desktop.failure.directory"), value: dataDir }] : []),

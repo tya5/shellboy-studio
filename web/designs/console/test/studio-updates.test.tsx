@@ -10,7 +10,16 @@ import { createUpdatePreference } from '../../../app/update-preference';
 import type { DesignContext } from '../../../ui-core/src';
 import { loadPrefs, savePrefs } from '../../../ui-core/src/prefs';
 import { fixtureModel } from '../../../ui-core/test/fixture';
-import { ReleaseNotice, StudioUpdates } from '../screens/StudioUpdates';
+import { pendingRelease, StudioUpdates } from '../screens/StudioUpdates';
+import { AppConnectionFooter } from '../screens/AppConnection';
+import { bandNotice, projectAppConnection } from '../screens/app-connection-state';
+
+/** The band slot as the App binds it for a release (Studio 552). */
+function ReleaseNotice({ context, t }: { context: DesignContext; t: DesignContext['model']['t']['value'] }) {
+  const fact = bandNotice({ release: pendingRelease(context) });
+  const view = projectAppConnection({ wasConnected: true }, { connection: 'connected', managedDesktop: false, launcher: null, owner: { state: 'unreachable' } });
+  return <AppConnectionFooter view={view} t={t} band={fact?.kind === 'release' ? { fact, dismiss: () => context.setPrefs({ dismissedRelease: fact.version }) } : {}} />;
+}
 
 it('renders stored preference without waiting for a release and dismisses only the viewed version', async () => {
   const f = await fixtureModel({ lang: 'en' });

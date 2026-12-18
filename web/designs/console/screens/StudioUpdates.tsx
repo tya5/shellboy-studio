@@ -1,17 +1,12 @@
 import type { DesignContext } from "../../../ui-core/src/design";
 import type { Translate } from "../../../ui-core/src/i18n";
-import { IconButton } from "../system/components/Button";
-import { Notice } from "../system/components/Notice";
 import { Section } from "../system/section/Section";
 
-export function ReleaseNotice({ context, t }: { context: DesignContext; t: Translate }) {
+/** The newer release the person has not dismissed; the bottom band slot shows it (Studio 552). */
+export function pendingRelease(context: DesignContext): string | undefined {
   const state = context.model.data.releaseNotice.value;
   const version = state?.version;
-  if (!state?.enabled || !version || context.prefs.value.dismissedRelease === version) return null;
-  return <Notice tone="advisory" actions={<>
-    <a class="nav-link" href={`https://github.com/tya5/shellboy-studio/releases/tag/${version}`} target="_blank" rel="noopener noreferrer">{t("studio.updates.open")}</a>
-    <IconButton glyph="settings.close" label={t("studio.updates.dismiss")} onClick={() => context.setPrefs({ dismissedRelease: version })} />
-  </>}>{t("studio.updates.available", { version })}</Notice>;
+  return state?.enabled && version && context.prefs.value.dismissedRelease !== version ? version : undefined;
 }
 
 export function StudioUpdates({ context, t }: { context: DesignContext; t: Translate }) {

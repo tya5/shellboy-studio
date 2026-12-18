@@ -1091,7 +1091,7 @@ it.each(["idle", "run-only", "turn-running", "shell-waiting", "both"] as const)(
    expect(f.t.calls("shell.stop")).toHaveLength(0);
    f.t.ownerError(interrupt.id,'turn_not_running','Turn is no longer running');
    await act(async()=>{await flush(8);});
-   expect(host.querySelector('.alerts')?.textContent).toContain('Turn is no longer running');
+   expect(host.querySelector('footer.status [data-band-notice]')?.textContent).toContain('Turn is no longer running');
    expect(dock.querySelector('textarea')).not.toBeNull();
   }
   const before=f.t.calls("message.send").length;

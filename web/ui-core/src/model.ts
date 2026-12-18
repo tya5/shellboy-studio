@@ -147,7 +147,6 @@ function latestAssistant(rows: readonly import("../../data/src").HistoryItem[]) 
 
 export const errorMessage = (e: OpError): string => e.message;
 
-export type ActionNotice = { kind: "error" | "success"; text: string };
 
 type RetainedReceivedAsk = { fact: ReceivedAsk; exact?: boolean };
 const isTerminalAsk = (ask: ReceivedAsk) => ask.reply_state !== "pending" && ask.reply_state !== "awaiting_own_ask";
@@ -329,7 +328,8 @@ export class AppModel {
   private ownSendCurrent: (() => boolean) | undefined;
   readonly sendState: Signal<SendState> = signal({ kind: "idle" });
   readonly threadOpenError = computed(() => this.selection.value.error);
-  readonly actionError: Signal<ActionNotice | undefined> = signal(undefined);
+  /** The last action's error text; a success clears it, so the visible effect is the result (#552). */
+  readonly actionError: Signal<string | undefined> = signal(undefined);
   readonly storageConsult: AppRequests;
   private readonly appRequests: AppRequests;
   readonly appRequestState: AppRequests["view"];
@@ -1760,7 +1760,7 @@ export class AppModel {
     const details = await this.ops.threadGet(this.data.threadContext(threadId));
     if (!details.ok) return this.report("action.retry", details);
     const runId = details.value.run_id;
-    if (runId === undefined) { this.actionError.value = { kind: "error", text: this.t.value("action.retryNoRun") }; return; }
+    if (runId === undefined) { this.actionError.value = this.t.value("action.retryNoRun"); return; }
     await this.retryRun(runId);
   }
 
@@ -1790,8 +1790,6 @@ export class AppModel {
   }
 
   private report(action: "action.stop" | "action.interrupt" | "action.retry" | "action.archive" | "action.new" | "action.shellBackground" | "action.shellStop", out: { ok: true } | { ok: false; error: OpError }): void {
-    this.actionError.value = out.ok
-      ? { kind: "success", text: this.t.value("action.succeeded", { action: this.t.value(action) }) }
-      : { kind: "error", text: this.t.value("action.failed", { action: this.t.value(action), message: errorMessage(out.error) }) };
+    this.actionError.value = out.ok ? undefined : this.t.value("action.failed", { action: this.t.value(action), message: errorMessage(out.error) });
   }
 }
