@@ -57,10 +57,10 @@ function AppSidebarContent({showDestinations, narrow, t, onClose, destinations, 
 }
 
 /** The Threads section's heading and selection menu. The layout owner renders it inside the Threads section, never above the arrangeable region. */
-export function ThreadsHeading({ t, selection }: { t: Translate; selection: ComponentChildren }) {
+export function ThreadsHeading({ t, selection, owner }: { t: Translate; selection: ComponentChildren; owner: boolean }) {
   const heading = useShellExtent<HTMLDivElement>("leading");
-  return <div ref={heading} class="sidehead">
-    <h2 id="sidebar-thread-list-heading" class="group-label" tabIndex={-1}>{t("threads.title")}</h2>
+  return <div ref={owner ? heading : undefined} class="sidehead">
+    <h2 id={owner ? "sidebar-thread-list-heading" : undefined} class="group-label" tabIndex={-1}>{t("threads.title")}</h2>
     {selection}
   </div>;
 }

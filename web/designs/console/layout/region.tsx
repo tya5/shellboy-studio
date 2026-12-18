@@ -25,8 +25,13 @@ export function Region<P extends ConsolePart>({ nodes, render, app, describe, la
   appAvailable?: boolean;
   owner?: TabOwner<P>;
   exposed?: boolean;
-  /** Parts that share one section: each run of adjacent shown `is` leaves is wrapped once; `first` marks the run holding the first such part in document order. */
-  runs?: { is(part: P): boolean; wrap(children: ComponentChildren, first: boolean): ComponentChildren };
+  /**
+   * Parts that share one section per scope. A scope is the top-level region or one branch of a tabs container. In each scope each run of
+   * adjacent shown `is` leaves is wrapped once; `first` marks the first run of the scope, `visible` whether the scope is exposed, and
+   * `owner` whether this scope may carry the region's single identity (the top-level scope when it has a run, else the first tabs
+   * container's branches, of which one is exposed at a time).
+   */
+  runs?: { is(part: P): boolean; wrap(children: ComponentChildren, scope: { first: boolean; visible: boolean; owner: boolean }): ComponentChildren };
 }) {
   const prefix = useId();
   const eligible = (node: ConsoleNode<P>): boolean => typeof node === "string" ? available?.(node) ?? true
@@ -35,8 +40,26 @@ export function Region<P extends ConsolePart>({ nodes, render, app, describe, la
     : "name" in node ? [] : node.children.filter(eligible).flatMap(parts);
   const description = (node: ConsoleNode<P>): string => typeof node === "string" ? describe(node).label
     : "name" in node ? node.name : node.children.filter(eligible).map(description).join(" / ");
-  const firstRunPart = runs && nodes.flatMap(node => eligible(node) ? parts(node) : []).find(runs.is);
-  function renderNodes(tree: readonly ConsoleNode<P>[], visible: boolean, path: string): ComponentChildren {
+  type Scope = { first: P | undefined; owner: boolean };
+  // The first `is` part of a scope in document order; tabs branches are scopes of their own.
+  const scopeFirst = (tree: readonly ConsoleNode<P>[]): P | undefined => {
+    for (const node of tree) {
+      if (!eligible(node)) continue;
+      if (typeof node === "string") { if (runs?.is(node)) return node; }
+      else if ("children" in node && node.container !== "tabs") { const found = scopeFirst(node.children); if (found !== undefined) return found; }
+    }
+  };
+  const topFirst = runs && scopeFirst(nodes);
+  // With no run in the top-level scope, the first tabs container holding an `is` part owns the identity.
+  const ownerTabs = (tree: readonly ConsoleNode<P>[], path: string): string | undefined => {
+    for (const [i, node] of tree.entries()) {
+      if (!eligible(node) || typeof node === "string" || !("children" in node)) continue;
+      if (node.container === "tabs") { if (parts(node).some(part => runs!.is(part))) return `${path}-${i}`; }
+      else { const found = ownerTabs(node.children, `${path}-${i}`); if (found !== undefined) return found; }
+    }
+  };
+  const tabsOwner = runs && topFirst === undefined ? ownerTabs(nodes, "") : undefined;
+  function renderNodes(tree: readonly ConsoleNode<P>[], visible: boolean, path: string, scope: Scope): ComponentChildren {
     const shown = tree.map((node, index) => ({ node, index })).filter(entry => eligible(entry.node));
     const out: ComponentChildren[] = [];
     for (let i = 0; i < shown.length;) {
@@ -45,31 +68,34 @@ export function Region<P extends ConsolePart>({ nodes, render, app, describe, la
         const run = [shown[i++]!];
         while (i < shown.length && typeof shown[i]!.node === "string" && runs.is(shown[i]!.node as P)) run.push(shown[i++]!);
         out.push(<Fragment key={`run-${index}`}>{runs.wrap(
-          run.map(entry => <Fragment key={entry.node as string}>{renderNode(entry.node, visible, `${path}-${entry.index}`)}</Fragment>),
-          run.some(entry => entry.node === firstRunPart))}</Fragment>);
+          run.map(entry => <Fragment key={entry.node as string}>{renderNode(entry.node, visible, `${path}-${entry.index}`, scope)}</Fragment>),
+          { first: run.some(entry => entry.node === scope.first), visible, owner: scope.owner })}</Fragment>);
       } else {
-        out.push(<Fragment key={typeof node === "string" ? node : index}>{renderNode(node, visible, `${path}-${index}`)}</Fragment>);
+        out.push(<Fragment key={typeof node === "string" ? node : index}>{renderNode(node, visible, `${path}-${index}`, scope)}</Fragment>);
         i++;
       }
     }
     return out;
   }
-  function renderNode(node: ConsoleNode<P>, visible: boolean, path: string, alone = false): ComponentChildren {
-    if (typeof node === "string") return alone && runs?.is(node) ? runs.wrap(render(node, visible), node === firstRunPart) : render(node, visible);
+  function renderNode(node: ConsoleNode<P>, visible: boolean, path: string, scope: Scope, alone = false): ComponentChildren {
+    if (typeof node === "string") return alone && runs?.is(node) ? runs.wrap(render(node, visible), { first: node === scope.first, visible, owner: scope.owner }) : render(node, visible);
     if ("name" in node) return app(node);
     const entries = node.children.flatMap((child, i) => eligible(child) ? [{ child, path: `${path}-${i}` }] : []);
     if (node.container !== "tabs") return <div class={`layout-container layout-${node.container}`}>
-      {entries.map(entry => <div class="layout-cell" key={entry.path}>{renderNode(entry.child, visible, entry.path, true)}</div>)}
+      {entries.map(entry => <div class="layout-cell" key={entry.path}>{renderNode(entry.child, visible, entry.path, scope, true)}</div>)}
     </div>;
     const branches = entries.map(entry => ({
       item: typeof entry.child === "string" && owner ? describe(entry.child) : { id: owner ? `inspector${entry.path}` : `${prefix}${entry.path}`, label: description(entry.child) },
       parts: parts(entry.child),
     }));
-    const renderBranch = (i: number, active: boolean) => renderNode(entries[i]!.child, visible && active, entries[i]!.path, true);
+    const renderBranch = (i: number, active: boolean) => {
+      const child = entries[i]!.child;
+      return renderNode(child, visible && active, entries[i]!.path, { first: runs && scopeFirst([child]), owner: path === tabsOwner }, true);
+    };
     return owner ? <TabGroup label={label} branches={branches} render={renderBranch} owner={owner} exposed={visible} />
       : <LocalTabs label={label} branches={branches} render={renderBranch} exposed={visible} />;
   }
-  return <>{renderNodes(nodes, exposed, "")}</>;
+  return <>{renderNodes(nodes, exposed, "", { first: topFirst, owner: topFirst !== undefined })}</>;
 }
 
 type TabsProps<P extends ConsolePart> = { label: string; branches: readonly TabBranch<P>[]; exposed: boolean; render(index: number, visible: boolean): ComponentChildren };

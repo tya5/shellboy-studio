@@ -89,7 +89,9 @@ export function SidebarParts({parts, ...props}: SidebarProps & { parts: ConsoleL
     }}
     // The Threads parts form one section per run of adjacent parts; its heading and selection menu belong to the first run only.
     // An App leaf and Awaiting are top-level siblings, never inside it (#575).
-    runs={{ is: part => threadsParts.has(part), wrap: (children, first) => first
-      ? <section data-sidebar-section="threads" aria-labelledby="sidebar-thread-list-heading"><ThreadsHeading t={t} selection={props.selection} />{children}</section>
+    // In each scope (the region or one tab page) the first run is the Threads section with the heading; only an exposed scope renders it,
+    // and only the owner scope's heading carries the id and the leading extent, so the id is never on two elements.
+    runs={{ is: part => threadsParts.has(part), wrap: (children, { first, visible, owner }) => first && visible
+      ? <section data-sidebar-section="threads" aria-labelledby={owner ? "sidebar-thread-list-heading" : undefined}><ThreadsHeading t={t} selection={props.selection} owner={owner} />{children}</section>
       : <div data-sidebar-section="threads">{children}</div> }} />;
 }
