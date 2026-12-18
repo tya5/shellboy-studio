@@ -1,6 +1,6 @@
 import { useEffect } from "preact/hooks";
 import { settingSearch } from "./setting-search";
-import { LANGS, type DesignContext } from "../../../ui-core/src";
+import { catalogueFiles, LANGS, type DesignContext } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Section } from "../system/section/Section";
 import type { ListRowSpec } from "../system/section/spec";
@@ -8,7 +8,7 @@ import { subjectState } from "../../../ui-core/src/accepted-page";
 import { ButtonGroup } from "../system/components/ButtonGroup";
 
 const APPEARANCE = {
-  layout: { id: "appearance.layout", label: "layout.reset" },
+  layout: { id: "appearance.layout", label: "layout.setting" },
   theme: { id: "appearance.theme", label: "settings.theme" },
   design: { id: "appearance.design", label: "settings.design" },
   language: { id: "appearance.language", label: "settings.language" },
@@ -78,7 +78,7 @@ function ThemeFiles({ context }: { context: DesignContext }) {
   const catalogue = themes.catalogue.value;
   const applied = themes.appliedId.value;
   const rejection = themes.rejection.value;
-  const files = catalogue.status === "complete" ? catalogue.files : [];
+  const files = catalogueFiles(catalogue);
   useEffect(() => { void themes.refresh(); return themes.closeCatalogue; }, [themes]);
   const reason = (code: string) => code.startsWith("contrast:")
     ? t("settings.themeContrast", { pair: code.slice("contrast:".length) })
@@ -87,7 +87,7 @@ function ThemeFiles({ context }: { context: DesignContext }) {
     ? { id: file.id, choose: () => void themes.select(file.id) }
     : { id: file.id, reason: reason(file.reason) }), applied, themes.verifying.value, rejection && { id: rejection.id, reason: reason(rejection.reason) });
   return <Section t={t} subject="appearance-theme-files" spec={{ title: t("settings.themeFiles"),
-    // Rows kept after a failed scan (the chosen or refused file) are retained facts.
+    // After a failed re-read the last listed files (and the chosen or refused file) are retained facts.
     state: subjectState({ loaded: catalogue.status === "complete" || catalogue.status === "failed" && rows.length > 0, firstLoading: catalogue.status === "loading",
       error: catalogue.status === "failed" ? catalogue : undefined, emptyAllowed: rows.length === 0, readiness: "ready" }),
     headingAction: { kind: "icon", icon: "action.refresh", label: t("settings.themeReload"), run: () => void themes.refresh() }, rows }} />;
@@ -101,12 +101,12 @@ function LayoutFiles({ context }: { context: DesignContext }) {
   useEffect(() => { void files.refresh(); return files.closeCatalogue; }, [files]);
   const builtin: ListRowSpec = { family: "list", id: "builtin", title: t("layout.defaultChoice"), mark: { kind: "icon", icon: "settings.appearance" },
     selected: selected === undefined, target: { kind: "choose", choose: files.reset } };
-  const rows = fileRows((catalogue || []).map(file => file.revision === null ? { id: file.id, reason: t("layout.reason.read") }
+  const rows = fileRows(catalogueFiles(catalogue).map(file => file.revision === null ? { id: file.id, reason: t("layout.reason.read") }
     : { id: file.id, choose: () => void files.select(file.id, file.revision) }), selected, files.busy.value);
   return <Section t={t} subject="appearance-layout" spec={{ title: t("layout.setting"), settingId: APPEARANCE.layout.id,
     // The built-in default row is always known, so a failed scan keeps it as retained facts.
-    state: subjectState({ loaded: catalogue !== undefined, firstLoading: catalogue === undefined,
-      error: catalogue === false ? catalogue : undefined, readiness: "ready" }), rows: [builtin, ...rows] }} />;
+    state: subjectState({ loaded: catalogue.status !== "loading", firstLoading: catalogue.status === "loading",
+      error: catalogue.status === "failed" ? catalogue : undefined, readiness: "ready" }), rows: [builtin, ...rows] }} />;
 }
 
 type FileEntry = { id: string; choose: () => void; reason?: never } | { id: string; reason: string; choose?: never } | { id: string; choose?: never; reason?: never };

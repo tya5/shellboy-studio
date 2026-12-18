@@ -22,9 +22,22 @@ export interface DesignScheduler {
 
 export type ThemeFile = { id: string } & ({ status: "ready"; revision: string } | { status: "invalid"; reason: string });
 
-export type ThemeCatalogue =
-  | { status: "loading" | "failed" }
-  | { status: "complete"; files: readonly ThemeFile[] };
+/**
+ * A Studio file list read from the bridge (theme files, layout files). A refresh in flight is not a
+ * display state (#202): a failed re-read keeps the files the last scan listed, and only the first
+ * failed read has none.
+ */
+export type FileCatalogue<T> =
+  | { status: "loading" }
+  | { status: "failed"; files?: readonly T[] }
+  | { status: "complete"; files: readonly T[] };
+
+/** The files a catalogue lists now: the last scan's, also after a failed re-read. */
+export function catalogueFiles<T>(catalogue: FileCatalogue<T>): readonly T[] {
+  return catalogue.status === "loading" ? [] : catalogue.files ?? [];
+}
+
+export type ThemeCatalogue = FileCatalogue<ThemeFile>;
 
 export interface CustomThemes {
   catalogue: ReadonlySignal<ThemeCatalogue>;
@@ -40,7 +53,7 @@ export interface CustomThemes {
 }
 
 export interface LayoutFiles {
-  catalogue: ReadonlySignal<undefined | false | readonly {id: string; revision: string | null}[]>;
+  catalogue: ReadonlySignal<FileCatalogue<{ id: string; revision: string | null }>>;
   arrangement: ReadonlySignal<import("./layout").ConsoleLayout | undefined>;
   selected: ReadonlySignal<string | undefined>;
   rejection: ReadonlySignal<import("./layout").LayoutRejection | undefined>;

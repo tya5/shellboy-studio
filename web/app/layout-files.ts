@@ -1,11 +1,11 @@
 import { batch, signal } from "@preact/signals-core";
-import type { LayoutFiles } from "../ui-core/src/design";
+import { catalogueFiles, type LayoutFiles } from "../ui-core/src/design";
 import { MAX_LAYOUT_BYTES, type ConsoleLayout, type LayoutAdmission, type LayoutRejection } from "../ui-core/src/layout";
 import { isCustomThemeId } from "../ui-core/src/prefs";
 
 const revisionPattern = /^[a-f0-9]{64}$/;
 export function createLayoutFiles(saved: string | undefined, persist: (id: string | undefined) => void, admit: (source: string) => LayoutAdmission | Promise<LayoutAdmission>): LayoutFiles & { restore(): Promise<void> } {
-  const catalogue = signal<LayoutFiles["catalogue"]["value"]>(undefined);
+  const catalogue = signal<LayoutFiles["catalogue"]["value"]>({ status: "loading" });
   const arrangement = signal<ConsoleLayout>();
   const selected = signal<string>();
   const rejection = signal<LayoutRejection>();
@@ -69,8 +69,8 @@ export function createLayoutFiles(saved: string | undefined, persist: (id: strin
           if (!isCustomThemeId(id) || (revision !== null && (typeof revision !== "string" || !revisionPattern.test(revision)))) throw Error("entry");
           return {id, revision};
         });
-        if (scan === request) catalogue.value = files;
-      } catch { if (scan === request) catalogue.value = false; }
+        if (scan === request) catalogue.value = { status: "complete", files };
+      } catch { if (scan === request) catalogue.value = { status: "failed", files: catalogueFiles(catalogue.peek()) }; }
       finally { if (scan === request) scan = undefined; }
     },
     async restore() { const id = restoreId; restoreId = undefined; if (id) await load(id); },
