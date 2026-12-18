@@ -345,6 +345,8 @@ it.each(['pending', 'replied', 'different-recipient', 'retired', 'later-complete
 describe('right panel purpose',()=>{
  it('does not refresh hidden Work labels on a clock tick and catches up when opened', async () => {
   const f = await setupExposedPanel();
+  // The Decisions badge publishes with the owed read; settle it before watching for clock mutations.
+  await observePublication(f.host, () => !!f.host.querySelector('[data-panel-tab="decisions"] .panel-tab-count'));
   const work = f.host.querySelector('#panel-page-work')!;
   const at = Date.parse('2026-11-21T00:00:00Z');
   const row = work.querySelector('[data-panel-row-id="shell-running"]')!;
@@ -875,11 +877,12 @@ describe('right panel purpose',()=>{
    act(() => f.model.setPanelTab(first));
    expect(panel()).toBeNull();
    act(() => { items.value = [{ id: 'accepted-duty', threadId: 'lead', question: 'An accepted duty', askedAt: undefined }]; });
-   await observePublication(f.host, () => tab() === '1');
+   // One accepted duty for you plus the fixture's one owed request.
+   await observePublication(f.host, () => tab() === '2');
    const before = tab();
    act(() => f.model.setPanelTab('decisions'));
    await observePublication(f.host, () => panel()?.textContent?.includes('An accepted duty') === true);
-   expect(panel()?.querySelector('.sect-count')?.textContent).toBe(before);
+   expect(panel()?.querySelector('.sect-count')?.textContent).toBe('1');
    expect(tab()).toBe(before);
   } finally { f.model.dispose(); f.data.stop(); }
  });
@@ -1071,9 +1074,10 @@ describe('right panel purpose',()=>{
   } });
   const tab = () => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!;
   const panel = () => f.host.querySelector(`#panel-page-decisions section[aria-label="${f.model.t.value(headingKey)}"]`)!;
-  const heading = f.model.t.value('panel.tab.decisions');
+  // The tab badge counts for-you plus owed_by (#546); here for-you is unconfirmed, so the one owed row is a lower bound.
+  const tabName = `${f.model.t.value('panel.tab.decisions')} 1+`;
   const retained = () => {
-   expect(tab().getAttribute('aria-label')).toBe(heading);
+   expect(tab().getAttribute('aria-label')).toBe(tabName);
    expect(panel().textContent).toContain('Original request');
    expect(panel().querySelector('.sect-count')?.textContent).toBe('1+');
    expect(panel().querySelector('[data-section-slot=show-all]')).toBeNull();
@@ -1091,7 +1095,7 @@ describe('right panel purpose',()=>{
    const page = signalArrival(() => f.model.replyPages.presentation(received ? 'owed_by' : 'asked_by').page.items.some(row => row.message_id === 'replacement') ? true : undefined);
    try { await act(async () => { f.t.ok(request.id, replacementPage); await page.promise; }); }
    finally { page.dispose(); }
-   expect(tab().getAttribute('aria-label')).toBe(heading);
+   expect(tab().getAttribute('aria-label')).toBe(tabName);
    expect(panel().textContent).toContain('Replacement request');
    expect(panel().querySelector('[role=status]')).toBeNull();
    expect([...f.host.querySelectorAll('#panel-page-decisions [role=status]')].every(status => status.closest('section[aria-label]') !== null)).toBe(true);
@@ -1491,7 +1495,7 @@ describe('right panel purpose',()=>{
    const badge = () => f.host.querySelector('[data-panel-tab="decisions"] .panel-tab-count')?.textContent;
    const requests = () => namedRegion(f.host, t('panel.heading.reply_needed'));
    expect(requests()?.textContent).toContain('Waiting for the child Thread');
-   expect(badge()).toBeUndefined();
+   expect(badge()).toBe('1');
    const inputs = () => namedRegion(page, t('panel.attachments'));
    const continuation = () => [...(inputs()?.querySelectorAll('button') ?? [])].find(button => buttonAccessibleName(button) === t('panel.attachmentsMore'));
    expect(continuation()).toBeDefined();
@@ -1501,7 +1505,7 @@ describe('right panel purpose',()=>{
    expect(inputs()?.textContent).toContain('after-hide.txt');
    expect(requests()?.textContent).toContain(t('activity.refreshFailed'));
    expect(requests()?.textContent).toContain('Waiting for the child Thread');
-   expect(badge()).toBeUndefined();
+   expect(badge()).toBe('1+');
    expect(continuation()?.getAttribute('aria-disabled')).toBe('true');
    expect(document.getElementById(continuation()?.getAttribute('aria-describedby') ?? '')?.textContent).toBe(t('common.notReadable'));
    const firstInputPage = (call: {args?: unknown}) => {
