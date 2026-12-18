@@ -27,6 +27,7 @@ export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onCl
   destinations: readonly (Omit<ComponentProps<typeof NavItem>, "onSelect"> & { key: string })[]; selection: ComponentChildren; children: ComponentChildren; apps?: ComponentChildren; appsHidden?: boolean; footer: ComponentChildren;
 }) {
   const content = <>
+    <div class="side-body">
     <div class="side-header">
       <div class="brand">
         <BrandLogo />
@@ -39,6 +40,7 @@ export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onCl
         {children}
       </AppSidebarContent>
     </ShellPriority>
+    </div>
     {footer}
     {narrow ? <ModalOverlaySlot /> : null}
   </>;

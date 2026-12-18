@@ -12,4 +12,6 @@ Drag or press Left/Right to move the boundary (left widens the right panel). Shi
 Styles: style.css in this directory
 
 Both idle rails use the same strong boundary token so they are visible before
-focus; do not replace the existing focus treatment or change the hit area.
+focus; do not replace the existing focus treatment or change the hit width.
+The rails end at the top of the shared bottom band, and the right rail starts
+below the header row (Shell panels, #544).

@@ -9,7 +9,6 @@ import { PanelTabs, type PanelTabItem } from "../system/components/PanelTabs";
 import type { ConsoleLayout, LayoutApp } from "../../../ui-core/src/layout";
 import { Region } from "../layout/region";
 import { canRestorePanelFocus, panelPage, transitionSidePanel, type PanelFocusTarget, type SidePanelIntent } from "./side-panel-state";
-import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
 
 export function panelFocusReturn(opener?: HTMLElement | null): (() => boolean) | undefined {
   if (!opener) return;
@@ -27,11 +26,11 @@ export function SidePanelBack({ t, tabLabel, onBack }: { t: Translate; tabLabel:
 }
 
 export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, panelCollapsed, phone, onSheetActiveLabel,
-  onSelect, onCloseDetail, onToggle, renderList, renderDetail, layout, layoutTab, onLayoutTab, renderApp, appsAvailable }: {
+  onSelect, onCloseDetail, renderList, renderDetail, layout, layoutTab, onLayoutTab, renderApp, appsAvailable }: {
   root: RefObject<HTMLElement>; t: Translate; tabs: readonly PanelTabItem[]; selected: RightPanelTab;
   tab: ReadonlySignal<RightPanelTab>; detailInput: ReadonlySignal<RightPanelDetail | undefined>;
   panelCollapsed: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void;
-  onSelect: (tab: RightPanelTab) => void; onCloseDetail: () => void; onToggle: () => void;
+  onSelect: (tab: RightPanelTab) => void; onCloseDetail: () => void;
   layout?: ConsoleLayout["rightSidebar"];
   layoutTab?: string;
   onLayoutTab?: (id: string) => void;
@@ -99,7 +98,6 @@ export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, pa
   return <aside id="conversation-right-panel" ref={root} class={`details${panelCollapsed ? " details-collapsed" : ""}`} aria-label={t("panel.title")} data-panel-root="" data-phone-panel={phone || undefined} data-panel-rail={panelCollapsed ? "" : undefined}>
     {panelCollapsed && <PanelTabs label={t("panel.title")} items={tabs} selected={selected} rail onSelect={select} />}
     <div class="inspector-region" data-stock={stock || undefined} hidden={panelCollapsed}>{body}</div>
-    {!phone ? <ShellFooter side="right"><ShellToggle panel expanded={!panelCollapsed} label={t(panelCollapsed ? "panel.expand" : "panel.collapse")} onClick={onToggle} /></ShellFooter> : null}
   </aside>;
 }
 
