@@ -4,7 +4,6 @@
 .message-sender{font-weight:600;display:flex;align-items:baseline;gap:var(--space-8)}
 .message-sender small{font:var(--type-caption);color:var(--muted)}
 .message-markdown{min-width:0;overflow-wrap:anywhere}
-.message-markdown.message-plain{white-space:pre-wrap}
 .message-markdown>:first-child{margin-top:var(--space-2)}
 .message-markdown>:last-child{margin-bottom:0}
 .message-markdown p{margin:var(--space-8) 0}

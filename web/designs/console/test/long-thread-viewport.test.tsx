@@ -150,7 +150,10 @@ it('restores the mounted reading row after a passive resize temporarily makes th
   const extent = nodes.length * 40;
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => viewport);
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => Math.max(extent, viewport));
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement): DOMRect {
+    // Content inside a row (the Markdown body's paragraphs) sits where its row sits.
+    const row = this.closest<HTMLElement>('[data-viewport-key]');
+    if (row && row !== this) { const { top } = row.getBoundingClientRect(); return { top, bottom: top + 40, height: 40 } as DOMRect; }
     const scroll = this.closest<HTMLElement>('.scroll')?.scrollTop ?? 0;
     let top = this.matches('.vspace, [data-viewport-key]') ? -scroll : 0;
     if (this.hasAttribute('data-viewport-key')) {
