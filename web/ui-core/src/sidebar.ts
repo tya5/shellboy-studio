@@ -1,5 +1,6 @@
 import { childPageKey, type ChildPageState } from "../../data/src/store";
 import type { ThreadSummary } from "../../data/src";
+import { threadAttention } from "./threads";
 
 export const SIDEBAR_PIN_TAG = "pin";
 export type SidebarBand = "pins" | "all" | "archive";
@@ -36,7 +37,7 @@ export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, fla
   archiveMore: boolean;
 }) {
   const openKeys = new Set(open);
-  const isAwaiting = (row: ThreadSummary) => !!row.awaiting_named_count;
+  const isAwaiting = (row: ThreadSummary) => threadAttention(row).attention === "awaiting";
   const urgency = (rows: readonly ThreadSummary[]) => {
     const byParent = new Map<string, ThreadSummary[]>();
     if (!flat) for (const row of rows) {

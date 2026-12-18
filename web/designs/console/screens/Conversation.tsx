@@ -8,7 +8,7 @@ import type { ConsoleLayout } from "../../../ui-core/src/layout";
 import type { DesignContext } from "../../../ui-core/src";
 import { workRegions } from "../../../ui-core/src/work";
 import { childPageKey } from "../../../data/src/store";
-import { activityStatus, type ArtifactObservation, type AttachmentSection, type ReplyPages, type ThreadContext, type ThreadHandle } from "../../../data/src";
+import { type ArtifactObservation, type AttachmentSection, type ReplyPages, type ThreadContext, type ThreadHandle } from "../../../data/src";
 import { panelDecisions } from "../../../ui-core/src/panel-decisions";
 import { ownedScrollport } from "../system/owned-scrollport";
 import { InspectorTab, conversationInspectorLayout, type InspectorPart, type ThreadPart, type InspectorSection } from "./inspector-layout";
@@ -61,7 +61,7 @@ import { computed, effect } from "@preact/signals-core";
 import { memo } from "preact/compat";
 import { flushSync } from "preact/compat";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
-import { collectExecutionSteps, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatNumber, formatTokens, type UsageFacts, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
+import { collectExecutionSteps, threadAttention, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatNumber, formatTokens, type UsageFacts, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
 import { SettingPathPicker, useThreadSettingsPanel, type RoutedThreadSetting, type SettingsDestination } from "./ThreadSettingsPanel";
 import { WindowedScroll } from "./WindowedScroll";
 import { BranchMark } from "../system/components/BranchMark";
@@ -1509,12 +1509,12 @@ function useInspectorDirectChildren(context: ThreadContext) {
   if (!card?.rows.length && activity?.hasChildren !== true && action !== "more" && action !== "retry") return null;
   const coverage = activity?.childCoverage;
   const rows = card?.rows.map((row): ListRowSpec => {
-    const question = card.questions.find(item => item.threadId === row.thread_id);
-    const status = question ? "awaiting" : activityStatus(row.activity) ?? "idle";
+    // The child's own summary decides, not the loaded human page (Studio issue 558, fact #3).
+    const status = threadAttention(row).attention ?? "idle";
     const mark = { kind: "thread-status", state: status } as const;
     return { family: "list", id: row.thread_id, title: row.title || row.thread_id, mark, value: mark,
       line2: status === "error" && row.excerpt ? { left: { kind: "excerpt", text: row.excerpt } } : undefined,
-      control: question ? { kind: "icon", icon: "panel.reply_needed", label: t("panel.tab.decisions"), run: () => model.setPanelTab("decisions") } : undefined,
+      control: status === "awaiting" ? { kind: "icon", icon: "panel.reply_needed", label: t("panel.tab.decisions"), run: () => model.setPanelTab("decisions") } : undefined,
       target: { kind: "link", href: formatRoute({ view: "conversation", threadId: row.thread_id }) } };
   }) ?? [];
   const more = action === "more" || action === "retry" ? { hidden: "unknown" as const, retry: action === "retry",

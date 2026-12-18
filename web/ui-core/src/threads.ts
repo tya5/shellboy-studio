@@ -1,13 +1,31 @@
 // Grouping of the saved Thread list. No visual assumptions (row counts, colours).
 import type { ThreadSummary } from "../../data/src";
 import { activityStatus, type ActivityStatus } from "../../data/src";
+import type { CountEvidence } from "./accepted-page";
+import type { StatusKey } from "./status";
 
-export interface ThreadPresentation {
-  summary: ThreadSummary;
+/**
+ * Per-Thread attention from the Thread's own summary (Studio issue 558, fact #1 and #3). The awaiting
+ * count is the owner's `awaiting_named_count` with its own exactness flag; an absent count is unknown,
+ * never a count of the loaded human page.
+ */
+export interface ThreadAttention {
+  /** The activity status, from `data/activity.ts`. */
   status: ActivityStatus | undefined;
-  pending: number;
-  /** False when the owner says `pending` is a lower bound (`awaiting_named_count_exact: false`). */
-  pendingExact: boolean;
+  /** `awaiting` when the owner counts open questions, else the activity status. */
+  attention: StatusKey | undefined;
+  awaiting: CountEvidence;
+}
+
+export function threadAttention(summary: ThreadSummary): ThreadAttention {
+  const status = activityStatus(summary.activity);
+  const count = summary.awaiting_named_count;
+  const awaiting = count === undefined ? undefined : { count, exact: summary.awaiting_named_count_exact === true };
+  return { status, attention: awaiting && awaiting.count > 0 ? "awaiting" : status, awaiting };
+}
+
+export interface ThreadPresentation extends ThreadAttention {
+  summary: ThreadSummary;
 }
 
 export interface ThreadRow extends ThreadPresentation {
@@ -16,17 +34,12 @@ export interface ThreadRow extends ThreadPresentation {
   parentTitle: string | undefined;
 }
 
-export function projectThread(summary: ThreadSummary, pending: ReadonlyMap<string, number>): ThreadPresentation {
-  return {
-    summary,
-    status: activityStatus(summary.activity),
-    pending: summary.awaiting_named_count ?? pending.get(summary.thread_id) ?? 0,
-    pendingExact: summary.awaiting_named_count_exact === true,
-  };
+export function projectThread(summary: ThreadSummary): ThreadPresentation {
+  return { summary, ...threadAttention(summary) };
 }
 
 /** Depth-first by parent, keeping the owner's order among siblings. A child whose parent isn't listed is a root. */
-export function threadTree(items: ThreadSummary[], pending: ReadonlyMap<string, number> = new Map()): ThreadRow[] {
+export function threadTree(items: ThreadSummary[]): ThreadRow[] {
   const known = new Map(items.map(row => [row.thread_id, row]));
   const children = new Map<string, ThreadSummary[]>();
   const roots: ThreadSummary[] = [];
@@ -43,7 +56,7 @@ export function threadTree(items: ThreadSummary[], pending: ReadonlyMap<string, 
     seen.add(s.thread_id);
     const kids = children.get(s.thread_id) ?? [];
     out.push({
-      ...projectThread(s, pending),
+      ...projectThread(s),
       depth,
       childCount: kids.length,
       parentTitle: s.parent_thread_id !== undefined ? known.get(s.parent_thread_id)?.title : undefined,

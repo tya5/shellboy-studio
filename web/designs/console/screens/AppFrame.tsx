@@ -94,7 +94,7 @@ export function AppSidebarOccurrence({ node, presentation, firstLoading, selecte
   const selection = useContext(OwnerThreadSelection);
   const { occurrence, row, position } = node;
   const id = row.thread_id;
-  const { summary: live, status, pending, pendingExact } = presentation;
+  const { summary: live, status, awaiting } = presentation;
   const count = node.totals?.count;
   const running = node.totals?.running;
   return <ThreadItem {...slots} onSelect={event => {
@@ -105,7 +105,7 @@ export function AppSidebarOccurrence({ node, presentation, firstLoading, selecte
   }} sidebar treePosition={position} linkId={sidebarLinkId(occurrence)}
     href={formatRoute({ view: "conversation", threadId: id })} title={live.title}
     status={status} statusLabel={status ? statusLabel(t, status) : ""}
-    depth={node.depth} current={id === selected && selection?.active !== false} pending={countFact(pending, pendingExact)}
+    depth={node.depth} current={id === selected && selection?.active !== false} pending={countFact(awaiting)}
     lang={lang}
     childrenFold={node.childAvailable ? { locale: lang, count: count === undefined ? undefined : countFact(count), awaiting: node.awaiting ? countFact(node.awaiting) : undefined, running: running === undefined ? undefined : countFact(running), open: node.expanded, loading: firstLoading,
       label: t("sidebar.childrenAvailable"), captions: { total: n => t("sidebar.children", { n }), awaiting: n => t("sidebar.childrenAwaiting", { n }), running: n => t("sidebar.childrenRunning", { n }) },

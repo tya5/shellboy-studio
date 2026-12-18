@@ -507,24 +507,19 @@ export class AppModel {
     this.receivedAsks = new RetainedMap(this.data.retainedBudget, undefined, true);
     this.apps = new AppsModel(this.ops, this.data);
 
-    const pendingByThread = computed(() => {
-      const map = new Map<string, number>();
-      for (const p of this.pending.items.value) map.set(p.threadId, (map.get(p.threadId) ?? 0) + 1);
-      return map;
-    });
     this.rows = computed(() => {
       const exact = this.data.threadRows.value;
       const ids = new Set([...this.data.listThreadIds.value, ...this.data.pinnedThreadIds.value, ...this.data.activeThreadIds.value, ...this.data.inboxThreadIds.value]);
       const rows = [...ids].flatMap(id => { const row = exact.get(id); return row ? [row] : []; });
-      return threadTree(rows, pendingByThread.value);
+      return threadTree(rows);
     });
     this.rowById = computed(() => {
       const rows = new Map(this.rows.value.map(row => [row.summary.thread_id, row]));
       const exact = this.data.threadRows.value;
-      for (const [id, summary] of exact) if (!rows.has(id)) rows.set(id, threadTree([summary], pendingByThread.value)[0]!);
+      for (const [id, summary] of exact) if (!rows.has(id)) rows.set(id, threadTree([summary])[0]!);
       return rows;
     });
-    this.sidebarRow = accepted => projectThread(accepted, pendingByThread.value);
+    this.sidebarRow = projectThread;
     this.pendingCount = computed(() => ({ count: this.pending.items.value.length, exact: this.pending.complete?.value ?? !this.pending.hasMore?.value }));
     this.connection = this.data.availability;
     this.picker = new ModelPicker(this.data, this.config, { route: this.route, handle: this.handle, selected: this.selectedId });

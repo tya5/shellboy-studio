@@ -884,7 +884,7 @@ it("renders overlapping pins as separate roots without reopening the pinned ance
   expect([...expanded.demand.keys()]).toEqual([childPageKey("parent", "exclude"), childPageKey("child", "exclude")]);
   const t = translator("en");
   const host = document.createElement("div");
-  const row = (node: SidebarOccurrence) => <AppSidebarOccurrence key={node.occurrence} node={node} firstLoading={false} presentation={projectThread(node.row, new Map())}
+  const row = (node: SidebarOccurrence) => <AppSidebarOccurrence key={node.occurrence} node={node} firstLoading={false} presentation={projectThread(node.row)}
     selected={facts.selected} t={t} lang="en" onFold={() => {}}
     group={node.children.length ? <div role="group">{node.children.map(row)}</div> : undefined} />;
   const links = (band: string, id: string) => host.querySelectorAll(`section[data-band="${band}"] a[href="#/conversation/${id}"]`);
@@ -1719,7 +1719,7 @@ it("renders first-load offline and hands continuation focus back to the parent o
     const tree = sidebarTree({ pages: new Map([[key, page]]), totals: count === undefined ? undefined : new Map([[key, {count, exact: true}]]), listed: [], archived: [parent], pins: [], pinIds: [],
       flat: false, visible: true, closed: [], open: [occurrence], allMore: false, archiveMore: false });
     const node = tree.groups.find(band => band.key === "archive")!.roots[0]!;
-    render(<SidebarOccurrenceNode present={row => projectThread(row, new Map())} scope={scope} requestPage={requestPage} node={node} labels={labels}
+    render(<SidebarOccurrenceNode present={row => projectThread(row)} scope={scope} requestPage={requestPage} node={node} labels={labels}
       renderRow={(item, _, group) => <div role="treeitem" data-id={item.row.thread_id} tabIndex={-1}>
         <span id={sidebarLinkId(item.occurrence)} />{group}
       </div>} />, host);
@@ -1962,7 +1962,7 @@ it.each(["en", "ja"] as const)("renders independent child totals through fold an
       pins: [], pinIds: [], listed: [parent], archived: [], flat: false, visible: true, closed: [],
       open: open ? [JSON.stringify(["all", "parent"])] : [], allMore: false, archiveMore: false });
     const node = groups.find(group => group.key === "all")!.roots[0]!;
-    render(<AppSidebarOccurrence node={node} firstLoading={false} presentation={projectThread(node.row, new Map())} t={t} lang={lang}
+    render(<AppSidebarOccurrence node={node} firstLoading={false} presentation={projectThread(node.row)} t={t} lang={lang}
       onFold={next => { open = next; publish(); }} />, host);
   };
   try {

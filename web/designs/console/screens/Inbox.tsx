@@ -115,10 +115,9 @@ export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: I
   const threadTitle = (id: string | null, sender?: string) => id ? titles.get(id)?.summary.title : sender || t("inbox.unknownSender");
   const recovery = held.find(item => item.id === current?.id);
   const renderRow = (p: typeof visible[number]) => {
-    const summary = p.threadId ? titles.get(p.threadId)?.summary : undefined;
-    const count = p.recipient === "human" ? summary?.awaiting_named_count : undefined;
+    const row = p.threadId && p.recipient === "human" ? titles.get(p.threadId) : undefined;
     const title = threadTitle(p.threadId, p.sender) || t("inbox.titleUnavailable");
-    const pendingCount = count === undefined ? undefined : countFact(count, summary?.awaiting_named_count_exact !== false);
+    const pendingCount = countFact(row?.awaiting);
     return <QuestionItem locale={locale} key={p.id} title={title} count={pendingCount} age={ages.get(p.id)} question={p.question} current={p.id === current?.id} onClick={() => onIntent({ type: "pick", id: p.id })} />;
   };
   const directoryComplete = directory.complete === true;
