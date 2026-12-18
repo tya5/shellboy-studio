@@ -1,0 +1,686 @@
+[
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "idle conn=connected open=",
+  "rewrite": "rewritten",
+  "scene": "idle",
+  "mode": "after",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 764,
+   "height": 716
+  },
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "connection": "connected",
+  "bandText": "接続中自動更新"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "release conn=connected open=",
+  "rewrite": "rewritten",
+  "scene": "release",
+  "mode": "after",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 764,
+   "height": 716
+  },
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": {
+   "top": 766.5,
+   "bottom": 798.5,
+   "height": 32
+  },
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "connection": "connected",
+  "bandText": "接続中Studio のアップデートがあります：v0.16.0Studio のアップデートがあります：v0.16.0リリースページを開くこのバージョンの通知を閉じ"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "ownerdown conn=ownerDown open=",
+  "rewrite": "rewritten",
+  "scene": "ownerdown",
+  "mode": "after",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 764,
+   "height": 716
+  },
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "connection": "ownerDown",
+  "bandText": "未接続Shellboy が起動しているか、接続設定が正しいか確認してください。接続設定を開く"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "auth conn=authNeeded open=",
+  "rewrite": "rewritten",
+  "scene": "auth",
+  "mode": "after",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 764,
+   "height": 716
+  },
+  "status": null,
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": null,
+  "composer": null,
+  "connection": "authNeeded",
+  "bandText": "未接続Shellboy が起動しているか、接続設定が正しいか確認してください。接続設定を開く"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "setup conn=connected open=",
+  "rewrite": "rewritten",
+  "scene": "setup",
+  "mode": "after",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 764,
+   "height": 716
+  },
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": {
+   "top": 773.5,
+   "bottom": 791.5,
+   "height": 18
+  },
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "connection": "connected",
+  "bandText": "Core は動作中guides を設定できませんでした: permission denied (~/.local/share/shellboy/guides)g"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "diag conn=connected open=",
+  "rewrite": "rewritten",
+  "scene": "diag",
+  "mode": "after",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 764,
+   "height": 716
+  },
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": {
+   "top": 766.5,
+   "bottom": 798.5,
+   "height": 32
+  },
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "connection": "connected",
+  "bandText": "Core は動作中Core の起動を確認しています。ログ: ~/Library/Logs/Shellboy/core.logCore の起動を確認しています。ロ"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "openerror conn=connected open=Thread not found: missing-thread",
+  "rewrite": "rewritten",
+  "scene": "openerror",
+  "mode": "after",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 764,
+   "height": 716
+  },
+  "status": null,
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": null,
+  "composer": null,
+  "connection": "connected",
+  "bandText": "接続中自動更新"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "feedback conn=connected open=",
+  "rewrite": "rewritten",
+  "scene": "feedback",
+  "mode": "after",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 764,
+   "height": 716
+  },
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": {
+   "top": 766.5,
+   "bottom": 798.5,
+   "height": 32
+  },
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "connection": "connected",
+  "bandText": "接続中再試行に失敗しました: このスレッドには今 Run がありません再試行に失敗しました: このスレッドには今 Run がありませんこのバージョンの通知を閉じ"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "actionok conn=connected open=",
+  "rewrite": "rewritten",
+  "scene": "actionok",
+  "mode": "after",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 764,
+   "height": 716
+  },
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "connection": "connected",
+  "bandText": "接続中自動更新"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "idle conn=connected open=",
+  "rewrite": "rewritten",
+  "scene": "idle",
+  "mode": "after",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 742,
+   "height": 694
+  },
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "connection": "connected",
+  "bandText": "接続中"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "release conn=connected open=",
+  "rewrite": "rewritten",
+  "scene": "release",
+  "mode": "after",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 742,
+   "height": 694
+  },
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": {
+   "top": 743,
+   "bottom": 787,
+   "height": 44
+  },
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "connection": "connected",
+  "bandText": "接続中Studio のアップデートがあります：v0.16.0Studio のアップデートがあります：v0.16.0リリースページを開くこのバージョンの通知を閉じ"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "ownerdown conn=ownerDown open=",
+  "rewrite": "rewritten",
+  "scene": "ownerdown",
+  "mode": "after",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 742,
+   "height": 694
+  },
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "connection": "ownerDown",
+  "bandText": "未接続"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "auth conn=authNeeded open=",
+  "rewrite": "rewritten",
+  "scene": "auth",
+  "mode": "after",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 742,
+   "height": 694
+  },
+  "status": null,
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": null,
+  "composer": null,
+  "connection": "authNeeded",
+  "bandText": "未接続"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "setup conn=connected open=",
+  "rewrite": "rewritten",
+  "scene": "setup",
+  "mode": "after",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 742,
+   "height": 694
+  },
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": {
+   "top": 743,
+   "bottom": 787,
+   "height": 44
+  },
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "connection": "connected",
+  "bandText": "接続中guides を設定できませんでした: permission denied (~/.local/share/shellboy/guides)guides "
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "diag conn=connected open=",
+  "rewrite": "rewritten",
+  "scene": "diag",
+  "mode": "after",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 742,
+   "height": 694
+  },
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": {
+   "top": 743,
+   "bottom": 787,
+   "height": 44
+  },
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "connection": "connected",
+  "bandText": "接続中Core の起動を確認しています。ログ: ~/Library/Logs/Shellboy/core.logCore の起動を確認しています。ログ: ~/L"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "openerror conn=connected open=Thread not found: missing-thread",
+  "rewrite": "rewritten",
+  "scene": "openerror",
+  "mode": "after",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 742,
+   "height": 694
+  },
+  "status": null,
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": null,
+  "composer": null,
+  "connection": "connected",
+  "bandText": "接続中"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "feedback conn=connected open=",
+  "rewrite": "rewritten",
+  "scene": "feedback",
+  "mode": "after",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 742,
+   "height": 694
+  },
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": {
+   "top": 743,
+   "bottom": 787,
+   "height": 44
+  },
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "connection": "connected",
+  "bandText": "接続中再試行に失敗しました: このスレッドには今 Run がありません再試行に失敗しました: このスレッドには今 Run がありませんこのバージョンの通知を閉じ"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "actionok conn=connected open=",
+  "rewrite": "rewritten",
+  "scene": "actionok",
+  "mode": "after",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 742,
+   "height": 694
+  },
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "connection": "connected",
+  "bandText": "接続中"
+ }
+]

@@ -1,0 +1,750 @@
+[
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "idle conn=connected open=",
+  "rewrite": "before",
+  "scene": "idle",
+  "mode": "before",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 764,
+   "height": 716
+  },
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "connection": "connected",
+  "bandText": "接続中自動更新"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "release conn=connected open=",
+  "rewrite": "before",
+  "scene": "release",
+  "mode": "before",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": {
+   "top": 48,
+   "bottom": 112,
+   "height": 64
+  },
+  "view": {
+   "top": 112,
+   "bottom": 764,
+   "height": 652
+  },
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "connection": "connected",
+  "bandText": "接続中自動更新"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "ownerdown conn=ownerDown open=",
+  "rewrite": "before",
+  "scene": "ownerdown",
+  "mode": "before",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": {
+   "top": 48,
+   "bottom": 99.5,
+   "height": 51.5
+  },
+  "view": {
+   "top": 99.5,
+   "bottom": 764,
+   "height": 664.5
+  },
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "connection": "ownerDown",
+  "bandText": "未接続Shellboy が起動しているか、接続設定が正しいか確認してください。接続設定を開く"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "auth conn=authNeeded open=",
+  "rewrite": "before",
+  "scene": "auth",
+  "mode": "before",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": {
+   "top": 48,
+   "bottom": 138.5,
+   "height": 90.5
+  },
+  "view": {
+   "top": 138.5,
+   "bottom": 764,
+   "height": 625.5
+  },
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "connection": "authNeeded",
+  "bandText": "未接続Shellboy が起動しているか、接続設定が正しいか確認してください。接続設定を開く"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "setup conn=connected open=",
+  "rewrite": "before",
+  "scene": "setup",
+  "mode": "before",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": {
+   "top": 48,
+   "bottom": 278.5,
+   "height": 230.5
+  },
+  "view": {
+   "top": 278.5,
+   "bottom": 764,
+   "height": 485.5
+  },
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "connection": "connected",
+  "bandText": "Core は動作中自動更新"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "diag conn=connected open=",
+  "rewrite": "before",
+  "scene": "diag",
+  "mode": "before",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": {
+   "top": 48,
+   "bottom": 99.5,
+   "height": 51.5
+  },
+  "view": {
+   "top": 99.5,
+   "bottom": 764,
+   "height": 664.5
+  },
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "connection": "connected",
+  "bandText": "Core は動作中自動更新"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "openerror conn=connected open=Thread not found: missing-thread",
+  "rewrite": "before",
+  "scene": "openerror",
+  "mode": "before",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": {
+   "top": 48,
+   "bottom": 99.5,
+   "height": 51.5
+  },
+  "view": {
+   "top": 99.5,
+   "bottom": 764,
+   "height": 664.5
+  },
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "connection": "connected",
+  "bandText": "接続中自動更新"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "feedback conn=connected open=",
+  "rewrite": "before",
+  "scene": "feedback",
+  "mode": "before",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": {
+   "top": 48,
+   "bottom": 99.5,
+   "height": 51.5
+  },
+  "view": {
+   "top": 99.5,
+   "bottom": 764,
+   "height": 664.5
+  },
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "connection": "connected",
+  "bandText": "接続中自動更新"
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "actionok conn=connected open=",
+  "rewrite": "before",
+  "scene": "actionok",
+  "mode": "before",
+  "innerHeight": 800,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": {
+   "top": 48,
+   "bottom": 99.5,
+   "height": 51.5
+  },
+  "view": {
+   "top": 99.5,
+   "bottom": 764,
+   "height": 664.5
+  },
+  "status": {
+   "top": 566.6,
+   "bottom": 606.6,
+   "height": 40
+  },
+  "band": {
+   "top": 764,
+   "bottom": 800,
+   "height": 36
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 646.6,
+   "bottom": 748,
+   "height": 101.4
+  },
+  "connection": "connected",
+  "bandText": "接続中自動更新"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "idle conn=connected open=",
+  "rewrite": "before",
+  "scene": "idle",
+  "mode": "before",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": null,
+  "view": {
+   "top": 48,
+   "bottom": 742,
+   "height": 694
+  },
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "connection": "connected",
+  "bandText": "接続中"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "release conn=connected open=",
+  "rewrite": "before",
+  "scene": "release",
+  "mode": "before",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": {
+   "top": 48,
+   "bottom": 150,
+   "height": 102
+  },
+  "view": {
+   "top": 150,
+   "bottom": 742,
+   "height": 592
+  },
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "connection": "connected",
+  "bandText": "接続中"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "ownerdown conn=ownerDown open=",
+  "rewrite": "before",
+  "scene": "ownerdown",
+  "mode": "before",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": {
+   "top": 48,
+   "bottom": 119,
+   "height": 71
+  },
+  "view": {
+   "top": 119,
+   "bottom": 742,
+   "height": 623
+  },
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "connection": "ownerDown",
+  "bandText": "未接続"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "auth conn=authNeeded open=",
+  "rewrite": "before",
+  "scene": "auth",
+  "mode": "before",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": {
+   "top": 48,
+   "bottom": 284,
+   "height": 236
+  },
+  "view": {
+   "top": 284,
+   "bottom": 742,
+   "height": 458
+  },
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "connection": "authNeeded",
+  "bandText": "未接続"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "setup conn=connected open=",
+  "rewrite": "before",
+  "scene": "setup",
+  "mode": "before",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": {
+   "top": 48,
+   "bottom": 400,
+   "height": 352
+  },
+  "view": {
+   "top": 400,
+   "bottom": 742,
+   "height": 342
+  },
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "connection": "connected",
+  "bandText": "接続中"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "diag conn=connected open=",
+  "rewrite": "before",
+  "scene": "diag",
+  "mode": "before",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": {
+   "top": 48,
+   "bottom": 119,
+   "height": 71
+  },
+  "view": {
+   "top": 119,
+   "bottom": 742,
+   "height": 623
+  },
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "connection": "connected",
+  "bandText": "接続中"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "openerror conn=connected open=Thread not found: missing-thread",
+  "rewrite": "before",
+  "scene": "openerror",
+  "mode": "before",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": {
+   "top": 48,
+   "bottom": 99.5,
+   "height": 51.5
+  },
+  "view": {
+   "top": 99.5,
+   "bottom": 742,
+   "height": 642.5
+  },
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "connection": "connected",
+  "bandText": "接続中"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "feedback conn=connected open=",
+  "rewrite": "before",
+  "scene": "feedback",
+  "mode": "before",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": {
+   "top": 48,
+   "bottom": 119,
+   "height": 71
+  },
+  "view": {
+   "top": 119,
+   "bottom": 742,
+   "height": 623
+  },
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "connection": "connected",
+  "bandText": "接続中"
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "actionok conn=connected open=",
+  "rewrite": "before",
+  "scene": "actionok",
+  "mode": "before",
+  "innerHeight": 844,
+  "header": {
+   "top": 0,
+   "bottom": 48,
+   "height": 48
+  },
+  "alerts": {
+   "top": 48,
+   "bottom": 99.5,
+   "height": 51.5
+  },
+  "view": {
+   "top": 99.5,
+   "bottom": 742,
+   "height": 642.5
+  },
+  "status": {
+   "top": 536.6,
+   "bottom": 576.6,
+   "height": 40
+  },
+  "band": {
+   "top": 742,
+   "bottom": 787,
+   "height": 45
+  },
+  "bandNotice": null,
+  "composer": {
+   "top": 616.6,
+   "bottom": 730,
+   "height": 113.4
+  },
+  "connection": "connected",
+  "bandText": "接続中"
+ }
+]
