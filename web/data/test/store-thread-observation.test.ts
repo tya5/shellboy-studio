@@ -99,9 +99,9 @@ describe("Thread observation transitions", () => {
     expect(advancesLiveEpoch("owner_restarted")).toBe(true);
   });
 
-  it("preserves the typed History result until the handle, owner, live epoch or hint retires it", () => {
+  it("preserves the typed History result until the handle, owner, live epoch or a History hint retires it", () => {
     const state = opened();
-    const receipt = { ownerEpoch: 2, liveEpoch: 4, hint: state.detailHint };
+    const receipt = { ownerEpoch: 2, liveEpoch: 4, hint: state.historyHint };
     const now = { ownerEpoch: 2, liveEpoch: 4, handleOpen: true, attached: true, cancelled: false, readable: true };
     const response = { ...HistoryWindowInput.decode({ thread_id: "a", revision: 1, total: 0, items: [] }), source: { ...fixtureSource, thread: fixtureThread("a") } };
     expect(response.ok).toBe(true);
@@ -112,7 +112,9 @@ describe("Thread observation transitions", () => {
     const hinted = transitionObservation(state, "invalidateReads");
     expect(hinted.historyTick).toBe(state.historyTick);
     expect(transitionObservation(hinted, "historyNotification").historyTick).toBe(1);
-    expect(settleWindow(hinted, receipt, now, response)).toMatchObject({ ok: false, error: { kind: "cancelled" } });
+    // A change that left the selected path unmoved invalidates details only; the cut stays current (#554).
+    expect(settleWindow(hinted, receipt, now, response)).toMatchObject({ ok: true });
+    expect(settleWindow(transitionObservation(hinted, "invalidateHistory"), receipt, now, response)).toMatchObject({ ok: false, error: { kind: "cancelled" } });
     const malformed = { ok: false, error: { kind: "invalid_response", message: "fixture" }, source: response.source } as const;
     expect(settleWindow(state, receipt, now, malformed)).toMatchObject({ ok: false, error: { kind: "invalid_response" } });
   });

@@ -13,7 +13,7 @@ import { act } from 'preact/test-utils';
 import { expect, it } from 'vitest';
 import { render } from '../../../test/mounted-render';
 import { fixtureModel } from '../../../ui-core/test/fixture';
-import { summary, details, settle } from '../../../data/test/harness';
+import { summary, details, settle, flush } from '../../../data/test/harness';
 import { canonicalAttemptId } from '../../../data/test/work-fixture';
 import type { AttemptId, HistoryItem, HistoryWindowArgs } from '../../../data/src/protocol';
 import type { DesignContext } from '../../../ui-core/src';
@@ -161,6 +161,54 @@ it('places a delegated reply after tool steps from its declaration frame with no
     expect(m.row(reply)?.querySelector('[data-live-overlay]')).toBeNull();
     expect(m.row(reply)).toBe(streaming);
     expect(group()).toBe(first);
+    m.sample();
+  } finally { await m.stop(); }
+});
+
+it('presents a cut received at the declared revision when the declaration frame carries history_unchanged (#554)', async () => {
+  // Frames of the hung tail run: a rev-46 cut is in flight while the reservation change
+  // (history_unchanged) and the declaration arrive, the deltas follow, then the cut lands.
+  // No later frame re-wakes the window, so adopting that cut must present it.
+  const thread = 'hung', ask = 'ask-node', own = 'own-node', attempt = canonicalAttemptId(554), reply = '00000000-0000-4000-8000-000000000554';
+  const m = await mountThread(thread, ask);
+  /** Answer every call except the held History reads, until no other call is left. */
+  const answerAllBut = async (held: (call: { command: string }) => boolean) => {
+    for (let open = true; open;) {
+      open = false;
+      for (const call of m.f.t.calls()) {
+        if (m.f.db.answered.has(call.id) || held(call)) continue;
+        open = true;
+        m.f.db.answered.add(call.id);
+        const r = m.f.db.answer(call);
+        if (r.ok) m.f.t.ok(call.id, r.result); else m.f.t.ownerError(call.id, r.code, r.message ?? r.code, r.details);
+      }
+      await act(flush);
+    }
+  };
+  const history = (call: { command: string }) => call.command === 'history.window';
+  try {
+    const earlier = [userInput(ask, 'Earlier ask.'), answer('earlier-answer', canonicalAttemptId(553), 'e2e scroll answer')];
+    m.saved(43, earlier);
+    await m.start();
+    // The accepted input saves the own row at rev 46; its change wakes the window, whose read goes out.
+    m.saved(46, [...earlier, userInput(own, 'e2e stream send')]);
+    const before = m.reads();
+    await act(async () => { m.f.t.push({ t: 'changed', thread_ids: [thread], config_changed: false, list: false }); });
+    await answerAllBut(history);
+    expect(m.reads(), 'the rev-46 read is in flight').toBe(before + 1);
+    // The reservation change with history_unchanged and the declaration, then the first delta.
+    const position = { revision: 46, ordinal: 3 };
+    m.owner.live = { reply_id: reply, position };
+    await act(async () => {
+      m.f.t.push({ t: 'changed', thread_ids: [thread], config_changed: false, list: false, history_unchanged: [thread] });
+      m.f.t.push({ t: 'live', thread_id: thread, attempt_id: attempt, reply_id: reply, position, gap: false, deltas: [] });
+      m.f.t.push({ t: 'live', thread_id: thread, attempt_id: attempt, reply_id: reply, position, gap: false, deltas: [{ offset: 0, reasoning: false, text: 'e2e stream' }] });
+    });
+    await answerAllBut(history);
+    // The held rev-46 cut (with placement.live) lands; nothing re-wakes the window after it.
+    await act(async () => { await settle(m.f.t, m.f.db); });
+    expect(m.row(own)?.textContent, 'the own row').toContain('e2e stream send');
+    expect(m.row(reply)?.textContent, 'the Writing reply').toContain('e2e stream');
     m.sample();
   } finally { await m.stop(); }
 });
