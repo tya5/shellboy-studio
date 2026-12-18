@@ -258,7 +258,7 @@ it("keeps the shell layout bounds in step with the docking breakpoint written in
 describe("Section heading lanes (issue 551)", () => {
   it("ends every heading count in one trailing lane before the always-reserved action lane", () => {
     const css = systemSources["../system/section/list-section.css"] ?? "";
-    const rules = new Map(css.split("\n").map(line => line.match(/^([^{@/]+)\{(.*)\}$/)).filter(m => m !== null).map(m => [m[1]!, m[2]!]));
+    const rules = new Map(css.split(/\r?\n/).map(line => line.match(/^([^{@/]+)\{(.*)\}$/)).filter(m => m !== null).map(m => [m[1]!, m[2]!]));
     expect(rules.get(".section-heading")).toContain("display:grid;grid-template-columns:minmax(0,1fr) minmax(var(--section-action-lane),max-content)");
     expect(rules.get(".section-title > h3")).toContain("display:grid;grid-template-columns:minmax(0,1fr) var(--size-stable-numeral)");
     expect(css).toMatch(/@container app \(max-width:899px\)\{\.section-heading\{--section-action-lane:var\(--size-row-action-touch\)\}\}/);
