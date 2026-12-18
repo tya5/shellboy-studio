@@ -4,19 +4,17 @@ import { RowMenu, RowMenuTrigger, useRowMenu } from "../useRowMenu";
 import { characterAssets } from "../../character-assets";
 import { createContext, h, type ComponentChild, type ComponentChildren } from "preact";
 import { memo } from "preact/compat";
-import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useMemo, useRef } from "preact/hooks";
 import { Icon } from "../Icon";
 import { RetainedImage, type ImageRead } from "../RetainedImage";
 import { ImageViewerHost, type ViewerImage } from "../ImageViewer";
 import { CopyButton } from "../CopyButton";
 import { isImeKeydown } from "../../../../../ui-core/src";
 import { fileDestination } from "./file-destination";
+import { createRenderer } from "./markdown";
 
 type Create = () => (text: string, externalImages?: boolean) => string;
 export const MessageExternalImages = createContext(true);
-let loaded: Create | undefined;
-let loading: Promise<Create> | undefined;
-const loadRenderer = (): Promise<Create> => (loading ??= import("./markdown").then((m) => (loaded = m.createRenderer)));
 
 export function splitStableMarkdown(text: string): { stable: string[]; tail: string } {
   const stable: string[] = [];
@@ -136,13 +134,11 @@ export const MarkdownBlock = memo(function MarkdownBlock({ text, copyLabel, copi
 });
 
 export function Markdown({ text, copyLabel, copiedLabel, copyFailedLabel, live = false, renderer }: { text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; renderer?: Create }) {
-  const [create, setCreate] = useState<Create | undefined>(() => renderer ?? loaded);
-  useEffect(() => {
-    if (!create) void loadRenderer().then((c) => setCreate(() => c));
-  }, [create]);
+  // One rendering of a message body (Studio 579): the renderer is part of this module, so the first
+  // committed frame is final. A lazily loaded renderer made every row reflow once after load.
+  const create = renderer ?? createRenderer;
   const blocks = useMemo(() => live ? splitStableMarkdown(text) : { stable: [], tail: text }, [live, text]);
   const viewer = useContext(ImageViewerHost);
-  if (!create) return <div class="message-markdown message-plain">{text}</div>;
   const occurrences = new Map<string, number>();
   const keyed = (block: string) => { const occurrence = occurrences.get(block) ?? 0; occurrences.set(block, occurrence + 1); return `markdown:${block}:${occurrence}`; };
   return <div class="message-markdown" data-reading-body="" onClick={viewer ? event => openMarkdownImage(event, viewer) : undefined}>{blocks.stable.map(block => <MarkdownBlock key={keyed(block)} text={block} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} />)}{blocks.tail ? <MarkdownBlock key={keyed(blocks.tail)} text={blocks.tail} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} /> : null}</div>;
