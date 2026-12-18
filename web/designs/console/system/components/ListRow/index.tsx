@@ -8,11 +8,16 @@ import { TooltipBubble, truncatedText, useTooltip } from "../Tooltip";
 export type RowTarget =
   | { kind: "link"; href: string; onNavigate?: () => void }
   | { kind: "button"; onSelect: (opener: HTMLButtonElement) => void; disabled?: boolean; triggerRef?: (button: HTMLButtonElement | null) => void }
+  /** One option of a single-choice list: the row's `selected` is its pressed state, shown by a check, never a chevron. */
+  | { kind: "choice"; onSelect: () => void; disabled?: boolean }
   | { kind: "read-only" };
 
 export const readOnlyRow: RowTarget = { kind: "read-only" };
 export function rowButton(onSelect: (opener: HTMLButtonElement) => void, disabled?: boolean, triggerRef?: (button: HTMLButtonElement | null) => void): RowTarget {
   return { kind: "button", onSelect, disabled, triggerRef };
+}
+export function rowChoice(onSelect: () => void, disabled?: boolean): RowTarget {
+  return { kind: "choice", onSelect, disabled };
 }
 
 type PanelRowBase = {
@@ -78,6 +83,7 @@ function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, 
   const menu = useRowMenu(options);
   const tip = useTooltip({ measure: truncatedText });
   const marked = leading !== undefined;
+  const choice = target.kind === "choice";
   const pendingInput = titleLane === "pending-input";
   const line = facts && (facts.left != null || facts.right != null) ? <span class="panel-list-secondary-line" data-section-slot="line2" data-row-timestamp={facts.right?.kind === "full-timestamp" || undefined}>
     {facts.left != null && <span class="panel-list-fact-left" data-truncatable="">{facts.left}</span>}
@@ -96,17 +102,19 @@ function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, 
       {typeof stacked === "object" && stacked.label ? <><span class="panel-list-party" data-truncatable="">{stacked.label}</span>{sub ? <span aria-hidden="true">·</span> : null}</> : null}
       {holder && <span class="panel-list-holder" data-section-slot="holder">{holder}</span>}{sub}{status}{children}</span> : <>{sub}{children}</>}
     {trailingValue && <span class="panel-list-value" data-section-slot="value" data-truncatable="">{trailingValue}</span>}
-    {!trailingValue && (navigation || marked) && target.kind !== "read-only" ? <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span> : null}</>;
+    {choice ? <span class="panel-list-choice">{selected ? <Icon role="list.chosen" size="small" /> : null}</span>
+      : !trailingValue && (navigation || marked) && target.kind !== "read-only" ? <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span> : null}</>;
   const trigger = { class: "panel-list-main", "data-panel-row-trigger": "", "data-wrap-title": wrapTitle || undefined, ...tip.handlers };
   return <><div class="list-row" data-row-menu-owner="" data-panel-row-id={id} data-setting-id={settingId} data-row-family={sectionFamily} data-row-title-lane={titleLane} data-has-row-control={!!afterActions || undefined} data-panel-row-marked={marked || undefined}
     data-panel-row-navigation={navigation || undefined} data-card-row={card || undefined} data-panel-row-stacked={!!stacked || undefined}
     data-waiting={waiting || undefined} data-row-selected={selected || undefined} data-menu-open={menu.open || undefined}
-    aria-current={selected ? "true" : undefined} {...menu.rowHandlers}>
+    aria-current={selected && !choice ? "true" : undefined} {...menu.rowHandlers}>
     {target.kind === "link" ? <a {...trigger} href={target.href} onClick={event => {
       if (!target.onNavigate || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault(); target.onNavigate();
     }}>{primary}</a> : target.kind === "button" ? <button {...trigger} ref={target.triggerRef} type="button" disabled={target.disabled}
-      onClick={event => target.onSelect(event.currentTarget)}>{primary}</button> : <div class="panel-list-main" {...tip.handlers}>{primary}</div>}
+      onClick={event => target.onSelect(event.currentTarget)}>{primary}</button> : target.kind === "choice" ? <button {...trigger} type="button" disabled={target.disabled}
+      aria-pressed={!!selected} onClick={target.onSelect}>{primary}</button> : <div class="panel-list-main" {...tip.handlers}>{primary}</div>}
     <TooltipBubble {...tip.bubble} />
     {options ? <span class="list-row-action" data-row-action=""><RowMenuTrigger menu={menu} /></span> : null}
     {afterActions ? <ActionSlot>{afterActions}</ActionSlot> : null}<RowMenu menu={menu} />

@@ -3,7 +3,8 @@ import { settingSearch } from "./setting-search";
 import { LANGS, type DesignContext } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Section } from "../system/section/Section";
-import { NamedFileChoices } from "../system/components/NamedFileChoices";
+import type { ListRowSpec } from "../system/section/spec";
+import { subjectState } from "../../../ui-core/src/accepted-page";
 import { ButtonGroup } from "../system/components/ButtonGroup";
 
 const APPEARANCE = {
@@ -58,10 +59,7 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
           </Button>
         ))}
       </ButtonGroup></> : null}
-      {searchable && <Section t={t} subject="appearance-layout" spec={{ title: t("layout.setting"), state: "ready", settingId: APPEARANCE.layout.id,
-        headingAction: { kind: "action", label: t("layout.reset"), run: () => context.layoutFiles?.reset() }, rows: [],
-      }} />}
-      {searchable && context.layoutFiles ? <LayoutFileChoices context={context} /> : null}
+      {searchable && context.layoutFiles ? <LayoutFiles context={context} /> : null}
       {searchable && <Section t={t} subject="appearance-images" spec={{ title: t("settings.externalImages"), state: "ready", rows: [{
         family: "property", id: "images", label: t("settings.externalImages"), settingId: APPEARANCE.externalImages.id,
         value: { kind: "boolean", on: externalImages },
@@ -79,36 +77,53 @@ function ThemeFiles({ context }: { context: DesignContext }) {
   const t = context.model.t.value;
   const catalogue = themes.catalogue.value;
   const applied = themes.appliedId.value;
+  const rejection = themes.rejection.value;
   const files = catalogue.status === "complete" ? catalogue.files : [];
-  const appliedHasAction = files.some(file => file.id === applied && file.status === "ready");
   useEffect(() => { void themes.refresh(); return themes.closeCatalogue; }, [themes]);
   const reason = (code: string) => code.startsWith("contrast:")
     ? t("settings.themeContrast", { pair: code.slice("contrast:".length) })
     : t(code === "verification" ? "settings.themeVerificationFailed" : code === "missing" ? "settings.themeMissingFile" : code === "changed" ? "settings.themeChanged" : code === "rail_fit" ? "settings.themeRailFit" : code === "header_fit" ? "settings.themeHeaderFit" : code === "read" ? "settings.themeRead" : code === "version" ? "settings.themeVersion" : code === "format" ? "settings.themeFormat" : "settings.themeToken");
-  return <NamedFileChoices label={t("settings.themeFiles")} status={<>
-    <Button variant="ghost" disabled={catalogue.status === "loading"} onClick={() => void themes.refresh()}>{t("settings.themeReload")}</Button>
-    {applied && !appliedHasAction ? <div role="status">{t("settings.themeApplied", { name: applied })}</div> : null}
-    {themes.rejection.value ? <div role="status">{reason(themes.rejection.value)}</div> : null}
-    {catalogue.status === "failed" ? <div role="status">{t("settings.themeUnavailable")}</div> : null}
-  </>} choices={files.map(file => file.status === "ready"
-    ? {id: file.id, selected: applied === file.id, disabled: themes.verifying.value, choose: () => void themes.select(file.id)}
-    : {id: file.id, reason: reason(file.reason)})} />;
+  const rows = fileRows(files.map(file => file.status === "ready"
+    ? { id: file.id, choose: () => void themes.select(file.id) }
+    : { id: file.id, reason: reason(file.reason) }), applied, themes.verifying.value, rejection && { id: rejection.id, reason: reason(rejection.reason) });
+  return <Section t={t} subject="appearance-theme-files" spec={{ title: t("settings.themeFiles"),
+    // Rows kept after a failed scan (the chosen or refused file) are retained facts.
+    state: subjectState({ loaded: catalogue.status === "complete" || catalogue.status === "failed" && rows.length > 0, firstLoading: catalogue.status === "loading",
+      error: catalogue.status === "failed" ? catalogue : undefined, emptyAllowed: rows.length === 0, readiness: "ready" }),
+    headingAction: { kind: "icon", icon: "action.refresh", label: t("settings.themeReload"), run: () => void themes.refresh() }, rows }} />;
 }
 
-function LayoutFileChoices({context}: {context: DesignContext}) {
+function LayoutFiles({ context }: { context: DesignContext }) {
   const files = context.layoutFiles!;
   const t = context.model.t.value;
   const catalogue = files.catalogue.value;
   const selected = files.selected.value;
-  const selectedHasAction = (catalogue || []).some(file => file.id === selected && file.revision !== null);
   useEffect(() => { void files.refresh(); return files.closeCatalogue; }, [files]);
-  return <NamedFileChoices label={t("layout.files")} status={<>
-    {selected && !selectedHasAction ? <div role="status">{t("layout.applied", {name: selected})}</div> : null}
-    {catalogue === undefined ? <div role="status">{t("common.loading")}</div> : catalogue === false ? <div role="status">{t("layout.reason.read")}</div> : null}
-  </>}
-    choices={[
-      {key: "builtin", id: t("layout.defaultChoice"), selected: selected === undefined, choose: files.reset},
-      ...(catalogue || []).map(file => file.revision === null ? {id: file.id, reason: t("layout.reason.read")} :
-        {id: file.id, selected: file.id === selected, disabled: files.busy.value, choose: () => void files.select(file.id, file.revision)}),
-    ]} />;
+  const builtin: ListRowSpec = { family: "list", id: "builtin", title: t("layout.defaultChoice"), mark: { kind: "icon", icon: "settings.appearance" },
+    selected: selected === undefined, target: { kind: "choose", choose: files.reset } };
+  const rows = fileRows((catalogue || []).map(file => file.revision === null ? { id: file.id, reason: t("layout.reason.read") }
+    : { id: file.id, choose: () => void files.select(file.id, file.revision) }), selected, files.busy.value);
+  return <Section t={t} subject="appearance-layout" spec={{ title: t("layout.setting"), settingId: APPEARANCE.layout.id,
+    // The built-in default row is always known, so a failed scan keeps it as retained facts.
+    state: subjectState({ loaded: catalogue !== undefined, firstLoading: catalogue === undefined,
+      error: catalogue === false ? catalogue : undefined, readiness: "ready" }), rows: [builtin, ...rows] }} />;
+}
+
+type FileEntry = { id: string; choose: () => void; reason?: never } | { id: string; reason: string; choose?: never } | { id: string; choose?: never; reason?: never };
+
+/**
+ * One single-choice row per named file. A selectable file is a `choose` row; a file with a reason (an invalid catalogue entry,
+ * or the owner's refusal of the last selection) shows it as the row's error line. The confirmed file is the selected row. A
+ * confirmed or refused file the catalogue does not list (deleted since) keeps its row, without a choice. When the catalogue
+ * read fails, these known rows (and Layout's built-in default) stay under the Section's `stale` state.
+ */
+function fileRows(entries: readonly FileEntry[], chosen: string | undefined, busy: boolean, rejected?: { id: string; reason: string }): ListRowSpec[] {
+  const listed = new Set(entries.map(entry => entry.id));
+  const absent = [...new Set([chosen, rejected?.id])].filter((id): id is string => id !== undefined && !listed.has(id));
+  return [...entries, ...absent.map((id): FileEntry => ({ id }))].map((entry): ListRowSpec => {
+    const reason = entry.reason ?? (rejected?.id === entry.id ? rejected.reason : undefined);
+    return { family: "list", id: `file:${entry.id}`, title: entry.id, mark: { kind: "icon", icon: reason === undefined ? "artifact.text" : "status.failed" },
+      selected: entry.id === chosen, target: entry.choose ? { kind: "choose", choose: entry.choose, disabled: busy } : { kind: "none" },
+      feedback: reason === undefined ? undefined : { kind: "error", message: reason } };
+  });
 }

@@ -200,11 +200,29 @@ A Thread can write a version 1 JSON theme to `studio/themes/<name>.json` inside
 the Core data directory. See the [theme authoring guide](agent-guide.md#write-a-studio-theme)
 for the full path, token schema, and limits (`shellboy-studio guide agent` prints
 the bundled copy). In global **Settings > Appearance**,
-find **Theme files** and choose the file's name. Use **Reload themes** to discover
-new or changed files. If an entry shows a validation reason instead of a button,
-ask the Thread to correct it. If selection fails or the file changed after the
-list was read, Studio keeps the current theme. Reload themes after correcting
-the file, or choose a built-in theme such as **Console**, **Light**, or **Terminal**.
+find **Theme files** and choose the file's name; a check marks the theme in use.
+Use **Reload themes** to discover new or changed files. If an entry shows a
+validation reason instead of being selectable, ask the Thread to correct it. If
+selection fails or the file changed after the list was read, Studio keeps the
+current theme and shows the reason under the file. Reload themes after correcting
+the file, or choose a built-in theme such as **Console**, **Light**, **Terminal**
+or **Auto**.
+
+### Use a layout file
+
+A Thread can write a version 1 JSON layout to `studio/layouts/<name>.json` inside
+the Core data directory. A layout arranges Studio's parts (the route content and
+header, the Thread lists, the Decisions, Activity, Outputs and Thread panels, the
+connection status) in fixed regions and can place a registered App. It does not
+set colors or sizes. See the [layout authoring guide](agent-guide.md#write-a-studio-layout)
+for the path, parts and limits (`shellboy-studio guide agent` prints the bundled
+copy). In global **Settings > Appearance**, find **Layout** and choose the file's
+name; a check marks the layout in use. Writing a file never applies it, and the
+list is read when you open **Appearance**, so reopen it to find new or changed
+files. If an entry shows a reason instead of being selectable, ask the Thread to
+correct it. A rejected file leaves the built-in design in place. Choose
+**Built-in default** to go back (the notice for a rejected file also offers
+**Use default design**); neither changes your theme.
 
 ### Manage instructions and Docs sources
 
@@ -498,7 +516,11 @@ Studio は公開済みの起動失敗レポートだけを集計・削除しま�
 
 #### テーマファイルを使う
 
-スレッドは Core のデータディレクトリ内の `studio/themes/<name>.json` にバージョン 1 のテーマを書けます。パス、トークン、上限は[テーマ作成ガイド](agent-guide.md#write-a-studio-theme)を参照してください。全体の **設定 > 外観** の **テーマファイル** からファイル名を選びます。新規作成や変更後は **テーマを再読み込み** を使います。選択ボタンの代わりに理由が表示されたら、ファイルを直して再読み込みします。選択時の検証に失敗しても現在のテーマは変わりません。**Console**、**Light**、**Terminal** などの同梱テーマにも切り替えられます。
+スレッドは Core のデータディレクトリ内の `studio/themes/<name>.json` にバージョン 1 のテーマを書けます。パス、トークン、上限は[テーマ作成ガイド](agent-guide.md#write-a-studio-theme)を参照してください。全体の **設定 > 外観** の **テーマファイル** からファイル名を選びます。使用中のテーマにはチェックが付きます。新規作成や変更後は **テーマを再読み込み** を使います。選べる行の代わりに理由が表示されたら、ファイルを直して再読み込みします。選択時の検証に失敗しても現在のテーマは変わらず、理由がそのファイルの下に表示されます。**Console**、**Light**、**Terminal**、**自動** などの同梱テーマにも切り替えられます。
+
+#### レイアウトファイルを使う
+
+スレッドは Core のデータディレクトリ内の `studio/layouts/<name>.json` にバージョン 1 のレイアウトを書けます。レイアウトは Studio の部品（画面の本体とヘッダー、スレッド一覧、判断・アクティビティ・成果物・スレッドの各パネル、接続状態）を決まった領域に配置し、登録済みのアプリを置くこともできます。色や大きさは決めません。パス、部品、上限は[レイアウト作成ガイド](agent-guide.md#write-a-studio-layout)を参照してください（`shellboy-studio guide agent` で同梱版を表示できます）。全体の **設定 > 外観** の **レイアウト** からファイル名を選びます。使用中のレイアウトにはチェックが付きます。ファイルを書いただけでは適用されません。一覧は **外観** を開いたときに読み込まれるので、新規作成や変更後は開き直してください。選べる行の代わりに理由が表示されたら、スレッドに直してもらいます。拒否されたファイルは組み込みのデザインを変えません。元に戻すには **組み込みの既定デザイン** を選びます（拒否の通知にも **既定のデザインを使用** があります）。どちらもテーマは変えません。
 
 #### 指示と Docs ソースを管理する
 

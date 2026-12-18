@@ -323,7 +323,7 @@ export function ArtifactDetailView({ view, onIntent }: { view: ArtifactDetailVie
       rows: cut.items.filter(item => item.version < row.latest.version).map((item): ListRowSpec => ({
         family: "list", id: `${row.artifact_id}:v${item.version}`, title: `v${item.version}`,
         mark: { kind: "icon", icon: "artifact.unknown" }, line2: { right: { kind: "time", iso: item.created_at } },
-        selected: selection === item.version, target: { kind: "open", open: () => onIntent({ type: "select", version: item.version }) },
+        selected: selection === item.version, target: { kind: "choose", choose: () => onIntent({ type: "select", version: item.version }) },
       })),
       more: cut.cursor === undefined ? undefined : { hidden: "unknown", pending: cut.loadingMore, blocked: cut.loadingMore ? "busy" : undefined, open: () => onIntent({ type: "more" }) },
     }} />}

@@ -22,7 +22,7 @@ import { ButtonGroup } from "../components/ButtonGroup";
 import { Check } from "../components/Check";
 import { Button, IconButton } from "../components/Button";
 import { Icon } from "../components/Icon";
-import { ListRow, readOnlyRow, rowButton } from "../components/ListRow";
+import { ListRow, readOnlyRow, rowButton, rowChoice } from "../components/ListRow";
 import { Field } from "../components/Field";
 import { CopyButton } from "../components/CopyButton";
 import { LocationPath } from "../components/LocationPath";
@@ -63,6 +63,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     ? <StatusMark status={mark.state} label={activityStatusLabel(t, mark.state)} word={false} />
     : <StatusMark shell status={mark.state} label={activityStatusLabel(t, mark.state)} word={false} />;
   const target = row.target.kind === "none" ? readOnlyRow : row.target.kind === "open" ? rowButton(row.target.open, undefined, row.target.triggerRef)
+    : row.target.kind === "choose" ? rowChoice(row.target.choose, row.target.disabled)
     : { kind: "link" as const, href: row.target.href, onNavigate: row.target.navigate };
   const control = row.control;
   const value = row.value && (row.value.kind === "guide-config-owned" ? t("guide.configOwned") : row.value.kind === "instruction-state" ? instructionState(t, row.value.state) : row.value.kind === "definition-state" ? t(row.value.enabled ? "schedule.on" : "schedule.off") : row.value.kind === "attachment-kind" ? t(row.value.image ? "panel.attachmentImage" : "panel.attachmentFile") : activityStatusLabel(t, row.value.state));

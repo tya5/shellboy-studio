@@ -38,7 +38,9 @@ type Size = { readonly kind: "size"; readonly bytes: number };
 type StatusKind = { readonly kind: "thread-status"; readonly state: StatusKey } | { readonly kind: "execution-status"; readonly state: ShellStatusKey };
 type KindIcon = { readonly kind: "icon"; readonly icon: IconRole };
 type ShortValue = StatusKind | { readonly kind: "guide-config-owned" } | { readonly kind: "attachment-kind"; readonly image: boolean } | { readonly kind: "definition-state"; readonly enabled: boolean } | { readonly kind: "instruction-state"; readonly state: "applied" | "next-reply" | "previously-applied" | "off" };
-type RowTarget = { readonly kind: "none" } | { readonly kind: "open"; readonly open: (opener: HTMLButtonElement) => void; readonly triggerRef?: (button: HTMLButtonElement | null) => void } | { readonly kind: "link"; readonly href: string; readonly navigate?: () => void };
+type RowTarget = { readonly kind: "none" } | { readonly kind: "open"; readonly open: (opener: HTMLButtonElement) => void; readonly triggerRef?: (button: HTMLButtonElement | null) => void } | { readonly kind: "link"; readonly href: string; readonly navigate?: () => void }
+  /** One option of a single-choice list; the row's `selected` is the chosen option. */
+  | { readonly kind: "choose"; readonly choose: () => void; readonly disabled?: boolean };
 
 export type ListRowSpec = {
   readonly family: "list";
