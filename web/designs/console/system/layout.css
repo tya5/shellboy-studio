@@ -199,11 +199,15 @@
   .shell.nav-collapsed .side-resize{display:none}
 }
 
-/* Match the permanent footer rows to the conversation and composer gutters. */
-.conversation-column-chrome > .conversation-line{padding-inline:var(--space-24)}
+/* One footer rhythm: the permanent footer rows form one band that takes the composer's inline edges and corner radius, and the gap above the composer equals the gap below it (the dock's bottom token). The gap comes out of the History viewport, so the composer top never moves. */
+.conversation-column-chrome > .conversation-line{width:auto;margin-inline:var(--space-24)}
+.conversation-column-chrome > .conversation-line[data-conversation-row="status"]{border-start-start-radius:var(--radius);border-start-end-radius:var(--radius)}
+.conversation-column-chrome > .conversation-line[data-conversation-row="held"]{border-end-start-radius:var(--radius);border-end-end-radius:var(--radius)}
+.conversation-column-chrome > .dock{padding-block-start:var(--space-16)}
 
 @container app (width < 900px){
-  .conversation-column-chrome > .conversation-line{padding-inline:var(--space-12)}
+  .conversation-column-chrome > .conversation-line{margin-inline:var(--space-12)}
+  .conversation-column-chrome > .dock{padding-block-start:var(--space-12)}
 
   .shell{--thread-sidebar-mode:drawer;grid-template-columns:minmax(0,1fr)}
   .side{display:none}

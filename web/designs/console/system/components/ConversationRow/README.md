@@ -20,6 +20,16 @@ the status row's and the held row's characters share one x, and their text
 starts at one x. `footer-parent-lifecycle.test.tsx` and
 `conversation-surface.test.tsx` assert this structurally.
 
+**One footer rhythm (#572).** The two rows form one band aligned to the
+composer box: the band's inline edges equal the composer's (the column gutter
+as `margin-inline`, space-24, space-12 on phone), its outer corners take
+`--radius` (status row top, held row bottom), and the gap between the band and
+the composer equals the gap between the composer and the bottom bar (the dock's
+bottom token, space-16, space-12 on phone; the dock's top padding uses the same
+token). The gap comes out of the History viewport, so rows never move and the
+composer top keeps its y in every state. No per-screen offsets: the rule lives
+in `layout.css` only. `footer-parent-lifecycle.test.tsx` asserts it.
+
 Slots, left to right, each fact in its own slot:
 
 | Slot | Content |
@@ -81,4 +91,4 @@ projection, the display clock and the Work-tab opener. Memory (Studio #144): the
 only motion is the character's CSS keyframes; no timers, frames or per-frame
 state.
 
-Styles: style.css in this directory; the column gutter is in `layout.css`.
+Styles: style.css in this directory; the column gutter, band edges and footer gaps are in `layout.css`.

@@ -45,8 +45,14 @@ it('retains the production footer across disconnect, loading, and reconnect pare
 it('uses the existing conversation gutter tokens without changing footer height',()=>{
  const css=readFileSync('designs/console/system/layout.css','utf8');
  // Equal specificity: the phone override must be the last matching declaration.
- const gutters=[...css.matchAll(/\.conversation-column-chrome > \.conversation-line\{padding-inline:var\(--(space-\d+)\)\}/g)];
- expect(gutters.map(rule=>rule[1])).toEqual(['space-24','space-12']);
+ const gutters=[...css.matchAll(/\.conversation-column-chrome > \.conversation-line\{width:auto;margin-inline:var\(--(space-\d+)\)\}|\.conversation-column-chrome > \.conversation-line\{margin-inline:var\(--(space-\d+)\)\}/g)];
+ expect(gutters.map(rule=>rule[1]??rule[2])).toEqual(['space-24','space-12']);
+ // #572: one footer rhythm. The band's inline edges are the dock's gutter, and the gap above the composer is the dock's bottom token.
+ const dock=[...css.matchAll(/(?:^|\n)\s*\.dock\{[^}]*padding:0 var\(--(space-\d+)\) var\(--(space-\d+)\)\}/g)];
+ expect(dock.map(rule=>[rule[1],rule[2]])).toEqual([['space-24','space-16'],['space-12','space-12']]);
+ const top=[...css.matchAll(/\.conversation-column-chrome > \.dock\{padding-block-start:var\(--(space-\d+)\)\}/g)];
+ expect(top.map(rule=>rule[1])).toEqual(dock.map(rule=>rule[2]));
+ expect(gutters.map(rule=>rule[1]??rule[2])).toEqual(dock.map(rule=>rule[1]));
  const rows=readFileSync('designs/console/system/components/ConversationRow/style.css','utf8');
  expect(rows).toContain('height:calc(var(--size-conversation-character) + 2 * var(--space-8))');
  // #547: one leading lane for the plain (whole-row button) and the action variant, so the character and the
