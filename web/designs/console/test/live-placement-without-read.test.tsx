@@ -212,3 +212,65 @@ it('presents a cut received at the declared revision when the declaration frame 
     m.sample();
   } finally { await m.stop(); }
 });
+
+// Fallbacks (#562): a case the declaration frame does not settle keeps exactly one bounded re-read,
+// and the reply the tab already shows stays in place through it.
+async function declared(m: Awaited<ReturnType<typeof mountThread>>, attempt: string, reply: string) {
+  await act(async () => { await m.reserve(attempt, reply, { revision: 1, ordinal: 1 }); });
+  await act(async () => { await m.live(attempt, reply, { revision: 1, ordinal: 1 }, 0, 'Hello '); });
+  const shown = m.row(reply);
+  expect(shown?.textContent, 'the reply placed from the declaration').toContain('Hello');
+  return shown;
+}
+
+it('keeps exactly one re-read when the placement is superseded', async () => {
+  const thread = 'superseded', ask = 'ask-node', attempt = canonicalAttemptId(562), reply = '00000000-0000-4000-8000-000000000562';
+  const m = await mountThread(thread, ask);
+  try {
+    m.saved(1, [userInput(ask, 'Say hello.')]);
+    await m.start();
+    const shown = await declared(m, attempt, reply);
+    const before = m.reads();
+    m.f.t.push({ t: 'live', thread_id: thread, attempt_id: attempt, reply_id: reply, position_superseded: true, gap: false, deltas: [] });
+    await act(async () => { await settle(m.f.t, m.f.db); });
+    expect(m.reads() - before, 'history.window reads after position_superseded').toBe(1);
+    expect(m.row(reply)).toBe(shown);
+    m.sample();
+  } finally { await m.stop(); }
+});
+
+it('keeps exactly one re-read when a saved node moves the revision after the declaration', async () => {
+  const thread = 'moved', ask = 'ask-node', attempt = canonicalAttemptId(563), reply = '00000000-0000-4000-8000-000000000563';
+  const m = await mountThread(thread, ask);
+  try {
+    m.saved(1, [userInput(ask, 'Say hello.')]);
+    await m.start();
+    const shown = await declared(m, attempt, reply);
+    const before = m.reads();
+    // A saved node: the Changed carries a revision the cut does not have, so it is not history_unchanged.
+    m.owner.live = { reply_id: reply, position: { revision: 2, ordinal: 2 } };
+    m.saved(2, [userInput(ask, 'Say hello.'), userInput('side-node', 'A second ask.')]);
+    await act(m.changed);
+    expect(m.reads() - before, 'history.window reads for the moved revision').toBe(1);
+    expect(m.row(reply)).toBe(shown);
+    m.sample();
+  } finally { await m.stop(); }
+});
+
+it('keeps exactly one re-read when text arrives after a gap with no declared position', async () => {
+  const thread = 'gap', ask = 'ask-node', attempt = canonicalAttemptId(564), reply = '00000000-0000-4000-8000-000000000564';
+  const m = await mountThread(thread, ask);
+  try {
+    m.saved(1, [userInput(ask, 'Say hello.')]);
+    await m.start();
+    const before = m.reads();
+    // The declaration was lost (a gap): the change is not history_unchanged and the frame has no position.
+    m.owner.live = { reply_id: reply, position: { revision: 1, ordinal: 1 } };
+    m.f.t.push({ t: 'changed', thread_ids: [thread], config_changed: false, list: false });
+    m.f.t.push({ t: 'live', thread_id: thread, attempt_id: attempt, reply_id: reply, gap: true, deltas: [{ offset: 40, reasoning: false, text: 'tail' }] });
+    await act(async () => { await settle(m.f.t, m.f.db); });
+    expect(m.reads() - before, 'history.window reads after the gap').toBe(1);
+    expect(m.row(reply)?.textContent, 'the reply placed by that read').toContain('tail');
+    m.sample();
+  } finally { await m.stop(); }
+});

@@ -1028,6 +1028,62 @@ async fn live_text_frames_reach_only_the_tab_that_watches_and_are_one_frame_per_
 }
 
 #[tokio::test]
+async fn a_declared_position_and_a_superseded_placement_reach_the_tab_frame() {
+    use shellboy_protocol::history_reply::ReplyPosition;
+    use shellboy_studio::live::Entry;
+    let (owner, _tx) = mock(list_handler);
+    let (addr, state, cancel) = start(owner, false).await;
+    let cookie = login(addr, &state).await;
+    let origin = format!("http://{addr}");
+    let mut tab = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
+    next_t(&mut tab, "hello").await;
+    put(
+        &mut tab,
+        json!({"t":"watch","thread_ids":["t1"],"list":false}),
+    )
+    .await;
+    put(
+        &mut tab,
+        json!({"t":"call","id":1,"command":"thread.list","args":{}}),
+    )
+    .await;
+    next_t(&mut tab, "result").await;
+    let declaration = |position: Option<ReplyPosition>, superseded: bool| Entry {
+        thread_id: "t1".into(),
+        attempt_id: "a1".into(),
+        reply_id: Some("r1".into()),
+        input_through_node_id: None,
+        input_operation_id: None,
+        position,
+        position_superseded: superseded,
+        gap: false,
+        deltas: Vec::new(),
+    };
+    // The reservation commit: the declaration carries the placement, with no text.
+    state.hub.live_apply(
+        vec![declaration(
+            Some(ReplyPosition {
+                revision: 5,
+                ordinal: 7,
+            }),
+            false,
+        )],
+        true,
+    );
+    let declared = next_t(&mut tab, "live").await;
+    assert_eq!(declared["reply_id"], "r1");
+    assert_eq!(declared["position"], json!({"revision":5,"ordinal":7}));
+    assert!(declared.get("position_superseded").is_none(), "{declared}");
+    assert_eq!(declared["deltas"], json!([]));
+    // The placement moved past the page's cut: the tab is told so, with no position.
+    state.hub.live_apply(vec![declaration(None, true)], false);
+    let superseded = next_t(&mut tab, "live").await;
+    assert_eq!(superseded["position_superseded"], true);
+    assert!(superseded.get("position").is_none(), "{superseded}");
+    cancel.cancel();
+}
+
+#[tokio::test]
 async fn watched_tab_receives_scoped_pending_hold_and_keyed_loss() {
     use shellboy_studio::hub::EventUpdate;
     let (owner, _tx) = mock(list_handler);
