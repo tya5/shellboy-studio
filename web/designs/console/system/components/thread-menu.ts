@@ -2,14 +2,20 @@ import type { ThreadActions } from "../../../../ui-core/src/branching";
 import type { Operations } from "../../../../data/src";
 import { SIDEBAR_PIN_TAG } from "../../../../ui-core/src/sidebar";
 import type { ThreadSummary } from "../../../../data/src";
-import { isThreadRecovery, statusOfActivity, type AppModel } from "../../../../ui-core/src";
+import { isThreadRecovery, recoveryFacts, retryRefused, statusOfActivity, type AppModel } from "../../../../ui-core/src";
 import type { MenuEntry } from "./Menu";
 
-/** Stop and Retry follow the row's owner activity, not the merged attention mark (an open question shows awaiting). */
-export function threadMenuEntries(model: Pick<AppModel, "t">, row: ThreadSummary, onDelete: (row: ThreadSummary, opener: HTMLElement | null) => void, actions: Pick<ThreadActions, "run" | "claimFeedback"> & { scope: Pick<ThreadActions["scope"], "admit"> }, opts?: { onEditTags?: (opener: HTMLElement | null) => void; onMove?: (opener: HTMLElement | null) => void }): MenuEntry[] {
+/**
+ * Stop and Retry follow the row's owner activity, not the merged attention mark (an open question shows awaiting).
+ * Retry also takes the shared Retry decision: never after a policy refusal, whether the open Thread's
+ * projection already knows it or the read at press finds it.
+ */
+export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "recovery">, row: ThreadSummary, onDelete: (row: ThreadSummary, opener: HTMLElement | null) => void, actions: Pick<ThreadActions, "run" | "claimFeedback"> & { scope: Pick<ThreadActions["scope"], "admit"> }, opts?: { onEditTags?: (opener: HTMLElement | null) => void; onMove?: (opener: HTMLElement | null) => void }): MenuEntry[] {
   const archived = row.archived_at !== undefined;
   const activity = statusOfActivity(row.activity);
   const liveRun = activity === "running" || activity === "waiting" || isThreadRecovery(row.activity);
+  const recovering = isThreadRecovery(row.activity);
+  const refused = recovering && model.selectedId.value === row.thread_id && retryRefused(model.recovery.value);
   type Result = { ok: boolean; error?: { message: string } };
   // A success publishes nothing: the row, list or status shows the result (Studio 552).
   const feedback = (action: string, result: Result) => result.ok ? undefined : result.error?.message ?? model.t.value("action.failed", { action });
@@ -21,6 +27,10 @@ export function threadMenuEntries(model: Pick<AppModel, "t">, row: ThreadSummary
     const action = model.t.value(verb === "stop" ? "action.stop" : "action.retry");
     const publish = actions.claimFeedback();
     void actions.run(ops => ops.threadGet(ops.threadContext(row.thread_id)), details => {
+      if (verb === "retry" && details.ok && retryRefused(recoveryFacts(details.value))) {
+        publish(feedback(action, { ok: false, error: { message: model.t.value("recovery.agentFailure.refused") } }));
+        return;
+      }
       const id = details.ok ? details.value.run_id : undefined;
       if (!id) {
         const result = verb === "retry" && !details.ok ? details : { ok: false, error: { message: model.t.value(verb === "stop" ? "action.stopRefused" : "action.retryNoRun") } };
@@ -45,7 +55,8 @@ export function threadMenuEntries(model: Pick<AppModel, "t">, row: ThreadSummary
     ] : []),
     { key: "archive", icon: archived ? "action.unarchive" : "action.archive", label: archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), onSelect: () => void report(archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), ops => archived ? ops.threadUnarchive([row.thread_id], { descendants: false }) : ops.threadArchive([row.thread_id], { descendants: false })) },
     { key: "stop", icon: "action.stop", label: model.t.value("action.stop"), disabled: !liveRun, onSelect: () => runAction("stop") },
-    { key: "retry", icon: "action.retry", label: model.t.value("action.retry"), disabled: !isThreadRecovery(row.activity), onSelect: () => runAction("retry") },
+    { key: "retry", icon: "action.retry", label: model.t.value("action.retry"), disabled: !recovering || refused,
+      ...(refused ? { disabledReason: model.t.value("recovery.continue") } : {}), onSelect: () => runAction("retry") },
     { key: "actions-separator", separator: true },
     { key: "delete", icon: "action.delete", label: model.t.value("thread.deletePreview"), destructive: true, onSelect: intent(opener => onDelete(row, opener)) },
   ];

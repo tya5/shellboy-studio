@@ -591,6 +591,18 @@ describe("AppModel over the fake transport", () => {
     expect(t.calls("run.retry")[0]!.args).toEqual({ run_id: "run-2" });
   });
 
+  it("explicit retry names the agent's policy refusal instead of retrying it (#566)", async () => {
+    const { model, t, db } = await fixtureModel({ configure(db) {
+      db.details.broken!.recovery_reason = JSON.stringify({ message: "The agent refused to continue the Turn.",
+        details: { agent_failure_reason: { agent_stopped: { stop_reason: "refusal" } } } });
+    } });
+    const retried = model.retry("broken");
+    await settle(t, db);
+    await retried;
+    expect(t.calls("run.retry")).toHaveLength(0);
+    expect(model.actionError.value).toBe(model.t.value("recovery.agentFailure.refused"));
+  });
+
   it("a failed action says which one and why", async () => {
     const { model, t } = await fixtureModel();
     const archived = model.archive("done");

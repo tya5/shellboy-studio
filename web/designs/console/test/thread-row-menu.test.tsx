@@ -43,7 +43,7 @@ function expectModalLayerStack() {
 const row = { thread_id: "t1", title: "One", cwd: "/tmp", state: "idle", activity: "idle", updated_at: "now", excerpt: "" } as ThreadSummary;
 const rowMenu = { label: "Thread row menu", entries: [{ key: "archive", label: "Archive", icon: "action.archive" }] satisfies MenuEntry[] };
 function menuModel() {
-  return { t: { value: (key: string) => key }, actionError: { value: undefined }, ops: { threadContext: (threadId: string) => ({ owner: { endpoint: "test" }, threadId }), threadArchive: vi.fn(async () => ({ ok: true })), threadUnarchive: vi.fn(async () => ({ ok: true })) } } as unknown as AppModel;
+  return { t: { value: (key: string) => key }, actionError: { value: undefined }, selectedId: { value: undefined }, recovery: { value: undefined }, ops: { threadContext: (threadId: string) => ({ owner: { endpoint: "test" }, threadId }), threadArchive: vi.fn(async () => ({ ok: true })), threadUnarchive: vi.fn(async () => ({ ok: true })) } } as unknown as AppModel;
 }
 function expectVisibleMenu() {
   const popover = document.body.querySelector<HTMLElement>(".popover-panel");
@@ -96,6 +96,31 @@ describe("Thread row menu and delete", () => {
     };
     expect(await retry(async () => ({ ok: true, value: { thread_id: "t1" } }))).toBe("action.retryNoRun");
     expect(await retry(async () => ({ ok: false, error: { kind: "owner", message: "thread not found" } }))).toBe("thread not found");
+  });
+  it("never sends Retry after the agent's policy refusal (#566)", async () => {
+    const refusal = JSON.stringify({ message: "The agent refused to continue the Turn.", details: { agent_failure_reason: { agent_stopped: { stop_reason: "refusal" } } } });
+    const model = menuModel();
+    const ops = (model as unknown as { ops: Record<string, unknown> }).ops;
+    ops.runRetry = vi.fn(async () => ({ ok: true }));
+    const recovering = { ...row, activity: "recovery" };
+    const retryEntry = (actions = new ThreadActions(model.ops, new ThreadActionScope())) =>
+      threadMenuEntries(model, recovering, vi.fn(), actions).find((item) => item.key === "retry") as Exclude<MenuEntry, { separator: true }>;
+    // The open Thread's projection already holds the refusal: Retry is an inert item with its reason.
+    Object.assign(model, { selectedId: { value: "t1" }, recovery: { value: { message: undefined, hint: undefined, agentFailureReason: "refused", agentStopReason: "refusal", retry: { reason: "recovery.continue" } } } });
+    expect(retryEntry()).toMatchObject({ disabled: true, disabledReason: "recovery.continue" });
+    // Another Thread's row: the read at press finds the refusal and names it instead of retrying.
+    Object.assign(model, { selectedId: { value: "other" } });
+    ops.threadGet = vi.fn(async () => ({ ok: true, value: { thread_id: "t1", run_id: "run-1", recovery_reason: refusal } }));
+    const actions = new ThreadActions(model.ops, new ThreadActionScope());
+    const entry = retryEntry(actions);
+    expect(entry.disabled).toBe(false);
+    await act(async () => { await entry.onSelect!(null, null); });
+    expect(actions.feedback.value).toBe("recovery.agentFailure.refused");
+    expect(ops.runRetry).not.toHaveBeenCalled();
+    // Any other recovery still retries the read Run.
+    ops.threadGet = vi.fn(async () => ({ ok: true, value: { thread_id: "t1", run_id: "run-1", recovery_reason: JSON.stringify({ message: "m", details: { agent_failure_reason: { agent_stopped: { stop_reason: "max_tokens" } } } }) } }));
+    await act(async () => { await retryEntry().onSelect!(null, null); });
+    expect(ops.runRetry).toHaveBeenCalledWith("run-1");
   });
   it("assigns the shared tag icon to Edit tags when that action is available", () => {
     const model = menuModel();

@@ -53,7 +53,7 @@ import { HumanInbox } from "../../data/src";
 import { formatRoute, type Route, type ViewName } from "./route";
 import { isThreadRecovery } from "./status"
 import { projectThread, threadTree, type ThreadPresentation, type ThreadRow } from "./threads"
-import { contextFacts, needsConnectionSetup, recoveryFacts, type ContextFacts, type RecoveryFacts } from "./usage";
+import { contextFacts, needsConnectionSetup, recoveryFacts, retryRefused, type ContextFacts, type RecoveryFacts } from "./usage";
 
 import { countFromCut, lastAcceptedPage, type CountEvidence } from "./accepted-page";
 import { ModelPicker } from "./model-picker";
@@ -85,7 +85,7 @@ type PanelFailure = { disposition: "failed" | "unconfirmed"; error: string; fiel
 
 
 export type RecoveryRunTarget = { ownerId: string; runId: string };
-type RetryUnavailable = "recovery.retryStopping" | "recovery.retryChecking" | "action.retryNoRun" | "recovery.retryNotReady" | "recovery.retryDisconnected";
+type RetryUnavailable = "recovery.continue" | "recovery.retryStopping" | "recovery.retryChecking" | "action.retryNoRun" | "recovery.retryNotReady" | "recovery.retryDisconnected";
 type RecoveryProjection = RecoveryFacts & {
   retry: { target: RecoveryRunTarget } | { reason: RetryUnavailable };
   stop?: RecoveryRunTarget;
@@ -563,12 +563,14 @@ export class AppModel {
       const ownerId = this.connection.value === "connected" && owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
       const runId = current?.run_id;
       const stop = ownerId !== undefined && runId ? { ownerId, runId } : undefined;
-      const retry: RecoveryProjection["retry"] = stop && retryReady ? { target: stop } : {
+      const facts = recoveryFacts(current);
+      // A policy refusal is never retried blindly; the person continues with a new instruction (#566).
+      const retry: RecoveryProjection["retry"] = retryRefused(facts) ? { reason: "recovery.continue" } : stop && retryReady ? { target: stop } : {
         reason: row?.activity === "stopping" ? "recovery.retryStopping"
           : ownerId === undefined ? "recovery.retryDisconnected"
           : !current ? "recovery.retryChecking" : !runId ? "action.retryNoRun" : "recovery.retryNotReady",
       };
-      return { message: undefined, hint: undefined, ...recoveryFacts(current), retry, stop,
+      return { message: undefined, hint: undefined, ...facts, retry, stop,
         changeModel: ownerId !== undefined && current ? { ownerId, threadId: current.thread_id } : undefined };
     });
     this.canStop = computed(() => {
@@ -1755,6 +1757,7 @@ export class AppModel {
   async retry(threadId: string): Promise<void> {
     const details = await this.ops.threadGet(this.data.threadContext(threadId));
     if (!details.ok) return this.report("action.retry", details);
+    if (retryRefused(recoveryFacts(details.value))) { this.actionError.value = this.t.value("recovery.agentFailure.refused"); return; }
     const runId = details.value.run_id;
     if (runId === undefined) { this.actionError.value = this.t.value("action.retryNoRun"); return; }
     await this.retryRun(runId);

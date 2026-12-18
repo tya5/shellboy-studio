@@ -1369,7 +1369,8 @@ function useInspectorRecovery(context: ThreadContext) {
     headingAction: recovery.configuration ? { kind: "action" as const, label: t("setup.openConnection"), href: formatRoute({ view: "setup" }) } : undefined,
     view: { kind: "diagnostic", code: recovery.code, hint: recovery.hint,
       message: recovery.agentFailureReason ? t(`recovery.agentFailure.${recovery.agentFailureReason}`) : recovery.message,
-      notes: ["reason" in retry ? t(retry.reason) : t("recovery.body"), t("recovery.continue")] } } } as const;
+      // Distinct sentences only: a refusal's Retry reason is the continue note itself (#566).
+      notes: [...new Set(["reason" in retry ? t(retry.reason) : t("recovery.body"), t("recovery.continue")])] } } } as const;
 }
 
 /** The stop-settlement failure's full text, the Work tab's first card; the status row carries its short text (#547). */
