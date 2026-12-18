@@ -14,9 +14,11 @@ import type { SenderTitle } from "../../../../ui-core/src/sender-titles";
 import type { Ref } from "preact";
 import type { ShellStatusKey, StatusKey } from "../../../../ui-core/src/status";
 import type { IconRole } from "../components/Icon";
+import type { SubjectState } from "../../../../ui-core/src/accepted-page";
 
 export type Count = { readonly kind: "exact" | "lower-bound"; readonly n: number };
-export type SectionState = "ready" | "loading" | "partial" | "empty" | "failed" | "stale" | "sign-in-needed" | "unavailable" | "retained-unavailable";
+/** One state vocabulary for every subject; the owner is ui-core (Studio issue 558). */
+export type SectionState = SubjectState;
 export type ContinuationSpec = { readonly hidden: ExactCountFact | "unknown"; readonly owner?: string; readonly open: () => void; readonly pending?: boolean; readonly retry?: boolean; readonly blocked?: "busy" | "unavailable" };
 type Invoke = { readonly run: (opener: HTMLElement | null) => void; readonly href?: never } | { readonly run?: never; readonly href: string };
 export type IconActionSpec = { readonly kind: "icon"; readonly icon: IconRole; readonly label: string; readonly disabled?: boolean; readonly disabledReason?: string; readonly run: (opener?: HTMLButtonElement) => void };

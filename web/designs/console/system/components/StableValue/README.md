@@ -47,6 +47,8 @@ form. Compact badge caps and rail rendering are separate contracts.
 
 CountPhrase uses the same count spelling in translated prose. Leave the count placeholders in the pattern and pass facts separately. Use CountValue, not prose, for fixed geometry.
 
+Build an owner count with `countFact(evidence)` from `CountEvidence` (`countFromCut` in `ui-core/src/accepted-page.ts`); unknown evidence gives no fact. Use `localCount(n)` only for an exact count the UI owns itself, such as the active filter count. The raw-number `countFact(n, exact)` is deprecated; its remaining sites are listed in `system/count-slots-allowlist.txt` and move to evidence step by step (#558).
+
 `hiddenCount` returns a count fact for the number of rows the continuation can account for, or no fact when none are hidden. A lower-bound total cannot authorize a larger continuation count.
 
 `spelling.ts` is private to the shared presentation owners that render counts or compose accessible names. Other modules use the public fact constructors and renderers; the boundary check covers both `.ts` and `.tsx` import edges.

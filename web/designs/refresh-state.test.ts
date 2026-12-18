@@ -17,6 +17,7 @@ import { expect, it } from "vitest";
  * so one added read can hide behind one removed read in the same file.
  */
 const READS: Record<string, readonly [count: number, reason: string]> = {
+  "ui-core/src/accepted-page.ts": [2, "the shared section owner (subjectState): loading only before the first accepted page"],
   "ui-core/src/apps.ts": [2, "busy/loading only before the first accepted page or for an explicit refresh"],
   "ui-core/src/branch-compare.ts": [1, "own `stale`: the compared path changed, not a read in flight"],
   "ui-core/src/config.ts": [2, "model picker status is `pending` only when no accepted page serves the current owner (before the first page, after a failed read or an owner change), never during a hint re-read; the editor's own read flag on cancel. Writes decide from the last accepted page and Core refuses a stale hash (#532)"],
@@ -42,7 +43,6 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "designs/console/screens/SettingsConfig.tsx": [1, "first load (no facts)"],
   "designs/console/screens/SettingsView.tsx": [2, "first load (no facts)"],
   "designs/console/screens/StorageActions.tsx": [1, "catalogue Reading status only before the first accepted page"],
-  "designs/console/screens/panel-read.ts": [2, "the shared section owner: loading only before the first accepted page"],
   "designs/console/system/components/ChildrenChip/index.tsx": [1, "receives first load only"],
   "designs/console/system/components/FilterMenu/index.tsx": [2, "explicit More guard"],
   "designs/console/system/components/ModelPicker/ConnectionModelBinding.tsx": [1, "model catalogue first load"],

@@ -1,12 +1,29 @@
+import type { CountEvidence } from "../../../../../ui-core/src/accepted-page";
+
 const countPayload = Symbol("count payload");
 export type CountFact = { readonly [countPayload]: { readonly count: number; readonly exact: boolean } };
 
 export type ExactCountFact = CountFact & { readonly [countPayload]: { readonly exact: true } };
 
+/**
+ * The constructor for an owner count: it takes only accepted evidence (`countFromCut`), and unknown
+ * evidence gives no fact (Studio issue 558).
+ */
+export function countFact(evidence: { readonly count: number; readonly exact: true }): ExactCountFact;
+export function countFact(evidence: NonNullable<CountEvidence>): CountFact;
+export function countFact(evidence: CountEvidence): CountFact | undefined;
+/** @deprecated A raw number is not owner evidence: pass `CountEvidence`, or `localCount` for a UI-local count. The remaining sites are listed in count-slots-allowlist.txt (Studio issue 558). */
 export function countFact(count: number, exact?: true): ExactCountFact;
+/** @deprecated See the evidence overload (Studio issue 558). */
 export function countFact(count: number, exact: boolean): CountFact;
-export function countFact(count: number, exact = true): CountFact {
-  return { [countPayload]: { count, exact } };
+export function countFact(count: number | CountEvidence, exact = true): CountFact | undefined {
+  if (typeof count === "number") return { [countPayload]: { count, exact } };
+  return count && { [countPayload]: { count: count.count, exact: count.exact } };
+}
+
+/** An exact count the UI owns itself, such as the active filter count; never an owner count. */
+export function localCount(count: number): ExactCountFact {
+  return { [countPayload]: { count, exact: true } };
 }
 
 /** Continuation needs the exact total, never the lower bound or formatted text. */
