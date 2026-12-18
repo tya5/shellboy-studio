@@ -52,7 +52,7 @@ function AppSidebarContent({showDestinations, narrow, t, onClose, destinations, 
   const nav = useShellExtent<HTMLElement>("leading");
   return <div class="side-middle">
     {showDestinations ? <nav ref={nav} class="nav" aria-label={t("nav.views")}>{destinations.map(({key, ...item}) => <NavItem key={key} {...item} onSelect={narrow ? onClose : undefined} />)}</nav> : null}
-    {children}
+    <div class="side-region">{children}</div>
   </div>;
 }
 

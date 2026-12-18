@@ -280,3 +280,11 @@ describe("Section heading lanes (issue 551)", () => {
     expect(css).toMatch(/@container app \(max-width:899px\)\{\.section-heading\{--section-action-lane:var\(--size-row-action-touch\)\}\}/);
   });
 });
+
+it("hides the collapsed rail by the left sidebar's region container, never by part class (#581)", () => {
+  const css = systemSources["../system/layout.css"]!;
+  const rail = [...css.matchAll(/([^{}]*\.nav-collapsed[^{}]*)\{([^{}]*)\}/g)].map(match => match[1]!.trim());
+  expect(rail.some(selector => /\.nav-collapsed \.side-region\b/.test(selector))).toBe(true);
+  const partClasses = /\.(sidehead|side-search|sidebar-owner-section|side-list|side-note|compact-app|layout-container|layout-tabs|shell-app-slots)\b/;
+  expect(rail.filter(selector => partClasses.test(selector)), "no part class in a collapsed selector").toEqual([]);
+});

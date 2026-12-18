@@ -20,7 +20,9 @@
 .side-note{padding:var(--space-8);color:var(--muted);font:var(--type-label)}
 @container app (min-width:900px){
 .shell.nav-collapsed{grid-template-columns:var(--size-shell-rail) minmax(0,1fr)}
-.nav-collapsed .brand-label,.nav-collapsed .nav-label,.nav-collapsed .nav-item .count,.nav-collapsed .sidehead,.nav-collapsed .side-search,.nav-collapsed .sidebar-owner-section,.nav-collapsed .side-list,.nav-collapsed .side-note{display:none}
+/* The rail shows the brand mark, the fixed destinations and the toggle. Everything arrangeable is region content and is hidden by its container,
+   never by part class: .side-region here, and the pinned App slot through its own hidden attribute (AppSidebar appsHidden). */
+.nav-collapsed .brand-label,.nav-collapsed .nav-label,.nav-collapsed .nav-item .count,.nav-collapsed .side-region{display:none}
 .nav-collapsed .nav{padding-inline:0}
 .nav-collapsed .nav-item{box-sizing:border-box;width:var(--size-shell-column);justify-content:center;padding-inline:0}
 }
@@ -43,11 +45,9 @@
 .layout-tabs>.panel-pages>[role=tabpanel]:not([hidden]){display:flex;flex-direction:column;flex:1;min-inline-size:0;min-block-size:0;overflow:auto}
 .inspector-region[data-stock]:not([hidden]),.inspector-region[data-stock]>.layout-tabs{display:contents}
 .main-region{display:flex;flex-direction:column;flex:1;min-block-size:0;min-inline-size:0;overflow:auto}
-.nav-collapsed .side-middle>.layout-container{display:none}
 @container app (width < 900px){
 .layout-horizontal{flex-direction:column}
 .layout-horizontal>.layout-cell{flex:1 1 auto}
-.nav-collapsed .side-middle>.layout-container{display:flex}
 }
 
 /* The view is the region between the header and the bottom band; the right column boundary spans it. */
