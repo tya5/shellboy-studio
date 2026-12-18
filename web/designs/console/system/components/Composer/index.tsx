@@ -4,8 +4,9 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { composerAction } from "../../../../../ui-core/src";
 import { Icon } from "../Icon";
 import { Button } from "../Button";
+import { TooltipBubble, useTooltip } from "../Tooltip";
 
-export function Composer(props: { label: string; placeholder: string; feedback?: string; shortcutHint?: string; sendLabel: string; sendBlockReason?: string; emptyReason?: string; busyReason?: string; canSend: boolean; busy: boolean; hasContent?: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; disabledInput?: boolean; onSend?: (text: string, onReserved?: () => void) => Promise<boolean> }) {
+export function Composer(props: { label: string; placeholder: string; feedback?: string; feedbackDetail?: string; feedbackActions?: ComponentChildren; shortcutHint?: string; sendLabel: string; sendBlockReason?: string; emptyReason?: string; busyReason?: string; canSend: boolean; busy: boolean; hasContent?: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; disabledInput?: boolean; onSend?: (text: string, onReserved?: () => void) => Promise<boolean> }) {
   const [, renderDraft] = useState(0);
   const drafts = useRef(new Map<string | undefined, string>());
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -24,6 +25,10 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
   };
   const status = props.draftStatus?.(text);
   const feedback = status?.feedback ?? props.feedback;
+  // The start-slot text's detail (a failed send's diagnostic) opens in the shared Tooltip; draft admission text has none.
+  const detail = status?.feedback ? undefined : props.feedbackDetail;
+  const detailId = useId();
+  const hint = useTooltip({ label: detail, descriptionId: detailId });
 
   const decideSend = (text: string, draft = props.draftStatus?.(text)) => !props.canSend
     ? { reason: props.sendBlockReason } : props.busy ? { reason: props.busyReason }
@@ -81,7 +86,9 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
       />
       <div class="composer-row">
         {props.start}
-        {feedback ? <span class="composer-hint" role="status">{feedback}</span> : null}
+        {feedback ? <span class="composer-hint" role="status" tabIndex={detail ? 0 : undefined} aria-describedby={detail ? detailId : undefined} {...hint.handlers}>{feedback}</span> : null}
+        <TooltipBubble {...hint.bubble} />
+        {props.feedbackActions}
         <div class="right">
           {props.context}
           <Button tooltipSlot icon label={props.stop.label} actionTooltip={props.stop.label} variant="stop" disabled={!props.stop.run} disabledReason={props.stop.disabledReason} onClick={props.stop.run}>
@@ -103,10 +110,12 @@ export function ComposerAttachmentPicker({ label, disabled, disabledReason, butt
   }} />{source ? source(() => input.current?.click()) : <Button tooltipSlot icon buttonRef={buttonRef} label={label} actionTooltip={label} variant="ghost" disabled={disabled} disabledReason={disabledReason} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button>}</>;
 }
 
-export function ImageThumbnail({ src, file, name, status, remove, onError, onLoad }: {
+export function ImageThumbnail({ src, file, name, status, detail, remove, onError, onLoad }: {
   onError?: () => void;
   onLoad?: () => void;
   src?: string; file?: File; name: string; status?: string;
+  /** The outcome's reason (a refused or lost upload), in the status label's shared Tooltip. */
+  detail?: string | undefined;
   remove?: { label: string; run: () => void; ref?: import("preact").Ref<HTMLButtonElement> };
 }) {
   const [preview, setPreview] = useState<string>();
@@ -120,17 +129,17 @@ export function ImageThumbnail({ src, file, name, status, remove, onError, onLoa
   return <div class="image-thumbnail" title={name}>
     {url ? <img src={url} alt={name} loading={file ? undefined : "lazy"} onError={onError} onLoad={onLoad} />
       : <span class="image-thumbnail-empty" role="img" aria-label={name}></span>}
-    {status && <span role="status" class="image-thumbnail-status">{status}</span>}
+    {status && <DraftStatus class="image-thumbnail-status" status={status} detail={detail} />}
     {remove && <Button variant="ghost" buttonRef={remove.ref} icon compactIcon label={remove.label} title={remove.label} class="image-thumbnail-remove" onClick={remove.run}><Icon role="composer.removeAttachment" size="small" /></Button>}
   </div>;
 }
 
-export function DraftFileChip({ name, size, status, remove }: {
-  name: string; size?: string; status?: string;
+export function DraftFileChip({ name, size, status, detail, remove }: {
+  name: string; size?: string; status?: string; detail?: string | undefined;
   remove?: { label: string; run: () => void; ref?: import("preact").Ref<HTMLButtonElement> };
 }) {
   return <div class={remove ? "draft-file-chip draft-file-token" : "draft-file-chip"}>
-    <span><bdi>{name}</bdi><span class="caption muted">{size}</span>{status && <span role="status" class="caption">{status}</span>}</span>
+    <span><bdi>{name}</bdi><span class="caption muted">{size}</span>{status && <DraftStatus class="caption" status={status} detail={detail} />}</span>
     {remove && <Button variant="ghost" buttonRef={remove.ref} icon compactIcon label={remove.label} title={remove.label} onClick={remove.run}><Icon role="composer.removeAttachment" size="small" /></Button>}
   </div>;
 }
@@ -141,15 +150,22 @@ export function AreaNoteList({ heading, children }: { heading: string; children:
   return <section class="area-notes" aria-labelledby={id}><h3 id={id} class="area-notes-heading">{heading}</h3>{children}</section>;
 }
 
-export function AreaNoteRow({ file, name, line, status, remove }: {
-  file?: File; name: string; line: string; status?: string;
+export function AreaNoteRow({ file, name, line, status, detail, remove }: {
+  file?: File; name: string; line: string; status?: string; detail?: string | undefined;
   remove?: { label: string; run: () => void; ref?: import("preact").Ref<HTMLButtonElement> };
 }) {
   return <div class="area-note-row">
-    <ImageThumbnail file={file} name={name} status={status} />
+    <ImageThumbnail file={file} name={name} status={status} detail={detail} />
     <span class="area-note-line" dir="auto">{line}</span>
     {remove ? <Button variant="ghost" buttonRef={remove.ref} icon compactIcon label={remove.label} title={remove.label} onClick={remove.run}><Icon role="composer.removeAttachment" size="small" /></Button> : <span />}
   </div>;
+}
+
+/** A draft item's outcome label; a reason makes it focusable and opens the shared Tooltip (a positioned label takes no wrapper). */
+function DraftStatus({ class: className, status, detail }: { class: string; status: string; detail?: string | undefined }) {
+  const id = useId();
+  const { handlers, bubble } = useTooltip({ label: detail, descriptionId: id });
+  return <><span role="status" class={className} tabIndex={detail ? 0 : undefined} aria-describedby={detail ? id : undefined} {...handlers}>{status}</span><TooltipBubble {...bubble} /></>;
 }
 
 export function ImageThumbnailStrip({ children }: { children: ComponentChildren }) {

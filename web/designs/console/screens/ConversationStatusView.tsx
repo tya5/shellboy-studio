@@ -5,7 +5,7 @@ import { ConversationRow, heldCharacter, rowCharacter } from "../system/componen
 import { CountValue, countFact } from "../system/components/StableValue";
 import { ClockElapsed } from "./clock-display";
 
-export function ConversationStatusView({ t, lang, activity, status, interruptedByShutdown, work, clock, recovery }: {
+export function ConversationStatusView({ t, lang, activity, status, interruptedByShutdown, work, clock, recovery, openWork }: {
   t: AppModel["t"]["value"];
   lang: AppModel["lang"]["value"];
   activity: string | undefined;
@@ -15,6 +15,8 @@ export function ConversationStatusView({ t, lang, activity, status, interruptedB
   clock: AppModel["now"];
   /** A recovery wait: its short reason, actions and the right-panel destination for the full content. */
   recovery?: { reason: string; actions: ComponentChildren; open?: (() => void) | undefined } | undefined;
+  /** Opens the right panel's Work tab, whose first card holds the full stop-settlement text. */
+  openWork?: (() => void) | undefined;
 }) {
   const running = work.running[0];
   const start = running?.startedAt ? parseTime(running.startedAt) : undefined;
@@ -22,16 +24,17 @@ export function ConversationStatusView({ t, lang, activity, status, interruptedB
   const label = status ? threadStatusLabel(t, lang, status, activity) : "";
   const interruption = status !== "running" && interruptedByShutdown ? t("core.runInterrupted") : undefined;
   // Informational only: the failure names its own Run; stopping stays with the existing Activity action.
-  const settlement = work.stopSettlementFailure;
+  // A recovery wait outranks it; the full text is the Work tab's first card (#547).
+  const settlement = recovery ? undefined : work.stopSettlementFailure;
   return <>
-    <ConversationRow kind="status" character={rowCharacter(errorActivity ?? status)} word={interruption ?? label}
-      text={recovery ? recovery.reason : running?.label}
-      facts={!recovery && running ? <>
+    <ConversationRow kind="status" character={rowCharacter(settlement ? "failed" : errorActivity ?? status)} word={settlement ? t("run.stopSettlement.title") : interruption ?? label}
+      text={recovery ? recovery.reason : settlement ? t("run.stopSettlement.short", { run: settlement.runId }) : running?.label}
+      facts={!recovery && !settlement && running ? <>
         {work.running.length > 1 ? <span>{t("work.runningCount", { n: work.running.length })}</span> : null}
         {start === undefined ? null : <span data-run-elapsed><ClockElapsed clock={clock} started={start} /></span>}
       </> : undefined}
-      actions={recovery?.actions} open={recovery?.open ? { label: t("status.recovery"), run: recovery.open } : undefined} />
-    {settlement ? <div key="conversation-stop-settlement" class="conversation-stop-note muted" data-stop-settlement-failure={settlement.failure} data-stop-settlement-run={settlement.runId}>{t(`run.stopSettlement.${settlement.failure}`, { run: settlement.runId })}</div> : null}
+      actions={recovery?.actions} open={recovery?.open ? { label: t("status.recovery"), run: recovery.open }
+        : settlement && openWork ? { label: t("run.stopSettlement.title"), run: openWork } : undefined} />
     <span key="conversation-announcement" class="conversation-announcement" data-conversation-announcement role="status" aria-live="polite" aria-atomic="true">
       {label}{interruption ? <span>{label ? ": " : ""}{interruption}</span> : null}
     </span>
@@ -39,9 +42,13 @@ export function ConversationStatusView({ t, lang, activity, status, interruptedB
 }
 
 /** The held-message summary: the newest held message, the exact count, and the way to the Work pending list. */
-export function ConversationHeldView({ t, lang, work, open }: {
+export function ConversationHeldView({ t, lang, work, open, unconfirmed }: {
   t: AppModel["t"]["value"]; lang: AppModel["lang"]["value"]; work: AppModel["work"]["value"]; open(): void;
+  /** An own send whose acceptance is unconfirmed: the same row takes its text and actions in place (#547). */
+  unconfirmed?: { text: string; actions: ComponentChildren } | undefined;
 }) {
+  if (unconfirmed) return <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")}
+    text={unconfirmed.text} actions={unconfirmed.actions} open={{ label: t("work.pending"), run: open }} />;
   const pending = work.pending;
   const newest = pending.at(-1);
   const complete = work.coverage === "complete";

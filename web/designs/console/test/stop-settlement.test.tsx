@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Core #431 / #444: a saved stop settlement failure on the Thread's Run, read from that Run's status
-// work row, is one supporting line under the existing conversation status. Only the typed value is
-// shown; nothing is inferred and nothing is stopped.
+// work row. Studio #547: the status row's text slot carries the short text with the error character,
+// › opens the Work tab, whose first card holds the full text. Nothing is inferred and nothing is stopped.
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { render } from "../../../test/mounted-render";
@@ -42,7 +42,11 @@ async function hint(f: { t: Parameters<typeof settle>[0]; db: FakeOwnerDb }) {
   await act(async () => { f.t.push({ t: "changed", config_changed: false, thread_ids: ["stopping"], list: false }); await settle(f.t, f.db); });
 }
 
-const line = () => host!.querySelector<HTMLElement>("[data-stop-settlement-failure]");
+const status = () => host!.querySelector<HTMLElement>('[data-conversation-row="status"]')!;
+/** The status row's short text, when it names the Run. */
+const line = () => { const text = status().querySelector("[data-status-description]")?.textContent ?? ""; return text.startsWith("Stop not confirmed for Run") ? text : null; };
+/** The Work tab's stop-settlement card. */
+const card = () => host!.querySelector<HTMLElement>('section[aria-label="Stop not confirmed"]');
 
 it("appears for the named Run on the owner's hint and clears when the owner reports settlement", async () => {
   const f = await open();
@@ -50,13 +54,15 @@ it("appears for the named Run on the owner's hint and clears when the owner repo
     expect(line()).toBeNull();
     f.db.work.stopping = [runRow("storage")];
     await hint(f);
-    expect(line()?.getAttribute("data-stop-settlement-failure")).toBe("storage");
-    expect(line()?.getAttribute("data-stop-settlement-run")).toBe("run-s");
+    expect(line()).toBe("Stop not confirmed for Run run-s");
+    expect(status().querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("Stop not confirmed");
+    expect(card()?.textContent).toContain("Stop not confirmed for Run run-s: Core could not save it.");
     expect(f.t.calls("run.stop")).toHaveLength(0);
     f.db.threads.stopping = summary("stopping", { state: "idle", activity: "stopped" });
     f.db.work.stopping = [];
     await hint(f);
     expect(line()).toBeNull();
+    expect(card()).toBeNull();
     expect(f.t.calls("run.stop")).toHaveLength(0);
   } finally { f.model.dispose(); f.data.stop(); }
 });
@@ -64,9 +70,10 @@ it("appears for the named Run on the owner's hint and clears when the owner repo
 it("shows the invariant failure for the named Run as information only", async () => {
   const f = await open("invariant");
   try {
-    expect(line()?.getAttribute("data-stop-settlement-failure")).toBe("invariant");
-    expect(line()?.getAttribute("data-stop-settlement-run")).toBe("run-s");
-    expect(line()?.querySelector("button")).toBeNull();
+    expect(line()).toBe("Stop not confirmed for Run run-s");
+    expect(card()?.textContent).toContain("Core found an inconsistent state");
+    // Information only: the row's single control opens the Work tab; there is no Stop action here.
+    expect([...status().querySelectorAll("button")].map(button => button.getAttribute("aria-label"))).toEqual(["Stop not confirmed"]);
     expect(f.t.calls("run.stop")).toHaveLength(0);
   } finally { f.model.dispose(); f.data.stop(); }
 });
@@ -78,5 +85,6 @@ it.each([
   const f = await open(failure);
   try {
     expect(line()).toBeNull();
+    expect(card()).toBeNull();
   } finally { f.model.dispose(); f.data.stop(); }
 });

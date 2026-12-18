@@ -26,7 +26,7 @@ import { ImageThumbnail } from "../system/components/Composer";
 import { RetainedImage } from "../system/components/RetainedImage";
 import { ImageViewerHost, ImageViewerOpener } from "../system/components/ImageViewer";
 import { ConversationImageViewer } from "./ConversationImageViewer";
-import { ConversationComposer, UnconfirmedSendNotice } from "./ConversationComposer";
+import { ConversationComposer, UnconfirmedSendActions } from "./ConversationComposer";
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
 import { useClockText } from "./clock-display";
 import { Section as TypedSection } from "../system/section/Section";
@@ -398,11 +398,13 @@ export function ConversationStatus({ model, openWork }: { model: AppModel; openW
   return <ConversationStatusView t={t} lang={model.lang.value} activity={row?.summary.activity} status={row?.status}
     interruptedByShutdown={row?.summary.latest_run_stop_reason === "app_shutdown"} work={model.work.value} clock={model.now}
     recovery={recovery ? { reason: recovery.agentFailureReason ? t(`recovery.agentFailure.${recovery.agentFailureReason}`) : recovery.message ?? "",
-      actions: <RecoveryActions model={model} />, open: openWork } : undefined} />;
+      actions: <RecoveryActions model={model} />, open: openWork } : undefined} openWork={openWork} />;
 }
 
 function ConversationHeld({ model, openWork }: { model: AppModel; openWork: () => void }) {
-  return <ConversationHeldView t={model.t.value} lang={model.lang.value} work={model.work.value} open={openWork} />;
+  const send = model.sendState.value;
+  return <ConversationHeldView t={model.t.value} lang={model.lang.value} work={model.work.value} open={openWork}
+    unconfirmed={send.kind === "unconfirmed" ? { text: send.text, actions: <UnconfirmedSendActions model={model} /> } : undefined} />;
 }
 
 type RunStopTarget = { runId: string; opener: HTMLElement };
@@ -1364,7 +1366,20 @@ function useInspectorRecovery(context: ThreadContext) {
       notes: ["reason" in retry ? t(retry.reason) : t("recovery.body"), t("recovery.continue")] } } } as const;
 }
 
+/** The stop-settlement failure's full text, the Work tab's first card; the status row carries its short text (#547). */
+function useInspectorStopSettlement(context: ThreadContext) {
+  const runtime = useContext(InspectorRuntime);
+  if (!runtime || runtime.actions !== context) return null;
+  const { model } = runtime;
+  const settlement = model.work.value.stopSettlementFailure;
+  if (!settlement) return null;
+  const t = model.t.value;
+  return { t, subject: "stop-settlement", language: model.lang.value, spec: { title: t("run.stopSettlement.title"), state: "ready",
+    view: { kind: "diagnostic", notes: [t(`run.stopSettlement.${settlement.failure}`, { run: settlement.runId })] } } } as const;
+}
+
 const inspectorParts = {
+  "stop-settlement": useInspectorStopSettlement,
   recovery: useInspectorRecovery,
   "for-you": useInspectorForYou,
   "thread-requests": useInspectorThreadRequests,
@@ -1668,7 +1683,6 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
       historyFallback={historyFallback && <ConversationHistoryView t={t} history={{kind: historyFallback}} />}
       status={<ConversationStatus key="permanent-conversation-status" model={model} openWork={openWorkPanel} />}
       held={handle && <ConversationHeld model={model} openWork={openWorkPanel} />}
-      unconfirmed={handle && <UnconfirmedSendNotice model={model} />}
       composer={handle && <ConversationComposer model={model} allowImages allowStop
         configurationRecovery={<ConnectionRecovery model={model} />}
         start={handle?.savedSettings.value ? <ModelPicker model={model} details={handle.savedSettings.value} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}

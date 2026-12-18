@@ -49,4 +49,12 @@ it('uses the existing conversation gutter tokens without changing footer height'
  expect(gutters.map(rule=>rule[1])).toEqual(['space-24','space-12']);
  const rows=readFileSync('designs/console/system/components/ConversationRow/style.css','utf8');
  expect(rows).toContain('height:calc(var(--size-conversation-character) + 2 * var(--space-8))');
+ // #547: one leading lane for the plain (whole-row button) and the action variant, so the character and the
+ // text start keep one x. The gutter selector names the shared class, never an element or variant.
+ expect(rows).toMatch(/\.conversation-line>\.conversation-line-lead\{[^}]*flex:none[^}]*inline-size:var\(--size-conversation-character\)/);
+ const rules=[...rows.matchAll(/([^{}]+)\{([^}]*)\}/g)].map(rule=>({selector:rule[1]!.trim(),body:rule[2]!}));
+ const variantSelectors=rules.filter(rule=>/(^|[\s>,])(button|div)\.conversation-line|data-row-variant/.test(rule.selector));
+ expect(variantSelectors.filter(rule=>/padding|margin|gap|inline-size|width|left|inset/.test(rule.body)).map(rule=>rule.selector)).toEqual([]);
+ expect(rules.filter(rule=>/conversation-line-lead|conversation-line-character/.test(rule.selector)&&/padding|margin/.test(rule.body)).map(rule=>rule.selector)).toEqual([]);
+ expect(gutters.every(rule=>rule[0].startsWith('.conversation-column-chrome > .conversation-line{'))).toBe(true);
 });

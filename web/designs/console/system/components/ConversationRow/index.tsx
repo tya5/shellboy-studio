@@ -25,14 +25,14 @@ export function heldCharacter(count: number): RowCharacter {
 type RowProps = {
   kind: "status" | "held";
   character: RowCharacter;
-  /** The state word: the character's accessible name and Tooltip, never visible text. */
+  /** The state word: the character's accessible name and Tooltip; visible muted text only when the row has no text (desktop). */
   word: string;
   text?: string | undefined;
   muted?: boolean;
   facts?: ComponentChildren;
   actions?: ComponentChildren;
   open?: { label: string; run(): void } | undefined;
-  /** The whole row is the open target; it then takes no separate actions. */
+  /** The whole row is the open target; it then takes no separate actions. A row with actions uses the action variant, same lanes. */
   whole?: boolean;
 };
 
@@ -41,13 +41,28 @@ export function ConversationRow(props: RowProps) {
   return props.whole && props.open ? <NavigationRow {...props} open={props.open} /> : <ActionRow {...props} />;
 }
 
+/**
+ * The leading lane: the same element, class and fixed width in every variant, so the character and the text start
+ * keep one x whether the row is the whole-row button or carries actions.
+ */
+function Lead({ children }: { children: ComponentChildren }) {
+  return <span class="conversation-line-lead" data-row-lane="lead">{children}</span>;
+}
+
+/** Text, or the state word as muted text when the row has none; phone width hides the word (style.css). */
+function rowText(text: string | undefined, word: string, muted: boolean | undefined) {
+  return text ? { value: text, muted, word: false } : { value: word || undefined, muted: true, word: !!word };
+}
+
 function ActionRow({ kind, character, word, text, muted, facts, actions, open }: RowProps) {
-  return <div class={`conversation-line conversation-${kind}`} data-conversation-row={kind}>
-    <Tooltip className="conversation-line-lead" label={word || undefined}>
+  const shown = rowText(text, word, muted);
+  return <div class={`conversation-line conversation-${kind}`} data-conversation-row={kind} data-row-variant="action">
+    <Lead><Tooltip label={word || undefined}>
       <span class="conversation-line-character" role={word ? "img" : undefined} aria-label={word || undefined} tabIndex={word ? 0 : -1}><ConversationCharacter {...character} /></span>
-    </Tooltip>
-    <span class="conversation-status-run">
-      <Tooltip className="conversation-status-description-tooltip" label={text || undefined}><span tabIndex={text ? 0 : -1} data-status-description data-muted={muted ? "" : undefined}>{text}</span></Tooltip>
+    </Tooltip></Lead>
+    <span class="conversation-status-run" data-row-lane="text">
+      <Tooltip className="conversation-status-description-tooltip" label={text || undefined}><span tabIndex={text ? 0 : -1} data-status-description data-muted={shown.muted ? "" : undefined}
+        data-state-word={shown.word ? "" : undefined} aria-hidden={shown.word ? true : undefined}>{shown.value}</span></Tooltip>
       <span class="conversation-status-facts">{facts}</span>
     </span>
     {actions ? <span class="conversation-line-actions">{actions}</span> : null}
@@ -57,11 +72,13 @@ function ActionRow({ kind, character, word, text, muted, facts, actions, open }:
 
 function NavigationRow({ kind, character, word, text, muted, facts, open }: RowProps & { open: NonNullable<RowProps["open"]> }) {
   const { handlers, bubble } = useTooltip({ measure: anchor => [word, truncatedText(anchor)].filter(Boolean).join("\n") || undefined });
+  const shown = rowText(text, word, muted);
   return <>
-    <button type="button" class={`conversation-line conversation-${kind}`} data-conversation-row={kind} aria-description={open.label} onClick={open.run} {...handlers}>
-      <span class="conversation-line-character" role={word ? "img" : undefined} aria-label={word || undefined}><ConversationCharacter {...character} /></span>
-      <span class="conversation-status-run">
-        <span data-status-description data-truncatable data-muted={muted ? "" : undefined}>{text}</span>
+    <button type="button" class={`conversation-line conversation-${kind}`} data-conversation-row={kind} data-row-variant="whole" aria-description={open.label} onClick={open.run} {...handlers}>
+      <Lead><span class="conversation-line-character" role={word ? "img" : undefined} aria-label={word || undefined}><ConversationCharacter {...character} /></span></Lead>
+      <span class="conversation-status-run" data-row-lane="text">
+        <span data-status-description data-truncatable data-muted={shown.muted ? "" : undefined}
+          data-state-word={shown.word ? "" : undefined} aria-hidden={shown.word ? true : undefined}>{shown.value}</span>
         <span class="conversation-status-facts">{facts}</span>
       </span>
       <span class="conversation-line-open"><Icon role="list.openDetail" size="small" /></span>

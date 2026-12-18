@@ -157,10 +157,15 @@ it("updates one visible status and polite announcement as accepted activity comp
     expect(accepted.contains(status) || accepted.contains(announcement)).toBe(false);
     expect(status.checkVisibility()).toBe(true);
     expect(status.hasAttribute("role")).toBe(false);
-    // The state word is never visible text: it is the character's accessible name and Tooltip.
+    // With nothing in the text slot, the state word is the slot's muted text (desktop only, by style), hidden
+    // from assistive technology because the character already carries it as its accessible name (#547).
     const visible = status.cloneNode(true) as Element;
     visible.querySelectorAll(".tooltip-bubble").forEach(bubble => bubble.remove());
-    expect(visible.textContent?.trim()).toBe("");
+    expect(visible.textContent?.trim()).toBe(expected);
+    const word = status.querySelector("[data-state-word]")!;
+    expect(word.textContent).toBe(expected);
+    expect(word.hasAttribute("data-muted")).toBe(true);
+    expect(word.getAttribute("aria-hidden")).toBe("true");
     expect(status.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(expected);
     expect(announcement.textContent?.trim()).toBe(expected);
     return { status, announcement, accepted };
@@ -222,6 +227,71 @@ it("keeps the status row, held row and composer in place for 0 or N held message
   expect(status.querySelector("[data-character]")?.getAttribute("data-tone")).toBe("bad");
   act(() => status.querySelector<HTMLButtonElement>(`button[aria-label="${ja("status.recovery")}"]`)!.click());
   expect(open).toHaveBeenCalledTimes(2);
+});
+
+/** The leading lane of a footer row: the element path to the character and to the text, from the row root. */
+const lanes = (row: Element) => {
+  const [lead, text] = [...row.children];
+  return {
+    lead: lead ? [lead.className, lead.getAttribute("data-row-lane"), lead.querySelectorAll(".conversation-line-character").length] : undefined,
+    text: text ? [text.className, text.getAttribute("data-row-lane"), text.querySelectorAll("[data-status-description]").length] : undefined,
+    gutterOwner: row.parentElement?.className,
+  };
+};
+
+it("takes an unconfirmed send into the held row in place, with the status row's leading lane (#547)", () => {
+  const clock = signal(0);
+  const open = vi.fn(), discard = vi.fn();
+  const work = { running: [], pending: [], coverage: "complete" as const };
+  const show = (unconfirmed: boolean, recovery = false) => act(() => render(
+    <ConversationSurfaceView {...baseSurface} admitted history={<section data-accepted-history />}
+      status={<ConversationStatusView t={t} lang="en" activity={recovery ? "recovery" : "idle"} status={recovery ? "error" : "idle"} interruptedByShutdown={false}
+        work={work} clock={clock} recovery={recovery ? { reason: "provider: connection interrupted", actions: <button type="button">retry</button>, open } : undefined} />}
+      held={<ConversationHeldView t={t} lang="en" work={work} open={open}
+        unconfirmed={unconfirmed ? { text: "Please also check the Windows build", actions: <button type="button" onClick={discard}>{t("composer.discard")}</button> } : undefined} />}
+      composer={<textarea />} />, host));
+  const chrome = () => [...host.querySelector(".conversation-column-chrome")!.children].filter(node => !node.matches(".conversation-announcement, .tooltip-bubble"))
+    .map(node => node.getAttribute("data-conversation-row") ?? node.className);
+  const row = (kind: string) => host.querySelector(`[data-conversation-row="${kind}"]`)!;
+  show(false);
+  expect(chrome()).toEqual(["status", "held", "dock"]);
+  // The plain held row is the whole-row button; the status row is the action variant. Same lanes, same gutter owner.
+  expect(row("held").getAttribute("data-row-variant")).toBe("whole");
+  expect(row("status").getAttribute("data-row-variant")).toBe("action");
+  expect(lanes(row("held"))).toEqual(lanes(row("status")));
+  for (const recovery of [false, true]) {
+    show(true, recovery);
+    expect(chrome()).toEqual(["status", "held", "dock"]);
+    const held = row("held");
+    expect(held.getAttribute("data-row-variant")).toBe("action");
+    expect(lanes(held)).toEqual(lanes(row("status")));
+    expect(lanes(held).lead).toEqual(["conversation-line-lead", "lead", 1]);
+    expect(lanes(held).text).toEqual(["conversation-status-run", "text", 1]);
+    expect(held.querySelector("[data-status-description]")?.textContent).toBe("Please also check the Windows build");
+    expect(held.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(t("composer.pending.unconfirmed"));
+    expect(held.querySelector("[data-character]")?.getAttribute("data-character")).toBe("error");
+    expect(held.querySelector(".conversation-line-actions")?.textContent).toBe(t("composer.discard"));
+    act(() => held.querySelector<HTMLButtonElement>(`button[aria-label="${t("work.pending")}"]`)!.click());
+  }
+  expect(open).toHaveBeenCalledTimes(2);
+  act(() => row("held").querySelector<HTMLButtonElement>(".conversation-line-actions button")!.click());
+  expect(discard).toHaveBeenCalledOnce();
+  show(false);
+  expect(row("held").getAttribute("data-row-variant")).toBe("whole");
+});
+
+it("renders the History fallback in the History viewport, never in the chrome (#547)", () => {
+  for (const kind of ["loading", "unsupported"] as const) {
+    act(() => render(<ConversationSurfaceView {...baseSurface} admitted historyFallback={<ConversationHistoryView t={t} history={{ kind }} />}
+      status={<div data-conversation-row="status" />} held={<div data-conversation-row="held" />} composer={<textarea />} />, host));
+    const convo = host.querySelector(".convo")!;
+    const fallback = convo.querySelector(".conversation-history-fallback")!;
+    expect(fallback.parentElement).toBe(convo);
+    expect(fallback.nextElementSibling?.className).toBe("conversation-column-chrome");
+    expect([...host.querySelector(".conversation-column-chrome")!.children].map(node => node.getAttribute("data-conversation-row") ?? node.className))
+      .toEqual(["status", "held", "dock"]);
+    expect(fallback.textContent || fallback.querySelector(`[aria-label="${t("convo.loading")}"]`)).toBeTruthy();
+  }
 });
 
 it("renders no selection, loading, and unsupported History without a fallback reader", () => {
