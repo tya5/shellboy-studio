@@ -12,3 +12,9 @@
 }
 
 [data-icon-label-link]{display:inline-flex;align-items:center;gap:var(--space-4)}
+
+/* Cross-size pair: a small status mark beside a larger title. The lane sits on the title baseline; the mark's centre moves to the title's capital-height centre. Registered so 1cap resolves to a length in the lane's (title) font and the mark's own font cannot change it. Not expressible by the label trim above, which centres on the mark's own neighbour label. A relative offset leaves the running arc's transform alone. */
+@property --title-cap{syntax:'<length>';inherits:true;initial-value:0px}
+[data-cap-lane]{--title-cap:1cap;align-items:baseline}
+[data-cap-lane] .st{align-items:baseline}
+[data-cap-lane] .st > .mark{position:relative;top:calc((var(--size-icon-small) - var(--title-cap)) / 2)}
