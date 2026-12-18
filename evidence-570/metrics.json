@@ -1,0 +1,7702 @@
+{
+ "console/1280/awaiting": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 20.16,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -1.96
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 20.49,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xPx": 12,
+    "xBaselineY": 443,
+    "xCapCentreY": 438.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 404.66,
+    "titleCapCentreY": 399.99,
+    "xBoxCentreY": 400,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xBoxCentreY": 438,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 154.16,
+    "titleCapCentreY": 148.67,
+    "xPx": 12,
+    "xBaselineY": 154.16,
+    "xCapCentreY": 149.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 262.16,
+    "titleCapCentreY": 256.67,
+    "xPx": 12,
+    "xBaselineY": 262.16,
+    "xCapCentreY": 257.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xBoxCentreY": 308.34,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 8.78
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xBoxCentreY": 359.72,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 8.78
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xPx": 12,
+    "xBaselineY": 316.69,
+    "xCapCentreY": 312.06,
+    "offsetBaseline": 11.69,
+    "offsetCapCentre": 12.5
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xPx": 12,
+    "xBaselineY": 368.06,
+    "xCapCentreY": 363.44,
+    "offsetBaseline": 11.69,
+    "offsetCapCentre": 12.5
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 119.39,
+    "titleCapCentreY": 113.99,
+    "xBoxCentreY": 114,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 22.25,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.14
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18.36,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xPx": 12,
+    "xBaselineY": 443,
+    "xCapCentreY": 438.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 404.66,
+    "titleCapCentreY": 399.99,
+    "xBoxCentreY": 400,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xBoxCentreY": 438,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 154.16,
+    "titleCapCentreY": 148.67,
+    "xPx": 12,
+    "xBaselineY": 154.16,
+    "xCapCentreY": 149.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 262.16,
+    "titleCapCentreY": 256.67,
+    "xPx": 12,
+    "xBaselineY": 262.16,
+    "xCapCentreY": 257.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xBoxCentreY": 299.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xBoxCentreY": 350.97,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xPx": 12,
+    "xBaselineY": 305,
+    "xCapCentreY": 300.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xPx": 12,
+    "xBaselineY": 356.38,
+    "xCapCentreY": 351.75,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 119.39,
+    "titleCapCentreY": 113.99,
+    "xBoxCentreY": 114,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   }
+  ]
+ },
+ "console/390/awaiting": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 20.16,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -1.96
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 443.16,
+    "titleCapCentreY": 437.67,
+    "xPx": 12,
+    "xBaselineY": 443.16,
+    "xCapCentreY": 438.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 551.16,
+    "titleCapCentreY": 545.67,
+    "xPx": 12,
+    "xBaselineY": 551.16,
+    "xCapCentreY": 546.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 601.16,
+    "titleCapCentreY": 595.72,
+    "xBoxCentreY": 593.66,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -2.06
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 643.16,
+    "titleCapCentreY": 637.72,
+    "xBoxCentreY": 635.66,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -2.06
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 601.16,
+    "titleCapCentreY": 595.72,
+    "xPx": 12,
+    "xBaselineY": 602,
+    "xCapCentreY": 597.37,
+    "offsetBaseline": 0.84,
+    "offsetCapCentre": 1.66
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 643.16,
+    "titleCapCentreY": 637.72,
+    "xPx": 12,
+    "xBaselineY": 644,
+    "xCapCentreY": 639.37,
+    "offsetBaseline": 0.84,
+    "offsetCapCentre": 1.66
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 22.25,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.14
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 443.16,
+    "titleCapCentreY": 437.67,
+    "xPx": 12,
+    "xBaselineY": 443.16,
+    "xCapCentreY": 438.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 551.16,
+    "titleCapCentreY": 545.67,
+    "xPx": 12,
+    "xBaselineY": 551.16,
+    "xCapCentreY": 546.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 596,
+    "titleCapCentreY": 590.56,
+    "xBoxCentreY": 590.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 638,
+    "titleCapCentreY": 632.56,
+    "xBoxCentreY": 632.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 596,
+    "titleCapCentreY": 590.56,
+    "xPx": 12,
+    "xBaselineY": 596,
+    "xCapCentreY": 591.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 638,
+    "titleCapCentreY": 632.56,
+    "xPx": 12,
+    "xBaselineY": 638,
+    "xCapCentreY": 633.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ]
+ },
+ "console/390/drawer": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 20.16,
+    "xBoxH": 17.66,
+    "offsetCentreMinusCapCentre": -1.96
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 614,
+    "titleCapCentreY": 608.99,
+    "xBoxCentreY": 609,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 658,
+    "titleCapCentreY": 652.99,
+    "xBoxCentreY": 653,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 570,
+    "titleCapCentreY": 564.99,
+    "xBoxCentreY": 565,
+    "xBoxH": 21.03,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 614,
+    "titleCapCentreY": 608.99,
+    "xBoxCentreY": 609,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 658,
+    "titleCapCentreY": 652.99,
+    "xBoxCentreY": 653,
+    "xBoxH": 21.03,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 570,
+    "titleCapCentreY": 564.99,
+    "xBoxCentreY": 565,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 520.66,
+    "titleCapCentreY": 515.99,
+    "xPx": 12,
+    "xBaselineY": 521,
+    "xCapCentreY": 516.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 470.66,
+    "titleCapCentreY": 465.99,
+    "xBoxCentreY": 466,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 520.66,
+    "titleCapCentreY": 515.99,
+    "xBoxCentreY": 516,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "hidden": true
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "hidden": true
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "found": false
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 131.39,
+    "titleCapCentreY": 125.99,
+    "xBoxCentreY": 126,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 22.25,
+    "xBoxH": 20.81,
+    "offsetCentreMinusCapCentre": 0.14
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 614,
+    "titleCapCentreY": 608.99,
+    "xBoxCentreY": 609,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 658,
+    "titleCapCentreY": 652.99,
+    "xBoxCentreY": 653,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 570,
+    "titleCapCentreY": 564.99,
+    "xBoxCentreY": 565,
+    "xBoxH": 21.03,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 614,
+    "titleCapCentreY": 608.99,
+    "xBoxCentreY": 609,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 658,
+    "titleCapCentreY": 652.99,
+    "xBoxCentreY": 653,
+    "xBoxH": 21.03,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 570,
+    "titleCapCentreY": 564.99,
+    "xBoxCentreY": 565,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 520.66,
+    "titleCapCentreY": 515.99,
+    "xPx": 12,
+    "xBaselineY": 521,
+    "xCapCentreY": 516.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 470.66,
+    "titleCapCentreY": 465.99,
+    "xBoxCentreY": 466,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 520.66,
+    "titleCapCentreY": 515.99,
+    "xBoxCentreY": 516,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "hidden": true
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "hidden": true
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "found": false
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 131.39,
+    "titleCapCentreY": 125.99,
+    "xBoxCentreY": 126,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ]
+ },
+ "console/1280/idle": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 20.16,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -1.96
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 21.03,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xPx": 12,
+    "xBaselineY": 443,
+    "xCapCentreY": 438.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 404.66,
+    "titleCapCentreY": 399.99,
+    "xBoxCentreY": 400,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xBoxCentreY": 438,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 154.16,
+    "titleCapCentreY": 148.67,
+    "xPx": 12,
+    "xBaselineY": 154.16,
+    "xCapCentreY": 149.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 262.16,
+    "titleCapCentreY": 256.67,
+    "xPx": 12,
+    "xBaselineY": 262.16,
+    "xCapCentreY": 257.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xBoxCentreY": 308.34,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 8.78
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xBoxCentreY": 359.72,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 8.78
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xPx": 12,
+    "xBaselineY": 316.69,
+    "xCapCentreY": 312.06,
+    "offsetBaseline": 11.69,
+    "offsetCapCentre": 12.5
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xPx": 12,
+    "xBaselineY": 368.06,
+    "xCapCentreY": 363.44,
+    "offsetBaseline": 11.69,
+    "offsetCapCentre": 12.5
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 119.39,
+    "titleCapCentreY": 113.99,
+    "xBoxCentreY": 114,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 22.25,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.14
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 16.84,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xPx": 12,
+    "xBaselineY": 443,
+    "xCapCentreY": 438.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 404.66,
+    "titleCapCentreY": 399.99,
+    "xBoxCentreY": 400,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xBoxCentreY": 438,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 154.16,
+    "titleCapCentreY": 148.67,
+    "xPx": 12,
+    "xBaselineY": 154.16,
+    "xCapCentreY": 149.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 262.16,
+    "titleCapCentreY": 256.67,
+    "xPx": 12,
+    "xBaselineY": 262.16,
+    "xCapCentreY": 257.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xBoxCentreY": 299.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xBoxCentreY": 350.97,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xPx": 12,
+    "xBaselineY": 305,
+    "xCapCentreY": 300.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xPx": 12,
+    "xBaselineY": 356.38,
+    "xCapCentreY": 351.75,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 119.39,
+    "titleCapCentreY": 113.99,
+    "xBoxCentreY": 114,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   }
+  ]
+ },
+ "console/390/idle": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 20.16,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -1.96
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 443.16,
+    "titleCapCentreY": 437.67,
+    "xPx": 12,
+    "xBaselineY": 443.16,
+    "xCapCentreY": 438.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 551.16,
+    "titleCapCentreY": 545.67,
+    "xPx": 12,
+    "xBaselineY": 551.16,
+    "xCapCentreY": 546.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 601.16,
+    "titleCapCentreY": 595.72,
+    "xBoxCentreY": 593.66,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -2.06
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 643.16,
+    "titleCapCentreY": 637.72,
+    "xBoxCentreY": 635.66,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -2.06
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 601.16,
+    "titleCapCentreY": 595.72,
+    "xPx": 12,
+    "xBaselineY": 602,
+    "xCapCentreY": 597.37,
+    "offsetBaseline": 0.84,
+    "offsetCapCentre": 1.66
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 643.16,
+    "titleCapCentreY": 637.72,
+    "xPx": 12,
+    "xBaselineY": 644,
+    "xCapCentreY": 639.37,
+    "offsetBaseline": 0.84,
+    "offsetCapCentre": 1.66
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 22.25,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.14
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 443.16,
+    "titleCapCentreY": 437.67,
+    "xPx": 12,
+    "xBaselineY": 443.16,
+    "xCapCentreY": 438.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 551.16,
+    "titleCapCentreY": 545.67,
+    "xPx": 12,
+    "xBaselineY": 551.16,
+    "xCapCentreY": 546.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 596,
+    "titleCapCentreY": 590.56,
+    "xBoxCentreY": 590.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 638,
+    "titleCapCentreY": 632.56,
+    "xBoxCentreY": 632.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 596,
+    "titleCapCentreY": 590.56,
+    "xPx": 12,
+    "xBaselineY": 596,
+    "xCapCentreY": 591.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 638,
+    "titleCapCentreY": 632.56,
+    "xPx": 12,
+    "xBaselineY": 638,
+    "xCapCentreY": 633.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ]
+ },
+ "console/1280/inbox": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "header: title + status word",
+    "found": false
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 19.59,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 19.59,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xPx": 12,
+    "xBaselineY": 443,
+    "xCapCentreY": 438.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 404.66,
+    "titleCapCentreY": 399.99,
+    "xBoxCentreY": 400,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xBoxCentreY": 438,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 167.59,
+    "titleCapCentreY": 162.84,
+    "xPx": 12,
+    "xBaselineY": 167.59,
+    "xCapCentreY": 162.97,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 247.42,
+    "titleCapCentreY": 242.67,
+    "xPx": 12,
+    "xBaselineY": 247.42,
+    "xCapCentreY": 242.8,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 2,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 327.25,
+    "titleCapCentreY": 322.5,
+    "xPx": 12,
+    "xBaselineY": 327.25,
+    "xCapCentreY": 322.62,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 3,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 407.08,
+    "titleCapCentreY": 402.33,
+    "xPx": 12,
+    "xBaselineY": 407.08,
+    "xCapCentreY": 402.45,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 167.59,
+    "titleCapCentreY": 162.84,
+    "xPx": 13,
+    "xBaselineY": 171.59,
+    "xCapCentreY": 166.86,
+    "offsetBaseline": 4,
+    "offsetCapCentre": 4.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 247.42,
+    "titleCapCentreY": 242.67,
+    "xPx": 13,
+    "xBaselineY": 251.42,
+    "xCapCentreY": 246.68,
+    "offsetBaseline": 4,
+    "offsetCapCentre": 4.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 2,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 327.25,
+    "titleCapCentreY": 322.5,
+    "xPx": 13,
+    "xBaselineY": 331.25,
+    "xCapCentreY": 326.51,
+    "offsetBaseline": 4,
+    "offsetCapCentre": 4.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 3,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 407.08,
+    "titleCapCentreY": 402.33,
+    "xPx": 13,
+    "xBaselineY": 411.08,
+    "xCapCentreY": 406.34,
+    "offsetBaseline": 4,
+    "offsetCapCentre": 4.01
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 119.39,
+    "titleCapCentreY": 113.99,
+    "xBoxCentreY": 114,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "header: title + status word",
+    "found": false
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 21.17,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 21.17,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xPx": 12,
+    "xBaselineY": 443,
+    "xCapCentreY": 438.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 404.66,
+    "titleCapCentreY": 399.99,
+    "xBoxCentreY": 400,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xBoxCentreY": 438,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 171.59,
+    "titleCapCentreY": 166.84,
+    "xPx": 12,
+    "xBaselineY": 171.59,
+    "xCapCentreY": 166.97,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 251.42,
+    "titleCapCentreY": 246.67,
+    "xPx": 12,
+    "xBaselineY": 251.42,
+    "xCapCentreY": 246.8,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 2,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 331.25,
+    "titleCapCentreY": 326.5,
+    "xPx": 12,
+    "xBaselineY": 331.25,
+    "xCapCentreY": 326.62,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 3,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 411.08,
+    "titleCapCentreY": 406.33,
+    "xPx": 12,
+    "xBaselineY": 411.08,
+    "xCapCentreY": 406.45,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 171.59,
+    "titleCapCentreY": 166.84,
+    "xPx": 13,
+    "xBaselineY": 171.59,
+    "xCapCentreY": 166.86,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 251.42,
+    "titleCapCentreY": 246.67,
+    "xPx": 13,
+    "xBaselineY": 251.42,
+    "xCapCentreY": 246.68,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 2,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 331.25,
+    "titleCapCentreY": 326.5,
+    "xPx": 13,
+    "xBaselineY": 331.25,
+    "xCapCentreY": 326.51,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 3,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 411.08,
+    "titleCapCentreY": 406.33,
+    "xPx": 13,
+    "xBaselineY": 411.08,
+    "xCapCentreY": 406.34,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.01
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 119.39,
+    "titleCapCentreY": 113.99,
+    "xBoxCentreY": 114,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   }
+  ]
+ },
+ "console/390/inbox": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "header: title + status word",
+    "found": false
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 155.59,
+    "titleCapCentreY": 150.84,
+    "xPx": 12,
+    "xBaselineY": 155.59,
+    "xCapCentreY": 150.97,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 235.42,
+    "titleCapCentreY": 230.67,
+    "xPx": 12,
+    "xBaselineY": 235.42,
+    "xCapCentreY": 230.8,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 2,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 315.25,
+    "titleCapCentreY": 310.5,
+    "xPx": 12,
+    "xBaselineY": 315.25,
+    "xCapCentreY": 310.62,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 3,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 395.08,
+    "titleCapCentreY": 390.33,
+    "xPx": 12,
+    "xBaselineY": 395.08,
+    "xCapCentreY": 390.45,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 155.59,
+    "titleCapCentreY": 150.84,
+    "xPx": 13,
+    "xBaselineY": 159.59,
+    "xCapCentreY": 154.86,
+    "offsetBaseline": 4,
+    "offsetCapCentre": 4.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 235.42,
+    "titleCapCentreY": 230.67,
+    "xPx": 13,
+    "xBaselineY": 239.42,
+    "xCapCentreY": 234.68,
+    "offsetBaseline": 4,
+    "offsetCapCentre": 4.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 2,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 315.25,
+    "titleCapCentreY": 310.5,
+    "xPx": 13,
+    "xBaselineY": 319.25,
+    "xCapCentreY": 314.51,
+    "offsetBaseline": 4,
+    "offsetCapCentre": 4.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 3,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 395.08,
+    "titleCapCentreY": 390.33,
+    "xPx": 13,
+    "xBaselineY": 399.08,
+    "xCapCentreY": 394.34,
+    "offsetBaseline": 4,
+    "offsetCapCentre": 4.01
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "header: title + status word",
+    "found": false
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 159.59,
+    "titleCapCentreY": 154.84,
+    "xPx": 12,
+    "xBaselineY": 159.59,
+    "xCapCentreY": 154.97,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 239.42,
+    "titleCapCentreY": 234.67,
+    "xPx": 12,
+    "xBaselineY": 239.42,
+    "xCapCentreY": 234.8,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 2,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 319.25,
+    "titleCapCentreY": 314.5,
+    "xPx": 12,
+    "xBaselineY": 319.25,
+    "xCapCentreY": 314.62,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 3,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 399.08,
+    "titleCapCentreY": 394.33,
+    "xPx": 12,
+    "xBaselineY": 399.08,
+    "xCapCentreY": 394.45,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 159.59,
+    "titleCapCentreY": 154.84,
+    "xPx": 13,
+    "xBaselineY": 159.59,
+    "xCapCentreY": 154.86,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 239.42,
+    "titleCapCentreY": 234.67,
+    "xPx": 13,
+    "xBaselineY": 239.42,
+    "xCapCentreY": 234.68,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 2,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 319.25,
+    "titleCapCentreY": 314.5,
+    "xPx": 13,
+    "xBaselineY": 319.25,
+    "xCapCentreY": 314.51,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 3,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 399.08,
+    "titleCapCentreY": 394.33,
+    "xPx": 13,
+    "xBaselineY": 399.08,
+    "xCapCentreY": 394.34,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.01
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ]
+ },
+ "console/1280/running": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 20.16,
+    "xBoxH": 20.49,
+    "offsetCentreMinusCapCentre": -1.96
+   },
+   {
+    "pair": "header: title + status word",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xPx": 14,
+    "xBaselineY": 25.55,
+    "xCapCentreY": 20.15,
+    "offsetBaseline": -2.11,
+    "offsetCapCentre": -1.96
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 20.49,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 20.49,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xPx": 12,
+    "xBaselineY": 443,
+    "xCapCentreY": 438.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 404.66,
+    "titleCapCentreY": 399.99,
+    "xBoxCentreY": 400,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xBoxCentreY": 438,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 154.16,
+    "titleCapCentreY": 148.67,
+    "xPx": 12,
+    "xBaselineY": 154.16,
+    "xCapCentreY": 149.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 262.16,
+    "titleCapCentreY": 256.67,
+    "xPx": 12,
+    "xBaselineY": 262.16,
+    "xCapCentreY": 257.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xBoxCentreY": 308.34,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 8.78
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xBoxCentreY": 359.72,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 8.78
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xPx": 12,
+    "xBaselineY": 316.69,
+    "xCapCentreY": 312.06,
+    "offsetBaseline": 11.69,
+    "offsetCapCentre": 12.5
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xPx": 12,
+    "xBaselineY": 368.06,
+    "xCapCentreY": 363.44,
+    "offsetBaseline": 11.69,
+    "offsetCapCentre": 12.5
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 119.39,
+    "titleCapCentreY": 113.99,
+    "xBoxCentreY": 114,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 22.25,
+    "xBoxH": 17.63,
+    "offsetCentreMinusCapCentre": 0.14
+   },
+   {
+    "pair": "header: title + status word",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xPx": 14,
+    "xBaselineY": 27.66,
+    "xCapCentreY": 22.26,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.15
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 17.63,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 17.63,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xPx": 12,
+    "xBaselineY": 443,
+    "xCapCentreY": 438.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 404.66,
+    "titleCapCentreY": 399.99,
+    "xBoxCentreY": 400,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xBoxCentreY": 438,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 154.16,
+    "titleCapCentreY": 148.67,
+    "xPx": 12,
+    "xBaselineY": 154.16,
+    "xCapCentreY": 149.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 262.16,
+    "titleCapCentreY": 256.67,
+    "xPx": 12,
+    "xBaselineY": 262.16,
+    "xCapCentreY": 257.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xBoxCentreY": 299.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xBoxCentreY": 350.97,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xPx": 12,
+    "xBaselineY": 305,
+    "xCapCentreY": 300.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xPx": 12,
+    "xBaselineY": 356.38,
+    "xCapCentreY": 351.75,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 119.39,
+    "titleCapCentreY": 113.99,
+    "xBoxCentreY": 114,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   }
+  ]
+ },
+ "console/390/running": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 20.16,
+    "xBoxH": 20.8,
+    "offsetCentreMinusCapCentre": -1.96
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 443.16,
+    "titleCapCentreY": 437.67,
+    "xPx": 12,
+    "xBaselineY": 443.16,
+    "xCapCentreY": 438.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 551.16,
+    "titleCapCentreY": 545.67,
+    "xPx": 12,
+    "xBaselineY": 551.16,
+    "xCapCentreY": 546.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 601.16,
+    "titleCapCentreY": 595.72,
+    "xBoxCentreY": 593.66,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -2.06
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 643.16,
+    "titleCapCentreY": 637.72,
+    "xBoxCentreY": 635.66,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -2.06
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 601.16,
+    "titleCapCentreY": 595.72,
+    "xPx": 12,
+    "xBaselineY": 602,
+    "xCapCentreY": 597.37,
+    "offsetBaseline": 0.84,
+    "offsetCapCentre": 1.66
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 643.16,
+    "titleCapCentreY": 637.72,
+    "xPx": 12,
+    "xBaselineY": 644,
+    "xCapCentreY": 639.37,
+    "offsetBaseline": 0.84,
+    "offsetCapCentre": 1.66
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 22.25,
+    "xBoxH": 19.02,
+    "offsetCentreMinusCapCentre": 0.14
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 443.16,
+    "titleCapCentreY": 437.67,
+    "xPx": 12,
+    "xBaselineY": 443.16,
+    "xCapCentreY": 438.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 551.16,
+    "titleCapCentreY": 545.67,
+    "xPx": 12,
+    "xBaselineY": 551.16,
+    "xCapCentreY": 546.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 596,
+    "titleCapCentreY": 590.56,
+    "xBoxCentreY": 590.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 638,
+    "titleCapCentreY": 632.56,
+    "xBoxCentreY": 632.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 596,
+    "titleCapCentreY": 590.56,
+    "xPx": 12,
+    "xBaselineY": 596,
+    "xCapCentreY": 591.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 638,
+    "titleCapCentreY": 632.56,
+    "xPx": 12,
+    "xBaselineY": 638,
+    "xCapCentreY": 633.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ]
+ },
+ "light/1280/awaiting": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 20.16,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -1.96
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 15.95,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xPx": 12,
+    "xBaselineY": 443,
+    "xCapCentreY": 438.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 404.66,
+    "titleCapCentreY": 399.99,
+    "xBoxCentreY": 400,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xBoxCentreY": 438,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 154.16,
+    "titleCapCentreY": 148.67,
+    "xPx": 12,
+    "xBaselineY": 154.16,
+    "xCapCentreY": 149.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 262.16,
+    "titleCapCentreY": 256.67,
+    "xPx": 12,
+    "xBaselineY": 262.16,
+    "xCapCentreY": 257.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xBoxCentreY": 308.34,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 8.78
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xBoxCentreY": 359.72,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 8.78
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xPx": 12,
+    "xBaselineY": 316.69,
+    "xCapCentreY": 312.06,
+    "offsetBaseline": 11.69,
+    "offsetCapCentre": 12.5
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xPx": 12,
+    "xBaselineY": 368.06,
+    "xCapCentreY": 363.44,
+    "offsetBaseline": 11.69,
+    "offsetCapCentre": 12.5
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 119.39,
+    "titleCapCentreY": 113.99,
+    "xBoxCentreY": 114,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 22.25,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.14
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18.37,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xPx": 12,
+    "xBaselineY": 443,
+    "xCapCentreY": 438.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 404.66,
+    "titleCapCentreY": 399.99,
+    "xBoxCentreY": 400,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xBoxCentreY": 438,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 154.16,
+    "titleCapCentreY": 148.67,
+    "xPx": 12,
+    "xBaselineY": 154.16,
+    "xCapCentreY": 149.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 262.16,
+    "titleCapCentreY": 256.67,
+    "xPx": 12,
+    "xBaselineY": 262.16,
+    "xCapCentreY": 257.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xBoxCentreY": 299.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xBoxCentreY": 350.97,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xPx": 12,
+    "xBaselineY": 305,
+    "xCapCentreY": 300.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xPx": 12,
+    "xBaselineY": 356.38,
+    "xCapCentreY": 351.75,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 119.39,
+    "titleCapCentreY": 113.99,
+    "xBoxCentreY": 114,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   }
+  ]
+ },
+ "light/390/awaiting": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 20.16,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -1.96
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 443.16,
+    "titleCapCentreY": 437.67,
+    "xPx": 12,
+    "xBaselineY": 443.16,
+    "xCapCentreY": 438.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 551.16,
+    "titleCapCentreY": 545.67,
+    "xPx": 12,
+    "xBaselineY": 551.16,
+    "xCapCentreY": 546.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 601.16,
+    "titleCapCentreY": 595.72,
+    "xBoxCentreY": 593.66,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -2.06
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 643.16,
+    "titleCapCentreY": 637.72,
+    "xBoxCentreY": 635.66,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -2.06
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 601.16,
+    "titleCapCentreY": 595.72,
+    "xPx": 12,
+    "xBaselineY": 602,
+    "xCapCentreY": 597.37,
+    "offsetBaseline": 0.84,
+    "offsetCapCentre": 1.66
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 643.16,
+    "titleCapCentreY": 637.72,
+    "xPx": 12,
+    "xBaselineY": 644,
+    "xCapCentreY": 639.37,
+    "offsetBaseline": 0.84,
+    "offsetCapCentre": 1.66
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 22.25,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.14
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 443.16,
+    "titleCapCentreY": 437.67,
+    "xPx": 12,
+    "xBaselineY": 443.16,
+    "xCapCentreY": 438.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 551.16,
+    "titleCapCentreY": 545.67,
+    "xPx": 12,
+    "xBaselineY": 551.16,
+    "xCapCentreY": 546.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 596,
+    "titleCapCentreY": 590.56,
+    "xBoxCentreY": 590.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 638,
+    "titleCapCentreY": 632.56,
+    "xBoxCentreY": 632.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 596,
+    "titleCapCentreY": 590.56,
+    "xPx": 12,
+    "xBaselineY": 596,
+    "xCapCentreY": 591.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 638,
+    "titleCapCentreY": 632.56,
+    "xPx": 12,
+    "xBaselineY": 638,
+    "xCapCentreY": 633.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ]
+ },
+ "light/390/drawer": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 20.16,
+    "xBoxH": 17.66,
+    "offsetCentreMinusCapCentre": -1.96
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 614,
+    "titleCapCentreY": 608.99,
+    "xBoxCentreY": 609,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 658,
+    "titleCapCentreY": 652.99,
+    "xBoxCentreY": 653,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 570,
+    "titleCapCentreY": 564.99,
+    "xBoxCentreY": 565,
+    "xBoxH": 21.03,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 614,
+    "titleCapCentreY": 608.99,
+    "xBoxCentreY": 609,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 658,
+    "titleCapCentreY": 652.99,
+    "xBoxCentreY": 653,
+    "xBoxH": 21.03,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 570,
+    "titleCapCentreY": 564.99,
+    "xBoxCentreY": 565,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 520.66,
+    "titleCapCentreY": 515.99,
+    "xPx": 12,
+    "xBaselineY": 521,
+    "xCapCentreY": 516.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 470.66,
+    "titleCapCentreY": 465.99,
+    "xBoxCentreY": 466,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 520.66,
+    "titleCapCentreY": 515.99,
+    "xBoxCentreY": 516,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "hidden": true
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "hidden": true
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "found": false
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 131.39,
+    "titleCapCentreY": 125.99,
+    "xBoxCentreY": 126,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 22.25,
+    "xBoxH": 18.39,
+    "offsetCentreMinusCapCentre": 0.14
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 614,
+    "titleCapCentreY": 608.99,
+    "xBoxCentreY": 609,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 658,
+    "titleCapCentreY": 652.99,
+    "xBoxCentreY": 653,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 570,
+    "titleCapCentreY": 564.99,
+    "xBoxCentreY": 565,
+    "xBoxH": 21.03,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 614,
+    "titleCapCentreY": 608.99,
+    "xBoxCentreY": 609,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 658,
+    "titleCapCentreY": 652.99,
+    "xBoxCentreY": 653,
+    "xBoxH": 21.03,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 570,
+    "titleCapCentreY": 564.99,
+    "xBoxCentreY": 565,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 520.66,
+    "titleCapCentreY": 515.99,
+    "xPx": 12,
+    "xBaselineY": 521,
+    "xCapCentreY": 516.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 470.66,
+    "titleCapCentreY": 465.99,
+    "xBoxCentreY": 466,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 520.66,
+    "titleCapCentreY": 515.99,
+    "xBoxCentreY": 516,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "hidden": true
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "hidden": true
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "found": false
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 131.39,
+    "titleCapCentreY": 125.99,
+    "xBoxCentreY": 126,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ]
+ },
+ "light/1280/idle": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 20.16,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -1.96
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18.38,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xPx": 12,
+    "xBaselineY": 443,
+    "xCapCentreY": 438.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 404.66,
+    "titleCapCentreY": 399.99,
+    "xBoxCentreY": 400,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xBoxCentreY": 438,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 154.16,
+    "titleCapCentreY": 148.67,
+    "xPx": 12,
+    "xBaselineY": 154.16,
+    "xCapCentreY": 149.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 262.16,
+    "titleCapCentreY": 256.67,
+    "xPx": 12,
+    "xBaselineY": 262.16,
+    "xCapCentreY": 257.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xBoxCentreY": 308.34,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 8.78
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xBoxCentreY": 359.72,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 8.78
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xPx": 12,
+    "xBaselineY": 316.69,
+    "xCapCentreY": 312.06,
+    "offsetBaseline": 11.69,
+    "offsetCapCentre": 12.5
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xPx": 12,
+    "xBaselineY": 368.06,
+    "xCapCentreY": 363.44,
+    "offsetBaseline": 11.69,
+    "offsetCapCentre": 12.5
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 119.39,
+    "titleCapCentreY": 113.99,
+    "xBoxCentreY": 114,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 22.25,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.14
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xPx": 12,
+    "xBaselineY": 443,
+    "xCapCentreY": 438.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 404.66,
+    "titleCapCentreY": 399.99,
+    "xBoxCentreY": 400,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xBoxCentreY": 438,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 154.16,
+    "titleCapCentreY": 148.67,
+    "xPx": 12,
+    "xBaselineY": 154.16,
+    "xCapCentreY": 149.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 262.16,
+    "titleCapCentreY": 256.67,
+    "xPx": 12,
+    "xBaselineY": 262.16,
+    "xCapCentreY": 257.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xBoxCentreY": 299.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xBoxCentreY": 350.97,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xPx": 12,
+    "xBaselineY": 305,
+    "xCapCentreY": 300.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xPx": 12,
+    "xBaselineY": 356.38,
+    "xCapCentreY": 351.75,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 119.39,
+    "titleCapCentreY": 113.99,
+    "xBoxCentreY": 114,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   }
+  ]
+ },
+ "light/390/idle": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 20.16,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -1.96
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 443.16,
+    "titleCapCentreY": 437.67,
+    "xPx": 12,
+    "xBaselineY": 443.16,
+    "xCapCentreY": 438.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 551.16,
+    "titleCapCentreY": 545.67,
+    "xPx": 12,
+    "xBaselineY": 551.16,
+    "xCapCentreY": 546.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 601.16,
+    "titleCapCentreY": 595.72,
+    "xBoxCentreY": 593.66,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -2.06
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 643.16,
+    "titleCapCentreY": 637.72,
+    "xBoxCentreY": 635.66,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -2.06
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 601.16,
+    "titleCapCentreY": 595.72,
+    "xPx": 12,
+    "xBaselineY": 602,
+    "xCapCentreY": 597.37,
+    "offsetBaseline": 0.84,
+    "offsetCapCentre": 1.66
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 643.16,
+    "titleCapCentreY": 637.72,
+    "xPx": 12,
+    "xBaselineY": 644,
+    "xCapCentreY": 639.37,
+    "offsetBaseline": 0.84,
+    "offsetCapCentre": 1.66
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 22.25,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.14
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 443.16,
+    "titleCapCentreY": 437.67,
+    "xPx": 12,
+    "xBaselineY": 443.16,
+    "xCapCentreY": 438.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 551.16,
+    "titleCapCentreY": 545.67,
+    "xPx": 12,
+    "xBaselineY": 551.16,
+    "xCapCentreY": 546.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 596,
+    "titleCapCentreY": 590.56,
+    "xBoxCentreY": 590.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 638,
+    "titleCapCentreY": 632.56,
+    "xBoxCentreY": 632.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 596,
+    "titleCapCentreY": 590.56,
+    "xPx": 12,
+    "xBaselineY": 596,
+    "xCapCentreY": 591.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 638,
+    "titleCapCentreY": 632.56,
+    "xPx": 12,
+    "xBaselineY": 638,
+    "xCapCentreY": 633.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ]
+ },
+ "light/1280/inbox": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "header: title + status word",
+    "found": false
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 16.84,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 16.84,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xPx": 12,
+    "xBaselineY": 443,
+    "xCapCentreY": 438.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 404.66,
+    "titleCapCentreY": 399.99,
+    "xBoxCentreY": 400,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xBoxCentreY": 438,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 167.59,
+    "titleCapCentreY": 162.84,
+    "xPx": 12,
+    "xBaselineY": 167.59,
+    "xCapCentreY": 162.97,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 247.42,
+    "titleCapCentreY": 242.67,
+    "xPx": 12,
+    "xBaselineY": 247.42,
+    "xCapCentreY": 242.8,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 2,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 327.25,
+    "titleCapCentreY": 322.5,
+    "xPx": 12,
+    "xBaselineY": 327.25,
+    "xCapCentreY": 322.62,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 3,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 407.08,
+    "titleCapCentreY": 402.33,
+    "xPx": 12,
+    "xBaselineY": 407.08,
+    "xCapCentreY": 402.45,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 167.59,
+    "titleCapCentreY": 162.84,
+    "xPx": 13,
+    "xBaselineY": 171.59,
+    "xCapCentreY": 166.86,
+    "offsetBaseline": 4,
+    "offsetCapCentre": 4.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 247.42,
+    "titleCapCentreY": 242.67,
+    "xPx": 13,
+    "xBaselineY": 251.42,
+    "xCapCentreY": 246.68,
+    "offsetBaseline": 4,
+    "offsetCapCentre": 4.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 2,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 327.25,
+    "titleCapCentreY": 322.5,
+    "xPx": 13,
+    "xBaselineY": 331.25,
+    "xCapCentreY": 326.51,
+    "offsetBaseline": 4,
+    "offsetCapCentre": 4.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 3,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 407.08,
+    "titleCapCentreY": 402.33,
+    "xPx": 13,
+    "xBaselineY": 411.08,
+    "xCapCentreY": 406.34,
+    "offsetBaseline": 4,
+    "offsetCapCentre": 4.01
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 119.39,
+    "titleCapCentreY": 113.99,
+    "xBoxCentreY": 114,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "header: title + status word",
+    "found": false
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 20.09,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 20.09,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xPx": 12,
+    "xBaselineY": 443,
+    "xCapCentreY": 438.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 404.66,
+    "titleCapCentreY": 399.99,
+    "xBoxCentreY": 400,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xBoxCentreY": 438,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 171.59,
+    "titleCapCentreY": 166.84,
+    "xPx": 12,
+    "xBaselineY": 171.59,
+    "xCapCentreY": 166.97,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 251.42,
+    "titleCapCentreY": 246.67,
+    "xPx": 12,
+    "xBaselineY": 251.42,
+    "xCapCentreY": 246.8,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 2,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 331.25,
+    "titleCapCentreY": 326.5,
+    "xPx": 12,
+    "xBaselineY": 331.25,
+    "xCapCentreY": 326.62,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 3,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 411.08,
+    "titleCapCentreY": 406.33,
+    "xPx": 12,
+    "xBaselineY": 411.08,
+    "xCapCentreY": 406.45,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 171.59,
+    "titleCapCentreY": 166.84,
+    "xPx": 13,
+    "xBaselineY": 171.59,
+    "xCapCentreY": 166.86,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 251.42,
+    "titleCapCentreY": 246.67,
+    "xPx": 13,
+    "xBaselineY": 251.42,
+    "xCapCentreY": 246.68,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 2,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 331.25,
+    "titleCapCentreY": 326.5,
+    "xPx": 13,
+    "xBaselineY": 331.25,
+    "xCapCentreY": 326.51,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 3,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 411.08,
+    "titleCapCentreY": 406.33,
+    "xPx": 13,
+    "xBaselineY": 411.08,
+    "xCapCentreY": 406.34,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.01
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 119.39,
+    "titleCapCentreY": 113.99,
+    "xBoxCentreY": 114,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   }
+  ]
+ },
+ "light/390/inbox": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "header: title + status word",
+    "found": false
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 155.59,
+    "titleCapCentreY": 150.84,
+    "xPx": 12,
+    "xBaselineY": 155.59,
+    "xCapCentreY": 150.97,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 235.42,
+    "titleCapCentreY": 230.67,
+    "xPx": 12,
+    "xBaselineY": 235.42,
+    "xCapCentreY": 230.8,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 2,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 315.25,
+    "titleCapCentreY": 310.5,
+    "xPx": 12,
+    "xBaselineY": 315.25,
+    "xCapCentreY": 310.62,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 3,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 395.08,
+    "titleCapCentreY": 390.33,
+    "xPx": 12,
+    "xBaselineY": 395.08,
+    "xCapCentreY": 390.45,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 155.59,
+    "titleCapCentreY": 150.84,
+    "xPx": 13,
+    "xBaselineY": 159.59,
+    "xCapCentreY": 154.86,
+    "offsetBaseline": 4,
+    "offsetCapCentre": 4.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 235.42,
+    "titleCapCentreY": 230.67,
+    "xPx": 13,
+    "xBaselineY": 239.42,
+    "xCapCentreY": 234.68,
+    "offsetBaseline": 4,
+    "offsetCapCentre": 4.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 2,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 315.25,
+    "titleCapCentreY": 310.5,
+    "xPx": 13,
+    "xBaselineY": 319.25,
+    "xCapCentreY": 314.51,
+    "offsetBaseline": 4,
+    "offsetCapCentre": 4.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 3,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 395.08,
+    "titleCapCentreY": 390.33,
+    "xPx": 13,
+    "xBaselineY": 399.08,
+    "xCapCentreY": 394.34,
+    "offsetBaseline": 4,
+    "offsetCapCentre": 4.01
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "header: title + status word",
+    "found": false
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 159.59,
+    "titleCapCentreY": 154.84,
+    "xPx": 12,
+    "xBaselineY": 159.59,
+    "xCapCentreY": 154.97,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 239.42,
+    "titleCapCentreY": 234.67,
+    "xPx": 12,
+    "xBaselineY": 239.42,
+    "xCapCentreY": 234.8,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 2,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 319.25,
+    "titleCapCentreY": 314.5,
+    "xPx": 12,
+    "xBaselineY": 319.25,
+    "xCapCentreY": 314.62,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "row": 3,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 399.08,
+    "titleCapCentreY": 394.33,
+    "xPx": 12,
+    "xBaselineY": 399.08,
+    "xCapCentreY": 394.45,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.13
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 159.59,
+    "titleCapCentreY": 154.84,
+    "xPx": 13,
+    "xBaselineY": 159.59,
+    "xCapCentreY": 154.86,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 239.42,
+    "titleCapCentreY": 234.67,
+    "xPx": 13,
+    "xBaselineY": 239.42,
+    "xCapCentreY": 234.68,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 2,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 319.25,
+    "titleCapCentreY": 314.5,
+    "xPx": 13,
+    "xBaselineY": 319.25,
+    "xCapCentreY": 314.51,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "row": 3,
+    "label": "Mail triage",
+    "titlePx": 12,
+    "titleCapH": 9.5,
+    "titleBaselineY": 399.08,
+    "titleCapCentreY": 394.33,
+    "xPx": 13,
+    "xBaselineY": 399.08,
+    "xCapCentreY": 394.34,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.01
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "found": false
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ]
+ },
+ "light/1280/running": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 20.16,
+    "xBoxH": 15.01,
+    "offsetCentreMinusCapCentre": -1.96
+   },
+   {
+    "pair": "header: title + status word",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xPx": 14,
+    "xBaselineY": 25.55,
+    "xCapCentreY": 20.15,
+    "offsetBaseline": -2.11,
+    "offsetCapCentre": -1.96
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15.01,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 15.01,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xPx": 12,
+    "xBaselineY": 443,
+    "xCapCentreY": 438.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 404.66,
+    "titleCapCentreY": 399.99,
+    "xBoxCentreY": 400,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xBoxCentreY": 438,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 154.16,
+    "titleCapCentreY": 148.67,
+    "xPx": 12,
+    "xBaselineY": 154.16,
+    "xCapCentreY": 149.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 262.16,
+    "titleCapCentreY": 256.67,
+    "xPx": 12,
+    "xBaselineY": 262.16,
+    "xCapCentreY": 257.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xBoxCentreY": 308.34,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 8.78
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xBoxCentreY": 359.72,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 8.78
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xPx": 12,
+    "xBaselineY": 316.69,
+    "xCapCentreY": 312.06,
+    "offsetBaseline": 11.69,
+    "offsetCapCentre": 12.5
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xPx": 12,
+    "xBaselineY": 368.06,
+    "xCapCentreY": 363.44,
+    "offsetBaseline": 11.69,
+    "offsetCapCentre": 12.5
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 119.39,
+    "titleCapCentreY": 113.99,
+    "xBoxCentreY": 114,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 22.25,
+    "xBoxH": 19.02,
+    "offsetCentreMinusCapCentre": 0.14
+   },
+   {
+    "pair": "header: title + status word",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xPx": 14,
+    "xBaselineY": 27.66,
+    "xCapCentreY": 22.26,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.15
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 19.02,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 512,
+    "titleCapCentreY": 506.99,
+    "xBoxCentreY": 507,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 544,
+    "titleCapCentreY": 538.99,
+    "xBoxCentreY": 539,
+    "xBoxH": 19.02,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 13,
+    "titleCapH": 10.02,
+    "titleBaselineY": 480,
+    "titleCapCentreY": 474.99,
+    "xBoxCentreY": 475,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xPx": 12,
+    "xBaselineY": 443,
+    "xCapCentreY": 438.37,
+    "offsetBaseline": 0.34,
+    "offsetCapCentre": 0.38
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 404.66,
+    "titleCapCentreY": 399.99,
+    "xBoxCentreY": 400,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "titlePx": 12,
+    "titleCapH": 9.32,
+    "titleBaselineY": 442.66,
+    "titleCapCentreY": 437.99,
+    "xBoxCentreY": 438,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 154.16,
+    "titleCapCentreY": 148.67,
+    "xPx": 12,
+    "xBaselineY": 154.16,
+    "xCapCentreY": 149.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 262.16,
+    "titleCapCentreY": 256.67,
+    "xPx": 12,
+    "xBaselineY": 262.16,
+    "xCapCentreY": 257.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xBoxCentreY": 299.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xBoxCentreY": 350.97,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 305,
+    "titleCapCentreY": 299.56,
+    "xPx": 12,
+    "xBaselineY": 305,
+    "xCapCentreY": 300.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 356.38,
+    "titleCapCentreY": 350.94,
+    "xPx": 12,
+    "xBaselineY": 356.38,
+    "xCapCentreY": 351.75,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 14,
+    "titleCapH": 10.79,
+    "titleBaselineY": 119.39,
+    "titleCapCentreY": 113.99,
+    "xBoxCentreY": 114,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": 0.01
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   }
+  ]
+ },
+ "light/390/running": {
+  "before": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 20.16,
+    "xBoxH": 21.03,
+    "offsetCentreMinusCapCentre": -1.96
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 443.16,
+    "titleCapCentreY": 437.67,
+    "xPx": 12,
+    "xBaselineY": 443.16,
+    "xCapCentreY": 438.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 551.16,
+    "titleCapCentreY": 545.67,
+    "xPx": 12,
+    "xBaselineY": 551.16,
+    "xCapCentreY": 546.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 601.16,
+    "titleCapCentreY": 595.72,
+    "xBoxCentreY": 593.66,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -2.06
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 643.16,
+    "titleCapCentreY": 637.72,
+    "xBoxCentreY": 635.66,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": -2.06
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 601.16,
+    "titleCapCentreY": 595.72,
+    "xPx": 12,
+    "xBaselineY": 602,
+    "xCapCentreY": 597.37,
+    "offsetBaseline": 0.84,
+    "offsetCapCentre": 1.66
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 643.16,
+    "titleCapCentreY": 637.72,
+    "xPx": 12,
+    "xBaselineY": 644,
+    "xCapCentreY": 639.37,
+    "offsetBaseline": 0.84,
+    "offsetCapCentre": 1.66
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ],
+  "after": [
+   {
+    "pair": "header: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "titlePx": 14,
+    "titleCapH": 11.09,
+    "titleBaselineY": 27.66,
+    "titleCapCentreY": 22.11,
+    "xBoxCentreY": 22.25,
+    "xBoxH": 15.96,
+    "offsetCentreMinusCapCentre": 0.14
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + count badge",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 1,
+    "label": "Mail triage",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + status mark",
+    "row": 2,
+    "label": "Heavy gjpqy \u65e5\u672c\u8a9e review",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar Thread row: title + children chip",
+    "row": 0,
+    "label": "Release lead",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + count",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 0,
+    "label": "\u3053\u306e Studio",
+    "hidden": true
+   },
+   {
+    "pair": "sidebar group band: name + chevron",
+    "row": 1,
+    "label": "\u3059\u3079\u3066",
+    "hidden": true
+   },
+   {
+    "pair": "Inbox row: title + count",
+    "found": false
+   },
+   {
+    "pair": "Inbox row: title + age",
+    "found": false
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 0,
+    "label": "\u5b9f\u884c\u4e2d",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 443.16,
+    "titleCapCentreY": 437.67,
+    "xPx": 12,
+    "xBaselineY": 443.16,
+    "xCapCentreY": 438.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "right-panel section header: title + count",
+    "row": 1,
+    "label": "\u76f4\u63a5\u306e\u5b50\u30b9\u30ec\u30c3\u30c9",
+    "titlePx": 14,
+    "titleCapH": 10.98,
+    "titleBaselineY": 551.16,
+    "titleCapCentreY": 545.67,
+    "xPx": 12,
+    "xBaselineY": 551.16,
+    "xCapCentreY": 546.53,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.86
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 596,
+    "titleCapCentreY": 590.56,
+    "xBoxCentreY": 590.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status mark",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 638,
+    "titleCapCentreY": 632.56,
+    "xBoxCentreY": 632.59,
+    "xBoxH": 15,
+    "offsetCentreMinusCapCentre": 0.03
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 0,
+    "label": "Build check",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 596,
+    "titleCapCentreY": 590.56,
+    "xPx": 12,
+    "xBaselineY": 596,
+    "xCapCentreY": 591.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "Direct children row: title + status word",
+    "row": 1,
+    "label": "Docs pass",
+    "titlePx": 14,
+    "titleCapH": 10.88,
+    "titleBaselineY": 638,
+    "titleCapCentreY": 632.56,
+    "xPx": 12,
+    "xBaselineY": 638,
+    "xCapCentreY": 633.37,
+    "offsetBaseline": 0,
+    "offsetCapCentre": 0.81
+   },
+   {
+    "pair": "PageHeader: title + meta",
+    "found": false
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 1,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "hidden": true
+   },
+   {
+    "pair": "nav item: label + badge",
+    "row": 6,
+    "label": "\u53d7\u4fe1\u7bb1",
+    "titlePx": 12,
+    "titleCapH": 9.25,
+    "titleBaselineY": 1287.63,
+    "titleCapCentreY": 1283,
+    "xBoxCentreY": 1259,
+    "xBoxH": 18,
+    "offsetCentreMinusCapCentre": -24
+   }
+  ]
+ }
+}

@@ -1,0 +1,83 @@
+[
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "children=true pending=4",
+  "facts": {
+   "scene": "idle",
+   "url": "?state=idle&scene=idle&mode=light"
+  }
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "children=true pending=4",
+  "facts": {
+   "scene": "running",
+   "url": "?state=running&scene=running&mode=light"
+  }
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "children=true pending=5",
+  "facts": {
+   "scene": "awaiting",
+   "url": "?state=awaiting&scene=awaiting&mode=light"
+  }
+ },
+ {
+  "width": 1280,
+  "ready": true,
+  "setup": "children=false pending=4",
+  "facts": {
+   "scene": "inbox",
+   "url": "?state=running&scene=inbox&mode=light"
+  }
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "children=true pending=4",
+  "facts": {
+   "scene": "idle",
+   "url": "?state=idle&scene=idle&mode=light"
+  }
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "children=true pending=4",
+  "facts": {
+   "scene": "running",
+   "url": "?state=running&scene=running&mode=light"
+  }
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "children=true pending=5",
+  "facts": {
+   "scene": "awaiting",
+   "url": "?state=awaiting&scene=awaiting&mode=light"
+  }
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "children=true pending=4",
+  "facts": {
+   "scene": "drawer",
+   "url": "?state=running&scene=drawer&mode=light"
+  }
+ },
+ {
+  "width": 390,
+  "ready": true,
+  "setup": "children=false pending=4",
+  "facts": {
+   "scene": "inbox",
+   "url": "?state=running&scene=inbox&mode=light"
+  }
+ }
+]

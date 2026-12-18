@@ -1,0 +1,12 @@
+/* #570 runner-only override: the #204 mechanism for cross-component pairs. Title and small status sit on one baseline; the mark's centre is moved to the title's capital-height centre (1cap of the title font) with a relative offset, so the running arc's transform stays untouched. */
+@property --title-cap{syntax:'<length>';inherits:true;initial-value:0px}
+/* Owner: ConversationHeader/style.css */
+.conversation-header .conversation-header-title{--title-cap:1cap;align-items:baseline}
+.conversation-header-status{align-self:baseline}
+.conversation-header-status > .st{align-items:baseline}
+.conversation-header-status .mark{position:relative;top:calc((var(--size-icon-small) - var(--title-cap)) / 2)}
+/* Owner: ListRow/style.css (Direct children and other panel list rows) */
+.panel-list-main{--title-cap:1cap;align-items:baseline}
+.panel-list-leading{position:relative;top:calc((var(--size-icon-small) - var(--title-cap)) / 2)}
+/* Owner: QuestionItem/style.css (Inbox rows) */
+.qitem small{align-items:baseline}

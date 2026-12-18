@@ -1,0 +1,180 @@
+[
+ {
+  "pair": "header: title + status mark",
+  "row": 0,
+  "label": "Release lead",
+  "titlePx": 14,
+  "titleCapH": 11.09,
+  "titleBaselineY": 27.66,
+  "titleCapCentreY": 22.11,
+  "xBoxCentreY": 22.25,
+  "xBoxH": 20.81,
+  "offsetCentreMinusCapCentre": 0.14
+ },
+ {
+  "pair": "sidebar Thread row: title + count badge",
+  "row": 1,
+  "label": "Mail triage",
+  "titlePx": 13,
+  "titleCapH": 10.02,
+  "titleBaselineY": 614,
+  "titleCapCentreY": 608.99,
+  "xBoxCentreY": 609,
+  "xBoxH": 18,
+  "offsetCentreMinusCapCentre": 0.01
+ },
+ {
+  "pair": "sidebar Thread row: title + count badge",
+  "row": 2,
+  "label": "Heavy gjpqy 日本語 review",
+  "titlePx": 13,
+  "titleCapH": 10.02,
+  "titleBaselineY": 658,
+  "titleCapCentreY": 652.99,
+  "xBoxCentreY": 653,
+  "xBoxH": 18,
+  "offsetCentreMinusCapCentre": 0.01
+ },
+ {
+  "pair": "sidebar Thread row: title + status mark",
+  "row": 0,
+  "label": "Release lead",
+  "titlePx": 13,
+  "titleCapH": 10.02,
+  "titleBaselineY": 570,
+  "titleCapCentreY": 564.99,
+  "xBoxCentreY": 565,
+  "xBoxH": 21.03,
+  "offsetCentreMinusCapCentre": 0.01
+ },
+ {
+  "pair": "sidebar Thread row: title + status mark",
+  "row": 1,
+  "label": "Mail triage",
+  "titlePx": 13,
+  "titleCapH": 10.02,
+  "titleBaselineY": 614,
+  "titleCapCentreY": 608.99,
+  "xBoxCentreY": 609,
+  "xBoxH": 15,
+  "offsetCentreMinusCapCentre": 0.01
+ },
+ {
+  "pair": "sidebar Thread row: title + status mark",
+  "row": 2,
+  "label": "Heavy gjpqy 日本語 review",
+  "titlePx": 13,
+  "titleCapH": 10.02,
+  "titleBaselineY": 658,
+  "titleCapCentreY": 652.99,
+  "xBoxCentreY": 653,
+  "xBoxH": 21.03,
+  "offsetCentreMinusCapCentre": 0.01
+ },
+ {
+  "pair": "sidebar Thread row: title + children chip",
+  "row": 0,
+  "label": "Release lead",
+  "titlePx": 13,
+  "titleCapH": 10.02,
+  "titleBaselineY": 570,
+  "titleCapCentreY": 564.99,
+  "xBoxCentreY": 565,
+  "xBoxH": 15,
+  "offsetCentreMinusCapCentre": 0.01
+ },
+ {
+  "pair": "sidebar group band: name + count",
+  "row": 1,
+  "label": "すべて",
+  "titlePx": 12,
+  "titleCapH": 9.32,
+  "titleBaselineY": 520.66,
+  "titleCapCentreY": 515.99,
+  "xPx": 12,
+  "xBaselineY": 521,
+  "xCapCentreY": 516.37,
+  "offsetBaseline": 0.34,
+  "offsetCapCentre": 0.38
+ },
+ {
+  "pair": "sidebar group band: name + chevron",
+  "row": 0,
+  "label": "この Studio",
+  "titlePx": 12,
+  "titleCapH": 9.32,
+  "titleBaselineY": 470.66,
+  "titleCapCentreY": 465.99,
+  "xBoxCentreY": 466,
+  "xBoxH": 15,
+  "offsetCentreMinusCapCentre": 0.01
+ },
+ {
+  "pair": "sidebar group band: name + chevron",
+  "row": 1,
+  "label": "すべて",
+  "titlePx": 12,
+  "titleCapH": 9.32,
+  "titleBaselineY": 520.66,
+  "titleCapCentreY": 515.99,
+  "xBoxCentreY": 516,
+  "xBoxH": 15,
+  "offsetCentreMinusCapCentre": 0.01
+ },
+ {
+  "pair": "Inbox row: title + count",
+  "found": false
+ },
+ {
+  "pair": "Inbox row: title + age",
+  "found": false
+ },
+ {
+  "pair": "right-panel section header: title + count",
+  "row": 0,
+  "label": "実行中",
+  "hidden": true
+ },
+ {
+  "pair": "right-panel section header: title + count",
+  "row": 1,
+  "label": "直接の子スレッド",
+  "hidden": true
+ },
+ {
+  "pair": "Direct children row: title + status mark",
+  "found": false
+ },
+ {
+  "pair": "Direct children row: title + status word",
+  "found": false
+ },
+ {
+  "pair": "PageHeader: title + meta",
+  "found": false
+ },
+ {
+  "pair": "nav item: label + badge",
+  "row": 1,
+  "label": "受信箱",
+  "titlePx": 14,
+  "titleCapH": 10.79,
+  "titleBaselineY": 131.39,
+  "titleCapCentreY": 125.99,
+  "xBoxCentreY": 126,
+  "xBoxH": 18,
+  "offsetCentreMinusCapCentre": 0.01
+ },
+ {
+  "pair": "nav item: label + badge",
+  "row": 6,
+  "label": "受信箱",
+  "titlePx": 12,
+  "titleCapH": 9.25,
+  "titleBaselineY": 1287.63,
+  "titleCapCentreY": 1283,
+  "xBoxCentreY": 1259,
+  "xBoxH": 18,
+  "offsetCentreMinusCapCentre": -24
+ }
+]

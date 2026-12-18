@@ -1,0 +1,206 @@
+[
+ {
+  "pair": "header: title + status mark",
+  "found": false
+ },
+ {
+  "pair": "header: title + status word",
+  "found": false
+ },
+ {
+  "pair": "sidebar Thread row: title + count badge",
+  "row": 1,
+  "label": "Mail triage",
+  "hidden": true
+ },
+ {
+  "pair": "sidebar Thread row: title + count badge",
+  "row": 2,
+  "label": "Heavy gjpqy 日本語 review",
+  "hidden": true
+ },
+ {
+  "pair": "sidebar Thread row: title + status mark",
+  "row": 0,
+  "label": "Release lead",
+  "hidden": true
+ },
+ {
+  "pair": "sidebar Thread row: title + status mark",
+  "row": 1,
+  "label": "Mail triage",
+  "hidden": true
+ },
+ {
+  "pair": "sidebar Thread row: title + status mark",
+  "row": 2,
+  "label": "Heavy gjpqy 日本語 review",
+  "hidden": true
+ },
+ {
+  "pair": "sidebar Thread row: title + children chip",
+  "row": 0,
+  "label": "Release lead",
+  "hidden": true
+ },
+ {
+  "pair": "sidebar group band: name + count",
+  "row": 1,
+  "label": "すべて",
+  "hidden": true
+ },
+ {
+  "pair": "sidebar group band: name + chevron",
+  "row": 0,
+  "label": "この Studio",
+  "hidden": true
+ },
+ {
+  "pair": "sidebar group band: name + chevron",
+  "row": 1,
+  "label": "すべて",
+  "hidden": true
+ },
+ {
+  "pair": "Inbox row: title + count",
+  "row": 0,
+  "label": "Build check",
+  "titlePx": 12,
+  "titleCapH": 9.5,
+  "titleBaselineY": 155.59,
+  "titleCapCentreY": 150.84,
+  "xPx": 12,
+  "xBaselineY": 155.59,
+  "xCapCentreY": 150.97,
+  "offsetBaseline": 0,
+  "offsetCapCentre": 0.13
+ },
+ {
+  "pair": "Inbox row: title + count",
+  "row": 1,
+  "label": "Mail triage",
+  "titlePx": 12,
+  "titleCapH": 9.5,
+  "titleBaselineY": 235.42,
+  "titleCapCentreY": 230.67,
+  "xPx": 12,
+  "xBaselineY": 235.42,
+  "xCapCentreY": 230.8,
+  "offsetBaseline": 0,
+  "offsetCapCentre": 0.13
+ },
+ {
+  "pair": "Inbox row: title + count",
+  "row": 2,
+  "label": "Mail triage",
+  "titlePx": 12,
+  "titleCapH": 9.5,
+  "titleBaselineY": 315.25,
+  "titleCapCentreY": 310.5,
+  "xPx": 12,
+  "xBaselineY": 315.25,
+  "xCapCentreY": 310.62,
+  "offsetBaseline": 0,
+  "offsetCapCentre": 0.13
+ },
+ {
+  "pair": "Inbox row: title + count",
+  "row": 3,
+  "label": "Mail triage",
+  "titlePx": 12,
+  "titleCapH": 9.5,
+  "titleBaselineY": 395.08,
+  "titleCapCentreY": 390.33,
+  "xPx": 12,
+  "xBaselineY": 395.08,
+  "xCapCentreY": 390.45,
+  "offsetBaseline": 0,
+  "offsetCapCentre": 0.13
+ },
+ {
+  "pair": "Inbox row: title + age",
+  "row": 0,
+  "label": "Build check",
+  "titlePx": 12,
+  "titleCapH": 9.5,
+  "titleBaselineY": 155.59,
+  "titleCapCentreY": 150.84,
+  "xPx": 13,
+  "xBaselineY": 159.59,
+  "xCapCentreY": 154.86,
+  "offsetBaseline": 4,
+  "offsetCapCentre": 4.01
+ },
+ {
+  "pair": "Inbox row: title + age",
+  "row": 1,
+  "label": "Mail triage",
+  "titlePx": 12,
+  "titleCapH": 9.5,
+  "titleBaselineY": 235.42,
+  "titleCapCentreY": 230.67,
+  "xPx": 13,
+  "xBaselineY": 239.42,
+  "xCapCentreY": 234.68,
+  "offsetBaseline": 4,
+  "offsetCapCentre": 4.01
+ },
+ {
+  "pair": "Inbox row: title + age",
+  "row": 2,
+  "label": "Mail triage",
+  "titlePx": 12,
+  "titleCapH": 9.5,
+  "titleBaselineY": 315.25,
+  "titleCapCentreY": 310.5,
+  "xPx": 13,
+  "xBaselineY": 319.25,
+  "xCapCentreY": 314.51,
+  "offsetBaseline": 4,
+  "offsetCapCentre": 4.01
+ },
+ {
+  "pair": "Inbox row: title + age",
+  "row": 3,
+  "label": "Mail triage",
+  "titlePx": 12,
+  "titleCapH": 9.5,
+  "titleBaselineY": 395.08,
+  "titleCapCentreY": 390.33,
+  "xPx": 13,
+  "xBaselineY": 399.08,
+  "xCapCentreY": 394.34,
+  "offsetBaseline": 4,
+  "offsetCapCentre": 4.01
+ },
+ {
+  "pair": "right-panel section header: title + count",
+  "found": false
+ },
+ {
+  "pair": "Direct children row: title + status mark",
+  "found": false
+ },
+ {
+  "pair": "Direct children row: title + status word",
+  "found": false
+ },
+ {
+  "pair": "nav item: label + badge",
+  "row": 1,
+  "label": "受信箱",
+  "hidden": true
+ },
+ {
+  "pair": "nav item: label + badge",
+  "row": 6,
+  "label": "受信箱",
+  "titlePx": 12,
+  "titleCapH": 9.25,
+  "titleBaselineY": 1287.63,
+  "titleCapCentreY": 1283,
+  "xBoxCentreY": 1259,
+  "xBoxH": 18,
+  "offsetCentreMinusCapCentre": -24
+ }
+]
