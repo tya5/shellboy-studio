@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activityLabel, composerAction, contextFacts, folderName, formatAge, plainExcerpt, formatDuration, formatRoute, formatTokens,
-  LANGS, loadPrefs, MESSAGES, noPending, parseRoute, materializeHistoryPresentation, recoveryFacts, retryRefused, savePrefs, statusOfActivity, statusOfShell, threadTree,
+  LANGS, loadPrefs, MESSAGES, noPending, parseRoute, materializeHistoryPresentation, recoveryFacts, isRefusal, savePrefs, statusOfActivity, statusOfShell, threadTree,
   translator, usageFacts, viewShortcut, navShortcut, panelShortcut,
 } from "../src";
 import { details, summary } from "../../data/test/harness";
@@ -181,7 +181,7 @@ describe("usage facts", () => {
     expect(recoveryFacts(d({ recovery_reason: "plain" }))).toEqual({ message: "plain", hint: undefined });
     expect(recoveryFacts(d({}))).toBeUndefined();
   });
-  it("recovery reason: Core #726 typed agent failures keep Core's message, and only a policy refusal blocks Retry", () => {
+  it("recovery reason: Core #726 typed agent failures keep Core's message, and only a refusal blocks Retry", () => {
     const failed = (agent_failure_reason: unknown, message: string) =>
       recoveryFacts(d({ recovery_reason: JSON.stringify({ code: "invalid_input", message, details: { agent_failure_reason } }) }));
     const cases = [
@@ -202,10 +202,13 @@ describe("usage facts", () => {
     for (const [reason, message, expected] of cases) {
       const facts = failed(reason, message);
       expect(facts).toEqual(expected);
-      expect(retryRefused(facts)).toBe(JSON.stringify(reason) === JSON.stringify({ agent_stopped: { stop_reason: "refusal" } }));
+      expect(isRefusal(facts)).toBe(JSON.stringify(reason) === JSON.stringify({ agent_stopped: { stop_reason: "refusal" } }));
     }
-    // The old typed `refused` (an agent JSON-RPC error) stays retryable.
-    expect(retryRefused(failed("refused", "The agent refused the request."))).toBe(false);
+    // Core's typed `refused` is the same refusal: the same text and no Retry.
+    const refused = failed("refused", "The agent refused the request.");
+    expect(refused).toEqual({ agentFailureReason: "refused", message: undefined, hint: undefined });
+    expect(isRefusal(refused)).toBe(true);
+    for (const other of ["not_signed_in", "selection_refused", "agent_exited"]) expect(isRefusal(failed(other, "m"))).toBe(false);
   });
 });
 

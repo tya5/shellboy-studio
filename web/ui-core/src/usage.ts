@@ -70,7 +70,7 @@ function agentStopReason(reason: unknown): AgentStopReason | undefined {
   return AGENT_STOP_REASONS.find(known => known === stop);
 }
 
-/** A policy refusal reads as the agent's refusal; a typed reason without a text keeps Core's message. */
+/** Both refusal forms read as the agent's refusal; a typed reason without a text keeps Core's message. */
 function agentFailureReason(reason: unknown, stop: AgentStopReason | undefined) {
   if (stop === "refusal") return "refused";
   return AGENT_FAILURE_KEYS.find(known => known === reason);
@@ -112,10 +112,11 @@ export function recoveryFacts(d: ThreadDetails | import("../../data/src/protocol
 }
 
 /**
- * The shared Retry decision for every Retry surface (#566): after the agent's policy refusal, Retry is
- * never offered, because a blind resend of the refused request risks the account. The person sends a
- * new instruction instead.
+ * The one decision that this failure was the agent's refusal, for both Core forms: the typed `refused`
+ * and `agent_stopped{refusal}` (`agentFailureReason` maps both to `refused`). Every Retry surface and the
+ * refusal note read only this (#566): Retry is never offered after a refusal, because a blind resend of
+ * the refused request risks the account. The person sends a new instruction instead.
  */
-export function retryRefused(facts: Pick<RecoveryFacts, "agentStopReason"> | undefined): boolean {
-  return facts?.agentStopReason === "refusal";
+export function isRefusal(facts: Pick<RecoveryFacts, "agentFailureReason"> | undefined): boolean {
+  return facts?.agentFailureReason === "refused";
 }

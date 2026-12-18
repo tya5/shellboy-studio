@@ -97,7 +97,7 @@ describe("Thread row menu and delete", () => {
     expect(await retry(async () => ({ ok: true, value: { thread_id: "t1" } }))).toBe("action.retryNoRun");
     expect(await retry(async () => ({ ok: false, error: { kind: "owner", message: "thread not found" } }))).toBe("thread not found");
   });
-  it("never sends Retry after the agent's policy refusal (#566)", async () => {
+  it("never sends Retry after the agent's refusal (#566)", async () => {
     const refusal = JSON.stringify({ message: "The agent refused to continue the Turn.", details: { agent_failure_reason: { agent_stopped: { stop_reason: "refusal" } } } });
     const model = menuModel();
     const ops = (model as unknown as { ops: Record<string, unknown> }).ops;
@@ -116,6 +116,12 @@ describe("Thread row menu and delete", () => {
     expect(entry.disabled).toBe(false);
     await act(async () => { await entry.onSelect!(null, null); });
     expect(actions.feedback.value).toBe("recovery.agentFailure.refused");
+    expect(ops.runRetry).not.toHaveBeenCalled();
+    // Core's typed `refused` is the same refusal.
+    ops.threadGet = vi.fn(async () => ({ ok: true, value: { thread_id: "t1", run_id: "run-1", recovery_reason: JSON.stringify({ message: "The agent refused the request.", details: { agent_failure_reason: "refused" } }) } }));
+    const typed = new ThreadActions(model.ops, new ThreadActionScope());
+    await act(async () => { await retryEntry(typed).onSelect!(null, null); });
+    expect(typed.feedback.value).toBe("recovery.agentFailure.refused");
     expect(ops.runRetry).not.toHaveBeenCalled();
     // Any other recovery still retries the read Run.
     ops.threadGet = vi.fn(async () => ({ ok: true, value: { thread_id: "t1", run_id: "run-1", recovery_reason: JSON.stringify({ message: "m", details: { agent_failure_reason: { agent_stopped: { stop_reason: "max_tokens" } } } }) } }));

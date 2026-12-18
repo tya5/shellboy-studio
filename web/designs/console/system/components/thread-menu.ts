@@ -2,7 +2,7 @@ import type { ThreadActions } from "../../../../ui-core/src/branching";
 import type { Operations } from "../../../../data/src";
 import { SIDEBAR_PIN_TAG } from "../../../../ui-core/src/sidebar";
 import type { ThreadSummary } from "../../../../data/src";
-import { isThreadRecovery, recoveryFacts, retryRefused, statusOfActivity, type AppModel } from "../../../../ui-core/src";
+import { isThreadRecovery, recoveryFacts, isRefusal, statusOfActivity, type AppModel } from "../../../../ui-core/src";
 import type { MenuEntry } from "./Menu";
 
 /**
@@ -15,7 +15,7 @@ export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "re
   const activity = statusOfActivity(row.activity);
   const liveRun = activity === "running" || activity === "waiting" || isThreadRecovery(row.activity);
   const recovering = isThreadRecovery(row.activity);
-  const refused = recovering && model.selectedId.value === row.thread_id && retryRefused(model.recovery.value);
+  const refused = recovering && model.selectedId.value === row.thread_id && isRefusal(model.recovery.value);
   type Result = { ok: boolean; error?: { message: string } };
   // A success publishes nothing: the row, list or status shows the result (Studio 552).
   const feedback = (action: string, result: Result) => result.ok ? undefined : result.error?.message ?? model.t.value("action.failed", { action });
@@ -27,7 +27,7 @@ export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "re
     const action = model.t.value(verb === "stop" ? "action.stop" : "action.retry");
     const publish = actions.claimFeedback();
     void actions.run(ops => ops.threadGet(ops.threadContext(row.thread_id)), details => {
-      if (verb === "retry" && details.ok && retryRefused(recoveryFacts(details.value))) {
+      if (verb === "retry" && details.ok && isRefusal(recoveryFacts(details.value))) {
         publish(feedback(action, { ok: false, error: { message: model.t.value("recovery.agentFailure.refused") } }));
         return;
       }
