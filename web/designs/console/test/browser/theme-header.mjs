@@ -69,8 +69,7 @@ try {
     const rect = header.getBoundingClientRect(), target = control.getBoundingClientRect();
     const style = getComputedStyle(header);
     return { height: rect.height, brand: brand.getBoundingClientRect().height, target: target.height,
-      fits: target.top >= rect.top + parseFloat(style.paddingTop) &&
-        target.bottom <= rect.bottom - parseFloat(style.paddingBottom) - parseFloat(style.borderBottomWidth) };
+      fits: target.top >= rect.top && target.bottom <= rect.bottom - parseFloat(style.borderBottomWidth) };
   })()`);
   const desktop = await measure();
   assert.equal(desktop.height, 48);
@@ -82,7 +81,7 @@ try {
   await evaluate(`waitFor(() => button('header-fit')?.getAttribute('aria-pressed') === 'true')`);
   const customPhone = await measure();
   assert.equal(customPhone.target, 55);
-  assert(customPhone.fits && customPhone.height >= 86, JSON.stringify(customPhone));
+  assert(customPhone.fits && customPhone.height === 56, JSON.stringify(customPhone));
   await width(1100);
   const customDesktop = await measure();
   assert.equal(customDesktop.brand, customDesktop.height);

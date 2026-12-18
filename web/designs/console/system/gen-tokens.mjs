@@ -32,9 +32,20 @@ function declarations(tokens, themeId, add, comment) {
   for (const e of tokens.elevation.tokens) add(e.name, e.value[themeId] ?? e.value, e.custom);
 }
 
+// The header's fit rule, written once: each width class is as tall as `size-header`, or as its tallest
+// control plus the divider when that is more. layout.css draws the header from these for every theme, built-in or file;
+// the bridge checks a file's own `size-header` against the same classes (theme-schema.json `header`).
+function headerFit(header) {
+  return [
+    `  /* Header height per width class: wide = desktop (control, brand mark), narrow = below 900px (touch target). */`,
+    ...header.classes.map(c => `  --header-fit-${c.name}: max(var(--${header.height}), ${c.content.map(role => `var(--${role}) + ${header.divider}px`).join(", ")});`),
+  ];
+}
+
 export function tokenCss(tokens, themeId, isDefault) {
   const lines = [];
   declarations(tokens, themeId, (name, value) => lines.push(`  --${name}: ${value};`), usage => lines.push(`  /* ${usage} */`));
+  lines.push(...headerFit(tokens.layout.customHeader));
   const scheme = themeId === "light" ? "light" : "dark";
   const selector = isDefault ? `:root, :root[data-ds="${themeId}"]` : `:root[data-ds="${themeId}"]`;
   // Auto starts from the default palette, switching the entire palette together in CSS.
