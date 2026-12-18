@@ -59,19 +59,26 @@ export function needsConnectionSetup(code: unknown, details: unknown): boolean {
   return code === "config_invalid" || code === "ConfigInvalid" || failure === "config_missing" || failure === "config_invalid";
 }
 
-function agentFailureReason(details: unknown) {
-  const reason = obj(details)?.agent_failure_reason;
-  switch (reason) {
-    case "not_signed_in":
-    case "selection_refused":
-    case "agent_exited":
-    case "refused": return reason;
-    default: return undefined;
-  }
+/** Core's typed reasons that have a recovery text (`recovery.agentFailure.*`). */
+const AGENT_FAILURE_KEYS = ["not_signed_in", "selection_refused", "agent_exited", "refused"] as const;
+/** The agent's own reason for ending a delegated Turn unfinished (Core #726). */
+const AGENT_STOP_REASONS = ["max_tokens", "max_turn_requests", "refusal"] as const;
+export type AgentStopReason = typeof AGENT_STOP_REASONS[number];
+
+function agentStopReason(reason: unknown): AgentStopReason | undefined {
+  const stop = obj(obj(reason)?.agent_stopped)?.stop_reason;
+  return AGENT_STOP_REASONS.find(known => known === stop);
+}
+
+/** A policy refusal reads as the agent's refusal; a typed reason without a text keeps Core's message. */
+function agentFailureReason(reason: unknown, stop: AgentStopReason | undefined) {
+  if (stop === "refusal") return "refused";
+  return AGENT_FAILURE_KEYS.find(known => known === reason);
 }
 
 export interface RecoveryFacts {
-  agentFailureReason?: ReturnType<typeof agentFailureReason>;
+  agentFailureReason?: typeof AGENT_FAILURE_KEYS[number];
+  agentStopReason?: AgentStopReason;
   code?: string;
   configuration?: boolean;
   message: string | undefined;
@@ -85,9 +92,13 @@ export function recoveryFacts(d: ThreadDetails | import("../../data/src/protocol
   try {
     const parsed = obj(JSON.parse(reason));
     if (parsed) {
-      const failure = agentFailureReason(parsed.details);
-      if (failure) return { agentFailureReason: failure, message: undefined, hint: undefined };
+      const typedReason = obj(parsed.details)?.agent_failure_reason;
+      const stop = agentStopReason(typedReason);
+      const typed = stop ? { agentStopReason: stop } : {};
+      const failure = agentFailureReason(typedReason, stop);
+      if (failure) return { agentFailureReason: failure, ...typed, message: undefined, hint: undefined };
       return {
+        ...typed,
         ...(needsConnectionSetup(parsed.code, parsed.details) ? { configuration: true } : {}),
         ...(typeof parsed.code === "string" && { code: parsed.code }),
         message: typeof parsed.message === "string" ? parsed.message : undefined,
@@ -98,4 +109,13 @@ export function recoveryFacts(d: ThreadDetails | import("../../data/src/protocol
     // Not JSON: the text is the reason.
   }
   return { message: reason, hint: undefined };
+}
+
+/**
+ * The shared Retry decision for every Retry surface (#566): after the agent's policy refusal, Retry is
+ * never offered, because a blind resend of the refused request risks the account. The person sends a
+ * new instruction instead.
+ */
+export function retryRefused(facts: Pick<RecoveryFacts, "agentStopReason"> | undefined): boolean {
+  return facts?.agentStopReason === "refusal";
 }

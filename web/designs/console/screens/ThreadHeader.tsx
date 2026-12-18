@@ -18,7 +18,7 @@ import { threadMenuEntries } from "../system/components/thread-menu";
 
 type RenameAdmission = () => SavedSettingsAction | undefined;
 
-type HeaderModel = Pick<AppModel, "t" | "selectedRow"> & { data: Pick<AppModel["data"], "capabilities"> };
+type HeaderModel = Pick<AppModel, "t" | "selectedRow" | "selectedId" | "recovery"> & { data: Pick<AppModel["data"], "capabilities"> };
 type HeaderActions = Pick<ThreadActions, "run" | "claimFeedback"> & { scope: Pick<ThreadActions["scope"], "key" | "admit"> };
 
 export function ThreadHeader({ model, trimModel, actions, fallback, settings, onSettings, onList, listButtonRef, phonePanelToggle, onDelete, onEditTags, onMove, renameRef }: {

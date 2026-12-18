@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activityLabel, composerAction, contextFacts, folderName, formatAge, plainExcerpt, formatDuration, formatRoute, formatTokens,
-  LANGS, loadPrefs, MESSAGES, noPending, parseRoute, materializeHistoryPresentation, recoveryFacts, savePrefs, statusOfActivity, statusOfShell, threadTree,
+  LANGS, loadPrefs, MESSAGES, noPending, parseRoute, materializeHistoryPresentation, recoveryFacts, retryRefused, savePrefs, statusOfActivity, statusOfShell, threadTree,
   translator, usageFacts, viewShortcut, navShortcut, panelShortcut,
 } from "../src";
 import { details, summary } from "../../data/test/harness";
@@ -180,6 +180,32 @@ describe("usage facts", () => {
     expect(recoveryFacts(d({ recovery_reason: JSON.stringify({ message: "m", hint: "h" }) }))).toEqual({ message: "m", hint: "h" });
     expect(recoveryFacts(d({ recovery_reason: "plain" }))).toEqual({ message: "plain", hint: undefined });
     expect(recoveryFacts(d({}))).toBeUndefined();
+  });
+  it("recovery reason: Core #726 typed agent failures keep Core's message, and only a policy refusal blocks Retry", () => {
+    const failed = (agent_failure_reason: unknown, message: string) =>
+      recoveryFacts(d({ recovery_reason: JSON.stringify({ code: "invalid_input", message, details: { agent_failure_reason } }) }));
+    const cases = [
+      ["input_unsupported", "The agent cannot accept this Turn's input.", { code: "invalid_input", message: "The agent cannot accept this Turn's input.", hint: undefined }],
+      [{ agent_stopped: { stop_reason: "max_tokens" } }, "The agent stopped at its output token limit.",
+        { agentStopReason: "max_tokens", code: "invalid_input", message: "The agent stopped at its output token limit.", hint: undefined }],
+      [{ agent_stopped: { stop_reason: "max_turn_requests" } }, "The agent stopped at its limit of requests for one Turn.",
+        { agentStopReason: "max_turn_requests", code: "invalid_input", message: "The agent stopped at its limit of requests for one Turn.", hint: undefined }],
+      // The refusal reads as the existing refusal text, never Core's generic message.
+      [{ agent_stopped: { stop_reason: "refusal" } }, "The agent refused to continue the Turn.",
+        { agentFailureReason: "refused", agentStopReason: "refusal", message: undefined, hint: undefined }],
+      [{ agent_error: { code: -32603 } }, "The agent returned an error (code -32603).",
+        { code: "invalid_input", message: "The agent returned an error (code -32603).", hint: undefined }],
+      ["session_resume_failed", "The agent could not load the saved session. No new session was started.",
+        { code: "invalid_input", message: "The agent could not load the saved session. No new session was started.", hint: undefined }],
+      [{ agent_stopped: { stop_reason: "future_reason" } }, "m", { code: "invalid_input", message: "m", hint: undefined }],
+    ] as const;
+    for (const [reason, message, expected] of cases) {
+      const facts = failed(reason, message);
+      expect(facts).toEqual(expected);
+      expect(retryRefused(facts)).toBe(JSON.stringify(reason) === JSON.stringify({ agent_stopped: { stop_reason: "refusal" } }));
+    }
+    // The old typed `refused` (an agent JSON-RPC error) stays retryable.
+    expect(retryRefused(failed("refused", "The agent refused the request."))).toBe(false);
   });
 });
 

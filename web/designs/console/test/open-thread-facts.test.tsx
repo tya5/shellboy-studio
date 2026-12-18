@@ -185,6 +185,52 @@ describe("Open Thread facts (#103)", () => {
     }
   });
 
+  it.each([
+    ["input_unsupported", "The agent cannot accept this Turn's input."],
+    [{ agent_stopped: { stop_reason: "max_tokens" } }, "The agent stopped at its output token limit."],
+    [{ agent_stopped: { stop_reason: "max_turn_requests" } }, "The agent stopped at its limit of requests for one Turn."],
+    [{ agent_error: { code: -32603 } }, "The agent returned an error (code -32603)."],
+  ] as const)("keeps Core's message and Retry for a typed agent failure without its own text (%j)", async (reason, message) => {
+    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "broken", configure(db) {
+      db.details.broken!.recovery_reason = JSON.stringify({ code: "invalid_input", message, details: { agent_failure_reason: reason } });
+    } });
+    try {
+      const el = draw(model);
+      await act(async () => { await settle(t, db); });
+      expect(statusText(el)).toBe(message);
+      expect(retryButtons(el).map(button => button.getAttribute("aria-disabled"))).toEqual([null]);
+      await act(async () => { retryButtons(el)[0]!.click(); await settle(t, db); });
+      expect(t.calls("run.retry").map(call => call.args)).toEqual([expect.objectContaining({ run_id: "run-2" })]);
+    } finally { model.dispose(); model.data.stop(); }
+  });
+
+  it("shows the agent's policy refusal and never offers Retry for it (#566)", async () => {
+    for (const lang of ["en", "ja"] as const) {
+      const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "broken", lang, configure(db) {
+        db.details.broken!.recovery_reason = JSON.stringify({ code: "invalid_input", message: "The agent refused to continue the Turn.",
+          details: { agent_failure_reason: { agent_stopped: { stop_reason: "refusal" } } } });
+      } });
+      try {
+        const el = draw(model);
+        await act(async () => { await settle(t, db); });
+        const tr = translator(lang);
+        expect(statusText(el)).toBe(tr("recovery.agentFailure.refused"));
+        const retry = [...el.querySelectorAll<HTMLButtonElement>("button")].filter(button => button.textContent?.trim() === tr("action.retry"));
+        expect(retry.map(button => button.getAttribute("aria-disabled"))).toEqual(["true"]);
+        expect(document.getElementById(retry[0]!.getAttribute("aria-describedby")!)?.textContent).toBe(tr("recovery.continue"));
+        await act(async () => { retry[0]!.click(); await settle(t, db); });
+        // The header menu keeps Retry only as an inert item with its reason.
+        expect(await headerMenu(el)).not.toContain(tr("action.retry"));
+        expect(t.calls("run.retry")).toHaveLength(0);
+        const detail = recoveryDetail(el, tr("status.recovery"));
+        expect(detail.textContent).toContain(tr("recovery.agentFailure.refused"));
+        expect(detail.textContent).not.toContain("The agent refused to continue the Turn.");
+        // No charge note for a Retry that is not offered, and the next action once.
+        expect([...detail.querySelectorAll(":scope > div > p:not([data-owner-diagnostic])")].map(p => p.textContent)).toEqual([tr("recovery.continue")]);
+      } finally { render(null, host!); host?.remove(); host = undefined; model.dispose(); model.data.stop(); }
+    }
+  });
+
   it("puts the saved reason, Stop and model change above the composer when Retry is unavailable", async () => {
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "broken", configure(db) {
       db.details.broken!.recovery_reason = JSON.stringify({ code: "unsupported_item", message: "No request sent" });

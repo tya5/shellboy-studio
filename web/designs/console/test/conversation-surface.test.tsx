@@ -108,7 +108,7 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
     </>;
   }
   const headerModel: Parameters<typeof ThreadHeader>[0]["model"] = {
-    t: model.t, data: model.data,
+    t: model.t, data: model.data, selectedId: signal("lead"), recovery: signal(undefined),
     selectedRow: signal({ summary: summary("lead", { title: "Lead" }), status: undefined, depth: 0, childCount: 0,
       parentTitle: undefined, attention: undefined, awaiting: undefined }),
   };
