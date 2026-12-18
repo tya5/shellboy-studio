@@ -1,5 +1,5 @@
 import { WorkGroupHeading, type WorkHeadingFact } from "../system/components/WorkGroupHeading";
-import { countFact, sumCounts } from "../system/components/StableValue";
+import { countFact } from "../system/components/StableValue";
 import { pageContinuationBlock } from "../../../data/src";
 import { defaultConsoleLayout, type InspectorTabPart } from "../layout";
 import type { AcceptedWorkGroup } from "../../../ui-core/src/conversation-display-plan";
@@ -1120,6 +1120,11 @@ function acceptedCount(n: number, complete: boolean) {
   return complete || n ? countFact(n, complete) : undefined;
 }
 
+/** The one Decisions count: for-you plus owed_by (#546). A part with no accepted evidence is unknown, so the sum is then a lower bound; absent when both are unknown. */
+export function decisionsCount(...parts: readonly { n: number; complete: boolean }[]) {
+  return parts.some(part => part.complete || part.n) ? countFact(parts.reduce((sum, part) => sum + part.n, 0), parts.every(part => part.complete)) : undefined;
+}
+
 function RightPanel({ model, context, layout, layoutContext, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { context: ThreadContext; layout: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; jumpQueued(id: string): boolean; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
   const t = model.t.value;
   const selected = model.panelTab.value;
@@ -1127,7 +1132,7 @@ function RightPanel({ model, context, layout, layoutContext, panelCollapsed = fa
   const panelHandle = useInspectorThread(model, context);
   const publication = useInspectorPublication(model, context, panelHandle);
   const tabParts = {
-    decisions: { id: "decisions", label: t("panel.tab.decisions"), icon: "panel.reply_needed" as const, count: sumCounts(publication?.decisions.cards.forYou?.count, publication?.decisions.cards.owed_by?.count) },
+    decisions: { id: "decisions", label: t("panel.tab.decisions"), icon: "panel.reply_needed" as const, count: publication?.decisions.count },
     activity: { id: "work", label: t("panel.tab.work"), icon: "panel.work" as const, count: publication?.activity.work.count },
     outputs: { id: "outputs", label: t("panel.tab.outputs"), icon: "panel.outputs" as const },
     thread: { id: "thread", label: t("panel.tab.thread"), icon: "panel.information" as const },
@@ -1298,7 +1303,8 @@ function projectInspectorDecisions(model: AppModel, context: ThreadContext, page
     owed_by: directionalCard(owed, owedRows),
     asked_by: directionalCard(sent, sentRows),
   } as const;
-  return { direct: facts.direct, cards } as const;
+  const count = decisionsCount({ n: facts.questions.length, complete: !humanPartial }, { n: owedRows.length, complete: connected && !!owed?.complete && !owed.error });
+  return { direct: facts.direct, cards, count } as const;
 }
 
 function projectInspectorActivity(model: AppModel, context: ThreadContext, handle?: InspectorHandle) {
