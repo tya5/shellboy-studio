@@ -191,7 +191,8 @@ it("offers the built-in and named layouts as choices and keeps the built-in choi
     expect(layout()?.dataset.sectionState).toBe("stale");
     act(() => choice(t("layout.defaultChoice"))!.click());
     expect(choice(t("layout.defaultChoice"))?.getAttribute("aria-pressed")).toBe("true");
-    expect(layout()?.textContent).not.toContain("work");
+    // The failed re-read keeps the last scan's "work" entry; it is no longer the chosen layout.
+    expect(chosen("work")).toBe(false);
     expect(prefs.value).toMatchObject({theme: "light", layoutFile: undefined});
   } finally {
     act(() => render(null, host)); host.remove(); fixture.model.dispose(); fixture.data.stop(); vi.unstubAllGlobals();
