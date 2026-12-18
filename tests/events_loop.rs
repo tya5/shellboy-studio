@@ -20,17 +20,16 @@ async fn wait_owner_state(
     tab: &shellboy_studio::hub::SessionGuard,
     matches: impl Fn(OwnerState) -> bool,
 ) {
-    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+    crate::common::hang::guard("the owner state to be published", async {
         while !matches(hub.owner_state()) {
             tab.wake.notified().await;
         }
     })
-    .await
-    .expect("owner state was not published");
+    .await;
 }
 
 async fn wait_hint(hub: &Hub, tab: &SessionGuard, matches: impl Fn(&Pending) -> bool) -> Pending {
-    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+    crate::common::hang::guard("the named subscriber hint", async {
         loop {
             let (pending, _) = hub.take(tab);
             if matches(&pending) {
@@ -40,7 +39,6 @@ async fn wait_hint(hub: &Hub, tab: &SessionGuard, matches: impl Fn(&Pending) -> 
         }
     })
     .await
-    .expect("named subscriber hint")
 }
 
 async fn drain_initial_resync(hub: &Hub, tab: &SessionGuard) -> Pending {
@@ -209,7 +207,7 @@ mod live_text {
         json!({"offset": offset, "reasoning": false, "text": text})
     }
     async fn wait_live(hub: &Hub, tab: &SessionGuard) -> Vec<Out> {
-        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        crate::common::hang::guard("subscriber live text", async {
             loop {
                 let frames = hub.take_live(tab);
                 if !frames.is_empty() {
@@ -219,7 +217,6 @@ mod live_text {
             }
         })
         .await
-        .expect("subscriber live text")
     }
 
     fn texts(out: Vec<Out>) -> Vec<(String, bool, String)> {

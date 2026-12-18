@@ -15,7 +15,6 @@ use std::{
     collections::BTreeMap,
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::Duration,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
@@ -935,9 +934,8 @@ async fn the_api_runs_over_the_web_uis_socket() {
         id: u64,
     ) -> Value {
         loop {
-            let message = tokio::time::timeout(Duration::from_secs(10), ws.next())
+            let message = crate::common::hang::guard("the app call result frame", ws.next())
                 .await
-                .unwrap()
                 .unwrap()
                 .unwrap();
             if let Message::Text(text) = message {
@@ -1365,9 +1363,7 @@ async fn on_change_uses_the_shared_hints() {
     assert_eq!(initial["result"]["changed"], false, "{initial}");
     f.state.hub.hint(["elsewhere"]);
     f.state.hub.hint(["bound"]);
-    let out = tokio::time::timeout(Duration::from_secs(5), wait())
-        .await
-        .unwrap();
+    let out = wait().await;
     assert_eq!(out["result"]["changed"], true);
     assert_eq!(out["result"]["threads"], json!(["bound"]));
 }
@@ -1437,9 +1433,11 @@ async fn watchers_stop_with_the_bridge() {
     write_app(&f, "one", "t1", &[PAGE]);
     assert_eq!(call(&f, "one", "data.wait", json!({})).await["ok"], true);
     f.cancel.cancel();
-    tokio::time::timeout(Duration::from_secs(5), f.state.apps.stopped())
-        .await
-        .expect("the watcher ends with the bridge");
+    crate::common::hang::guard(
+        "the app watcher to stop with the bridge",
+        f.state.apps.stopped(),
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -1455,12 +1453,7 @@ async fn data_changes_from_outside_reach_the_page_through_one_watcher() {
     // Write outside the API and wait for the public version change.
     let path = f.apps.join("one/data/a.json");
     std::fs::write(&path, "new").unwrap();
-    let out = tokio::time::timeout(
-        Duration::from_secs(5),
-        call(&f, "one", "data.wait", json!({"version": version})),
-    )
-    .await
-    .unwrap();
+    let out = call(&f, "one", "data.wait", json!({"version": version})).await;
     assert_eq!(out["result"]["changed"], true, "{out}");
     assert!(
         out["result"]["paths"]
@@ -1472,12 +1465,7 @@ async fn data_changes_from_outside_reach_the_page_through_one_watcher() {
     );
     version = out["result"]["version"].clone();
     std::fs::remove_file(path).unwrap();
-    let out = tokio::time::timeout(
-        Duration::from_secs(5),
-        call(&f, "one", "data.wait", json!({"version": version})),
-    )
-    .await
-    .unwrap();
+    let out = call(&f, "one", "data.wait", json!({"version": version})).await;
     assert_eq!(out["result"]["changed"], true, "{out}");
     assert!(
         out["result"]["paths"]
@@ -1562,9 +1550,8 @@ async fn ws_app_call(f: &Fixture, name: &str, op: &str, args: Value) -> Value {
     .await
     .unwrap();
     loop {
-        let message = tokio::time::timeout(Duration::from_secs(10), ws.next())
+        let message = crate::common::hang::guard("the next app frame", ws.next())
             .await
-            .unwrap()
             .unwrap()
             .unwrap();
         if let Message::Text(text) = message {

@@ -860,9 +860,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// Hang watchdog only; it never decides a result.
-    const HANG_WATCHDOG: Duration = Duration::from_secs(600);
-
     fn one_app() -> (
         PathBuf,
         Arc<crate::hub::Hub>,
@@ -917,7 +914,7 @@ mod tests {
         );
         assert!(!page.is_finished());
         std::fs::write(dir.join("one/data/x"), "1").unwrap();
-        let seen = tokio::time::timeout(HANG_WATCHDOG, async {
+        let seen = crate::test_hang::guard("the file change to reach the waiting page", async {
             loop {
                 let reply = replies.recv().await.unwrap();
                 if reply["result"]["changed"] == true {
@@ -925,8 +922,7 @@ mod tests {
                 }
             }
         })
-        .await
-        .expect("the file change never reached the waiting page");
+        .await;
         assert_eq!(seen["result"]["paths"], json!(["x"]), "{seen}");
         page.abort();
         cancel.cancel();
@@ -943,10 +939,12 @@ mod tests {
         // Watching the published snapshot opens no data lease of its own.
         let mut published = host.watch.subscribe();
         std::fs::write(dir.join("one/data/x"), "1").unwrap();
-        tokio::time::timeout(HANG_WATCHDOG, published.changed())
-            .await
-            .expect("the watcher stopped looking after the wait returned")
-            .unwrap();
+        crate::test_hang::guard(
+            "the watcher to publish after the wait returned",
+            published.changed(),
+        )
+        .await
+        .unwrap();
         assert_ne!(published.borrow().version, version);
         let later = apps
             .call("one", "data.wait", json!({"version": version}))

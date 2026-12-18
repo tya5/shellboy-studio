@@ -15,7 +15,6 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Arc,
-    time::Duration,
 };
 use tokio::io::AsyncBufReadExt;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
@@ -163,9 +162,8 @@ async fn stop_owner(bin: &Path, data: &Path, mut serve: Serve) {
 
 async fn next_t(ws: &mut common_ws::Ws, t: &str) -> Value {
     loop {
-        let message = tokio::time::timeout(Duration::from_secs(30), ws.next())
+        let message = crate::common::hang::guard(format!("a `{t}` frame"), ws.next())
             .await
-            .unwrap_or_else(|_| panic!("a `{t}` frame in time"))
             .expect("socket open")
             .expect("ws ok");
         if let Message::Text(text) = message {
@@ -515,7 +513,7 @@ async fn start_studio_binary(
         .spawn()
         .unwrap();
     let mut lines = tokio::io::BufReader::new(child.stdout.take().unwrap()).lines();
-    let address = tokio::time::timeout(Duration::from_secs(20), async {
+    let address = crate::common::hang::guard("Studio to print its address", async {
         while let Some(line) = lines.next_line().await.unwrap() {
             if let Some(url) = line.strip_prefix("open http://") {
                 return url.split('/').next().unwrap().parse().unwrap();
@@ -523,8 +521,7 @@ async fn start_studio_binary(
         }
         panic!("Studio exited before startup");
     })
-    .await
-    .expect("Studio startup watchdog");
+    .await;
     (child, address)
 }
 
@@ -764,7 +761,7 @@ async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config(
                 .unwrap(),
         );
         let publication = watcher.read_on_publication(path, &desktop.0).unwrap();
-        tokio::time::timeout(Duration::from_secs(45), async {
+        crate::common::hang::guard("the desktop handoff run", async {
             // The GUI executable need not have a console. Use the desktop handoff's address.
             let marker: Value =
                 serde_json::from_slice(&publication.await.unwrap().unwrap()).unwrap();
@@ -818,8 +815,7 @@ async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config(
                 .unwrap();
             assert!(desktop.0.wait().await.unwrap().success());
         })
-        .await
-        .expect("desktop startup and shutdown watchdog");
+        .await;
         std::fs::remove_dir_all(root).unwrap();
     }
 }
@@ -886,26 +882,26 @@ async fn managed_desktop_restart_preserves_independently_added_exact_guide_rows(
         );
         let stdout = desktop.0.stdout.take().unwrap();
         let mut lines = tokio::io::BufReader::new(stdout).lines();
-        let addr: std::net::SocketAddr = tokio::time::timeout(Duration::from_secs(45), async {
-            while let Some(line) = lines.next_line().await.unwrap() {
-                if let Some(url) = line.strip_prefix("open http://") {
-                    return url.split('/').next().unwrap().parse().unwrap();
+        let addr: std::net::SocketAddr =
+            crate::common::hang::guard("the desktop to print its address", async {
+                while let Some(line) = lines.next_line().await.unwrap() {
+                    if let Some(url) = line.strip_prefix("open http://") {
+                        return url.split('/').next().unwrap().parse().unwrap();
+                    }
                 }
-            }
-            panic!("desktop exited before startup");
-        })
-        .await
-        .expect("desktop startup watchdog");
+                panic!("desktop exited before startup");
+            })
+            .await;
         (desktop, addr)
     };
     let stop = |mut desktop: Desktop, signal| async move {
         let pid = i32::try_from(desktop.0.id().unwrap()).unwrap();
         // SAFETY: the child PID remains owned by this unreaped process handle.
         assert_eq!(unsafe { libc::kill(pid, signal) }, 0);
-        let status = tokio::time::timeout(Duration::from_secs(45), desktop.0.wait())
-            .await
-            .expect("desktop shutdown watchdog")
-            .unwrap();
+        let status =
+            crate::common::hang::guard("the desktop to exit on the signal", desktop.0.wait())
+                .await
+                .unwrap();
         assert!(status.success(), "{status}");
     };
     let (desktop, addr) = start().await;
@@ -1601,17 +1597,18 @@ async fn hints_and_restart_against_a_real_owner() {
     // The keyed publication can overtake the call reply. Join them by the created Thread ID.
     let (mut thread_id, mut first_id) = (None::<String>, None);
     let mut changed_ids = std::collections::BTreeSet::new();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     while first_id.is_none()
         || !thread_id
             .as_ref()
             .is_some_and(|id| changed_ids.contains(id))
     {
-        let message = tokio::time::timeout_at(deadline, ws.next())
-            .await
-            .expect("create result, operation ID and keyed publication in time")
-            .expect("socket open")
-            .expect("ws ok");
+        let message = crate::common::hang::guard(
+            "the create result, operation ID and keyed publication",
+            ws.next(),
+        )
+        .await
+        .expect("socket open")
+        .expect("ws ok");
         let Message::Text(text) = message else {
             continue;
         };
@@ -1684,7 +1681,7 @@ async fn hints_and_restart_against_a_real_owner() {
         .await
         .unwrap();
     assert!(added.ok, "{added:?}");
-    tokio::time::timeout(Duration::from_secs(30), async {
+    crate::common::hang::guard("the keyed change for the Thread", async {
         loop {
             let hint = next_t(&mut ws, "changed").await;
             if hint["thread_ids"]
@@ -1697,8 +1694,7 @@ async fn hints_and_restart_against_a_real_owner() {
             }
         }
     })
-    .await
-    .expect("keyed artifact publication watchdog");
+    .await;
     ws.send(Message::Text(
         json!({"t":"call","id":29,"command":"apps.list","args":{}})
             .to_string()
@@ -2066,9 +2062,8 @@ impl Client {
             .unwrap();
         let mut announced = None;
         loop {
-            let message = tokio::time::timeout(Duration::from_secs(30), self.ws.next())
+            let message = crate::common::hang::guard("the gateway reply", self.ws.next())
                 .await
-                .expect("gateway reply watchdog")
                 .expect("socket open")
                 .expect("ws ok");
             let Message::Text(text) = message else {
@@ -2321,7 +2316,7 @@ impl Client {
 
     async fn settled(&mut self, owner: &IpcOwner, thread: &str) {
         let mut cursor = Self::event_cursor(owner).await;
-        tokio::time::timeout(Duration::from_secs(5), async {
+        crate::common::hang::guard("the Thread to settle", async {
             loop {
                 let got = self.ok("thread.get", json!({"thread_id":thread})).await;
                 assert!(
@@ -2335,8 +2330,7 @@ impl Client {
                 Self::wait_owner_change(owner, thread, &mut cursor).await;
             }
         })
-        .await
-        .expect("thread did not settle");
+        .await;
     }
 }
 
@@ -2388,9 +2382,8 @@ async fn schedule_and_service_activity_against_the_pinned_owner() {
     )
     .unwrap();
     let wait_ready = || async {
-        tokio::time::timeout(Duration::from_secs(30), ready.accept())
+        crate::common::hang::guard("the activity service readiness connection", ready.accept())
             .await
-            .expect("activity service startup watchdog")
             .expect("activity service readiness connection");
     };
     let python = if cfg!(windows) { "python" } else { "python3" };
@@ -2483,7 +2476,7 @@ async fn schedule_and_service_activity_against_the_pinned_owner() {
         .await
         .unwrap();
     assert_eq!(serde_json::to_value(scheduled).unwrap()["ok"], true);
-    let execution = tokio::time::timeout(Duration::from_secs(20), async {
+    let execution = crate::common::hang::guard("the fixture shell to exit", async {
         loop {
             let hint = next_t(&mut observer.ws, "changed").await;
             if !hint["thread_ids"]
@@ -2504,8 +2497,7 @@ async fn schedule_and_service_activity_against_the_pinned_owner() {
             }
         }
     })
-    .await
-    .expect("fixture shell settled");
+    .await;
     drop(observer);
     let plain = c.ok("shell.read", json!({"execution_id":execution})).await;
     assert!(plain.get("segments").is_none());
@@ -3102,7 +3094,7 @@ async fn an_app_message_is_recorded_as_from_the_app() {
     let sent = call("thread.send", json!({"text": "from the page"})).await;
     assert_eq!(sent["ok"], true, "{sent}");
     let id = sent["result"]["message_id"].as_str().expect("sent node");
-    let sender = tokio::time::timeout(Duration::from_secs(5), async {
+    let sender = crate::common::hang::guard("the app message in History", async {
         loop {
             let read = call("thread.messages", json!({"limit": 50})).await;
             assert_eq!(read["ok"], true, "{read}");
@@ -3117,8 +3109,7 @@ async fn an_app_message_is_recorded_as_from_the_app() {
             Client::wait_owner_change(&owner, &thread, &mut cursor).await;
         }
     })
-    .await
-    .expect("the exact app message reaches History");
+    .await;
     assert_eq!(sender["label"], format!("app:{artifact}"), "{sender}");
     assert_ne!(sender["kind"], "human", "{sender}");
 
@@ -3486,9 +3477,8 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
     gate.notify_one();
     let mut ended = false;
     while !ended {
-        let message = tokio::time::timeout(Duration::from_secs(30), c.ws.next())
+        let message = crate::common::hang::guard("the next frame", c.ws.next())
             .await
-            .expect("frame in time")
             .expect("socket open")
             .expect("ws ok");
         let Message::Text(raw) = message else {
@@ -4048,15 +4038,14 @@ async fn intervention_commands_reach_the_pinned_owner() {
     {
         use std::io::Read;
         let mut byte = [0];
-        tokio::time::timeout(
-            Duration::from_secs(30),
+        crate::common::hang::guard(
+            "the Unix Stop fixture TERM-trap readiness",
             ready.async_io(tokio::io::Interest::READABLE, |file| {
                 let mut file = file;
                 file.read_exact(&mut byte)
             }),
         )
         .await
-        .expect("Unix Stop fixture never signaled TERM-trap readiness")
         .expect("read Unix Stop fixture readiness");
         assert_eq!(byte, *b"R");
     }
@@ -4592,7 +4581,7 @@ s.serve_forever()
         );
     }
 
-    let ready = tokio::time::timeout(Duration::from_secs(30), async {
+    let ready = crate::common::hang::guard("the service fixture readiness signal", async {
         let (mut stream, _) = ready_rx
             .accept()
             .await
@@ -4603,8 +4592,7 @@ s.serve_forever()
             .expect("read service readiness signal");
         signal
     })
-    .await
-    .expect("service fixture bound its listener and published its endpoint");
+    .await;
     assert_eq!(&ready, b"ready", "service readiness channel payload");
 
     for name in &app_names {
@@ -4843,12 +4831,11 @@ async fn fixture_admission_matches_the_pinned_owner() {
         let real = owner
             .call_with_welcome(command.clone(), Some(op.clone()), None)
             .await;
-        let fake = tokio::time::timeout(
-            Duration::from_secs(5),
+        let fake = crate::common::hang::guard(
+            "the mock event frame",
             fixture.call_with_welcome(command, Some(op.clone()), None),
         )
-        .await
-        .expect("mock event frame watchdog");
+        .await;
         if over {
             assert_eq!(
                 real.err().expect("native owner oversized frame").code,
@@ -4875,12 +4862,11 @@ async fn fixture_admission_matches_the_pinned_owner() {
     };
     // This request fits without provenance; its complete native envelope does not.
     padding.pop();
-    let failure = tokio::time::timeout(
-        Duration::from_secs(5),
+    let failure = crate::common::hang::guard(
+        "the mock origin frame",
         fixture.call_with_welcome(wait(padding), Some(op.clone()), Some(origin)),
     )
     .await
-    .expect("mock origin frame watchdog")
     .err()
     .expect("origin bytes must count toward the limit");
     assert_eq!(failure.code, ErrorCode::InputLimit);

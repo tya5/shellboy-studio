@@ -1,6 +1,7 @@
 //! Test helpers: a scripted mock owner (events.wait replies come from a channel the test
 //! controls) and a bridge bound to an ephemeral loopback port.
 #![allow(dead_code)]
+pub mod hang;
 use serde::Serialize;
 use serde_json::{Value, json};
 use shellboy::protocol::Validate;

@@ -200,11 +200,10 @@ mod tests {
             assert!(!stages.has_changed().unwrap());
             cancel.cancel();
         };
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        crate::test_hang::guard("the admission exercise", async {
             tokio::join!(admission.run(&hub, &cancel), exercise);
         })
-        .await
-        .unwrap();
+        .await;
     }
 
     #[tokio::test]
@@ -243,10 +242,9 @@ mod tests {
             }
             cancel.cancel();
         };
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        crate::test_hang::guard("the bridge to retire while the sample is held", async {
             tokio::join!(admission.run(&hub, &cancel), exercise);
         })
-        .await
-        .expect("bridge must retire while the sample is held");
+        .await;
     }
 }
