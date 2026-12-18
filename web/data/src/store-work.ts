@@ -37,7 +37,8 @@ export function corePage(state: CoreWorkState, scope: CoreScope, readable: boole
 
 const emptyWork = (stale: boolean): Resource<Page<WorkItem>> => ({ value: undefined, loading: false, stale, error: undefined });
 export const EMPTY_WORK_BODIES: ReadonlyMap<string, string> = new Map();
-type LabelCut = { receipt: WorkReceipt; bodies?: ReadonlyMap<string, string> };
+/** `bodies` are the read message texts of this page; `awaiting` are the page's ids still to be read. A body never changes. */
+type LabelCut = { receipt: WorkReceipt; bodies: ReadonlyMap<string, string>; awaiting: readonly string[] };
 export type ThreadWorkState = { refs: number; generation: number; status: Resource<Page<WorkItem>>; labels?: LabelCut };
 export const initThreadWork = (): ThreadWorkState => ({ refs: 0, generation: 0, status: emptyWork(false) });
 
@@ -76,21 +77,29 @@ export function settleThreadWork(state: ThreadWorkState, receipt: WorkReceipt, s
   }
   const ids = out.value.items.filter(item => item.kind === "message" && item.message_id && ["accepted", "held"].includes(item.state))
     .slice(0, 8).map(item => item.message_id!);
+  // Bodies already read stay for the ids still on the page; only the others are read. Ids that left the page drop theirs.
+  const known = state.labels?.bodies;
+  const carried = new Map<string, string>();
+  const awaiting: string[] = [];
+  for (const id of ids) {
+    const text = known?.get(id);
+    if (text === undefined) awaiting.push(id); else carried.set(id, text);
+  }
   const next: ThreadWorkState = { ...state, status: { value: out.value, loading: false, stale: false, error: undefined },
-    labels: ids.length ? { receipt } : undefined };
-  return { kind: "accepted", state: next, ids } as const;
+    labels: ids.length ? { receipt, bodies: carried.size ? carried : EMPTY_WORK_BODIES, awaiting } : undefined };
+  return { kind: "accepted", state: next, ids: awaiting } as const;
 }
 
 export function currentLabels(state: ThreadWorkState, receipt: WorkReceipt, owner: object, readable: boolean): boolean {
-  return state.labels?.receipt === receipt && state.labels.bodies === undefined && owner === receipt.owner && readable;
+  return state.labels?.receipt === receipt && state.labels.awaiting.length > 0 && owner === receipt.owner && readable;
 }
 
 export function settleLabels(state: ThreadWorkState, receipt: WorkReceipt, owner: object, readable: boolean,
   bodies: readonly (readonly [string, string | undefined])[]): ThreadWorkState | undefined {
   if (!currentLabels(state, receipt, owner, readable)) return undefined;
-  const labels = new Map<string, string>();
+  const labels = new Map(state.labels!.bodies);
   for (const [id, text] of bodies) if (text !== undefined) labels.set(id, text);
-  return { ...state, labels: { receipt, bodies: labels } };
+  return { ...state, labels: { receipt, bodies: labels.size ? labels : EMPTY_WORK_BODIES, awaiting: [] } };
 }
 
 export function retireLabels(state: ThreadWorkState, receipt = state.labels?.receipt): ThreadWorkState {

@@ -264,6 +264,54 @@ describe("Activity status publication", () => {
     handle.close(); data.stop();
   });
 
+  it("keeps a read message body across a settled Work page and reads only ids without one", async () => {
+    const { t, data, db } = await setup();
+    db.work.lead = [{ kind: "message", id: "m", message_id: "m", thread_id: "lead", state: "accepted" }];
+    db.bodies.m = "Pending text";
+    db.bodies.n = "Second text";
+    const handle = mustOpen(data.openThread(data.threadContext("lead"), nextOrdinal()));
+    handle.setWorkActive(true);
+    await flush();
+    const statuses = () => t.calls("status").filter(call => (call.args as { thread_id?: string }).thread_id === "lead");
+    replyOk(t, db, statuses().at(-1)!);
+    await flush();
+    replyOk(t, db, historyRead(t, "m")!);
+    await flush();
+    expect(handle.workBodies.value.get("m")).toBe("Pending text");
+
+    const published: (string | undefined)[] = [];
+    let recording = true;
+    const stop = effect(() => { const text = handle.workBodies.value.get("m"); if (recording) published.push(text); });
+    try {
+      const before = statuses().length;
+      t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+      await flush();
+      expect(statuses().length).toBe(before + 1);
+      db.work.lead = [...db.work.lead, { kind: "message", id: "n", message_id: "n", thread_id: "lead", state: "held" }];
+      replyOk(t, db, statuses().at(-1)!);
+      await flush();
+      expect(handle.work.value.value?.items.map(item => item.message_id)).toEqual(["m", "n"]);
+      expect(handle.workBodies.value.get("m")).toBe("Pending text");
+      expect(handle.workBodies.value.has("n")).toBe(false);
+      expect(t.calls("history.read").filter(call => (call.args as { node_id?: string }).node_id === "m")).toHaveLength(1);
+      replyOk(t, db, historyRead(t, "n")!);
+      await flush();
+      expect(handle.workBodies.value.get("n")).toBe("Second text");
+
+      recording = false;
+      db.work.lead = [db.work.lead[1]!];
+      t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+      await flush();
+      replyOk(t, db, statuses().at(-1)!);
+      await flush();
+      expect(handle.workBodies.value.has("m")).toBe(false);
+      expect(handle.workBodies.value.get("n")).toBe("Second text");
+    } finally { stop(); }
+    expect(published.length).toBeGreaterThan(0);
+    expect(published.every(text => text === "Pending text")).toBe(true);
+    handle.close(); data.stop();
+  });
+
   it("retires a disqualified label observation when the owner session closes", async () => {
     const { t, data, db } = await setup();
     db.work.lead = [
