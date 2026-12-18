@@ -5,7 +5,8 @@ import { useContext, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { ShellboyData, WebSocketTransport, type CallReply, type RescueRequest, type RescueState, type Transport } from "../../../data/src";
 import { AppModel } from "../../../ui-core/src";
 import { OrderedHistory } from "./Conversation";
-import { ConversationComposer, UnconfirmedSendNotice } from "./ConversationComposer";
+import { ConversationComposer, UnconfirmedSendActions } from "./ConversationComposer";
+import { ConversationRow, rowCharacter } from "../system/components/ConversationRow";
 import { RescueChat, type RescueChatView } from "./RescueChat";
 import { rescuePlacement, transitionRescueChat, type RescueChatState, type RescueIntent } from "./rescue-chat-state";
 
@@ -45,6 +46,15 @@ export function AppRescue({ t, state, mainReady, readRescue, send, scope, childr
   return <RescueChat view={{ t, state, mainReady, local: projected }} onIntent={onIntent}>{children}</RescueChat>;
 }
 
+/** Rescue's one footer row: always mounted, it changes in place between idle and an unconfirmed own send (no Work panel, so no open control or count). */
+export function RescueHeldRow({ model }: { model: AppModel }) {
+  const t = model.t.value;
+  const send = model.sendState.value;
+  return send.kind === "unconfirmed"
+    ? <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")} text={send.text} actions={<UnconfirmedSendActions model={model} />} />
+    : <ConversationRow kind="held" character={rowCharacter(undefined)} word={t("rescue.pendingNone")} muted />;
+}
+
 export function AppRescueConversation({ main, session, thread, transport }: { main: AppModel; session: string; thread: string; transport?: Transport }) {
   const scheduler = useContext(SchedulerContext);
   const [conversation, setConversation] = useState<AppModel>();
@@ -68,7 +78,7 @@ export function AppRescueConversation({ main, session, thread, transport }: { ma
   const handle = conversation.handle.value;
   return <>
     {handle && <OrderedHistory model={conversation} handle={handle} win={conversation.longReader.value} t={main.t.value} />}
-    <UnconfirmedSendNotice model={conversation} />
+    <RescueHeldRow model={conversation} />
     <ConversationComposer model={conversation} />
   </>;
 }

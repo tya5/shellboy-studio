@@ -9,7 +9,8 @@ const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node 
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { Conversation } from "../screens/Conversation";
-import { ConversationComposer, UnconfirmedSendNotice } from "../screens/ConversationComposer";
+import { ConversationComposer } from "../screens/ConversationComposer";
+import { RescueHeldRow } from "../screens/app-rescue";
 import { details, respondAsOwner } from "../../../data/test/harness";
 import { fixtureModel, settle } from "../../../ui-core/test/fixture";
 
@@ -402,7 +403,7 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
   const selected = signalArrival(() => model.details.value?.thread_id === "lead" ? true : undefined);
   try {
     try { await selected.promise; } finally { selected.dispose(); }
-    await act(async () => render(<><UnconfirmedSendNotice model={model} /><ConversationComposer model={model} allowImages /></>, host));
+    await act(async () => render(<><RescueHeldRow model={model} /><ConversationComposer model={model} allowImages /></>, host));
     await open(); await click(() => named(label("threadSettings.cancel")));
     expect(host.querySelector(".draft-file-chip")).toBeNull();
     await choose(); expect(host.querySelector(".draft-file-chip bdi")?.textContent).toBe("readme.md");
