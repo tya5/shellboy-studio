@@ -555,10 +555,10 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>}>
         <ConsoleRegion name="leftSidebar" layout={layout} slots={{ "thread-tools": () => <AppThreadTools sidebar={sidebar} />, "thread-list": () => <AppThreadList sidebar={sidebar} /> }} context={context} close={closeDrawer} />
       </AppSidebar>
-      <div class="main">
+      <main class="main">
         <ConsoleRegion name="header" layout={layout} context={context}>{!remote && route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? <PanelToggle t={t} opener={panelView.opener} /> : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
           <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
-          <div class="crumb"><b>{remote ? remote.title.value : title ?? ""}</b></div>
+          <h1 class="crumb"><b>{remote ? remote.title.value : title ?? ""}</b></h1>
           {!remote && <div class="right"><Button variant="ghost" icon label={settings ? t("settings.close") : t("settings.open")} aria-expanded={settings} data-settings-toggle onClick={() => frameIntent({ type: "settings", action: "toggle" })}><Icon role="settings.applicationPanel" /></Button></div>}
         </header>}</ConsoleRegion>
         {!remote && <>
@@ -588,7 +588,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
           <NavItem {...conversationNav} />
           <MoreMenu label={t("nav.more")} items={moreItems} />
         </nav>}
-      </div>
+      </main>
     </AppFrame>
   );
 }

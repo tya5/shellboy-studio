@@ -24,7 +24,6 @@ export function EnrolledInbox({ answers, lang, t }: { answers: EnrolledAnswers; 
     countLoading={loading} refresh={{ label: lang === "ja" ? "更新" : "Refresh", busy: page?.refreshing,
       disabled: answers.busy.value || page?.loading || page?.refreshing, run: () => answers.refresh() }} fold={{ open,
     show: t("sidebar.expand"), hide: t("sidebar.collapse"),
-    showLabel: t("sidebar.expandGroup", { name: label }), hideLabel: t("sidebar.collapseGroup", { name: label }),
     onToggle: () => setOpen(!open),
   }}>
     {open && <EnrolledQuestions answers={answers} owner={owner} ja={lang === "ja"} />}

@@ -79,7 +79,9 @@ it("stands in for an unread count without a number", () => {
 it("gives a page one title and makes a labelled toolbar one Tab stop with arrow keys", () => {
   const root = mount(<PageHeader title="Monitor" description="Threads that run or wait for you" actions={<Button variant="ghost">Refresh</Button>} toolbarLabel="Filter Threads" metadata={{ kind: "status", value: "46 of 46" }}
     toolbar={<><Field ariaLabel="Search" /><Button>All</Button><Button>Pinned</Button><Button disabled>Off</Button></>} />);
-  expect(root.querySelectorAll("h1")).toHaveLength(1);
+  // One title heading; the page's h1 belongs to the shell (Studio 559).
+  expect(root.querySelectorAll("h2")).toHaveLength(1);
+  expect(root.querySelector("h1")).toBeNull();
   expect(root.querySelector(".page-header-copy p")?.textContent).toBe("Threads that run or wait for you");
   const bar = root.querySelector<HTMLElement>("[role=toolbar]")!;
   expect(bar.getAttribute("aria-label")).toBe("Filter Threads");

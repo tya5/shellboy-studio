@@ -1,6 +1,6 @@
 .conversation-header .conversation-header-title{min-width:0;display:flex;align-items:center;gap:var(--space-4)}
 .conversation-header .conversation-header-title>.btn,.conversation-header-folder{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
-.conversation-header-name{flex:0 1 auto;min-width:0;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.conversation-header-name{margin:0;font:inherit;flex:0 1 auto;min-width:0;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .conversation-header-folder{flex:0 1000 auto;min-width:0}
 .conversation-header-status{flex:none}
 .conversation-header-status{margin-inline-start:var(--space-8)}

@@ -28,7 +28,7 @@
 
 .main{min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}
 .top{box-sizing:border-box;flex:none;height:var(--header-fit-wide);min-height:var(--header-fit-wide);display:flex;align-items:center;gap:var(--space-12);padding:var(--space-8) var(--space-16);border-bottom:1px solid var(--line);background:var(--panel)}
-.crumb{min-width:0;display:flex;gap:var(--space-8);color:var(--muted);font:var(--type-label);white-space:nowrap}
+.crumb{margin:0;min-width:0;display:flex;gap:var(--space-8);color:var(--muted);font:var(--type-label);white-space:nowrap}
 .crumb b{color:var(--fg);font-weight:600;overflow:hidden;text-overflow:ellipsis}
 /* While authNeeded the token prompt is the view content (Studio 552); nothing mounts between the header and the view. */
 .auth-view{flex:1 1 auto;min-block-size:0;display:flex;flex-direction:column;justify-content:center;padding:var(--space-24)}
@@ -119,7 +119,7 @@
 
 .mon{flex:1;min-width:0;overflow:auto;padding:var(--space-16) var(--space-24);display:flex;flex-direction:column;gap:var(--space-16)}
 .head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--space-8);align-items:flex-start}
-.head h1{margin:0;font:var(--type-title)}
+.head h2{margin:0;font:var(--type-title)}
 
 .inbox{flex:1;min-width:0;min-height:0;display:grid;grid-template-columns:var(--size-details) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
 .inbox>header{grid-column:1/-1;padding:var(--space-16) var(--space-24) 0}
@@ -223,7 +223,7 @@
   .auth-view{padding:var(--space-12)}
   .scroll>.steps,.scroll>.strip,.scroll>.scroll-mark{margin-left:0}
   .dock{padding:0 var(--space-12) var(--space-12)}
-  .head h1{font:var(--type-heading)}
+  .head h2{font:var(--type-heading)}
   /* Phone: a full-width lane list, the line cards below it, and Compare from a bottom bar as its own view. */
   .branches-main{padding:var(--space-12);gap:var(--space-16)}
   .branches-phone-only{display:block}
@@ -248,7 +248,7 @@
   .secnav-leading{display:flex;flex:none}
   /* The toolbar slot and its enclosing wrappers stay full width; sibling body slots are inset. */
   :where(.subview-main,.apps-list,.subview-main :has(.secnav-toolbar)) > :not(.secnav-toolbar,:has(.secnav-toolbar)){margin-inline:var(--space-12)}
-  .apps-list>.secnav-toolbar h1{flex:1;min-inline-size:0;margin:0}
+  .apps-list>.secnav-toolbar h2{flex:1;min-inline-size:0;margin:0}
   .apps-toolbar.secnav-toolbar>strong{margin-inline-end:auto}
   .charts{grid-template-columns:minmax(0,1fr)}
   .inbox{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-auto-rows:min-content;overflow:auto;padding:var(--space-12);gap:var(--space-16)}

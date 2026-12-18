@@ -82,7 +82,7 @@ Object.assign(window, {
   populatedBandLayout(width: number) {
     render(<main style={{ container: "app / inline-size" }}><div class="side-list" style={{ inlineSize: width }}>
       <ThreadGroup label="This Studio" count={countFact(99)}
-        fold={{ open: true, show: "Show", hide: "Hide", showLabel: "Show", hideLabel: "Hide", onToggle: noop }}
+        fold={{ open: true, show: "Show", hide: "Hide", onToggle: noop }}
         refresh={{ label: "Refresh", run: noop }} />
     </div></main>, root);
     const header = root.querySelector(".tgroup > header")!;

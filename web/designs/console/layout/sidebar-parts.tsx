@@ -29,8 +29,7 @@ function OwnerSection({ owner, context, children }: { owner: OwnerContext; conte
   const hasShownRows = local && (
     !!model.data.threadList.value.acceptedRows?.length || !!model.data.archivedList.value.acceptedRows?.length
     || model.data.pinnedThreads.value.length > 0);
-  const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), showLabel: t("sidebar.expandGroup", { name }),
-    hideLabel: t("sidebar.collapseGroup", { name }), onToggle: () => setOpen(!open) };
+  const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), onToggle: () => setOpen(!open) };
   return <div class="sidebar-owner-section"><ThreadGroup label={name} verbatim fold={fold}>
     {open && unavailable && !hasShownRows ? <div class="side-note" role="status">{t(availability === "authNeeded" ? "owners.signIn" : "owners.unavailable")}</div> : null}
     {open && (!unavailable || hasShownRows) ? children : null}

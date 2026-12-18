@@ -54,16 +54,14 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
     const t = translator("en");
     await act(async () => { render(<EnrolledInbox answers={answers} lang="en" t={t} />, host); });
     const label = `Inbox on ${new URL(endpoint).host}`;
-    const toggle = (key: "sidebar.expandGroup" | "sidebar.collapseGroup") => {
-      const action = t(key, { name: label });
-      return [...host.querySelectorAll("button")].find(button => {
-        const name = buttonAccessibleName(button);
-        return name === action || name.startsWith(`${action}, `);
-      })!;
-    };
-    expect(toggle("sidebar.expandGroup").getAttribute("aria-expanded")).toBe("false");
-    await act(async () => { toggle("sidebar.expandGroup").click(); });
-    expect(toggle("sidebar.collapseGroup").getAttribute("aria-expanded")).toBe("true");
+    // The band is named by its visible text; aria-expanded carries the state (Studio 559).
+    const toggle = () => [...host.querySelectorAll("button")].find(button => {
+      const name = buttonAccessibleName(button);
+      return name === label || name.startsWith(`${label}, `);
+    })!;
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { toggle().click(); });
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
     const first = await firstQuestions.arrival;
     questions = baselineQuestions;
     await act(async () => {
@@ -109,14 +107,14 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
     } finally { removed.dispose(); }
     const idleWait = await idle.arrival;
     const stopped = new Promise<void>(resolve => idleWait.signal!.addEventListener("abort", () => resolve(), { once: true }));
-    await act(async () => { toggle("sidebar.collapseGroup").click(); });
+    await act(async () => { toggle().click(); });
     await stopped;
     await act(async () => { idleWait.release(undefined); });
     expect(host.textContent).not.toContain(retained.excerpt);
 
     changes.set("removed", failure);
     questions = warmQuestions;
-    await act(async () => { toggle("sidebar.expandGroup").click(); });
+    await act(async () => { toggle().click(); });
     expect((await failure.arrival).signal?.aborted).toBe(false);
     expect(host.textContent).toContain(retained.excerpt);
     expect(host.textContent).not.toContain("Unavailable");
@@ -144,9 +142,9 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
       await act(async () => {
         const refresh = namedButton("Refresh")!;
         const headingControls = [...(refresh.closest("header")?.querySelectorAll("button") ?? [])].map(buttonAccessibleName);
-        expect(headingControls).toContain(buttonAccessibleName(toggle("sidebar.collapseGroup")));
+        expect(headingControls).toContain(buttonAccessibleName(toggle()));
         refresh.click();
-        expect(toggle("sidebar.collapseGroup").getAttribute("aria-expanded")).toBe("true");
+        expect(toggle().getAttribute("aria-expanded")).toBe("true");
         (await recoveryQuestions.arrival).release(reply([warmedQuestion]));
       });
       await recovered.promise;
@@ -202,15 +200,14 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
   const label = `Inbox on ${new URL(endpoint).host}`;
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === name);
   const lowerBoundName = (n: number) => {
-    const action = t("sidebar.collapseGroup", { name: label });
     const questions = t("sidebar.ownQuestions", { n: n.toLocaleString("en") });
-    return `${action}, ${t("org.bandCountMinimum", { value: questions })}`;
+    return `${label}, ${t("org.bandCountMinimum", { value: questions })}`;
   };
   try {
     await act(async () => { render(<EnrolledInbox answers={answers} lang="en" t={t} />, host); });
     const ownerName = new URL(endpoint).host;
     for (const [cursor, page] of pages) {
-      const trigger = button(cursor === undefined ? t("sidebar.expandGroup", { name: label }) : "Show more");
+      const trigger = button(cursor === undefined ? label : "Show more");
       expect(trigger).toBeDefined();
       const publication = domPublication(host, () => [...host.querySelectorAll("button")]
         .some(row => {
@@ -258,13 +255,13 @@ it("withdraws the retained Inbox count when the enrolled owner changes while fol
   const host = document.body.appendChild(document.createElement("div"));
   const t = translator("en");
   const label = (owner: string) => `Inbox on ${new URL(owner).host}`;
-  const expand = (owner: string) => t("sidebar.expandGroup", { name: label(owner) });
-  const collapse = t("sidebar.collapseGroup", { name: label(endpoint) });
+  const expand = (owner: string) => label(owner);
+  const collapse = label(endpoint);
   const count = t("sidebar.ownQuestions", { n: "1" });
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === name);
   try {
     await act(async () => { render(<EnrolledInbox answers={answers} lang="en" t={t} />, host); });
-    const publication = domPublication(host, () => !!button(`${collapse}, ${count}`));
+    const publication = domPublication(host, () => button(`${collapse}, ${count}`)?.getAttribute("aria-expanded") === "true");
     try {
       await act(async () => { button(expand(endpoint))!.click(); });
       await admitted;
@@ -341,7 +338,7 @@ async function namedEnrolledOwner(seed: readonly Record<string, unknown>[], budg
     await act(async () => { render(<EnrolledInbox answers={answers} lang="en" t={t} />, host); });
     const visible = signalArrival(() => answers.state.value?.items.length ? true : undefined);
     try {
-      await act(async () => { button(t("sidebar.expandGroup", { name: label }))!.click(); });
+      await act(async () => { button(label)!.click(); });
       await visible.promise;
     } finally { visible.dispose(); }
     const first = await nextWait(wait => wait.path === "changes" && wait.body.cursor === undefined);
@@ -376,7 +373,7 @@ it("admits a newer enrolled ask into a capped cut without changing its continuat
   const seed = Array.from({ length: HUMAN_RETAINED + HUMAN_PAGE_LIMIT }, (_, i) => namedQuestion(i));
   const owner = await namedEnrolledOwner(seed, new RetainedBudget(0));
   const { button, t, label } = owner;
-  const lowerBound = (n: number) => `${t("sidebar.collapseGroup", { name: label })}, ${t("org.bandCountMinimum", { value: t("sidebar.ownQuestions", { n: n.toLocaleString("en") }) })}`;
+  const lowerBound = (n: number) => `${label}, ${t("org.bandCountMinimum", { value: t("sidebar.ownQuestions", { n: n.toLocaleString("en") }) })}`;
   try {
     await owner.open();
     for (let count = HUMAN_PAGE_LIMIT; count < HUMAN_RETAINED; count += HUMAN_PAGE_LIMIT) {
