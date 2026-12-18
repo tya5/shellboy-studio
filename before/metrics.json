@@ -1,0 +1,38 @@
+[
+ {
+  "width": 1280,
+  "kase": "generic",
+  "card": {
+   "top": 121,
+   "height": 264
+  },
+  "rows": 0
+ },
+ {
+  "width": 1280,
+  "kase": "agent",
+  "card": {
+   "top": 121,
+   "height": 242
+  },
+  "rows": 0
+ },
+ {
+  "width": 390,
+  "kase": "generic",
+  "card": {
+   "top": 319,
+   "height": 220
+  },
+  "rows": 0
+ },
+ {
+  "width": 390,
+  "kase": "agent",
+  "card": {
+   "top": 319,
+   "height": 198
+  },
+  "rows": 0
+ }
+]
