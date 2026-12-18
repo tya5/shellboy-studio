@@ -305,3 +305,21 @@ it("sizes the narrow list row title and status slot only in ListRow style.css, a
     && /section-list[^{]*\{[^]*(?:panel-list-value|panel-list-title)/.test(source)).map(([path]) => path);
   expect(others).toEqual([]);
 });
+
+it("gives an inline Markdown image a fixed 16:9 box, never its natural size (#582)", () => {
+  const css = systemSources["../system/components/Message/style.css"]!.replace(/\/\*[^]*?\*\//g, "");
+  const rule = (selector: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(match => match[1]!.split(",").map(part => part.trim()).includes(selector)).map(match => match[2]!).join(";");
+  const inline = rule(".message-markdown :not(.message-image-thumb)>img");
+  expect(inline).toContain("inline-size:min(100%,var(--size-image-inline))");
+  expect(inline).toContain("aspect-ratio:16 / 9");
+  expect(rule(".message-markdown :not(.message-image-thumb)>img")).toContain("object-fit:scale-down");
+  // The states of a local inline image share that box.
+  const box = rule(".message-markdown .message-image-box");
+  expect(box).toContain("inline-size:min(100%,var(--size-image-inline))");
+  expect(box).toContain("aspect-ratio:16 / 9");
+  // No rule sizes a Markdown image by its natural size any more.
+  expect(css).not.toMatch(/\.message-markdown img\{[^}]*block-size:auto/);
+  // The width is the token, defined once for every theme; no literal width.
+  expect(systemSources["../system/tokens/console.css"]).toMatch(/--size-image-inline:\s*480px/);
+  expect(inline).not.toMatch(/(?:inline|block)-size:[^;]*\d+px/);
+});

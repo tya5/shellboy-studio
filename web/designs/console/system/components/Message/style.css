@@ -44,7 +44,11 @@
   .message-file-actions:is(:hover,:focus-within) .message-file-folder{opacity:1;pointer-events:auto}
 }
 
-.message-markdown img{max-inline-size:100%;block-size:auto;vertical-align:middle}
+/* An inline image owns a fixed 16:9 box (the grid's shape) before it loads: its first frame is its final size. scale-down never enlarges a small
+   image; a failed image keeps the empty box with its alt text, and every state of a local image is drawn in the same box. */
+.message-markdown :not(.message-image-thumb)>img,.message-markdown .message-image-box{box-sizing:border-box;inline-size:min(100%,var(--size-image-inline));aspect-ratio:16 / 9;background:var(--stage);border:1px solid var(--line);border-radius:var(--radius-s);vertical-align:middle}
+.message-markdown :not(.message-image-thumb)>img{display:inline-block;object-fit:scale-down;cursor:zoom-in}
+.message-markdown .message-image-box{display:inline-grid;align-content:center;justify-items:start;gap:var(--space-4);overflow:hidden;padding:var(--space-8);color:var(--muted);overflow-wrap:anywhere}
 
 @media (any-pointer:coarse){
   .message-file-actions .message-file-folder{opacity:1;pointer-events:auto}

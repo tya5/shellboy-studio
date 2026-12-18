@@ -79,9 +79,11 @@ const notePath = (destination: string) => fileDestination(destination)?.replace(
 function LocalMarkdownImage({ destination, alt, title, grid, children }: { destination: string; alt: string; title?: string; grid?: boolean; children: ComponentChildren }) {
   const links = useContext(MessageFileLinks);
   const target = links?.image(destination);
-  if (!target) return <span>{children} <code>{fileDestination(destination)}</code>{links && <> — {links.inertImageReason}</>}</span>;
-  return <RetainedImage key={target.key} read={target.read} pending={<>{children} <code>{fileDestination(destination)}</code></>}
-    unavailable={<span>{links?.unavailable} {target.fallback}</span>}
+  // Outside a grid every state of the image keeps the inline image's fixed box, so a state change never changes the row's height.
+  const box = (content: ComponentChildren) => grid ? <span>{content}</span> : <span class="message-image-box">{content}</span>;
+  if (!target) return box(<>{children} <code>{fileDestination(destination)}</code>{links && <> — {links.inertImageReason}</>}</>);
+  return <RetainedImage key={target.key} read={target.read} pending={grid ? <>{children} <code>{fileDestination(destination)}</code></> : box(<>{children} <code>{fileDestination(destination)}</code></>)}
+    unavailable={box(<>{!grid && alt ? <span>{alt}</span> : null}{links?.unavailable} {target.fallback}</>)}
     image={props => <a href={target.href} class={grid ? "message-image-thumb" : undefined} data-image-path={notePath(destination)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
       <img {...props} alt={alt} title={title} loading="lazy" referrerPolicy="no-referrer" />
       {grid && alt ? <span class="message-image-caption">{alt}</span> : null}
