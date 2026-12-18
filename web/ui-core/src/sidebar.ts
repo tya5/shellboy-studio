@@ -89,8 +89,9 @@ export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, fla
       const setsize = page?.partial ? -1 : direct.length;
       const directIds = new Set<string>();
       let awaiting = 0;
-      // A partial child page anywhere in the branch makes the total a lower bound.
-      let exact = !page?.partial;
+      // Exact only for an occurrence with no children or a loaded complete child page. A missing page
+      // (only listed children counted) or a partial page anywhere in the branch is a lower bound.
+      let exact = !available || (page?.loaded === true && !page.partial);
       const addUrgency = (candidate: ThreadSummary) => {
         if (isAwaiting(candidate)) awaiting++;
       };

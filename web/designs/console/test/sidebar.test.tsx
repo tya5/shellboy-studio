@@ -598,7 +598,7 @@ it("keeps status updates in place, persists child folds, and moves a pinned row 
     expect(tree.querySelectorAll('[role="treeitem"][tabindex="0"]')).toHaveLength(1);
     expect(link("child")).toBeNull();
     expect(leadLink.closest("[data-thread-row]")?.querySelector('button[aria-expanded][aria-label]:not([aria-haspopup])')?.getAttribute("aria-expanded")).toBe("false");
-    expect(leadLink.closest("[data-thread-row]")?.querySelector('button[aria-expanded][aria-label]:not([aria-haspopup])')?.getAttribute("aria-label")).toContain(translator("en")("sidebar.childrenAwaiting", { n: "1" }));
+    expect(leadLink.closest("[data-thread-row]")?.querySelector('button[aria-expanded][aria-label]:not([aria-haspopup])')?.getAttribute("aria-label")).toContain(translator("en")("sidebar.childrenAwaiting", { n: "1+" }));
     const open = (key: string) => press(treeItem(link("lead"))!, key);
     await act(async () => { open("ArrowRight"); await flush(); });
     await act(async () => { await flush(); await settle(f.t, f.db); await flush(); await settle(f.t, f.db); });
@@ -1957,11 +1957,14 @@ it.each(["en", "ja"] as const)("renders independent child totals through fold an
   const host = document.createElement("div");
   let open = false;
   let totals: { count?: number; running?: number } | undefined = { count: 2, running: 1 };
+  let shown: SidebarOccurrence | undefined;
+  const node = () => shown!;
   const publish = () => {
     const { groups } = sidebarTree({ pages: new Map<string, ChildPageState>(), totals: totals ? new Map([[key, totals]]) : undefined,
       pins: [], pinIds: [], listed: [parent], archived: [], flat: false, visible: true, closed: [],
       open: open ? [JSON.stringify(["all", "parent"])] : [], allMore: false, archiveMore: false });
     const node = groups.find(group => group.key === "all")!.roots[0]!;
+    shown = node;
     render(<AppSidebarOccurrence node={node} firstLoading={false} presentation={projectThread(node.row)} t={t} lang={lang}
       onFold={next => { open = next; publish(); }} />, host);
   };
@@ -1975,6 +1978,10 @@ it.each(["en", "ja"] as const)("renders independent child totals through fold an
     expect(label()).toContain(countLabel);
     expect(label()).toContain(active);
     expect(urgency()).toBe("running");
+    // A collapsed parent's awaiting total is a lower bound (Studio issue 558); a zero adds nothing, never "0+".
+    expect(node().awaiting).toEqual({ count: 0, exact: false });
+    expect(label()).not.toContain(t("sidebar.childrenAwaiting", { n: "0+" }));
+    expect(host.textContent).not.toContain("0+");
     for (const expanded of [true, false]) {
       act(() => fold().click());
       expect(fold().getAttribute("aria-expanded")).toBe(String(expanded));

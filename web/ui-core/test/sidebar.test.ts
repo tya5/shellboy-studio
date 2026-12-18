@@ -65,3 +65,17 @@ it.each([
   expect(root.awaiting).toEqual(awaiting);
   expect(root.urgency).toBe(urgency);
 });
+
+// Studio issue 558, A8: a collapsed parent counts only listed children, so its total is a lower bound; a leaf stays exact.
+it("child totals: a collapsed parent is a lower bound and a leaf is exact", () => {
+  const parent = summary("parent", { has_children: true });
+  const asking = summary("asking", { parent_thread_id: "parent", awaiting_named_count: 1 });
+  const quietParent = summary("quiet", { has_children: true });
+  const leaf = summary("leaf");
+  const tree = sidebarTree({ pages: new Map(), pins: [], pinIds: [], listed: [parent, asking, quietParent, leaf], archived: [], flat: false, visible: true, closed: [],
+    open: [], allMore: false, archiveMore: false });
+  const roots = new Map(tree.groups.find(band => band.key === "all")!.roots.map(node => [node.row.thread_id, node]));
+  expect(roots.get("parent")).toMatchObject({ expanded: false, awaiting: { count: 1, exact: false }, urgency: "awaiting" });
+  expect(roots.get("quiet")).toMatchObject({ awaiting: { count: 0, exact: false }, urgency: undefined });
+  expect(roots.get("leaf")).toMatchObject({ childAvailable: false, awaiting: { count: 0, exact: true }, urgency: undefined });
+});
