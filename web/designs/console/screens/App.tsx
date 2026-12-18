@@ -548,11 +548,10 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         disabled={context.prefs.value.navCollapsed} onWidth={sidebarWidth => context.setPrefs({ sidebarWidth })} />
       <AppSidebar narrow={narrow} showDestinations={showDestinations} dialog={dialog} t={t} closeRef={drawerClose} onClose={closeDrawer}
         destinations={remote ? [] : [conversationNav, inboxNav, ...moreItems]}
-        selection={remote ? undefined : <SidebarSelectionStart selection={threadSelection} />}
         appsHidden={!narrow && !!context.prefs.value.navCollapsed}
         apps={sidebarAppSlots(layout, context)}
         footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>}>
-        <ConsoleRegion name="leftSidebar" layout={layout} slots={{ "thread-tools": () => <AppThreadTools sidebar={sidebar} />, "thread-list": () => <AppThreadList sidebar={sidebar} /> }} context={context} close={closeDrawer} />
+        <ConsoleRegion name="leftSidebar" layout={layout} selection={remote ? undefined : <SidebarSelectionStart selection={threadSelection} />} slots={{ "thread-tools": () => <AppThreadTools sidebar={sidebar} />, "thread-list": () => <AppThreadList sidebar={sidebar} /> }} context={context} close={closeDrawer} />
       </AppSidebar>
       <main class="main">
         <ConsoleRegion name="header" layout={layout} context={context}>{!remote && route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? <PanelToggle t={t} opener={panelView.opener} /> : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">

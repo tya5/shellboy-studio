@@ -44,6 +44,30 @@ headers and WAI-ARIA APG Disclosure) and existing qualified Thread rows. No
 merged list or ordering across owners. Register composition in the catalogue,
 not in App.tsx. N-upstream enrollment is #444.
 
+## App placement (#575)
+
+An App leaf is a frameless top-level section: Studio adds no header, title or
+disclosure, and what the App draws is all it shows. The left sidebar's Threads
+section is the fixed heading ("Threads", `h2#sidebar-thread-list-heading`, focus
+target kept) with its selection menu plus `thread-tools`, `thread-list` and
+`remote-thread-list`. `SidebarParts` renders it through `Region`'s `runs`:
+each run of adjacent Threads parts is one `[data-sidebar-section="threads"]`
+element, and the heading belongs to the run holding the first Threads part in
+document order (a later run has none; layout validation is unchanged). An App,
+`awaiting` or a container between Threads parts starts a new run. `AppSidebar`
+no longer renders the heading, so a first-position App sits above it, under the
+fixed destinations.
+
+Position-dependent rendering, per region (inventory): the left sidebar lifts Apps
+that follow every other leaf (no containers) into the pinned `ShellPriority`
+slot, which keeps nav, heading and search at their required space; every other
+left-sidebar App renders inline in the scrolling flow. The right sidebar and main
+render an App inline where it is placed, with no pinned form (main only adds the
+`.main-region` wrapper once any node is not a plain part). The footer pins its
+Apps by region, after `connection-status`. The witness
+(`test/sidebar-app-containment.test.tsx`) covers an App at the first, a middle
+and the trailing position.
+
 ## Containers (#445)
 
 The region catalogue admits the complete tree before mounting anything. Left

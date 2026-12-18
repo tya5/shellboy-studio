@@ -21,13 +21,13 @@ export function sidebarAppSlots(layout: ConsoleLayout, context: DesignContext) {
 
 export function ConsoleRegion(props: { layout: ConsoleLayout; context: DesignContext } & (
   { name: "header"; children: ComponentChildren } |
-  { name: "leftSidebar"; slots: SidebarSlots; close(): void } |
+  { name: "leftSidebar"; slots: SidebarSlots; selection: ComponentChildren; close(): void } |
   { name: "main"; children: ComponentChildren; footer: ComponentChildren }
 )) {
   const { layout, context } = props;
   if (props.name === "header") return <>{props.children}</>;
   if (props.name === "leftSidebar") return <SidebarParts parts={usesSeparateSidebarSlots(layout) ? layout.leftSidebar.filter(node => !isApp(node)) : layout.leftSidebar}
-    slots={props.slots} close={props.close} context={context} />;
+    slots={props.slots} selection={props.selection} close={props.close} context={context} />;
   const t = context.model.t.value;
   const footerApps = layout.footer.filter(node => typeof node !== "string");
   const content = <Region nodes={layout.main} label={t("layout.container")} describe={() => ({ id: "route-content", label: t("layout.routeContent") })}
