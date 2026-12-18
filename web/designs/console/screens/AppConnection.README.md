@@ -15,9 +15,11 @@ chosen by the single priority function `bandNotice` in `app-connection-state`:
 
 1. an action error: `ThreadActions.feedback` (Thread menu, header, delete dialog)
    before `AppModel.actionError` (Stop, Interrupt, Retry, Archive, New, shell
-   actions). It persists until the person dismisses it or starts the next action
-   of the same owner (and is cleared by the owner's existing scope or route
-   reset). No timer retires it. A success publishes no text.
+   actions). It persists until the person dismisses it or it is replaced by the
+   next action's result from the same owner (a success clears it;
+   `ThreadActions` already clears it when it claims the next action), and is
+   cleared by the owner's existing scope or route reset. No timer retires it.
+   A success publishes no text.
 2. the launcher setup warning (while connected),
 3. the desktop diagnostic,
 4. a newer release the person has not dismissed.
@@ -26,7 +28,9 @@ Each fact is one short, ellipsized line with its full text in a Tooltip. A
 release adds the release link and Dismiss (this version); an error adds Dismiss.
 A setup warning or diagnostic adds **Startup details**, which opens the existing
 SetupWarning Section (with Copy details) in a WorkSheet; the band never grows to
-hold it. The App binding (`appBandNotice` in App.tsx) supplies the facts and the
+hold it. The sheet is the person's: it keeps the details it was opened with
+until the person closes it, even if the band fact changes underneath, and it
+never reopens on its own. The App binding (`appBandNotice` in App.tsx) supplies the facts and the
 dismiss/details bindings; the footer owns only layout and the sheet's open state.
 
 At phone width the slot shows the short text only, after the connection
