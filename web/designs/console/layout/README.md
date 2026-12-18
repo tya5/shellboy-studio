@@ -50,13 +50,26 @@ An App leaf is a frameless top-level section: Studio adds no header, title or
 disclosure, and what the App draws is all it shows. The left sidebar's Threads
 section is the fixed heading ("Threads", `h2#sidebar-thread-list-heading`, focus
 target kept) with its selection menu plus `thread-tools`, `thread-list` and
-`remote-thread-list`. `SidebarParts` renders it through `Region`'s `runs`:
-each run of adjacent Threads parts is one `[data-sidebar-section="threads"]`
-element, and the heading belongs to the run holding the first Threads part in
-document order (a later run has none; layout validation is unchanged). An App,
-`awaiting` or a container between Threads parts starts a new run. `AppSidebar`
-no longer renders the heading, so a first-position App sits above it, under the
-fixed destinations.
+`remote-thread-list`. `SidebarParts` renders it through `Region`'s `runs`.
+A **scope** is the top-level region or one branch of a tabs container. In each
+scope the first contiguous run of Threads parts is that scope's Threads section
+(`[data-sidebar-section="threads"]`) and gets the heading and selection menu; a
+later run in the same scope has none. An App, `awaiting` or a container between
+Threads parts starts a new run. So a tab page that holds Threads parts shows the
+heading at the top of its own run, and switching tabs never leaves Threads parts
+without their heading; a page without Threads parts has no heading. Layout
+validation is unchanged. `AppSidebar` no longer renders the heading, so a
+first-position App sits above it, under the fixed destinations.
+
+Only an exposed scope renders its heading (`visible && active`; inactive tab pages
+that stay mounted are hidden and render none). `#sidebar-thread-list-heading` and
+the leading shell extent belong to one heading at a time: the top-level scope's when
+it has a Threads run, otherwise the heading of the first tabs container that holds
+Threads parts (one of its pages is exposed at a time). Any other heading renders
+without the id. Focus: `visibleFocusTarget` skips a heading that is not exposed,
+and when no Threads heading is exposed (the active tab has none, or the list is
+hidden) the fallback falls through exactly as it does when the list is hidden;
+`App.tsx` adds no fallback of its own.
 
 Position-dependent rendering, per region (inventory): the left sidebar lifts Apps
 that follow every other leaf (no containers) into the pinned `ShellPriority`

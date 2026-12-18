@@ -178,8 +178,10 @@ App draws, and a heading is the App's own job.
 - `leftSidebar`: the Threads section is the heading "Threads" with its selection
   menu plus `thread-tools`, `thread-list` and `remote-thread-list`. Adjacent
   Threads parts form one section. An App, `awaiting` or a container placed
-  between them splits it; the heading belongs to the first part in file order,
-  so a later run has no heading of its own. An App or `awaiting` is a separate
+  between them splits it; the heading belongs to the first run, so a later run
+  has no heading of its own. In a `tabs` container each page is its own scope: a
+  page that holds Threads parts shows the heading at the top of its own Threads
+  run, and a page without Threads parts shows none. An App or `awaiting` is a separate
   top-level section: first in the list it appears under the fixed destinations
   and above the Threads heading; a middle App sits between Threads parts. Apps
   that follow every other leaf, with no containers among them, are pinned at the

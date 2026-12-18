@@ -72,3 +72,49 @@ it.each(Object.keys(cases) as (keyof typeof cases)[])("keeps an App leaf at the 
     host.remove(); fixture.model.dispose(); fixture.data.stop();
   }
 });
+
+it("gives each tab page that holds Threads parts its own heading, with the id on the exposed one only", async () => {
+  const fixture = await fixtureConversation({ nodes: [{ node_id: "one", kind: "user", excerpt: "Only one route" }], ownerResponds: call => !call.command.startsWith("apps.") });
+  const host = document.body.appendChild(document.createElement("div"));
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  const setPrefs = (patch: Partial<typeof prefs.value>) => { prefs.value = { ...prefs.value, ...patch }; };
+  const layoutFiles = createLayoutFiles(undefined, layoutFile => setPrefs({ layoutFile }), admitConsoleLayout);
+  const context = { model: fixture.model, prefs, designs: DESIGNS, setPrefs, layoutFiles, submitToken: async () => false };
+  const revision = "d".repeat(64);
+  const leftSidebar = [{ container: "tabs", children: [{ part: "awaiting" }, { part: "thread-tools" }, { part: "thread-list" }, { part: "remote-thread-list" }, app] }];
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ version: 1, regions: { ...defaultLayout.regions, leftSidebar } }), { headers: { etag: `"${revision}"` } })));
+  try {
+    await act(async () => render(<App context={context} />, host));
+    const availability = fixture.t.request("apps.availability", call => (call.args as { name: string }).name === "usage");
+    await act(() => layoutFiles.select("work", revision));
+    const asked = await availability;
+    const present = domPublication(host, () => !!host.querySelector('#thread-sidebar [role="tab"][aria-label="usage"]'));
+    try { act(() => fixture.t.ok(asked.id, { installed: true })); await present.promise; } finally { present.dispose(); }
+    const t = fixture.model.t.value;
+    const sidebar = host.querySelector<HTMLElement>("#thread-sidebar")!;
+    const tab = (name: string) => sidebar.querySelector<HTMLButtonElement>(`[role="tab"][aria-label="${name}"]`)!;
+    const headings = () => [...sidebar.querySelectorAll("#sidebar-thread-list-heading")];
+    const page = (name: string) => document.getElementById(tab(name).getAttribute("aria-controls")!)!;
+    const exposedPage = () => sidebar.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!;
+    // Threads parts are on two pages (tools and list): the heading is the first thing on the exposed one.
+    for (const name of [t("layout.threadTools"), t("owners.local")]) {
+      act(() => tab(name).click());
+      expect(headings(), `one heading with the id on the ${name} page`).toHaveLength(1);
+      expect(page(name).contains(headings()[0]!)).toBe(true);
+      expect(exposedPage().querySelector('section[data-sidebar-section="threads"] > .sidehead')).not.toBeNull();
+      expect(headings()[0]!.parentElement!.parentElement!.getAttribute("aria-labelledby")).toBe("sidebar-thread-list-heading");
+    }
+    // A page without Threads parts shows no heading, and the hidden pages keep none either.
+    act(() => tab("usage").click());
+    expect(headings()).toHaveLength(0);
+    expect(sidebar.querySelectorAll("h2")).toHaveLength(0);
+    // Back on a Threads page the heading returns with it.
+    act(() => tab(t("layout.threadTools")).click());
+    expect(headings()).toHaveLength(1);
+    expect(page(t("layout.threadTools")).contains(headings()[0]!)).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+    await act(async () => render(null, host));
+    host.remove(); fixture.model.dispose(); fixture.data.stop();
+  }
+});
