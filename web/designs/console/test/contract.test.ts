@@ -98,6 +98,10 @@ describe("the header fit rule", () => {
   it("is the only source of header height, for built-in themes and theme files alike", () => {
     expect(layout).not.toMatch(/custom-header-min/);
     expect(layout).not.toMatch(/max\(var\(--size-header\)/);
+    // No header row reads size-header itself: every height and min-height comes from a fit variable.
+    const reads = [...layout.matchAll(/(?:^|[;{\s])((?:min-)?(?:height|block-size|min-block-size)):[^;}]*var\(--size-header\)/g)];
+    expect(reads.map(m => m[0]), "header-row sizes read var(--size-header)").toEqual([]);
+    expect(layout).toMatch(/\.subview \.secnav-toolbar\{[^}]*min-block-size:var\(--header-fit-narrow\);block-size:var\(--header-fit-narrow\)/);
     expect(layout).toMatch(/\.top\{[^}]*height:var\(--header-fit-wide\)/);
     expect(layout).toMatch(/\.brand\{[^}]*height:var\(--header-fit-wide\)/);
     expect(layout).toMatch(/\.top\{height:calc\(var\(--header-fit-narrow\) \+ env\(safe-area-inset-top\)\)/);
