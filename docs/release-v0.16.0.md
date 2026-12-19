@@ -31,6 +31,7 @@ Changes since Studio v0.15.1.
 
 ### Sidebar, Inbox and right panel
 
+- In Studio v0.15.1, For you in the right panel and the questions for you in the Inbox always failed to load, and the question counts in the sidebar and on Inbox stayed empty. They load again ([#584](https://github.com/tya5/shellboy-studio/issues/584)).
 - Question counts come from one place, so the sidebar, the Inbox badge and the Inbox “You” divider agree. A count that is not fully read shows as a lower bound, such as “1+ need you” on a collapsed parent ([#558](https://github.com/tya5/shellboy-studio/issues/558)).
 - The Decisions tab is no longer blank when there is nothing to decide, and its badge also counts the requests this Thread owes a reply to ([#546](https://github.com/tya5/shellboy-studio/issues/546)).
 - A held message's Cancel no longer shows “Could not confirm the current state” during every Work refresh, and For you no longer shows Loading on every re-read ([#530](https://github.com/tya5/shellboy-studio/issues/530)).
@@ -50,6 +51,7 @@ Changes since Studio v0.15.1.
 
 ### Phone and accessibility
 
+- On a phone, the open sidebar drawer no longer shows a horizontal scrollbar under its list ([#583](https://github.com/tya5/shellboy-studio/issues/583)).
 - With touch, conversation row buttons and menu items are 44 px high. At 390 px the recovery reason is no longer squeezed to a few characters ([#548](https://github.com/tya5/shellboy-studio/issues/548), [#559](https://github.com/tya5/shellboy-studio/issues/559)).
 - Each screen has one main landmark and one page heading, and sidebar groups and Thread rows are named by the text they show, so screen readers and voice control match what you see. Headings follow one outline with no skipped levels, and the left sidebar's resize handle sits inside the sidebar landmark ([#559](https://github.com/tya5/shellboy-studio/issues/559), [#564](https://github.com/tya5/shellboy-studio/issues/564)).
 
@@ -93,6 +95,7 @@ Studio v0.15.1 からの変更点です。
 
 ### サイドバー、受信箱、右パネル
 
+- Studio v0.15.1 では、右パネルの「あなたへの依頼」と受信箱のあなた宛ての依頼が常に読み込めず、サイドバーと受信箱の依頼の数も表示されませんでした。再び読み込めるようになりました（[#584](https://github.com/tya5/shellboy-studio/issues/584)）。
 - 質問の数は 1 か所から求めるため、サイドバー、受信箱のバッジ、受信箱の「あなた」の区切りの数が一致します。すべてを読み込んでいない数は「1+ 件があなたを待っています」のように下限として表示します（折りたたんだ親など）（[#558](https://github.com/tya5/shellboy-studio/issues/558)）。
 - 判断タブは、判断することがないときも空白になりません。バッジは、このスレッドが返答すべき依頼も数えます（[#546](https://github.com/tya5/shellboy-studio/issues/546)）。
 - 保留中のメッセージの取り消しが、作業の一覧を更新するたびに「現在の状態を確認できませんでした」と表示されることはなくなりました。「あなた宛て」も、読み直すたびに「読み込み中」になることはなくなりました（[#530](https://github.com/tya5/shellboy-studio/issues/530)）。
@@ -112,6 +115,7 @@ Studio v0.15.1 からの変更点です。
 
 ### スマートフォンとアクセシビリティ
 
+- スマートフォンで開いたサイドバーの一覧の下に、横スクロールバーが表示されなくなりました（[#583](https://github.com/tya5/shellboy-studio/issues/583)）。
 - タッチ操作では、会話の行のボタンとメニューの項目の高さを 44 px にします。幅 390 px で、復旧の理由が数文字に押しつぶされることはなくなりました（[#548](https://github.com/tya5/shellboy-studio/issues/548)、[#559](https://github.com/tya5/shellboy-studio/issues/559)）。
 - 各画面にメインのランドマークとページの見出しを 1 つずつ置き、サイドバーのグループとスレッドの行は表示しているテキストで名前を付けます。スクリーンリーダーや音声操作で、見えているとおりに扱えます。見出しはレベルを飛ばさない 1 つの階層にそろえ、左のサイドバーの幅を変える境界はサイドバーのランドマークの中に置きます（[#559](https://github.com/tya5/shellboy-studio/issues/559)、[#564](https://github.com/tya5/shellboy-studio/issues/564)）。
 
