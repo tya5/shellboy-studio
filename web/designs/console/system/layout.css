@@ -89,7 +89,7 @@
 .tabbar .count{position:absolute;margin:0;top:6px;left:calc(50% + 8px)}
 
 .panel{position:absolute;top:var(--header-fit-wide);right:var(--space-16);z-index:20;width:min(320px,calc(100% - 2 * var(--space-16)));display:flex;flex-direction:column;gap:var(--space-12);padding:var(--space-16);border:1px solid var(--line-strong);border-radius:var(--radius);background:var(--panel)}
-.panel h3{margin:0;font:var(--type-label);font-weight:600}
+.panel :is(h2,h3){margin:0;font:var(--type-label);font-weight:600}
 .panel .opts{display:flex;flex-wrap:wrap;gap:var(--space-8)}
 
 .convo{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -111,10 +111,10 @@
 .details .panel-list section{min-width:0}
 .details .panel-detail{flex:1;min-height:0;overflow:auto}
 .details .panel-detail-head{display:flex;align-items:center;gap:var(--space-8);margin-bottom:var(--space-12)}
-.details .panel-detail-head h3{margin:0}
+.details .panel-detail-head :is(h2,h3){margin:0}
 .details [role=tablist]{flex:none}
 
-.details h3{margin:0;font:var(--type-body);font-weight:600}
+.details :is(h2,h3){margin:0;font:var(--type-body);font-weight:600}
 .details .cmd{display:flex;gap:var(--space-8);align-items:flex-start;font:var(--type-code);overflow-wrap:anywhere;min-width:0}
 
 .mon{flex:1;min-width:0;overflow:auto;padding:var(--space-16) var(--space-24);display:flex;flex-direction:column;gap:var(--space-16)}

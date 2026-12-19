@@ -22,7 +22,7 @@
 .section-heading{--section-action-lane:var(--size-row-action);display:grid;grid-template-columns:minmax(0,1fr) minmax(var(--section-action-lane),max-content);align-items:center;gap:var(--space-8);min-block-size:var(--size-row-action);margin-block-end:var(--space-4)}
 @container app (max-width:899px){.section-heading{--section-action-lane:var(--size-row-action-touch)}}
 .section-title{min-inline-size:0}
-.section-title > h3{margin:0;font:var(--type-label);font-weight:600;color:var(--fg);display:grid;grid-template-columns:minmax(0,1fr) var(--size-stable-numeral);align-items:baseline;gap:var(--space-8)}
+.section-title > :is(h2,h3){margin:0;font:var(--type-label);font-weight:600;color:var(--fg);display:grid;grid-template-columns:minmax(0,1fr) var(--size-stable-numeral);align-items:baseline;gap:var(--space-8)}
 .section-heading-label{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .section-heading .sect-count{font:var(--type-caption);color:var(--muted);font-variant-numeric:tabular-nums}
 .section-status{margin:0;font:var(--type-caption);color:var(--muted)}
@@ -41,7 +41,7 @@
 .section-drill-in-cue{display:flex;flex:none;margin-inline-start:auto}
 
 /* Values never participate in sizing the title beside them. */
-.section-title > h3 > span:first-child{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.section-title > :is(h2,h3) > span:first-child{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 
 

@@ -9,6 +9,8 @@ Use for the fixed conversation-panel sections, including Analytics and Settings.
 
 Do not use for route navigation or collapsible section headings.
 
+PanelTabs renders no heading element (#564). The selected tab names its panel through the tab itself and the `tabpanel`'s `aria-labelledby`; in icon-only mode the name beside the strip is plain text (`panel-tabs-heading`), so no second heading repeats it. The inspector's real outline place is its Sections: the Conversation inspector provides `HeadingLevel` 2, so each Section heading and each panel-detail heading is an `h2` under the shell's one `h1`.
+
 References: WAI-ARIA APG Tabs; VS Code Activity Bar icon rail.
 
 Styles: style.css in this directory

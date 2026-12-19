@@ -30,7 +30,7 @@ import { loadPrefs, savePrefs, type PrefStore } from '../../../ui-core/src/prefs
 import { App } from '../screens/App';
 
 /** layout.css as a browser applies it in a container of `width`; happy-dom does not evaluate container queries. */
-const automationHeadings = (host: HTMLElement) => [...host.querySelectorAll('#panel-page-thread h3, #panel-page-thread summary')] as HTMLElement[];
+const automationHeadings = (host: HTMLElement) => [...host.querySelectorAll('#panel-page-thread :is(h2,h3), #panel-page-thread summary')] as HTMLElement[];
 const groupLabel = (heading: HTMLElement) => heading.textContent?.trim().replace(/\s*\d+\+?$/, '') ?? '';
 const activityGroup = (host: HTMLElement, heading: string) => {
  const group = automationHeadings(host).find(node => groupLabel(node) === heading)?.closest('[role=region], section');
@@ -410,7 +410,7 @@ describe('right panel purpose',()=>{
    expect(services.textContent).toContain('echo service');
    expect(services.textContent).toContain('echo unnamed');
    await open('svc');
-   expect([...detail().querySelectorAll('h3')].map(node => node.textContent)).toContain('tracker');
+   expect([...detail().querySelectorAll('h2,h3')].map(node => node.textContent)).toContain('tracker');
    expect(fact(t('schedule.description'))).toBe('Tracks issues');
    expect(fact(t('schedule.command'))).toBe('echo service');
    expect(fact(t('schedule.endReason'))).toBe('explicit_stop');
@@ -1481,7 +1481,7 @@ describe('right panel purpose',()=>{
    act(() => f.t.ok(attachmentRead.id, {items:[]}));
    await observePublication(page, () => !!namedRegion(page, f.model.t.value('panel.attachments'))?.textContent?.includes(f.model.t.value('panel.emptyList')));
    expect(page.querySelector('[data-panel-row-id="b"]')).toBeNull();
-   expect(page.querySelector('[data-panel-detail] h3')?.textContent).toBe('添付'); // the open detail heading, not a list divider
+   expect(page.querySelector('[data-panel-detail] :is(h2,h3)')?.textContent).toBe('添付'); // the open detail heading, not a list divider
    expect(namedRegion(page, f.model.t.value("panel.attachments"))?.textContent).toContain(f.model.t.value("panel.emptyList"));
    await act(async()=>page.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    expect(document.activeElement).toBe(tabs.find(tab=>tab.dataset.panelTab==='outputs'));

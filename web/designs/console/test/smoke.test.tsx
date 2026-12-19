@@ -437,7 +437,7 @@ describe("Conversation right-panel activity", () => {
     act(() => t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }));
     await act(async () => settle(t, db));
     const sidebar = el.querySelector(".details")!;
-    const headings = [...sidebar.querySelectorAll("#panel-page-work h3")].map(node => text(node).replace(/\d+\+?$/, ""));
+    const headings = [...sidebar.querySelectorAll("#panel-page-work :is(h2,h3)")].map(node => text(node).replace(/\d+\+?$/, ""));
     expect(headings).toEqual(["Running", "Direct children"]);
     expect(text(sidebar)).not.toContain("This also stops this Run’s shells.");
     expect(text(sidebar)).toContain("test command");
@@ -447,7 +447,7 @@ describe("Conversation right-panel activity", () => {
     await act(async () => settle(t, db));
     expect(el.querySelector('#panel-page-work [data-panel-row-id="exec-1"]')).toBeNull();
     expect(el.querySelector('#panel-page-work [data-panel-row-id="m"]')).toBeNull();
-    expect([...el.querySelectorAll("#panel-page-work h3")].map(node => text(node).replace(/\d+\+?$/, ""))).toEqual(["Running", "Direct children"]);
+    expect([...el.querySelectorAll("#panel-page-work :is(h2,h3)")].map(node => text(node).replace(/\d+\+?$/, ""))).toEqual(["Running", "Direct children"]);
     model.dispose();
   });
 });
@@ -2018,7 +2018,7 @@ describe("Settings controls previously colocated with Threads", () => {
     const el = draw(made.model);
     await act(async () => { await settle(made.t, made.db); });
     expect(text(el)).toContain("Getting started");
-    expect(el.querySelector('.secnav-group[aria-label="Agent"] h3 svg')).toBeNull();
+    expect(el.querySelector('.secnav-group[aria-label="Agent"] h2 svg')).toBeNull();
     expect(text(el.querySelector('a[href="#/settings/instructions"]')!)).toBe("Instructions");
     const search = el.querySelector<HTMLInputElement>('.secnav-search input')!;
     expect(search.placeholder).toBe("Search settings");

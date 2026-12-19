@@ -86,7 +86,7 @@ const INVENTORY: Record<string, Record<string, { owner: string } | { callerSpeci
   },
   "section/list-section.css": {
     ".section-heading-label": { callerSpecific: "Section heading; carries its own title" },
-    ".section-title > h3 > span:first-child": { callerSpecific: "Section heading" },
+    ".section-title > :is(h2,h3) > span:first-child": { callerSpecific: "Section heading" },
     ".section-storage-facts > span": { owner: "Section.tsx:storage.unavailable" },
   },
 };

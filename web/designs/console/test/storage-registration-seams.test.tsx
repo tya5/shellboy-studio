@@ -43,7 +43,7 @@ it.each([
   const { host, close } = mount(<StudioStorage model={{ t: signal(t), data: { connection: signal<ConnectionState>("open"), rescue, link: { call } } }} />);
   try {
     const opener = findButton(host, t("studioStorage.deleteGroup", { group: t("studioStorage.rescue") }));
-    const heading = [...host.querySelectorAll("h3")].find(node => node.textContent === t("studioStorage.title"))!;
+    const heading = [...host.querySelectorAll("h2,h3")].find(node => node.textContent === t("studioStorage.title"))!;
     click(opener);
     expect(completeDelete).toBeUndefined();
     expect(document.activeElement).toBe(findButton(sheet(host), t("core.cancel")));

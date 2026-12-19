@@ -276,7 +276,7 @@ describe("Section heading lanes (issue 551)", () => {
     const css = systemSources["../system/section/list-section.css"] ?? "";
     const rules = new Map(css.split(/\r?\n/).map(line => line.match(/^([^{@/]+)\{(.*)\}$/)).filter(m => m !== null).map(m => [m[1]!, m[2]!]));
     expect(rules.get(".section-heading")).toContain("display:grid;grid-template-columns:minmax(0,1fr) minmax(var(--section-action-lane),max-content)");
-    expect(rules.get(".section-title > h3")).toContain("display:grid;grid-template-columns:minmax(0,1fr) var(--size-stable-numeral)");
+    expect(rules.get(".section-title > :is(h2,h3)")).toContain("display:grid;grid-template-columns:minmax(0,1fr) var(--size-stable-numeral)");
     expect(css).toMatch(/@container app \(max-width:899px\)\{\.section-heading\{--section-action-lane:var\(--size-row-action-touch\)\}\}/);
   });
 });
@@ -322,4 +322,12 @@ it("gives an inline Markdown image a fixed 16:9 box, never its natural size (#58
   // The width is the token, defined once for every theme; no literal width.
   expect(systemSources["../system/tokens/console.css"]).toMatch(/--size-image-inline:\s*480px/);
   expect(inline).not.toMatch(/(?:inline|block)-size:[^;]*\d+px/);
+});
+
+it("keeps the inspector's outline place in one owner: PanelTabs renders no heading of its own (#564)", () => {
+  const source = systemSources["../system/components/PanelTabs/index.tsx"]!;
+  expect(source, "the selected tab's name is text beside the tab strip, not a second heading").not.toMatch(/<h[1-6][\s>]/);
+  const section = systemSources["../system/section/Section.tsx"]!;
+  expect(section, "a Section heading takes its level from HeadingLevel").toContain("<Heading ");
+  expect(section).not.toMatch(/<h[1-6][\s>]/);
 });

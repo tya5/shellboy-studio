@@ -61,7 +61,7 @@ export function PanelTabs(props: {
       <div ref={fullRow} class="panel-tabs-row">{measureItems()}</div>
       <div ref={activeRow} class="panel-tabs-row" data-labels="active">{measureItems()}</div>
     </div> : null}
-    {!props.rail && props.placement !== "sheet" && activeLabel ? <h2 class="panel-tabs-heading">{props.label} · {activeLabel}</h2> : null}
+    {!props.rail && props.placement !== "sheet" && activeLabel ? <div class="panel-tabs-heading">{props.label} · {activeLabel}</div> : null}
     <div class={`panel-tabs${props.rail ? " panel-tabs-rail" : " panel-tabs-row"}`} data-labels={props.rail ? undefined : labels} data-text-required={textRequired || undefined} role="tablist" aria-label={props.label} aria-orientation={props.rail ? "vertical" : "horizontal"} onKeyDown={event => {
     const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")];
     const index = tabs.indexOf(event.target as HTMLButtonElement);

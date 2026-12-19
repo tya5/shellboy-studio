@@ -22,9 +22,9 @@ export function AppFrame({ collapsed, shellRef, style, children }: { collapsed?:
   return <div class={collapsed ? "shell nav-collapsed" : "shell"} style={style} ref={shellRef}>{children}</div>;
 }
 
-export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onClose, destinations, children, apps, appsHidden, footer }: {
+export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onClose, destinations, children, apps, appsHidden, footer, separator }: {
   narrow: boolean; showDestinations: boolean; dialog: ComponentProps<"dialog">; t: Translate; closeRef: Ref<HTMLButtonElement>; onClose(): void;
-  destinations: readonly (Omit<ComponentProps<typeof NavItem>, "onSelect"> & { key: string })[]; children: ComponentChildren; apps?: ComponentChildren; appsHidden?: boolean; footer: ComponentChildren;
+  destinations: readonly (Omit<ComponentProps<typeof NavItem>, "onSelect"> & { key: string })[]; children: ComponentChildren; apps?: ComponentChildren; appsHidden?: boolean; footer: ComponentChildren; separator?: ComponentChildren;
 }) {
   const content = <>
     <div class="side-body">
@@ -42,6 +42,7 @@ export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onCl
     </ShellPriority>
     </div>
     {footer}
+    {separator}
     {narrow ? <ModalOverlaySlot /> : null}
   </>;
   const attributes = { id: "thread-sidebar", class: "side", "aria-label": t("threads.title") };

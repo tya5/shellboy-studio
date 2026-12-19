@@ -25,7 +25,7 @@ export function expectSectionAnatomy(scope: ParentNode, minimum: number) {
       expect(child instanceof Element && child.matches('[data-section-body], [data-section-slot="heading"], button[data-section-slot="back"], [data-section-slot="blocked-notice"]')).toBe(true);
     }
     expect(section.getAttribute("aria-label")).toBeTruthy();
-    expect(section.querySelectorAll(':scope > [data-section-slot="heading"] h3')).toHaveLength(1);
+    expect(section.querySelectorAll(':scope > [data-section-slot="heading"] :is(h2,h3)')).toHaveLength(1);
     expectHeadingLanes(section.querySelector<HTMLElement>(':scope > [data-section-slot="heading"]')!);
     expect(section.querySelector("section")).toBeNull();
     expect(section.parentElement?.closest("section[data-section]")).toBeNull();
