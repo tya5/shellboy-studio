@@ -586,17 +586,21 @@ export function StepView({ model, step, display, openPolicy = CANONICAL_CASES.to
   }, [model, open, step.executionId, step.savedResult, display.detailPolicy]);
   const readable = display.detailPolicy === "actual-safe-typed" || display.detailPolicy === "existing-shell-output";
   const threadContext = model.handle.value?.context;
-  // Only a Shellboy shell has a full command to fetch.
-  const needCommand = !step.savedResult && (step.commandTruncated || !step.command);
+  // A shell's full command comes from shell.get; a delegated call's from Core's display outline of its saved call.
+  const needCommand = step.commandTruncated || !step.command;
   const fullCommand = full?.id === step.executionId ? full.command : undefined;
+  const callNode = step.savedCall?.nodeId, callId = step.savedCall?.callId;
   useEffect(() => {
     if (!open || !readable || !needCommand || fullCommand || !threadContext) return;
     const cancel = new Cancel();
-    void model.ops.shellCommand(threadContext, step.executionId, { cancel }).then(out => {
+    const read = callNode && callId
+      ? model.ops.savedCallCommand(threadContext, callNode, callId, { cancel })
+      : model.ops.shellCommand(threadContext, step.executionId, { cancel });
+    void read.then(out => {
       if (out.ok && !cancel.cancelled) setFull({ id: step.executionId, command: out.value });
     });
     return () => cancel.cancel();
-  }, [model, open, readable, needCommand, fullCommand, step.executionId, threadContext]);
+  }, [model, open, readable, needCommand, fullCommand, step.executionId, callNode, callId, threadContext]);
   // History links carry no exit code; the shell.list fact merged into the step does.
   const merged:WorkElementDisplay=display.state&&display.state.source==="wire"&&step.exitCode!==undefined&&step.status!==undefined?{...display,state:{...display.state,executionStatus:step.status,exitCode:step.exitCode}}:display;
   const formatted=formatWorkElementDisplay(merged);

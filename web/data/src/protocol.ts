@@ -877,6 +877,8 @@ export interface HistoryWindowResult {
   placement?: HistoryWindowPlacement;
 }
 export interface HistoryReadArgs {
+  /** Ask for the owner's display outline of the node's tail extent (Core's display read). */
+  display?: { readonly position: { readonly kind: "tail" } };
   end_message_only?: boolean;
   parts?: boolean;
   encoding?: string;
