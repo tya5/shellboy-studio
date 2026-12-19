@@ -288,7 +288,7 @@ export class AppModel {
     return this.connection.value === "connected" && owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
   });
   /** Stop and Retry for the selected Thread (`threadControls`): every surface for it reads this. */
-  readonly controls: ReadonlySignal<ThreadControls>;
+  readonly controls: ReadonlySignal<ThreadControls | undefined>;
   readonly recovery: ReadonlySignal<RecoveryProjection | undefined>;
   readonly work: ReadonlySignal<WorkRegions>;
 
@@ -547,13 +547,14 @@ export class AppModel {
     // The open Thread's own facts: its row-cache activity (read by ID, in the list or not), its execution
     // image, and thread.get. The merged attention mark is not consulted: an open question must not hide recovery.
     this.controls = computed(() => {
-      const summary = this.selectedRow.value?.summary;
+      const threadId = this.selectedId.value;
+      if (threadId === undefined) return undefined;
       // thread.get is evidence only where this tab reads it: the open Thread's handle. Without one, the summary alone.
       const handle = this.handle.value;
-      const detail = handle && handle.context.threadId === this.selectedId.value ? handle.detail.value.value ?? "reading" : undefined;
-      return threadControls({ summary, execution: this.selectedExecution.value, detail, ownerId: this.connectedOwnerId.value });
+      const detail = handle && handle.context.threadId === threadId ? handle.detail.value.value ?? "reading" : undefined;
+      return threadControls({ threadId, summary: this.selectedRow.value?.summary, execution: this.selectedExecution.value, detail, ownerId: this.connectedOwnerId.value });
     });
-    this.recovery = computed(() => this.controls.value.recovery);
+    this.recovery = computed(() => this.controls.value?.recovery);
     this.selectedStep = computed(() => {
       const id = this.selectedStepId.value;
       if (!id) return undefined;

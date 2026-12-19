@@ -13,7 +13,7 @@ import type { MenuEntry } from "./Menu";
  */
 export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "controls">, row: ThreadSummary, onDelete: (row: ThreadSummary, opener: HTMLElement | null) => void, actions: Pick<ThreadActions, "run" | "claimFeedback"> & { scope: Pick<ThreadActions["scope"], "admit"> }, opts?: { onEditTags?: (opener: HTMLElement | null) => void; onMove?: (opener: HTMLElement | null) => void }): MenuEntry[] {
   const archived = row.archived_at !== undefined;
-  const controls = model.selectedId.value === row.thread_id ? model.controls.value : threadControls({ summary: row, ownerId: undefined });
+  const controls = (model.selectedId.value === row.thread_id ? model.controls.value : undefined) ?? threadControls({ threadId: row.thread_id, summary: row, ownerId: undefined });
   const refused = "reason" in controls.retry && controls.retry.reason === "recovery.continue";
   type Result = { ok: boolean; error?: { message: string } };
   // A success publishes nothing: the row, list or status shows the result (Studio 552).
