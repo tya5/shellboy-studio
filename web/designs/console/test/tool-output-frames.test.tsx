@@ -293,7 +293,10 @@ it('does not reread saved shell facts for live frames or a History hint with unc
     capabilities: ['history.window', 'live.text'],
     schedule: publish => publishes.push(publish),
     configure(db) {
-      db.history.lead = Array.from({ length: 1200 }, (_, i) => ({
+      // shell.list is renewed only when the accepted execution cut changes, never by the conversation's
+      // length, so two saved messages before the tool hold the guarantee. 1200 only multiplied the render
+      // work per frame, so the test's time followed machine load up to the 15 s limit (Studio #574).
+      db.history.lead = Array.from({ length: 2 }, (_, i) => ({
         node_id: `saved-${i}`, kind: 'user', items: [{ kind: 'text', item_identity: `message-${i}`, text: `Saved ${i}`, text_complete: true }],
       }));
       db.history.lead.push({ node_id: 'tool', kind: 'assistant_response', items: [{ kind: 'tool_call', item_identity: 'call', execution_ids: ['exec-1'] }], executions: [{ execution_id: 'exec-1', kind: 'shell', state: 'running' }] });
@@ -305,7 +308,7 @@ it('does not reread saved shell facts for live frames or a History hint with unc
   try {
     await act(async () => { render(<Conversation model={model} />, host); await settle(t, db); });
     const reader = model.longReader.peek()!;
-    expect(reader.total).toBe(1201);
+    expect(reader.total).toBe(3);
     const reads = t.calls('shell.list').length;
     expect(reads).toBeGreaterThan(0);
     for (let offset = 0; offset < 20; offset++) {
