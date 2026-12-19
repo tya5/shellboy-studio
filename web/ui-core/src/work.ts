@@ -20,6 +20,23 @@ export function toolLabel(description: string | undefined, command: string | und
   return description?.trim() || command?.trim() || fallback;
 }
 
+/**
+ * Core delivers held messages by the receipt's `created_at`, then its rowid (control/revisit.rs,
+ * turn_interrupt.rs, thread_header.rs: `ORDER BY created_at,rowid`). The Work page is ordered by latest
+ * activity instead and carries `created_at` but not the rowid, so `created_at` is the order key it gives.
+ * Core writes it as UTC RFC 3339 with a variable fraction, so the key is the instant and the fraction
+ * to nanoseconds. A message without a readable key keeps its page position after the keyed ones.
+ */
+function sendKey(createdAt: string | undefined): readonly [number, string] | undefined {
+  const parts = createdAt ? /^(.+T\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(Z|[+-]\d\d:\d\d)$/.exec(createdAt) : null;
+  const instant = parts ? Date.parse(`${parts[1]}${parts[3]}`) : NaN;
+  return Number.isFinite(instant) ? [instant, (parts![2] ?? "").padEnd(9, "0")] : undefined;
+}
+function compareSendKeys(a: readonly [number, string] | undefined, b: readonly [number, string] | undefined): number {
+  if (!a || !b) return a ? -1 : b ? 1 : 0;
+  return a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
+}
+
 /** Only classified facts on this bounded page. Private: every reader takes `threadWork`. */
 function workRegions(page: Page<WorkItem> | undefined, shells: ReadonlyMap<string, ShellEntry>, shellSummary: string, savedMessageIds: ReadonlySet<string> = new Set(), messageBodies: ReadonlyMap<string, string> = new Map()): WorkRegions {
   const running: WorkRow[] = [];
@@ -38,6 +55,8 @@ function workRegions(page: Page<WorkItem> | undefined, shells: ReadonlyMap<strin
       pending.push({ id: item.message_id, state: item.state, startedAt: item.created_at ?? undefined, label: label.replace(/\s+/g, " ").trim().slice(0, 512) });
     }
   }
+  // Held messages in send order, the order Core delivers them (Studio 585).
+  pending.sort((a, b) => compareSendKeys(sendKey(a.startedAt), sendKey(b.startedAt)));
   return { running, pending, coverage, ...(stopSettlementFailure ? { stopSettlementFailure } : {}) };
 }
 
@@ -63,7 +82,8 @@ export interface WorkSubject {
 
 export interface ThreadWork extends WorkRegions, WorkSubject {
   readonly modelStep?: { readonly model?: string | undefined };
-  /** The held messages: the held row, the Work tab's Pending rows and the pending part of its badge. */
+  /** The held messages in send order, oldest first: the held row (its newest is the last), the Work tab's
+   * Pending rows and the pending part of its badge. */
   readonly held: WorkSubject & { readonly rows: readonly WorkRow[] };
 }
 

@@ -142,3 +142,22 @@ describe("one Work projection per Thread", () => {
     } finally { model.dispose(); }
   });
 });
+
+// Studio 585: held messages are in send order, the order Core delivers them (`created_at`, then rowid),
+// though the Work page arrives newest activity first.
+describe("held messages in send order", () => {
+  const message = (id: string, created_at?: string) => ({ kind: "message", id, thread_id: "t", message_id: id, state: "held", excerpt: id, ...(created_at ? { created_at } : {}) });
+  it("orders the held rows oldest first from Core's created_at, whatever the page order", () => {
+    // Core's page: latest activity first. Fractions vary in length, as chrono's to_rfc3339 writes them.
+    const page = { items: [
+      message("third", "2026-12-19T09:00:01.5+00:00"),
+      message("unkeyed"),
+      message("second", "2026-12-19T09:00:01.25+00:00"),
+      message("first", "2026-12-19T09:00:01.000000007+00:00"),
+    ] };
+    const work = threadWork({ read: { value: page }, shells: new Map(), shellSummary: "Shell execution", connected: true });
+    expect(work.held.rows.map(row => row.id)).toEqual(["first", "second", "third", "unkeyed"]);
+    // One order for every reader: the Work tab's Pending rows are the held rows.
+    expect(work.pending).toBe(work.held.rows);
+  });
+});

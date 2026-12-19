@@ -104,3 +104,33 @@ it.each(['connected', 'disconnected-retained', 'partial', 'failed'] as const)('s
   expect(section.dataset.sectionState).toBe(scenario === 'connected' || scenario === 'partial' ? 'ready' : 'stale');
  } finally { vi.unstubAllGlobals(); render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
+
+// Studio 585: the Work tab lists held messages in send order (oldest on top, the next to be delivered),
+// and the held row shows the newest, from the one projection, though Core's page is newest activity first.
+it('lists held messages oldest first in Work and shows the newest in the held row', async () => {
+ const original = ResizeObserver;
+ vi.stubGlobal('ResizeObserver', class extends original {
+  constructor(private readonly callback: ResizeObserverCallback) { super(callback); }
+  override observe(node: Element) { if (node.matches('[data-panel-root]')) this.callback([], this); }
+ });
+ const message = (n: number, created_at: string) => ({ kind: 'message', id: `held-${n}`, message_id: `held-${n}`, thread_id: 'lead', state: 'held', excerpt: `Held message ${n}`, created_at });
+ const f = await fixtureModel({ route: 'conversation', threadId: 'lead', capabilities: ['history.window'], ownerResponds: () => true, configure(db) {
+  db.threads.lead = summary('lead', { ...db.threads.lead, state: 'waiting', activity: 'waiting' });
+  // Core's Work page order: latest activity first.
+  db.work.lead = [message(3, '2026-12-19T09:00:03+00:00'), message(1, '2026-12-19T09:00:01+00:00'), message(2, '2026-12-19T09:00:02+00:00')];
+  for (const n of [1, 2, 3]) db.bodies[`held-${n}`] = `Held message ${n}`;
+ } });
+ const host = document.createElement('div'); document.body.append(host);
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
+ try {
+  Object.defineProperty(host, 'clientWidth', { configurable: true, value: 1280 });
+  await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+  vi.unstubAllGlobals();
+  const section = host.querySelector<HTMLElement>(`#panel-page-work section[aria-label="${f.model.t.value('panel.liveWork')}"]`)!;
+  const text = section.textContent ?? '';
+  const at = [1, 2, 3].map(n => text.indexOf(`Held message ${n}`));
+  expect(at.every(position => position >= 0)).toBe(true);
+  expect([...at].sort((a, b) => a - b)).toEqual(at);
+  expect(host.querySelector('[data-conversation-row="held"] [data-status-description]')?.textContent).toBe('Held message 3');
+ } finally { vi.unstubAllGlobals(); render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});
