@@ -812,7 +812,7 @@ describe('right panel purpose',()=>{
    const detailReads = f.t.calls('thread.get').length;
    act(() => publish(select.selection, 'wait-run'));
    await observePublication(f.host, () => menu() !== null);
-   expect(f.model.selectedTurn.value).toBe('live-turn');
+   expect(f.model.controls.value.interruptTurn).toEqual({ turnId: 'live-turn' });
    expect(f.t.calls('thread.get')).toHaveLength(detailReads);
    await interact(() => menu()!.click());
    await interact(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
@@ -824,7 +824,7 @@ describe('right panel purpose',()=>{
    expect((await stop).args).toMatchObject({run_id:'wait-run'});
    act(() => publish(select.selection, null));
    await observePublication(f.host, () => menu() === null);
-   expect(f.model.selectedTurn.value).toBeNull();
+   expect(f.model.controls.value.interruptTurn).toEqual({ reason: 'action.stopRefused' });
    act(() => f.t.push({t:'execution_selection', selection:select.selection, owned:false}));
    await observePublication(f.host, () => menu() !== null);
    expect(f.model.details.value?.run_id).toBe('run-1');
@@ -832,7 +832,7 @@ describe('right panel purpose',()=>{
    const renewed = f.t.sent.filter(frame => frame.t === 'execution_select').at(-1);
    expect(renewed).toMatchObject({thread_id:'lead',selection:select.selection + 1});
    act(() => publish(select.selection, 'retired-run'));
-   expect(f.model.selectedTurn.value).toBeUndefined();
+   expect(f.model.controls.value.interruptTurn).toEqual({ reason: 'recovery.retryChecking' });
   } finally { f.model.dispose(); f.data.stop(); }
  });
 

@@ -6,7 +6,7 @@ import { render } from "preact";
 import { useReducer, useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { activityLabel, statusLabel, translator } from "../../../ui-core/src";
+import { activityLabel, statusLabel, threadControls, translator } from "../../../ui-core/src";
 import { fixtureConversation } from "../../../ui-core/test/fixture";
 import { SavedConversationItems } from "../screens/Conversation";
 import { conversationViewport } from "../screens/conversationViewport";
@@ -108,7 +108,7 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
     </>;
   }
   const headerModel: Parameters<typeof ThreadHeader>[0]["model"] = {
-    t: model.t, data: model.data, selectedId: signal("lead"), recovery: signal(undefined),
+    t: model.t, data: model.data, selectedId: signal("lead"), controls: signal(threadControls({ summary: summary("lead", { title: "Lead" }), ownerId: undefined })),
     selectedRow: signal({ summary: summary("lead", { title: "Lead" }), status: undefined, depth: 0, childCount: 0,
       parentTitle: undefined, attention: undefined, awaiting: undefined }),
   };

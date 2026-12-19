@@ -51,7 +51,7 @@ import { ConnectionSetup } from "./setup";
 import { type PendingAdapter } from "./pending";
 import { HumanInbox } from "../../data/src";
 import { formatRoute, type Route, type ViewName } from "./route";
-import { isThreadRecovery } from "./status"
+import { threadControls, type RecoveryProjection, type RecoveryRunTarget, type ThreadControls } from "./status"
 import { projectThread, threadTree, type ThreadPresentation, type ThreadRow } from "./threads"
 import { contextFacts, needsConnectionSetup, recoveryFacts, isRefusal, type ContextFacts, type RecoveryFacts } from "./usage";
 
@@ -84,13 +84,6 @@ export function admitPanelIntent(id: string, action: PanelAction, source: "pendi
 type PanelFailure = { disposition: "failed" | "unconfirmed"; error: string; field?: string | undefined };
 
 
-export type RecoveryRunTarget = { ownerId: string; runId: string };
-type RetryUnavailable = "recovery.continue" | "recovery.retryStopping" | "recovery.retryChecking" | "action.retryNoRun" | "recovery.retryNotReady" | "recovery.retryDisconnected";
-type RecoveryProjection = RecoveryFacts & {
-  retry: { target: RecoveryRunTarget } | { reason: RetryUnavailable };
-  stop?: RecoveryRunTarget;
-  changeModel?: { ownerId: string; threadId: string };
-};
 
 function sameRecoveryRun(current: RecoveryRunTarget | undefined, target: RecoveryRunTarget): boolean {
   return current?.ownerId === target.ownerId && current.runId === target.runId;
@@ -276,10 +269,6 @@ export class AppModel {
     return id ? this.executionFor(id) : undefined;
   });
 
-  readonly selectedTurn = computed(() => {
-    const selection = this.selectedExecution.value;
-    return selection ? selection.execution?.turn_id : this.details.value?.turn_id;
-  });
 
   readonly handle = computed(() => this.selection.value.active?.handle);
   /** The long-thread reader, while the owner reads by position by position and the Conversation is open. */
@@ -293,8 +282,14 @@ export class AppModel {
   readonly selectedRow: ReadonlySignal<ThreadRow | undefined>;
   readonly conversation: ReadonlySignal<ConversationRow[]>;
   readonly context: ReadonlySignal<ContextFacts | undefined>;
+  /** The connected owner instance an action targets, else undefined. */
+  readonly connectedOwnerId = computed(() => {
+    const owner = this.data.owner.value;
+    return this.connection.value === "connected" && owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
+  });
+  /** Stop and Retry for the selected Thread (`threadControls`): every surface for it reads this. */
+  readonly controls: ReadonlySignal<ThreadControls>;
   readonly recovery: ReadonlySignal<RecoveryProjection | undefined>;
-  readonly canStop: ReadonlySignal<boolean>;
   readonly work: ReadonlySignal<WorkRegions>;
 
   private readonly shellActivity: ShellActivity;
@@ -549,34 +544,16 @@ export class AppModel {
     this.rowMarks = marks.value;
     this.disposers.push(marks.close);
     this.context = computed(() => contextFacts(this.details.value));
-    // The open Thread's own facts: its row-cache activity (read by ID, in the list or not) and thread.get.
-    // The merged attention mark is not consulted: an open question must not hide recovery.
-    this.recovery = computed<RecoveryProjection | undefined>(() => {
-      const row = this.selectedRow.value?.summary;
-      const selection = this.selectedExecution.value;
-      const execution = selection?.execution;
-      const retryReady = execution ? execution.recovering : isThreadRecovery(row?.activity);
-      if (execution ? !retryReady : row?.state !== "recovery_wait" && !retryReady) return undefined;
-      const details = this.details.value;
-      const current = selection ? execution : details && details.thread_id === row?.thread_id ? details : undefined;
-      const owner = this.data.owner.value;
-      const ownerId = this.connection.value === "connected" && owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
-      const runId = current?.run_id;
-      const stop = ownerId !== undefined && runId ? { ownerId, runId } : undefined;
-      const facts = recoveryFacts(current);
-      // A policy refusal is never retried blindly; the person continues with a new instruction (#566).
-      const retry: RecoveryProjection["retry"] = isRefusal(facts) ? { reason: "recovery.continue" } : stop && retryReady ? { target: stop } : {
-        reason: row?.activity === "stopping" ? "recovery.retryStopping"
-          : ownerId === undefined ? "recovery.retryDisconnected"
-          : !current ? "recovery.retryChecking" : !runId ? "action.retryNoRun" : "recovery.retryNotReady",
-      };
-      return { message: undefined, hint: undefined, ...facts, retry, stop,
-        changeModel: ownerId !== undefined && current ? { ownerId, threadId: current.thread_id } : undefined };
+    // The open Thread's own facts: its row-cache activity (read by ID, in the list or not), its execution
+    // image, and thread.get. The merged attention mark is not consulted: an open question must not hide recovery.
+    this.controls = computed(() => {
+      const summary = this.selectedRow.value?.summary;
+      // thread.get is evidence only where this tab reads it: the open Thread's handle. Without one, the summary alone.
+      const handle = this.handle.value;
+      const detail = handle && handle.context.threadId === this.selectedId.value ? handle.detail.value.value ?? "reading" : undefined;
+      return threadControls({ summary, execution: this.selectedExecution.value, detail, ownerId: this.connectedOwnerId.value });
     });
-    this.canStop = computed(() => {
-      const selection = this.selectedExecution.value;
-      return selection ? !!selection.execution?.run_id : this.details.value?.run_id !== undefined;
-    });
+    this.recovery = computed(() => this.controls.value.recovery);
     this.selectedStep = computed(() => {
       const id = this.selectedStepId.value;
       if (!id) return undefined;
