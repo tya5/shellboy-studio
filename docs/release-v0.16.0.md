@@ -20,6 +20,7 @@ Changes since Studio v0.15.1.
 
 ### Threads run by an external agent
 
+- Each tool the agent runs shows as its own row in the tool group, titled by the call's description, else its main argument (such as the command or file path), else the tool name. The row shows completed once its result is saved, with no exit code. Opening it shows the saved result in the same output box as a shell, and the full command with Copy when Core has it ([#571](https://github.com/tya5/shellboy-studio/issues/571)).
 - While the agent works, text written after its tool calls streams as it arrives. Before, it appeared only when the Turn ended. The text of pending messages in Work no longer blanks while Work refreshes ([#529](https://github.com/tya5/shellboy-studio/issues/529)).
 - When an agent's Turn fails, recovery shows Core's reason: the input is not supported, the agent stopped (with its stop reason), or an agent error (with its code). After the agent refuses by its own policy, Retry is not offered ([#566](https://github.com/tya5/shellboy-studio/issues/566)).
 
@@ -50,7 +51,7 @@ Changes since Studio v0.15.1.
 ### Phone and accessibility
 
 - With touch, conversation row buttons and menu items are 44 px high. At 390 px the recovery reason is no longer squeezed to a few characters ([#548](https://github.com/tya5/shellboy-studio/issues/548), [#559](https://github.com/tya5/shellboy-studio/issues/559)).
-- Each screen has one main landmark and one page heading, and sidebar groups and Thread rows are named by the text they show, so screen readers and voice control match what you see ([#559](https://github.com/tya5/shellboy-studio/issues/559)).
+- Each screen has one main landmark and one page heading, and sidebar groups and Thread rows are named by the text they show, so screen readers and voice control match what you see. Headings follow one outline with no skipped levels, and the left sidebar's resize handle sits inside the sidebar landmark ([#559](https://github.com/tya5/shellboy-studio/issues/559), [#564](https://github.com/tya5/shellboy-studio/issues/564)).
 
 ### For agents
 
@@ -81,6 +82,7 @@ Studio v0.15.1 からの変更点です。
 
 ### 外部エージェントが実行するスレッド
 
+- エージェントが実行するツールは、ツールのまとまりの中に 1 つずつ行として表示します。行の名前は呼び出しの説明、なければ主な引数（コマンドやファイルのパスなど）、なければツール名です。結果が保存されると完了と表示し、終了コードは表示しません。行を開くと、保存された結果をシェルと同じ出力の枠に表示し、Core が全文を持っている場合はコマンドの全文とコピーを表示します（[#571](https://github.com/tya5/shellboy-studio/issues/571)）。
 - エージェントの作業中、ツール呼び出しの後に書かれたテキストが届いた順に表示されます。これまではターンが終わるまで表示されませんでした。作業の一覧を更新している間に、保留中のメッセージのテキストが消えることもなくなりました（[#529](https://github.com/tya5/shellboy-studio/issues/529)）。
 - エージェントのターンが失敗したとき、復旧の画面に Core が示す理由を表示します。入力を受け付けられない、エージェントが停止した（停止の理由付き）、エージェントのエラー（エラーコード付き）のいずれかです。エージェントが自身の方針で拒否した場合は、再試行を表示しません（[#566](https://github.com/tya5/shellboy-studio/issues/566)）。
 
@@ -111,7 +113,7 @@ Studio v0.15.1 からの変更点です。
 ### スマートフォンとアクセシビリティ
 
 - タッチ操作では、会話の行のボタンとメニューの項目の高さを 44 px にします。幅 390 px で、復旧の理由が数文字に押しつぶされることはなくなりました（[#548](https://github.com/tya5/shellboy-studio/issues/548)、[#559](https://github.com/tya5/shellboy-studio/issues/559)）。
-- 各画面にメインのランドマークとページの見出しを 1 つずつ置き、サイドバーのグループとスレッドの行は表示しているテキストで名前を付けます。スクリーンリーダーや音声操作で、見えているとおりに扱えます（[#559](https://github.com/tya5/shellboy-studio/issues/559)）。
+- 各画面にメインのランドマークとページの見出しを 1 つずつ置き、サイドバーのグループとスレッドの行は表示しているテキストで名前を付けます。スクリーンリーダーや音声操作で、見えているとおりに扱えます。見出しはレベルを飛ばさない 1 つの階層にそろえ、左のサイドバーの幅を変える境界はサイドバーのランドマークの中に置きます（[#559](https://github.com/tya5/shellboy-studio/issues/559)、[#564](https://github.com/tya5/shellboy-studio/issues/564)）。
 
 ### エージェント向け
 
