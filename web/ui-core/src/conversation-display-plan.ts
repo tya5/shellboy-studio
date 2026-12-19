@@ -4,6 +4,7 @@ import type { AcceptedCapability } from './accepted-view';
 import { projectHistoryWindowItems, type SavedItemProjection, type ProjectedSavedItem, type ConversationSequence, type WorkGroup } from './conversation-items';
 import type { HistoryItem } from '../../data/src/protocol';
 import type { LiveWorkIdentity } from './conversation-items';
+import { savedAttemptIds } from './conversation-input';
 
 export interface DisplayCut {
   readonly generation: number; readonly revision: number | undefined; readonly scope: string;
@@ -32,9 +33,13 @@ export interface AcceptedWorkGroup extends WorkGroup {
   readonly openOlderEdge: boolean;
 }
 
+/** The reply the plan last placed (arriving) or retired into saved History (saved), for the polite live region. */
+export type ReplyAnnouncement = Readonly<{ kind: "arriving" | "saved"; replyId: string }>;
+
 export interface ConversationDisplayPlan {
   readonly acceptedGeneration: number;
   readonly exactReply?: Readonly<{ arriving?: string; saved?: string }>;
+  readonly announcement?: ReplyAnnouncement;
   readonly revision: number | undefined;
   readonly capability: AcceptedCapability;
   readonly coverage: "complete" | "unavailable";
@@ -67,15 +72,39 @@ export function conversationCohortKey(version: DisplayCohortVersion): string {
   return [...version.accepted.map(row => `${row.operationId}:${row.phase}:${row.messageId ?? ''}`), version.pending ? `pending:${version.pending.operationId}:${version.pending.phase}` : 'pending:none'].join('|');
 }
 
-export function createConversationDisplayPlan(input: AcceptedPublicationInput, retained?: ConversationDisplayPlan): ConversationDisplayPlan {
+/** Replies a plan places: the owner's writing reply, or (without owner placement) the live tail's unsaved attempts. */
+function placedReplies(exactReply: ConversationDisplayPlan["exactReply"], localRegion: OwnSendLocalRegion): readonly string[] {
+  if (exactReply) return exactReply.arriving === undefined ? [] : [exactReply.arriving];
+  return localRegion.tailRows.flatMap(row => row.kind === "live" && row.item.source.attemptId !== undefined ? [row.item.source.attemptId] : []);
+}
+
+/**
+ * The announcement changes only when this plan places a reply the prior plan did not, or retires a placed reply into
+ * saved History. Otherwise the prior plan's announcement carries over unchanged. `prior` is the plan this one replaces
+ * for the same Thread view.
+ */
+export function replyAnnouncement(input: Pick<AcceptedPublicationInput, "exactReply" | "rows" | "userDecision" | "scope">, prior?: ConversationDisplayPlan): ReplyAnnouncement | undefined {
+  const previous = prior?.scope === input.scope ? prior : undefined;
+  const before = previous ? placedReplies(previous.exactReply, previous.localRegion) : [];
+  const placed = placedReplies(input.exactReply, input.userDecision.localRegion);
+  const arriving = placed.filter(id => !before.includes(id)).at(-1);
+  if (arriving !== undefined) return Object.freeze({ kind: "arriving", replyId: arriving });
+  const saved = before.filter(id => !placed.includes(id)
+    && (input.exactReply ? input.exactReply.saved === id : savedAttemptIds(input.rows).has(id))).at(-1);
+  if (saved !== undefined) return Object.freeze({ kind: "saved", replyId: saved });
+  return previous?.announcement;
+}
+
+export function createConversationDisplayPlan(input: AcceptedPublicationInput, retained?: ConversationDisplayPlan, prior?: ConversationDisplayPlan): ConversationDisplayPlan {
   if (!Number.isSafeInteger(input.generation)) throw new Error('display plan requires accepted generation');
   const generation = input.generation, revision = input.revision;
   const version = input.userDecision.cohortVersion;
   const cohortKey = conversationCohortKey(version);
+  const announcement = replyAnnouncement(input, prior);
   // The window supplies this only for the same immutable saved inputs.
   // Entry cuts describe the retained proof, not the generation of a new live tail.
   if (retained && retained.capability === input.capability && retained.revision === revision && retained.scope === input.scope)
-    return Object.freeze({ ...retained, exactReply: input.exactReply, acceptedGeneration: generation, coverage: input.coverage, cohortKey, cohortVersion: version, localRegion: input.userDecision.localRegion });
+    return Object.freeze({ ...retained, exactReply: input.exactReply, announcement, acceptedGeneration: generation, coverage: input.coverage, cohortKey, cohortVersion: version, localRegion: input.userDecision.localRegion });
   const cut: DisplayCut = Object.freeze({ generation, revision, capability: input.capability, scope: input.scope });
   const work = new Map<string, CapturedWorkElement>();
   const workContexts = new Map<string, CapturedWorkElement["metadata"]>();
@@ -128,7 +157,7 @@ export function createConversationDisplayPlan(input: AcceptedPublicationInput, r
   const workGroups = Object.freeze((input.projection.workGroups ?? []).map((group, index): AcceptedWorkGroup => Object.freeze({
     ...group, openOlderEdge: index === 0 && (input.firstOrdinal ?? 0) > 0 && group.continuationBefore !== "closed",
   })));
-  return Object.freeze({ exactReply: input.exactReply, acceptedGeneration: generation, revision, capability: input.capability, coverage: input.coverage, sequence: Object.freeze([...(input.projection.sequence ?? [])]), workGroups, partitionUnknownKeys: Object.freeze([...input.projection.partitionUnknownKeys]), entries: Object.freeze(entries), cohortKey, cohortVersion: version, localRegion: input.userDecision.localRegion, scope: input.scope });
+  return Object.freeze({ exactReply: input.exactReply, announcement, acceptedGeneration: generation, revision, capability: input.capability, coverage: input.coverage, sequence: Object.freeze([...(input.projection.sequence ?? [])]), workGroups, partitionUnknownKeys: Object.freeze([...input.projection.partitionUnknownKeys]), entries: Object.freeze(entries), cohortKey, cohortVersion: version, localRegion: input.userDecision.localRegion, scope: input.scope });
 }
 
 
@@ -139,14 +168,14 @@ export interface ComposedConversationDisplay {
   readonly plan: ConversationDisplayPlan;
 }
 
-export function composeConversationDisplayPlan(input: ConversationDisplayComposition, retained?: ConversationDisplayPlan): ComposedConversationDisplay {
+export function composeConversationDisplayPlan(input: ConversationDisplayComposition, retained?: ConversationDisplayPlan, prior?: ConversationDisplayPlan): ComposedConversationDisplay {
   const projection=input.projection;
   const cohortVersion: DisplayCohortVersion = Object.freeze({
     accepted: Object.freeze(input.userDecision.cohortVersion.accepted.map(row => Object.freeze({ ...row }))),
     ...(input.userDecision.cohortVersion.pending ? { pending: Object.freeze({ ...input.userDecision.cohortVersion.pending }) } : {}),
   });
   const captured = Object.freeze({...input,projection,userDecision:Object.freeze({cohortVersion,localRegion:input.userDecision.localRegion})});
-  return Object.freeze({ projection, plan: createConversationDisplayPlan(captured, retained) });
+  return Object.freeze({ projection, plan: createConversationDisplayPlan(captured, retained, prior) });
 }
 
 /** Read-only renderer input reconstructed solely from the accepted immutable plan. */

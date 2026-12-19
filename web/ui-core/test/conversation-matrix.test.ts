@@ -218,3 +218,64 @@ it("Protocol 15 model_context hides current context and legacy admission-notice 
   expect(rows.projection.items.some(item => item.source.nodeId === "legacy-reply-notice" || item.source.nodeId === "context" || item.source.nodeId === "deferred-context")).toBe(false);
   expect(projected.nodes.filter(node => node.node.kind === "model_context").map(node => node.nodeId)).toEqual(["context", "legacy-reply-notice", "deferred-context"]);
 });
+
+describe("reply announcement: one plan-owned fact on both placement paths (#558 test 11)", async () => {
+  const { createConversationDisplayPlan } = await import("../src/conversation-display-plan");
+  const { ownSendPresentation } = await import("../src/own-send-presentation");
+  const { projectOwnedHandoffFacts, projectSavedItems, scopeIssuedWorkFacts } = await import("../src/conversation-items");
+  type Plan = import("../src/conversation-display-plan").ConversationDisplayPlan;
+  const { canonicalAttemptId } = await import("../../data/test/work-fixture");
+  const a = canonicalAttemptId(1), b = canonicalAttemptId(2), other = canonicalAttemptId(3);
+  const scope = "scope";
+  const capability = Object.freeze({}) as import("../src/accepted-view").AcceptedCapability;
+  const empty = { items: [], toolSummaries: [], partitionUnknownKeys: [] };
+  let generation = 0;
+  const liveRow = (attemptId: string) => projectSavedItems(scopeIssuedWorkFacts(projectOwnedHandoffFacts(scope,
+    [{ key: `record-${attemptId}`, attemptId, text: "partial reply" }]), [scope])!).items.map(item => ({ kind: "live" as const, item }));
+  const savedRow = (attemptId: import("../../data/src/protocol").AttemptId): HistoryItem => ({ node_id: `node-${attemptId}`, kind: "assistant_response", provenance: { attempt_id: attemptId }, items: [] });
+  const publish = (prior: Plan | undefined, step: { exactReply?: { arriving?: string; saved?: string }; live?: string[]; saved?: import("../../data/src/protocol").AttemptId[]; scope?: string }) => {
+    const rows = (step.saved ?? []).map(savedRow);
+    return createConversationDisplayPlan({ generation: ++generation, revision: 1, capability, coverage: "complete", rows, firstOrdinal: 0,
+      projection: empty, canonicalProjection: empty, scope: step.scope ?? scope, ...(step.exactReply ? { exactReply: step.exactReply } : {}),
+      userDecision: { cohortVersion: { accepted: [] }, localRegion: ownSendPresentation(step.scope ?? scope, [], rows, (step.live ?? []).flatMap(liveRow)) } },
+    undefined, prior);
+  };
+  // Each step: the publication, and the announcement it must carry. `same` means the prior plan's announcement object, unchanged.
+  const walk = (steps: readonly [Parameters<typeof publish>[1], { kind: "arriving" | "saved"; replyId: string } | undefined | "same"][]) => {
+    let plan: Plan | undefined;
+    for (const [step, expected] of steps) {
+      const next = publish(plan, step);
+      if (expected === "same") expect(next.announcement).toBe(plan?.announcement);
+      else expect(next.announcement).toEqual(expected);
+      plan = next;
+    }
+  };
+
+  it("without owner placement: a live tail reply placed is arriving; retired into saved History is saved; nothing else moves it", () => walk([
+    [{}, undefined],
+    [{ live: [a] }, { kind: "arriving", replyId: a }],
+    [{ live: [a] }, "same"],
+    [{ live: [a], saved: [other] }, "same"],
+    [{ live: [a, b], saved: [other] }, { kind: "arriving", replyId: b }],
+    [{ live: [a], saved: [other, b] }, { kind: "saved", replyId: b }],
+    // Released without a saved row: the plan retired nothing into History.
+    [{ saved: [other, b] }, "same"],
+    [{ saved: [other, b, a] }, "same"],
+  ]));
+
+  it("with owner placement: the writing reply is arriving; its promotion is saved; nothing else moves it", () => walk([
+    [{ exactReply: {} }, undefined],
+    [{ exactReply: { arriving: "x" } }, { kind: "arriving", replyId: "x" }],
+    [{ exactReply: { arriving: "x" }, saved: [other] }, "same"],
+    [{ exactReply: { saved: "x" } }, { kind: "saved", replyId: "x" }],
+    [{ exactReply: { saved: "x" } }, "same"],
+    [{ exactReply: { arriving: "y", saved: "x" } }, { kind: "arriving", replyId: "y" }],
+    // A promotion of a reply this plan never placed is not announced.
+    [{ exactReply: { saved: "z" } }, "same"],
+  ]));
+
+  it("never carries an announcement across scopes", () => walk([
+    [{ live: [a] }, { kind: "arriving", replyId: a }],
+    [{ scope: "other-scope" }, undefined],
+  ]));
+});
