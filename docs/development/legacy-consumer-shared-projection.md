@@ -21,7 +21,8 @@ projectSavedItems identity boundary.
 
 LegacySavedContent preserves the preexisting captured live cut as layout ordering,
 not classification. Branch controls remain independent, keyed structural metadata.
-LiveMessage stays the existing live-only surface, not a saved authority source.
+LiveMessage was the live-only surface, never a saved authority source; it was removed
+(dead, no importer) in Studio #558 step 13.
 
 ## Controls And Limits
 

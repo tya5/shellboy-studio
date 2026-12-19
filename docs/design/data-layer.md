@@ -205,8 +205,9 @@ the client rule of `events-and-external-protocol` 2.5 (Shellboy):
   what it holds again after a `resync` (`bridge.md`), as the baseline rule says.
 - Applying a frame updates the preview state at once; the signal is published once per `schedule`
   tick (`DataOptions.schedule`; the app passes `requestAnimationFrame`, tests a manual queue), so a
-  burst of frames is one render. The Conversation does not read the preview: `LiveMessage` does, so
-  text re-renders only that message (a smoke test counts Conversation renders).
+  burst of frames is one render. The accepted display plan places the preview as live tail rows,
+  and the plan's `announcement` is the only source of the reply live region
+  (`web/ui-core/src/conversation-display-plan.ts`).
 - The preview shows Markdown while it is written. Only the live handoff or overlay row uses incremental stable-block rendering; saved messages render whole. Uncertain paragraph/list/reference boundaries remain in the tail.
 
 ## Decisions
