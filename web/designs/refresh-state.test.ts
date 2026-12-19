@@ -33,7 +33,7 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "designs/console/screens/Apps.tsx": [1, "first load (`!loaded`)"],
   "designs/console/screens/Awaiting.tsx": [1, "Refresh waits only for first load, an explicit Refresh or More"],
   "designs/console/screens/Branches.tsx": [1, "first load of the family"],
-  "designs/console/screens/Conversation.tsx": [15, "body/output reads (incl. destructured shell output `loading`); first load through panelReadStatus; For you coverage reads only before the first accepted page or for an explicit More"],
+  "designs/console/screens/Conversation.tsx": [16, "body/output reads (incl. destructured shell output `loading`, and a delegated tool's saved-result body read, Studio #571); first load through panelReadStatus; For you coverage reads only before the first accepted page or for an explicit More"],
   "designs/console/screens/EnrolledInbox.tsx": [2, "first load (`!loaded`)"],
   "designs/console/screens/Inbox.tsx": [4, "first load (`!loaded`)"],
   "designs/console/screens/LargeThreads.tsx": [3, "own `stale`: the list changed since a manual cut; destructured `loading` is the explicit manual page read (hints only set `stale`)"],

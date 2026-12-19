@@ -29,6 +29,7 @@ import { ImageViewerHost, ImageViewerOpener } from "../system/components/ImageVi
 import { ConversationImageViewer } from "./ConversationImageViewer";
 import { ConversationComposer, UnconfirmedSendActions } from "./ConversationComposer";
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
+import type { OutputState } from "../../../ui-core/src/shell-activity";
 import { useClockText } from "./clock-display";
 import { Section as TypedSection } from "../system/section/Section";
 import type { ContinuationSpec, ListRowSpec, MetricRowSpec, PropertyRowSpec, PropertyValue, SectionState } from "../system/section/spec";
@@ -62,7 +63,7 @@ import { computed, effect } from "@preact/signals-core";
 import { memo } from "preact/compat";
 import { flushSync } from "preact/compat";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
-import { collectExecutionSteps, threadAttention, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatNumber, formatTokens, type UsageFacts, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
+import { collectExecutionSteps, delegatedToolStep, threadAttention, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatNumber, formatTokens, type UsageFacts, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
 import { SettingPathPicker, useThreadSettingsPanel, type RoutedThreadSetting, type SettingsDestination } from "./ThreadSettingsPanel";
 import { WindowedScroll } from "./WindowedScroll";
 import { BranchMark } from "../system/components/BranchMark";
@@ -300,7 +301,10 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
         const steps = allSteps;
         const source = item.source;
         const badge = source.compressed ? <span class="caption muted" data-tool-compressed="">{t("work.compressed")}</span> : null;
-        return <div data-tool-call-id={source.callId} data-tool-detail-unavailable={source.detailUnavailable ? "true" : undefined}>{badge}{!ids.length ? <div class="caption muted" data-execution-unavailable="">{workRow(item)}</div> : ids.map(id => {
+        // A delegated agent's tool renders in the same step view as a shell, with its saved result as output (Studio #571).
+        const delegated = ids.length ? undefined : delegatedToolStep(item);
+        const delegatedDisplay = delegated ? capturedWorkElementDisplay(item, displayEntry?.work) : undefined;
+        return <div data-tool-call-id={source.callId} data-tool-detail-unavailable={source.detailUnavailable ? "true" : undefined}>{badge}{!ids.length ? delegated && delegatedDisplay ? (hidden(item) ? null : <StepView model={model} step={delegated} display={delegatedDisplay} openPolicy={item.classification!.openPolicy} />) : <div class="caption muted" data-execution-unavailable="">{workRow(item)}</div> : ids.map(id => {
           const step = steps.find(step => step.executionId === id);
           const display=capturedWorkExecutionDisplay(item, displayEntry?.work,id);
           return <div key={id} data-execution-id={id}>{hidden(item) ? null : step && display ? <StepView model={model} step={step} display={display} openPolicy={item.classification!.openPolicy} /> : <div class="caption muted" data-execution-unresolved="">{workRow(item)}</div>}</div>;
@@ -443,9 +447,20 @@ function RecoveryActions({ model }: { model: AppModel }) {
   </>;
 }
 
-type OutputProps = { model: AppModel; id: string; command: string; complete: boolean; boxed?: boolean };
+/** A saved `tool_result` node's text as output: the existing on-request body read, no new RPC. */
+function useSavedResultOutput(model: AppModel, nodeId: string | undefined): OutputState | undefined {
+  const bodies = model.longReader.value?.bodies;
+  useLayoutEffect(() => nodeId ? bodies?.pin(HistoryBodies.key(nodeId)) : undefined, [bodies, nodeId]);
+  useEffect(() => { if (nodeId) void model.loadBody(nodeId); }, [model, nodeId]);
+  const body = nodeId ? bodies?.get(nodeId) : undefined;
+  if (!nodeId) return undefined;
+  return { text: body?.text ?? "", loading: !body || body.loading, error: body?.error };
+}
 
-function useOutputBody({ model, id, command, complete }: OutputProps, inline = false) {
+/** `savedResult`: the output is that saved `tool_result` node (a delegated agent's tool), not shell output. */
+type OutputProps = { model: AppModel; id: string; command: string; complete: boolean; boxed?: boolean; savedResult?: string };
+
+function useOutputBody({ model, id, command, complete, savedResult }: OutputProps, inline = false) {
   const [raw, setRaw] = useState(false);
   const [wrap, setWrap] = useState(() => typeof matchMedia === "function" ? matchMedia("(max-width: 899px)").matches : true);
   useEffect(() => {
@@ -456,7 +471,9 @@ function useOutputBody({ model, id, command, complete }: OutputProps, inline = f
     return () => query.removeEventListener("change", update);
   }, []);
   const output = useMemo(() => computed(() => model.outputs.value.get(id)), [model, id]);
-  const out = output.value;
+  const saved = useSavedResultOutput(model, savedResult);
+  // The one source branch: a shell's read output, or a delegated tool's saved result.
+  const out = savedResult ? saved : output.value;
   const formatted = useMemo(() => !out || out.expired || out.error ? undefined : renderOutput({
     command, text: out.text, complete: complete && !out.loading,
   }), [command, out?.text, complete, out?.loading, out?.error, out?.expired]);
@@ -507,7 +524,7 @@ export const Output = memo(function Output(props: OutputProps) {
   </>;
 });
 
-const InlineShellOutput = memo(function InlineShellOutput({ onDetails, ...props }: OutputProps & { onDetails: (opener: HTMLButtonElement) => void }) {
+const InlineShellOutput = memo(function InlineShellOutput({ onDetails, ...props }: OutputProps & { onDetails?: (opener: HTMLButtonElement) => void }) {
   const { out, available, wrap, setWrap, raw, setRaw, lines, loading, stderrCount } = useOutputBody(props, true);
   const text = available ? out?.text ?? "" : "";
   const count = useMemo(() => text ? (text.match(/\n/g)?.length ?? 0) + (text.endsWith("\n") ? 0 : 1) : 0, [text]);
@@ -564,12 +581,14 @@ export function StepView({ model, step, display, openPolicy = CANONICAL_CASES.to
   const choice = model.toolStepChoices.value.get(step.executionId);
   const open = choice ?? (openPolicy !== "closed");
   useEffect(() => {
-    if (!open || (display.detailPolicy!=="actual-safe-typed"&&display.detailPolicy!=="existing-shell-output")) return;
+    // A delegated tool's output is its saved result, read on open by the output view.
+    if (!open || step.savedResult || (display.detailPolicy!=="actual-safe-typed"&&display.detailPolicy!=="existing-shell-output")) return;
     return model.watchOutput(step.executionId);
-  }, [model, open, step.executionId, display.detailPolicy]);
+  }, [model, open, step.executionId, step.savedResult, display.detailPolicy]);
   const readable = display.detailPolicy === "actual-safe-typed" || display.detailPolicy === "existing-shell-output";
   const threadContext = model.handle.value?.context;
-  const needCommand = step.commandTruncated || !step.command;
+  // Only a Shellboy shell has a full command to fetch.
+  const needCommand = !step.savedResult && (step.commandTruncated || !step.command);
   const fullCommand = full?.id === step.executionId ? full.command : undefined;
   useEffect(() => {
     if (!open || !readable || !needCommand || fullCommand || !threadContext) return;
@@ -594,7 +613,7 @@ export function StepView({ model, step, display, openPolicy = CANONICAL_CASES.to
   const elapsed = useStepDuration(model, step, open && hasDetail);
   if(!hasDetail)return <HistoryWork execution={execution(shellDisplay.contentLabel)} display={shellDisplay} anchorKey={step.executionId} detailPolicy={display.detailPolicy}/>;
   const command = fullCommand ?? step.command;
-  const summary = [step.description, formatted.contentLabel].find(candidate => candidate?.trim() && candidate.trim() !== step.command.trim() && candidate.trim() !== command.trim())?.trim() ?? t("output.shellSummary");
+  const summary = [step.description, formatted.contentLabel].find(candidate => candidate?.trim() && candidate.trim() !== step.command.trim() && candidate.trim() !== command.trim())?.trim() ?? step.toolName ?? t("output.shellSummary");
   const duration = elapsed && step.status === "running" ? t("output.durationSoFar", { duration: elapsed }) : elapsed;
   return <HistoryWork execution={execution(summary)} display={{...shellDisplay, contentLabel: summary, visibleContext: []}} anchorKey={step.executionId} detailPolicy={display.detailPolicy} open={open} onToggle={next => {
     if(next!==open)model.toolStepChoices.value=new Map(model.toolStepChoices.peek()).set(step.executionId,next);
@@ -608,7 +627,7 @@ export function StepView({ model, step, display, openPolicy = CANONICAL_CASES.to
         {duration ? <span class="mono" aria-label={`${t("details.duration")}: ${duration}`}>{duration}</span> : null}
         {step.cwd ? <span class="mono" aria-label={`${t("details.directory")}: ${step.cwd}`}>{step.cwd}</span> : null}
       </div>
-      <InlineShellOutput model={model} id={step.executionId} command={command} complete={step.status === "completed" || step.status === "failed" || step.state === "exited"} boxed onDetails={opener => {
+      <InlineShellOutput model={model} id={step.executionId} savedResult={step.savedResult} command={command} complete={step.status === "completed" || step.status === "failed" || step.state === "exited" || step.savedResult !== undefined} boxed onDetails={step.savedResult ? undefined : opener => {
         model.openInPanel({ kind: "step", id: step.executionId }, panelFocusReturn(opener), true);
         openPhonePanelIfHidden?.();
       }} />

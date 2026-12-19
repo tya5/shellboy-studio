@@ -70,6 +70,16 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
         for (const shell of shells) {
           context.push({ name: "execution_id", value: shell.execution_id });
         }
+      } else if (facts.toolDisplay || facts.savedResult) {
+        // A delegated agent's tool (Studio #571): the same text order as a shell row, from the
+        // call's own facts. It completed when its saved result exists; no exit code was given.
+        const shown = facts.toolDisplay;
+        text = shown?.description?.trim() ? shown.description : shown?.argument_excerpt?.trim() ? shown.argument_excerpt : name ?? "Execution content was not provided";
+        if (facts.savedResult) {
+          state = { source: "wire", value: "completed", executionStatus: "completed" };
+          detail = "actual-safe-typed";
+        }
+        if (source.kind === "tool" && source.callId) context.push({ name: "call_id", value: source.callId });
       } else {
         text = name ?? (source.kind === "tool" && source.compressed ? "Compressed; execution content was not provided" : "Execution content was not provided");
         if (source.kind === "tool" && source.callId) context.push({ name: "call_id", value: source.callId });

@@ -577,11 +577,13 @@ export interface ToolDescriptor {
   readonly name_state: ToolFieldAvailability;
 }
 export type ToolDetailAvailability = 'execution_linked' | 'unavailable';
+/** Core #729: a delegated step's call carries its own description and main-argument excerpt (each at most 80 chars). */
+export interface ToolCallDisplay { readonly description?: string; readonly argument_excerpt?: string }
 
 export type HistorySavedItem =
   | { readonly kind: 'attachment'; readonly item_identity: string; readonly attachment_id: string }
   | { readonly kind: 'text'; readonly item_identity: string; readonly text: string; readonly text_complete: boolean }
-  | { readonly kind: 'tool_call' | 'tool_result'; readonly item_identity: string; readonly execution_ids: readonly string[]; readonly descriptor?: ToolDescriptor; readonly detail_availability?: ToolDetailAvailability }
+  | { readonly kind: 'tool_call' | 'tool_result'; readonly item_identity: string; readonly execution_ids: readonly string[]; readonly descriptor?: ToolDescriptor; readonly detail_availability?: ToolDetailAvailability; readonly display?: ToolCallDisplay }
   | { readonly kind: 'reasoning_unavailable'; readonly item_identity: string }
   | { readonly kind: 'unavailable'; readonly item_identity: string; readonly reason: HistoryItemsUnavailableReason };
 /** Existing Core942 public spill-local identities; no tool payload/detail fields. */

@@ -70,7 +70,16 @@ export const decodeHistoryWindow: (v: unknown) => Decoded<HistoryWindowResult> =
             break;
           }
           case 'tool_call': case 'tool_result':
-            allowed = ['kind', 'item_identity', 'execution_ids', 'descriptor', 'detail_availability'];
+            allowed = ['kind', 'item_identity', 'execution_ids', 'descriptor', 'detail_availability', ...(item.kind === 'tool_call' ? ['display'] : [])];
+            if (Object.hasOwn(item, 'display')) {
+              // Core #729: only a described call carries it, with at least one bounded fact.
+              const display = item.display;
+              if (!Object.hasOwn(item, 'descriptor') || !isObject(display) || !Object.keys(display).length
+                || !Object.keys(display).every(key => key === 'description' || key === 'argument_excerpt')
+                || !Object.values(display).every(value => typeof value === 'string' && value.length > 0 && [...value].length <= 80)) return bad('invalid tool display');
+              bytes += Object.values(display).reduce((sum: number, value) => sum + encoder.encode(value as string).length, 0);
+              if (bytes > 4194304) return bad('history item metadata budget exceeded');
+            }
             if (!Array.isArray(item.execution_ids) || item.execution_ids.length > 8 || !item.execution_ids.every(id => typeof id === 'string' && id.length > 0)) return bad('invalid execution identities');
             if (Object.hasOwn(item, 'descriptor') !== Object.hasOwn(item, 'detail_availability')) return bad('partial tool metadata');
             if (Object.hasOwn(item, 'descriptor')) {

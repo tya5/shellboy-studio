@@ -60,7 +60,9 @@ The visible conversation status keeps its live elapsed-time display, but is not 
 
 ## Shell output actions (#161)
 
-The inline shell step and Activity detail share one output-actions toolbar for Copy, Wrap lines, and Formatted. Keep the inline output title and Open execution details action at the inline placement only; do not add a second text-button toolbar. Use these controls only alongside retained shell output, not as a generic log toolbar.
+The inline shell step and Activity detail share one output-actions toolbar for Copy, Wrap lines, and Formatted. Keep the inline output title and Open execution details action at the inline placement only; do not add a second text-button toolbar. Use these controls only alongside retained shell output, or a delegated agent tool's saved result (Studio #571), not as a generic log toolbar.
+
+A delegated agent's tool call (an external agent Thread) uses the same inline step: the row text is the call's own description, else its main argument, else the tool name (Core #729 `display`); it is completed once its `tool_result` is saved and shows no exit code it never had. Opening it reads that result node through `history.read` into the same output box. It has no shell to stop and no Activity execution detail, so it offers no Open execution details action.
 
 ## Conversation stop controls (#160)
 
