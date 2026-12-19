@@ -2,6 +2,7 @@ import type { PropertyRowSpec } from "../system/section/spec";
 import { AgentCommandEditor, AgentConnectionCheck, agentLaunchExplanation, type AgentConnectionCheckState } from "./AgentConnectionSettings";
 import type { ComponentChildren } from "preact";
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { SUBJECT_READY, subjectState } from "../../../ui-core/src/accepted-page";
 import { isImeKeydown, CAPABILITY_CONFIG, formatRoute, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConnectionAdmission, type ConnectionIntent, type ConnectionReceipt, type MessageKey } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Section } from "../system/section/Section";
@@ -190,7 +191,7 @@ export function ConnectionDetail({ model, facts, name, settings, onConfirm, tool
         : !receipt.protocolSupported ? { kind: "incompatible" }
         : { kind: "ready", login: receipt.auth, canResume: receipt.resume, cwdChange: receipt.cwdChange } };
     return <><PageHeader title={name} toolbar={toolbar} />
-      <Section t={t} subject="connection-properties" spec={{ title: t("setup.svc.label"), state: "ready", rows: [
+      <Section t={t} subject="connection-properties" spec={{ title: t("setup.svc.label"), state: SUBJECT_READY, rows: [
         { family: "property", id: "provider", label: t("setup.svc.label"), value: { kind: "scope", name: t("agentConnection.provider") } },
       ] }} />
       <AgentCommandEditor model={model} name={name} accepted={command} hash={hash} feedback={saveFeedback} />
@@ -265,7 +266,7 @@ function ConnectionDetailRows({ model, name, facts, rows, secrets, toolbar, onCo
   };
   return <>
     <PageHeader title={name} toolbar={toolbar} titleAction={menu.length ? <DetailActionMenu label={t("config.connectionActions", { name })} entries={menu} captureIntent /> : undefined} />
-    <Section t={t} subject="connection-properties" blockedActions={blockedActions} language={model.lang.value} spec={{ title: t("set.section.connections"), state: facts ? "ready" : "loading", rows: [
+    <Section t={t} subject="connection-properties" blockedActions={blockedActions} language={model.lang.value} spec={{ title: t("set.section.connections"), state: subjectState({ loaded: !!facts, firstLoading: !facts, readiness: "ready" }), rows: [
       ...rows.main,
       ...(valueAt(values, ["default_connection"]) === name ? [{ family: "property" as const, id: "default-model", label: t("set.models.defaultModel"),
         value: { kind: "scope" as const, name: typeof defaultModel === "string" ? defaultModel : t("config.noDefaultModel") },
@@ -278,7 +279,7 @@ function ConnectionDetailRows({ model, name, facts, rows, secrets, toolbar, onCo
       {checkError ? <Notice tone="bad">{checkFeedback}</Notice> : <span role="status" aria-label={t("config.connectionCheck")}>{checkFeedback}</span>}
     </div>}
     <Disclosure touchTarget><summary>{t("config.connectionsAdvanced")}</summary>
-      <Section t={t} subject="connection-properties" blockedActions={blockedActions} language={model.lang.value} spec={{ title: t("config.connectionsAdvanced"), state: facts ? "ready" : "loading", rows: rows.advanced }} />
+      <Section t={t} subject="connection-properties" blockedActions={blockedActions} language={model.lang.value} spec={{ title: t("config.connectionsAdvanced"), state: subjectState({ loaded: !!facts, firstLoading: !facts, readiness: "ready" }), rows: rows.advanced }} />
       {secrets.map(({ settingId, path, label, field }) => "json" in field && <div key={settingId} role="group" aria-label={t(label)} data-setting-id={settingId} class="stack">
         <strong>{t(label)}</strong><SecretEntries model={model} path={path} label={t(label)} json={field.json} />
       </div>)}

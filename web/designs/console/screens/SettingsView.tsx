@@ -5,6 +5,8 @@ import { SettingsLocations } from "./SettingsLocations";
 import { CoreSettings } from "./CoreSettings";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { GuideSourcesSettings, guideSearchRows } from "./GuideRegistration";
+import { configSubjectState } from "../../../ui-core/src/config";
+import { SUBJECT_READY, subjectState } from "../../../ui-core/src/accepted-page";
 import { isImeKeydown, CAPABILITY_CONFIG, DEFAULT_RETAINED_BYTES, RETAINED_MIB, parseRetainedBudgetMiB, fieldOf, formatRoute, isHidden, settingsSection, SETTINGS_SECTIONS, valueAt, translator, type ConfigKey, type MessageKey, type DesignContext, type SettingsSection } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
@@ -146,7 +148,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
       }, sharedBlocker: fieldBlocker ? { undo: true } : undefined, feedback: settingFeedbackSpec({ model, paths: [path, modelPath] }) }];
     };
     const loadingConfig = canEdit && config.read.value.loading && !facts && !config.read.value.error;
-    const configState = loadingConfig ? "loading" : !facts ? canEdit ? "failed" : "unavailable" : config.read.value.error ? "stale" : "ready";
+    const configState = configSubjectState(config.read.value, canEdit);
 
     switch (section) {
       case "core": return <CoreSettings model={model} />;
@@ -199,7 +201,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
           {detached && detached.intent !== confirmation?.intent && <Notice><strong>{detached.intent.name}</strong>: {receiptLabel(model, detached)}</Notice>}
           {retiredCurrent && retiredCurrent.intent !== confirmation?.intent && <Notice><strong>{retiredCurrent.intent.name}</strong>: {receiptLabel(model, retiredCurrent)}</Notice>}
           <div ref={connectionsHost}><ConfigPanel model={model}>{detail ?? (canEdit && facts && !model.config.read.value.error &&
-            <TypedSection t={t} subject="settings-connections" spec={{ title, state: connectionNames.length ? "ready" : "empty",
+            <TypedSection t={t} subject="settings-connections" spec={{ title, state: subjectState({ loaded: true, firstLoading: false, emptyAllowed: !connectionNames.length, readiness: "ready" }),
               rows: connectionNames.map((name): ListRowSpec => {
                 const isDefault = name === fileConfig?.default_connection;
                 const modelName = isDefault && typeof fileConfig?.default_model === "string" ? fileConfig.default_model : undefined;
@@ -241,7 +243,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         return <>
           {!loading && <ConfigPanel model={model}>{null}</ConfigPanel>}
           <TypedSection t={t} language={model.lang.value} subject="settings-storage" blockedActions={fieldBlocker} spec={{ title: t("set.store.file"),
-            state: loading ? "loading" : !facts ? canEdit ? "failed" : "unavailable" : read.error ? "stale" : "ready",
+            state: configSubjectState(read, canEdit),
             headingAction: { kind: "action", label: t("set.store.open"), href: formatRoute({ view: "analytics", section: "storage" }) },
             rows: [
           storageRow("set.store.warnBytes", "limits.data_warning_bytes"),
@@ -294,22 +296,22 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
           {pairing.hosts.length ? pairing.hosts.map((host, index) => {
             const link = pairing.links[host];
             return <Fragment key={host}>
-              <TypedSection t={t} subject={`studio-pairing:${host}`} spec={{ title: t("pair.title"), state: pairing.error ? "stale" : "ready",
+              <TypedSection t={t} subject={`studio-pairing:${host}`} spec={{ title: t("pair.title"), state: subjectState({ loaded: true, firstLoading: false, error: pairing.error, readiness: "ready" }),
                 settingId: index === 0 ? search("studio.pair", "pair.title", ["pair.help"]).settingId : undefined,
                 headingAction: { kind: "action", label: t(link ? "pair.reissue" : "pair.create"), run: () => void model.createPairing(host) },
                 rows: [{ family: "property", id: "host", label: host, value: link ? { kind: "expiry", ms: link.expires } : { kind: "unreported-resource" },
                   editor: link ? { kind: "copy", label: t("pair.copy"), text: link.url } : undefined }],
               }} />
-              {link && <TypedSection t={t} subject={`studio-pairing-qr:${host}`} spec={{ title: t("pair.qr"), state: "ready", view: { kind: "qr-code", url: link.url, label: t("pair.qr") } }} />}
+              {link && <TypedSection t={t} subject={`studio-pairing-qr:${host}`} spec={{ title: t("pair.qr"), state: SUBJECT_READY, view: { kind: "qr-code", url: link.url, label: t("pair.qr") } }} />}
             </Fragment>;
           }) : <TypedSection t={t} subject="studio-pairing" spec={{ title: t("pair.title"),
             settingId: search("studio.pair", "pair.title", ["pair.help"]).settingId,
-            state: pairing.error ? "failed" : pairing.pending?.has(undefined) ? "loading" : "empty", rows: [],
+            state: subjectState({ loaded: false, firstLoading: !pairing.error && !!pairing.pending?.has(undefined), error: pairing.error, emptyAllowed: true, readiness: "ready" }), rows: [],
           }} />}
           <p class="muted caption">{t("pair.help")}</p>
           <TypedSection t={t} subject="studio-remote" spec={{ title: t("studio.remote"),
             settingId: search("studio.remote", "studio.remote", ["studio.remoteGuide"]).settingId,
-            state: model.data.listen.value ? "ready" : "failed",
+            state: subjectState({ loaded: !!model.data.listen.value, firstLoading: false, error: model.data.listen.value ? undefined : "studio-not-listening", readiness: "ready" }),
             rows: [infoRow("studio.fact.listen", "studio.listen", model.data.listen.value ? { kind: "command", command: model.data.listen.value } : undefined)],
           }} />
           <div class="stack">
@@ -323,7 +325,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
             <p>{t("studio.tokenGuide")}</p>
           </div>
           <TypedSection t={t} language={model.lang.value} subject="studio-information" spec={{
-            title: t("studio.info"), settingId: search("studio.info", "studio.info").settingId, state: "ready", rows: infoRows,
+            title: t("studio.info"), settingId: search("studio.info", "studio.info").settingId, state: SUBJECT_READY, rows: infoRows,
           }} />
           <RetainedBudgetSetting context={context} settingId={retained.settingId} />
         </>;
@@ -356,7 +358,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         <TypedSection t={t} subject="settings-defaults" blockedActions={fieldBlocker} spec={{ title: t("set.embed.file"), state: configState,
           rows: modelRows(["embedding", "connection"], ["embedding", "model"], "set.conn.model", "set.conn.model", "set.embed.modelNote"),
         }} />
-        <TypedSection t={t} subject="settings-index" blockedActions={fieldBlocker} spec={{ title: t("set.section.index"), state: "ready", rows: indexRows }} />
+        <TypedSection t={t} subject="settings-index" blockedActions={fieldBlocker} spec={{ title: t("set.section.index"), state: SUBJECT_READY, rows: indexRows }} />
         </ConfigPanel>
         </>;
       }
@@ -389,7 +391,7 @@ function RetainedBudgetSetting({ context, settingId }: { context: DesignContext;
     if (next !== bytes) context.setPrefs({ retainedDataBudgetBytes: next });
     setDraft(undefined);
   };
-  return <TypedSection t={t} language={context.prefs.value.lang} subject="retained-budget" spec={{ title: label, state: "ready", rows: [
+  return <TypedSection t={t} language={context.prefs.value.lang} subject="retained-budget" spec={{ title: label, state: SUBJECT_READY, rows: [
     { family: "property", id: "limit", label, settingId, value: { kind: "memory", bytes },
       help: { id: "retained-budget-help", text: t("studio.retainedHelp") },
       feedback: invalid ? { kind: "error", message: t("studio.retainedInvalid") } : undefined,

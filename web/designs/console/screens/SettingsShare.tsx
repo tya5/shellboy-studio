@@ -3,6 +3,7 @@ import type { ComponentChildren } from "preact";
 import { useSignal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import { CAPABILITY_CONFIG, formatRoute, type AppModel, type MessageKey } from "../../../ui-core/src";
+import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import { exportableSettings, parseSharedSettings, SETTINGS_FILE_LIMIT, type ConfigPreviewValue, type SettingsImportLimit } from "../../../ui-core/src/settings-share";
 import { Button } from "../system/components/Button";
 import { Check } from "../system/components/Check";
@@ -128,14 +129,14 @@ export function SettingsShareView({ state, facts, t, firstRun, settingId, restar
     {open && plan && file ? <>
       {!hash ? <>
         <Notice tone="wait">{t("share.intro")}</Notice>
-        <Section t={t} subject="settings-share-preview" spec={{ title: previewTitle!, state: "ready", rows: [
+        <Section t={t} subject="settings-share-preview" spec={{ title: previewTitle!, state: SUBJECT_READY, rows: [
           ...plan.added.map((name): PropertyRowSpec => ({ family: "property", id: `added:${name}`, label: name, value: { kind: "scope", name: t("share.added") } })),
           ...plan.replaced.map((name): PropertyRowSpec => ({ family: "property", id: `replaced:${name}`, label: name, value: { kind: "scope", name: t("share.replaced") } })),
           ...transitions(plan.rows),
         ] }} />
         {plan.warnings.map(warning => <div class="stack" key={warning.name}>
           <Notice tone="wait">{t(warning.source === "stored" ? "share.savedKeyRoute" : "share.otherKeyRoute", { name: warning.name, url: warning.url })}</Notice>
-          <Section t={t} subject="settings-share-preview" spec={{ title: warning.name, state: "ready",
+          <Section t={t} subject="settings-share-preview" spec={{ title: warning.name, state: SUBJECT_READY,
             rows: transitions(warning.routing.map(row => ({ ...row, field: `${warning.name}.${row.field}` }))),
           }} />
         </div>)}

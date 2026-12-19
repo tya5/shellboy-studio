@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import type { AgentCheckFacts } from "../../../data/src";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { fieldOf, type AppModel } from "../../../ui-core/src";
+import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import { displayCommand, parseCommand } from "../../../ui-core/src/command-argv";
 import { Button } from "../system/components/Button";
 import { Section } from "../system/section/Section";
@@ -86,7 +87,7 @@ export function AgentConnectionCheck({ t, state, reply, checkFeedback, replyFeed
   const result = state.kind === "checking" ? <span role="status">{t("agentConnection.checking")}</span> :
     launch?.kind === "cannotStart" ? <Notice tone="bad">{t("agentConnection.cannotStart", { explanation: launch.explanation })}</Notice> :
     launch?.kind === "incompatible" ? <Notice tone="bad">{launch.version === undefined ? t("agentConnection.unsupportedProtocol") : t("agentConnection.incompatible", { version: launch.version })}</Notice> :
-    launch?.kind === "ready" ? <div role="status"><Section t={t} subject="agent-check" spec={{ title: t("config.connectionCheck"), state: "ready", rows: [
+    launch?.kind === "ready" ? <div role="status"><Section t={t} subject="agent-check" spec={{ title: t("config.connectionCheck"), state: SUBJECT_READY, rows: [
       fact("start", t("agentConnection.canStart"), t("agentConnection.yes")),
       fact("login", t("agentConnection.login"), t(`agentConnection.login.${launch.login}`)),
       ...(launch.cwdChange === false ? [fact("cwd", t("threadSettings.cwd"), t("agentConnection.cwdUnsupported"))] : []),
@@ -105,7 +106,7 @@ export function AgentConnectionCheck({ t, state, reply, checkFeedback, replyFeed
       <div class="band"><div><strong>{t("agentConnection.replyTest")}</strong><p class="muted caption">{t("agentConnection.quota")}</p></div>
         {launch?.kind === "ready" && <Button variant="ghost" disabled={disabled || busy} onClick={onTryReply}>{t("agentConnection.tryReply")}</Button>}</div>
       {replyFeedback ?? (reply === "pending" ? <span role="status">{t("agentConnection.reply.pending")}</span>
-        : reply ? <div role="status"><Section t={t} subject="agent-check" spec={{ title: t("agentConnection.replyTest"), state: "ready", rows: [
+        : reply ? <div role="status"><Section t={t} subject="agent-check" spec={{ title: t("agentConnection.replyTest"), state: SUBJECT_READY, rows: [
           { family: "property", id: "reply", label: t("agentConnection.reply.fact"), value: { kind: "agent-reply", outcome: reply } },
         ] }} /></div> : undefined)}
     </div>}
