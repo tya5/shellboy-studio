@@ -24,6 +24,9 @@ export interface StepRow {
   /** A delegated agent's tool (Studio #571): its output is this saved `tool_result` node, read
    * through `history.read`, not a Shellboy shell. Absent for every native execution. */
   savedResult?: string;
+  /** A delegated call's saved node and call id: the full command is read from Core's display
+   * outline of that node on open, as a shell's is read from `shell.get`. */
+  savedCall?: { readonly nodeId: string; readonly callId: string };
   /** The agent's tool name, the title when the call gives no description. */
   toolName?: string;
 }
@@ -43,7 +46,9 @@ export function delegatedToolStep(item: ProjectedSavedItem): StepRow | undefined
     executionId: `call:${source.callId}`,
     command: facts.toolDisplay?.argument_excerpt ?? "",
     ...(facts.toolDisplay?.description ? { description: facts.toolDisplay.description } : {}),
-    commandTruncated: false,
+    // Core's row excerpt (80 characters, controls as spaces) never proves the full command, so the
+    // detail reads it on open and offers Copy only for that.
+    commandTruncated: true,
     // No shell status: the row shows completed from its display state once the result is saved,
     // and no exit code was ever given.
     status: undefined,
@@ -54,6 +59,7 @@ export function delegatedToolStep(item: ProjectedSavedItem): StepRow | undefined
     durationMs: undefined,
     cwd: undefined,
     ...(facts.savedResult ? { savedResult: facts.savedResult } : {}),
+    ...(source.nodeId ? { savedCall: { nodeId: source.nodeId, callId: source.callId } } : {}),
     ...(name ? { toolName: name } : {}),
   };
 }

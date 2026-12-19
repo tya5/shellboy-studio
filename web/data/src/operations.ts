@@ -1007,6 +1007,22 @@ export class Operations {
         ? { ok: true, value: raw.command }
         : { ok: false, reason: "shell.get did not return the command for this execution" }, read);
   }
+  /** A delegated call's full command from Core's display outline of its saved call node (Studio #571).
+   * Fails unless the outline names this call once with a command Core did not cut. */
+  savedCallCommand(context: ThreadContext, nodeId: string, callId: string, read?: ReadOptions): Promise<ThreadReadOutcome<string>> {
+    return this.read("history.read", { node_id: nodeId, limit_bytes: 1_024, display: { position: { kind: "tail" } } } satisfies HistoryReadArgs, outcomeDecoder(raw => {
+      const body = decodeBody(raw);
+      if (!body.ok) return body;
+      if (body.value.node_id !== nodeId) return { ok: false, reason: "history.read returned another node" };
+      const blocks = (body.value.display as { outline?: { blocks?: unknown } } | undefined)?.outline?.blocks;
+      if (!Array.isArray(blocks)) return { ok: false, reason: "history.read returned no display outline for the call" };
+      const calls = blocks.filter(block => isObject(block) && block.role === "tool_call" && isObject(block.tool) && block.tool.call_id === callId);
+      const command = calls.length === 1 ? (calls[0] as { tool: { command?: unknown } }).tool.command : undefined;
+      return isObject(command) && typeof command.text === "string" && command.text.length > 0 && command.truncated === false
+        ? { ok: true, value: command.text }
+        : { ok: false, reason: "history.read did not return the full command for this call" };
+    }), read, context);
+  }
   shellRead(context: ThreadContext, args: ShellReadArgs, read?: ReadOptions): Promise<ThreadReadOutcome<ShellOutput>> {
     return this.read("shell.read", args, outcomeDecoder(decodeShellOutput), read, context);
   }

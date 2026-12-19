@@ -5,8 +5,9 @@
 import "@preact/signals";
 import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
+import type { FakeOwnerDb } from "../../../data/test/harness";
 import { settle } from "../../../data/test/harness";
 import { Conversation } from "../screens/Conversation";
 
@@ -52,4 +53,59 @@ it("shows a delegated tool as one shared step with its saved output and no exit 
     expect(read.querySelector("summary")?.textContent).toContain("Read");
     expect(read.textContent).not.toContain("Execution content was not provided");
   } finally { render(null, host); host.remove(); model.dispose(); }
+});
+
+// Core's row excerpt is cut at 80 characters, so the detail never offers it as the command: it reads the full
+// command from Core's display outline of the saved call node on open, and copies only that.
+const full = "rg -n --glob '!node_modules' detailPolicy web/ui-core/src web/designs/console/screens web/data/src | head -40";
+const excerpt = full.slice(0, 80);
+const outline = (command: { text: string; truncated: boolean }) => ({ outline: { node: { kind: "ordinary" }, fields: [], links: [], limited: false, blocks: [
+  { range: { start: 0, end: 12 }, role: "prose" },
+  { range: { start: 12, end: 200 }, role: "tool_call", tool: { call_id: "c1", ordinal: 0, group_id: null, execution_id: null, command, description: null, status: null, exit_code: null } },
+] }, extent: { start: 0, end: 200 }, page: { start: 0, end: 200 }, total_chars: 200, reasoning: [], output_limited: false, received_recovery_wait: false });
+
+async function openCall(display?: ReturnType<typeof outline>) {
+  const clipboard = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText: clipboard } });
+  const fixture = await fixtureModel({ configure(db: FakeOwnerDb) {
+    db.history.lead = [call("a1", "c1", "Bash", { argument_excerpt: excerpt }), result("r1", "c1")] as never;
+    const answer = db.answer.bind(db);
+    db.answer = call => call.command === "history.read" && (call.args as { node_id?: string }).node_id === "a1" && display
+      ? { ok: true, result: { node_id: "a1", kind: "assistant_response", text: "", display } } : answer(call);
+  } });
+  const { model, t, db } = fixture;
+  model.toolStepChoices.value = new Map([["call:c1", true]]);
+  const host = document.createElement("div"); document.body.append(host);
+  act(() => render(<Conversation model={model} />, host)); await act(async () => { await settle(t, db); });
+  await act(async () => { const work = host.querySelector<HTMLDetailsElement>("[data-work-group]")!; work.open = true; work.dispatchEvent(new Event("toggle")); await settle(t, db); });
+  await act(async () => { await settle(t, db); });
+  const row = host.querySelector('[data-tool-call-id="c1"]')!;
+  const copy = [...row.querySelectorAll("button")].find(button => button.getAttribute("aria-label") === model.t.peek()("output.copyCommand"));
+  const close = () => { render(null, host); host.remove(); model.dispose(); vi.unstubAllGlobals(); };
+  return { model, t, row, copy, clipboard, close };
+}
+
+it("shows and copies the full command from the saved call for an 80-character excerpt", async () => {
+  const { model, t, row, copy, clipboard, close } = await openCall(outline({ text: full, truncated: false }));
+  try {
+    expect(excerpt).toHaveLength(80);
+    expect(t.calls("history.read").some(c => (c.args as { node_id: string; display?: unknown }).node_id === "a1" && (c.args as { display?: unknown }).display !== undefined)).toBe(true);
+    expect(row.querySelector(".shell-step-command code")?.textContent).toBe(full);
+    expect(row.textContent).not.toContain(model.t.peek()("output.commandExcerpt"));
+    await act(async () => { copy!.click(); await Promise.resolve(); });
+    expect(clipboard).toHaveBeenCalledExactlyOnceWith(full);
+  } finally { close(); }
+});
+
+it.each([
+  ["Core cut the outline's command", outline({ text: full.slice(0, 90), truncated: true })],
+  ["the read has no display outline", undefined],
+])("marks the excerpt and offers no Copy when %s", async (_case, display) => {
+  const { model, row, copy, clipboard, close } = await openCall(display);
+  try {
+    expect(row.querySelector(".shell-step-command code")?.textContent).toBe(excerpt);
+    expect(row.textContent).toContain(model.t.peek()("output.commandExcerpt"));
+    expect(copy).toBeUndefined();
+    expect(clipboard).not.toHaveBeenCalled();
+  } finally { close(); }
 });
