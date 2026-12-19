@@ -299,7 +299,7 @@ it("takes an unconfirmed send into the held row in place, with the status row's 
 });
 
 it("maps every send state through the one own-send projection, as Rescue's held row does (#558 test 12)", () => {
-  const work = { running: [], pending: [], coverage: "complete" as const };
+  const work = workOf(0);
   for (const state of OWN_SEND_STATES) {
     const send = ownSendRow(state);
     act(() => render(<ConversationHeldView t={t} lang="en" work={work} open={noop} send={send} />, host));
