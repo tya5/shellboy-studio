@@ -14,3 +14,7 @@ html,body{background:var(--bg);color:var(--fg);font:var(--type-body)}
 .sb-status.recovery{color:var(--bad)}.sb-status.recovery::before{background:var(--bad);border-radius:2px;transform:rotate(45deg) scale(.82)}
 .sb-status.ok{color:var(--ok)}.sb-status.ok::before{border-bottom:2.5px solid var(--ok);border-left:2.5px solid var(--ok);height:6px;margin-top:-3px;transform:rotate(-45deg);box-sizing:border-box}
 .sb-status.failed{color:var(--bad)}.sb-status.failed::before{background:linear-gradient(45deg,transparent 42%,var(--bad) 42% 58%,transparent 58%),linear-gradient(-45deg,transparent 42%,var(--bad) 42% 58%,transparent 58%)}
+/* A section heading for an App that sits in Studio's sidebar: the same look as Studio's own group label (.group-label). First in its container it needs no space above. */
+.sb-group-label{margin:var(--space-16) 0 var(--space-4);font:var(--type-caption);font-weight:500;color:var(--muted)}
+.sb-group-label:first-child{margin-block-start:0}
+:lang(en) .sb-group-label{text-transform:uppercase;letter-spacing:var(--letter-caps)}
