@@ -4,6 +4,7 @@ import { useContext, useEffect, useRef } from "preact/hooks";
 import { coreWorkKey } from "../../../data/src/store";
 import type { WorkItem } from "../../../data/src/protocol";
 import { formatRoute, type AppModel } from "../../../ui-core/src";
+import { SUBJECT_READY, subjectState } from "../../../ui-core/src/accepted-page";
 import { Button } from "../system/components/Button";
 import { GuideCopy } from "../system/components/GuideCopy";
 import { Icon } from "../system/components/Icon";
@@ -141,7 +142,7 @@ export function CoreSettingsView({ view, heading, exitOpener, opener, returnExit
 
   return <>
     <PageHeader title={t("set.section.core")} description={t("set.sub.core")} actions={buttons} />
-    <Section t={t} language={lang} subject="core-status" spec={{ title: label, headingRef: heading, state: "ready", rows: properties }} />
+    <Section t={t} language={lang} subject="core-status" spec={{ title: label, headingRef: heading, state: SUBJECT_READY, rows: properties }} />
       {lifecycle?.failure ? <Notice tone="bad">{lifecycle.failure.kind === "protocol_mismatch" ? protocolRefusalText(lifecycle.failure.message, t) : lifecycle.failure.message}</Notice> : lifecycle?.restarted_after ? <Notice tone="wait">{t("core.restarted", { reason: lifecycle.restarted_after })}</Notice> : null}
       {refused ? <Notice tone="wait" title={t("core.refused")}>{refused.message}</Notice> : null}
       {feedback ? <Notice tone="bad">{feedback}</Notice> : null}
@@ -149,7 +150,7 @@ export function CoreSettingsView({ view, heading, exitOpener, opener, returnExit
       <div>{t("core.rule")}</div>
       {allowed && !managed && (!lifecycle || lifecycle.phase === "external" || !!instance) && command ? <GuideCopy title={t("core.manualStart")} line={command} note={t("core.external")} copy={t("code.copy")} copied={t("code.copied")} failed={t("guide.copyFailed")} /> : null}
     {pending.length > 0 && <>
-      <Section t={t} subject="core-status" spec={{ title: t("core.pendingShort"), state: "ready", rows:
+      <Section t={t} subject="core-status" spec={{ title: t("core.pendingShort"), state: SUBJECT_READY, rows:
         pending.map((field): ListRowSpec => ({ family: "list", id: field, title: field, mark: { kind: "icon", icon: "action.retry" }, target: { kind: "none" } })),
       }} />
       <div>{t("core.pendingScope")}</div>
@@ -158,7 +159,8 @@ export function CoreSettingsView({ view, heading, exitOpener, opener, returnExit
     {allowed && instance && (rows.length || current?.complete || error || showWorkStatus) ? <>
       {error && <Notice tone="bad">{error}</Notice>}
       <Section t={t} subject="core-work" spec={{ title: t("core.work"), rows: workRows(rows, true),
-        state: rows.length ? error ? "stale" : "ready" : error ? "failed" : current?.complete ? "empty" : "loading",
+        state: subjectState({ loaded: rows.length > 0, firstLoading: !current?.complete && !error, error: error || undefined,
+          emptyAllowed: !rows.length, readiness: "ready" }),
       }} />
       {!error && current && !current.complete && showWorkStatus && <p role="status">{t("core.partial")}</p>}
     </> : null}
@@ -166,7 +168,7 @@ export function CoreSettingsView({ view, heading, exitOpener, opener, returnExit
       <p>{t("launcher.exitScope")}</p>
     </WorkSheet> : null}
     {restartStamp ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("launcher.restart")} close={{ label: t("core.cancel"), focus: "initial" }} onClose={() => onIntent({ type: "cancelRestart" })} committedReturn getReturnFocusTarget={returnRestartFocus}>
-      <div>{t("core.interrupted")}</div><div>{t("core.rule")}</div>{current?.rows.length ? <Section t={t} subject="core-work" spec={{ title: t("core.work"), rows: workRows(current.rows, false), state: "ready" }} /> : null}
+      <div>{t("core.interrupted")}</div><div>{t("core.rule")}</div>{current?.rows.length ? <Section t={t} subject="core-work" spec={{ title: t("core.work"), rows: workRows(current.rows, false), state: SUBJECT_READY }} /> : null}
       {current && !current.complete ? <div>{t("core.partial")}</div> : null}
       <Button variant="primary" disabled={!!confirmationBlock} reasonSlot disabledReason={confirmationBlock ?? ""} onClick={() => onIntent({ type: "confirmRestart" })}>{t("launcher.restart")}</Button>
     </WorkSheet> : null}

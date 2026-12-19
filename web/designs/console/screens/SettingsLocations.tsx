@@ -2,6 +2,7 @@ import { useRef, useState } from "preact/hooks";
 import type { OwnerLocations } from "../../../data/src/protocol";
 import type { OwnerView } from "../../../data/src/store";
 import type { AppModel } from "../../../ui-core/src";
+import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 
 import { Section } from "../system/section/Section";
 import type { PropertyRowSpec } from "../system/section/spec";
@@ -13,7 +14,7 @@ export function SettingsLocations({ model, config, data }: { model: AppModel; co
   const locations = model.data.ownerLocations.value;
   const configRow = useLocationRow({ model, row: config, owner, locations, kind: "configuration", path: locations?.config_path });
   const dataRow = useLocationRow({ model, row: data, owner, locations, kind: "data", path: locations?.data_dir });
-  return <Section t={t} subject="settings-locations" spec={{ title: t("set.locations"), state: "ready", rows: [configRow, dataRow] }} />;
+  return <Section t={t} subject="settings-locations" spec={{ title: t("set.locations"), state: SUBJECT_READY, rows: [configRow, dataRow] }} />;
 }
 
 function useLocationRow({ model, row, owner, locations, kind, path }: { model: AppModel; row: Row; owner: OwnerView; locations?: OwnerLocations; kind: "configuration" | "data"; path?: string | null }): PropertyRowSpec {

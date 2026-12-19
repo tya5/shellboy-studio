@@ -2,6 +2,7 @@ import { BlockedActionNotice } from "../system/components/Notice/BlockedActionNo
 import type { OwnerContext } from "../../../data/src";
 import { INDEX_RETENTION_REFUSAL } from "../../../data/src/store-index";
 import type { DesignContext } from "../../../ui-core/src";
+import { panelPageState } from "../../../ui-core/src/accepted-page";
 import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { Button } from "../system/components/Button";
 import { useId, useEffect } from "preact/hooks";
@@ -33,7 +34,7 @@ export function RemoteThreadList({ context, owners, owner, close }: RemoteProps 
     <Button variant="ghost" blockedBy={loading ? noticeId : undefined} disabled={refreshing} reasonSlot disabledReason={t("common.loadingRows")} onClick={() => void owners.refreshSection(owner)}>{t("owners.reload")}</Button>
     {denied || unavailable ? <div class="side-note" role="status">{t(denied ? "owners.signIn" : list?.error === INDEX_RETENTION_REFUSAL ? "owners.bounded" : "owners.unavailable")}</div> :
       <Section continuationBlocker={list?.loaded && !unavailable ? noticeId : undefined} t={t} subject="remote-threads" spec={{ title: t("threads.title"),
-        state: !list?.loaded && (!list || list.loading) ? "loading" : list?.emptyAllowed ? "empty" : "ready",
+        state: panelPageState(list, false),
         rows: (list?.items ?? []).map(row => ({ family: "list", id: row.thread_id, title: row.title || row.thread_id,
           mark: { kind: "icon", icon: "nav.conversation" }, selected: selected?.owner === owner && selected.threadId === row.thread_id,
           target: { kind: "open", open: () => { if (data && owners.open(data.threadContext(row.thread_id))) close(); } },

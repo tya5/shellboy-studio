@@ -3,7 +3,7 @@
 // sent back: a value containing the placeholder never becomes a change, here or on the owner.
 import { batch, computed, signal, type Signal } from "@preact/signals-core";
 import { Cancel, type OpError, type Operations, type AgentCheckFacts, type AgentReplyResult, type DispatchHooks, type TestFacts } from "../../data/src";
-import { lastAcceptedPage } from "./accepted-page";
+import { lastAcceptedPage, subjectState, type SubjectState } from "./accepted-page";
 import type { ConfigKey } from "./resources";
 import type { MessageKey } from "./i18n";
 
@@ -163,6 +163,21 @@ interface ConfigRead {
   loading: boolean;
   value: ConfigFacts | undefined;
   error: OpError | undefined;
+}
+
+/** A config read that ended without a cut and without an owner error (the connection moved under it). */
+const CONFIG_READ_ENDED = "config-read-ended";
+
+/**
+ * The display state of a Settings section that shows the config read. Without the config capability nothing reads
+ * it, so no cut is unavailable; with it, a read in flight before the first cut is loading, and no cut otherwise is a
+ * failed read.
+ */
+export function configSubjectState(read: ConfigRead, canEdit: boolean): SubjectState {
+  const loaded = read.value !== undefined;
+  const firstLoading = canEdit && read.loading && !loaded && read.error === undefined;
+  return subjectState({ loaded, firstLoading, readiness: !loaded && !canEdit ? "unavailable" : "ready",
+    error: loaded || firstLoading || !canEdit ? read.error : read.error ?? CONFIG_READ_ENDED });
 }
 
 const parseInt10 = (raw: string): number | undefined => {
