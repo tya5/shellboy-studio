@@ -25,6 +25,11 @@ export function displayPath(path: string, home?: string) {
   return path.startsWith(`${prefix}/`) || path.startsWith(`${prefix}\\`) ? `~${path.slice(prefix.length)}` : path;
 }
 
+/** A value's note that takes its own line under the value, so it never narrows the label (Studio 580). */
+export function valueNote(value: PropertyValue, t: Translate): string | undefined {
+  return value.kind === "ratio" && value.excluded ? excludedUsageLabel(t, value.excluded) : undefined;
+}
+
 export function formatProperty(value: PropertyValue, t: Translate, language: string, clock?: ReadonlySignal<number>): ComponentChildren {
   switch (value.kind) {
     case "expiry": return t("pair.expires", { time: new Date(value.ms).toLocaleTimeString(language) });
@@ -39,10 +44,8 @@ export function formatProperty(value: PropertyValue, t: Translate, language: str
     case "count-fact": return <CountPhrase locale={language} pattern="{n}" facts={{ n: value.fact }} />;
     case "exact": return formatNumber(value.n, language);
     case "lower-bound": return t("usage.minimum", { value: formatNumber(value.n, language) });
-    case "ratio": {
-      const rate = value.fraction === undefined ? t("analytics.noValue") : new Intl.NumberFormat(language, { style: "percent" }).format(value.fraction);
-      return <>{rate}{value.excluded ? <span class="section-value-note">{excludedUsageLabel(t, value.excluded)}</span> : null}</>;
-    }
+    // The excluded note is the row's own line under the value (valueNote), never beside it (Studio 580).
+    case "ratio": return value.fraction === undefined ? t("analytics.noValue") : new Intl.NumberFormat(language, { style: "percent" }).format(value.fraction);
     case "tokens": {
       if (value.inconsistent) return t("common.inconsistent");
       if (value.known === undefined) return t("analytics.noValue");

@@ -2,7 +2,7 @@ import { Heading } from "../heading-level";
 import { BlockedActionNotice } from "../components/Notice/BlockedActionNotice";
 import { ByteSizeValue, ClockTimeValue, CountPhrase, CountValue, countFact, hiddenCount, StableValue, type CountFact } from "../components/StableValue";
 import { AnalyticsTable } from "./analytics-table";
-import { displayPath, Elapsed, formatProperty, instructionState } from "./values";
+import { displayPath, Elapsed, formatProperty, instructionState, valueNote } from "./values";
 import { renderSpeakerFacts } from "./speaker";
 import { Notice } from "../components/Notice";
 import { EffortControl } from "../components/ModelPicker/EffortControl";
@@ -308,6 +308,7 @@ export function Section({ spec, t, subject, clock, blockedActions, continuationB
       {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock)} sectionFamily="list" />)}
       {values?.map(row => row.family === "list" ? null : <dl key={row.id} class="section-value-row" data-row-family={row.family} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>
         <dt>{row.family === "property" && row.compositionKey ? <CompositionKey part={row.compositionKey} label={row.label} /> : row.label}</dt><dd data-tone={row.value.kind === "agent-reply" && row.value.outcome !== "received" ? "bad" : undefined}>{row.family === "property" && row.editor ? <PropertyEditor blockedBy={row.sharedBlocker?.edit ? blockedBy : undefined} editor={row.editor} label={row.label} value={formatProperty(row.value, t, language, clock)} t={t} /> : formatProperty(row.value, t, language, clock)}</dd>
+        {valueNote(row.value, t) && <dd class="section-value-note">{valueNote(row.value, t)}</dd>}
         {row.family === "property" && row.help && <dd class="section-value-help" id={row.help.id}>{row.help.text}{row.help.link && <> <a class="nav-link" href={row.help.link.href}>{row.help.link.label}</a></>}</dd>}
         {row.family === "property" && row.feedback && <dd id={row.feedback.id} role={row.feedback.kind === "error" ? "alert" : "status"}>{row.feedback.message}{row.feedback.undo && <Button blockedBy={row.sharedBlocker?.undo ? blockedBy : undefined} variant="ghost" onClick={row.feedback.undo.run} disabled={row.feedback.undo.disabled} disabledReason={row.feedback.undo.reason}>{t("config.undo")}</Button>}</dd>}
       </dl>)}

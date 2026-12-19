@@ -13,6 +13,9 @@
 .section-property-trigger > svg{flex:none}
 .section-value-row dd > * + *,.section-value-note{margin-inline-start:var(--space-8)}
 .section-value-note{color:var(--muted);font:var(--type-caption)}
+/* A value's note is its own line under the value, end-aligned, so the label never narrows for it (Studio 580). */
+.section-value-row > dd.section-value-note{grid-column:1 / -1;justify-self:end;margin-inline-start:0;white-space:normal;text-align:end}
+.section-value-row[data-row-family="property"] > dd.section-value-note{flex-basis:100%}
 
 
 .section-value-row > .section-value-help,.section-value-row > dd[role]{grid-column:1 / -1;white-space:normal;color:var(--muted);font:var(--type-caption)}
