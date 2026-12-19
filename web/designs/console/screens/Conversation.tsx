@@ -82,6 +82,7 @@ import { SummaryStrip } from "../system/components/SummaryStrip";
 import { Tooltip } from "../system/components/Tooltip";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { OutputLimitNotice as OutputLimitNoticeRow } from "../system/components/OutputLimitNotice";
+import { ownSendRow } from "../../../ui-core/src/own-send-presentation";
 
 type OpenThreadSettings = (field: SettingsDestination["field"]) => void;
 
@@ -407,9 +408,8 @@ export function ConversationStatus({ model, openWork }: { model: AppModel; openW
 }
 
 function ConversationHeld({ model, openWork }: { model: AppModel; openWork: () => void }) {
-  const send = model.sendState.value;
   return <ConversationHeldView t={model.t.value} lang={model.lang.value} work={model.work.value} open={openWork}
-    unconfirmed={send.kind === "unconfirmed" ? { text: send.text, actions: <UnconfirmedSendActions model={model} /> } : undefined} />;
+    send={ownSendRow(model.sendState.value)} unconfirmedActions={<UnconfirmedSendActions model={model} />} />;
 }
 
 type RunStopTarget = { runId: string; opener: HTMLElement };

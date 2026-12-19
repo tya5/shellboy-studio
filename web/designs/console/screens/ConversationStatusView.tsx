@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { parseTime, threadStatusLabel, type AppModel } from "../../../ui-core/src";
 import { deliveryStateLabel } from "../../../ui-core/src/status";
+import type { OwnSendRow } from "../../../ui-core/src/own-send-presentation";
 import { ConversationRow, heldCharacter, rowCharacter } from "../system/components/ConversationRow";
 import { CountValue, countFact } from "../system/components/StableValue";
 import { ClockElapsed } from "./clock-display";
@@ -42,13 +43,13 @@ export function ConversationStatusView({ t, lang, activity, status, interruptedB
 }
 
 /** The held-message summary: the newest held message, the exact count, and the way to the Work pending list. */
-export function ConversationHeldView({ t, lang, work, open, unconfirmed }: {
+export function ConversationHeldView({ t, lang, work, open, send, unconfirmedActions }: {
   t: AppModel["t"]["value"]; lang: AppModel["lang"]["value"]; work: AppModel["work"]["value"]; open(): void;
   /** An own send whose acceptance is unconfirmed: the same row takes its text and actions in place (#547). */
-  unconfirmed?: { text: string; actions: ComponentChildren } | undefined;
+  send: OwnSendRow; unconfirmedActions?: ComponentChildren;
 }) {
-  if (unconfirmed) return <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")}
-    text={unconfirmed.text} actions={unconfirmed.actions} open={{ label: t("work.pending"), run: open }} />;
+  if (send.kind === "unconfirmed") return <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")}
+    text={send.text} actions={unconfirmedActions} open={{ label: t("work.pending"), run: open }} />;
   const pending = work.pending;
   const newest = pending.at(-1);
   const complete = work.coverage === "complete";
