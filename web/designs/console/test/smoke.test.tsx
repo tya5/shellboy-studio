@@ -1065,8 +1065,11 @@ describe("Recorded usage (#118)", () => {
       const term = [...thread.panel.querySelectorAll('[data-row-family=metric] > dt')].find(dt => text(dt) === t("series.cacheRate"));
       const value = term?.nextElementSibling;
       expect(value).toBeDefined();
-      expect(text(value!)).toContain(t("usage.excludedOne"));
       expect(text(value!)).not.toMatch(/\d\s*%/);
+      // The excluded note is the row's own line under the value (#580).
+      const note = value?.nextElementSibling;
+      expect(note?.classList.contains("section-value-note")).toBe(true);
+      expect(text(note!)).toContain(t("usage.excludedOne"));
     } finally { dispose(thread); }
   });
   it("replaces pending Overview values when the held usage page arrives", async () => {

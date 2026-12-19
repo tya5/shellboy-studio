@@ -184,3 +184,25 @@ it("ends every heading count in one trailing lane before the reserved action lan
   }
   render(null, host);
 });
+
+// Studio #580: a Metric label never wraps because of its value's note. The note is its own row-wide
+// line under the value, so the value column holds only the value; the label column keeps the rest.
+it("puts a Metric value's note on its own row-wide line so the label never narrows for it", () => {
+  const host = document.createElement("div");
+  const values = [
+    { family: "metric" as const, id: "cache", label: "Cache rate", value: { kind: "ratio" as const, fraction: 0.7, excluded: 3 } },
+    { family: "metric" as const, id: "cache-none", label: "Cache rate", value: { kind: "ratio" as const, excluded: 1 } },
+    { family: "metric" as const, id: "plain", label: "Cache rate", value: { kind: "ratio" as const, fraction: 0.2 } },
+  ];
+  try {
+    render(<Section t={t} subject="thread-usage" spec={{ title: "Usage", rows: values, state: "ready" }} />, host);
+    const rows = [...host.querySelectorAll<HTMLElement>('[data-row-family="metric"]')];
+    expect(rows.map(row => [...row.children].map(child => `${child.tagName.toLowerCase()}${child.classList.contains("section-value-note") ? ".note" : ""}:${child.textContent}`))).toEqual([
+      ["dt:Cache rate", "dd:70%", `dd.note:${t("usage.excluded", { n: 3 })}`],
+      ["dt:Cache rate", `dd:${t("analytics.noValue")}`, `dd.note:${t("usage.excludedOne")}`],
+      ["dt:Cache rate", "dd:20%"],
+    ]);
+    // The value cell never holds a note (design-system.test.ts checks the note's row-wide line).
+    expect(host.querySelector('[data-row-family="metric"] > dd:not(.section-value-note) .section-value-note')).toBeNull();
+  } finally { render(null, host); }
+});

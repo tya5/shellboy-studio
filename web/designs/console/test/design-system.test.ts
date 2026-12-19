@@ -271,6 +271,13 @@ it("keeps the shell layout bounds in step with the docking breakpoint written in
   expect(systemSources["../system/layout.css"]).toContain(`@container app (width < ${DOCK_MIN_APP_WIDTH}px)`);
 });
 
+it("gives a Metric value's note its own row-wide, end-aligned line so the label never narrows for it (#580)", () => {
+  const css = systemSources["../system/section/list-section.css"] ?? "";
+  const rules = new Map(css.split(/\r?\n/).map(line => line.match(/^([^{@/]+)\{(.*)\}$/)).filter(m => m !== null).map(m => [m[1]!, m[2]!]));
+  expect(rules.get('.section-value-row[data-row-family="metric"]')).toBe("grid-template-columns:minmax(0,1fr) auto");
+  expect(rules.get(".section-value-row > dd.section-value-note")).toBe("grid-column:1 / -1;justify-self:end;margin-inline-start:0;white-space:normal;text-align:end");
+});
+
 describe("Section heading lanes (issue 551)", () => {
   it("ends every heading count in one trailing lane before the always-reserved action lane", () => {
     const css = systemSources["../system/section/list-section.css"] ?? "";
