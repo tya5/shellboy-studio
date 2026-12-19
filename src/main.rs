@@ -71,7 +71,13 @@ fn install_pointer(data_dir: &std::path::Path) -> std::io::Result<()> {
     std::fs::write(
         dir.join("agent-pointer.md"),
         "Studio guides (apps, layouts, viewers, enrolled answers): shellboy docs list --parent studio\n",
-    )
+    )?;
+    // One-off cleanup until 1.0 (#578): Studio before #573 wrote this exact file, and nothing
+    // updates it now. Remove only this path; an absent file is the normal case.
+    match std::fs::remove_file(dir.join("agent-guide.md")) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 /// What to tell someone whose first probe of the owner failed: the fact, then the next step.
@@ -599,6 +605,28 @@ mod tests {
         std::fs::write(&path, "edited").unwrap();
         shellboy_studio::docs_source::install(&root, super::USER_GUIDE).unwrap();
         assert_eq!(std::fs::read_to_string(path).unwrap(), super::AGENT_GUIDE);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn install_removes_only_the_retired_agent_guide_file() {
+        let root = std::env::temp_dir().join(format!("studio-guide-{}", uuid::Uuid::new_v4()));
+        let studio = root.join("studio");
+        std::fs::create_dir_all(studio.join("docs")).unwrap();
+        for name in [
+            "agent-guide.md",
+            "agent-guide.md.bak",
+            "notes.md",
+            "docs/agent-guide.md",
+        ] {
+            std::fs::write(studio.join(name), "kept unless retired").unwrap();
+        }
+        super::install_pointer(&root).unwrap();
+        assert!(!studio.join("agent-guide.md").exists());
+        for name in ["agent-guide.md.bak", "notes.md", "docs/agent-guide.md"] {
+            assert!(studio.join(name).exists(), "{name} was removed");
+        }
+        super::install_pointer(&root).unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
 
