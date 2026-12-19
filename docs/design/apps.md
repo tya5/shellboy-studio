@@ -79,7 +79,7 @@ What an opaque origin costs, and how each is handled:
 
 **Breakage.** `api.js` reports script errors, failed loads and unhandled rejections to the frame by `postMessage`. The Web UI accepts them only from that app's own frame, shows them as text (at most 20 per tab), and offers a button that sends them to the bound Thread, recorded as from the person. An entry document that cannot be served returns a plain content-unreachable message with its HTTP status. A deleted bound Thread leaves the app open with a notice, and `thread.*` calls reject; an archived one still works, with a note.
 
-**Shared styles.** `/_shellboy/ui.css`: the three token files and status classes. Optional. The frame sends the theme, and `api.js` sets `data-ds`.
+**Shared styles.** `/_shellboy/ui.css`: the three token files, status classes and `.sb-group-label`, the sidebar section-heading look (#577). Optional. The frame sends the theme, and `api.js` sets `data-ds`.
 
 ## Decisions
 

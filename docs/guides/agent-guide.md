@@ -175,7 +175,9 @@ include parts inside containers.
 
 Where an App renders depends on its region, not on a header Studio adds. Studio
 never adds a title, header or disclosure to an App: it shows exactly what the
-App draws, and a heading is the App's own job.
+App draws, and a heading is the App's own job. To match Studio's sidebar
+headings, an App links `/_shellboy/ui.css` and puts `class="sb-group-label"` on its
+heading element (see `app-guide.md`, "Section heading in the sidebar").
 - `leftSidebar`: the Threads section is the heading "Threads" with its selection
   menu plus `thread-tools`, `thread-list` and `remote-thread-list`. Adjacent
   Threads parts form one section. An App, `awaiting` or a container placed

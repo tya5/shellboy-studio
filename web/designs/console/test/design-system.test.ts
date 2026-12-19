@@ -359,3 +359,22 @@ it("keeps a menu trigger's touch hit area inside the inset its container leaves,
   const heading = /\.sidehead\{[^}]*padding-inline:var\(--([\w-]+)\)/.exec(css("layout.css"))![1]!;
   expect(reach, "the heading's inline inset contains the hit area").toBeLessThanOrEqual(token(heading));
 });
+
+it("gives an App the sidebar section-heading look from the one Studio rule, so the two cannot drift (#577)", () => {
+  const strip = (css: string) => css.replace(/\/\*[^]*?\*\//g, "");
+  const declarations = (css: string, selector: string) => [...strip(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(match => match[1]!.trim() === selector).map(match => match[2]!.trim());
+  const studio = systemSources["../system/shared/navigation.css"]!;
+  const apps = readFileSync(new URL("../../../../src/apps/ui.css", import.meta.url), "utf8");
+  const group = (css: string, prefix: string) => ({
+    base: declarations(css, `.${prefix}group-label`),
+    english: declarations(css, `:lang(en) .${prefix}group-label`),
+  });
+  const own = group(studio, ""), app = group(apps, "sb-");
+  expect(own.base).toHaveLength(1);
+  // The same type, weight, colour and spacing as Studio's group label, and the same English caps.
+  expect(app.base).toEqual(own.base);
+  expect(app.english).toEqual(own.english);
+  // Only the heading that is first in its container differs: it takes no space above.
+  expect(declarations(apps, ".sb-group-label:first-child")).toEqual(["margin-block-start:0"]);
+});

@@ -102,7 +102,24 @@ Installing is the person asking a Thread to follow that README; there is no inst
 
 ## Shared styles (optional)
 
-`<link rel="stylesheet" href="/_shellboy/ui.css">` gives the Web UI's colour tokens, following the person's theme: `var(--bg)`, `--panel`, `--fg`, `--muted`, `--accent`, `--ok`, `--wait`, `--bad`, `--line`, and `--font-sans`, `--font-mono`. Classes: `.sb-page` for a page, `.sb-btn`, `.sb-field`, and `.sb-status.running`, `.waiting`, `.recovery`, `.ok`, `.failed` for states, which differ by shape as well as colour.
+`<link rel="stylesheet" href="/_shellboy/ui.css">` gives the Web UI's colour tokens, following the person's theme: `var(--bg)`, `--panel`, `--fg`, `--muted`, `--accent`, `--ok`, `--wait`, `--bad`, `--line`, and `--font-sans`, `--font-mono`. Classes: `.sb-page` for a page, `.sb-btn`, `.sb-field`, and `.sb-status.running`, `.waiting`, `.recovery`, `.ok`, `.failed` for states, which differ by shape as well as colour. `.sb-group-label` for a section heading, described below.
+
+### Section heading in the sidebar
+
+Studio adds no title or header around an App placed in a layout: it shows exactly what the App draws. To head your section the way Studio heads its own (the "Threads" heading), give the heading element `.sb-group-label`:
+
+```html
+<link rel="stylesheet" href="/_shellboy/ui.css">
+<body style="padding: var(--space-8)">
+  <h2 class="sb-group-label">Usage</h2>
+  <ul>
+    <li>Weekly: 62%</li>
+    <li>5-hour: 18%</li>
+  </ul>
+</body>
+```
+
+The class draws Studio's group-label look from the person's theme: caption type, medium weight and the muted colour; capital letters with letter spacing only when the page's `lang` is English. A heading that is first in its container takes no space above it. Its left edge is your own: pad the body with `var(--space-8)` to line it up with Studio's sidebar headings. An App that wants no heading draws none.
 
 ## Patterns
 
