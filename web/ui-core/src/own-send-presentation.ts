@@ -1,6 +1,12 @@
 import type { HistoryItem } from "../../data/src/protocol";
 import type { ProjectedSavedItem, SavedItemProjection } from "./conversation-items";
-import type { PendingOwnMessage } from "./model";
+import type { PendingOwnMessage, SendState } from "./model";
+
+/** The footer's own-send fact: an own send whose acceptance is unconfirmed, or none. Every footer row maps this one projection. */
+export type OwnSendRow = Readonly<{ kind: "unconfirmed"; text: string; operationId: string }> | Readonly<{ kind: "none" }>;
+export function ownSendRow(send: SendState): OwnSendRow {
+  return send.kind === "unconfirmed" ? { kind: "unconfirmed", text: send.text, operationId: send.operationId } : { kind: "none" };
+}
 
 export type OwnSendTailRow = Readonly<{ kind: "own"; row: PendingOwnMessage }>
   | Readonly<{ kind: "live"; inputThroughNodeId?: string | null; inputOperationId?: string; item: ProjectedSavedItem; outputLimit?: import("../../data/src/protocol").AttemptOutputLimit }>;

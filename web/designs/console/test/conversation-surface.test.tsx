@@ -27,6 +27,8 @@ import { ConversationHeader } from "../system/components/ConversationHeader";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { ShellToggleSlot } from "../system/components/ShellToggle";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
+import { OWN_SEND_STATES, heldRowOwnSend, shownOwnSend } from "./fixtures/own-send";
+import { ownSendRow } from "../../../ui-core/src/own-send-presentation";
 
 const t = translator("en");
 let host: HTMLDivElement;
@@ -198,7 +200,7 @@ it("keeps the status row, held row and composer in place for 0 or N held message
       status={<ConversationStatusView t={ja} lang="ja" activity={recovery ? "recovery" : "tools"} status={recovery ? "error" : "running"} interruptedByShutdown={false}
         work={{ running: [], pending, coverage: "complete" }} clock={clock}
         recovery={recovery ? { reason: "provider: connection interrupted", actions: <button type="button">retry</button>, open } : undefined} />}
-      held={<ConversationHeldView t={ja} lang="ja" work={{ running: [], pending, coverage: "complete" }} open={open} />}
+      held={<ConversationHeldView t={ja} lang="ja" work={{ running: [], pending, coverage: "complete" }} open={open} send={{ kind: "none" }} />}
       composer={<textarea />} />, host));
   const chrome = () => [...host.querySelector(".conversation-column-chrome")!.children].filter(node => !node.matches(".conversation-announcement, .tooltip-bubble"));
   show([]);
@@ -254,7 +256,8 @@ it("takes an unconfirmed send into the held row in place, with the status row's 
       status={<ConversationStatusView t={t} lang="en" activity={recovery ? "recovery" : "idle"} status={recovery ? "error" : "idle"} interruptedByShutdown={false}
         work={work} clock={clock} recovery={recovery ? { reason: "provider: connection interrupted", actions: <button type="button">retry</button>, open } : undefined} />}
       held={<ConversationHeldView t={t} lang="en" work={work} open={open}
-        unconfirmed={unconfirmed ? { text: "Please also check the Windows build", actions: <button type="button" onClick={discard}>{t("composer.discard")}</button> } : undefined} />}
+        send={ownSendRow(unconfirmed ? { kind: "unconfirmed", operationId: "op", text: "Please also check the Windows build" } : { kind: "idle" })}
+        unconfirmedActions={<button type="button" onClick={discard}>{t("composer.discard")}</button>} />}
       composer={<textarea />} />, host));
   const chrome = () => [...host.querySelector(".conversation-column-chrome")!.children].filter(node => !node.matches(".conversation-announcement, .tooltip-bubble"))
     .map(node => node.getAttribute("data-conversation-row") ?? node.className);
@@ -288,6 +291,15 @@ it("takes an unconfirmed send into the held row in place, with the status row's 
   expect(discard).toHaveBeenCalledOnce();
   show(false);
   expect(row("held").getAttribute("data-row-variant")).toBe("whole");
+});
+
+it("maps every send state through the one own-send projection, as Rescue's held row does (#558 test 12)", () => {
+  const work = { running: [], pending: [], coverage: "complete" as const };
+  for (const state of OWN_SEND_STATES) {
+    const send = ownSendRow(state);
+    act(() => render(<ConversationHeldView t={t} lang="en" work={work} open={noop} send={send} />, host));
+    expect(heldRowOwnSend(host.querySelector('[data-conversation-row="held"]')!, t("composer.pending.unconfirmed"))).toEqual(shownOwnSend(send));
+  }
 });
 
 it("renders the History fallback in the History viewport, never in the chrome (#547)", () => {

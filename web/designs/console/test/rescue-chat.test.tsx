@@ -8,6 +8,8 @@ import { RescueChat, type RescueChatView } from "../screens/RescueChat";
 import { AppRescue, AppRescueConversation, AppRescuePlacement, RescueHeldRow } from "../screens/app-rescue";
 import { fixtureDb, fixtureModel } from "../../../ui-core/test/fixture";
 import { FakeTransport, settle } from "../../../data/test/harness";
+import { ownSendRow } from "../../../ui-core/src/own-send-presentation";
+import { OWN_SEND_STATES, heldRowOwnSend, shownOwnSend } from "./fixtures/own-send";
 import { transitionRescueChat as step, type RescueChatState, type RescueIntent } from "../screens/rescue-chat-state";
 
 const t = translator("en");
@@ -168,6 +170,19 @@ it("keeps one always-present held row in Rescue that changes in place, with no n
   const disclosed = draw(active);
   expect(disclosed.textContent).not.toContain("can run commands");
   expect(disclosed.textContent).not.toContain("コマンドを実行できます");
+  render(null, root);
+  main.model.dispose(); main.data.stop();
+});
+
+it("maps every send state through the one own-send projection, as the Conversation footer's held row does (#558 test 12)", async () => {
+  const main = await fixtureModel({ lang: "en" });
+  host = document.body.appendChild(document.createElement("div"));
+  const root = host;
+  act(() => render(<RescueHeldRow model={main.model} />, root));
+  for (const state of OWN_SEND_STATES) {
+    act(() => { main.model.sendState.value = state; });
+    expect(heldRowOwnSend(root.querySelector('[data-conversation-row="held"]')!, t("composer.pending.unconfirmed"))).toEqual(shownOwnSend(ownSendRow(state)));
+  }
   render(null, root);
   main.model.dispose(); main.data.stop();
 });
