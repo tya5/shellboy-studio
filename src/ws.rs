@@ -1688,14 +1688,56 @@ mod tests {
             .iter()
             .filter_map(|shape| {
                 let command = shape["command"].as_str().unwrap();
-                let error = build_command(command, Some(shape["args"].clone())).err()?;
+                let args = host_paths(shape["args"].clone());
+                let error = build_command(command, Some(args.clone())).err()?;
                 Some(format!(
-                    "{command} {}: {} {}",
-                    shape["args"], error.code, error.message
+                    "{command} {args}: {} {}",
+                    error.code, error.message
                 ))
             })
             .collect();
         assert!(refused.is_empty(), "{refused:#?}");
+    }
+
+    /// The examples' path fields are written as POSIX fixture paths. The allowlist's absolute-path
+    /// rule is a real boundary, so each one becomes a path that is absolute on this host before the
+    /// check. A fixture path outside these fields names a path field missing here.
+    fn host_paths(mut args: Value) -> Value {
+        const PATH_FIELDS: [&str; 5] = ["paths", "path", "expected_path", "file", "cwd"];
+        fn posix_paths(value: &Value, found: &mut Vec<String>) {
+            match value {
+                Value::String(text) if text.starts_with('/') => found.push(text.clone()),
+                Value::Array(items) => items.iter().for_each(|item| posix_paths(item, found)),
+                Value::Object(fields) => fields.values().for_each(|item| posix_paths(item, found)),
+                _ => {}
+            }
+        }
+        let mut others = args.clone();
+        if let Some(fields) = others.as_object_mut() {
+            fields.retain(|name, _| !PATH_FIELDS.contains(&name.as_str()));
+        }
+        let mut stray = Vec::new();
+        posix_paths(&others, &mut stray);
+        assert!(
+            stray.is_empty(),
+            "fixture paths outside the path fields: {stray:?} in {args}"
+        );
+        let host = |value: &mut Value| {
+            if let Some(path) = value.as_str() {
+                let relative = path
+                    .strip_prefix('/')
+                    .expect("fixture paths are absolute POSIX paths");
+                *value = Value::String(std::env::temp_dir().join(relative).display().to_string());
+            }
+        };
+        for field in PATH_FIELDS {
+            match args.get_mut(field) {
+                Some(Value::Array(items)) => items.iter_mut().for_each(host),
+                Some(value) => host(value),
+                None => {}
+            }
+        }
+        args
     }
 
     #[test]
