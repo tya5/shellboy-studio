@@ -60,7 +60,7 @@ Changes since Studio v0.15.1.
 
 ### Core pairing and verification
 
-Requires an exact native IPC 131 match with [Core v0.29.0](https://github.com/tya5/shellboy/releases/tag/v0.29.0) (tag commit `CORE_TAG_COMMIT`). Desktop packages pair it with [Services v0.10.0](https://github.com/tya5/shellboy-services/releases/tag/v0.10.0).
+Requires an exact native IPC 131 match with [Core v0.29.0](https://github.com/tya5/shellboy/releases/tag/v0.29.0) (tag commit `7a39fca3cf931f4b6a89d1b6289fabe1acf0ac33`). Desktop packages pair it with [Services v0.11.0](https://github.com/tya5/shellboy-services/releases/tag/v0.11.0).
 
 CLI archives and desktop bundles include the [third-party notices](https://github.com/tya5/shellboy-studio/blob/v0.16.0/docs/development/third-party-notices.md) for Studio, Core, and Services. Verify the downloads against `SHA256SUMS` before opening them.
 
@@ -122,7 +122,7 @@ Studio v0.15.1 からの変更点です。
 
 ### Core の組み合わせと検証
 
-[Core v0.29.0](https://github.com/tya5/shellboy/releases/tag/v0.29.0)（タグのコミット `CORE_TAG_COMMIT`）とのネイティブ IPC 131 の完全一致が必要です。デスクトップ版では [Services v0.10.0](https://github.com/tya5/shellboy-services/releases/tag/v0.10.0) と組み合わせます。
+[Core v0.29.0](https://github.com/tya5/shellboy/releases/tag/v0.29.0)（タグのコミット `7a39fca3cf931f4b6a89d1b6289fabe1acf0ac33`）とのネイティブ IPC 131 の完全一致が必要です。デスクトップ版では [Services v0.11.0](https://github.com/tya5/shellboy-services/releases/tag/v0.11.0) と組み合わせます。
 
 CLI アーカイブとデスクトップ版には Studio、Core、Services の[サードパーティのライセンス通知](https://github.com/tya5/shellboy-studio/blob/v0.16.0/docs/development/third-party-notices.md)を同梱します。ダウンロードしたファイルは、開く前に `SHA256SUMS` で照合してください。
 
