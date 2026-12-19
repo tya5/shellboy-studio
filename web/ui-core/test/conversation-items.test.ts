@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { projectHistoryWindowItems, projectSavedItems, type NormalizedSavedItem } from "../src/conversation-items";
+import { workElementDisplay } from "../src/work-element-display";
+import { delegatedToolStep } from "../src/conversation";
 const text = (nodeId: string, itemIdentity: string, value: string): NormalizedSavedItem => ({ nodeId, itemIdentity, revision: "r1", kind: "text", text: value });
 const tool = (nodeId: string, itemIdentity: string, executionId: string): Extract<NormalizedSavedItem, { kind: "tool" }> => ({ nodeId, itemIdentity, revision: "r1", keyScope: ["test-owner", "test-thread"], kind: "tool", executionId });
 
@@ -291,4 +293,54 @@ it("USER970c1 user literal event/context text and typed assistant text remain Co
 it('does not reinterpret saved run or turn records as transient activity', () => {
   const out = projectHistoryWindowItems({ revision: 1, nodes: [{ node_id: 'saved-run', kind: 'run' }, { node_id: 'saved-turn', kind: 'turn' }] });
   expect(out.projection.items.map(item => item.classification!.id)).toEqual(['unknown', 'unknown']);
+});
+
+// Studio #571: a delegated agent's tool call (Core #729 `display`, no Shellboy execution) and its saved
+// result are one row from one projection owner; the row reads its output from the result node.
+describe("delegated tool rows", () => {
+  const call = (node: string, id: string, name: string, display?: Record<string, string>) => ({ node_id: node, kind: "assistant_response" as const, items: [{ kind: "tool_call" as const, item_identity: `${id}-call`, execution_ids: [],
+    descriptor: { call_id: id, call_id_state: "available" as const, name, name_state: "available" as const }, detail_availability: "unavailable" as const, ...(display ? { display } : {}) }] });
+  const result = (node: string, id: string) => ({ node_id: node, kind: "tool_result" as const, items: [{ kind: "tool_result" as const, item_identity: `${id}-result`, execution_ids: [],
+    descriptor: { call_id: id, call_id_state: "available" as const, name_state: "not_applicable" as const }, detail_availability: "unavailable" as const }] });
+  const project = (nodes: object[]) => projectHistoryWindowItems({ keyScope: ["test-owner", "test-thread"], revision: 1,
+    nodes: nodes.map((node, ordinal) => ({ ...node, selection: { ordinal } })) as never }).projection.items.filter(item => item.source.kind === "tool");
+
+  it("joins each call with its saved result into one row with the call's own text and no exit code", () => {
+    const rows = project([
+      call("a1", "c1", "Bash", { description: "Find detail policy uses", argument_excerpt: "rg -n detail web" }), result("r1", "c1"),
+      call("a2", "c2", "Bash", { argument_excerpt: "git log --oneline -3" }), result("r2", "c2"),
+      call("a3", "c3", "Read", { argument_excerpt: "/synthetic/src/history/items.rs" }), result("r3", "c3"),
+    ]);
+    expect(rows).toHaveLength(3);
+    expect(rows.map(row => workElementDisplay(row)?.contentLabel.text)).toEqual(["Find detail policy uses", "git log --oneline -3", "/synthetic/src/history/items.rs"]);
+    for (const row of rows) {
+      expect(workElementDisplay(row)?.state).toEqual({ source: "wire", value: "completed", executionStatus: "completed" });
+      expect(workElementDisplay(row)?.detailPolicy).toBe("actual-safe-typed");
+    }
+    expect(rows.map(row => delegatedToolStep(row))).toEqual([
+      expect.objectContaining({ executionId: "call:c1", command: "rg -n detail web", description: "Find detail policy uses", status: undefined, exitCode: undefined, savedResult: "r1", toolName: "Bash" }),
+      expect.objectContaining({ executionId: "call:c2", command: "git log --oneline -3", status: undefined, exitCode: undefined, savedResult: "r2", toolName: "Bash" }),
+      expect.objectContaining({ executionId: "call:c3", command: "/synthetic/src/history/items.rs", savedResult: "r3", toolName: "Read" }),
+    ]);
+    expect(delegatedToolStep(rows[1]!)).not.toHaveProperty("description");
+  });
+
+  it("is not completed and has no detail while its result is not saved", () => {
+    const [row] = project([call("a1", "c1", "Bash", { argument_excerpt: "sleep 100" })]);
+    const shown = workElementDisplay(row!);
+    expect(shown?.contentLabel.text).toBe("sleep 100");
+    expect(shown?.state).toBeNull();
+    expect(shown?.detailPolicy).toBe("unavailable");
+    expect(delegatedToolStep(row!)).toMatchObject({ status: undefined, command: "sleep 100" });
+    expect(delegatedToolStep(row!)).not.toHaveProperty("savedResult");
+  });
+
+  it("leaves a native call, associated by its execution, without a delegated step", () => {
+    const native = projectHistoryWindowItems({ keyScope: ["test-owner", "test-thread"], revision: 1, nodes: [{ node_id: "n1", kind: "assistant_response", selection: { ordinal: 0 },
+      items: [{ kind: "tool_call", item_identity: "c", execution_ids: ["x"], descriptor: { call_id: "c1", call_id_state: "available", name: "shell", name_state: "available" }, detail_availability: "execution_linked" }],
+      executions: [{ execution_id: "x", state: "exited", command_excerpt: "ls" }] }] as never }).projection.items.filter(item => item.source.kind === "tool");
+    expect(native).toHaveLength(1);
+    expect(native[0]!.source).not.toHaveProperty("callId");
+    expect(delegatedToolStep(native[0]!)).toBeUndefined();
+  });
 });

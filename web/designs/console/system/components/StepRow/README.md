@@ -7,7 +7,7 @@
 
 One tool call or child Thread inside a conversation, collapsed by default.
 
-Provide the name or command, state, duration, exit code and output. Commands use `code`; output uses a log block on `inset`. Open the row to show output; an open row takes an `accent` border.
+Provide the name or command, state, duration, exit code and output. A delegated agent's tool (Studio #571) provides only what was saved: its description or main argument, completed once its result exists, and that result as output; no exit code or duration is shown for it. Commands use `code`; output uses a log block on `inset`. Open the row to show output; an open row takes an `accent` border.
 
 A grouped row contains a flat, divided list of tool rows. Only the outer group has a border and radius; nested rows use a background for hover and keyboard focus, and inset their output. Standalone rows retain their own border and open-state accent.
 

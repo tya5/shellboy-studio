@@ -75,3 +75,19 @@ it('298 descriptor strings charge shared 4MiB ledger exactly once',async()=>{
  expect((await decode(make(15872))).ok).toBe(true);
  expect((await decode(make(15873))).ok).toBe(false);
 });
+
+// Studio #571 / Core #729: a delegated call's own display facts.
+const described={kind:'tool_call',item_identity:'call',execution_ids:[],descriptor:{call_id:'c1',call_id_state:'available',name:'Bash',name_state:'available'},detail_availability:'unavailable'};
+it('571 accepts a delegated call display and keeps it exactly',async()=>{
+ const value=window([node([{...described,display:{description:'Find detail policy uses',argument_excerpt:'rg -n detail web'}},{...described,item_identity:'excerpt-only',display:{argument_excerpt:'git log --oneline -3'}}])]);
+ expect(await decode(value)).toMatchObject({ok:true,value});
+});
+it.each([
+ [{...described,display:{}}],
+ [{...described,display:{description:''}}],
+ [{...described,display:{description:'x',output:'leak'}}],
+ [{...described,display:{argument_excerpt:'a'.repeat(81)}}],
+ [{...described,display:'rg'}],
+ [{kind:'tool_call',item_identity:'call',execution_ids:[],display:{argument_excerpt:'rg'}}],
+ [{kind:'tool_result',item_identity:'result',execution_ids:[],descriptor:{call_id:'c1',call_id_state:'available',name_state:'not_applicable'},detail_availability:'unavailable',display:{argument_excerpt:'rg'}}],
+].map(items=>({items:[items[0]]})))('571 rejects a malformed or misplaced tool display %#',async ({items})=>{expect((await decode(window([node(items)]))).ok).toBe(false);});

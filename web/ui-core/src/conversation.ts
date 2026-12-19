@@ -1,4 +1,4 @@
-import { canonicalItemCase, projectHistoryWindowItems } from "./conversation-items";
+import { canonicalItemCase, projectHistoryWindowItems, workDisplayMetadata, type ProjectedSavedItem } from "./conversation-items";
 import { senderFact } from "../../data/src/sender";
 // Pure rendering from strictly decoded selected-path history-window DTOs.
 import { type HistoryItem, type ShellEntry, HISTORY_WINDOW_EXCERPT_CHARS } from "../../data/src/protocol";
@@ -21,6 +21,41 @@ export interface StepRow {
   /** Measured from saved times. Undefined until the shell has both. */
   durationMs: number | undefined;
   cwd: string | undefined;
+  /** A delegated agent's tool (Studio #571): its output is this saved `tool_result` node, read
+   * through `history.read`, not a Shellboy shell. Absent for every native execution. */
+  savedResult?: string;
+  /** The agent's tool name, the title when the call gives no description. */
+  toolName?: string;
+}
+
+/**
+ * The step a delegated agent's tool call shows in the shared step view: the same slots a shell
+ * link fills, from the call's own facts (Core #729), and the saved result as its output source.
+ * One projection owner: the work display facts; nothing here parses output.
+ */
+export function delegatedToolStep(item: ProjectedSavedItem): StepRow | undefined {
+  const facts = workDisplayMetadata(item);
+  const source = item.source;
+  if (!facts || source.kind !== "tool" || !source.callId || (source.executionIds?.length ?? 0) > 0) return undefined;
+  if (!facts.toolDisplay && !facts.savedResult) return undefined;
+  const name = facts.descriptor?.name_state === "available" ? facts.descriptor.name : undefined;
+  return {
+    executionId: `call:${source.callId}`,
+    command: facts.toolDisplay?.argument_excerpt ?? "",
+    ...(facts.toolDisplay?.description ? { description: facts.toolDisplay.description } : {}),
+    commandTruncated: false,
+    // No shell status: the row shows completed from its display state once the result is saved,
+    // and no exit code was ever given.
+    status: undefined,
+    state: undefined,
+    exitCode: undefined,
+    startedAt: undefined,
+    endedAt: undefined,
+    durationMs: undefined,
+    cwd: undefined,
+    ...(facts.savedResult ? { savedResult: facts.savedResult } : {}),
+    ...(name ? { toolName: name } : {}),
+  };
 }
 
 export type Speaker = { kind: "model"; threadId: string; label?: string } | { kind: "unknown"; model: boolean; label?: string } | { kind: "you" } | { kind: "shellboy" } | { kind: "cli" } | { kind: "other"; label: string };

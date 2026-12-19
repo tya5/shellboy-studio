@@ -1,5 +1,5 @@
 import type { HandoffRecord } from "../../data/src/handoff";
-import type { SavedOutputLimit, HistoryItem, HistorySavedItem, HistoryItemsUnavailableReason, ToolDescriptor, ToolDetailAvailability, NotificationDescriptor } from "../../data/src/protocol";
+import type { SavedOutputLimit, HistoryItem, HistorySavedItem, HistoryItemsUnavailableReason, ToolCallDisplay, ToolDescriptor, ToolDetailAvailability, NotificationDescriptor } from "../../data/src/protocol";
 /** Internal normalized contract only. Not a Core wire type or a body adapter. */
 export type WorkCategory = "Tools" | "Reasoning" | "Notifications" | "Problems";
 export const CANONICAL_CASES = {
@@ -48,6 +48,10 @@ export interface WorkDisplayMetadata {
   readonly outputLimit?: SavedOutputLimit;
   readonly descriptor?: ToolDescriptor;
   readonly detailAvailability?: ToolDetailAvailability;
+  /** A delegated step's own call facts (Core #729); a native call has its shell links instead. */
+  readonly toolDisplay?: ToolCallDisplay;
+  /** The saved `tool_result` node of the same call, once it joined this call's row. */
+  readonly savedResult?: string;
   readonly scopeKey: string;
   readonly nodeKind?: string;
   readonly createdAt?: string;
@@ -269,6 +273,10 @@ function projectSavedItemsCore(rawInput: readonly NormalizedSavedItem[], decoded
         const merged = Object.freeze({ ...previous.source, compressed: true });
         preserveDisplayMetadata(previous.source, merged);
         items[index] = Object.freeze({ ...previous, source: merged });
+      } else if (proven.type === "call" && canonicalItemCase(source).id === "toolResult" && source.nodeId) {
+        // The call's row reads its output from the saved result of the same call.
+        const facts = displayMetadata.get(previous.source);
+        if (facts && !facts.savedResult) displayMetadata.set(previous.source, Object.freeze({ ...facts, savedResult: source.nodeId }));
       }
       continue;
     }
@@ -411,7 +419,8 @@ function projectHistoryNodes(input: { readonly keyScope?: readonly string[]; rea
       if (ids.length > 64) return value;
       const shells = associatedDisplayShells(node, ids);
       const extension = item && (item.kind === "tool_call" || item.kind === "tool_result") && item.descriptor && item.detail_availability
-        ? { descriptor: Object.freeze({ ...item.descriptor }), detailAvailability: item.detail_availability } : {};
+        ? { descriptor: Object.freeze({ ...item.descriptor }), detailAvailability: item.detail_availability,
+          ...(item.kind === "tool_call" && item.display ? { toolDisplay: Object.freeze({ ...item.display }) } : {}) } : {};
       // Generic event text is not a public notification descriptor.
       const notification = issueNotification(node.provenance?.notification);
       const savedLimit = node.provenance?.output_limit;
@@ -426,7 +435,14 @@ function projectHistoryNodes(input: { readonly keyScope?: readonly string[]; rea
       switch (kind) {
         case "text": return { ...identity, kind, text: item?.kind === "text" ? item.text : "", ...(item?.kind === "text" ? { textComplete: item.text_complete } : {}) };
         case "user": case "summary": return { ...identity, kind, text: item?.kind === "text" ? item.text : kind === "user" ? node.excerpt ?? "" : "", ...(item?.kind === "text" ? { textComplete: item.text_complete } : {}) };
-        case "tool": return { ...identity, kind, executionIds: item?.kind === "tool_call" || item?.kind === "tool_result" ? item.execution_ids : (node.executions ?? []).map(execution => execution.execution_id) };
+        case "tool": {
+          const executionIds = item?.kind === "tool_call" || item?.kind === "tool_result" ? item.execution_ids : (node.executions ?? []).map(execution => execution.execution_id);
+          // A call with no Shellboy execution (a delegated agent's own tool) is associated by its
+          // call id, so its saved result joins the same row (Studio #571).
+          const callId = (item?.kind === "tool_call" || item?.kind === "tool_result") && !executionIds.length
+            && item.descriptor?.call_id_state === "available" && item.descriptor.call_id ? item.descriptor.call_id : undefined;
+          return { ...identity, kind, executionIds, ...(callId ? { callId } : {}) };
+        }
         case "unavailable": return { ...identity, kind, ...(item?.kind === "unavailable" ? { reason: item.reason } : node.items_unavailable_reason ? { reason: node.items_unavailable_reason } : {}) };
         case "reasoning": return { ...identity, kind };
         case "attachment": return item?.kind === "attachment" ? { ...identity, kind, attachmentId: item.attachment_id } : { ...identity, kind: "unknown" };
