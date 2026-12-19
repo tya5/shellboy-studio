@@ -543,12 +543,12 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
   return (
     <AppFrame collapsed={context.prefs.value.navCollapsed} style={layoutWidthStyle(context.prefs.value, facts)} shellRef={shellRef}>
       {!remote && <InboxBadgeDemand model={model} />}
-      <LayoutSeparator side="left" label={t("threads.resizeSidebar")} controls="thread-sidebar"
-        width={widths.sidebar.width} min={widths.sidebar.min} max={widths.sidebar.max}
-        disabled={context.prefs.value.navCollapsed} onWidth={sidebarWidth => context.setPrefs({ sidebarWidth })} />
       <AppSidebar narrow={narrow} showDestinations={showDestinations} dialog={dialog} t={t} closeRef={drawerClose} onClose={closeDrawer}
         destinations={remote ? [] : [conversationNav, inboxNav, ...moreItems]}
         appsHidden={!narrow && !!context.prefs.value.navCollapsed}
+        separator={<LayoutSeparator side="left" label={t("threads.resizeSidebar")} controls="thread-sidebar"
+        width={widths.sidebar.width} min={widths.sidebar.min} max={widths.sidebar.max}
+        disabled={context.prefs.value.navCollapsed} onWidth={sidebarWidth => context.setPrefs({ sidebarWidth })} />}
         apps={sidebarAppSlots(layout, context)}
         footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>}>
         <ConsoleRegion name="leftSidebar" layout={layout} selection={remote ? undefined : <SidebarSelectionStart selection={threadSelection} />} slots={{ "thread-tools": () => <AppThreadTools sidebar={sidebar} />, "thread-list": () => <AppThreadList sidebar={sidebar} /> }} context={context} close={closeDrawer} />

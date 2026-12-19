@@ -1,3 +1,4 @@
+import { Heading } from "../system/heading-level";
 import { WorkGroupHeading, type WorkHeadingFact } from "../system/components/WorkGroupHeading";
 import { countFact } from "../system/components/StableValue";
 import { pageContinuationBlock } from "../../../data/src";
@@ -994,7 +995,7 @@ export function PendingDetail({ t, back, row, body, action, operation, heldAtAcc
   heldAtAcceptance?: { hint?: string; operationId?: string } | undefined;
 }) {
   const error = operationError(t, operation);
-    return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}{!row && <h3>{t("work.pending")}</h3>}</div>
+    return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}{!row && <Heading>{t("work.pending")}</Heading>}</div>
       {row ? <TypedSection t={t} subject="inspector-detail" spec={{ title: t("work.pending"), state: "ready", rows: [
         property("message", t("work.pending"), { kind: "scope", name: body?.text ?? (row.label || t("work.textUnavailable")) }),
         property("status", t("details.status"), { kind: "delivery", state: row.state }),
@@ -1026,7 +1027,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
       : readStatus === "unavailable" ? t(disconnected ? "contextCommands.listUnavailable" : "activity.listReadFailed") : undefined;
     const row = state.items.find(item => item.name === detail.id);
     return <div class="panel-detail" data-panel-detail="">
-      <div class="panel-detail-head">{back}{!row && <h3>{t("contextCommands.heading")}</h3>}</div>
+      <div class="panel-detail-head">{back}{!row && <Heading>{t("contextCommands.heading")}</Heading>}</div>
       {freshnessStatus ? <p class="caption muted" role="status">{freshnessStatus}</p> : null}
       {row ? <TypedSection t={t} subject="inspector-detail" spec={{ title: row.name, state: "ready", rows: [
         property("command", t("schedule.command"), { kind: "command", command: row.command }),
@@ -1034,7 +1035,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
       ] }} /> : <p role="status">{t("contextCommands.unavailable")}</p>}
     </div>;
   }
-  if (detail.kind === "schedule" || detail.kind === "service") return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}<h3>{t(detail.kind === "schedule" ? "schedule.heading" : "service.heading")}</h3></div><SchedulePanel model={model} kind={detail.kind} detailId={detail.id} /></div>;
+  if (detail.kind === "schedule" || detail.kind === "service") return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}<Heading>{t(detail.kind === "schedule" ? "schedule.heading" : "service.heading")}</Heading></div><SchedulePanel model={model} kind={detail.kind} detailId={detail.id} /></div>;
   const error = panelOperationError(model, detail.id);
   const operation = model.panelOperations.value.get(detail.id);
   if (detail.kind === "step") {
@@ -1042,7 +1043,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
     const description = step?.description?.trim() || (running?.label !== running?.command?.trim() ? running?.label : undefined);
     const label = toolLabel(description, command, t("work.textUnavailable"));
     const shellCommand = command ?? running?.command ?? model.shells.value.get(detail.id)?.command_excerpt ?? label;
-    return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}{!step && !running && <h3>{t("details.title")}</h3>}</div>
+    return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}{!step && !running && <Heading>{t("details.title")}</Heading>}</div>
       {step || running ? <><div class="cmd"><Icon role="work.command" />{description ? <span class="stack"><span>{label}</span>{command && command.trim() !== label ? <span class="mono muted caption">{command}</span> : null}</span> : <span data-icon-label="">{label}</span>}</div>
         <TypedSection t={t} language={model.lang.value} clock={visible ? model.now : undefined} subject="inspector-detail" spec={{ title: t("details.title"), state: "ready", rows: [
           ...(step?.status ? [property("status", t("details.status"), { kind: "execution-result", state: step.status })] : []),
@@ -1067,7 +1068,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   if (detail.kind === "attachment") {
     const attachments = model.attachmentSection.state.value;
     const row = attachments.items.find(item => item.attachment_id === detail.id);
-    return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}{!row && <h3>{t("panel.attachments")}</h3>}</div>
+    return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}{!row && <Heading>{t("panel.attachments")}</Heading>}</div>
       {attachments.error ? <p role="alert">{t("panel.attachmentsFailed")}</p> : null}
       {row ? <TypedSection t={t} subject="inspector-detail" spec={{ title: t("panel.attachments"), state: "ready", rows: [
         property("path", t("panel.attachmentPath"), { kind: "path", path: row.path }),
