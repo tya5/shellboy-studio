@@ -4,7 +4,7 @@ import { RowMenu, RowMenuTrigger, useRowMenu } from "../useRowMenu";
 import { characterAssets } from "../../character-assets";
 import { createContext, h, type ComponentChild, type ComponentChildren } from "preact";
 import { memo } from "preact/compat";
-import { useContext, useMemo, useRef } from "preact/hooks";
+import { useContext, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "../Icon";
 import { RetainedImage, type ImageRead } from "../RetainedImage";
 import { ImageViewerHost, type ViewerImage } from "../ImageViewer";
@@ -90,6 +90,13 @@ function LocalMarkdownImage({ destination, alt, title, grid, children }: { desti
     </a>} />;
 }
 
+/** An inline web image: on a load error the native broken-image glyph and link-coloured alt text are replaced by the same box with the shared muted alt text. */
+function WebMarkdownImage(props: Record<string, string>) {
+  const [failed, fail] = useState(false);
+  if (failed) return <span class="message-image-box">{props.alt}</span>;
+  return <img {...props} onError={() => fail(true)} />;
+}
+
 /** A plain primary click on an image link opens the shared viewer over every linked image of this Markdown. */
 function openMarkdownImage(event: MouseEvent, open: (images: readonly ViewerImage[], index: number, opener: HTMLElement) => void) {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -119,6 +126,7 @@ function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFai
     if (node.tagName === "SPAN" && props["data-studio-app"]) return appLink?.(props["data-studio-app"], children) ?? children;
     if (node.tagName === "SPAN" && props["data-studio-local-image"]) return <LocalMarkdownImage
       destination={props["data-studio-local-image"]} alt={props["data-alt"] ?? ""} title={props.title} grid={"data-grid" in props}>{children}</LocalMarkdownImage>;
+    if (node.tagName === "IMG" && node.parentElement?.tagName === "A" && !node.parentElement.classList.contains("message-image-thumb")) return <WebMarkdownImage {...props} />;
     if (node.matches("div.message-code[data-copy]")) {
       const code = node.querySelector("pre > code");
       if (code) children.unshift(<span class="message-code-copy"><CopyButton text={code.textContent ?? ""} label={copyLabel} copiedLabel={copiedLabel} failedLabel={copyFailedLabel} /></span>);

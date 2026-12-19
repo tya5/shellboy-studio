@@ -23,6 +23,11 @@ it("draws an external inline image as an img outside the grid thumbnail, in the 
     expect(image.alt).toBe("Build chart");
     expect(image.closest(".message-image-thumb"), "an inline image is not a grid thumbnail").toBeNull();
     expect(image.parentElement?.tagName).toBe("A");
+    // The load fails: the same box shows the muted alt text and no native image remains.
+    act(() => { image.dispatchEvent(new Event("error")); });
+    const failed = host.querySelector(".message-markdown .message-image-box");
+    expect(failed?.textContent).toBe("Build chart");
+    expect(host.querySelector(".message-markdown img")).toBeNull();
   } finally { done(); }
 });
 
