@@ -23,7 +23,7 @@ import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureModel } from '../../../ui-core/test/fixture';
-import { details, summary, type CallFrame } from '../../../data/test/harness';
+import { details, settle, summary, type CallFrame } from '../../../data/test/harness';
 import type { DesignContext, Prefs } from '../../../ui-core/src';
 import { DESIGNS } from '../../registry';
 import { loadPrefs, savePrefs, type PrefStore } from '../../../ui-core/src/prefs';
@@ -812,7 +812,7 @@ describe('right panel purpose',()=>{
    const detailReads = f.t.calls('thread.get').length;
    act(() => publish(select.selection, 'wait-run'));
    await observePublication(f.host, () => menu() !== null);
-   expect(f.model.controls.value.interruptTurn).toEqual({ turnId: 'live-turn' });
+   expect(f.model.controls.value?.interruptTurn).toEqual({ turnId: 'live-turn' });
    expect(f.t.calls('thread.get')).toHaveLength(detailReads);
    await interact(() => menu()!.click());
    await interact(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
@@ -824,7 +824,7 @@ describe('right panel purpose',()=>{
    expect((await stop).args).toMatchObject({run_id:'wait-run'});
    act(() => publish(select.selection, null));
    await observePublication(f.host, () => menu() === null);
-   expect(f.model.controls.value.interruptTurn).toEqual({ reason: 'action.stopRefused' });
+   expect(f.model.controls.value?.interruptTurn).toEqual({ reason: 'action.stopRefused' });
    act(() => f.t.push({t:'execution_selection', selection:select.selection, owned:false}));
    await observePublication(f.host, () => menu() !== null);
    expect(f.model.details.value?.run_id).toBe('run-1');
@@ -832,7 +832,7 @@ describe('right panel purpose',()=>{
    const renewed = f.t.sent.filter(frame => frame.t === 'execution_select').at(-1);
    expect(renewed).toMatchObject({thread_id:'lead',selection:select.selection + 1});
    act(() => publish(select.selection, 'retired-run'));
-   expect(f.model.controls.value.interruptTurn).toEqual({ reason: 'recovery.retryChecking' });
+   expect(f.model.controls.value?.interruptTurn).toEqual({ reason: 'recovery.retryChecking' });
   } finally { f.model.dispose(); f.data.stop(); }
  });
 
@@ -2115,4 +2115,52 @@ it.each([false, true])('returns focus to the retained attachment when hint arriv
   await focused;
   expect(document.activeElement?.matches('[data-panel-row-id="managed"] [data-panel-row-trigger]')).toBe(true);
  } finally { f.model.dispose(); f.data.stop(); }
+});
+
+// Studio 558 test 5: for the selected Thread, the sidebar menu's Stop/Retry, the status row's Retry/Stop and the
+// Work tab's Stop everything are the same decision, read in the mounted App from one model.controls.
+describe('selected Thread Stop and Retry agree across the menu, the status row and Work', () => {
+  type Case = { name: string; row?: { activity: string; state: string }; image?: { run: string | null; recovering: boolean }; detailRun?: string; stop: boolean; retry: boolean };
+  const cases: Case[] = [
+    { name: 'row waiting, image recovering', row: { activity: 'waiting', state: 'waiting' }, image: { run: 'run-7', recovering: true }, detailRun: 'run-1', stop: true, retry: true },
+    { name: 'row waiting, image running', row: { activity: 'waiting', state: 'waiting' }, image: { run: 'run-7', recovering: false }, detailRun: 'run-1', stop: true, retry: false },
+    { name: 'row recovery, image idle', row: { activity: 'recovery', state: 'recovery_wait' }, image: { run: null, recovering: false }, detailRun: 'run-1', stop: false, retry: false },
+    { name: 'row recovery, thread.get with a Run', row: { activity: 'recovery', state: 'recovery_wait' }, detailRun: 'run-1', stop: true, retry: true },
+    { name: 'row waiting, thread.get with a Run', row: { activity: 'waiting', state: 'waiting' }, detailRun: 'run-1', stop: true, retry: false },
+    { name: 'row waiting, thread.get without a Run', row: { activity: 'waiting', state: 'waiting' }, stop: false, retry: false },
+    { name: 'own row unread, thread.get with a Run', detailRun: 'run-1', stop: true, retry: false },
+  ];
+  it.each(cases)('$name', async c => {
+    const f = await setupExposedPanelWithCapabilities(c.image ? ['history.window', 'events.thread_execution'] : undefined, { configure(db) {
+      if (c.row) db.threads.lead = summary('lead', { ...db.threads.lead, ...c.row }); else delete db.threads.lead;
+      if (c.detailRun) db.details.lead!.run_id = c.detailRun; else delete db.details.lead!.run_id;
+    } });
+    const text = f.model.t.value;
+    try {
+      await act(async () => { await settle(f.t, f.db); });
+      if (c.image) {
+        const select = [...f.t.sent].reverse().find(frame => frame.t === 'execution_select' && frame.thread_id === 'lead');
+        if (select?.t !== 'execution_select') throw new Error('missing selected demand');
+        act(() => f.t.push({ t: 'execution', selection: select.selection, execution: { thread_id: 'lead', run_id: c.image!.run, turn_id: c.image!.run ? 'turn' : null, recovering: c.image!.recovering } }));
+      }
+      await act(async () => { await settle(f.t, f.db); });
+      const workStop = !!f.host.querySelector(`#panel-page-work [aria-label="${text('activity.runningActions')}"]`);
+      const status = [...f.host.querySelectorAll<HTMLButtonElement>('[data-conversation-row="status"] button')];
+      const statusRetry = status.some(button => button.textContent === text('action.retry') && button.getAttribute('aria-disabled') !== 'true');
+      const statusStop = status.some(button => button.textContent === text('action.stop'));
+      expect(workStop).toBe(c.stop);
+      expect(statusRetry).toBe(c.retry);
+      // The status row's Stop belongs to a recovery wait; there it is the same Run as Work's.
+      if (f.model.recovery.value) expect(statusStop).toBe(c.stop);
+      const row = f.host.querySelector<HTMLAnchorElement>('.side-list a[href="#/conversation/lead"]')?.closest<HTMLElement>('[data-thread-row]');
+      expect(!!row).toBe(!!c.row);
+      if (row) {
+        await act(async () => { row.querySelector<HTMLButtonElement>('[aria-haspopup=menu]')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); await Promise.resolve(); });
+        const items = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(item => item.textContent?.trim());
+        expect(items.includes(text('action.stop'))).toBe(c.stop);
+        expect(items.includes(text('action.retry'))).toBe(c.retry);
+        act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      }
+    } finally { f.model.dispose(); f.data.stop(); }
+  });
 });

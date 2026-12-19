@@ -17,8 +17,9 @@ export function ConversationComposer({ model, start, context, allowStop = false,
   const target = enabled ? model.composerTarget() : undefined;
   const owner = model.data.owner.value;
   const local = owner.state === "connected" && owner.info.operation_epoch && model.data.coreManagement.value ? pathPickerOwner(model) : undefined;
-  const interrupt = model.controls.value.interruptTurn;
-  return <ConversationComposerView t={model.t.value} turn={"turnId" in interrupt ? interrupt.turnId : undefined} allowStop={allowStop} canStop={"turnId" in interrupt}
+  const interrupt = model.controls.value?.interruptTurn;
+  const turn = interrupt && "turnId" in interrupt ? interrupt.turnId : undefined;
+  return <ConversationComposerView t={model.t.value} turn={turn} allowStop={allowStop} canStop={turn !== undefined}
     stopModel={turnId => void model.stopModel(turnId)} send={model.sendState.value} pending={model.pendingOwnMessage.value}
     connected={model.connection.value === "connected"} ownSendBlocked={model.connection.value === "connected" && model.ownSendBlocked()}
     enabled={enabled} hasTarget={!!target} draft={model.pageDrafts.get(target)} local={!!local} coreBrowseReason={pathPickerUnavailable(model)}

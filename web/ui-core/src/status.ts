@@ -31,7 +31,9 @@ export type RecoveryProjection = RecoveryFacts & {
 };
 
 export interface ThreadControlInputs {
-  /** The Thread's row summary: its owner activity and state, never the merged attention mark. */
+  /** The Thread every other input belongs to. */
+  readonly threadId: string;
+  /** The Thread's row summary (undefined while unread): its owner activity and state, never the merged attention mark. */
   readonly summary: Pick<ThreadSummary, "thread_id" | "activity" | "state"> | undefined;
   /** The execution image, present only while this tab holds the Thread's execution demand (`model.executionFor`). */
   readonly execution?: { readonly execution?: ThreadExecution };
@@ -57,11 +59,11 @@ export interface ThreadControls {
  * `thread.get`, then the summary only (Studio 558 #5). Every surface for the Thread (sidebar menu,
  * status row, Work, composer) reads this, so they agree; only a summary leaves the Run to the press.
  */
-export function threadControls({ summary, execution, detail, ownerId }: ThreadControlInputs): ThreadControls {
+export function threadControls({ threadId, summary, execution, detail, ownerId }: ThreadControlInputs): ThreadControls {
   // Holding the demand makes the image the only Run evidence, even while it is unknown (after a resync).
   const held = execution !== undefined;
   const image = execution?.execution;
-  const current = held ? image : typeof detail === "object" && detail.thread_id === summary?.thread_id ? detail : undefined;
+  const current = held ? image : typeof detail === "object" && detail.thread_id === threadId ? detail : undefined;
   const summaryOnly = !held && detail === undefined;
   // Retry is an owner recovery fact (the known image, else the row activity), not the merged attention mark.
   const recovering = image ? image.recovering : summary?.activity === "recovery";
