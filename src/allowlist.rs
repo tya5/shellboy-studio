@@ -33,7 +33,6 @@ pub fn access(command: &Command) -> Access {
         Command::ScheduleEnable(..) | Command::ScheduleDisable(..) | Command::ScheduleRemove(..)
         | Command::ServiceStart(..) | Command::ServiceStop(..) => Access::Mutation,
         Command::ThreadGet(args) if args.include_execution => Access::Denied,
-        Command::MessageList(args) if args.include_change_cursor => Access::Denied,
         Command::Status(..)
         | Command::ModelList(..)
         | Command::ThreadList(..)
@@ -68,7 +67,8 @@ pub fn access(command: &Command) -> Access {
             else { args.thread_id.is_some() && args.id == "agents" && args.owner.as_deref().is_none_or(|owner| owner == "user") }) => Access::Read,
         Command::LayerAdd(args) if args.thread_id.is_none() && args.owner.is_none() && args.registration_id.is_none()
             && args.enabled.is_none() && layer_source_write(args) => Access::Mutation,
-        Command::LayerUpdate(args) if named_layer(args) && args.registration_id.is_none()
+        // The registration only fences the write: Core refuses it when the layer changed (#536, #584).
+        Command::LayerUpdate(args) if named_layer(args)
             && args.id.as_deref().is_some_and(nonempty) && args.order.is_none()
             && (if args.enabled.is_some() { args.file.is_none() && args.text.is_none() }
                 else { args.thread_id.is_none() && args.owner.as_deref() != Some("launch") && layer_source_write(args) }) => Access::Mutation,

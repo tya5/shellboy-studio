@@ -1,5 +1,6 @@
 import type { PendingReply, ThreadDetails, ThreadSummary, ClientFrame, OwnerResponse, OwnerState, ServerFrame } from "../src/protocol";
 import { refuseOwnerArgs } from "./owner-limits";
+import { checkRequestShape } from "./request-shapes";
 import { parseServerFrame } from "../src/protocol";
 import type { Transport, TransportHandlers } from "../src/transport";
 
@@ -61,6 +62,7 @@ export class FakeTransport implements Transport {
       }
     }
     this.sent.push(frame);
+    if (frame.t === "call") checkRequestShape(frame.command, frame.args);
     if (frame.t === "call") {
       const index = this.requests.findIndex(request => request.command === frame.command && request.match(frame));
       this.onCall?.(frame);

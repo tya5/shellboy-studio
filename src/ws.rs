@@ -1675,6 +1675,29 @@ mod tests {
         }
     }
 
+    /// Every request shape the web sends (one example per command and set of true flags in
+    /// `web/data/src/request-shapes.json`; the web test harness fails a test that sends a shape
+    /// missing from it) decodes and is admitted here, so a flag the bridge refuses fails this
+    /// test instead of a screen (#584).
+    #[test]
+    fn every_web_request_shape_is_admitted() {
+        let shapes: Vec<Value> =
+            serde_json::from_str(include_str!("../web/data/src/request-shapes.json")).unwrap();
+        assert!(shapes.len() > 80, "{} shapes", shapes.len());
+        let refused: Vec<String> = shapes
+            .iter()
+            .filter_map(|shape| {
+                let command = shape["command"].as_str().unwrap();
+                let error = build_command(command, Some(shape["args"].clone())).err()?;
+                Some(format!(
+                    "{command} {}: {} {}",
+                    shape["args"], error.code, error.message
+                ))
+            })
+            .collect();
+        assert!(refused.is_empty(), "{refused:#?}");
+    }
+
     #[test]
     fn calls_are_decoded_strictly_and_checked_against_the_allowlist() {
         assert!(build_command("thread.list", None).is_ok());
@@ -1691,7 +1714,6 @@ mod tests {
                 "thread.get",
                 json!({"thread_id":"thread","include_execution":true}),
             ),
-            ("message.list", json!({"include_change_cursor":true})),
             (
                 "shell.write",
                 json!({"execution_id":"shell","text":"input","encoding":"UTF-8"}),
