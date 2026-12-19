@@ -79,7 +79,9 @@ the Conversation's (12 px, `HelpChat/style.css`).
 **Held row.** Otherwise the whole row is one button to the right panel's Work tab, where
 each held message has its full text, state and Cancel. Text is the newest held
 message; the count sits directly before ›, exact when the Work read is
-complete and a lower bound otherwise. With a complete read and nothing held the
+complete and a lower bound otherwise. It is the held count of the Thread's one
+Work projection (`threadWork`), the same count as the Work tab's Pending rows and
+its badge; a retained complete read stays exact after a disconnect (#558). With a complete read and nothing held the
 row shows the neutral character, muted 「保留なし」 ("None pending") and 0. A held
 message has no History position until Core delivers it; it never appears in
 the conversation before its saved row does.

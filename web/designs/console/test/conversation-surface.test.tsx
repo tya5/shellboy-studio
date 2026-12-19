@@ -6,7 +6,7 @@ import { render } from "preact";
 import { useReducer, useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { activityLabel, statusLabel, threadControls, translator } from "../../../ui-core/src";
+import { activityLabel, statusLabel, threadControls, threadWork, translator } from "../../../ui-core/src";
 import { fixtureConversation } from "../../../ui-core/test/fixture";
 import { SavedConversationItems } from "../screens/Conversation";
 import { conversationViewport } from "../screens/conversationViewport";
@@ -141,13 +141,18 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
   expect(document.activeElement?.contains(title!)).toBe(true);
 });
 
+/** A complete Work cut with n held messages, through the one Work projection. */
+const workOf = (n: number) => threadWork({ read: { value: { items: Array.from({ length: n }, (_, i) => ({
+  kind: "message", id: `held-${i}`, message_id: `held-${i}`, thread_id: "lead", state: "held", excerpt: `Held message ${i}` })) } },
+  shells: new Map(), shellSummary: "Shell execution", connected: true });
+
 it("updates one visible status and polite announcement as accepted activity completes", () => {
   const clock = signal(0);
   const history = <section data-accepted-history />;
   const show = (activity: "running" | "completed" | "waiting", interruptedByShutdown = false) => act(() => render(
     <ConversationSurfaceView {...baseSurface} admitted history={history}
       status={<ConversationStatusView t={t} lang="en" activity={activity} status={activity === "completed" ? "idle" : activity} interruptedByShutdown={interruptedByShutdown}
-        work={{ running: [], pending: [], coverage: "complete" }} clock={clock} />} />, host));
+        work={workOf(0)} clock={clock} />} />, host));
   const check = (expected: string) => {
     const statuses = host.querySelectorAll(".conversation-status");
     expect(statuses).toHaveLength(1);
@@ -194,16 +199,16 @@ it("keeps the status row, held row and composer in place for 0 or N held message
   const ja = translator("ja");
   const clock = signal(0);
   const open = vi.fn();
-  const held = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `held-${i}`, state: "held", label: `Held message ${i}` }));
-  const show = (pending: ReturnType<typeof held>, recovery = false) => act(() => render(
+  const held = workOf;
+  const show = (work: ReturnType<typeof held>, recovery = false) => act(() => render(
     <ConversationSurfaceView {...baseSurface} t={ja} admitted history={<section data-accepted-history />}
       status={<ConversationStatusView t={ja} lang="ja" activity={recovery ? "recovery" : "tools"} status={recovery ? "error" : "running"} interruptedByShutdown={false}
-        work={{ running: [], pending, coverage: "complete" }} clock={clock}
+        work={work} clock={clock}
         recovery={recovery ? { reason: "provider: connection interrupted", actions: <button type="button">retry</button>, open } : undefined} />}
-      held={<ConversationHeldView t={ja} lang="ja" work={{ running: [], pending, coverage: "complete" }} open={open} send={{ kind: "none" }} />}
+      held={<ConversationHeldView t={ja} lang="ja" work={work} open={open} send={{ kind: "none" }} />}
       composer={<textarea />} />, host));
   const chrome = () => [...host.querySelector(".conversation-column-chrome")!.children].filter(node => !node.matches(".conversation-announcement, .tooltip-bubble"));
-  show([]);
+  show(held(0));
   const rows = chrome();
   expect(rows.map(node => node.getAttribute("data-conversation-row") ?? node.className)).toEqual(["status", "held", "dock"]);
   const heldRow = host.querySelector<HTMLButtonElement>('[data-conversation-row="held"]')!;
@@ -211,8 +216,8 @@ it("keeps the status row, held row and composer in place for 0 or N held message
   expect(heldRow.querySelector("[data-stable-value=count]")?.textContent).toBe("0");
   expect(heldRow.querySelector("[data-character]")?.getAttribute("data-character")).toBe("neutral");
   const character = heldRow.querySelector(".character-status");
-  for (const [pending, recovery] of [[held(3), false], [held(1), false], [[], true], [held(3), true], [[], false]] as const) {
-    show([...pending], recovery);
+  for (const [work, recovery] of [[held(3), false], [held(1), false], [held(0), true], [held(3), true], [held(0), false]] as const) {
+    show(work, recovery);
     expect(chrome()).toEqual(rows);
     expect(heldRow.querySelector(".character-status")).toBe(character);
   }
@@ -223,7 +228,7 @@ it("keeps the status row, held row and composer in place for 0 or N held message
   expect(heldRow.querySelector("[data-running]")).toBeNull();
   act(() => heldRow.click());
   expect(open).toHaveBeenCalledTimes(1);
-  show([], true);
+  show(held(0), true);
   const status = host.querySelector('[data-conversation-row="status"]')!;
   expect(status.querySelector("[data-status-description]")?.textContent).toBe("provider: connection interrupted");
   expect(status.querySelector("[data-character]")?.getAttribute("data-tone")).toBe("bad");
@@ -250,7 +255,7 @@ const lanes = (row: Element) => {
 it("takes an unconfirmed send into the held row in place, with the status row's leading lane (#547)", () => {
   const clock = signal(0);
   const open = vi.fn(), discard = vi.fn();
-  const work = { running: [], pending: [], coverage: "complete" as const };
+  const work = workOf(0);
   const show = (unconfirmed: boolean, recovery = false) => act(() => render(
     <ConversationSurfaceView {...baseSurface} admitted history={<section data-accepted-history />}
       status={<ConversationStatusView t={t} lang="en" activity={recovery ? "recovery" : "idle"} status={recovery ? "error" : "idle"} interruptedByShutdown={false}

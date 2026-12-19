@@ -7,10 +7,10 @@ import { loadPrefs } from '../../../ui-core/src/prefs';
 import type { DesignContext } from '../../../ui-core/src';
 import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
-import { expect,it } from 'vitest';
+import { expect,it,vi } from 'vitest';
 import { App } from '../screens/App';
 import { fixtureModel } from '../../../ui-core/test/fixture';
-import { connected, summary, details } from '../../../data/test/harness';
+import { connected, summary, details, settle } from '../../../data/test/harness';
 import { signalArrival } from '../../../test-support/signal-arrival';
 it('retains the production footer across disconnect, loading, and reconnect parent changes',async()=>{
  const f=await fixtureModel({capabilities:['history.window'], ownerResponds: () => true}),host=document.createElement('div');document.body.append(host);
@@ -65,4 +65,42 @@ it('uses the existing conversation gutter tokens without changing footer height'
  expect(variantSelectors.filter(rule=>/padding|margin|gap|inline-size|width|left|inset/.test(rule.body)).map(rule=>rule.selector)).toEqual([]);
  expect(rules.filter(rule=>/conversation-line-lead|conversation-line-character/.test(rule.selector)&&/padding|margin/.test(rule.body)).map(rule=>rule.selector)).toEqual([]);
  expect(gutters.every(rule=>rule[0].startsWith('.conversation-column-chrome > .conversation-line{'))).toBe(true);
+});
+
+// Studio 558 test 7: the held row, the Work tab's Pending rows and the pending part of its badge are one count
+// from the Thread's one Work projection, connected or not, on a partial cut and after a failed re-read.
+it.each(['connected', 'disconnected-retained', 'partial', 'failed'] as const)('shows one held count everywhere: %s', async scenario => {
+ const original = ResizeObserver;
+ vi.stubGlobal('ResizeObserver', class extends original {
+  constructor(private readonly callback: ResizeObserverCallback) { super(callback); }
+  override observe(node: Element) { if (node.matches('[data-panel-root]')) this.callback([], this); }
+ });
+ const held = [0, 1].map(n => ({ kind: 'message', id: `held-${n}`, message_id: `held-${n}`, thread_id: 'lead', state: 'held', excerpt: `Held ${n}` }));
+ const turns = Array.from({ length: scenario === 'partial' ? 199 : 0 }, (_, n) => ({ kind: 'turn', id: `turn-${n}`, thread_id: 'lead', run_id: 'run-1', state: 'done' }));
+ const f = await fixtureModel({ route: 'conversation', threadId: 'lead', capabilities: ['history.window'], ownerResponds: () => true, configure(db) {
+  db.threads.lead = summary('lead', { ...db.threads.lead, state: 'waiting', activity: 'waiting' });
+  db.work.lead = [...held, ...turns];
+ } });
+ const host = document.createElement('div'); document.body.append(host);
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
+ const t = f.model.t.value;
+ try {
+  Object.defineProperty(host, 'clientWidth', { configurable: true, value: 1280 });
+  await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+  vi.unstubAllGlobals();
+  if (scenario === 'disconnected-retained') act(() => f.t.drop());
+  if (scenario === 'failed') {
+   const answer = f.db.answer.bind(f.db);
+   f.db.answer = call => call.command === 'status' ? { ok: false, code: 'internal', message: 'read failed' } : answer(call);
+   await act(async () => { f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false }); await settle(f.t, f.db); });
+  }
+  const section = host.querySelector<HTMLElement>(`#panel-page-work section[aria-label="${t('panel.liveWork')}"]`)!;
+  const heldCount = host.querySelector('[data-conversation-row="held"] [data-stable-value=count]')?.textContent;
+  const workCount = section.querySelector('.sect-count')?.textContent;
+  const badge = host.querySelector('[data-panel-tab="work"] .panel-tab-count-slot .panel-tab-count')?.textContent;
+  const expected = scenario === 'partial' ? '2+' : '2';
+  expect([heldCount, workCount, badge]).toEqual([expected, expected, expected]);
+  // A retained cut is stale after a disconnect or a failed re-read, never unavailable (Section README:17).
+  expect(section.dataset.sectionState).toBe(scenario === 'connected' || scenario === 'partial' ? 'ready' : 'stale');
+ } finally { vi.unstubAllGlobals(); render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });

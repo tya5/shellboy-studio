@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { toolLabel, workRegions } from "../src";
+import { threadWork, toolLabel, type ThreadWorkInputs } from "../src";
 import { fixtureModel } from "./fixture";
 import { flush, settle } from "../../data/test/harness";
 
+const workRegions = (page: NonNullable<ThreadWorkInputs["read"]>["value"], shells: ThreadWorkInputs["shells"], shellSummary: string) =>
+  threadWork({ read: page ? { value: page } : undefined, shells, shellSummary, connected: true });
 const turn = { kind: "turn", id: "turn", thread_id: "t", run_id: "r", state: "running" };
 
 describe("bounded conversation work", () => {
@@ -111,5 +113,32 @@ describe("bounded conversation work", () => {
     await result;
     expect(model.panelOperations.peek().get("m")).toMatchObject({ disposition: "failed", error: "already_admitted" });
     model.dispose();
+  });
+});
+
+// Studio 558 test 10: the status row and the Work tab show the same start for a running item. Both read the
+// Thread's one threadWork result, whose start is the item's own, else the Thread's shell row (panelReads).
+describe("one Work projection per Thread", () => {
+  it("starts a running item from its own time, else the Thread's shell row, once for every reader", async () => {
+    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", configure(db) {
+      db.work.lead = [
+        { kind: "shell", id: "a", thread_id: "lead", run_id: "run-1", execution_id: "a", state: "running", command_excerpt: "npm test" },
+        { kind: "shell", id: "b", thread_id: "lead", run_id: "run-1", execution_id: "b", state: "running", command_excerpt: "cargo test", started_at: "2026-01-01T00:00:05Z" },
+      ];
+      db.shells.lead = [
+        { execution_id: "a", state: "running", started_at: "2026-01-01T00:00:01Z" },
+        { execution_id: "b", state: "running", started_at: "2026-01-01T00:00:09Z" },
+      ];
+    } });
+    try {
+      t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+      await settle(t, db);
+      const shellRows = model.handle.value!.panelReads.shellRows.value;
+      expect(shellRows.get("a")?.started_at).toBe("2026-01-01T00:00:01Z");
+      expect(model.work.value.running.map(row => [row.id, row.startedAt])).toEqual([["a", "2026-01-01T00:00:01Z"], ["b", "2026-01-01T00:00:05Z"]]);
+      // The Work tab of the selected Thread reads this same result (Conversation.tsx projectInspectorActivity).
+      expect(threadWork({ read: model.handle.value!.work.value, shells: shellRows, shellSummary: "Shell execution", connected: true }).running)
+        .toEqual(model.work.value.running);
+    } finally { model.dispose(); }
   });
 });
