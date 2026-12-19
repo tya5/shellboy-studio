@@ -7,7 +7,8 @@ import type { AcceptedWorkGroup } from "../../../ui-core/src/conversation-displa
 import { layoutApp, layoutAppsAvailable } from "../layout/region";
 import type { ConsoleLayout } from "../../../ui-core/src/layout";
 import type { DesignContext } from "../../../ui-core/src";
-import { workRegions } from "../../../ui-core/src/work";
+import { threadWork } from "../../../ui-core/src/work";
+import type { CountEvidence } from "../../../ui-core/src/accepted-page";
 import { childPageKey } from "../../../data/src/store";
 import { type ArtifactObservation, type AttachmentSection, type ReplyPages, type ThreadContext, type ThreadHandle } from "../../../data/src";
 import { panelDecisions } from "../../../ui-core/src/panel-decisions";
@@ -1154,6 +1155,11 @@ function acceptedCount(n: number, complete: boolean) {
   return complete || n ? countFact(n, complete) : undefined;
 }
 
+/** An accepted count shown when it is exact or nonzero (a partial empty cut stays unshown until #558 step 10). */
+function shownCount(evidence: CountEvidence) {
+  return evidence && (evidence.exact || evidence.count) ? countFact(evidence) : undefined;
+}
+
 /** The one Decisions count: for-you plus owed_by (#546). A part with no accepted evidence is unknown, so the sum is then a lower bound; absent when both are unknown. */
 export function decisionsCount(...parts: readonly { n: number; complete: boolean }[]) {
   return parts.some(part => part.complete || part.n) ? countFact(parts.reduce((sum, part) => sum + part.n, 0), parts.every(part => part.complete)) : undefined;
@@ -1345,22 +1351,19 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, handl
   const { childPage, children, childPartial, hasChildren } = inspectorChildren(model, context);
   const { direct, questions } = panelDecisions(context, model.data.ownerContext, children, model.pending.items.value);
   const ownerReady = model.data.owner.value.state === "connected" && model.connection.value === "connected";
-  const detail = handle?.detail.value.value;
-  const modelStep = ownerReady && model.rowById.value.get(context.threadId)?.summary.activity === "awaiting_model"
-    ? { model: detail?.model ?? undefined } : undefined;
+  const selected = context.threadId === model.selectedId.value;
   // Stop everything is the selected Thread's action: it reads the one projection the status row and sidebar menu read.
-  const stopRun = context.threadId === model.selectedId.value ? model.controls.value?.stopRun : undefined;
+  const stopRun = selected ? model.controls.value?.stopRun : undefined;
   const runId = stopRun && "runId" in stopRun ? stopRun.runId : undefined;
   const shells = handle?.panelReads.shellRows.value ?? new Map();
-  const workRead = handle?.work.value;
-  const work = workRegions(workRead?.value, shells, model.t.value("output.shellSummary"), model.acceptedSavedMessageIds(context), handle?.workBodies.value);
-  const rowCount = work.running.length + work.pending.length + (modelStep ? 1 : 0);
-  // The shell list supplies placement and timing, not Work membership or labels.
-  const complete = ownerReady && !workRead?.error && work.coverage === "complete";
-  const count = acceptedCount(rowCount, complete);
-  const state: SectionState = !ownerReady ? rowCount ? "stale" : "unavailable"
-    : workRead?.error ? rowCount ? "stale" : "failed"
-    : rowCount ? "ready" : complete ? "empty" : work.coverage === "partial" ? "partial" : "loading";
+  // One Work projection per Thread: the selected Thread's is the one its status and held rows read.
+  const detail = handle?.detail.value.value;
+  const work = selected ? model.work.value : threadWork({ read: handle?.work.value, shells, shellSummary: model.t.value("output.shellSummary"),
+    savedMessageIds: model.acceptedSavedMessageIds(context), messageBodies: handle?.workBodies.value, connected: ownerReady,
+    modelStep: ownerReady && model.rowById.value.get(context.threadId)?.summary.activity === "awaiting_model" ? { model: detail?.model ?? undefined } : undefined });
+  const modelStep = work.modelStep;
+  const count = shownCount(work.count);
+  const state: SectionState = work.state;
   const childRows = [...direct.values()];
   const childCoverage = childPartial ? childPage?.error ? "sidebar.childReadFailed" as const : childPage?.firstLoading || childPage?.loadingMore ? "common.loading" as const : "panel.partial" as const : undefined;
   return { runId, childCoverage: !ownerReady ? "common.notReadable" as const : childCoverage, hasChildren, childAction: childPage?.action,

@@ -1,4 +1,5 @@
 import type { Page, RunStopSettlementFailure, ShellEntry, WorkItem } from "../../data/src";
+import type { CountEvidence, SubjectState } from "./accepted-page";
 
 export interface WorkRow {
   id: string;
@@ -19,8 +20,8 @@ export function toolLabel(description: string | undefined, command: string | und
   return description?.trim() || command?.trim() || fallback;
 }
 
-/** Only classified facts on this bounded page. */
-export function workRegions(page: Page<WorkItem> | undefined, shells: ReadonlyMap<string, ShellEntry>, shellSummary: string, savedMessageIds: ReadonlySet<string> = new Set(), messageBodies: ReadonlyMap<string, string> = new Map()): WorkRegions {
+/** Only classified facts on this bounded page. Private: every reader takes `threadWork`. */
+function workRegions(page: Page<WorkItem> | undefined, shells: ReadonlyMap<string, ShellEntry>, shellSummary: string, savedMessageIds: ReadonlySet<string> = new Set(), messageBodies: ReadonlyMap<string, string> = new Map()): WorkRegions {
   const running: WorkRow[] = [];
   const pending: WorkRow[] = [];
   const coverage: WorkRegions["coverage"] = !page ? "unobserved" : page.next_cursor !== undefined ? "partial" : "complete";
@@ -38,4 +39,49 @@ export function workRegions(page: Page<WorkItem> | undefined, shells: ReadonlyMa
     }
   }
   return { running, pending, coverage, ...(stopSettlementFailure ? { stopSettlementFailure } : {}) };
+}
+
+export interface ThreadWorkInputs {
+  /** The Thread's Work read: its last accepted page (retained after a failure) and the failure. */
+  readonly read: { readonly value?: Page<WorkItem> | undefined; readonly error?: unknown } | undefined;
+  /** The Thread's shell rows (`panelReads.shellRows`): a running item's start time when the item has none. */
+  readonly shells: ReadonlyMap<string, ShellEntry>;
+  readonly shellSummary: string;
+  readonly savedMessageIds?: ReadonlySet<string> | undefined;
+  readonly messageBodies?: ReadonlyMap<string, string> | undefined;
+  /** The owner is connected; without it the retained facts are stale, never unavailable. */
+  readonly connected: boolean;
+  /** The model is responding (a Work row of its own). */
+  readonly modelStep?: { readonly model?: string | undefined } | undefined;
+}
+
+export interface WorkSubject {
+  /** Exact only on a complete accepted cut; a retained cut keeps its count after a disconnect or failure. */
+  readonly count: CountEvidence;
+  readonly state: SubjectState;
+}
+
+export interface ThreadWork extends WorkRegions, WorkSubject {
+  readonly modelStep?: { readonly model?: string | undefined };
+  /** The held messages: the held row, the Work tab's Pending rows and the pending part of its badge. */
+  readonly held: WorkSubject & { readonly rows: readonly WorkRow[] };
+}
+
+/**
+ * The one Work projection for a Thread (Studio 558 #7, #10): running and pending rows with their start
+ * times, and the count and state of the Work section and of its held messages. The status row, the held
+ * row and the Work tab read this one result for a Thread.
+ */
+export function threadWork({ read, shells, shellSummary, savedMessageIds, messageBodies, connected, modelStep }: ThreadWorkInputs): ThreadWork {
+  const regions = workRegions(read?.value, shells, shellSummary, savedMessageIds, messageBodies);
+  const loaded = read?.value !== undefined;
+  const complete = loaded && regions.coverage === "complete";
+  const subject = (rows: number): WorkSubject => ({
+    count: loaded || rows ? { count: rows, exact: complete } : undefined,
+    state: !connected ? loaded || rows ? "stale" : "unavailable"
+      : read?.error !== undefined ? loaded || rows ? "stale" : "failed"
+      : rows ? "ready" : complete ? "empty" : regions.coverage === "partial" ? "partial" : "loading",
+  });
+  const rows = regions.running.length + regions.pending.length + (modelStep ? 1 : 0);
+  return { ...regions, ...(modelStep ? { modelStep } : {}), ...subject(rows), held: { rows: regions.pending, ...subject(regions.pending.length) } };
 }

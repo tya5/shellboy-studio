@@ -50,13 +50,13 @@ export function ConversationHeldView({ t, lang, work, open, send, unconfirmedAct
 }) {
   if (send.kind === "unconfirmed") return <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")}
     text={send.text} actions={unconfirmedActions} open={{ label: t("work.pending"), run: open }} />;
-  const pending = work.pending;
-  const newest = pending.at(-1);
-  const complete = work.coverage === "complete";
-  const none = complete && !newest;
-  return <ConversationRow kind="held" whole character={heldCharacter(pending.length)}
+  // The held messages of the Thread's one Work projection: the same rows and count as the Work tab's Pending.
+  const { rows, count } = work.held;
+  const newest = rows.at(-1);
+  const none = count?.exact === true && !newest;
+  return <ConversationRow kind="held" whole character={heldCharacter(rows.length)}
     word={newest ? deliveryStateLabel(t, newest.state) : none ? t("work.pendingNone") : ""}
     text={newest ? newest.label || t("work.textUnavailable") : none ? t("work.pendingNone") : undefined} muted={!newest}
-    facts={<CountValue fact={complete || newest ? countFact(pending.length, complete) : undefined} locale={lang} />}
+    facts={<CountValue fact={count && (count.exact || count.count) ? countFact(count) : undefined} locale={lang} />}
     open={{ label: t("work.pending"), run: open }} />;
 }

@@ -37,7 +37,7 @@ import { AppRequests } from "./app-request";
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
 import { Cancel, messageCancelFailure, type Handle, type ArchiveResult, type MessageAccepted, type Operations, type OpError, type Outcome, type ShellboyData, type ThreadContext, type ThreadDetails, type ThreadSummary, type ThreadHandle } from "../../data/src";
 import { ThreadPanelReads, CAPABILITY_HISTORY_WINDOW, CAPABILITY_HISTORY_WINDOW_PLACEMENT, type ReplySide } from "../../data/src";
-import { workRegions, type WorkRegions } from "./work";
+import { threadWork, type ThreadWork } from "./work";
 import { ConversationWindow, type WindowAcceptedSnapshot } from "./window";
 import { collectExecutionSteps, materializeHistoryPresentation, type ConversationRow, type StepRow } from "./conversation";
 import { translator, type Lang, type Translate } from "./i18n";
@@ -290,7 +290,8 @@ export class AppModel {
   /** Stop and Retry for the selected Thread (`threadControls`): every surface for it reads this. */
   readonly controls: ReadonlySignal<ThreadControls | undefined>;
   readonly recovery: ReadonlySignal<RecoveryProjection | undefined>;
-  readonly work: ReadonlySignal<WorkRegions>;
+  /** The selected Thread's one Work projection (`threadWork`): status row, held row and Work tab read it. */
+  readonly work: ReadonlySignal<ThreadWork>;
 
   private readonly shellActivity: ShellActivity;
   get shells() { return this.shellActivity.shells; }
@@ -530,7 +531,12 @@ export class AppModel {
     this.details = computed(() => this.handle.value?.detail.value.value);
     this.work = computed(() => {
       const handle = this.handle.value;
-      return workRegions(handle?.work.value.value, this.shells.value, this.t.value("output.shellSummary"), handle && this.acceptedSavedMessageIds(handle.context), handle?.workBodies.value);
+      const connected = this.data.owner.value.state === "connected" && this.connection.value === "connected";
+      const id = this.selectedId.value;
+      const modelStep = connected && id !== undefined && this.rowById.value.get(id)?.summary.activity === "awaiting_model"
+        ? { model: handle?.detail.value.value?.model ?? undefined } : undefined;
+      return threadWork({ read: handle?.work.value, shells: handle?.panelReads.shellRows.value ?? new Map(), shellSummary: this.t.value("output.shellSummary"),
+        savedMessageIds: handle && this.acceptedSavedMessageIds(handle.context), messageBodies: handle?.workBodies.value, connected, modelStep });
     });
     this.selectedRow = computed(() => {
       const id = this.selectedId.value;

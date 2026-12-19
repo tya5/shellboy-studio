@@ -68,11 +68,8 @@ owner-field screens/Conversation.tsx complete
 owner-field screens/Conversation.tsx complete
 owner-field screens/Conversation.tsx complete
 owner-field screens/Conversation.tsx complete
-owner-field screens/Conversation.tsx coverage
-owner-field screens/Conversation.tsx coverage
 owner-field screens/Conversation.tsx has_children
 owner-field screens/Conversation.tsx has_children
-owner-field screens/ConversationStatusView.tsx coverage
 owner-field screens/CoreSettings.tsx complete
 owner-field screens/CoreSettings.tsx complete
 owner-field screens/CoreSettings.tsx complete
@@ -110,7 +107,6 @@ raw-count screens/Conversation.tsx countFact
 raw-count screens/Conversation.tsx countFact
 raw-count screens/Conversation.tsx countFact
 raw-count screens/Conversation.tsx countFact
-raw-count screens/ConversationStatusView.tsx countFact
 raw-count screens/EnrolledInbox.tsx countFact
 raw-count screens/Inbox.tsx countFact
 raw-count screens/Resources.tsx countFact
@@ -157,8 +153,6 @@ section-state screens/ArtifactPanel.tsx stale
 section-state screens/Branches.tsx ready
 section-state screens/Conversation.tsx empty
 section-state screens/Conversation.tsx empty
-section-state screens/Conversation.tsx empty
-section-state screens/Conversation.tsx failed
 section-state screens/Conversation.tsx failed
 section-state screens/Conversation.tsx failed
 section-state screens/Conversation.tsx failed
@@ -169,8 +163,6 @@ section-state screens/Conversation.tsx loading
 section-state screens/Conversation.tsx loading
 section-state screens/Conversation.tsx loading
 section-state screens/Conversation.tsx loading
-section-state screens/Conversation.tsx loading
-section-state screens/Conversation.tsx partial
 section-state screens/Conversation.tsx partial
 section-state screens/Conversation.tsx ready
 section-state screens/Conversation.tsx ready
@@ -180,15 +172,11 @@ section-state screens/Conversation.tsx ready
 section-state screens/Conversation.tsx ready
 section-state screens/Conversation.tsx ready
 section-state screens/Conversation.tsx ready
-section-state screens/Conversation.tsx ready
 section-state screens/Conversation.tsx stale
 section-state screens/Conversation.tsx stale
 section-state screens/Conversation.tsx stale
 section-state screens/Conversation.tsx stale
 section-state screens/Conversation.tsx stale
-section-state screens/Conversation.tsx stale
-section-state screens/Conversation.tsx stale
-section-state screens/Conversation.tsx unavailable
 section-state screens/Conversation.tsx unavailable
 section-state screens/Conversation.tsx unavailable
 section-state screens/Conversation.tsx unavailable
