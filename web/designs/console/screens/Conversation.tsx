@@ -486,11 +486,16 @@ function useOutputBody({ model, id, command, complete, savedResult }: OutputProp
   return { out, available, wrap, setWrap, raw, setRaw, lines, loading, stderrCount: projection?.stderrCount ?? 0 };
 }
 
+/** The one pending treatment for a detail slot pulled on open (output, full command), replaced in place by its result. */
+function ReadPending({ label }: { label: string }) {
+  return <div class="log muted">{label}</div>;
+}
+
 function OutputBody({ model, out, wrap, raw, lines, boxed }: Pick<ReturnType<typeof useOutputBody>, "out" | "wrap" | "raw" | "lines"> & { model: AppModel; boxed?: boolean }) {
   const t = model.t.value;
   const loading = !out || (out.loading && out.text === "");
   const available = !!out?.text && !out.expired;
-  return loading ? <div class="log muted">{t("details.outputLoading")}</div>
+  return loading ? <ReadPending label={t("details.outputLoading")} />
     : out.expired ? <div class="output-reclaimed muted caption" role="note">{t("output.expired")}</div>
     : out.error && !available ? <div class="log muted">{t("details.outputError", { message: out.error })}</div>
     : <>
@@ -577,7 +582,7 @@ const RequestShellStop = createContext<(target: { executionId: string; command: 
 export function StepView({ model, step, display, openPolicy = CANONICAL_CASES.toolCall.openPolicy }: { model: AppModel; step: Step; display: WorkElementDisplay; openPolicy?: CanonicalCase["openPolicy"] }) {
   const openPhonePanelIfHidden = useContext(OpenPhonePanelIfHidden);
   const t = model.t.value;
-  const [full, setFull] = useState<{ id: string; command: string }>();
+  const [full, setFull] = useState<{ id: string; command?: string }>();
   const choice = model.toolStepChoices.value.get(step.executionId);
   const open = choice ?? (openPolicy !== "closed");
   useEffect(() => {
@@ -589,19 +594,20 @@ export function StepView({ model, step, display, openPolicy = CANONICAL_CASES.to
   const threadContext = model.handle.value?.context;
   // A shell's full command comes from shell.get; a delegated call's from Core's display outline of its saved call.
   const needCommand = step.commandTruncated || !step.command;
-  const fullCommand = full?.id === step.executionId ? full.command : undefined;
+  const settled = full?.id === step.executionId;
+  const fullCommand = settled ? full.command : undefined;
   const callNode = step.savedCall?.nodeId, callId = step.savedCall?.callId;
   useEffect(() => {
-    if (!open || !readable || !needCommand || fullCommand || !threadContext) return;
+    if (!open || !readable || !needCommand || settled || !threadContext) return;
     const cancel = new Cancel();
     const read = callNode && callId
       ? model.ops.savedCallCommand(threadContext, callNode, callId, { cancel })
       : model.ops.shellCommand(threadContext, step.executionId, { cancel });
     void read.then(out => {
-      if (out.ok && !cancel.cancelled) setFull({ id: step.executionId, command: out.value });
+      if (!cancel.cancelled) setFull({ id: step.executionId, command: out.ok ? out.value : undefined });
     });
     return () => cancel.cancel();
-  }, [model, open, readable, needCommand, fullCommand, step.executionId, callNode, callId, threadContext]);
+  }, [model, open, readable, needCommand, settled, step.executionId, callNode, callId, threadContext]);
   // History links carry no exit code; the shell.list fact merged into the step does.
   const merged:WorkElementDisplay=display.state&&display.state.source==="wire"&&step.exitCode!==undefined&&step.status!==undefined?{...display,state:{...display.state,executionStatus:step.status,exitCode:step.exitCode}}:display;
   const formatted=formatWorkElementDisplay(merged);
@@ -617,14 +623,17 @@ export function StepView({ model, step, display, openPolicy = CANONICAL_CASES.to
   const elapsed = useStepDuration(model, step, open && hasDetail);
   if(!hasDetail)return <HistoryWork execution={execution(shellDisplay.contentLabel)} display={shellDisplay} anchorKey={step.executionId} detailPolicy={display.detailPolicy}/>;
   const command = fullCommand ?? step.command;
+  // The full command fills its slot in place; the excerpt and its note show only once the read has failed.
+  const commandPending = needCommand && readable && !!threadContext && !settled;
   const summary = [step.description, formatted.contentLabel].find(candidate => candidate?.trim() && candidate.trim() !== step.command.trim() && candidate.trim() !== command.trim())?.trim() ?? step.toolName ?? t("output.shellSummary");
   const duration = elapsed && step.status === "running" ? t("output.durationSoFar", { duration: elapsed }) : elapsed;
   return <HistoryWork execution={execution(summary)} display={{...shellDisplay, contentLabel: summary, visibleContext: []}} anchorKey={step.executionId} detailPolicy={display.detailPolicy} open={open} onToggle={next => {
     if(next!==open)model.toolStepChoices.value=new Map(model.toolStepChoices.peek()).set(step.executionId,next);
   }}>
     {open ? <div class="shell-step-content">
-      {command ? <div class="shell-step-command"><code>{command}</code>{!step.commandTruncated || fullCommand ? <CopyButton text={command} label={t("output.copyCommand")} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /> : null}</div> : null}
-      {step.commandTruncated && !fullCommand ? <p class="muted caption">{t("output.commandExcerpt")}</p> : null}
+      {commandPending ? <div class="shell-step-command"><ReadPending label={t("details.commandLoading")} /></div>
+        : command ? <div class="shell-step-command"><code>{command}</code>{!step.commandTruncated || fullCommand ? <CopyButton text={command} label={t("output.copyCommand")} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /> : null}</div> : null}
+      {!commandPending && step.commandTruncated && !fullCommand ? <p class="muted caption">{t("output.commandExcerpt")}</p> : null}
       <div class="shell-step-facts">
         {step.status ? <StatusMark shell status={step.status} label={activityStatusLabel(t, step.status)} /> : null}
         {typeof step.exitCode === "number" ? <span class="mono">{t("details.exit")} {step.exitCode}</span> : null}

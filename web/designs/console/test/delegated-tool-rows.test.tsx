@@ -64,7 +64,7 @@ const outline = (command: { text: string; truncated: boolean }) => ({ outline: {
   { range: { start: 12, end: 200 }, role: "tool_call", tool: { call_id: "c1", ordinal: 0, group_id: null, execution_id: null, command, description: null, status: null, exit_code: null } },
 ] }, extent: { start: 0, end: 200 }, page: { start: 0, end: 200 }, total_chars: 200, reasoning: [], output_limited: false, received_recovery_wait: false });
 
-async function openCall(display?: ReturnType<typeof outline>) {
+async function openCall(display?: ReturnType<typeof outline>, hold = false) {
   const clipboard = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText: clipboard } });
   const fixture = await fixtureModel({ configure(db: FakeOwnerDb) {
@@ -74,15 +74,19 @@ async function openCall(display?: ReturnType<typeof outline>) {
       ? { ok: true, result: { node_id: "a1", kind: "assistant_response", text: "", display } } : answer(call);
   } });
   const { model, t, db } = fixture;
+  // A held display read stays in flight: settle skips it until the test answers it.
+  const held = hold ? t.request("history.read", call => (call.args as { node_id?: string; display?: unknown }).node_id === "a1" && (call.args as { display?: unknown }).display !== undefined)
+    .then(call => { db.answered.add(call.id); return call; }) : undefined;
   model.toolStepChoices.value = new Map([["call:c1", true]]);
   const host = document.createElement("div"); document.body.append(host);
   act(() => render(<Conversation model={model} />, host)); await act(async () => { await settle(t, db); });
   await act(async () => { const work = host.querySelector<HTMLDetailsElement>("[data-work-group]")!; work.open = true; work.dispatchEvent(new Event("toggle")); await settle(t, db); });
   await act(async () => { await settle(t, db); });
   const row = host.querySelector('[data-tool-call-id="c1"]')!;
-  const copy = [...row.querySelectorAll("button")].find(button => button.getAttribute("aria-label") === model.t.peek()("output.copyCommand"));
+  const copyButton = () => [...row.querySelectorAll("button")].find(button => button.getAttribute("aria-label") === model.t.peek()("output.copyCommand"));
+  const copy = copyButton();
   const close = () => { render(null, host); host.remove(); model.dispose(); vi.unstubAllGlobals(); };
-  return { model, t, row, copy, clipboard, close };
+  return { model, t, db, row, copy, copyButton, clipboard, close, held };
 }
 
 it("shows and copies the full command from the saved call for an 80-character excerpt", async () => {
@@ -107,5 +111,23 @@ it.each([
     expect(row.textContent).toContain(model.t.peek()("output.commandExcerpt"));
     expect(copy).toBeUndefined();
     expect(clipboard).not.toHaveBeenCalled();
+  } finally { close(); }
+});
+
+it("keeps the command slot pending in place until the read settles, then fills it with no excerpt first", async () => {
+  const { model, t, db, row, copyButton, close, held } = await openCall(outline({ text: full, truncated: false }), true);
+  try {
+    const call = await held!;
+    const tr = model.t.peek();
+    const slot = row.querySelector(".shell-step-command")!;
+    expect(slot.textContent).toBe(tr("details.commandLoading"));
+    expect(row.textContent).not.toContain(excerpt);
+    expect(row.textContent).not.toContain(tr("output.commandExcerpt"));
+    expect(copyButton()).toBeUndefined();
+    await act(async () => { t.ok(call.id, { node_id: "a1", kind: "assistant_response", text: "", display: outline({ text: full, truncated: false }) }); await settle(t, db); });
+    expect(row.querySelector(".shell-step-command")).toBe(slot);
+    expect(slot.querySelector("code")?.textContent).toBe(full);
+    expect(copyButton()).toBeDefined();
+    expect(row.textContent).not.toContain(tr("output.commandExcerpt"));
   } finally { close(); }
 });
