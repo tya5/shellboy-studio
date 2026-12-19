@@ -55,6 +55,7 @@ Changes since Studio v0.15.1.
 ### For agents
 
 - Studio's agent guide (layouts, Apps and Studio's rules for agents) is in the `studio` docs source, so agents find it with `shellboy docs search` ([#573](https://github.com/tya5/shellboy-studio/issues/573)).
+- An old copy of the agent guide that earlier Studio versions left in the data folder (`studio/agent-guide.md`) is removed when Studio starts, so an older Thread no longer reads an outdated guide ([#578](https://github.com/tya5/shellboy-studio/issues/578)).
 
 ### Core pairing and verification
 
@@ -115,6 +116,7 @@ Studio v0.15.1 からの変更点です。
 ### エージェント向け
 
 - Studio のエージェント向けガイド（レイアウト、アプリ、エージェント向けの Studio の規則）を `studio` のドキュメントソースに入れたため、エージェントが `shellboy docs search` で見つけられます（[#573](https://github.com/tya5/shellboy-studio/issues/573)）。
+- 以前の Studio がデータフォルダーに残したエージェント向けガイドの古いコピー（`studio/agent-guide.md`）は、Studio の起動時に削除されます。古いスレッドが更新されないガイドを読むことはなくなりました（[#578](https://github.com/tya5/shellboy-studio/issues/578)）。
 
 ### Core の組み合わせと検証
 
