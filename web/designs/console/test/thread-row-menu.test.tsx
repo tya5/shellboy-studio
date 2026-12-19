@@ -18,8 +18,8 @@ import { ThreadItem } from "../system/components/ThreadItem";
 import { SelectRow } from "../system/components/SelectRow";
 import { threadMenuEntries } from "../system/components/thread-menu";
 import type { MenuEntry } from "../system/components/Menu";
-import type { AppModel } from "../../../ui-core/src";
-import type { ThreadSummary } from "../../../data/src";
+import { threadControls, type AppModel } from "../../../ui-core/src";
+import type { ThreadDetails, ThreadSummary } from "../../../data/src";
 
 function readSystemCss(file: string): string {
   const text = readFileSync(`designs/console/system/${file}`, "utf8");
@@ -43,7 +43,7 @@ function expectModalLayerStack() {
 const row = { thread_id: "t1", title: "One", cwd: "/tmp", state: "idle", activity: "idle", updated_at: "now", excerpt: "" } as ThreadSummary;
 const rowMenu = { label: "Thread row menu", entries: [{ key: "archive", label: "Archive", icon: "action.archive" }] satisfies MenuEntry[] };
 function menuModel() {
-  return { t: { value: (key: string) => key }, actionError: { value: undefined }, selectedId: { value: undefined }, recovery: { value: undefined }, ops: { threadContext: (threadId: string) => ({ owner: { endpoint: "test" }, threadId }), threadArchive: vi.fn(async () => ({ ok: true })), threadUnarchive: vi.fn(async () => ({ ok: true })) } } as unknown as AppModel;
+  return { t: { value: (key: string) => key }, actionError: { value: undefined }, selectedId: { value: undefined }, controls: { value: undefined }, ops: { threadContext: (threadId: string) => ({ owner: { endpoint: "test" }, threadId }), threadArchive: vi.fn(async () => ({ ok: true })), threadUnarchive: vi.fn(async () => ({ ok: true })) } } as unknown as AppModel;
 }
 function expectVisibleMenu() {
   const popover = document.body.querySelector<HTMLElement>(".popover-panel");
@@ -106,7 +106,7 @@ describe("Thread row menu and delete", () => {
     const retryEntry = (actions = new ThreadActions(model.ops, new ThreadActionScope())) =>
       threadMenuEntries(model, recovering, vi.fn(), actions).find((item) => item.key === "retry") as Exclude<MenuEntry, { separator: true }>;
     // The open Thread's projection already holds the refusal: Retry is an inert item with its reason.
-    Object.assign(model, { selectedId: { value: "t1" }, recovery: { value: { message: undefined, hint: undefined, agentFailureReason: "refused", agentStopReason: "refusal", retry: { reason: "recovery.continue" } } } });
+    Object.assign(model, { selectedId: { value: "t1" }, controls: { value: threadControls({ summary: recovering, detail: { thread_id: "t1", run_id: "run-1", recovery_reason: refusal } as unknown as ThreadDetails, ownerId: "i1" }) } });
     expect(retryEntry()).toMatchObject({ disabled: true, disabledReason: "recovery.continue" });
     // Another Thread's row: the read at press finds the refusal and names it instead of retrying.
     Object.assign(model, { selectedId: { value: "other" } });
@@ -363,5 +363,43 @@ describe("Thread row menu and delete", () => {
       expect(document.body.querySelectorAll(".menu-popover")).toHaveLength(1);
     }
     act(() => render(null, host)); host.remove();
+  });
+});
+
+// Studio 558 test 5: for the selected Thread, the sidebar menu's Stop and Retry agree with the status row's Retry
+// and the Work tab's Stop everything, because all three read the one threadControls projection.
+describe("selected Thread controls", () => {
+  const activities = ["idle", "waiting", "receiving", "recovery", "stopping"];
+  const states = ["idle", "recovery_wait"];
+  const evidence = {
+    "image recovering": { execution: { execution: { thread_id: "t1", run_id: "run", turn_id: "turn", recovering: true } } },
+    "image running": { execution: { execution: { thread_id: "t1", run_id: "run", turn_id: "turn", recovering: false } } },
+    "image idle": { execution: { execution: { thread_id: "t1", run_id: null, turn_id: null, recovering: false } } },
+    "image unknown": { execution: {} },
+    "detail with Run": { detail: { thread_id: "t1", run_id: "run", turn_id: "turn" } as unknown as ThreadDetails },
+    "detail without Run": { detail: { thread_id: "t1" } as unknown as ThreadDetails },
+    "detail reading": { detail: "reading" as const },
+  };
+  it.each(activities.flatMap(activity => states.flatMap(state => Object.keys(evidence).flatMap(kind => ["i1", undefined].map(ownerId => ({ activity, state, kind, ownerId }))))))(
+    "%o", ({ activity, state, kind, ownerId }) => {
+      const summary = { ...row, activity, state };
+      const controls = threadControls({ summary, ownerId, ...evidence[kind as keyof typeof evidence] });
+      const model = Object.assign(menuModel(), { selectedId: { value: "t1" }, controls: { value: controls } });
+      const entries = threadMenuEntries(model, summary, vi.fn(), new ThreadActions(model.ops, new ThreadActionScope()));
+      const enabled = (key: string) => !(entries.find(entry => "key" in entry && entry.key === key) as { disabled?: boolean }).disabled;
+      // Work: Stop everything shows with the projection's Run. Status row: Retry is a live button with its target.
+      expect(enabled("stop")).toBe("runId" in controls.stopRun);
+      expect(enabled("retry")).toBe(!!controls.recovery && "target" in controls.recovery.retry);
+    });
+  it("enables Retry from a recovering image and keeps Stop off without a Run, whatever the row activity says", () => {
+    const pick = (inputs: Parameters<typeof threadControls>[0]) => {
+      const model = Object.assign(menuModel(), { selectedId: { value: "t1" }, controls: { value: threadControls(inputs) } });
+      const entries = threadMenuEntries(model, inputs.summary as ThreadSummary, vi.fn(), new ThreadActions(model.ops, new ThreadActionScope()));
+      return (key: string) => (entries.find(entry => "key" in entry && entry.key === key) as { disabled?: boolean }).disabled;
+    };
+    // (a) The row activity is waiting; the execution image says recovering.
+    expect(pick({ summary: { ...row, activity: "waiting" }, ownerId: "i1", ...evidence["image recovering"] })("retry")).toBe(false);
+    // (b) The row activity is waiting; thread.get has no Run.
+    expect(pick({ summary: { ...row, activity: "waiting" }, ownerId: "i1", ...evidence["detail without Run"] })("stop")).toBe(true);
   });
 });

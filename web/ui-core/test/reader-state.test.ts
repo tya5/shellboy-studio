@@ -48,9 +48,9 @@ async function open(thread: string) {
 describe("the reader keeps Stop, recovery and steps working", () => {
   it("Stop does not depend on which window is held", async () => {
     const { model, goTo } = await open("lead");
-    expect(model.canStop.value).toBe(true);
+    expect("runId" in model.controls.value.stopRun).toBe(true);
     await goTo(150, true);
-    expect(model.canStop.value).toBe(true);
+    expect("runId" in model.controls.value.stopRun).toBe(true);
   });
 
   it("recovery and retry show for a Thread in recovery after scrolling away", async () => {

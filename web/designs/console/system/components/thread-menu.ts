@@ -2,20 +2,19 @@ import type { ThreadActions } from "../../../../ui-core/src/branching";
 import type { Operations } from "../../../../data/src";
 import { SIDEBAR_PIN_TAG } from "../../../../ui-core/src/sidebar";
 import type { ThreadSummary } from "../../../../data/src";
-import { isThreadRecovery, recoveryFacts, isRefusal, statusOfActivity, type AppModel } from "../../../../ui-core/src";
+import { recoveryFacts, isRefusal, threadControls, type AppModel } from "../../../../ui-core/src";
 import type { MenuEntry } from "./Menu";
 
 /**
- * Stop and Retry follow the row's owner activity, not the merged attention mark (an open question shows awaiting).
- * Retry also takes the shared Retry decision: never after a policy refusal, whether the open Thread's
- * projection already knows it or the read at press finds it.
+ * Stop and Retry come from `threadControls`, never the merged attention mark (an open question shows awaiting).
+ * The selected Thread takes the same projection as its status row and Work tab (its execution image and
+ * thread.get); another row has only its summary and reads its Run when pressed. Retry is never offered after
+ * a policy refusal, whether the projection already knows it or the read at press finds it.
  */
-export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "recovery">, row: ThreadSummary, onDelete: (row: ThreadSummary, opener: HTMLElement | null) => void, actions: Pick<ThreadActions, "run" | "claimFeedback"> & { scope: Pick<ThreadActions["scope"], "admit"> }, opts?: { onEditTags?: (opener: HTMLElement | null) => void; onMove?: (opener: HTMLElement | null) => void }): MenuEntry[] {
+export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "controls">, row: ThreadSummary, onDelete: (row: ThreadSummary, opener: HTMLElement | null) => void, actions: Pick<ThreadActions, "run" | "claimFeedback"> & { scope: Pick<ThreadActions["scope"], "admit"> }, opts?: { onEditTags?: (opener: HTMLElement | null) => void; onMove?: (opener: HTMLElement | null) => void }): MenuEntry[] {
   const archived = row.archived_at !== undefined;
-  const activity = statusOfActivity(row.activity);
-  const liveRun = activity === "running" || activity === "waiting" || isThreadRecovery(row.activity);
-  const recovering = isThreadRecovery(row.activity);
-  const refused = recovering && model.selectedId.value === row.thread_id && isRefusal(model.recovery.value);
+  const controls = model.selectedId.value === row.thread_id ? model.controls.value : threadControls({ summary: row, ownerId: undefined });
+  const refused = "reason" in controls.retry && controls.retry.reason === "recovery.continue";
   type Result = { ok: boolean; error?: { message: string } };
   // A success publishes nothing: the row, list or status shows the result (Studio 552).
   const feedback = (action: string, result: Result) => result.ok ? undefined : result.error?.message ?? model.t.value("action.failed", { action });
@@ -54,8 +53,8 @@ export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "re
       { key: "edit-tags", modalHandoff: true, icon: "action.editTags" as const, label: model.t.value("sidebar.editTags"), establish: establish(opts.onEditTags) },
     ] : []),
     { key: "archive", icon: archived ? "action.unarchive" : "action.archive", label: archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), onSelect: () => void report(archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), ops => archived ? ops.threadUnarchive([row.thread_id], { descendants: false }) : ops.threadArchive([row.thread_id], { descendants: false })) },
-    { key: "stop", icon: "action.stop", label: model.t.value("action.stop"), disabled: !liveRun, onSelect: () => runAction("stop") },
-    { key: "retry", icon: "action.retry", label: model.t.value("action.retry"), disabled: !recovering || refused,
+    { key: "stop", icon: "action.stop", label: model.t.value("action.stop"), disabled: "reason" in controls.stopRun, onSelect: () => runAction("stop") },
+    { key: "retry", icon: "action.retry", label: model.t.value("action.retry"), disabled: "reason" in controls.retry,
       ...(refused ? { disabledReason: model.t.value("recovery.continue") } : {}), onSelect: () => runAction("retry") },
     { key: "actions-separator", separator: true },
     { key: "delete", icon: "action.delete", label: model.t.value("thread.deletePreview"), destructive: true, onSelect: intent(opener => onDelete(row, opener)) },

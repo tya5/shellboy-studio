@@ -50,7 +50,8 @@ import { CANONICAL_CASES, type CanonicalCase, withPresentationContainers, workDi
 import type { HistoryItem, AttemptOutputLimit } from "../../../data/src/protocol";
 import { Markdown } from "../system/components/Message";
 import { ConversationAppLinks } from "./ConversationAppLink";
-import type { RecoveryRunTarget, RightPanelTab } from "../../../ui-core/src/model";
+import type { RightPanelTab } from "../../../ui-core/src/model";
+import { threadControls, type RecoveryRunTarget } from "../../../ui-core/src/status";
 import type { WindowAcceptedSnapshot } from "../../../ui-core/src/window";
 import type { ConversationDisplayPlan } from "../../../ui-core/src/conversation-display-plan";
 import { createContext, type ComponentChildren, type Ref } from "preact";
@@ -1347,8 +1348,10 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, handl
   const detail = handle?.detail.value.value;
   const modelStep = ownerReady && model.rowById.value.get(context.threadId)?.summary.activity === "awaiting_model"
     ? { model: detail?.model ?? undefined } : undefined;
-  const execution = model.executionFor(context.threadId);
-  const runId = execution ? execution.execution?.run_id ?? undefined : detail?.run_id;
+  // Stop everything takes the Run from the same projection as the sidebar menu and the status row.
+  const stopRun = threadControls({ summary: model.rowById.value.get(context.threadId)?.summary, execution: model.executionFor(context.threadId),
+    detail: detail ?? "reading", ownerId: model.connectedOwnerId.value }).stopRun;
+  const runId = "runId" in stopRun ? stopRun.runId : undefined;
   const shells = handle?.panelReads.shellRows.value ?? new Map();
   const workRead = handle?.work.value;
   const work = workRegions(workRead?.value, shells, model.t.value("output.shellSummary"), model.acceptedSavedMessageIds(context), handle?.workBodies.value);

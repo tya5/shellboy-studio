@@ -72,8 +72,6 @@ owner-field screens/Conversation.tsx coverage
 owner-field screens/Conversation.tsx coverage
 owner-field screens/Conversation.tsx has_children
 owner-field screens/Conversation.tsx has_children
-owner-field screens/Conversation.tsx run_id
-owner-field screens/Conversation.tsx run_id
 owner-field screens/ConversationStatusView.tsx coverage
 owner-field screens/CoreSettings.tsx complete
 owner-field screens/CoreSettings.tsx complete
@@ -85,9 +83,6 @@ owner-field screens/Inbox.tsx complete
 owner-field screens/Inbox.tsx complete
 owner-field screens/OwnerSwitch.tsx emptyAllowed
 owner-field screens/OwnerSwitch.tsx emptyAllowed
-owner-field system/components/thread-menu.ts activity
-owner-field system/components/thread-menu.ts activity
-owner-field system/components/thread-menu.ts activity
 owner-field system/components/thread-menu.ts run_id
 raw-count screens/Analytics.tsx countFact
 raw-count screens/Analytics.tsx countFact

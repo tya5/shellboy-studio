@@ -5,6 +5,8 @@ import { computed, effect } from "@preact/signals-core";
 import { describe, expect, it, vi } from "vitest";
 import { connected, flush, settle, summary } from "../../data/test/harness";
 import { fixtureModel, fixturePendingAdapter } from "./fixture";
+import { threadControls } from "../src/status";
+import type { ThreadDetails, ThreadSummary } from "../../data/src";
 import { canonicalAttemptId } from "../../data/test/work-fixture";
 
 describe("AppModel over the fake transport", () => {
@@ -576,7 +578,7 @@ describe("AppModel over the fake transport", () => {
 
   it("stop uses the open Run; retry reads the Thread's Run first", async () => {
     const { model, t, db } = await fixtureModel();
-    expect(model.canStop.value).toBe(true);
+    expect(model.controls.value.stopRun).toEqual({ runId: "run-1" });
     const stopped = model.stopRun("run-1");
     await flush();
     const stop = t.calls("run.stop")[0]!;
@@ -1172,4 +1174,34 @@ it("shows the named uncovered saved reply only after its bounded owner reply", a
     expect((await visible.promise).item.source.nodeId).toBe(replyId);
     expect(requestIds).toEqual([call.id]);
   } finally { model.dispose(); data.stop(); }
+});
+
+// Studio 558 #5: one Stop/Retry projection, evidence in order (execution image, thread.get, summary).
+describe("threadControls", () => {
+  const row = (activity: string, state = "idle") => ({ thread_id: "t", activity, state }) as ThreadSummary;
+  const detail = (run_id?: string, turn_id?: string) => ({ thread_id: "t", ...(run_id ? { run_id } : {}), ...(turn_id ? { turn_id } : {}) }) as unknown as ThreadDetails;
+  const image = (run_id: string | null, recovering: boolean) => ({ execution: { thread_id: "t", run_id, turn_id: run_id ? "turn" : null, recovering } });
+
+  it("takes the execution image over thread.get, and thread.get over the summary", () => {
+    // The image says the Run ended; the detail still names one: Stop follows the image.
+    expect(threadControls({ summary: row("receiving"), execution: image(null, false), detail: detail("old-run"), ownerId: "i1" }).stopRun)
+      .toEqual({ reason: "action.stopRefused" });
+    expect(threadControls({ summary: row("receiving"), detail: detail("run", "turn"), ownerId: "i1" }))
+      .toMatchObject({ stopRun: { runId: "run" }, interruptTurn: { turnId: "turn" } });
+    // Only a summary (another row): the Run is read when pressed.
+    expect(threadControls({ summary: row("receiving"), ownerId: undefined }))
+      .toMatchObject({ stopRun: { resolveAtPress: true }, retry: { reason: "recovery.retryNotReady" } });
+    expect(threadControls({ summary: row("recovery", "recovery_wait"), ownerId: undefined }).retry).toEqual({ resolveAtPress: true });
+    // The open Thread before its detail arrives: nothing to stop or retry yet.
+    expect(threadControls({ summary: row("receiving"), detail: "reading", ownerId: "i1" }).stopRun).toEqual({ reason: "recovery.retryChecking" });
+  });
+
+  it("decides both divergent cases from the Thread's best evidence", () => {
+    // (a) The image reports recovering while the row activity does not: Retry targets the Run.
+    const a = threadControls({ summary: row("waiting"), execution: image("run", true), ownerId: "i1" });
+    expect(a.retry).toEqual({ target: { ownerId: "i1", runId: "run" } });
+    expect(a.recovery?.retry).toEqual(a.retry);
+    // (b) Activity waiting with no Run in thread.get: nothing to stop.
+    expect(threadControls({ summary: row("waiting"), detail: detail(), ownerId: "i1" }).stopRun).toEqual({ reason: "action.stopRefused" });
+  });
 });

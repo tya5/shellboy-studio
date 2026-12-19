@@ -66,7 +66,7 @@ A delegated agent's tool call (an external agent Thread) uses the same inline st
 
 ## Conversation stop controls (#160)
 
-The Composer's single Stop model action appears only with the existing model-working signal and a current Turn ID; it calls `turn.interrupt` and never stops shells. Stop everything belongs to the Activity Running section, is shown when `thread.get` exposes a Run ID, captures that ID and its opener at press time, and uses the existing WorkSheet alertdialog before calling `run.stop`. Owner refusals appear in the existing status notice; the next owner hint updates the controls. Do not move Run stop back into the Composer or replace shell-row Stop/Background actions.
+The Composer's single Stop model action appears only with the existing model-working signal and a current Turn ID; it calls `turn.interrupt` and never stops shells. Stop everything belongs to the Activity Running section, is shown when `threadControls` names the Thread's Run (its execution image, else `thread.get`; the sidebar menu's Stop and the status row's Retry read the same projection), captures that ID and its opener at press time, and uses the existing WorkSheet alertdialog before calling `run.stop`. Owner refusals appear in the existing status notice; the next owner hint updates the controls. Do not move Run stop back into the Composer or replace shell-row Stop/Background actions.
 
 
 ### Analytics
