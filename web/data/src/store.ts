@@ -1011,7 +1011,12 @@ export class ShellboyData {
       context,
       get panelReads() { return e.panelReads ??= new ThreadPanelReads(data, e.work); },
       captureSavedSettings,
-      savedSettingsPublication: () => readable() ? this.refresher.inFlight(`thread:${threadId}`) : undefined,
+      savedSettingsPublication: () => {
+        if (!readable()) return;
+        const detail = this.refresher.inFlight(`thread:${threadId}`);
+        const rows = this.savedSettingsRevision(threadId) === undefined ? this.refresher.inFlight("open-rows") : undefined;
+        return detail && rows ? Promise.all([detail, rows]).then(() => undefined) : detail ?? rows;
+      },
       captureDetail: () => {
         const receipt = this.entryScope(e);
         const valid = () => currentDetail(e.observation.peek(), receipt, this.entryScope(e), !closed);
@@ -1289,6 +1294,9 @@ export class ShellboyData {
           // Retain the displayed facts, but let reads launched after this hint qualify them again.
           this.listFactGeneration++;
           for (const entry of this.entries.values()) entry.publishDetail(entry.observation.peek(), this.readQualificationEpoch);
+          // Index completion carries no Thread IDs. Requalify only the open Threads,
+          // whose saved settings require an exact row rather than a list page.
+          if (f.index_changed && !f.retention_changed && this.entries.size) void this.refresher.requestFresh("open-rows");
         }
         if (keyed) this.deletionHint.value = { ids: f.thread_ids };
         this.invalidateResourceCuts(f.index_changed === true, f.retention_changed === true);
