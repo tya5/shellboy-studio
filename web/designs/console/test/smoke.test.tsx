@@ -308,6 +308,56 @@ describe("Desktop navigation", () => {
 });
 
 describe("Thread model picker", () => {
+  it("changes the model after an index-only notification without reopening the Thread (#586)", async () => {
+    const next = "index-refresh-model";
+    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead",
+      capabilities: ["history.window", "thread.settings", "config.edit", "events.thread_summary"], configure(db) {
+        const answer = db.answer.bind(db);
+        const connection = db.details.lead!.connection;
+        const snapshot = { present: true, valid: true, content_hash: "fixture", values: { connections: { [connection]: { kind: "http", definition_id: "fixture" } } } };
+        db.answer = call => call.command === "config.get" ? { ok: true, result: { loaded: snapshot, file: snapshot } }
+          : call.command === "model.list" ? { ok: true, result: { connection, api: "http", models: ["example-model", next] } } : answer(call);
+      } });
+    const el = draw(model);
+    const chip = (label: string) => [...el.querySelectorAll<HTMLButtonElement>(".composer-row button")].find(button => !button.closest('[role="dialog"]') && text(button).includes(label));
+    const row = () => [...el.querySelectorAll<HTMLButtonElement>('[role="dialog"] [role="group"] button')].find(button => text(button).includes(next));
+    const listed = domPublication(el, () => !!row());
+    let holdExact = false;
+    try {
+      respondAsOwner(t, db, call => call.command !== "thread.set" && (!holdExact || call.command !== "thread.list"
+        || !(call.args as { thread_ids?: string[] }).thread_ids?.includes("lead")));
+      expect(chip("example-model")).toBeDefined();
+      await act(() => chip("example-model")!.click());
+      await listed.promise;
+      holdExact = true;
+      const exact = t.request("thread.list", ({ args }) => (args as { thread_ids?: string[] }).thread_ids?.includes("lead") === true);
+      await act(() => t.push({ t: "changed", thread_ids: [], list: true, index_changed: true, config_changed: false }));
+      // Use the exact owner reply, not a generic list refresh or picker reopen, as the settings basis.
+      const read = await exact;
+      const accepted = db.answer(read);
+      if (!accepted.ok) throw new Error("Fixture refused the exact Thread read");
+      const write = t.request("thread.set", ({ args }) => (args as { thread_id?: string }).thread_id === "lead");
+      const refused = domPublication(el, () => el.textContent!.includes(model.t.value("model.submitSettingsUnavailable")));
+      let call: Awaited<typeof write>;
+      try {
+        await act(() => row()!.click());
+        expect(t.calls("thread.set")).toHaveLength(0);
+        holdExact = false;
+        await act(async () => { t.ok(read.id, accepted.result); });
+        const result = await Promise.race([write, refused.promise.then(() => undefined)]);
+        if (!result) throw new Error("The picker refused to dispatch after the exact owner reply");
+        call = result;
+      } finally { refused.dispose(); }
+      expect(call.args).toMatchObject({ thread_id: "lead", model: next });
+      expect(chip(next)).toBeUndefined();
+      const changed = domPublication(el, () => !!chip(next));
+      try {
+        await act(() => t.ok(call.id, { ...db.details.lead!, detail_revision: 2, model: next }));
+        await changed.promise;
+      } finally { changed.dispose(); }
+    } finally { listed.dispose(); model.dispose(); model.data.stop(); }
+  });
+
   it("opens from the composer model and effort chip and explains when changes apply", async () => {
     const { model, t, db } = await fixtureModel({ capabilities: ["history.window", "thread.settings", "config.edit"], configure(db) {
       const answer = db.answer.bind(db);
