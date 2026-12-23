@@ -2361,3 +2361,247 @@ it("reconciles filtered main when an unfiltered child admits the image", async (
     } finally { independent.dispose(); opened.close(); replaced.dispose(); empty.dispose(); }
   } finally { initial.dispose(); initialChild.dispose(); children.close(); list.close(); data.stop(); }
 });
+
+describe("summary chain (Studio issue 593)", () => {
+  const listRead = (call: ReturnType<FakeTransport["calls"]>[number]) => {
+    const args = call.args as { thread_ids?: string[]; count_only?: boolean };
+    return call.command === "thread.list" && !args.thread_ids && !args.count_only;
+  };
+  const exactRead = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.list" && !!(call.args as { thread_ids?: string[] }).thread_ids;
+  const totalRead = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.list" && (call.args as { count_only?: boolean }).count_only === true;
+
+  async function sidebar() {
+    const { data, t, db } = await setup({ capabilities: ["events.thread_summary", "thread.tags"] });
+    let clock = 1;
+    const answer = db.answer.bind(db);
+    db.answer = call => {
+      const result = answer(call);
+      if (result.ok && call.command === "thread.list" && (call.args as { thread_ids?: string[] }).thread_ids) {
+        return { ...result, result: { ...(result.result as object), change_cursor: activeCursor(clock) } };
+      }
+      return result;
+    };
+    const at = (day: number) => `2026-01-0${day}T00:00:00Z`;
+    db.threads.p = summary("p", { created_at: at(5) });
+    db.threads.c = summary("c", { created_at: at(4), parent_thread_id: "p" });
+    db.threads.pin1 = summary("pin1", { created_at: at(3), tags: ["pin"] });
+    db.threads.arch = summary("arch", { created_at: at(2), archived_at: at(2) });
+    db.threads.lead = summary("lead", { created_at: at(1) });
+    const handles = [data.trackThreadList(), data.trackParentChildren(data.threadContext("p"), "exclude"), data.trackChildTotals(data.threadContext("p"), "exclude")];
+    await settle(t, db);
+    let seq = 1;
+    const push = (changes: { id: string; row?: ThreadSummary }[], from = seq, to = from + 1) => {
+      seq = to;
+      clock = to;
+      for (const { id, row } of changes) { if (row) db.threads[id] = row; else delete db.threads[id]; }
+      t.push({ t: "changed", list: false, config_changed: false, thread_ids: changes.map(change => change.id),
+        summaries: { from: activeCursor(from), to: activeCursor(to), changes: changes.map(({ id, row }) => ({ thread_id: id, seq: to, ...(row && { summary: { ...row, active: false } }) })) } });
+      return settle(t, db);
+    };
+    const reads = () => ({ lists: t.calls().filter(listRead).length, exact: t.calls().filter(exactRead).length, totals: t.calls().filter(totalRead).length });
+    const ids = () => ({
+      main: data.threadList.value.items.map(row => row.thread_id),
+      archive: data.archivedList.value.items.map(row => row.thread_id),
+      pinned: data.pinnedThreads.value.map(row => row.thread_id),
+      child: data.childLists.value.get(childPageKey("p", "exclude"))?.rows.map(row => row.thread_id),
+    });
+    return { data, t, db, at, push, reads, ids, close: () => { for (const handle of handles) handle.close(); data.stop(); } };
+  }
+
+  it("applies content-only images to every list without a read, empty pages included", async () => {
+    const f = await sidebar();
+    try {
+      expect(f.ids()).toEqual({ main: ["p", "c", "pin1", "lead"], archive: ["arch"], pinned: ["pin1"], child: ["c"] });
+      const before = f.reads();
+      await f.push([{ id: "lead", row: { ...f.db.threads.lead!, activity: "running" } }]);
+      await f.push([]);
+      await f.push([{ id: "c", row: { ...f.db.threads.c!, title: "child renamed" } }]);
+      await f.push([{ id: "pin1", row: { ...f.db.threads.pin1!, excerpt: "pinned excerpt" } }]);
+      await f.push([{ id: "arch", row: { ...f.db.threads.arch!, title: "archived renamed" } }]);
+      expect(f.reads()).toEqual(before);
+      const row = (rows: readonly ThreadSummary[] | undefined, id: string) => rows?.find(item => item.thread_id === id);
+      expect(row(f.data.threadList.value.items, "lead")?.activity).toBe("running");
+      expect(row(f.data.threadList.value.items, "c")?.title).toBe("child renamed");
+      expect(row(f.data.childLists.value.get(childPageKey("p", "exclude"))?.rows, "c")?.title).toBe("child renamed");
+      expect(row(f.data.pinnedThreads.value, "pin1")?.excerpt).toBe("pinned excerpt");
+      expect(row(f.data.archivedList.value.items, "arch")?.title).toBe("archived renamed");
+    } finally { f.close(); }
+  });
+
+  it("applies create, archive and move by each list's predicate and reads only the totals they change", async () => {
+    const f = await sidebar();
+    try {
+      const before = f.reads();
+      await f.push([{ id: "new", row: summary("new", { created_at: f.at(6) }) }]);
+      expect(f.ids().main).toEqual(["new", "p", "c", "pin1", "lead"]);
+      // A row this tab never held has no previous parent to compare: every tracked total is read once.
+      expect(f.reads()).toEqual({ ...before, totals: before.totals + 2 });
+      await f.push([{ id: "lead", row: { ...f.db.threads.lead!, archived_at: f.at(7) } }]);
+      expect(f.ids()).toMatchObject({ main: ["new", "p", "c", "pin1"], archive: ["arch", "lead"] });
+      // Archive's has_children is relative to its archived filter: a row entering it reads it again, and one
+      // read by ID positions the rows of the new cut.
+      const archived = { ...before, lists: before.lists + 1, exact: before.exact + 1 };
+      expect(f.reads()).toEqual({ ...archived, totals: before.totals + 2 });
+      await f.push([{ id: "c", row: { ...f.db.threads.c!, parent_thread_id: undefined } }]);
+      expect(f.ids()).toMatchObject({ main: ["new", "p", "c", "pin1"], child: [] });
+      expect(f.reads()).toEqual({ ...archived, totals: before.totals + 4 });
+      await f.push([{ id: "pin1", row: { ...f.db.threads.pin1!, tags: [] } }]);
+      expect(f.ids().pinned).toEqual([]);
+      expect(f.reads()).toEqual({ ...archived, totals: before.totals + 4 });
+    } finally { f.close(); }
+  });
+
+  it("rereads the awaiting rows when a row changes its human count, parent or archived state, not on content", async () => {
+    const f = await sidebar();
+    const demand = f.data.trackAwaitingHuman();
+    const awaitingReads = () => f.t.calls().filter(call => call.command === "thread.list" && (call.args as { awaiting?: string }).awaiting === "human").length;
+    try {
+      await settle(f.t, f.db);
+      const before = awaitingReads();
+      await f.push([{ id: "lead", row: { ...f.db.threads.lead!, title: "content only" } }]);
+      expect(awaitingReads()).toBe(before);
+      await f.push([{ id: "lead", row: { ...f.db.threads.lead!, awaiting_named_count: 1 } }]);
+      expect(awaitingReads()).toBe(before + 1);
+      // Archiving an asking Thread is no named fact, but its mark moves to Archive.
+      await f.push([{ id: "lead", row: { ...f.db.threads.lead!, archived_at: f.at(7) } }]);
+      expect(awaitingReads()).toBe(before + 2);
+    } finally { demand.close(); f.close(); }
+  });
+
+  // REVISE #1 decision 1 (must 2): a read that sets a fence applies its row in the same step.
+  it("applies the row a baseline read returns, so a page that read already passed changes nothing", async () => {
+    const { data, t, db } = await setup({ capabilities: ["events.thread_summary"] });
+    db.threads.a = summary("a", { activity: "running" });
+    const finished = { ...db.threads.a, activity: "idle" };
+    const answer = db.answer.bind(db);
+    db.answer = call => {
+      if (call.command !== "thread.list" || !(call.args as { thread_ids?: string[] }).thread_ids) return answer(call);
+      // Commit 2 lands after the list read and before the baseline read.
+      db.threads.a = finished;
+      const result = answer(call);
+      return result.ok ? { ...result, result: { ...(result.result as object), change_cursor: activeCursor(2) } } : result;
+    };
+    const list = data.trackThreadList();
+    try {
+      await settle(t, db);
+      t.push({ t: "changed", list: false, config_changed: false, thread_ids: ["a"],
+        summaries: { from: activeCursor(1), to: activeCursor(2), changes: [{ thread_id: "a", seq: 2, summary: { ...finished, active: false } }] } });
+      await settle(t, db);
+      expect(data.threadList.value.items.find(row => row.thread_id === "a")?.activity).toBe("idle");
+    } finally { list.close(); data.stop(); }
+  });
+
+  // REVISE #1 decision 1 (must 3): a read by ID that was not accepted applied nothing; it is a gap.
+  it("reads the lists again when a read by ID for a page's key fails", async () => {
+    const f = await sidebar();
+    try {
+      const answer = f.db.answer;
+      f.db.answer = call => call.command === "thread.list" && (call.args as { thread_ids?: string[] }).thread_ids
+        ? { ok: false, code: "busy", message: "busy" } : answer(call);
+      const before = f.reads();
+      await f.push([{ id: "lead" }]);
+      expect(f.ids().main).toEqual(["p", "c", "pin1"]);
+      expect(f.reads().lists).toBe(before.lists + 4);
+    } finally { f.close(); }
+  });
+
+  // REVISE #1 decision 2 (must 1): has_children is relative to the list's archived filter.
+  it("keeps an archived parent's children reachable in Archive", async () => {
+    const f = await sidebar();
+    try {
+      const archivedAt = f.at(7);
+      // Core reports has_children per the request's archive mode; the committed row counts only live children.
+      f.db.threads.c = { ...f.db.threads.c!, archived_at: archivedAt };
+      f.db.threads.p = { ...f.db.threads.p!, archived_at: archivedAt, has_children: true };
+      f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: ["c", "p"], summaries: { from: activeCursor(1), to: activeCursor(2), changes: [
+        { thread_id: "c", seq: 2, summary: { ...f.db.threads.c!, active: false } },
+        { thread_id: "p", seq: 2, summary: { ...f.db.threads.p!, has_children: false, active: false } }] } });
+      await settle(f.t, f.db);
+      expect(f.data.archivedList.value.items.find(row => row.thread_id === "p")?.has_children).toBe(true);
+      expect(f.ids().archive).toEqual(["p", "c", "arch"]);
+    } finally { f.close(); }
+  });
+
+  // REVISE #1 decision 4: an older image never replaces a newer row a list read returned.
+  it("defers an image for a row a new list holds only from its page to a read by ID", async () => {
+    const f = await sidebar();
+    try {
+      await f.push([{ id: "q", row: summary("q", { created_at: f.at(8), has_children: true }) }, { id: "d", row: summary("d", { created_at: f.at(9), parent_thread_id: "q", title: "v1" }) }]);
+      // Commit 3 (v3) is in Core when the new child page is read; the page for commit 2 (v2) comes after.
+      f.db.threads.d = { ...f.db.threads.d!, title: "v3" };
+      const handle = f.data.trackParentChildren(f.data.threadContext("q"), "exclude");
+      const childRows = () => f.data.childLists.value.get(childPageKey("q", "exclude"))?.rows;
+      try {
+        await flush();
+        const read = f.t.calls("thread.list").find(call => (call.args as { parent?: string }).parent === "q" && !f.db.answered.has(call.id))!;
+        f.db.answered.add(read.id);
+        f.t.ok(read.id, (f.db.answer(read) as { result: unknown }).result);
+        await flush();
+        expect(childRows()?.map(row => row.title)).toEqual(["v3"]);
+        f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: ["d"], summaries: { from: activeCursor(2), to: activeCursor(3),
+          changes: [{ thread_id: "d", seq: 3, summary: { ...f.db.threads.d!, title: "v2", active: false } }] } });
+        await flush();
+        expect(childRows()?.map(row => row.title)).toEqual(["v3"]);
+        await settle(f.t, f.db);
+        expect(childRows()?.map(row => row.title)).toEqual(["v3"]);
+      } finally { handle.close(); }
+    } finally { f.close(); }
+  });
+
+  // REVISE #1 decision 5: archive then restore of a partial list's last row shows it again.
+  it("places a restored row at the end of a partial list's read", async () => {
+    const { data, t, db } = await setup({ capabilities: ["events.thread_summary"] });
+    const ids = Array.from({ length: PAGE_LIMIT + 5 }, (_, i) => `r${String(i).padStart(2, "0")}`);
+    ids.forEach((id, i) => { db.threads[id] = summary(id, { created_at: `2026-01-01T00:${String(59 - i).padStart(2, "0")}:00Z` }); });
+    const answer = db.answer.bind(db);
+    let clock = 1;
+    db.answer = call => {
+      const result = answer(call);
+      return result.ok && call.command === "thread.list" && (call.args as { thread_ids?: string[] }).thread_ids
+        ? { ...result, result: { ...(result.result as object), change_cursor: activeCursor(clock) } } : result;
+    };
+    const list = data.trackThreadList();
+    const last = ids[PAGE_LIMIT - 1]!;
+    const push = (row: ThreadSummary) => {
+      db.threads[row.thread_id] = row;
+      t.push({ t: "changed", list: false, config_changed: false, thread_ids: [row.thread_id],
+        summaries: { from: activeCursor(clock), to: activeCursor(clock + 1), changes: [{ thread_id: row.thread_id, seq: clock + 1, summary: { ...row, active: false } }] } });
+      clock++;
+      return settle(t, db);
+    };
+    try {
+      await settle(t, db);
+      expect(data.listThreadIds.value).toHaveLength(PAGE_LIMIT);
+      await push({ ...db.threads[last]!, archived_at: "2026-02-01T00:00:00Z" });
+      expect(data.listThreadIds.value.includes(last)).toBe(false);
+      await push({ ...db.threads[last]!, archived_at: undefined });
+      expect(data.listThreadIds.value.at(-1)).toBe(last);
+    } finally { list.close(); data.stop(); }
+  });
+
+  it("reads a key without an image by ID and requalifies the lists once after a gap", async () => {
+    const f = await sidebar();
+    try {
+      const before = f.reads();
+      // A deletion carries no image: one read by ID removes the row; it had no parent, so no total is read.
+      await f.push([{ id: "lead" }]);
+      expect(f.ids().main).toEqual(["p", "c", "pin1"]);
+      expect(f.reads()).toEqual({ ...before, exact: before.exact + 1 });
+      // A key without an image that this tab never held: read by ID, inserted by the predicate.
+      f.db.threads.gone = summary("gone", { created_at: f.at(6) });
+      f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: ["gone"],
+        summaries: { from: activeCursor(2), to: activeCursor(3), changes: [{ thread_id: "gone", seq: 3 }] } });
+      await settle(f.t, f.db);
+      expect(f.ids().main).toEqual(["gone", "p", "c", "pin1"]);
+      expect(f.reads()).toEqual({ ...before, exact: before.exact + 2, totals: before.totals + 2 });
+      const gap = f.reads();
+      await f.push([{ id: "p", row: { ...f.db.threads.p!, title: "after the gap" } }], 20);
+      const requalified = f.reads();
+      // Main, Archive, Pinned and the child page, once each.
+      expect(requalified.lists).toBe(gap.lists + 4);
+      await f.push([{ id: "p", row: { ...f.db.threads.p!, title: "chained again" } }]);
+      expect(f.reads()).toEqual(requalified);
+      expect(f.data.threadList.value.items.find(row => row.thread_id === "p")?.title).toBe("chained again");
+    } finally { f.close(); }
+  });
+});
