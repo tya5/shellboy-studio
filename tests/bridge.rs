@@ -2658,7 +2658,9 @@ async fn size_calls_and_cancellation_reject_unqualified_websocket_requests() {
         server::{ServerConfig, Shared, serve},
     };
     for no_auth in [false, true] {
-        let (owner, events_tx) = mock(|command| match command {
+        let forwarded = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = forwarded.clone();
+        let (owner, events_tx) = mock(move |command| match command {
             shellboy::protocol::Command::ThreadList(args) if args.limit == Some(50) => {
                 Some(if args.cursor.is_none() {
                     json!({"items":[],"next_cursor":"next"})
@@ -2669,6 +2671,7 @@ async fn size_calls_and_cancellation_reject_unqualified_websocket_requests() {
             }
             shellboy::protocol::Command::ThreadArchive(args) => {
                 assert_eq!(args.thread_ids, ["exact"]);
+                seen.lock().unwrap().push(args.descendants);
                 Some(json!({"archived":["exact"]}))
             }
             _ => list_handler(command),
@@ -2730,6 +2733,7 @@ async fn size_calls_and_cancellation_reject_unqualified_websocket_requests() {
             (json!({"thread_ids":["exact"]}), true),
             (json!({"thread_ids":["exact","other"]}), false),
             (json!({"thread_ids":["exact"],"descendants":true}), true),
+            (json!({"thread_ids":["exact"],"descendants":"yes"}), false),
         ] {
             put(&mut ws, json!({"t":"call","id":4,"command":"thread.archive","selected_instance":"inst1","args":args})).await;
             let frame = next_t(&mut ws, "result").await;
@@ -2739,6 +2743,8 @@ async fn size_calls_and_cancellation_reject_unqualified_websocket_requests() {
                 assert_eq!(frame["error"]["code"], "not_allowed");
             }
         }
+        // The flag reaches Core as sent: absent is false, true stays true.
+        assert_eq!(*forwarded.lock().unwrap(), [false, true]);
         let id = "inst1.0:691dcda4-9322-45bc-a26d-c268a5e09180";
         for mut request in [
             json!({"command":"thread.size","operation_id":id,"args":{"thread_id":"t"}}),

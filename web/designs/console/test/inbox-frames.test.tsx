@@ -14,7 +14,7 @@ const step = (state: InboxState, event: Parameters<typeof transition>[3]) => tra
 const t = translator("en");
 const question = { id: "question", threadId: "lead", question: "Synthetic question", askedAt: undefined, recipient: "human", sender: undefined };
 const empty: InboxViewState = {
-  t, titles: new Map(), directory: { items: [], loading: false, loaded: true, complete: true },
+  t, rowOf: () => undefined, directory: { items: [], loading: false, loaded: true, complete: true },
   human: { items: [], loaded: true, loading: false, error: undefined, canAct: true, hasMore: false, loadingMore: false, count: { count: 0, exact: true } },
   groups: [], held: [], canCancel: true, canDiscard: true, canRecover: true, local: {}, ages: new Map(),
 };
@@ -155,7 +155,7 @@ it("shows the legacy Thread's lower-bound count without inventing an age", () =>
   const dated = { ...question, askedAt: "2026-12-05T00:00:00Z" };
   const items = [legacy, dated];
   const root = draw({ ...empty, human: humanPage(items), local: visible({}, legacy.id, dated.id),
-    titles: new Map([[published.thread_id, projectThread(published)]]),
+    rowOf: id => id === published.thread_id ? projectThread(published) : undefined,
     ages: inboxAges(items, Date.parse("2026-12-05T00:12:00Z")) });
   const questionRow = (text: string) => [...root.querySelectorAll(".qitem")]
     .find(row => row.querySelector(":scope > span")?.textContent === text);

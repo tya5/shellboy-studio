@@ -118,6 +118,51 @@ it("coalesces a hint burst behind held Thread detail and Running Work replies", 
 });
 
 describe("deferred Inbox row refresh IDs", () => {
+  it("keeps held rows over a Core restart until the new instance's read replaces or removes them, and drops the rest of the cache (Studio issue 590)", async () => {
+    const { t, data, db } = await setup();
+    const exactRead = (call: { args?: unknown }) => !!(call.args as { thread_ids?: string[] } | undefined)?.thread_ids;
+    db.threads.gone = summary("gone", { title: "Gone" });
+    db.threads.kept = summary("kept", { title: "Kept" });
+    db.threads.cold = summary("cold", { title: "Cold" });
+    void data.holdThreadRows(["cold"]);
+    await settle(t, db);
+    void data.holdThreadRows([]);
+    const close = data.trackThreadRows(() => ["gone", "kept"]);
+    try {
+      await settle(t, db);
+      expect(data.threadRows.value.get("cold")?.title).toBe("Cold");
+      // Deleted while the owner was down.
+      delete db.threads.gone;
+      const reread = t.request("thread.list", exactRead);
+      t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "successor", capabilities: ["history.window"] } } });
+      const call = await reread;
+      // Nothing holds the cold row, so it goes at once; held names stay until reread.
+      expect(data.threadRows.value.has("cold")).toBe(false);
+      expect(data.threadRows.value.get("gone")?.title).toBe("Gone");
+      expect(data.threadRows.value.get("kept")?.title).toBe("Kept");
+      const out = db.answer(call);
+      if (!out.ok) throw new Error("unexpected fake owner error");
+      db.answered.add(call.id);
+      t.ok(call.id, out.result);
+      await settle(t, db);
+      expect(data.threadRows.value.has("gone")).toBe(false);
+      expect(data.threadRows.value.get("kept")?.title).toBe("Kept");
+    } finally { close(); data.stop(); }
+  });
+
+  it("reads only the IDs a hold adds", async () => {
+    const { t, data, db } = await setup();
+    for (const id of ["a", "b", "c"]) db.threads[id] = summary(id);
+    const asked = () => t.calls("thread.list").flatMap(call => (call.args as { thread_ids?: string[] }).thread_ids ?? []);
+    void data.holdThreadRows(["a", "b"]);
+    await settle(t, db);
+    const before = asked().length;
+    void data.holdThreadRows(["a", "b", "c"]);
+    await settle(t, db);
+    expect(asked().slice(before)).toEqual(["c"]);
+    data.stop();
+  });
+
   it("holds the union of what open screens name, reads it again from a new Core, and releases a closed screen's rows", async () => {
     const { t, data, db } = await setup();
     data.retainedBudget.setLimit(data.retainedBudget.usage.peek().pinned);
@@ -1904,7 +1949,7 @@ describe("pinned set", () => {
         const call = t.calls("thread.list").find(call => (call.args as { thread_ids?: string[] }).thread_ids?.includes("p"))!;
         if (observation === "exact absence under pressure") {
           // Release Inbox demand while its uncancelled exact receipt is in flight, so the optional tombstone cannot reserve.
-          await data.holdThreadRows([]);
+          void data.holdThreadRows([]);
           data.retainedBudget.setLimit(0);
         }
         t.ok(call.id, { items: observation === "newer title" ? [summary("p", { title: "newer title", tags: ["pin"] })] : [] });
@@ -1923,7 +1968,7 @@ describe("pinned set", () => {
         if (observation === "newer title") {
           const budget = data.retainedBudget;
           const replaceAtLimit = async (title: string) => {
-            await data.holdThreadRows([]);
+            void data.holdThreadRows([]);
             const sent = new Promise<number>(resolve => {
               t.onCall = call => {
                 if (call.command === "thread.list" && (call.args as { thread_ids?: string[] }).thread_ids?.includes("p")) resolve(call.id);

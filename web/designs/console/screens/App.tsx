@@ -290,13 +290,16 @@ function AppSurface({ context }: { context: DesignContext }) {
   const openParents = context.prefs.value.sidebarOpenParents;
   const childPages = model.data.childLists.value;
   const childTotals = model.data.childTotals.value;
-  const threadRows = model.data.threadRows.value;
-  const activeIds = model.data.activeThreadIds.value;
-  const active = useMemo(() => activeIds.flatMap(id => threadRows.get(id) ?? []), [activeIds, threadRows]);
-  const { groups, demand: childDemand, totalDemand, revealBands, revealParents } = useMemo(() => sidebarTree({ pages: childPages, totals: childTotals, active, pins: pinned, pinIds: pinnedIds,
+  // The folded parent's mark: the awaiting read owns who awaits a human (Studio issue 587).
+  useLayoutEffect(() => {
+    const demand = model.data.trackAwaitingHuman();
+    return () => demand.close();
+  }, [model.data]);
+  const awaiting = model.data.awaitingHuman.state.value.items;
+  const { groups, demand: childDemand, totalDemand, revealBands, revealParents } = useMemo(() => sidebarTree({ pages: childPages, totals: childTotals, awaiting, pins: pinned, pinIds: pinnedIds,
     listed: listed ?? [], archived: archived ?? [], flat, selected: sidebarSelected, visible: sidebarVisible, closed: closedBands, open: openParents ?? [],
     allMore: list.nextCursor !== undefined, archiveMore: archive.nextCursor !== undefined }),
-    [active, pinned, pinnedIds, listed, list.nextCursor, archived, archive.nextCursor, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages, childTotals]);
+    [awaiting, pinned, pinnedIds, listed, list.nextCursor, archived, archive.nextCursor, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages, childTotals]);
   const childHandles = useRef<{ owner: typeof model.data; handles: Map<string, Handle> }>({ owner: model.data, handles: new Map() });
   useLayoutEffect(() => {
     const current = childHandles.current;

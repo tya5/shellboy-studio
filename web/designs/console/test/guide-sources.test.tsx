@@ -215,7 +215,9 @@ it('reopens after an offscreen hint and never renders a retired owner list', asy
 });
 
 it('keeps Guide registry refresh and recovery independent of Add acknowledgement', async ({ onTestFinished }) => {
-  const f = await mountRegistry({ route: 'settings', section: 'docs', settle: false });
+  // The owner answers the sidebar's awaiting read, so the reads this test holds keep their link slots.
+  const f = await mountRegistry({ route: 'settings', section: 'docs', settle: false,
+    ownerResponds: call => call.command === 'thread.list' && (call.args as { awaiting?: string }).awaiting === 'human' });
   const t = f.model.t.value;
   let observer: MutationObserver | undefined;
   onTestFinished(() => { observer?.disconnect(); f.close(); });

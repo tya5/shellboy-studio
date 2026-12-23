@@ -470,6 +470,9 @@ export class ShellboyData {
   private readonly rowSources = signal<ReadonlySet<() => Iterable<string>>>(new Set());
   private stopRowSources?: () => void;
   private heldIdCharge?: RetainedReservation;
+  /** Held IDs not read since they were added. */
+  private readonly heldUnread = new Set<string>();
+  private heldReadAll = false;
   /** Accepted owner identity for tree focus and reveal, unchanged by transport gaps. */
   readonly sidebarOwner = computed(() => this.session.value.sidebarOwner);
   private readonly threadActionScopeSig = signal(new ThreadActionScope(false));
@@ -1165,7 +1168,7 @@ export class ShellboyData {
     for (const id of this.entries.keys()) jobs.push(this.requestThread(id));
     // An open Thread's row is its own fact, read by ID whether or not a list page holds it.
     if (this.entries.size) jobs.push(this.refresher.request("open-rows"));
-    if (this.heldThreadIdsSig.peek().length) jobs.push(this.refresher.requestFresh("held-rows"));
+    if (this.heldThreadIdsSig.peek().length) { this.heldReadAll = true; jobs.push(this.refresher.requestFresh("held-rows")); }
     return Promise.all(jobs).then(() => undefined);
   }
 
@@ -1511,8 +1514,8 @@ export class ShellboyData {
     }
     // Same data directory (Studio issue 590): rows a screen holds or a cut selects stay until the new
     // instance's read replaces or removes them; the resync reads each of them again. The new generation
-    // lets any new row replace a kept one. The rest of the cache goes now, so nothing deleted meanwhile
-    // stays unread in it.
+    // lets any new row replace a kept one, and savedSettingsRevision refuses a kept row's revision. The rest
+    // of the cache goes now, so nothing deleted meanwhile stays unread in it.
     const selected = this.rowSelection();
     for (const id of [...this.retainedRows.keys()]) if (!selected.has(id)) this.retainedRows.delete(id);
     this.threadRowsSig.value = new Map([...this.threadRowsSig.peek()].filter(([id]) => selected.has(id)));
@@ -1526,7 +1529,7 @@ export class ShellboyData {
     this.retireBands();
     this.retireChildLists();
     this.heldIdCharge?.release(); this.heldIdCharge = undefined;
-    this.threadRowsSig.value = new Map(); this.heldThreadIdsSig.value = [];
+    this.threadRowsSig.value = new Map(); this.heldThreadIdsSig.value = []; this.heldUnread.clear();
   }
 
   private admitRows(rows: readonly ThreadSummary[], generation: number): void {
@@ -1815,8 +1818,9 @@ export class ShellboyData {
 
   /**
    * The one owner of rows read by ID for the screens that name Threads (Studio issue 587). Each screen
-   * gives the IDs it shows; the union is read in pages of 50, held in the row cache against eviction,
-   * kept current by hints, and read again after a reconnect or a Core restart. Closing releases it.
+   * gives the IDs it shows; the union is held in the row cache against eviction, IDs are read in pages
+   * of 50 when they are added, kept current by hints, and the whole union is read again after a
+   * reconnect or a Core restart. Closing releases it.
    */
   trackThreadRows(source: () => Iterable<string>): () => void {
     this.rowSources.value = new Set([...this.rowSources.peek(), source]);
@@ -1841,18 +1845,23 @@ export class ShellboyData {
     const prior = this.heldThreadIdsSig.peek();
     const next = new Set(unique);
     if (next.size === prior.length && prior.every(id => next.has(id))) return Promise.resolve();
+    const before = new Set(prior);
+    for (const id of next) if (!before.has(id)) this.heldUnread.add(id);
     if (!unique.length) { this.heldIdCharge?.release(); this.heldIdCharge = undefined; }
     else if (this.heldIdCharge) this.heldIdCharge.resize(this.idBytes(unique));
     else this.heldIdCharge = this.retainedBudget.reserve(this.idBytes(unique), () => {}, true);
     this.heldThreadIdsSig.value = unique;
     this.pinRows();
-    return unique.length && this.canRead() ? this.refresher.requestFresh("held-rows") : Promise.resolve();
+    return this.heldUnread.size && this.canRead() ? this.refresher.requestFresh("held-rows") : Promise.resolve();
   }
 
+  /** The whole held set after a resync; otherwise only the IDs added since the last read. */
   private async readHeldRows(): Promise<void> {
-    const epoch = this.readQualificationEpoch;
-    const ids = this.heldThreadIdsSig.peek();
-    await this.refreshExactRows(ids, epoch);
+    const all = this.heldReadAll;
+    this.heldReadAll = false;
+    const ids = this.heldThreadIdsSig.peek().filter(id => all || this.heldUnread.has(id));
+    this.heldUnread.clear();
+    await this.refreshExactRows(ids, this.readQualificationEpoch);
   }
 
   private async refreshExactRows(ids: Iterable<string>, epoch: number, current = () => true, missingFence = false): Promise<boolean> {

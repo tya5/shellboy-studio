@@ -16,7 +16,7 @@ it("uses the exact accepted child scope without admitting the pinned parent in A
   const page = (...rows: ReturnType<typeof summary>[]): ChildPageState => ({ parent: fixtureThread(rows[0]?.parent_thread_id ?? "parent"), rows, items: rows.map(row => row.thread_id), loaded: true, loading: false, stale: false, loadingMore: false, error: undefined, nextCursor: undefined, partial: false });
   const pages = new Map([[childPageKey("parent", "exclude"), page(nested)],
     [childPageKey("parent", "only"), page(summary("wrong-scope"))]]);
-  const options = { pages, active: [], pins: [parent], pinIds: ["parent"], listed: [parent, first, nested, second], archived: [], flat: false, visible: true, closed: [], allMore: false, archiveMore: true };
+  const options = { pages, awaiting: [], pins: [parent], pinIds: ["parent"], listed: [parent, first, nested, second], archived: [], flat: false, visible: true, closed: [], allMore: false, archiveMore: true };
   const result = sidebarTree({ ...options, open: [key("pins", "parent"), key("all", "parent"), key("all", "parent", "nested")] });
   expect(result.groups.map(band => band.key)).toEqual(["pins", "all", "archive"]);
   expect(result.groups[1]?.roots.map(node => node.row.thread_id)).toEqual(["first", "second"]);
@@ -39,7 +39,7 @@ it.each([
   const row = summary("t", { activity: "running", ...extra });
   expect(threadAttention(row)).toEqual({ status: "running", attention, awaiting });
   expect(projectThread(row)).toMatchObject({ awaiting, attention });
-  const awaitingChild = sidebarTree({ pages: new Map(), active: [summary("t", { parent_thread_id: "p", ...extra })], pins: [], pinIds: [], listed: [summary("p", { has_children: true }), summary("t", { parent_thread_id: "p", ...extra })],
+  const awaitingChild = sidebarTree({ pages: new Map(), awaiting: [summary("t", { parent_thread_id: "p", ...extra })], pins: [], pinIds: [], listed: [summary("p", { has_children: true }), summary("t", { parent_thread_id: "p", ...extra })],
     archived: [], flat: false, visible: true, closed: [], open: [], allMore: false, archiveMore: false });
   expect(awaitingChild.groups.find(band => band.key === "all")?.roots[0]?.awaiting.count).toBe(attention === "awaiting" ? 1 : 0);
 });
@@ -61,7 +61,7 @@ it.each([
     ? [[childPageKey("parent", "exclude"), page("parent", [middle], false)], [childPageKey("middle", "exclude"), page("middle", [asking], true)]]
     : [[childPageKey("parent", "exclude"), page("parent", [asking], partial === true)]]);
   const totals = new Map(running === undefined ? [] : [[childPageKey("parent", "exclude"), { count: 1, running }]]);
-  const tree = sidebarTree({ pages, totals, active: [], pins: [], pinIds: [], listed: [parent], archived: [], flat: false, visible: true, closed: [],
+  const tree = sidebarTree({ pages, totals, awaiting: [], pins: [], pinIds: [], listed: [parent], archived: [], flat: false, visible: true, closed: [],
     open: [key("all", "parent"), key("all", "parent", "middle")], allMore: false, archiveMore: false });
   const root = tree.groups.find(band => band.key === "all")!.roots[0]!;
   expect(root.awaiting).toEqual(awaiting);
@@ -74,7 +74,7 @@ it("child totals: a collapsed parent is a lower bound and a leaf is exact", () =
   const asking = summary("asking", { parent_thread_id: "parent", awaiting_named_count: 1 });
   const quietParent = summary("quiet", { has_children: true });
   const leaf = summary("leaf");
-  const tree = sidebarTree({ pages: new Map(), active: [asking], pins: [], pinIds: [], listed: [parent, asking, quietParent, leaf], archived: [], flat: false, visible: true, closed: [],
+  const tree = sidebarTree({ pages: new Map(), awaiting: [asking], pins: [], pinIds: [], listed: [parent, asking, quietParent, leaf], archived: [], flat: false, visible: true, closed: [],
     open: [], allMore: false, archiveMore: false });
   const roots = new Map(tree.groups.find(band => band.key === "all")!.roots.map(node => [node.row.thread_id, node]));
   expect(roots.get("parent")).toMatchObject({ expanded: false, awaiting: { count: 1, exact: false }, urgency: "awaiting" });
@@ -82,24 +82,24 @@ it("child totals: a collapsed parent is a lower bound and a leaf is exact", () =
   expect(roots.get("leaf")).toMatchObject({ childAvailable: false, awaiting: { count: 0, exact: true }, urgency: undefined });
 });
 
-// Studio issue 587: the mark follows Core's current active set, never a row left in a list or the cache.
+// Studio issue 587: the mark follows the awaiting read, never a row left in a list or the cache.
 it.each([
-  ["an active awaiting child", ["asking"], undefined, "all", { count: 1, exact: false }, "awaiting"],
-  ["a listed row whose question is gone from the active set", [], undefined, "all", { count: 0, exact: false }, undefined],
+  ["an awaiting child in the read", ["asking"], undefined, "all", { count: 1, exact: false }, "awaiting"],
+  ["a listed row whose question is gone from the awaiting read", [], undefined, "all", { count: 0, exact: false }, undefined],
   ["an archived child under its archived parent", ["asking"], "2026-12-01T00:00:00Z", "archive", { count: 1, exact: false }, "awaiting"],
-] as const)("a folded parent's mark: %s", (_, activeIds, archived_at, band, awaiting, urgency) => {
+] as const)("a folded parent's mark: %s", (_, awaitingIds, archived_at, band, awaiting, urgency) => {
   const scope = archived_at === undefined ? {} : { archived_at };
   const parent = summary("parent", { has_children: true, ...scope });
   const asking = summary("asking", { parent_thread_id: "parent", awaiting_named_count: 1, ...scope });
   const rows = [parent, asking];
-  const tree = sidebarTree({ pages: new Map(), active: rows.filter(row => activeIds.some(id => id === row.thread_id)), pins: [], pinIds: [],
+  const tree = sidebarTree({ pages: new Map(), awaiting: rows.filter(row => awaitingIds.some(id => id === row.thread_id)), pins: [], pinIds: [],
     listed: archived_at === undefined ? rows : [], archived: archived_at === undefined ? [] : rows, flat: false, visible: true, closed: [], open: [], allMore: false, archiveMore: false });
   expect(tree.groups.find(group => group.key === band)!.roots[0]).toMatchObject({ row: { thread_id: "parent" }, awaiting, urgency });
 });
 
 it("keeps a live child's mark off a parent that is in Archive", () => {
   const parent = summary("parent", { has_children: true, archived_at: "2026-12-01T00:00:00Z" });
-  const tree = sidebarTree({ pages: new Map(), active: [summary("asking", { parent_thread_id: "parent", awaiting_named_count: 1 })], pins: [], pinIds: [],
+  const tree = sidebarTree({ pages: new Map(), awaiting: [summary("asking", { parent_thread_id: "parent", awaiting_named_count: 1 })], pins: [], pinIds: [],
     listed: [], archived: [parent], flat: false, visible: true, closed: [], open: [], allMore: false, archiveMore: false });
   expect(tree.groups.find(group => group.key === "archive")!.roots[0]!.awaiting.count).toBe(0);
 });

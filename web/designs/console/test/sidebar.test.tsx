@@ -88,6 +88,39 @@ it("marks All only after a fenced Active read settles incomplete", async () => {
   }
 });
 
+// Studio issue 587: the folded parent's mark comes from the awaiting read, so an incomplete Active set does not hide it.
+it("marks a folded parent from the awaiting read while the Active set is incomplete", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const parent = summary("parent", { title: "Parent", has_children: true });
+  const asking = summary("asking", { parent_thread_id: "parent", awaiting_named_count: 1 });
+  const f = await fixtureModel({ route: "inbox", ownerResponds: () => true, configure(db) {
+    db.threads = { parent, asking };
+    const answer = db.answer.bind(db);
+    db.answer = call => {
+      if (call.command === "thread.active") return { ok: true, result: { coverage: "incomplete" } };
+      const args = call.args as ThreadListArgs | undefined;
+      // The child is on no listed page; only the awaiting read names it.
+      if (call.command === "thread.list" && !args?.thread_ids && !(args as { count_only?: boolean } | undefined)?.count_only) return { ok: true, result: { items: args?.awaiting === "human" ? [asking] : [parent] } };
+      return answer(call);
+    };
+  } });
+  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
+  const marked = signalArrival(() => f.data.awaitingHuman.state.value.items.length ? true : undefined);
+  try {
+    await act(async () => { render(<App context={context} />, host); });
+    await act(async () => { await settle(f.t, f.db); });
+    await act(async () => { await marked.promise; await settle(f.t, f.db); });
+    const item = treeItem([...host.querySelectorAll("a")].find(link => link.textContent?.includes("Parent")));
+    expect(f.data.activeThreadIds.value).toEqual([]);
+    expect(item?.querySelector("[data-urgency]")?.getAttribute("data-urgency")).toBe("awaiting");
+  } finally {
+    marked.dispose();
+    await act(async () => { render(null, host); f.model.dispose(); f.data.stop(); });
+    host.remove();
+  }
+});
+
 it("updates joined header images and keeps the saved value fixed during effective refresh", async () => {
   const before = summary("lead", { title: "Header before", cwd: "/work/before", detail_revision: 0 });
   const after = { ...before, title: "Header from image", cwd: "/work/after", detail_revision: 1 };
@@ -706,7 +739,8 @@ it("combines visible sidebar filters and continues the owner's filtered All page
     const answer = db.answer.bind(db);
     db.answer = call => {
       const args = call.args as ThreadListArgs;
-      if (call.command !== "thread.list" || args.thread_ids || args.state || !args.awaiting) return answer(call);
+      // The sidebar's own awaiting read carries no filter.
+      if (call.command !== "thread.list" || args.thread_ids || args.state || !args.awaiting || args.query === undefined) return answer(call);
       expect(args).toMatchObject({ query: "needle", cwd: "/project", awaiting: "human", order: "created" });
       const rows: ThreadSummary[] = Object.values(db.threads);
       const matching = rows.filter(row => row.title.startsWith(args.query!) && row.cwd === args.cwd
@@ -872,7 +906,7 @@ it("renders overlapping pins as separate roots without reopening the pinned ance
     loaded: true, loading: false, stale: false, loadingMore: false, error: undefined, nextCursor: undefined, partial: false });
   const pages = new Map([[childPageKey("parent", "exclude"), page(child, sibling)],
     [childPageKey("child", "exclude"), page(grandchild)]]);
-  const facts = { pages, active: [], pins: [parent, child], pinIds: ["parent", "child"], listed: [parent, child, sibling, grandchild],
+  const facts = { pages, awaiting: [], pins: [parent, child], pinIds: ["parent", "child"], listed: [parent, child, sibling, grandchild],
     archived: [], flat: false, visible: true, closed: [], selected: "child", allMore: false, archiveMore: false };
   const collapsed = sidebarTree({ ...facts, open: [] });
   expect(collapsed.revealBands).toEqual(["pins"]);
@@ -1356,7 +1390,7 @@ it("keeps an ancestor continuation after its last child folds in a Pinned branch
     [childPageKey("tail", "exclude"), page([grandchild])]]);
   const parentFold = JSON.stringify(["pins", "parent"]);
   const tailFold = JSON.stringify(["pins", "parent", "tail"]);
-  const project = (open: string[]) => sidebarTree({ pages, open, active: [], pins: [parent], pinIds: ["parent"],
+  const project = (open: string[]) => sidebarTree({ pages, open, awaiting: [], pins: [parent], pinIds: ["parent"],
     listed: [parent], archived: [], flat: false, visible: true, closed: [], allMore: false, archiveMore: false })
     .groups.find(band => band.key === "pins")!.roots[0]!;
 
@@ -1717,7 +1751,7 @@ it("renders first-load offline and hands continuation focus back to the parent o
   const status = () => host.querySelector('[role="status"]');
   const treeRow = (id: string) => host.querySelector(`[data-id="${id}"]`);
   const show = (page: ChildPageState, count?: number) => {
-    const tree = sidebarTree({ pages: new Map([[key, page]]), totals: count === undefined ? undefined : new Map([[key, {count, exact: true}]]), active: [], listed: [], archived: [parent], pins: [], pinIds: [],
+    const tree = sidebarTree({ pages: new Map([[key, page]]), totals: count === undefined ? undefined : new Map([[key, {count, exact: true}]]), awaiting: [], listed: [], archived: [parent], pins: [], pinIds: [],
       flat: false, visible: true, closed: [], open: [occurrence], allMore: false, archiveMore: false });
     const node = tree.groups.find(band => band.key === "archive")!.roots[0]!;
     render(<SidebarOccurrenceNode present={row => projectThread(row)} scope={scope} requestPage={requestPage} node={node} labels={labels}
@@ -1962,7 +1996,7 @@ it.each(["en", "ja"] as const)("renders independent child totals through fold an
   const node = () => shown!;
   const publish = () => {
     const { groups } = sidebarTree({ pages: new Map<string, ChildPageState>(), totals: totals ? new Map([[key, totals]]) : undefined,
-      active: [], pins: [], pinIds: [], listed: [parent], archived: [], flat: false, visible: true, closed: [],
+      awaiting: [], pins: [], pinIds: [], listed: [parent], archived: [], flat: false, visible: true, closed: [],
       open: open ? [JSON.stringify(["all", "parent"])] : [], allMore: false, archiveMore: false });
     const node = groups.find(group => group.key === "all")!.roots[0]!;
     shown = node;
