@@ -688,10 +688,13 @@ export class ConfigEditor {
     };
   }
 
-  /** A connection's kind in the last accepted read; undefined until a read names the connection. */
+  /**
+   * A connection's kind for display, from the last accepted read until the next one replaces it (also across a
+   * Core restart or a failed read); undefined until a read names the connection. Lists and submitting stay on
+   * `loadedConnections(instance)`.
+   */
   connectionKind(name: string): ConnectionKind | undefined {
-    const loaded = this.read.value.value?.loaded;
-    return this.acceptedInstance === undefined ? undefined : readLoadedConnections(loaded).kinds.get(name);
+    return readLoadedConnections(this.read.value.value?.loaded).kinds.get(name);
   }
 
   /** Settings, the open Conversation and its model picker share one snapshot and read lifetime. */
