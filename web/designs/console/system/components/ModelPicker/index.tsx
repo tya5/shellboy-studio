@@ -44,7 +44,7 @@ export function ModelPickerView({ t, picker, details, disabled, disabledReason, 
   const effortText = details.effort || t("model.effort.default");
   return <MonitorPopover className="model-picker-anchor" triggerVariant="ghost" label={takesEffort ? `${modelLabel(details)} · ${effortText}` : modelLabel(details)}
     content={<><span class="model-picker-name" data-icon-label="">{modelLabel(details)}</span>{takesEffort && <span class="model-picker-effort" data-icon-label="">{effortText}</span>}<Icon role="composer.modelMenu" size="small" /></>}
-    controlled={{ open: picker.open, toggle: onToggle, close: onClose, panelClass: "model-picker", panelLabel: t("model.change"), focusSearch: true }}>
+    open={picker.open} onToggle={onToggle} onClose={onClose} panelClass="model-picker" panelLabel={t("model.change")}>
       <p class="caption muted">{t("model.note")}</p>
       {lockReason && <Notice tone={unavailable ? "bad" : "wait"}>{lockReason}</Notice>}
       <ConnectionModelList choices={picker.choices} information={!picker.kinds.has(details.connection) ? details.connection : undefined} selected={details} searchLabel={t("model.search")} loadingLabel={!unavailable && picker.loading ? t("common.loading") : undefined} emptyLabel={t(!locked && selectedHttp ? "model.emptyManual" : "model.empty")} canCommit={!locked} disabledReason={lockReason} onSelect={onSelect}

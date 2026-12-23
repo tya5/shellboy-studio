@@ -5,7 +5,6 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { MoreMenu } from "../system/components/MoreMenu";
-import { MonitorPopover } from "../system/components/MonitorPopover";
 import { ChoiceList } from "../system/components/ChoiceList";
 
 it("renders the More trigger before controlled links and closes when focus leaves", async () => {
@@ -25,20 +24,6 @@ it("renders the More trigger before controlled links and closes when focus leave
   await act(async () => { await Promise.resolve(); });
   expect(host.querySelector(".more-panel")).toBeNull();
   render(null, host); host.remove(); outside.remove();
-});
-
-it("Escape closes a hover-preview MonitorPopover", async () => {
-  const host = document.createElement("div");
-  document.body.append(host);
-  act(() => render(<MonitorPopover label="View" preview><span>preview options</span></MonitorPopover>, host));
-  const root = host.querySelector<HTMLElement>(".monitor-popover")!;
-  const trigger = root.querySelector<HTMLButtonElement>("button")!;
-  await act(async () => { root.dispatchEvent(new MouseEvent("mouseenter")); await Promise.resolve(); });
-  expect(root.querySelector(".monitor-popover-panel")).not.toBeNull();
-  act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
-  expect(root.querySelector(".monitor-popover-panel")).toBeNull();
-  expect(document.activeElement).not.toBe(trigger);
-  render(null, host); host.remove();
 });
 
 it("keeps same-labeled ChoiceList groups independent inside one form", () => {

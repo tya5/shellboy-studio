@@ -7,6 +7,7 @@ import { domPublication } from "../../../test-support/dom-publication";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { ModelPicker } from "../system/components/ModelPicker";
+import { OverlayHost } from "../system/components/OverlayHost";
 
 const capabilities = ["thread.settings", "config.edit"];
 const checkResult = { stage: "handshake", disposition: "reported", launchable: true, protocol_supported: true,
@@ -41,7 +42,7 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config
   try {
     await signalArrival(() => model.details.value?.connection === "local-agent" ? true : undefined).promise;
     const Picker = () => model.details.value ? <ModelPicker model={model} details={model.details.value} onThreadSettings={() => {}} /> : null;
-    act(() => { render(<Picker />, host); });
+    act(() => { render(<OverlayHost><Picker /></OverlayHost>, host); });
     const modelRows = `[role="group"][aria-label="${model.t.value("model.search")}"] button`;
     const search = () => host.querySelector(`[aria-label="${model.t.value("model.search")}"]`);
     let pendingSettings;
