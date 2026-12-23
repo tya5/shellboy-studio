@@ -73,3 +73,24 @@ it("does not turn a raw icon action's accessible name into an enabled hint", () 
     draw();
   } finally { act(() => render(null, host)); host.remove(); }
 });
+
+// Studio issue 590: a blocker described by its region (an Inbox read in flight is the list's aria-busy) keeps the focus.
+it("keeps focus and declines activation while aria-disabled without a reason", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const activate = vi.fn();
+  const draw = (blocked: boolean) => act(() => render(<Button aria-disabled={blocked || undefined} onClick={activate}>Answer</Button>, host));
+  try {
+    draw(false);
+    const button = host.querySelector("button")!;
+    button.focus();
+    draw(true);
+    expect(host.querySelector("button")).toBe(button);
+    expect(button.disabled).toBe(false);
+    expect(document.activeElement).toBe(button);
+    act(() => { button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 })); });
+    expect(activate).not.toHaveBeenCalled();
+    draw(false);
+    act(() => button.click());
+    expect(activate).toHaveBeenCalledTimes(1);
+  } finally { act(() => render(null, host)); host.remove(); }
+});

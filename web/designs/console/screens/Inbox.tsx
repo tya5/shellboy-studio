@@ -29,7 +29,7 @@ function inboxFacts(model: AppModel, inbox: NamedInbox) {
       loaded: pending.loaded?.value, loading: pending.loading?.value, error: pending.error?.value, canAct: pending.canAct.value,
       // The status bar's fact: whether the connection is lost is shown there, never repeated here (Studio issue 590).
       connected: model.connection.value === "connected",
-      hasMore: pending.hasMore?.value, loadingMore: pending.loadingMore?.value,
+      hasMore: pending.hasMore?.value, loadingMore: pending.loadingMore?.value, canRetry: !!pending.retry,
       // The same projection as the nav badge: the page cut, not the directory total (#308).
       count: model.pendingCount.value,
     },
@@ -104,6 +104,7 @@ export function Inbox({ model }: { model: AppModel }) {
         if (requested !== undefined) model.navigate({ view: "inbox" });
         return;
       case "moreHuman": await pending.more?.(); return;
+      case "retryHuman": pending.retry?.(); return;
       case "moreRecipients": await inbox.names.more(); return;
       case "moreGroup": await inbox.group(action.name)?.more(); return;
       case "discard": pending.discard?.(action.id); local.value = at(local.peek(), action); return;
@@ -137,7 +138,8 @@ export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: I
   const busy = local.request !== undefined;
   // The rows of an owner that has not confirmed them, or of an unreachable one, are shown but not acted on (Studio issue 590).
   // A blocker shown elsewhere is referenced, never repeated, and nothing moves: a lost connection names the status bar's
-  // connection status, a failed read names the list's failure, and a read in flight is the list's aria-busy.
+  // connection status, a failed read names the list's failure (with its Retry), and a read in flight is the list's
+  // aria-busy. Every blocked state is aria-disabled, so a focused action keeps the focus through a restart.
   const blocked = busy || !pending.canAct;
   const blockedReason = busy ? t("activity.actionPending") : undefined;
   const reading = !busy && !pending.canAct && pending.connected && !pending.error;
@@ -168,7 +170,9 @@ export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: I
 
           {pending.hasMore ? <Button variant="ghost" disabled={pending.loadingMore} reasonSlot disabledReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreHuman" })}>{t("inbox.more")}</Button> : null}
         </div> : null}
-        {pending.error ? <p id={failureId} role="alert">{t(pending.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")} {!pending.loaded ? errorMessage(pending.error) : null}</p> : null}
+        {pending.error ? <Notice tone="bad" actions={pending.canRetry ? <Button variant="ghost" onClick={() => onIntent({ type: "retryHuman" })}>{t("action.retry")}</Button> : undefined}>
+          <span id={failureId}>{t(pending.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")} {!pending.loaded ? errorMessage(pending.error) : null}</span>
+        </Notice> : null}
         {!showEmpty ? groups.map(({ row, state, items }) => <div class="stack" key={row.name} role="region" aria-label={row.name}>
           <ListDivider locale={locale} label={row.name} count={countFact(row.pending)} />
           {items.map(renderRow)}
@@ -207,7 +211,7 @@ export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: I
             error={failure?.id === current.id ? failure.message : undefined}
             busy={blocked} disabledReason={blockedReason} blockedBy={blockedBy} reasonSlot emptyReason={t("inbox.answerEmpty")}
             onAnswer={(text) => onIntent({ type: "answer", id: current.id, input: text })}
-            extra={!readOnly && view.canCancel ? <Button variant="ghost" disabled={blocked} reasonSlot disabledReason={blockedReason} blockedBy={blockedBy} onClick={() => onIntent({ type: "cancel", id: current.id })}>{t("work.cancel")}</Button> : undefined}
+            extra={!readOnly && view.canCancel ? <Button variant="ghost" aria-disabled={blocked || undefined} reasonSlot disabledReason={blockedReason} blockedBy={blockedBy} onClick={() => onIntent({ type: "cancel", id: current.id })}>{t("work.cancel")}</Button> : undefined}
           />
         ) : null}
       </div>

@@ -58,11 +58,13 @@ export function Button(props: ActionProps | LinkProps) {
   const ownerDescription = blocked ? blockedBy : undefined;
   const reason = blocked ? disabledReason : undefined;
   const reasoned = reason || ownerDescription;
+  // aria-disabled keeps the focus and always declines; its blocker is described elsewhere when there is no reason.
+  const declines = reasoned || ariaDisabled === true || ariaDisabled === "true";
   const showTooltip = icon && tooltipSlot;
   const tooltipDescription = showTooltip && !disabled && !ariaDisabled && describeActionTooltip && actionTooltip;
   const treatment = panelLink ? "ghost" : variant;
   const action = (
-    <button ref={buttonRef} type="button" class={buttonClass(treatment, icon, panelLink, customClass, compactIcon)} aria-label={label} disabled={disabled && !reasoned} aria-disabled={reasoned ? true : ariaDisabled} onClick={reasoned ? event => {
+    <button ref={buttonRef} type="button" class={buttonClass(treatment, icon, panelLink, customClass, compactIcon)} aria-label={label} disabled={disabled && !reasoned} aria-disabled={reasoned ? true : ariaDisabled} onClick={declines ? event => {
       event.preventDefault();
       event.stopPropagation();
     } : onClick} aria-describedby={[describedBy, ownerDescription || ((reason || tooltipDescription) && reasonId)].filter(Boolean).join(" ") || undefined} {...rest}>

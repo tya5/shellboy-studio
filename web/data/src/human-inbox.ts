@@ -103,6 +103,8 @@ export interface PendingAdapter {
   readonly complete?: ReadonlySignal<boolean>;
   /** The retention bound stopped Show more. */
   more?(): Promise<void>;
+  /** Read the shown pages again after a failed read; nothing else (Studio issue 590). */
+  retry?(): void;
   /** The local App holds demand while its Inbox navigation is mounted, including Inbox and Decisions. */
   observe?(): () => void;
   readonly exact?: ReadonlySignal<ExactQuestion | undefined>;
@@ -376,6 +378,7 @@ export class HumanInbox implements PendingAdapter {
   more(): Promise<void> {
     return this.closed ? Promise.resolve() : this.pages.more();
   }
+  retry(): void { if (!this.closed) this.hint?.(); }
   answer(id: string, input: ReplyInput): Promise<Outcome<unknown>> { return this.mutate(id, input); }
   cancel(id: string): Promise<Outcome<unknown>> { return this.mutate(id, undefined); }
 

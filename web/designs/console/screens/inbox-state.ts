@@ -9,7 +9,7 @@ export type InboxAction =
   | { type: "cancel"; id: string }
   | { type: "recover"; id: string; withdraw: boolean };
 export type InboxIntent = InboxAction | { type: "pick" | "discard"; id: string }
-  | { type: "moreHuman" | "moreRecipients" } | { type: "moreGroup"; name: string };
+  | { type: "moreHuman" | "retryHuman" | "moreRecipients" } | { type: "moreGroup"; name: string };
 type Request = { action: InboxAction };
 export type InboxState = {
   owner?: OwnerView;
