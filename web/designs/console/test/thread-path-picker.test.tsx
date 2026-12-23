@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { screenData } from "./fixtures/screen-data";
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { signal } from '@preact/signals-core';
@@ -153,10 +154,10 @@ it('browses once per folder gesture, stages Choose locally, and writes only on s
   const pathBrowse = signal<import('../../../data/src/protocol').PathBrowse>('available');
   const model: Parameters<typeof ThreadSettingsPanel>[0]['model'] = {
     t: signal(t), lang: signal<'en' | 'ja'>('en'), details: signal(details), handle: { peek: () => handle }, connection: signal('connected'), rowById: signal(new Map()), config: { connectionKind: () => 'http' },
-    data: {
+    data: screenData({
       owner: signal({ state: 'connected', info: { instance_id: owner, protocol_version: 85, capabilities: ['thread.settings'] } }),
       capabilities: signal(['thread.settings']), pathBrowse, availability: signal('connected'), connection: signal('open'),
-    },
+    }),
     guideSources: { value: { rows: undefined, error: undefined }, watchPicker: () => () => {} },
     ops: { browsePath, setThreadSetting },
   };

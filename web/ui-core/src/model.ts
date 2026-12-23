@@ -57,6 +57,8 @@ import { projectThread, type ThreadPresentation } from "./threads"
 import { contextFacts, needsConnectionSetup, recoveryFacts, isRefusal, type ContextFacts, type RecoveryFacts } from "./usage";
 
 import { countFromCut, lastAcceptedPage, type CountEvidence } from "./accepted-page";
+import type { OwnerScope, ScreenData } from "./owner-connection";
+import { NamedInbox } from "../../data/src/named-inbox";
 import { ModelPicker } from "./model-picker";
 
 export type ConnectionView = import("../../data/src").OwnerAvailability;
@@ -168,7 +170,7 @@ export class AppModel {
   private draftOwner?: string;
   private draftSubmission?: { operationId: string; target: DraftTarget };
   composerTarget(): DraftTarget | undefined {
-    const owner = this.data.owner.value, thread = this.handle.value?.threadId;
+    const owner = this.source.owner.value, thread = this.handle.value?.threadId;
     const instance = owner.state === "connected" ? owner.info.instance_id : this.draftOwner;
     return thread && instance ? { thread, instance } : undefined;
   }
@@ -189,8 +191,8 @@ export class AppModel {
   readonly pendingTrimReview = signal<{ threadId: string; instance: string; epoch: string }>();
 
   openThreadTrim(threadId: string, instance: string, epoch: string): void {
-    const owner = this.data.owner.peek();
-    if (!this.data.coreManagement.peek() || owner.state !== "connected" || owner.info.instance_id !== instance || owner.info.operation_epoch !== epoch) return;
+    const owner = this.source.owner.peek();
+    if (!this.source.coreManagement.peek() || owner.state !== "connected" || owner.info.instance_id !== instance || owner.info.operation_epoch !== epoch) return;
     batch(() => {
       this.navigate({ view: "conversation", threadId });
       if (this.route.peek().view === "conversation" && this.selectedId.peek() === threadId)
@@ -210,12 +212,16 @@ export class AppModel {
   }
   selectPickerEffort(effort: string): Promise<void> { return this.picker.write({ kind: "effort", effort }); }
   readonly coreActivityThread = signal<string>();
-  readonly coreShutdownRefusal = signal<{ owner: ShellboyData["owner"]["value"]; message: string }>();
-  readonly data: ShellboyData;
-  get ownerContext() { return this.data.ownerContext; }
+  readonly coreShutdownRefusal = signal<{ owner: OwnerScope; message: string }>();
+  /** The data layer as screens hold it: no raw owner view, link state or link (Studio 558 step 12). */
+  readonly data: ScreenData;
+  private readonly source: ShellboyData;
+  get ownerContext() { return this.source.ownerContext; }
+  /** The Inbox's named-request reader over this owner. */
+  createNamedInbox(): NamedInbox { return new NamedInbox(this.source); }
   readonly retainedBodies: RetainedBodies;
   readonly ops: Operations;
-  readonly threadActions = computed(() => new ThreadActions(this.ops, this.data.threadActionScope.value));
+  readonly threadActions = computed(() => new ThreadActions(this.ops, this.source.threadActionScope.value));
   readonly pending: PendingAdapter;
   readonly enrolledAnswers?: EnrolledAnswers | undefined;
   private readonly emptyPanelReads: ThreadPanelReads;
@@ -256,12 +262,12 @@ export class AppModel {
 
   /** The Thread the conversation shows: from the route, else the last one, else the sidebar's first. */
   readonly selectedThreadContext = computed(() => {
-    const id = selectedThread(this.selection.value) ?? firstSidebarThread(this.data);
-    return id === undefined ? undefined : this.data.threadContext(id);
+    const id = selectedThread(this.selection.value) ?? firstSidebarThread(this.source);
+    return id === undefined ? undefined : this.source.threadContext(id);
   });
   readonly selectedId = computed(() => this.selectedThreadContext.value?.threadId);
   executionFor(threadId: string) {
-    const selection = this.data.execution.value;
+    const selection = this.source.execution.value;
     return selection?.owned && selection.threadId === threadId ? selection : undefined;
   }
 
@@ -275,8 +281,8 @@ export class AppModel {
   /** The long-thread reader, while the owner reads by position by position and the Conversation is open. */
   readonly longReader: Signal<ConversationWindow | undefined> = signal(undefined);
   get historySupport(): "unknown" | "supported" | "unsupported" {
-    const owner = this.data.owner.value;
-    if (this.data.connection.value !== "open" || owner.state !== "connected") return "unknown";
+    const owner = this.source.owner.value;
+    if (this.source.connection.value !== "open" || owner.state !== "connected") return "unknown";
     return owner.info.capabilities.includes(CAPABILITY_HISTORY_WINDOW) ? "supported" : "unsupported";
   }
   readonly details: ReadonlySignal<ThreadDetails | undefined>;
@@ -285,7 +291,7 @@ export class AppModel {
   readonly context: ReadonlySignal<ContextFacts | undefined>;
   /** The connected owner instance an action targets, else undefined. */
   readonly connectedOwnerId = computed(() => {
-    const owner = this.data.owner.value;
+    const owner = this.source.owner.value;
     return this.connection.value === "connected" && owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
   });
   /** Stop and Retry for the selected Thread (`threadControls`): every surface for it reads this. */
@@ -353,11 +359,11 @@ export class AppModel {
   private readonly senderPage = signal(0);
   senderPageSelected(): void { this.senderPage.value++; }
   senderPageAfter(read: () => Promise<void>): void {
-    const owner = this.data.owner.peek();
+    const owner = this.source.owner.peek();
     const route = this.route.peek();
     const handle = this.handle.peek();
     void read().then(() => {
-      if (this.data.owner.peek() === owner && this.route.peek() === route && this.handle.peek() === handle && route.view === "conversation") this.senderPageSelected();
+      if (this.source.owner.peek() === owner && this.route.peek() === route && this.handle.peek() === handle && route.view === "conversation") this.senderPageSelected();
     });
   }
 
@@ -389,7 +395,7 @@ export class AppModel {
     // would put back markers the bounded store dropped and push out manual ones.
     const entered = new Set<string>();
     this.disposers.push(effect(() => {
-      const rows = [...this.data.threadRows.value.values()].filter(row => !entered.has(row.thread_id));
+      const rows = [...this.source.threadRows.value.values()].filter(row => !entered.has(row.thread_id));
       if (!rows.length) return;
       for (const row of rows) entered.add(row.thread_id);
       untracked(() => {
@@ -418,9 +424,10 @@ export class AppModel {
   constructor(options: AppModelOptions) {
     this.scheduler = options.scheduler;
     this.unreadPreferences = options.unreadPreferences;
+    this.source = options.data;
     this.data = options.data;
     this.enrolledAnswers = options.enrolledAnswers;
-    this.shellActivity = new ShellActivity({ data: this.data, handle: this.handle, route: this.route,
+    this.shellActivity = new ShellActivity({ data: this.source, handle: this.handle, route: this.route,
       connection: () => this.connection, accepted: () => this.longReader.value?.acceptedView.current.rows ?? [],
       running: () => this.work.value.running, holds: () => {
         const projection = this.ownHoldProjection.value;
@@ -428,19 +435,19 @@ export class AppModel {
         return projection && handle && projection.context.owner === handle.context.owner && projection.context.threadId === handle.threadId
           ? [...projection.facts.values()].flatMap(hold => hold?.kind === "foreground_shell" ? [hold.execution_id] : []) : [];
       }, threadCancel: () => this.threadReads });
-    this.retainedBodies = new RetainedBodies(this.data.retainedBudget);
+    this.retainedBodies = new RetainedBodies(this.source.retainedBudget);
     this.disposers.push(() => { this.retainedBodies.clear(); this.shellActivity.clearOutputs(); });
     let bodyOwner: string | undefined;
     this.disposers.push(effect(() => {
-      const owner = this.data.owner.value;
+      const owner = this.source.owner.value;
       const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
       if (instance !== bodyOwner) { bodyOwner = instance; this.retainedBodies.clear(); this.shellActivity.clearOutputs(true); }
     }));
-    this.emptyPanelReads = new ThreadPanelReads(this.data);
+    this.emptyPanelReads = new ThreadPanelReads(this.source);
     this.ops = options.data.operations;
-    this.instructionLayers = new InstructionLayers(this.ops, this.data.retainedBudget);
+    this.instructionLayers = new InstructionLayers(this.ops, this.source.retainedBudget);
     this.disposers.push(() => this.instructionLayers.dispose());
-    this.guideSources = new GuideSources(this.data, this.route);
+    this.guideSources = new GuideSources(this.source, this.route);
     this.disposers.push(() => this.guideSources.dispose());
     this.pending = options.pending ?? new HumanInbox(options.data);
     this.lang = signal(options.lang ?? "en");
@@ -451,19 +458,19 @@ export class AppModel {
     this.onNavigate = options.onNavigate;
     this.insights = new Insights(this.ops, {
       nowMs: this.nowMs,
-      retentionGeneration: () => this.data.retentionChanged.peek(),
+      retentionGeneration: () => this.source.retentionChanged.peek(),
       offsetMinutes: options.offsetMinutes ?? (() => -new Date(this.nowMs()).getTimezoneOffset()),
     });
-    let index = this.data.indexChanged.peek();
+    let index = this.source.indexChanged.peek();
     this.disposers.push(effect(() => {
-      const next = this.data.indexChanged.value;
+      const next = this.source.indexChanged.value;
       if (next === index) return;
       index = next;
       untracked(() => this.insights.indexChanged());
     }));
-    let retention = this.data.retentionChanged.peek();
+    let retention = this.source.retentionChanged.peek();
     this.disposers.push(effect(() => {
-      const next = this.data.retentionChanged.value;
+      const next = this.source.retentionChanged.value;
       if (next === retention) return;
       retention = next;
       untracked(() => this.insights.retentionChanged());
@@ -471,54 +478,54 @@ export class AppModel {
     this.t = computed(() => translator(this.lang.value));
     this.pairingTool = new Pairing(this.nowMs);
     this.pairing = this.pairingTool.view;
-    this.appRequests = new AppRequests(this.ops, () => this.data.owner.peek(), () => this.t.peek(), thread => this.openThread(thread));
-    this.storageConsult = new AppRequests(this.ops, () => this.data.owner.peek(), () => this.t.peek(), thread => this.openThread(thread));
+    this.appRequests = new AppRequests(this.ops, () => this.source.owner.peek(), () => this.t.peek(), thread => this.openThread(thread));
+    this.storageConsult = new AppRequests(this.ops, () => this.source.owner.peek(), () => this.t.peek(), thread => this.openThread(thread));
     this.appRequestState = this.appRequests.view;
-    this.branches = new Branches(this.ops, this.data.retainedBudget, () => { const owner = this.data.owner.peek(); return owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined; }, () => this.selectedId.peek(), () => this.data.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW));
-    this.branchCompare = new BranchCompare(this.ops, this.data.ownerContext);
+    this.branches = new Branches(this.ops, this.source.retainedBudget, () => { const owner = this.source.owner.peek(); return owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined; }, () => this.selectedId.peek(), () => this.source.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW));
+    this.branchCompare = new BranchCompare(this.ops, this.source.ownerContext);
     this.disposers.push(effect(() => {
-      const owner = this.data.owner.value;
+      const owner = this.source.owner.value;
       const route = this.route.value;
       const connected = owner.state === "connected";
       const id = connected ? owner.info.instance_id : undefined;
       // Choosing a message (route nodeId) keeps the comparison; another Thread or owner starts over.
-      this.branchCompare.context(JSON.stringify([id, route.view, route.threadId]), connected && this.data.connection.value === "open" && !!id && route.view === "branches" && this.data.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW));
+      this.branchCompare.context(JSON.stringify([id, route.view, route.threadId]), connected && this.source.connection.value === "open" && !!id && route.view === "branches" && this.source.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW));
     }));
-    this.senderTitles = new SenderTitles(this.ops, this.ownerContext, this.data.retainedBudget);
+    this.senderTitles = new SenderTitles(this.ops, this.ownerContext, this.source.retainedBudget);
     this.config = new ConfigEditor(this.ops);
     this.ops.onConfigWrite = fields => this.config.trackConfigWrite(fields);
     this.disposers.push(() => { this.ops.onConfigWrite = undefined; });
     this.disposers.push(effect(() => {
-      const owner = this.data.owner.value;
+      const owner = this.source.owner.value;
       const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
       const settingsOwner = (owner.state === "connected" && instance && owner.info.operation_epoch
-        && this.data.connection.value === "open" ? { instance, epoch: owner.info.operation_epoch } : undefined);
-      this.config.observeAgentOwner(this.data.coreManagement.value ? settingsOwner : undefined);
-      untracked(() => this.config.observeSettingsOwner(this.data.capabilities.peek().includes(CAPABILITY_CONFIG) ? settingsOwner : undefined));
+        && this.source.connection.value === "open" ? { instance, epoch: owner.info.operation_epoch } : undefined);
+      this.config.observeAgentOwner(this.source.coreManagement.value ? settingsOwner : undefined);
+      untracked(() => this.config.observeSettingsOwner(this.source.capabilities.peek().includes(CAPABILITY_CONFIG) ? settingsOwner : undefined));
       if (instance) untracked(() => this.config.observeInstance(instance));
     }));
     this.disposers.push(effect(() => {
-      if (this.data.configChanged.value > 0 && this.data.capabilities.peek().includes(CAPABILITY_CONFIG)) {
+      if (this.source.configChanged.value > 0 && this.source.capabilities.peek().includes(CAPABILITY_CONFIG)) {
         untracked(() => void this.config.configChanged());
       }
     }));
     this.setup = new ConnectionSetup(this.ops);
     this.embedding = new EmbeddingSetup(this.ops, this.setup);
-    this.ownSendHolds = new RetainedMap(this.data.retainedBudget);
-    this.receivedAsks = new RetainedMap(this.data.retainedBudget, undefined, true);
-    this.apps = new AppsModel(this.ops, this.data);
+    this.ownSendHolds = new RetainedMap(this.source.retainedBudget);
+    this.receivedAsks = new RetainedMap(this.source.retainedBudget, undefined, true);
+    this.apps = new AppsModel(this.ops, this.source);
 
-    this.rowById = computed(() => new Map([...this.data.threadRows.value].map(([id, summary]) => [id, projectThread(summary)])));
+    this.rowById = computed(() => new Map([...this.source.threadRows.value].map(([id, summary]) => [id, projectThread(summary)])));
     this.sidebarRow = projectThread;
     this.pendingCount = computed(() => countFromCut({ loaded: this.pending.loaded?.value, complete: this.pending.complete?.value }, this.pending.items.value.length));
-    this.connection = this.data.availability;
-    this.picker = new ModelPicker(this.data, this.config, { route: this.route, handle: this.handle, selected: this.selectedId });
+    this.connection = this.source.availability;
+    this.picker = new ModelPicker(this.source, this.config, { route: this.route, handle: this.handle, selected: this.selectedId });
     this.modelPicker = this.picker.view;
     const settingsSession = computed(() => this.route.value.view === "settings" || (this.route.value.view === "setup" && this.route.value.step === "share")
       || this.modelPicker.value.open);
     // The open Conversation reads its connection's kind from the same snapshot (#601).
     const conversationShown = computed(() => this.route.value.view === "conversation" && this.selectedId.value !== undefined);
-    const readable = computed(() => this.connection.value === "connected" && this.data.capabilities.value.includes(CAPABILITY_CONFIG));
+    const readable = computed(() => this.connection.value === "connected" && this.source.capabilities.value.includes(CAPABILITY_CONFIG));
     this.disposers.push(effect(() => {
       const session = settingsSession.value, conversation = conversationShown.value, canRead = readable.value;
       untracked(() => {
@@ -529,7 +536,7 @@ export class AppModel {
     this.details = computed(() => this.handle.value?.detail.value.value);
     this.work = computed(() => {
       const handle = this.handle.value;
-      const connected = this.data.owner.value.state === "connected" && this.connection.value === "connected";
+      const connected = this.source.owner.value.state === "connected" && this.connection.value === "connected";
       const id = this.selectedId.value;
       const modelStep = connected && id !== undefined && this.rowById.value.get(id)?.summary.activity === "awaiting_model"
         ? { model: handle?.detail.value.value?.model ?? undefined } : undefined;
@@ -544,7 +551,7 @@ export class AppModel {
       const historyWindow = this.longReader.value;
       return historyWindow ? materializeHistoryPresentation(historyWindow.rangeItems(), this.shells.value, historyWindow.acceptedView.peek().revision ?? 0).rows : [];
     });
-    const marks = observeHistoryBranchMarks(this.data, this.ops, this.route, this.handle, this.longReader);
+    const marks = observeHistoryBranchMarks(this.source, this.ops, this.route, this.handle, this.longReader);
     this.rowMarks = marks.value;
     this.disposers.push(marks.close);
     this.context = computed(() => {
@@ -573,14 +580,14 @@ export class AppModel {
   }
 
   start(): void {
-    this.listHandle = this.data.trackThreadList();
+    this.listHandle = this.source.trackThreadList();
     this.disposers.push(effect(() => this.syncOpenThread()));
     this.disposers.push(effect(() => {
       const id = this.route.value.view === "conversation" ? this.selectedId.value : undefined;
-      const owner = this.data.owner.value;
-      const open = this.data.connection.value === "open";
+      const owner = this.source.owner.value;
+      const open = this.source.connection.value === "open";
       if (open && (id === undefined || owner.state === "connected" && owner.info.capabilities.includes("events.thread_execution"))) {
-        untracked(() => this.data.selectExecution(id));
+        untracked(() => this.source.selectExecution(id));
       }
     }));
     this.trackSidebarRead();
@@ -600,7 +607,7 @@ export class AppModel {
     this.observeReceivedAsks();
     this.disposers.push(effect(() => {
       this.route.value; this.handle.value;
-      const owner = this.data.owner.value;
+      const owner = this.source.owner.value;
       if (owner.state === "connected" && owner.info.instance_id && this.draftOwner !== owner.info.instance_id) {
         const switched = this.draftOwner !== undefined;
         this.draftOwner = owner.info.instance_id;
@@ -628,12 +635,12 @@ export class AppModel {
     let senderOldWindow: unknown;
     let senderOldWindowVersion = 0;
     this.disposers.push(effect(() => {
-      const owner = this.data.owner.value;
-      const rows = this.data.threadRows.value;
+      const owner = this.source.owner.value;
+      const rows = this.source.threadRows.value;
       if (senderOwner !== owner) { senderOwner = owner; senderOwnerGeneration++; senderOldWindow = this.longReader.peek(); senderOldWindowVersion = this.longReader.peek()?.version.peek() ?? 0; }
       const h = this.handle.value;
       const route = this.route.value;
-      const connected = this.data.connection.value === "open" && owner.state === "connected" && typeof owner.info.instance_id === "string" && owner.info.instance_id !== "";
+      const connected = this.source.connection.value === "open" && owner.state === "connected" && typeof owner.info.instance_id === "string" && owner.info.instance_id !== "";
       const page = this.senderPage.value;
       const reply = this.selectedReply.value;
       const detailIds = reply ? [reply.sender.thread_id, reply.recipient.kind === "thread" ? reply.recipient.thread_id : undefined]
@@ -652,7 +659,7 @@ export class AppModel {
       if (!this.longReader.value) this.retainToolState(this.conversation.value);
     }));
     this.disposers.push(bindRouteTools({
-      route: this.route, connection: this.connection, data: this.data, selectedThreadContext: this.selectedThreadContext,
+      route: this.route, connection: this.connection, data: this.source, selectedThreadContext: this.selectedThreadContext,
       setup: this.setup, embedding: this.embedding, insights: this.insights, apps: this.apps, branches: this.branches,
       navigate: route => this.navigate(route),
     }));
@@ -664,14 +671,14 @@ export class AppModel {
       return () => untracked(() => h.setWorkActive(false));
     }));
     this.shellActivity.bind(this.disposers);
-    this.data.start();
+    this.source.start();
   }
 
   private readonly receivedAsks: RetainedMap<string, RetainedReceivedAsk>;
 
   receivedAsk(id: string, history: MessageProvenance | undefined): MessageProvenance | undefined {
     const handle = this.handle.value;
-    const owner = this.data.owner.value;
+    const owner = this.source.owner.value;
     const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
     const cached = handle && instance ? this.receivedAsks.get(JSON.stringify([instance, handle.threadId, id])) : undefined;
     return acceptedReceivedAsk(history, cached) ?? history;
@@ -691,7 +698,7 @@ export class AppModel {
     let factOwner: string | undefined;
     this.disposers.push(() => rows.clear());
     this.disposers.push(effect(() => {
-      const owner = this.data.owner.value;
+      const owner = this.source.owner.value;
       const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
       if (instance !== factOwner) { factOwner = instance; rows.clear(); }
       const handle = this.handle.value;
@@ -702,7 +709,7 @@ export class AppModel {
       const settled = signal(0);
       const visited = new Set<string>();
       let lastTick = handle.historyTick.peek();
-      let lastChange = this.data.trimReviewChange.peek();
+      let lastChange = this.source.trimReviewChange.peek();
       let lastInterest: typeof this.trimAsk.value;
       let dirty = false;
       let remaining: string[] = [];
@@ -716,7 +723,7 @@ export class AppModel {
         const interest = this.trimAsk.value;
         const tracked = interest?.instance === instance && interest.thread === handle.threadId ? interest : undefined;
         const explicitKey = tracked ? keyOf(tracked.id) : undefined;
-        const change = this.data.trimReviewChange.value;
+        const change = this.source.trimReviewChange.value;
         if (change !== lastChange) {
           lastChange = change;
           if (tracked && (!change.ids || change.ids.includes(tracked.thread))) dirty = true;
@@ -729,7 +736,7 @@ export class AppModel {
         const tick = handle.historyTick.value;
         if (tick !== lastTick) { lastTick = tick; dirty = true; }
         settled.value;
-        const connected = this.data.connection.value === "open";
+        const connected = this.source.connection.value === "open";
         const measured = reader?.measuredRequestNodes;
         const visibleIds = snapshot && reader?.acceptedView.isCurrent(snapshot) && measured?.generation === snapshot.generation
           ? measured.ids : undefined;
@@ -815,8 +822,8 @@ export class AppModel {
     const selected = computed(() => this.route.value.view === "conversation" ? this.handle.value : undefined);
     this.disposers.push(effect(() => {
       const handle = selected.value;
-      const owner = this.data.owner.value;
-      const connected = owner.state === "connected" && this.data.connection.value === "open";
+      const owner = this.source.owner.value;
+      const connected = owner.state === "connected" && this.source.connection.value === "open";
       if (!handle || !connected) return;
       let sequence = -1;
       let acceptedIds = new Set<string>();
@@ -859,7 +866,7 @@ export class AppModel {
           reconcile();
         });
       };
-      const unregister = this.data.observePendingHold(handle.threadId, cut => {
+      const unregister = this.source.observePendingHold(handle.threadId, cut => {
         if (cut) {
           if (adopt(cut) && cut.complete) needsBaseline = false;
         } else {
@@ -911,7 +918,7 @@ export class AppModel {
     this.listHandle = undefined;
     this.handle.value?.close();
     this.selection.value = { ...this.selection.peek(), active: undefined };
-    this.data.stop();
+    this.source.stop();
   }
 
   /** A display tick for ages and elapsed time. Not a data read. */
@@ -973,7 +980,7 @@ export class AppModel {
     const detail = this.panelDetail.peek();
     const context = this.handle.peek()?.context;
     if (this.route.peek().view !== "conversation" || detail?.kind !== "reply" || detail.replySide !== "asked_by"
-      || detail.id !== id || !context || context.owner !== this.data.ownerContext) return;
+      || detail.id !== id || !context || context.owner !== this.source.ownerContext) return;
     const page = this.replyPages.asked_by.peek();
     if (!page.loaded || page.context?.owner !== context.owner || page.context.threadId !== context.threadId) return;
     const row = page.items.find(item => item.message_id === id);
@@ -1000,8 +1007,8 @@ export class AppModel {
 
   openThread(threadId: string): void {
     this.navigate({ view: "conversation", threadId });
-    if (this.selectedId.peek() === threadId && this.data.connection.peek() === "open"
-      && this.data.capabilities.peek().includes("events.thread_execution")) this.data.selectExecution(threadId, true);
+    if (this.selectedId.peek() === threadId && this.source.connection.peek() === "open"
+      && this.source.capabilities.peek().includes("events.thread_execution")) this.source.selectExecution(threadId, true);
   }
 
   private releaseConversationReader(): void {
@@ -1037,16 +1044,16 @@ export class AppModel {
       this.readerTick = h.historyTick.peek();
       const scheduler = this.scheduler;
       const reader: ConversationWindow = new ConversationWindow({ read: (args, cancel) => {
-        if (!this.data.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT)) return h.readWindow(args, cancel);
+        if (!this.source.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT)) return h.readWindow(args, cancel);
         const ids = this.ownMutationRows(this.ownMutationScope()).flatMap(row =>
           row.threadId === h.threadId && row.receiptId ? [row.receiptId] : []);
         const snapshot = reader.acceptedView.peek();
         const terminal_reply_id = snapshot.outstandingReplyId;
         return h.readWindow({ ...args, include_placement: true, outstanding_operation_ids: ids, terminal_reply_id }, cancel);
       } }, {
-        ownerPlacement: () => this.data.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT),
-        historyImages: () => this.data.capabilities.peek().includes(HISTORY_IMAGE_CAPABILITY),
-        bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId,
+        ownerPlacement: () => this.source.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT),
+        historyImages: () => this.source.capabilities.peek().includes(HISTORY_IMAGE_CAPABILITY),
+        bodyStore: this.retainedBodies, budget: this.source.retainedBudget, cache: h.readCache, scope: h.threadId,
         setTimer: (callback, ms) => scheduler.timeout(callback, ms),
       });
       reader.bindCurrentThread(h);
@@ -1165,7 +1172,7 @@ export class AppModel {
   private activateThread(id: string): boolean {
     let ordinal = 0;
     const nextOrdinal = () => ++ordinal;
-    const settled = settleOpen(this.selection.peek(), this.data.openThread(this.data.threadContext(id), nextOrdinal));
+    const settled = settleOpen(this.selection.peek(), this.source.openThread(this.source.threadContext(id), nextOrdinal));
     if (settled.kind === "refused") {
       this.selection.value = settled.state;
       return false;
@@ -1291,7 +1298,7 @@ export class AppModel {
 
   private refuseDraftMessage(pending: PendingOwnMessage, failure: SendState): boolean {
     const draft = this.draftSubmission;
-    const owner = this.data.owner.peek();
+    const owner = this.source.owner.peek();
     const instance = owner.state === "connected" ? owner.info.instance_id : this.draftOwner;
     if (this.pendingOwnMessage.peek() !== pending || !draft || draft.operationId !== pending.operationId
       || draft.target.instance !== instance || draft.target.thread !== pending.threadId) return false;
@@ -1370,11 +1377,11 @@ export class AppModel {
     if(!handle||handle.threadId!==this.selectedId.value)return "unavailable" as const;
     const admission=localSendAdmission(!!this.pendingOwnMessage.value,this.acceptedOwnMessages.value,text);
     if(admission!=="ready")return admission;
-    return this.data.owner.value.state==="connected"?admission:"unavailable" as const;
+    return this.source.owner.value.state==="connected"?admission:"unavailable" as const;
   }
   canResend(original?:PendingOwnMessage):boolean {
     const pending=this.pendingOwnMessage.value;
-    return (!original||original===pending) && this.data.owner.value.state==="connected" && !!pending && this.draftSubmission?.operationId !== pending.operationId && (pending.phase === "failed" || (pending.phase === "unconfirmed" && !pending.receiptId)) && this.handle.value?.threadId===pending.threadId && this.selectedId.value===pending.threadId && ["failed","unconfirmed"].includes(pending.phase) && this.pendingOwnIsCurrent();
+    return (!original||original===pending) && this.source.owner.value.state==="connected" && !!pending && this.draftSubmission?.operationId !== pending.operationId && (pending.phase === "failed" || (pending.phase === "unconfirmed" && !pending.receiptId)) && this.handle.value?.threadId===pending.threadId && this.selectedId.value===pending.threadId && ["failed","unconfirmed"].includes(pending.phase) && this.pendingOwnIsCurrent();
   }
   ownSendBlocked(): boolean {
     return !!this.pendingOwnMessage.value || this.acceptedOwnMessages.value.length >= OWN_SEND_CAPACITY;
@@ -1460,7 +1467,7 @@ export class AppModel {
       if(admission!=="ready"){this.ownSendCapacityReason.value=true;return false;}
     }
     this.ownSendCapacityReason.value=false;
-    const owner = this.data.owner.peek(), scope = "history";
+    const owner = this.source.owner.peek(), scope = "history";
     if (owner.state !== "connected") return false;
     if (!old) {
       const release = this.ownSendHolds.pin(operationId);
@@ -1471,7 +1478,7 @@ export class AppModel {
       }
     }
     const current = () => {
-      const now = this.data.owner.peek();
+      const now = this.source.owner.peek();
       return this.handle.peek() === handle && this.route.peek() === route &&
         (now.state !== "connected" || now.info.instance_id === owner.info.instance_id);
     };
@@ -1489,7 +1496,7 @@ export class AppModel {
       // A UI observer cannot orphan an already-owned send by throwing.
       try { if (draftTarget && !withImages && !pathAttachment) this.pageDrafts.clear(draftTarget); onReserved?.(); } catch { /* The pending operation still owns the text. */ }
     }
-    if(!current()||this.data.owner.peek().state!=="connected"||!originalPlainOperation||this.pendingOwnMessage.peek()!==originalPlainOperation||this.sendState.peek().kind!=="sending"){
+    if(!current()||this.source.owner.peek().state!=="connected"||!originalPlainOperation||this.pendingOwnMessage.peek()!==originalPlainOperation||this.sendState.peek().kind!=="sending"){
       if(this.pendingOwnMessage.peek()===originalPlainOperation){
         this.pendingOwnMessage.value={...originalPlainOperation!,phase:"failed"};
         this.sendState.value={kind:"failed",message:"Send reservation is no longer current"};
@@ -1502,7 +1509,7 @@ export class AppModel {
       this.pendingOwnMessage.value = originalPlainOperation;
     };
     const dispatchCurrent = () => {
-      const now = this.data.owner.peek();
+      const now = this.source.owner.peek();
       return now.state === "connected" && now.info.instance_id === owner.info.instance_id
         && (pathAttachment ? this.draftSubmission?.operationId === operationId : current())
         && this.pendingOwnMessage.peek()?.operationId === operationId;
@@ -1590,7 +1597,7 @@ export class AppModel {
     return new Set((publication?.displayPlan?.entries ?? []).flatMap(entry => entry.item.source.nodeId ? [entry.item.source.nodeId] : []));
   }
 
-  observeThreadAnalytics(context: import("../../data/src").ThreadContext) { return observeThreadAnalytics(this.data, context); }
+  observeThreadAnalytics(context: import("../../data/src").ThreadContext) { return observeThreadAnalytics(this.source, context); }
 
   setPanelTab(tab: RightPanelTab): void { this.panel.select(tab); }
 
@@ -1629,7 +1636,7 @@ export class AppModel {
 
   private definitionActionState(kind: DefinitionKind) {
     const handle = this.handle.value;
-    const connected = this.data.owner.value.state === "connected";
+    const connected = this.source.owner.value.state === "connected";
     return { connected, threadId: handle?.threadId, facts: connected ? handle?.definitions[kind].value : undefined };
   }
 
@@ -1738,7 +1745,7 @@ export class AppModel {
 
   /** Explicit Thread retry reads the named Thread's current Run. */
   async retry(threadId: string): Promise<void> {
-    const details = await this.ops.threadGet(this.data.threadContext(threadId));
+    const details = await this.ops.threadGet(this.source.threadContext(threadId));
     if (!details.ok) return this.report("action.retry", details);
     if (isRefusal(recoveryFacts(details.value))) { this.actionError.value = this.t.value("recovery.agentFailure.refused"); return; }
     const runId = details.value.run_id;
@@ -1751,10 +1758,10 @@ export class AppModel {
   }
 
   async archive(threadId: string, target?: { instance: string; epoch: string }): Promise<Outcome<ArchiveResult> | undefined> {
-    const owner = this.data.owner.peek();
-    const current = () => !target || (this.data.owner.peek() === owner && owner.state === "connected"
+    const owner = this.source.owner.peek();
+    const current = () => !target || (this.source.owner.peek() === owner && owner.state === "connected"
       && owner.info.instance_id === target.instance && owner.info.operation_epoch === target.epoch
-      && this.connection.peek() === "connected" && this.data.coreManagement.peek() && this.data.rescue.peek() === null);
+      && this.connection.peek() === "connected" && this.source.coreManagement.peek() && this.source.rescue.peek() === null);
     if (!current()) return;
     // Children follow their parent into Archive (Studio issue 587, rule 3).
     const result = await this.ops.threadArchive([threadId], { descendants: true }, undefined, target ? {

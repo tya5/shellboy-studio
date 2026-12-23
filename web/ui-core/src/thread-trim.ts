@@ -1,7 +1,8 @@
 import { ThreadExportReview } from "./thread-export-review";
 import type { ThreadExporter } from "../../data/src/thread-export";
-import { batch, signal, type ReadonlySignal } from "@preact/signals-core";
-import { Cancel, type GuideSource, type OpError, type Operations, type OwnerView, type ThreadTrimPreview } from "../../data/src";
+import { batch, effect, signal, untracked } from "@preact/signals-core";
+import { Cancel, type GuideSource, type OpError, type Operations, type OwnerInfo, type ThreadTrimPreview } from "../../data/src";
+import { ownerInfo, type ScreenData } from "./owner-connection";
 
 export type TrimReviewState =
   | { kind: "idle" | "reading" | "stale" }
@@ -49,22 +50,27 @@ export class ThreadTrimReview {
     return !this.retired && this.ownerScope.value?.selected !== false && this.isSelected();
   }
 
-  observeOwner(data: { readonly owner: Pick<ReadonlySignal<OwnerView>, "subscribe"> }): void {
+  observeOwner(data: ScreenData): void {
     this.stopOwner?.();
-    this.stopOwner = data.owner.subscribe(publication => {
-      const selected = publication.state === "connected" && publication.info.instance_id === this.instance;
-      const epoch = selected ? publication.info.operation_epoch ?? undefined : undefined;
-      const prior = this.ownerScope.peek();
-      if (prior?.selected === selected && prior.epoch === epoch) return;
-      batch(() => {
-        this.ownerScope.value = { selected, epoch };
-        if (prior) {
-          this.exportState.retire();
-          const state = this.state.peek();
-          if (state.kind === "confirming" && (!selected || !state.sent)) this.state.value = { kind: "stale" };
-          this.invalidate();
-        }
-      });
+    this.stopOwner = effect(() => {
+      const info = ownerInfo(data);
+      untracked(() => this.ownerChanged(info));
+    });
+  }
+
+  private ownerChanged(info: OwnerInfo | undefined): void {
+    const selected = info?.instance_id === this.instance;
+    const epoch = selected ? info?.operation_epoch ?? undefined : undefined;
+    const prior = this.ownerScope.peek();
+    if (prior?.selected === selected && prior.epoch === epoch) return;
+    batch(() => {
+      this.ownerScope.value = { selected, epoch };
+      if (prior) {
+        this.exportState.retire();
+        const state = this.state.peek();
+        if (state.kind === "confirming" && (!selected || !state.sent)) this.state.value = { kind: "stale" };
+        this.invalidate();
+      }
     });
   }
 

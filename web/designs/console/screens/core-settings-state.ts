@@ -1,17 +1,18 @@
 import { coreWorkKey } from "../../../data/src/store";
-import type { Outcome, OwnerView, WorkItem } from "../../../data/src";
+import type { OwnerScope } from "../../../ui-core/src/owner-connection";
+import type { Outcome, WorkItem } from "../../../data/src";
 
 export type Snapshot = { instance: string; rows: readonly WorkItem[]; complete: boolean };
 const workStamp = (snapshot: Snapshot) => JSON.stringify([snapshot.instance, snapshot.complete, snapshot.rows.map(coreWorkKey).sort()]);
 type Command = { action: "start" } | { action: "restart" | "stop"; instance?: string } | { action: "shutdown"; instance: string };
-type Request = { id: number; command: Command; owner: OwnerView };
+type Request = { id: number; command: Command; owner: OwnerScope };
 export type CoreSettingsState = {
   sequence: number; confirmExit?: boolean; restartStamp?: string; request?: Request; shutdown?: Request;
-  feedback?: { message: string; owner: OwnerView } | { key: "core.notSent" };
-  refusal?: { owner: OwnerView; message: string };
+  feedback?: { message: string; owner: OwnerScope } | { key: "core.notSent" };
+  refusal?: { owner: OwnerScope; message: string };
 };
 export type CoreSettingsFacts = {
-  owner: OwnerView; instance?: string; managed: boolean; starting: boolean; desktop: boolean; canStart: boolean; canStop: boolean;
+  owner: OwnerScope; instance?: string; managed: boolean; starting: boolean; desktop: boolean; canStart: boolean; canStop: boolean;
   current?: Snapshot; error?: string;
 };
 export type CoreSettingsIntent = { type: "start" | "stop" | "restart" | "confirmRestart" | "cancelRestart" | "askExit" | "cancelExit" | "exit" };

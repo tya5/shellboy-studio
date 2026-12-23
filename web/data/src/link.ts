@@ -70,7 +70,23 @@ function unconfirmed(pending: Pending, message: string): OpError {
   return { kind: "unconfirmed", message, ...(pending.operationId ? { operationId: pending.operationId } : {}) };
 }
 
-export class Link {
+/**
+ * The bridge actions a screen may take (Studio 558 step 12). Each passes the bridge's refusal and result
+ * through unchanged; screens get no generic `call`.
+ */
+export interface BridgeActions {
+  launcherAction(action: import("./protocol").LauncherAction, instance?: string): boolean;
+  rescueAction(request: import("./protocol").RescueRequest): Promise<CallReply>;
+  /** Quit Studio through the desktop bridge. */
+  studioExit(): Promise<CallReply>;
+  /** Close this tab's link (after an accepted quit). */
+  stop(): void;
+  studioStorage(request: { action: "list" } | { action: "delete"; group: import("./protocol").StudioStorageGroup }): Promise<CallReply>;
+  managedMaintenance(intent: { action: import("./protocol").MaintenanceAction; intent_id: string }, instance: string, canSend: () => boolean): Promise<CallReply>;
+  setReleasePreference(enabled: boolean): Promise<CallReply>;
+}
+
+export class Link implements BridgeActions {
   private nextId = 1;
   private queue: Pending[] = [];
   private inFlight = new Map<number, Pending>();
@@ -145,6 +161,18 @@ export class Link {
    * It is bridge-local, so it is sent at once rather than queued behind owner calls. */
   studioExit(): Promise<CallReply> {
     return this.call("bridge.studio_exit", undefined, { mutation: true, waits: true }).promise;
+  }
+
+  studioStorage(request: { action: "list" } | { action: "delete"; group: import("./protocol").StudioStorageGroup }): Promise<CallReply> {
+    return this.call("bridge.studio_storage", request, { mutation: request.action === "delete" }).promise;
+  }
+
+  managedMaintenance(intent: { action: import("./protocol").MaintenanceAction; intent_id: string }, instance: string, canSend: () => boolean): Promise<CallReply> {
+    return this.call("bridge.managed_maintenance", intent, { mutation: true, selectedInstance: instance, canSend }).promise;
+  }
+
+  setReleasePreference(enabled: boolean): Promise<CallReply> {
+    return this.call("bridge.release_preference.set", { enabled }, { mutation: true }).promise;
   }
 
   launcherAction(action: import("./protocol").LauncherAction, instance?: string): boolean {

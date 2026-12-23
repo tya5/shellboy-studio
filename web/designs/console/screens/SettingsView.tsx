@@ -274,8 +274,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         rows.set(section, appearanceSearchRows(context));
         return <AppearanceChoices context={context} searchable />;
       case "studio": {
-        const owner = model.data.owner.value;
-        const info = ownerInfo(owner);
+        const info = ownerInfo(model.data);
         const retained = search("studio.retained-budget", "studio.retainedBudget", ["studio.retainedHelp"]);
         search("studio.startup", "studio.startup.open", ["studio.startup.hint"]);
         const pairing = model.pairing.value;

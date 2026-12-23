@@ -26,7 +26,7 @@ import { Handoff, type HandoffRecord } from "./handoff";
 // Saved row images require explicit owner and read qualification.
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
 import type { OpError, Outcome } from "./errors";
-import { Link, type ConnectionState, type LinkEvent } from "./link";
+import { Link, type BridgeActions, type ConnectionState, type LinkEvent } from "./link";
 import { microtaskSchedule, type Preview, type PreviewDiscardReason, type Schedule } from "./live";
 import { Cancel, ownerReadKey, Operations, type ListQuery } from "./operations";
 
@@ -277,6 +277,8 @@ export class ShellboyData {
     return Object.freeze({ owner: this.ownerContext, threadId });
   }
   readonly link: Link;
+  /** The named bridge actions screens take; the same link, without its generic call. */
+  readonly bridge: BridgeActions;
   readonly binding: OwnerBinding;
   readonly operations: Operations;
   readonly artifactFiles: ArtifactFiles;
@@ -577,6 +579,7 @@ export class ShellboyData {
       this.threadRowsSig.value = next;
     }, true);
     this.link = new Link(transport);
+    this.bridge = this.link;
     this.schedule = options.schedule ?? microtaskSchedule;
     this.deferWatch = options.deferWatch ?? microtaskSchedule;
     const newId = options.newId ?? defaultNewId;

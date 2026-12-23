@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { scopeOf } from "./fixtures/screen-data";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
@@ -15,7 +16,7 @@ it.each(["en", "ja"] as const)("keeps Confirm across a storage re-read, retires 
   const t = translator(lang);
   const label = t("storage.cleanupShrinkReview");
   const button = (text: string) => [...host.querySelectorAll("button")].find(node => node.textContent === text);
-  const owner: OwnerView = { state: "connected", info: { protocol_version: 95, instance_id: "i1", capabilities: [] } };
+  const owner = scopeOf({ state: "connected", info: { protocol_version: 95, instance_id: "i1", capabilities: [] } });
   const initial: LauncherState = { phase: "running", instance_id: "i1", ready_at_ms: 1, automatic_restart_available: true, restarted_after: null, failure: null };
   let launcher = initial;
   let storage: ReadState<StorageFacts> = { loading: false, readAt: "qualified", value: readStorage({ db_bytes: 8192 }), error: undefined };

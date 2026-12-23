@@ -16,7 +16,7 @@ import { InstructionPreviewSheet, readInstructionPreview } from './InstructionPr
 import { closedInstructionPreview, transitionInstructionPreview as advance, type InstructionPreviewState } from './instruction-preview-state';
 import { ownerInfo } from "../../../ui-core/src/owner-connection";
 
-type Model = Pick<AppModel, 't' | 'instructionLayers'> & { data: Pick<AppModel['data'], 'owner' | 'capabilities' | 'configChanged'>;
+type Model = Pick<AppModel, 't' | 'instructionLayers'> & { data: AppModel['data'];
   ops: Pick<AppModel['ops'], 'threadContext' | 'layerFilePage'> };
 type Intent = { kind: 'add'; opener: HTMLElement } | { kind: 'edit' | 'remove' | 'preview'; row: InstructionLayer; opener: HTMLElement };
 const nameOf = (row: InstructionLayer) => (row.source.kind === 'file' ? row.source.path.split(/[\\/]/).filter(Boolean).at(-1)

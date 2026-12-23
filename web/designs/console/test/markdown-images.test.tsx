@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { screenData } from "./fixtures/screen-data";
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { act } from "preact/test-utils";
@@ -24,19 +25,20 @@ const body = <Markdown text={source} renderer={createRenderer} copyLabel="Copy" 
 const thread = { thread_id: "lead", title: "Lead", cwd: "/current", connection: "c", model: "m", shells_count: 0 } satisfies ThreadDetails;
 function imageInputs(locality: "available" | "remote_owner") {
   const owner = { state: "connected", info: { instance_id: "i1", operation_epoch: "i1.epoch", protocol_version: 97, capabilities: [] } } satisfies OwnerState;
+  const selected = signal<OwnerState>(owner), generation = signal(1);
   const model = {
     t: signal(translator("en")), selectedId: signal(thread.thread_id), details: signal<ThreadDetails | undefined>(thread),
     connection: signal("connected" as const), longReader: signal(undefined), handle: signal({ threadId: thread.thread_id }),
-    data: { sidebarOwner: signal("i1"), connectionGeneration: signal(1), owner: signal<OwnerState>(owner), pathBrowse: signal(locality) },
+    data: screenData({ sidebarOwner: signal("i1"), connectionGeneration: generation, owner: selected, pathBrowse: signal(locality) }),
   } satisfies ComponentProps<typeof ConversationFileLinks>["model"];
-  return { model, owner };
+  return { model, owner, selected, generation };
 }
 
 it.each([
   { kind: "saved", node: { cwd: "/recorded" }, live: false, expectedCwd: "/recorded" },
   { kind: "live", node: undefined, live: true, expectedCwd: thread.cwd },
 ])("uses one qualified image and fallback target for $kind Markdown", async ({ node, live, expectedCwd }) => {
-  const { model, owner } = imageInputs("available");
+  const { model, owner, selected, generation } = imageInputs("available");
   const host = document.body.appendChild(document.createElement("div"));
   const settlement = completion<FileLinkResult>();
   const perform = vi.fn<FileLinkPort["perform"]>(() => settlement.promise);
@@ -74,10 +76,10 @@ it.each([
     } finally { observer.disconnect(); }
 
     perform.mockClear();
-    act(() => { model.data.owner.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.rolled-while-failed" } }; });
+    act(() => { selected.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.rolled-while-failed" } }; });
     expect(host.querySelector('img[alt="Local"]')).toBeNull();
     expect(host.textContent).toContain(model.t.peek()("convo.imageUnavailable"));
-    await act(async () => { model.data.owner.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.next" } }; model.data.connectionGeneration.value++; });
+    await act(async () => { selected.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.next" } }; generation.value++; });
     expect(host.contains(fallback)).toBe(false);
     const next = host.querySelector<HTMLImageElement>('img[alt="Local"]')!;
     expect(next.src).not.toBe(image.src);
@@ -86,10 +88,10 @@ it.each([
     expect(next.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))).toBe(true);
     act(() => { next.dispatchEvent(new Event("load")); });
     const displayed = next.getAttribute("src");
-    act(() => { model.data.owner.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.rolled" } }; });
+    act(() => { selected.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.rolled" } }; });
     expect(host.querySelector('img[alt="Local"]')?.getAttribute("src")).toBe(displayed);
     expect(host.querySelector('img[alt="Local"]')?.closest("a")?.getAttribute("href")).toContain("i1.rolled");
-    act(() => { model.data.owner.value = { state: "unreachable" }; });
+    act(() => { selected.value = { state: "unreachable" }; });
     expect(host.querySelector('img[alt="Local"]')?.getAttribute("src")).toBe(displayed);
     expect(host.querySelector('img[alt="Local"]')?.closest("a")?.hasAttribute("href")).toBe(false);
     expect(host.textContent).not.toContain(model.t.peek()("convo.imageUnavailable"));

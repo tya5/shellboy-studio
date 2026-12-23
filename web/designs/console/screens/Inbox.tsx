@@ -6,7 +6,7 @@ import { errorMessage, statusLabel, type AppModel } from "../../../ui-core/src";
 import { countFromCut, type CountCut, type CountEvidence } from "../../../ui-core/src/accepted-page";
 import { Button } from "../system/components/Button";
 import { EmptyState } from "../system/components/EmptyState";
-import { NamedInbox } from "../../../data/src/named-inbox";
+import type { NamedInbox } from "../../../data/src/named-inbox";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { QuestionCard } from "../system/components/QuestionCard";
@@ -67,7 +67,7 @@ export function runInboxAction(
 }
 
 export function Inbox({ model }: { model: AppModel }) {
-  const inbox = useMemo(() => new NamedInbox(model.data), [model]);
+  const inbox = useMemo(() => model.createNamedInbox(), [model]);
   useEffect(() => inbox.observe(), [inbox]);
   const local = useSignal<InboxState>({});
   const owner = ownerScope(model.data);

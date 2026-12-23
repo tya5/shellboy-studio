@@ -25,7 +25,7 @@ import { coreWorkView } from "../../../ui-core/src/core-work";
 
 const coreHref = formatRoute({ view: "settings", section: "core" });
 
-export function coreState(model: { t: CoreSettingsInput["t"]; data: Pick<CoreSettingsInput["data"], "owner" | "launcher" | "startupStage" | "connection"> }) {
+export function coreState(model: { t: CoreSettingsInput["t"]; data: CoreSettingsInput["data"] }) {
   const t = model.t.value;
   const owner = ownerScope(model.data);
   // Connecting only while Link really attempts a connection, never from an unknown owner alone (#528).
@@ -51,8 +51,8 @@ export function CoreStatusLink({ model }: { model: AppModel }) {
 
 type CoreSettingsInput = Pick<AppModel, "t" | "lang" | "coreShutdownRefusal" | "coreActivityThread" | "navigate">
   & { config: Pick<AppModel["config"], "pendingRestart">;
-      data: Pick<AppModel["data"], "owner" | "launcher" | "startupStage" | "connection" | "coreManagement" | "desktop" | "coreWork" | "dataDir" | "watchCoreStatus">
-      & { link: Pick<AppModel["data"]["link"], "launcherAction"> }; ops: Pick<AppModel["ops"], "ownerShutdown"> };
+      data: AppModel["data"]
+     ; ops: Pick<AppModel["ops"], "ownerShutdown"> };
 
 function coreSettingsFacts(model: CoreSettingsInput) {
   const { owner, instance, managed, lifecycle, phase, label, stageLabel } = coreState(model);
@@ -89,7 +89,7 @@ export function CoreSettings({ model }: { model: CoreSettingsInput }) {
     if (command.action === "shutdown") {
       void model.ops.ownerShutdown(command.instance).then(result => advance({ type: "shutdownResult", request, result }));
     } else {
-      const sent = "instance" in command ? model.data.link.launcherAction(command.action, command.instance) : model.data.link.launcherAction(command.action);
+      const sent = "instance" in command ? model.data.bridge.launcherAction(command.action, command.instance) : model.data.bridge.launcherAction(command.action);
       advance({ type: "sent", request, sent });
     }
   }

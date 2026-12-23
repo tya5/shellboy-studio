@@ -1,5 +1,5 @@
 import type { ShellboyData, ThreadSummary } from "../../data/src";
-import { PageRun } from "../../data/src/page-run";
+import { PageRun, type PageRunStore } from "../../data/src/page-run";
 import { LIST_READ_SCOPE } from "../../data/src/read-cache";
 import { PAGE_LIMIT } from "../../data/src/store";
 
@@ -7,11 +7,14 @@ import { PAGE_LIMIT } from "../../data/src/store";
  * The move picker's own Thread read (Studio issue 587): every live Thread, a page at a time, with the filter
  * sent to Core as `query`. Shown rows stay until the next filter's page replaces them.
  */
+/** What the picker's read uses; a screen's data is enough (Studio 558 step 12). */
+export type ParentCandidatesStore = PageRunStore & Pick<ShellboyData, "watchListHints" | "operations">;
+
 export class ParentCandidates {
   private readonly pages: PageRun<ThreadSummary>;
   private query = "";
 
-  constructor(private readonly data: ShellboyData) {
+  constructor(private readonly data: ParentCandidatesStore) {
     this.pages = new PageRun(data, row => row.thread_id, "Invalid Thread list continuation");
   }
 

@@ -6,9 +6,9 @@ import type { HistoryItem, ThreadHandle } from "../../../data/src";
 import type { AppModel } from "../../../ui-core/src";
 import { MessageFileAction, MessageFileLinks, MessageFileNotice } from "../system/components/Message";
 import { fileDestination, resolveFileDestination } from "../system/components/Message/file-destination";
-import { ownerScope, peekOwnerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
+import { ownerScope, peekOwnerScope, scopeInfo, type OwnerScope } from "../../../ui-core/src/owner-connection";
 
-type LinkModel = Pick<AppModel, "t" | "selectedId" | "details"> & { data: Pick<AppModel["data"], "owner"> };
+type LinkModel = Pick<AppModel, "t" | "selectedId" | "details"> & { data: AppModel["data"] };
 type Target = { instance: string; path: string };
 
 export function bindFileLink(href: string, node: Pick<HistoryItem, "cwd">, selected: string | undefined,
@@ -79,7 +79,7 @@ export function ConversationFileFeedback({ model, children, port = browser }: {
 
 type NodeLinkModel = LinkModel & Pick<AppModel, "connection" | "longReader"> & {
   handle: ReadonlySignal<Pick<ThreadHandle, "threadId"> | undefined>;
-  data: Pick<AppModel["data"], "owner" | "pathBrowse" | "sidebarOwner" | "connectionGeneration">;
+  data: AppModel["data"];
 };
 
 export function ConversationFileLinks({ model, node, children }: {
@@ -124,7 +124,7 @@ export function ConversationFileLinks({ model, node, children }: {
 }
 
 function ConversationFileLink({ model, bound, boundOwner, boundThread, children }: {
-  model: LinkModel; bound: ReturnType<typeof bindFileLink>; boundOwner: LinkModel["data"]["owner"]["value"];
+  model: LinkModel; bound: ReturnType<typeof bindFileLink>; boundOwner: OwnerScope;
   boundThread: string | undefined; children: ComponentChildren;
 }) {
   const feedback = useContext(FileFeedback);

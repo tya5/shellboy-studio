@@ -1,4 +1,3 @@
-import type { OwnerView } from "../../../data/src/store";
 import type { StorageFacts } from "../../../ui-core/src/resources";
 import type { LauncherState } from "../../../data/src/protocol";
 import type { ComponentChildren } from "preact";
@@ -8,7 +7,7 @@ import { formatBytes, type AppModel, type Translate } from "../../../ui-core/src
 import { qualifiedResource, type ReadState } from "../../../ui-core/src/insights";
 import { Button } from "../system/components/Button";
 import { StorageReview } from "./StorageActions";
-import { ownerScope, peekOwnerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
+import { ownerScope, peekOwnerScope, scopeInfo, type OwnerScope } from "../../../ui-core/src/owner-connection";
 
 export function ManagedMaintenance({ model, action, label, children, fallback }: {
   model: AppModel; action: MaintenanceAction; label: string; children: ComponentChildren; fallback: ComponentChildren;
@@ -22,9 +21,8 @@ export function ManagedMaintenance({ model, action, label, children, fallback }:
       : model.data.coreManagement.value && model.data.rescue.value === null,
   });
   return <ManagedMaintenanceReview t={model.t.value} action={action} label={label} fallback={fallback} facts={read(false)}
-    current={() => read(true)} start={() => model.data.link.launcherAction("start")}
-    send={(intent, instance, canSend) => model.data.link.call("bridge.managed_maintenance", intent,
-      { mutation: true, selectedInstance: instance, canSend }).promise.then(receipt =>
+    current={() => read(true)} start={() => model.data.bridge.launcherAction("start")}
+    send={(intent, instance, canSend) => model.data.bridge.managedMaintenance(intent, instance, canSend).then(receipt =>
       receipt.ok ? (receipt.response.ok && typeof receipt.response.result === "object" && receipt.response.result !== null
         && "intent_id" in receipt.response.result && receipt.response.result.intent_id === intent.intent_id ? undefined : "uncertain")
         : receipt.error.kind === "unconfirmed" ? "uncertain" : "refused")}>
@@ -32,7 +30,7 @@ export function ManagedMaintenance({ model, action, label, children, fallback }:
   </ManagedMaintenanceReview>;
 }
 
-type ReviewFacts = { lifecycle: LauncherState | null; owner: OwnerView; readable: boolean; storage: ReadState<StorageFacts>; enabled: boolean };
+type ReviewFacts = { lifecycle: LauncherState | null; owner: OwnerScope; readable: boolean; storage: ReadState<StorageFacts>; enabled: boolean };
 type Refusal = "refused" | "uncertain";
 
 export function ManagedMaintenanceReview({ t, facts, current: read, action, label, children, fallback, send, start }: {
@@ -48,7 +46,7 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
   };
   const current = lifecycle?.maintenance;
   const operation = current?.action === action ? current : undefined;
-  type Submission = { id: string; owner: OwnerView; previous: string | undefined };
+  type Submission = { id: string; owner: OwnerScope; previous: string | undefined };
   const [pending, setPending] = useState<Submission>();
   const inFlight = useRef<Submission>();
   const [refused, setRefused] = useState<Refusal>();

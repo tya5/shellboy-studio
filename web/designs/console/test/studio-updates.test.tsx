@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { scopeOf } from "./fixtures/screen-data";
 import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import "@preact/signals";
 
@@ -17,7 +18,7 @@ import { bandNotice, projectAppConnection } from '../screens/app-connection-stat
 /** The band slot as the App binds it for a release (Studio 552). */
 function ReleaseNotice({ context, t }: { context: DesignContext; t: DesignContext['model']['t']['value'] }) {
   const fact = bandNotice({ release: pendingRelease(context) });
-  const view = projectAppConnection({ wasConnected: true }, { connection: 'connected', managedDesktop: false, launcher: null, owner: { state: 'unreachable' } });
+  const view = projectAppConnection({ wasConnected: true }, { connection: 'connected', managedDesktop: false, launcher: null, owner: scopeOf({ state: 'unreachable' }) });
   return <AppConnectionFooter view={view} t={t} band={fact?.kind === 'release' ? { fact, dismiss: () => context.setPrefs({ dismissedRelease: fact.version }) } : {}} />;
 }
 

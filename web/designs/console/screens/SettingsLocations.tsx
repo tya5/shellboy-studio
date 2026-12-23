@@ -1,12 +1,11 @@
 import { useRef, useState } from "preact/hooks";
 import type { OwnerLocations } from "../../../data/src/protocol";
-import type { OwnerView } from "../../../data/src/store";
 import type { AppModel } from "../../../ui-core/src";
 import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 
 import { Section } from "../system/section/Section";
 import type { PropertyRowSpec } from "../system/section/spec";
-import { ownerScope, peekOwnerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
+import { ownerScope, peekOwnerScope, scopeInfo, type OwnerScope } from "../../../ui-core/src/owner-connection";
 
 interface Row { settingId: string; label: string }
 export function SettingsLocations({ model, config, data }: { model: AppModel; config: Row; data: Row }) {
@@ -18,10 +17,10 @@ export function SettingsLocations({ model, config, data }: { model: AppModel; co
   return <Section t={t} subject="settings-locations" spec={{ title: t("set.locations"), state: SUBJECT_READY, rows: [configRow, dataRow] }} />;
 }
 
-function useLocationRow({ model, row, owner, locations, kind, path }: { model: AppModel; row: Row; owner: OwnerView; locations?: OwnerLocations; kind: "configuration" | "data"; path?: string | null }): PropertyRowSpec {
+function useLocationRow({ model, row, owner, locations, kind, path }: { model: AppModel; row: Row; owner: OwnerScope; locations?: OwnerLocations; kind: "configuration" | "data"; path?: string | null }): PropertyRowSpec {
   const t = model.t.value;
-  const [feedback, setFeedback] = useState<{ owner: OwnerView; locations?: OwnerLocations; message: string }>();
-  const revealPending = useRef<{ owner: OwnerView; locations?: OwnerLocations }>();
+  const [feedback, setFeedback] = useState<{ owner: OwnerScope; locations?: OwnerLocations; message: string }>();
+  const revealPending = useRef<{ owner: OwnerScope; locations?: OwnerLocations }>();
   const message = feedback?.owner === owner && feedback.locations === locations ? feedback.message : "";
   const info = scopeInfo(owner);
   const instance = info ? info.instance_id : null;

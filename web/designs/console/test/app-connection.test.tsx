@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { scopeOf } from "./fixtures/screen-data";
 import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
@@ -14,7 +15,7 @@ import { StartupTroubleshooting } from "../screens/StartupTroubleshooting";
 
 const t = translator("en");
 const initial: AppConnectionState = { wasConnected: false };
-const desktop: AppConnectionFacts = { connection: "ownerDown", managedDesktop: true, launcher: null, owner: { state: "unreachable" } };
+const desktop: AppConnectionFacts = { connection: "ownerDown", managedDesktop: true, launcher: null, owner: scopeOf({ state: "unreachable" }) };
 const starting: LauncherState = { phase: "starting", instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null };
 const el = document.createElement("div");
 function drawStartup(facts: AppConnectionFacts, stage?: StartupStage, record: StartupProgressRecord | null = null, scheduler?: ReturnType<typeof manualScheduler>["scheduler"]) {
@@ -40,7 +41,7 @@ it("renders connection states from typed facts and gives the launcher refusal pr
   expect(el.querySelector("a")?.textContent).toBe(t("setup.openConnection"));
   const refusal = { message: "Launcher refused", client_protocol_version: 85, owner_protocol_version: 88, owner_version: null, hint: "Launcher guidance" };
   const mismatch: AppConnectionFacts = { ...desktop, launcher: { ...starting, phase: "failed", failure: { kind: "protocol_mismatch", message: refusal } },
-    owner: { state: "protocol_refused", refusal: { ...refusal, message: "Observer refused", owner_protocol_version: 90, hint: "Observer guidance" } } };
+    owner: scopeOf({ state: "protocol_refused", refusal: { ...refusal, message: "Observer refused", owner_protocol_version: 90, hint: "Observer guidance" } }) };
   draw(mismatch);
   expect(el.querySelector("a")?.textContent).toBe(t("conn.releaseNotes"));
   expect(el.textContent).toContain(refusal.hint);

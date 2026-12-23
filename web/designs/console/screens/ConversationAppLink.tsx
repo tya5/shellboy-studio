@@ -10,7 +10,7 @@ import { ownerScope, peekOwnerScope } from "../../../ui-core/src/owner-connectio
 
 type Apps = Pick<AppModel["apps"], "resolveLink" | "openResolvedLink">;
 type Resolution = Awaited<ReturnType<Apps["resolveLink"]>>;
-type LinkModel = Pick<AppModel, "t" | "selectedId" | "navigate"> & { data: Pick<AppModel["data"], "owner">; apps: Apps };
+type LinkModel = Pick<AppModel, "t" | "selectedId" | "navigate"> & { data: AppModel["data"]; apps: Apps };
 
 type LinkCommands = {
   resolve(folder: string, cancel: Cancel, accept: (result: Resolution) => void): void;

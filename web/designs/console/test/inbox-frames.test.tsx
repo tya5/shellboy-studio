@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { scopeOf } from "./fixtures/screen-data";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
@@ -9,7 +10,7 @@ import { translator } from "../../../ui-core/src/i18n";
 import { InboxView, runInboxAction, type InboxViewState } from "../screens/Inbox";
 import { inboxAges, transitionInbox as transition, type InboxState } from "../screens/inbox-state";
 
-const owner = { state: "unknown" } as const;
+const owner = scopeOf({ state: "unknown" });
 const step = (state: InboxState, event: Parameters<typeof transition>[3]) => transition(state, owner, "/owner-a", event);
 const t = translator("en");
 const question = { id: "question", threadId: "lead", question: "Synthetic question", askedAt: undefined, recipient: "human", sender: undefined };
@@ -110,7 +111,7 @@ it("publishes refusal only for the active mutation and does not remove a questio
   const initial = visible({}, question.id);
   const cancel = { type: "cancel", id: question.id } as const;
   const old = step(initial, { type: "start", action: cancel });
-  const replacement = { state: "unknown" } as const;
+  const replacement = scopeOf({ state: "unknown" });
   const inReplacement = transition(old, replacement, "/owner-a", { type: "visible", ids: [question.id] });
   expect(inReplacement.request).toBeUndefined();
   const current = transition(old, replacement, "/owner-a", { type: "start", action: cancel });
@@ -129,7 +130,7 @@ it("publishes refusal only for the active mutation and does not remove a questio
 it("keeps the pick and the question being answered over an owner change and starts over only for another data directory (Studio issue 590)", () => {
   const picked = visible(step({}, { type: "pick", id: "b" }), "a", "b");
   const asking = step(picked, { type: "start", action: { type: "answer", id: "b", input: "typed" } });
-  const disconnected = transition(asking, { state: "unknown" }, "/owner-a", { type: "visible", ids: ["a", "b"] });
+  const disconnected = transition(asking, scopeOf({ state: "unknown" }), "/owner-a", { type: "visible", ids: ["a", "b"] });
   expect(disconnected).toMatchObject({ picked: "b", current: "b", request: undefined, failure: undefined });
   const moved = transition(disconnected, owner, "/owner-b", { type: "visible", ids: ["c", "b"] });
   expect(moved.picked).toBeUndefined();
