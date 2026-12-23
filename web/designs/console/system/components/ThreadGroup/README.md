@@ -31,9 +31,6 @@ Foldable group headings pair their chevron and label using [Icon alignment](../I
 
 Sidebar band counts use the body font family at caption size, not the code font.
 
-Owner sections reuse this disclosure for one owner at a time (#442); do not
-aggregate counts across sections. Each section controls its own disclosure.
-
 The fold control's accessible name starts with its visible text: the band name, then the full localized count, including lower-bound wording (Studio 559, WCAG 2.5.3 Label in Name). `aria-expanded` carries the state; the action word (`show` / `hide`) and the partial-coverage note (`countPartial`) are its `aria-describedby` description, never part of the name. The count tooltip retains the full localized caption.
 
 Use the same band for enrolled Inbox and the sidebar Awaiting you entry (#478).

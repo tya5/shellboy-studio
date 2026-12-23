@@ -37,10 +37,11 @@ authored layout, it is placed immediately after the local list; omitted
 `awaiting` stays leading. The retired `owner-picker` placement no longer
 renders. Layout files never supply endpoint or action authority.
 
-Each section binds one exact OwnerContext. Local and remote disclosure are
-independent; the local list starts open and the remote list starts closed.
-Use the existing ThreadGroup sidebar disclosure (Apple HIG list section
-headers and WAI-ARIA APG Disclosure) and existing qualified Thread rows. No
+Each section binds one exact OwnerContext. While a remote owner is enrolled,
+each section is headed by an [OwnerLevel](../system/components/OwnerLevel/README.md)
+(#600); local and remote disclosure are independent, the local list starts
+open and the remote list starts closed. With no enrolled owner the local
+section has no level and is always open. Use the existing qualified Thread rows. No
 merged list or ordering across owners. Register composition in the catalogue,
 not in App.tsx. N-upstream enrollment is #444.
 
