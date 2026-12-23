@@ -21,8 +21,6 @@ connection screens/Conversation.tsx state:connected
 connection screens/Conversation.tsx state:connected
 connection screens/Conversation.tsx state:connected
 connection screens/Conversation.tsx state:connected
-connection screens/Conversation.tsx state:connected
-connection screens/Conversation.tsx value:open
 connection screens/Conversation.tsx value:open
 connection screens/ConversationComposer.tsx state:connected
 connection screens/ConversationFileLink.tsx state:connected

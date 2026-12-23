@@ -82,13 +82,13 @@ export interface HumanPendingCut {
   readonly error?: unknown;
   readonly loading?: boolean;
   readonly loaded?: boolean;
-  readonly loadingMore?: boolean;
 }
 
 export interface ThreadDecisionInputs {
   readonly context: ThreadContext;
   /** The owner the human list belongs to. */
   readonly owner: ThreadContext["owner"];
+  /** The owner's readability (the inspector's one ownerReady). */
   readonly connected: boolean;
   readonly children: ThreadChildren;
   /** Archived direct children: their questions are For you, but they are not Direct children (#475). */
@@ -127,8 +127,8 @@ export function threadDecisions({ context, owner, connected, children, archivedC
   const facts = panelDecisions(context, owner, [...children.rows, ...archivedChildren], human.items);
   const humanPartial = !connected || !human.complete || !children.complete;
   const humanCoverage: DecisionCoverage | undefined = !connected ? "common.notReadable" : !humanPartial ? undefined : human.error ? "activity.listReadFailed"
-    // Reading shows only before the first accepted page or for an explicit More; a hint re-read is not a state (#530).
-    : children.coverageReason === "common.loading" || human.loadingMore || human.loading && human.loaded !== true ? "common.loading" : "panel.partial";
+    // Loading only before the first accepted cut: a More or a hint re-read in flight is not a display state (#530, design §0).
+    : children.coverageReason === "common.loading" || human.loading && human.loaded !== true ? "common.loading" : "panel.partial";
   const forYou: DecisionCard<PendingItem> = { rows: facts.questions, state: decisionsState(humanCoverage, facts.questions.length),
     count: forYouCount(human, children, facts.questions.length), ...(humanCoverage ? { coverageReason: humanCoverage } : {}) };
   const directional = (page: ReplyPage | undefined) => {
