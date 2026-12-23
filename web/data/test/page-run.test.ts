@@ -191,3 +191,81 @@ it("publishes unavailable with an accepted ordinary cut and revalidates on the s
     expect(pages.state.value).toMatchObject({ items: [1], transportReady: true, emptyAllowed: false });
   } finally { pages.close(); data.stop(); }
 });
+
+// Studio issue 590: an owner-wide display run keeps its cut over a replaced instance until the new read replaces it.
+describe("owner-wide display run over a replaced instance", () => {
+  type Reply = (result: Outcome<{ page: Page<number> }>) => void;
+  const replace = (t: FakeTransport) => t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "successor", capabilities: [] } } });
+  function owned() {
+    const { t, data, open } = fixture();
+    open();
+    const replies: Reply[] = [];
+    const cursors: (string | undefined)[] = [];
+    const published: (readonly number[])[] = [];
+    const pages = new PageRun<number>(data, n => n, "bad cursor");
+    const stop = pages.state.subscribe(state => { published.push(state.items); });
+    pages.observeOwner(() => ({ close() {} }), cursor => { cursors.push(cursor); return new Promise(resolve => replies.push(resolve)); });
+    const answer = async (items: number[], next_cursor?: string) => { replies.shift()!({ ok: true, value: { page: { items, next_cursor } } }); await flush(); };
+    return { t, data, pages, replies, cursors, published, answer, done: () => { stop(); pages.close(); data.stop(); } };
+  }
+
+  it("keeps the cut, stale, then swaps it whole for the new instance's page; a row answered meanwhile goes with the swap", async () => {
+    const f = owned();
+    try {
+      await f.answer([1, 2, 3]);
+      const before = f.published.length;
+      replace(f.t);
+      await flush();
+      expect(f.pages.state.value).toMatchObject({ items: [1, 2, 3], stale: true, loading: true });
+      // Question 2 was answered while the owner was down.
+      await f.answer([1, 3]);
+      expect(f.pages.state.value).toMatchObject({ items: [1, 3], stale: false, loading: false });
+      // The rows and any count read from them are one cut at every step: the old one whole, then the new one whole.
+      expect(f.published.slice(before).every(items => [[1, 2, 3], [1, 3]].some(cut => cut.join() === items.join()))).toBe(true);
+    } finally { f.done(); }
+  });
+
+  it("empties at once when the owner is denied", async () => {
+    const f = owned();
+    try {
+      await f.answer([1]);
+      f.pages.deny();
+      expect(f.pages.state.value).toMatchObject({ items: [], signInNeeded: true });
+    } finally { f.done(); }
+  });
+
+  it("asks More of a stale cut with its own cursor and takes the owner's cursor_expired", async () => {
+    const f = owned();
+    try {
+      await f.answer([1], "old");
+      replace(f.t);
+      await flush();
+      f.replies.shift()!({ ok: false, error: { kind: "owner", code: "busy", message: "busy" } });
+      await flush();
+      expect(f.pages.state.value).toMatchObject({ items: [1], stale: true, cursor: "old" });
+      const more = f.pages.more();
+      await flush();
+      expect(f.cursors.at(-1)).toBe("old");
+      f.replies.shift()!({ ok: false, error: { kind: "owner", code: "cursor_expired", message: "expired" } });
+      await more;
+      expect(f.pages.state.value).toMatchObject({ items: [1], error: { code: "cursor_expired" } });
+      expect(f.pages.state.value.cursor).toBeUndefined();
+    } finally { f.done(); }
+  });
+
+  it("still empties a run that is not owner-wide", async () => {
+    const { t, data, open } = fixture();
+    open();
+    let reply!: Reply;
+    const pages = new PageRun<number>(data, n => n, "bad cursor");
+    pages.observe(() => ({ close() {} }), () => new Promise(resolve => { reply = resolve; }));
+    try {
+      reply({ ok: true, value: { page: { items: [1] } } });
+      await flush();
+      expect(pages.state.value.items).toEqual([1]);
+      replace(t);
+      await flush();
+      expect(pages.state.value.items).toEqual([]);
+    } finally { pages.close(); data.stop(); }
+  });
+});

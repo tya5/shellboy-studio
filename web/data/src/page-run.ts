@@ -12,8 +12,12 @@ type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease)
 import { ReadLifecycle, readActivity, type Accepted, type NamedDisplayLease, type ReadResult, type ReadIntent, type Request } from "./read-lifecycle";
 /** `paged` holds the keys continuation pages delivered; other rows came from exact edits. */
 type Cut<T, H> = { items: T[]; header?: H; coverage?: Coverage; cursors: Set<string>; paged: Set<string | number>; firstPage: boolean };
+/**
+ * `displayOnly`: an owner-wide run (`observeOwner`). Its cut stays over a replaced instance, published as
+ * `stale` until the new instance's read replaces it (Studio issue 590); an action never uses a stale row.
+ */
 type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; watch?: Handle; attachOwnerWatch?: () => Handle; stopTransport?: () => void; resumable: boolean; displayOnly: boolean; refs?: number };
-type Section<T, H> = { context?: ThreadContext; items: readonly T[]; header?: H; coverage?: Coverage; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; unavailable?: boolean; complete?: boolean; loaded?: boolean; transportReady?: boolean; emptyAllowed?: boolean; signInNeeded?: boolean };
+type Section<T, H> = { context?: ThreadContext; items: readonly T[]; header?: H; coverage?: Coverage; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; unavailable?: boolean; complete?: boolean; loaded?: boolean; transportReady?: boolean; emptyAllowed?: boolean; signInNeeded?: boolean; stale?: boolean };
 /** The same admission rule backs the visible continuation and its request. */
 export function pageContinuationBlock(page: Pick<Section<unknown, unknown>, "transportReady" | "loadingMore" | "refreshing">): "unavailable" | "busy" | undefined {
   if (page.transportReady === false) return "unavailable";
@@ -37,7 +41,8 @@ export class PageRun<T, H = never> {
       header: cut?.value.header, coverage: cut?.value.coverage, cursor: cut?.cursor, complete: cut?.complete, loaded: !!cut, error: state.error,
       // Keep the accepted cut visible on failure; only lifecycle retirement drops it.
       unavailable: state.error !== undefined || state.mode.readiness === "unavailable",
-      transportReady: session ? state.mode.readiness === "ready" : undefined, signInNeeded: state.mode.readiness === "denied" };
+      transportReady: session ? state.mode.readiness === "ready" : undefined, signInNeeded: state.mode.readiness === "denied",
+      stale: state.invalidated === true };
     this.stateSignal.value = section;
     if (accepted) this.onAccepted?.(section, accepted.firstPage);
   });
@@ -102,7 +107,7 @@ export class PageRun<T, H = never> {
         this.lifecycle.dispatch({ type: "demand", newScope: true, available: event !== "unavailable", request: this.plan(session, "hint") });
       } else if (event === "unavailable") this.lifecycle.dispatch({ type: "cancel", unavailable: true });
       else if (event === "owner-replaced" && !session.resumable) this.close();
-      else this.lifecycle.dispatch({ type: "ready", replaced: event === "owner-replaced", request: this.plan(session, "hint") });
+      else this.lifecycle.dispatch({ type: "ready", replaced: event === "owner-replaced", keep: session.displayOnly, request: this.plan(session, "hint") });
     });
     if (this.session === session) session.watch = session.attachOwnerWatch?.() ?? hints?.(this.notify(session));
     return () => { if (this.session === session) this.close(); };
