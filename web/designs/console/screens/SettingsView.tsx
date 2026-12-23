@@ -142,7 +142,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
       const fileValues = () => config.read.value.value?.file.values;
       const text = (path: readonly string[]) => { const raw = valueAt(fileValues(), path); return typeof raw === "string" ? raw : ""; };
       return [{ ...row, editor: { kind: "config-model", chooserLabel: t(chooserLabel), browse: model.browseModels,
-        disabled: config.fieldSaving.value, readConnections: () => Object.keys(fileValues()?.connections ?? {}).sort(),
+        disabled: config.fieldSaving.value, readConnections: () => Object.keys(fileValues()?.connections ?? {}),
         readChoice: () => ({ connection: text(path), model: text(modelPath) }),
         change: next => void config.saveModelPair(path, modelPath, next.connection, next.model),
       }, sharedBlocker: fieldBlocker ? { undo: true } : undefined, feedback: settingFeedbackSpec({ model, paths: [path, modelPath] }) }];

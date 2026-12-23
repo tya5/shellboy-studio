@@ -203,7 +203,7 @@ it("holds picker writes during a config hint and retires only the replaced defin
     expect(setThreadModel).not.toHaveBeenCalled();
     await publication(picker.view, view => modelChoices(view.connections).some(entry => entry.connection === "stable"), () => stable.resolve(delivered("stable", "held")));
     await publication(picker.view, view => modelChoices(view.connections).some(entry => entry.model === "listed"), () => fresh.resolve(delivered("provider", "listed")));
-    expect(modelChoices(picker.view.value.connections).map(entry => entry.model)).toEqual(["keep", "listed", "held"]);
+    expect(modelChoices(picker.view.value.connections).map(entry => entry.model)).toEqual(["listed", "held", "keep"]);
     await picker.write(catalog);
     owner.value = connected("b");
     await picker.write(catalog);
@@ -232,7 +232,7 @@ it("settles an empty agent catalogue separately from refusal and keeps declared 
   expect(modelChoices(accepted.view.connections)).toEqual([{ connection: "provider", model: "sonnet" }, { connection: "provider", model: "haiku" }]);
   const http = picker(opened, { type: "list", scope, demand: httpDemand }).state;
   expect(modelChoices(picker(http, { type: "listed", scope, demand: httpDemand, receipt: http.listings!.get("provider")!.receipt, outcome: { ids } }).state.view.connections))
-    .toEqual([{ connection: "provider", model: "haiku" }, { connection: "provider", model: "sonnet" }]);
+    .toEqual([{ connection: "provider", model: "sonnet" }, { connection: "provider", model: "haiku" }]);
 });
 
 it("replaces a redacted definition only when the loaded ID changes, not on a refusal or file change", async () => {

@@ -1,57 +1,72 @@
 import { isImeKeydown, type Translate } from "../../../../../ui-core/src";
-import type { ConnectionCatalogue } from "../../../../../ui-core/src/model-picker";
+import { catalogueCount, type ConnectionCatalogue } from "../../../../../ui-core/src/model-picker";
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
-import { LoadingRows } from "../LoadingRows";
-import { PickerChoice } from "./PickerChoice";
-import { MonitorPopover } from "../MonitorPopover";
+import { useContext, useState } from "preact/hooks";
+import { SectionLanguage } from "../../section/language";
 import { Field } from "../Field";
+import { Icon } from "../Icon";
+import { ListDivider } from "../ListDivider";
+import { LoadingCount } from "../LoadingRows";
+import { MenuRow } from "../Menu";
+import { MonitorPopover } from "../MonitorPopover";
 import { Notice } from "../Notice";
+import { countFact } from "../StableValue";
+import { isBareAgent, isReading, modelGroups, type ConnectionModel } from "./model-groups";
 
-export type ConnectionModel = { connection: string; model: string };
-export const isReading = ({ state }: ConnectionCatalogue) => state === "waiting" || state === "checking";
-export const catalogueNotices = (connections: readonly ConnectionCatalogue[], t: Translate) => connections.flatMap(entry => entry.state === "failed"
-  ? [<Notice key={entry.connection} tone="bad">{`${entry.connection}: ${typeof entry.error === "string" ? entry.error : t(entry.error.reason)}`}</Notice>] : []);
+export type { ConnectionModel } from "./model-groups";
 export const modelLabel = ({ connection, model }: ConnectionModel) => model ? `${connection} / ${model}` : connection;
 
-/** A filtered list of complete choices, independent of the operation that uses them. */
-export function ConnectionModelList({ choices, information, selected, searchLabel, emptyLabel, loadingLabel, canCommit = true, disabledReason, onSelect, query: suppliedQuery, onQuery, onCommitId, notices }: {
-  choices: readonly ConnectionModel[];
-  information?: string | undefined;
+/** The searchable list of both pickers: one group per connection, independent of the operation that uses a choice. */
+export function ConnectionModelList({ t, connections, unknown, typedConnection, selected, canCommit = true, disabledReason, onSelect, onCommitId, pickerNotice }: {
+  t: Translate;
+  connections: readonly ConnectionCatalogue[];
+  /** The saved pair while its connection's kind is unknown: shown, but not a choice. */
+  unknown?: ConnectionModel | undefined;
+  /** The connection a typed ID goes to when nothing matches; absent where typed IDs are not allowed. */
+  typedConnection?: string | undefined;
   selected: ConnectionModel;
-  searchLabel: string;
-  emptyLabel: string;
-  loadingLabel?: string | undefined;
   canCommit?: boolean;
   disabledReason?: string | undefined;
   onSelect: (choice: ConnectionModel) => void;
-  query?: string;
-  onQuery?: (query: string) => void;
   onCommitId?: (id: string, connection?: string) => void;
-  /** Notices below the list; they take their height from it, so the panel keeps its own. */
-  notices?: ComponentChildren;
+  /** The one Notice about the picker as a whole. It takes its height from the list, so the panel keeps its own. */
+  pickerNotice?: ComponentChildren;
 }) {
-  const [localQuery, setQuery] = useState("");
-  const query = suppliedQuery ?? localQuery;
-  const info = information?.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) ? information : undefined;
-  const shown = choices.filter((choice) => modelLabel(choice).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const [query, setQuery] = useState("");
+  const locale = useContext(SectionLanguage)?.value;
+  const groups = modelGroups(connections, query, typedConnection);
+  const choices = groups.flatMap(group => group.choices);
+  const firstReading = groups.find(({ entry }) => isReading(entry));
+  const empty = !choices.length && !firstReading && !unknown && (query.trim() || !groups.length);
+  /** The sole matching connection takes the ID. Otherwise it names none, so it follows the current connection. */
+  const commit = (text: string) => {
+    const id = text.trim();
+    if (!id || !canCommit || !onCommitId) return;
+    const targets = modelGroups(connections, id).filter(group => group.choices.length);
+    onCommitId(id, targets.length === 1 ? targets[0]!.entry.connection : undefined);
+  };
   return <>
-    <Field ariaLabel={searchLabel} placeholder={searchLabel} value={query} onInput={(event) => (onQuery ?? setQuery)(event.currentTarget.value)} onKeyDown={(event) => {
-      if (event.key !== "Enter" || isImeKeydown(event) || event.repeat || !canCommit || !onCommitId) return;
-      const id = event.currentTarget.value.trim();
-      if (!id) return;
+    <Field ariaLabel={t("model.search")} placeholder={t("model.search")} leading={<Icon role="thread.search" size="small" />} value={query} onInput={event => setQuery(event.currentTarget.value)} onKeyDown={event => {
+      if (event.key !== "Enter" || isImeKeydown(event) || event.repeat) return;
       event.preventDefault();
-      const connections = [...new Set(shown.map(choice => choice.connection))];
-      onCommitId(id, connections.length === 1 ? connections[0] : undefined);
+      commit(event.currentTarget.value);
     }} />
     <div class="model-picker-results">
-      <div class="model-picker-list" role="group" aria-label={searchLabel}>
-        {info && <span class="caption muted">{info}</span>}
-        {shown.length ? shown.map(choice => <PickerChoice key={JSON.stringify(choice)} ghost label={modelLabel(choice)} blocked={!canCommit} reason={disabledReason}
-          pressed={choice.connection === selected.connection && choice.model === selected.model} onClick={() => onSelect(choice)} />)
-          : !info && (loadingLabel && !choices.length ? <LoadingRows label={loadingLabel} rows={1} /> : <span role="status">{emptyLabel}</span>)}
+      <div class="model-picker-list" role="group" aria-label={t("model.search")} aria-busy={!!firstReading || undefined}>
+        {unknown && <section><ListDivider label={unknown.connection} /><span class="model-picker-text">{unknown.model || unknown.connection}</span></section>}
+        {groups.map(group => {
+          const { entry, choices, typed } = group;
+          return <section key={entry.connection} role="group" aria-label={entry.connection}>
+            {!isBareAgent(entry) && <ListDivider label={entry.connection} count={countFact(catalogueCount(entry))} counting={isReading(entry)} locale={locale} />}
+            {entry.state === "failed" && <Notice tone="bad">{typeof entry.error === "string" ? entry.error : t(entry.error.reason)}</Notice>}
+            {isReading(entry) && <div class="model-picker-waiting" {...(group === firstReading ? { role: "status", "aria-label": t("common.loading") } : {})}><LoadingCount rowPlaceholder onRaised /></div>}
+            {choices.map(choice => <MenuRow key={typed ? "typed" : choice.model} label={choice.model || choice.connection} name={modelLabel(choice)} blocked={!canCommit} reason={disabledReason}
+              checked={choice.connection === selected.connection && choice.model === selected.model} onClick={typed ? () => commit(choice.model) : () => onSelect(choice)} />)}
+          </section>;
+        })}
+        {empty && <span class="model-picker-text" role="status">{t("model.empty")}</span>}
       </div>
-      {notices}
+      {pickerNotice}
     </div>
   </>;
 }

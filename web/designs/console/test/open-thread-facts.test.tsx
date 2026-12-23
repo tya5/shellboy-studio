@@ -261,7 +261,7 @@ describe("Open Thread facts (#103)", () => {
       const action = (label: string) => [...footer(el).querySelectorAll("button")].find(button => button.textContent?.trim() === label)!;
       await act(async () => { action(model.t.value("recovery.changeModel")).click(); await settle(t, db); });
       const picker = [...el.querySelectorAll('[role="dialog"]')].find(dialog => dialog.getAttribute("aria-label") === model.t.value("model.change"));
-      expect(picker?.textContent).toContain(model.t.value("model.note"));
+      expect(picker?.textContent).toContain(model.t.value("threadSettings.link"));
       act(() => { picker!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
       expect(el.contains(picker!)).toBe(false);
       await act(async () => { action(model.t.value("action.stop")).click(); await settle(t, db); });

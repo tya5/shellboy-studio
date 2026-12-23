@@ -1,21 +1,52 @@
 import { isImeKeydown } from "../../../../../ui-core/src";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { PickerChoice } from "./PickerChoice";
 import { ButtonGroup } from "../ButtonGroup";
 import { Field } from "../Field";
+import { useFloatingSurface } from "../OverlayHost";
 
 const PRESETS = ["", "low", "medium", "high"] as const;
+type Labels = { default: string; low: string; medium: string; high: string; other: string };
+const isPreset = (value: string) => PRESETS.includes(value as typeof PRESETS[number]);
+const presetLabels = (labels: Labels) => [labels.default, labels.low, labels.medium, labels.high];
 
-/** One effort control shared by Conversation and Settings; unknown values remain free text. */
-export function EffortControl({ value, label, labels, disabled, disabledReason, reset, onSelect, onInput, onCommit, explicitCommit = false, revealOther = false }: {
-  value: string; label: string; labels: { default: string; low: string; medium: string; high: string; other: string };
-  disabled?: boolean; disabledReason?: string | undefined; explicitCommit?: boolean; revealOther?: boolean; reset?: object; onSelect: (value: string) => void; onInput?: (value: string) => void; onCommit?: (value: string) => void;
+/** The Settings effort control: Other adds a field below the presets. Unknown values remain free text. */
+export function EffortControl({ value, label, labels, disabled, disabledReason, reset, onSelect, onCommit }: {
+  value: string; label: string; labels: Labels;
+  disabled?: boolean; disabledReason?: string | undefined; reset?: object; onSelect: (value: string) => void; onCommit?: (value: string) => void;
 }) {
-  const customValue = !PRESETS.includes(value as typeof PRESETS[number]);
+  const customValue = !isPreset(value);
   const [custom, setCustom] = useState(customValue ? value : "");
   const [otherMode, setOtherMode] = useState(customValue);
   useEffect(() => { if (customValue) { setCustom(value); setOtherMode(true); } else { setCustom(""); setOtherMode(false); } }, [value, reset]);
   const otherSelected = otherMode || customValue;
-  const labelsByValue = [labels.default, labels.low, labels.medium, labels.high];
-  return <><ButtonGroup label={label}>{PRESETS.map((preset, index) => <PickerChoice framed key={preset || "default"} label={labelsByValue[index]!} blocked={!!disabled} reason={disabledReason} pressed={value === preset && !otherSelected} onClick={() => { setCustom(""); setOtherMode(false); onSelect(preset); }} />)}<PickerChoice framed label={labels.other} blocked={!!disabled} reason={disabledReason} pressed={otherSelected} onClick={() => { if (customValue) return; setOtherMode(true); }} /></ButtonGroup>{!revealOther || otherSelected ? <Field ariaLabel={disabled && disabledReason ? `${labels.other}: ${disabledReason}` : labels.other} placeholder={labels.other} value={custom} disabled={disabled} onInput={(event) => { setCustom(event.currentTarget.value); onInput?.(event.currentTarget.value); }} onKeyDown={(event) => { if (!isImeKeydown(event) && event.key === "Enter" && custom) onCommit?.(custom); }} onBlur={() => { if (!explicitCommit && custom) onCommit?.(custom); }} /> : null}</>;
+  return <><ButtonGroup label={label}>{PRESETS.map((preset, index) => <PickerChoice framed key={preset || "default"} label={presetLabels(labels)[index]!} blocked={!!disabled} reason={disabledReason} pressed={value === preset && !otherSelected} onClick={() => { setCustom(""); setOtherMode(false); onSelect(preset); }} />)}<PickerChoice framed label={labels.other} blocked={!!disabled} reason={disabledReason} pressed={otherSelected} onClick={() => { if (customValue) return; setOtherMode(true); }} /></ButtonGroup>{otherSelected ? <Field ariaLabel={disabled && disabledReason ? `${labels.other}: ${disabledReason}` : labels.other} placeholder={labels.other} value={custom} disabled={disabled} onInput={event => setCustom(event.currentTarget.value)} onKeyDown={(event) => { if (!isImeKeydown(event) && event.key === "Enter" && custom) onCommit?.(custom); }} onBlur={() => { if (custom) onCommit?.(custom); }} /> : null}</>;
+}
+
+/** The Conversation picker's effort row: Other turns the segments into the field in the same slot. */
+export function EffortRow({ value, label, labels, disabled, disabledReason, onSelect }: {
+  value: string; label: string; labels: Labels; disabled: boolean; disabledReason?: string | undefined; onSelect: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState<string>();
+  const row = useRef<HTMLDivElement>(null);
+  const editing = draft !== undefined;
+  const custom = !isPreset(value);
+  // Escape leaves the field first; the popup is the next layer.
+  useFloatingSurface(editing, row.current, () => setDraft(undefined), () => null);
+  const wasEditing = useRef(false);
+  useLayoutEffect(() => {
+    if (editing) row.current?.querySelector("input")?.focus();
+    else if (wasEditing.current) row.current?.querySelector<HTMLElement>("button:last-of-type")?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
+  return <div class="model-picker-effort-row" ref={row}><span class="model-picker-effort-label">{label}</span>
+    {editing ? <Field ariaLabel={`${label}: ${labels.other}`} placeholder={labels.other} value={draft} onInput={event => setDraft(event.currentTarget.value)} onKeyDown={event => {
+      if (event.key !== "Enter" || isImeKeydown(event)) return;
+      const next = draft.trim();
+      if (next && !disabled) { setDraft(undefined); onSelect(next); }
+    }} /> : <ButtonGroup label={label}>
+      {PRESETS.map((preset, index) => <PickerChoice key={preset || "default"} label={presetLabels(labels)[index]!} blocked={disabled} reason={disabledReason} pressed={value === preset} onClick={() => onSelect(preset)} />)}
+      <PickerChoice label={custom ? value : labels.other} blocked={disabled} reason={disabledReason} pressed={custom} onClick={() => setDraft(custom ? value : "")} />
+    </ButtonGroup>}
+  </div>;
 }

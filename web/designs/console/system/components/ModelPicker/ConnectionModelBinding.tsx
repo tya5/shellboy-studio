@@ -1,10 +1,11 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useMemo } from "preact/hooks";
 import type { AppModel, Translate } from "../../../../../ui-core/src";
-import { modelChoices } from "../../../../../ui-core/src/model-picker";
+import { modelChoices, type ConnectionCatalogue } from "../../../../../ui-core/src/model-picker";
 import { Button } from "../Button";
 import { Notice } from "../Notice";
-import { catalogueNotices, ConnectionModelList, isReading, ModelChooser, modelLabel, type ConnectionModel } from "./ConnectionModelList";
+import { ConnectionModelList, ModelChooser, modelLabel, type ConnectionModel } from "./ConnectionModelList";
+import { isBareAgent } from "./model-groups";
 
 export function ConnectionModelBinding({ readConnections, browse, t, label, saving, readChoice, onSave }: {
   readConnections(): readonly string[]; browse: AppModel["browseModels"]; t: Translate; label: string; saving: boolean;
@@ -31,16 +32,9 @@ function ModelCatalog({ readConnections, browse, readChoice, t, onSelect }: {
 }) {
   const catalogue = useMemo(() => browse(readConnections), [browse]);
   useEffect(() => catalogue.observe(), [catalogue]);
-  const connections = catalogue.view.value;
   // Settings saves a model with the connection, so an agent without one is not a choice here.
-  const pairs = (entries: typeof connections) => modelChoices(entries).filter(choice => choice.model);
-  const choices = pairs(connections);
-  const current = readChoice();
-  const listed = (rows: readonly ConnectionModel[], choice: ConnectionModel) => rows.some(row => row.connection === choice.connection && row.model === choice.model);
-  return <>
-    <ConnectionModelList choices={current.connection && current.model && !listed(choices, current) ? [current, ...choices] : choices} selected={current}
-      searchLabel={t("model.search")} loadingLabel={connections.some(isReading) ? t("common.loading") : undefined} emptyLabel={t("model.empty")}
-      onSelect={choice => { if (listed([readChoice(), ...pairs(catalogue.view.peek())], choice)) onSelect(choice); }}
-      notices={catalogueNotices(connections, t)} />
-  </>;
+  const offered = (entries: readonly ConnectionCatalogue[]) => entries.filter(entry => !isBareAgent(entry));
+  return <ConnectionModelList t={t} connections={offered(catalogue.view.value)} selected={readChoice()} onSelect={choice => {
+    if (modelChoices(offered(catalogue.view.peek())).some(row => row.connection === choice.connection && row.model === choice.model)) onSelect(choice);
+  }} />;
 }

@@ -1,11 +1,11 @@
 import type { AppModel } from "../../../../../ui-core/src";
-import { modelChoices } from "../../../../../ui-core/src/model-picker";
-import { Button } from "../Button";
 import { Icon } from "../Icon";
+import { MenuRow } from "../Menu";
 import { MonitorPopover } from "../MonitorPopover";
 import { Notice } from "../Notice";
-import { catalogueNotices, ConnectionModelList, isReading, modelLabel, type ConnectionModel } from "./ConnectionModelList";
-import { EffortControl } from "./EffortControl";
+import { ConnectionModelList, modelLabel, type ConnectionModel } from "./ConnectionModelList";
+import { EffortRow } from "./EffortControl";
+import { isReading } from "./model-groups";
 
 type Details = ConnectionModel & { effort?: string | null };
 
@@ -39,22 +39,19 @@ export function ModelPickerView({ t, picker, details, disabled, disabledReason, 
   const configReason = t("model.configUnavailable");
   const unavailable = picker.configStatus === "unavailable";
   const lockReason = unavailable ? configReason : disabled ? disabledReason : undefined;
-  const selectedHttp = picker.kinds.get(details.connection) === "http";
+  const kind = picker.kinds.get(details.connection);
   // HTTP and agent connections both take effort; an agent applies it through its own option.
-  const takesEffort = picker.kinds.has(details.connection);
+  const takesEffort = kind !== undefined;
   const effortText = details.effort || t("model.effort.default");
   return <MonitorPopover className="model-picker-anchor" triggerVariant="ghost" label={takesEffort ? `${modelLabel(details)} · ${effortText}` : modelLabel(details)}
     content={<><span class="model-picker-name" data-icon-label="">{modelLabel(details)}</span>{takesEffort && <span class="model-picker-effort" data-icon-label="">{effortText}</span>}<Icon role="composer.modelMenu" size="small" /></>}
     open={picker.open} onToggle={onToggle} onClose={onClose} panelClass="model-picker" panelLabel={t("model.change")}>
-      <p class="caption muted">{t("model.note")}</p>
-      <ConnectionModelList choices={modelChoices(picker.connections)} information={!picker.kinds.has(details.connection) ? details.connection : undefined} selected={details} searchLabel={t("model.search")} loadingLabel={!unavailable && picker.connections.some(isReading) ? t("common.loading") : undefined} emptyLabel={t(!locked && selectedHttp ? "model.emptyManual" : "model.empty")} canCommit={!locked} disabledReason={lockReason} onSelect={onSelect}
+      <ConnectionModelList t={t} connections={unavailable ? picker.connections.filter(entry => !isReading(entry)) : picker.connections} unknown={details.connection && !kind ? details : undefined}
+        typedConnection={!locked && kind === "http" ? details.connection : undefined} selected={details} canCommit={!locked} disabledReason={lockReason} onSelect={onSelect}
         onCommitId={(id, connection) => { if (picker.kinds.get(connection ?? details.connection) === "http") onCommitId(id, connection); }}
-        notices={<>
-          {picker.error ? <Notice tone="bad">{picker.error.kind === "owner" ? picker.error.message : t(picker.error.kind === "changed" ? "config.targetExpired" : "model.submitSettingsUnavailable")}</Notice> : null}
-          {lockReason && <Notice tone={unavailable ? "bad" : "wait"}>{lockReason}</Notice>}
-          {catalogueNotices(picker.connections, t)}
-        </>} />
-      <div class="stack"><EffortControl label={t("model.effort")} value={details.effort ?? ""} labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }} disabled={locked || !takesEffort} disabledReason={lockReason} explicitCommit onSelect={onEffort} onCommit={onEffort} /></div>
-      <Button variant="ghost" onClick={() => { onClose(); onThreadSettings(); }}>{t("threadSettings.link")}</Button>
+        pickerNotice={picker.error ? <Notice tone="bad">{picker.error.kind === "owner" ? picker.error.message : t(picker.error.kind === "changed" ? "config.targetExpired" : "model.submitSettingsUnavailable")}</Notice>
+          : lockReason ? <Notice tone={unavailable ? "bad" : "wait"}>{lockReason}</Notice> : null} />
+      <EffortRow label={t("model.effort.row")} value={details.effort ?? ""} labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }} disabled={locked || !kind} disabledReason={lockReason} onSelect={onEffort} />
+      <div class="model-picker-footer"><MenuRow icon="nav.settings" label={t("threadSettings.link")} onClick={() => { onClose(); onThreadSettings(); }} /></div>
   </MonitorPopover>;
 }

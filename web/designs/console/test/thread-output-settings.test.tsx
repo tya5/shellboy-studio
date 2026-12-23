@@ -99,7 +99,7 @@ it.each([
  const host = document.body.appendChild(document.createElement('div'));
  const context: DesignContext = { model:r.model, prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])), setPrefs:()=>{}, designs:[], submitToken:async()=>false };
  const chip = () => host.querySelector<HTMLButtonElement>('.composer-root .model-picker-anchor > button')!;
- const choice = () => [...host.querySelectorAll<HTMLButtonElement>('.model-picker-list button')].find(button => button.textContent === 'proxy / mock-small');
+ const choice = () => [...host.querySelectorAll<HTMLButtonElement>('.model-picker-list button')].find(button => button.getAttribute('aria-label') === 'proxy / mock-small');
  const trigger = () => entry === 'composer' ? chip() : host.querySelector<HTMLButtonElement>('[data-setting-id="thread.model"] button')!;
  try {
   const initial = domPublication(host, () => chip()?.textContent.includes('mock-large') === true && !!trigger());

@@ -1,5 +1,6 @@
 import { computed, effect, signal, untracked } from "@preact/signals-core";
 import { Cancel, type Operations, type Outcome, type OwnerView, type ShellboyData, type ThreadHandle } from "../../data/src";
+import { countFromCut, type CountEvidence } from "./accepted-page";
 import { CAPABILITY_CONFIG, type ConfigEditor } from "./config";
 import type { Route } from "./route";
 import type { ReadonlySignal } from "@preact/signals-core";
@@ -71,6 +72,11 @@ function connectionCatalogue(connection: string, kind: "agent" | "http" | undefi
   return models ? { connection, kind, state: "listed", models } : { connection, kind, state: check === "running" ? "checking" : "waiting" };
 }
 
+/** One connection's model total: known after its answer, never for a connection that is still read or failed. */
+export function catalogueCount(entry: ConnectionCatalogue): CountEvidence {
+  return entry.state === "listed" ? countFromCut({ loaded: true, complete: true }, entry.models.length) : undefined;
+}
+
 /** The pairs a person can choose. An agent that declares no model is one choice without a model. */
 export function modelChoices(connections: readonly ConnectionCatalogue[]): Choice[] {
   return connections.flatMap(entry => {
@@ -86,11 +92,11 @@ function listState(previous: PickerState, listings: ReadonlyMap<string, Listing>
   let discovery = receipt ? previous.discovery?.receipt === receipt ? previous.discovery : settings ? { receipt, phase: "check" as const } : undefined : undefined;
   if (discovery && typeof discovery.phase !== "string" && discoveryQualified(discovery, demand, settings)) {
     const { receipt, phase } = discovery;
-    listings = new Map(listings).set(receipt.connection, { receipt, retained: selected?.retained, outcome: normalizeOutcome(phase, "agent") });
+    listings = new Map(listings).set(receipt.connection, { receipt, retained: selected?.retained, outcome: normalizeOutcome(phase) });
     discovery = undefined;
   }
   const fresh = new Map<string, readonly string[]>(), connections: ConnectionCatalogue[] = [];
-  for (const [connection, { outcome, provisional, retained }] of [...listings].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [connection, { outcome, provisional, retained }] of listings) {
     const kind = demand.kinds.get(connection);
     if (!kind) continue;
     if (outcome && "ids" in outcome && !provisional) fresh.set(connection, outcome.ids);
@@ -111,10 +117,9 @@ export function classifyDiscoveryDispatch<T extends Outcome<unknown>>(sent: bool
   return !sent && !outcome.ok && outcome.error.kind === "cancelled" ? "unsent" : decode(outcome);
 }
 
-function normalizeOutcome(outcome: ListingOutcome, kind: "agent" | "http" | undefined): ListingOutcome {
-  if ("error" in outcome) return outcome;
-  const ids = [...new Set(outcome.ids)];
-  return { ids: kind === "agent" ? ids : ids.sort() };
+/** Rows keep the owner's order; only repeated IDs are dropped. */
+function normalizeOutcome(outcome: ListingOutcome): ListingOutcome {
+  return "error" in outcome ? outcome : { ids: [...new Set(outcome.ids)] };
 }
 
 function hasChoice(view: View, choice: Choice) {
@@ -152,7 +157,7 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
       if (listing?.receipt !== event.receipt
         || event.demand.qualified && event.demand.definitions.get(event.receipt.connection) !== event.receipt.definition) return { state: previous };
       const { connection } = event.receipt;
-      const outcome = normalizeOutcome(event.outcome, event.receipt.kind);
+      const outcome = normalizeOutcome(event.outcome);
       const provisional = unconfirmed(event.receipt.kind, outcome);
       const listings = new Map(previous.listings).set(connection, { ...listing, outcome, provisional });
       return { state: event.demand.qualified ? listState(previous, listings, event.demand, event.settings) : { ...previous, listings } };
@@ -303,7 +308,7 @@ export class ModelPicker {
     type Read = { owner: OwnerView; definition: string | undefined; cancel: Cancel; outcome?: ListingOutcome };
     const reads = signal<ReadonlyMap<string, Read>>(new Map());
     const read = async (connection: string, request: Read) => {
-      const outcome = normalizeOutcome(this.listingOutcome({ connection }, await this.data.operations.modelList({ connection }, { cancel: request.cancel })), this.demand.peek().kinds.get(connection));
+      const outcome = normalizeOutcome(this.listingOutcome({ connection }, await this.data.operations.modelList({ connection }, { cancel: request.cancel })));
       if (reads.peek().get(connection) !== request) return;
       reads.value = new Map(reads.peek()).set(connection, { ...request, outcome });
       if (request.definition && "ids" in outcome)

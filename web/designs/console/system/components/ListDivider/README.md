@@ -11,4 +11,4 @@ Styles: style.css in this directory
 
 The heading row uses the shared `space-8` gap. Use `action` for one section-level control and `description` only for its short explanatory sentence. Do not pass row menus or multiple actions.
 
-Reserve the count lane beside the heading even before the count exists.
+Reserve the count lane beside the heading even before the count exists. While the count is being read, pass `counting`: the lane shows LoadingCount in its `onRaised` colour, because the heading sits on `panel`.
