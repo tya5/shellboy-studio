@@ -48,7 +48,6 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
-  const focusedAction = useRef<HTMLElement>();
   const slot = useFloatingSurface(open, anchor, onClose, () => returnFocusTo === undefined ? anchor : returnFocusTo);
   const [point, setPoint] = useState<PanelPlacement>();
 
@@ -84,25 +83,13 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
     if (open && placed && focusOnOpen && surface) (tabStops(surface)[0] ?? surface).focus();
   }, [open, placed, focusOnOpen]);
 
-  useLayoutEffect(() => {
-    const surface = panel.current;
-    if (!open || !focusOnOpen || !surface) return;
-    // A removed node fires no blur, and the content can render without this component, so the panel is watched itself.
-    const removed = new MutationObserver(() => {
-      const previous = focusedAction.current;
-      if (!previous || surface.contains(previous)) return;
-      focusedAction.current = undefined;
-      if (document.activeElement === document.body) (tabStops(surface)[0] ?? surface).focus();
-    });
-    removed.observe(surface, { childList: true, subtree: true });
-    return () => { removed.disconnect(); focusedAction.current = undefined; };
-  }, [open, slot, focusOnOpen]);
-
   useEffect(() => {
     if (!open) return;
     const tab = (event: KeyboardEvent) => {
       if (event.key !== "Tab" || event.defaultPrevented) return;
       const surface = panel.current;
+      // The focused control was removed or disabled: the browser continues from its place in the panel.
+      if (focusOnOpen && document.activeElement === document.body) return;
       if (focusOnOpen && surface?.contains(document.activeElement)) {
         const actions = tabStops(surface);
         if (actions.length && document.activeElement !== (event.shiftKey ? actions[0] : actions.at(-1))) return;
@@ -136,8 +123,6 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
     "--popover-max-height": edge(point.maxHeight) } : { visibility: "hidden" };
   return createPortal(<>
     <div ref={layer} class="popover-dismiss-layer" aria-hidden="true" onPointerDown={consumeOutsidePointerDown} onClick={consumeOutsideClick} onAuxClick={consumeOutsideClick} onContextMenu={consumeOutsideClick} />
-    {open ? <div ref={panel} tabIndex={-1} role={dialogLabel === undefined ? undefined : "dialog"} aria-label={dialogLabel} onFocusIn={event => {
-      if (focusOnOpen && event.target instanceof HTMLElement) focusedAction.current = event.target;
-    }} class={`popover-panel ${className}`.trim()} style={style}>{children}</div> : null}
+    {open ? <div ref={panel} tabIndex={-1} role={dialogLabel === undefined ? undefined : "dialog"} aria-label={dialogLabel} class={`popover-panel ${className}`.trim()} style={style}>{children}</div> : null}
   </>, slot);
 }

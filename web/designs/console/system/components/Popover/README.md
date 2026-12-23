@@ -42,6 +42,7 @@ For short guidance with native links (App connection footer), opt into
 `focusOnOpen`: focus enters the first action after positioning. Tab traverses
 any other actions. Forward Tab from the last action closes and continues after
 the trigger in page order; Shift+Tab from the first action closes and returns to
-the trigger. If the focused action is removed, by whichever component rendered it, and no other
-control has taken focus, the popover focuses the first remaining action (or the panel). This is
+the trigger. If the focused control is removed or
+disabled, the popover stays open: Tab continues from that place and Escape closes it
+(see [OverlayHost](../OverlayHost/README.md)). This is
 not a menu and does not replace its keyboard model.
