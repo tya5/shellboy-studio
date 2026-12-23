@@ -20,7 +20,9 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use shellboy::protocol::{Command, ThreadListArgs};
 use shellboy_protocol::{
-    command_args::HistoryWindowArgs, history_reply::HistoryWindow, thread_reply::ThreadListPage,
+    command_args::{ArchivedFilter, HistoryWindowArgs},
+    history_reply::HistoryWindow,
+    thread_reply::ThreadListPage,
 };
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
@@ -292,18 +294,24 @@ async fn page<O: Owner>(
     headers: HeaderMap,
     Json(request): Json<PageRequest>,
 ) -> Result<Response, StatusCode> {
-    let page: ThreadListPage = granted_read(
-        &state,
-        &headers,
-        Command::ThreadList(ThreadListArgs {
-            limit: Some(LIMIT),
-            cursor: request.cursor,
-            awaiting: request.awaiting_human.then(|| "human".to_owned()),
-            ..Default::default()
-        }),
-    )
-    .await?;
+    let page: ThreadListPage =
+        granted_read(&state, &headers, Command::ThreadList(page_args(request))).await?;
     Ok(json_response(page))
+}
+
+fn page_args(request: PageRequest) -> ThreadListArgs {
+    ThreadListArgs {
+        limit: Some(LIMIT),
+        cursor: request.cursor,
+        awaiting: request.awaiting_human.then(|| "human".to_owned()),
+        // The awaiting page is the Inbox rule: archived Threads' questions count (Studio issue 587).
+        archived: if request.awaiting_human {
+            ArchivedFilter::Include
+        } else {
+            ArchivedFilter::Exclude
+        },
+        ..Default::default()
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -537,4 +545,26 @@ async fn relay_read<O: Owner, T: DeserializeOwned + Serialize>(
     })
     .await
     .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_awaiting_page_includes_archived_threads_and_the_list_page_does_not() {
+        let awaiting = page_args(PageRequest {
+            cursor: Some("next".to_owned()),
+            awaiting_human: true,
+        });
+        assert_eq!(awaiting.awaiting.as_deref(), Some("human"));
+        assert!(matches!(awaiting.archived, ArchivedFilter::Include));
+        assert_eq!(awaiting.cursor.as_deref(), Some("next"));
+        let list = page_args(PageRequest {
+            cursor: None,
+            awaiting_human: false,
+        });
+        assert_eq!(list.awaiting, None);
+        assert!(matches!(list.archived, ArchivedFilter::Exclude));
+    }
 }
