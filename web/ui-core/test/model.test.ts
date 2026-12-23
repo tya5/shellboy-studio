@@ -95,7 +95,7 @@ describe("AppModel over the fake transport", () => {
   });
 
   it("opens the newest Thread by default and shows only conversation rows", async () => {
-    const { model } = await fixtureModel();
+    const { model } = await fixtureModel({ connectionKind: "http" });
     expect(model.selectedId.value).toBe("lead");
     expect(model.conversation.value.map((r) => r.type)).toEqual(["message", "note", "note", "steps", "note", "note"]);
     expect(model.conversation.value.filter(row => row.type === "message").some(row => row.text.includes("cargo test"))).toBe(false);

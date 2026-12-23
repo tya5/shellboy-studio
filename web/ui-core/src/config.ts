@@ -87,6 +87,26 @@ export interface ConfigSide {
   credentialSource?: Record<string, unknown> | undefined;
 }
 
+export type ConnectionKind = "agent" | "http";
+/** The connections Core loaded, by name: their definition and kind (an absent kind is `http`). */
+export function readLoadedConnections(loaded: ConfigSide | undefined) {
+  const definitions = new Map<string, string>();
+  const kinds = new Map<string, ConnectionKind>();
+  const raw = loaded?.values?.connections;
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    for (const [name, entry] of Object.entries(raw)) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      const { kind, definition_id } = entry as { kind?: unknown; definition_id?: unknown };
+      if (typeof definition_id !== "string" || !definition_id.trim()) continue;
+      if (kind === "agent" || kind === "http" || kind === undefined) {
+        definitions.set(name, definition_id);
+        kinds.set(name, kind ?? "http");
+      }
+    }
+  }
+  return { definitions, kinds };
+}
+
 export interface ConfigFacts {
   path: string | undefined;
   loaded: ConfigSide;
@@ -668,7 +688,13 @@ export class ConfigEditor {
     };
   }
 
-  /** Settings and the Conversation model picker share one snapshot and read lifetime. */
+  /** A connection's kind in the last accepted read; undefined until a read names the connection. */
+  connectionKind(name: string): ConnectionKind | undefined {
+    const loaded = this.read.value.value?.loaded;
+    return this.acceptedInstance === undefined ? undefined : readLoadedConnections(loaded).kinds.get(name);
+  }
+
+  /** Settings, the open Conversation and its model picker share one snapshot and read lifetime. */
   ensure(): void {
     if (this.shown) return;
     this.shown = true;

@@ -15,7 +15,7 @@ let host: HTMLElement | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; });
 
 async function panel() {
-  const f = await fixtureModel({ capabilities: ["thread.settings"], configure(db) {
+  const f = await fixtureModel({ connectionKind: "http", capabilities: ["thread.settings"], configure(db) {
     Object.assign(db.details.lead!, { cwd: "/home/me/dev/shellboy", max_tokens: 2000, auto_compact_at: 180000, auto_compact_target_percent: 30,
       summary_max_chars: 700, spill: false, effective_spill: false });
   } });

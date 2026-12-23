@@ -5,6 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { SavedSettingsAction, SavedThreadSettings, ThreadDetails } from "../../../data/src";
 import { readThreadSettings, type AppModel, type MessageKey } from "../../../ui-core/src";
+import { coreSummaryApplies } from "../../../ui-core/src/usage";
 import { Section } from "../system/section/Section";
 import type { PropertyRowSpec, PropertyValue } from "../system/section/spec";
 
@@ -39,6 +40,7 @@ function wireValue(value: Value) {
 }
 
 type ThreadSettingsModel = PathPickerModel & {
+  config: Pick<AppModel["config"], "connectionKind">;
   data: Pick<AppModel["data"], "capabilities">;
   ops: Pick<AppModel["ops"], "setThreadSetting">;
   handle: { peek(): { threadId: string } | undefined };
@@ -82,7 +84,8 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
   });
   const section: ComponentProps<typeof Section> = { t, language: model.lang.value, subject: "thread-settings", blockedActions: { reason: t("activity.actionPending") }, spec: {
     title: t("threadSettings.tab"), headingRef: heading, state: "ready",
-    rows: [routed(title), directory.spec, routed(connection), routed(chosenModel), routed(effort), tokens.spec, threshold.spec, percent.spec, summary.spec, spillover.spec],
+    rows: [routed(title), directory.spec, routed(connection), routed(chosenModel), routed(effort), tokens.spec,
+      ...coreSummaryApplies(model.config.connectionKind(details.connection)) ? [threshold.spec, percent.spec] : [], summary.spec, spillover.spec],
   } };
   return { section, picker: directory.picker };
 }

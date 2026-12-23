@@ -1,7 +1,7 @@
 import { computed, effect, signal, untracked } from "@preact/signals-core";
 import { Cancel, type Operations, type Outcome, type OwnerView, type ShellboyData, type ThreadHandle } from "../../data/src";
 import { countFromCut, type CountEvidence } from "./accepted-page";
-import { CAPABILITY_CONFIG, type ConfigEditor } from "./config";
+import { CAPABILITY_CONFIG, readLoadedConnections, type ConfigEditor } from "./config";
 import type { Route } from "./route";
 import type { ReadonlySignal } from "@preact/signals-core";
 
@@ -226,21 +226,7 @@ export class ModelPicker {
   });
   private readonly demand = computed<Demand>(() => {
     const owner = this.data.owner.value, config = this.loaded.value;
-    const definitions = new Map<string, string>();
-    const kinds = new Map<string, "agent" | "http">();
-    const loaded = config?.loaded;
-    const raw = loaded?.values?.connections;
-    if (config && loaded && raw && typeof raw === "object" && !Array.isArray(raw)) {
-      for (const [name, entry] of Object.entries(raw)) {
-        if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-        const { kind, definition_id } = entry as { kind?: unknown; definition_id?: unknown };
-        if (typeof definition_id !== "string" || !definition_id.trim()) continue;
-        if (kind === "agent" || kind === "http" || kind === undefined) {
-          definitions.set(name, definition_id);
-          kinds.set(name, kind ?? "http");
-        }
-      }
-    }
+    const { definitions, kinds } = readLoadedConnections(config?.loaded);
     const configStatus = config?.status ?? "unavailable";
     return { owner, qualified: configStatus === "ready", configStatus, definitions, kinds };
   });
