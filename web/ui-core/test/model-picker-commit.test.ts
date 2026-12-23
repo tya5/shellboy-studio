@@ -183,6 +183,26 @@ describe("accepted lists across openings (#589)", () => {
     expect(shown(reopen(listed(), { ...demand({ provider: "http" }), owner: other }, { ...scope, owner: other }))).toEqual(empty);
   });
 
+  it("never keeps an agent's unconfirmed empty answer for the Thread that uses that agent", () => {
+    const both = demand({ alpha: "http", robot: "agent" });
+    const thread = (id: string, connection: string) => ({ scope: { ...scope, handle: { ...scope.handle, threadId: id } }, settings: { ...settings, connection } });
+    const open = (state: State, { scope, settings }: ReturnType<typeof thread>) => transitionModelPicker(transitionModelPicker(transitionModelPicker(state, { type: "close" }).state,
+      { type: "open", scope }).state, { type: "list", scope, demand: both, settings }).state;
+    const robot = (state: State, { scope, settings }: ReturnType<typeof thread>, ids: string[]) => transitionModelPicker(state,
+      { type: "listed", scope, demand: both, receipt: state.listings!.get("robot")!.receipt, settings, outcome: { ids } }).state;
+    const http = thread("http-thread", "alpha"), agent = thread("agent-thread", "robot");
+
+    const inHttp = robot(open(closedPicker, http), http, []);
+    expect(inHttp.view.choices).toEqual([{ connection: "robot", model: "" }]);
+    expect(shown(open(inHttp, agent))).toEqual({ rows: [], loading: true, errors: [] });
+
+    const kept = robot(open(closedPicker, http), http, ["Sonnet"]);
+    const reread = robot(open(kept, http), http, []);
+    expect(shown(reread).rows).toEqual(["Sonnet"]);
+    expect(shown(open(reread, agent)).rows).toEqual(["Sonnet"]);
+    expect(transitionModelPicker(kept, { type: "accepted", demand: both, connection: "robot", definition: "robot-id", ids: [] }).state).toBe(kept);
+  });
+
   it("uses a list Settings accepted, and keeps an agent's rows while its empty answer is checked", () => {
     const agent = demand({ provider: "agent" });
     const accepted = transitionModelPicker(closedPicker, { type: "accepted", demand: agent, connection: "provider", definition: "provider-id", ids: ["Zulu", "Alpha"] }).state;

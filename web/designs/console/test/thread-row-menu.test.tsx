@@ -248,7 +248,12 @@ describe("Thread row menu and delete", () => {
     act(() => render(treeRow("One"), host));
     const trigger = host.querySelector<HTMLButtonElement>("[aria-haspopup=menu]")!;
     expect(trigger.getAttribute("aria-controls")).toBeTruthy();
+    // happy-dom has no layout; the fixed layer the menu is placed in fills the window.
+    const rects = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.matches(".popover-dismiss-layer") ? new DOMRect(0, 0, 1024, 768) : new DOMRect();
+    });
     await act(async () => { host.querySelector<HTMLElement>("[data-thread-row]")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 123, clientY: 234 })); await Promise.resolve(); });
+    rects.mockRestore();
     const menu = document.body.querySelector<HTMLElement>("[role=menu]")!;
     expect(menu.id).toBe(trigger.getAttribute("aria-controls"));
     expect(menu.getAttribute("aria-labelledby")).toBe(trigger.id);
