@@ -295,7 +295,7 @@ function AppSurface({ context }: { context: DesignContext }) {
     const demand = model.data.trackAwaitingHuman();
     return () => demand.close();
   }, [model.data]);
-  const awaiting = model.data.awaitingHuman.state.value.items;
+  const awaiting = model.data.awaitingRows.value;
   const { groups, demand: childDemand, totalDemand, revealBands, revealParents } = useMemo(() => sidebarTree({ pages: childPages, totals: childTotals, awaiting, pins: pinned, pinIds: pinnedIds,
     listed: listed ?? [], archived: archived ?? [], flat, selected: sidebarSelected, visible: sidebarVisible, closed: closedBands, open: openParents ?? [],
     allMore: list.nextCursor !== undefined, archiveMore: archive.nextCursor !== undefined }),

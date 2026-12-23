@@ -162,6 +162,54 @@ describe("deferred Inbox row refresh IDs", () => {
     } finally { close(); demand.close(); data.stop(); }
   });
 
+  it("keeps a held ID to read when a list-only hint discards its read, and reads it again", async () => {
+    const { t, data } = await setup();
+    const exact = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.list"
+      && (call.args as { thread_ids?: string[] }).thread_ids?.join() === "a";
+    const listOnly = () => t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });
+    try {
+      void data.holdThreadRows(["a"]); await flush();
+      const first = t.calls().filter(exact).at(-1)!;
+      listOnly(); await flush();
+      t.ok(first.id, { items: [summary("a", { title: "discarded" })] }); await flush();
+      expect(data.threadRows.value.has("a")).toBe(false);
+      const again = t.calls().filter(exact).at(-1)!;
+      expect(again.id).not.toBe(first.id);
+      t.ok(again.id, { items: [summary("a", { title: "current" })] }); await flush();
+      expect(data.threadRows.value.get("a")?.title).toBe("current");
+      // Accepted: a later list-only hint has nothing of it left to read.
+      const reads = t.calls().filter(exact).length;
+      listOnly(); await flush();
+      expect(t.calls().filter(exact)).toHaveLength(reads);
+    } finally { data.stop(); }
+  });
+
+  it("reads the awaiting rows with archived Threads and keeps their array while a reread brings equal rows (Studio issue 587)", async () => {
+    const { t, data } = await setup();
+    const awaitingRead = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.list"
+      && (call.args as { awaiting?: string }).awaiting === "human";
+    const demand = data.trackAwaitingHuman();
+    const answer = async (...rows: ReturnType<typeof summary>[]) => {
+      const call = t.calls().filter(awaitingRead).at(-1)!;
+      expect(call.args).toEqual({ order: "created", limit: PAGE_LIMIT, awaiting: "human", archived: "include" });
+      t.ok(call.id, { items: rows }); await flush();
+      return call.id;
+    };
+    const reread = async () => { t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false }); await flush(); };
+    try {
+      await flush();
+      const first = await answer(summary("a", { awaiting_named_count: 1 }));
+      const rows = data.awaitingRows.value;
+      expect(rows.map(row => row.thread_id)).toEqual(["a"]);
+      await reread();
+      expect(await answer(summary("a", { awaiting_named_count: 1 }))).not.toBe(first);
+      expect(data.awaitingRows.value).toBe(rows);
+      await reread();
+      await answer(summary("a", { awaiting_named_count: 1 }), summary("b", { awaiting_named_count: 1, archived_at: "2026-12-01T00:00:00Z" }));
+      expect(data.awaitingRows.value.map(row => row.thread_id)).toEqual(["a", "b"]);
+    } finally { demand.close(); data.stop(); }
+  });
+
   it("reads only the IDs a hold adds", async () => {
     const { t, data, db } = await setup();
     for (const id of ["a", "b", "c"]) db.threads[id] = summary(id);
@@ -996,7 +1044,7 @@ describe("resync, restart and loss", () => {
     } finally { data.stop(); }
   });
 
-  it("keeps the Inbox's row names over a Core restart and clears them for another data directory (Studio issue 590)", async () => {
+  it("keeps held row names over a Core restart and clears them for another data directory (Studio issue 590)", async () => {
     const { t, data } = await setup();
     const answer = (title: string) => {
       const call = t.calls().filter(c => c.command === "thread.list" && (c.args as { thread_ids?: string[] }).thread_ids?.join() === "a").at(-1)!;
@@ -1004,16 +1052,18 @@ describe("resync, restart and loss", () => {
     };
     const owner = (instance_id: string) => ({ state: "connected" as const, info: { protocol_version: 5, instance_id, capabilities: [] } });
     try {
-      const first = data.readActiveRows(["a"]); await flush(); answer("Asker"); await first;
+      const first = data.holdThreadRows(["a"]); await flush(); answer("Asker"); await first;
       t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } });
       t.push({ t: "owner", event: "restarted", owner: owner("i2") }); await flush();
-      expect(data.inboxThreadIds.value).toEqual(["a"]);
+      expect(data.heldThreadIds.value).toEqual(["a"]);
       expect(data.threadRows.value.get("a")?.title).toBe("Asker");
       answer("Renamed"); await flush();
       expect(data.threadRows.value.get("a")?.title).toBe("Renamed");
       t.drop(); t.open(); t.push({ t: "hello", bridge_version: "0.1.0", data_dir: "/other", owner: owner("i3") }); await flush();
-      expect(data.inboxThreadIds.value).toEqual([]);
+      // The hold stays as demand; the row of the other directory is read anew.
       expect(data.threadRows.value.has("a")).toBe(false);
+      answer("Elsewhere"); await flush();
+      expect(data.threadRows.value.get("a")?.title).toBe("Elsewhere");
     } finally { data.stop(); }
   });
 
