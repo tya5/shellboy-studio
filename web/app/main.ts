@@ -1,6 +1,7 @@
 import { EnrolledAnswers } from "../data/src/enrolled-answers";
 import type { EnrolledRequest } from "../data/src/enrolled-transport";
 import { followEnrolledOwner, OwnerSwitch } from "../ui-core/src/owner-switch";
+import { bridgeOpen } from "../ui-core/src/owner-connection";
 import { createLayoutFiles } from "./layout-files";
 import { handOffDownload } from "../data/src/file-links";
 import type { PageFileEffects } from "../data/src/thread-export";
@@ -103,7 +104,7 @@ async function main(): Promise<void> {
     () => owners.session.value?.data, () => { const owner = owners.remote.peek(); if (owner) owners.enableAwaiting(owner); },
     enrolledRequest, endpoint => { for (const deny of denials) deny(endpoint); },
     () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""));
-  effect(() => { if (data.connection.value === "open") void showAuthMode(); });
+  effect(() => { if (bridgeOpen(data)) void showAuthMode(); });
   if (owners) followEnrolledOwner(data, owners);
   const model = new AppModel({
     scheduler,
@@ -137,9 +138,9 @@ async function main(): Promise<void> {
     savePrefs(store, next);
   }
   const themes = customThemes(document.documentElement, prefs, setPrefs);
-  effect(() => { if (data.connection.value === "open") void themes.restore(); });
+  effect(() => { if (bridgeOpen(data)) void themes.restore(); });
   const layoutFiles = createLayoutFiles(prefs.peek().layoutFile, layoutFile => setPrefs({ layoutFile }), async source => (await (DESIGNS.find(design => design.name === prefs.peek().design) ?? DESIGNS[0]!).load()).admitLayout(source));
-  effect(() => { if (data.connection.value === "open") void layoutFiles.restore(); });
+  effect(() => { if (bridgeOpen(data)) void layoutFiles.restore(); });
   const updates = createUpdatePreference(data);
   const context: DesignContext = {
     scheduler: model.scheduler,

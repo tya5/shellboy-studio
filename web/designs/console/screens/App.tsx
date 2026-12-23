@@ -406,13 +406,13 @@ function AppSurface({ context }: { context: DesignContext }) {
     connection.value = transitionAppConnection(connection.peek(), { type: "connection", connection: conn, managedShellShown: managedDesktop && !remote }).state;
   }, [conn, managedDesktop, remote]);
   const chrome = projectAppConnection(connection.value, { connection: conn, launcher, owner: ownerScope(model.data), managedDesktop });
-  const quit = useCallback(() => runQuit(model.data.link, () => connection.peek(), next => { connection.value = next; },
+  const quit = useCallback(() => runQuit(model.data.bridge, () => connection.peek(), next => { connection.value = next; },
     () => isDatabaseStage(model.data.startupStage.peek())), [model]);
   const keepStorage = route.view === "analytics" && route.section === "storage" && (launcher?.maintenance?.phase === "starting" || launcher?.maintenance?.phase === "start_failed");
 
   const rescue = model.data.rescue.value;
   const rescueChat = rescue ? <AppRescue key="rescue" t={t} state={rescue} mainReady={conn === "connected"} scope={model}
-    readRescue={() => model.data.rescue.peek()} send={command => model.data.link.rescueAction(command)}>
+    readRescue={() => model.data.rescue.peek()} send={command => model.data.bridge.rescueAction(command)}>
     {!rescue.closing && rescue.session && rescue.thread && <AppRescueConversation key={JSON.stringify([rescue.session, rescue.thread])}
       main={model} session={rescue.session} thread={rescue.thread} />}
   </AppRescue> : null;
@@ -420,7 +420,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const startup = <AppStartupChrome view={chrome} t={t}
     stage={!ended && chrome.startup?.kind === "progress" ? model.data.startupStage.value : undefined}
     record={!ended && chrome.startup?.kind === "progress" ? model.data.startupProgress.value : null}
-    trouble={!ended && chrome.startup?.kind === "trouble" ? <StartupTroubleshooting key={chrome.startup.launcher.phase} state={chrome.startup.launcher} t={t} dataDir={model.data.dataDir.value} onRetry={() => model.data.link.launcherAction("start")} /> : undefined}
+    trouble={!ended && chrome.startup?.kind === "trouble" ? <StartupTroubleshooting key={chrome.startup.launcher.phase} state={chrome.startup.launcher} t={t} dataDir={model.data.dataDir.value} onRetry={() => model.data.bridge.launcherAction("start")} /> : undefined}
     onQuit={quit} />;
   const rejection = context.layoutFiles?.rejection.value;
   const layoutNotice = rejection && <Notice banner tone="bad" actions={<Button variant="ghost" onClick={() => context.layoutFiles?.reset()}>{t("layout.reset")}</Button>}>

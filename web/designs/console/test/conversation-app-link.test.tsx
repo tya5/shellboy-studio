@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { scopeOf, screenData } from "./fixtures/screen-data";
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { act } from "preact/test-utils";
@@ -13,7 +14,8 @@ import { createRenderer } from "../system/components/Message/markdown";
 
 it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change", "unrelated-focus", "candidate-changed", "candidate-survives", "escaped-bang"] as const)("settles a saved Conversation app action: %s", mode => {
   const host = document.body.appendChild(document.createElement("div"));
-  const owner: AppLinkOwner = { state: "connected", info: { protocol_version: 95, instance_id: "selected", capabilities: [] } };
+  const view = { state: "connected", info: { protocol_version: 95, instance_id: "selected", capabilities: [] } } as const satisfies OwnerState;
+  const owner: AppLinkOwner = scopeOf(view);
   const chosen = { name: "new-board", folderKey: "new-folder" };
   const other = { name: "old-board", folderKey: "old-folder" };
   let activated = false;
@@ -21,8 +23,8 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
   let settle!: (result: LaunchSettlement) => void;
   let resolve!: (result: AppLinkResolution) => void;
   const route = signal<Route>({ view: "conversation", threadId: "lead" });
-  const selectedOwner = signal<OwnerState>(owner);
-  const model = { data: { owner: selectedOwner }, t: signal(translator("en")), selectedId: signal("lead"),
+  const selectedOwner = signal<OwnerState>(view);
+  const model = { data: screenData({ owner: selectedOwner }), t: signal(translator("en")), selectedId: signal("lead"),
     navigate: (next: Route) => { route.value = next; } };
   const commands: Parameters<typeof ConversationAppLinkBinding>[0]["commands"] = {
     resolve(folder, _cancel, accept) {
@@ -92,7 +94,7 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
     if (mode === "owner-change" || mode === "unrelated-focus") {
       const unrelated = [...host.querySelectorAll("button")].find(node => node.textContent === "Other action")!;
       if (mode === "unrelated-focus") unrelated.focus();
-      act(() => { selectedOwner.value = { ...owner, info: { ...owner.info, instance_id: "replacement" } }; });
+      act(() => { selectedOwner.value = { ...view, info: { ...view.info, instance_id: "replacement" } }; });
       expect(candidate()).toBeUndefined();
       expect(document.activeElement).toBe(mode === "owner-change" ? opener : unrelated);
     } else if (mode === "refused" || mode === "expired") {

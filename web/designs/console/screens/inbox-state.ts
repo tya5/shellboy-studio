@@ -1,6 +1,6 @@
 import { formatAge } from "../../../ui-core/src/format";
+import type { OwnerScope } from "../../../ui-core/src/owner-connection";
 import { answerErrorPointer } from "../../../data/src/typed-answer";
-import type { OwnerView } from "../../../data/src";
 import type { PendingAdapter } from "../../../ui-core/src/pending";
 
 type Answer = Awaited<ReturnType<PendingAdapter["answer"]>>;
@@ -12,7 +12,7 @@ export type InboxIntent = InboxAction | { type: "pick" | "discard"; id: string }
   | { type: "moreHuman" | "retryHuman" | "moreRecipients" } | { type: "moreGroup"; name: string };
 type Request = { action: InboxAction };
 export type InboxState = {
-  owner?: OwnerView;
+  owner?: OwnerScope;
   /** The data directory of the owner whose questions are shown (Studio issue 590). */
   directory?: string | undefined;
   picked?: string | undefined;
@@ -35,7 +35,7 @@ export function inboxAges(items: readonly { id: string; askedAt?: string | undef
  * An owner change ends the request and its failure; the person's pick and the question they are answering stay
  * with their row (Studio issue 590). Only another data directory starts over.
  */
-export function transitionInbox(previous: InboxState, owner: OwnerView, directory: string | undefined, event: Event): InboxState {
+export function transitionInbox(previous: InboxState, owner: OwnerScope, directory: string | undefined, event: Event): InboxState {
   const state = previous.owner === owner ? previous
     : previous.owner !== undefined && previous.directory === directory ? { ...previous, owner, request: undefined, failure: undefined }
     : { owner, directory };

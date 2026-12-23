@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { screenData } from "./fixtures/screen-data";
 import { render } from 'preact';
 import { signal } from '@preact/signals-core';
 import { act } from 'preact/test-utils';
@@ -89,9 +90,9 @@ it('binds the saved path to exact pages, renders complete content or refusal, an
   };
   const model: Parameters<typeof InstructionPreview>[0]['model'] = {
     t: signal(t),
-    data: {
+    data: screenData({
       owner: signal({ state: 'connected', info: { instance_id: target.instance, protocol_version: 94, capabilities: ['thread.settings'] } }),
-    },
+    }),
     ops: { threadContext: threadId => ({ owner: { endpoint: "test" }, threadId }), instructionPage: (...args) => {
       const read = reserved;
       reserved = undefined;

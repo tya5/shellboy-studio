@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { screenData } from "./fixtures/screen-data";
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { act } from "preact/test-utils";
@@ -30,7 +31,7 @@ function mountLinks(perform: FileLinkPort["perform"], save: FileLinkPort["save"]
   const model = {
     t: signal(translator("en")), selectedId: signal("lead"), details: signal<ThreadDetails | undefined>(details),
     connection: signal("connected" as const), longReader: signal(undefined), handle: signal(undefined),
-    data: { sidebarOwner: signal("owner"), connectionGeneration: signal(1), pathBrowse: signal(undefined), owner: signal<OwnerState>({ state: "connected", info: { instance_id: "owner", protocol_version: 95, capabilities: [] } }) },
+    data: screenData({ sidebarOwner: signal("owner"), connectionGeneration: signal(1), pathBrowse: signal(undefined), owner: signal<OwnerState>({ state: "connected", info: { instance_id: "owner", protocol_version: 95, capabilities: [] } }) }),
   };
   const port = { perform, save };
   const show = (plan: boolean) => act(() => render(<ConversationFileFeedback model={model} port={port}>

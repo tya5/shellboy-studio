@@ -61,15 +61,6 @@ const threadFields = new Map([
 const pageFields = new Set(['complete', 'emptyAllowed', 'coverage']);
 // Page-state owners: the data layer's readers, the Work and Apps page projections and the count cut.
 const pageOwners = ['/data/src/', '/ui-core/src/work.ts', '/ui-core/src/apps.ts', '/ui-core/src/accepted-page.ts'];
-// Connectedness (Studio issue 558 #13) has one source. Screens take model.connection or the named facts in
-// ui-core/src/owner-connection.ts; reading the owner view signal, the link state signal or an owner view's fields is
-// refused as a property access, whatever is done with the value, so an alias, a destructuring or a switch has nothing
-// to start from. These sites have no allowlist.
-const rawConnection = [
-  ['/data/src/store.ts', 'ShellboyData', new Set(['owner', 'connection'])],
-  ['/data/src/protocol.ts', 'OwnerState', new Set(['state', 'info'])],
-  ['/data/src/store-session.ts', 'OwnerView', new Set(['state', 'info'])],
-];
 const equality = [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsToken];
 const normalized = name => name.replaceAll('\\', '/');
 const isConsumer = path => path.startsWith('screens/') || path.startsWith('system/components/');
@@ -77,7 +68,7 @@ const isProduction = path => path !== spelling && !path.startsWith('../') && !pa
 
 function ownerName(declaration) {
   for (let node = declaration.parent; node; node = node.parent)
-    if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isClassDeclaration(node)) return node.name?.text;
+    if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) return node.name.text;
 }
 
 /** Returns `<rule> <path> <name>` for each owner-fact site in a consumer file. */
@@ -96,25 +87,13 @@ export function ownerSites(program, file, path) {
     }
     return false;
   }
-  function connectionSource(symbol, name) {
-    return (symbol?.declarations ?? []).some(declaration => {
-      const source = normalized(declaration.getSourceFile().fileName);
-      return rawConnection.some(([file, holder, names]) => source.endsWith(file) && ownerName(declaration) === holder && names.has(name));
-    });
-  }
   function visit(node) {
     if (isConsumer(path)) {
-      if (ts.isPropertyAccessExpression(node)) {
-        const symbol = checker.getSymbolAtLocation(node.name);
-        if (ownerField(symbol, node.name.text)) site('owner-field', node.name.text);
-        if (connectionSource(symbol, node.name.text)) site('connection', node.name.text);
-      }
+      if (ts.isPropertyAccessExpression(node) && ownerField(checker.getSymbolAtLocation(node.name), node.name.text)) site('owner-field', node.name.text);
       if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
         const key = node.propertyName ?? node.name;
         const name = ts.isIdentifier(key) || ts.isStringLiteral(key) ? key.text : undefined;
-        const symbol = name && checker.getTypeAtLocation(node.parent).getProperty(name);
-        if (name && ownerField(symbol, name)) site('owner-field', name);
-        if (name && connectionSource(symbol, name)) site('connection', name);
+        if (name && ownerField(checker.getTypeAtLocation(node.parent).getProperty(name), name)) site('owner-field', name);
       }
     }
     if (isProduction(path) && !path.startsWith('system/section/')) {

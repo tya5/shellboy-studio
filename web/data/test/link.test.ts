@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Link, MAX_IN_FLIGHT, MAX_OUTSTANDING } from "../src/link";
 import { FakeTransport, flush } from "./harness";
 
@@ -23,6 +23,23 @@ describe("Link", () => {
     expect(await pending.promise).toEqual({ ok: false, error: {
       kind: "unconfirmed", message: "uncertain", ...(announced ? { operationId: "core-announced" } : {}),
     } });
+  });
+
+  it("sends each named bridge action with the command, arguments and options the screens sent (Studio 558 step 12)", () => {
+    const { t, link } = setup();
+    const call = vi.spyOn(link, "call");
+    const canSend = () => true;
+    void link.studioStorage({ action: "list" });
+    void link.studioStorage({ action: "delete", group: "rescue" });
+    void link.managedMaintenance({ action: "vacuum", intent_id: "intent" }, "core", canSend);
+    void link.setReleasePreference(false);
+    expect(call.mock.calls).toEqual([
+      ["bridge.studio_storage", { action: "list" }, { mutation: false }],
+      ["bridge.studio_storage", { action: "delete", group: "rescue" }, { mutation: true }],
+      ["bridge.managed_maintenance", { action: "vacuum", intent_id: "intent" }, { mutation: true, selectedInstance: "core", canSend }],
+      ["bridge.release_preference.set", { enabled: false }, { mutation: true }],
+    ]);
+    expect(t.calls("bridge.managed_maintenance")[0]).toMatchObject({ selected_instance: "core" });
   });
 
   it("fails fast with not_connected when the socket is closed", async () => {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Cancel, type ShellboyData } from "../../../data/src";
+import { Cancel } from "../../../data/src";
+import { ownerInfo, type ScreenData } from "../../../ui-core/src/owner-connection";
 import type { AppModel } from "../../../ui-core/src/model";
 import type { ConsoleLayout, ConsoleNode, ConsolePart, LayoutApp } from "../../../ui-core/src/layout";
 
@@ -16,7 +17,7 @@ function admit<P extends ConsolePart>(nodes: readonly ConsoleNode<P>[], installe
   });
 }
 
-export function useInstalledLayoutApps(layout: ConsoleLayout, data: ShellboyData, catalogue: AppModel["apps"], enabled: boolean): ConsoleLayout {
+export function useInstalledLayoutApps(layout: ConsoleLayout, data: ScreenData, catalogue: AppModel["apps"], enabled: boolean): ConsoleLayout {
   const groups = useMemo(() => {
     const byThread = new Map<string, Map<string, LayoutApp[]>>();
     for (const app of [...leaves(layout.leftSidebar), ...leaves(layout.rightSidebar), ...leaves(layout.main),
@@ -29,8 +30,7 @@ export function useInstalledLayoutApps(layout: ConsoleLayout, data: ShellboyData
     }
     return byThread;
   }, [layout]);
-  const owner = data.owner.value;
-  const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
+  const instance = ownerInfo(data)?.instance_id ?? undefined;
   const scope = useMemo(() => ({}), [data, groups, enabled]);
   const [publication, setPublication] = useState<{ scope: object; instance: string; installed: ReadonlySet<LayoutApp> }>();
   const retained = publication?.scope === scope && (!instance || publication.instance === instance) ? publication.installed : undefined;

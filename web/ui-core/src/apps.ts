@@ -1,6 +1,7 @@
 // Apps: the list, the open tabs, and what an app's page reports. Tabs live here, so an app keeps
 // running while other views show. Everything an app sends is treated as text from an untrusted page.
 import { computed, signal, type Signal } from "@preact/signals-core";
+import { peekOwnerScope, scopeInfo, type OwnerScope } from "./owner-connection";
 import { Cancel, type Operations, type OpError, type ShellboyData } from "../../data/src";
 import { LIST_READ_SCOPE } from "../../data/src/read-cache";
 import { PageRun } from "../../data/src/page-run";
@@ -32,9 +33,10 @@ export interface AppErrorReport {
 
 export type AppSendState = { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "failed"; message: string };
 
-type OwnerFact = ReturnType<ShellboyData["owner"]["peek"]>;
+type OwnerFact = OwnerScope;
 export type AppLinkTarget = { name: string; folderKey: string };
-export type AppLinkOwner = Extract<OwnerFact, { state: "connected" }>;
+/** The connected owner a link was resolved on; a captured scope. */
+export type AppLinkOwner = OwnerScope;
 export type AppLinkResolution =
   | { kind: "unique"; owner: AppLinkOwner; target: AppLinkTarget }
   | { kind: "duplicate"; owner: AppLinkOwner; candidates: readonly (AppLinkTarget & { title: string; thread: string })[] }
@@ -171,7 +173,7 @@ export class AppsModel {
   more(): Promise<void> { return this.list.peek().canShowMore ? this.catalogue.more() : Promise.resolve(); }
 
   readonly launch = signal<AppLaunchState>();
-  private launchScope?: { cancel: Cancel; name: string; query: string | undefined; malformed: boolean; owner: ReturnType<ShellboyData["owner"]["peek"]>; activate(tab: OpenApp): void };
+  private launchScope?: { cancel: Cancel; name: string; query: string | undefined; malformed: boolean; owner: OwnerScope; activate(tab: OpenApp): void };
 
   leaveLaunch(): void {
     this.launchScope?.cancel.cancel();
@@ -180,7 +182,7 @@ export class AppsModel {
   }
 
   showLaunch(name: string, query: string | undefined, malformed: boolean, activate: (tab: OpenApp) => void): void {
-    const owner = this.data.owner.peek();
+    const owner = peekOwnerScope(this.data);
     const previous = this.launchScope;
     if (previous?.name === name && previous.query === query && previous.malformed === malformed && previous.owner === owner) return;
     this.leaveLaunch();
@@ -209,7 +211,7 @@ export class AppsModel {
 
   private async readLaunchSpec(scope: NonNullable<AppsModel["launchScope"]>, refusal?: LaunchRefusal, allowDirect = false): Promise<void> {
     const out = await this.ops.appsLaunchSpec(scope.name, { cancel: scope.cancel });
-    if (this.launchScope !== scope || this.data.owner.peek() !== scope.owner) return;
+    if (this.launchScope !== scope || peekOwnerScope(this.data) !== scope.owner) return;
     const state = this.launch.peek()!;
     if (!out.ok || out.value.name !== scope.name) {
       this.launch.value = { ...state, busy: false, error: out.ok ? "Invalid app declaration" : out.error.message };
@@ -221,7 +223,7 @@ export class AppsModel {
 
   private async runLaunch(scope: NonNullable<AppsModel["launchScope"]>, values: LaunchValues): Promise<void> {
     const result = await this.admitOpen(scope.name, values, scope.cancel);
-    if (this.launchScope !== scope || this.data.owner.peek() !== scope.owner) return;
+    if (this.launchScope !== scope || peekOwnerScope(this.data) !== scope.owner) return;
     if (result.kind === "accepted") {
       this.launch.value = undefined;
       scope.activate(result.tab);
@@ -233,10 +235,11 @@ export class AppsModel {
   }
 
   async resolveLink(folder: string, cancel: Cancel): Promise<AppLinkResolution> {
-    const owner = this.data.owner.peek();
-    if (owner.state !== "connected" || !owner.info.instance_id) return { kind: "disconnected" } as const;
-    const out = await this.ops.appsResolveLink(folder, { cancel, selectedInstance: owner.info.instance_id });
-    if (cancel.cancelled || owner !== this.data.owner.peek()) return { kind: "retired" } as const;
+    const owner = peekOwnerScope(this.data);
+    const instance = scopeInfo(owner)?.instance_id;
+    if (!instance) return { kind: "disconnected" } as const;
+    const out = await this.ops.appsResolveLink(folder, { cancel, selectedInstance: instance });
+    if (cancel.cancelled || owner !== peekOwnerScope(this.data)) return { kind: "retired" } as const;
     if (out.ok) {
       const name = str(out.value.name);
       const folderKey = str(out.value.folder_key);
@@ -256,8 +259,8 @@ export class AppsModel {
   }
 
   openResolvedLink(owner: AppLinkOwner, target: AppLinkTarget, values: LaunchValues, cancel: Cancel): Promise<LaunchSettlement> {
-    const instance = owner.info.instance_id;
-    return instance && owner === this.data.owner.peek() && !cancel.cancelled
+    const instance = scopeInfo(owner)?.instance_id;
+    return instance && owner === peekOwnerScope(this.data) && !cancel.cancelled
       ? this.admitOpen(target.name, values, cancel, { instance, folderKey: target.folderKey }) : Promise.resolve(retired);
   }
 
@@ -267,12 +270,12 @@ export class AppsModel {
   }
 
   async reload(id: number): Promise<LaunchSettlement> {
-    const owner = this.data.owner.peek();
+    const owner = peekOwnerScope(this.data);
     const tab = this.tabs.peek().find(candidate => candidate.id === id && candidate.owner === owner);
     if (!tab || tab.reloading) return retired;
     this.tabs.value = this.tabs.peek().map(candidate => candidate.id === id ? { ...candidate, reloading: true } : candidate);
     const settled = await this.mint(owner, tab.name, tab.params, undefined, id);
-    if (owner !== this.data.owner.peek() || !this.tabs.peek().some(candidate => candidate.id === id)) {
+    if (owner !== peekOwnerScope(this.data) || !this.tabs.peek().some(candidate => candidate.id === id)) {
       if (settled.kind === "accepted") this.retireViewer(settled.tab);
       return retired;
     }
@@ -286,7 +289,7 @@ export class AppsModel {
   }
 
   private async admitOpen(name: string, values: LaunchValues, cancel?: Cancel, portable?: { instance: string; folderKey: string }): Promise<LaunchSettlement> {
-    const owner = this.data.owner.peek();
+    const owner = peekOwnerScope(this.data);
     let query: string;
     try { query = canonicalQuery(values); }
     catch { return refused("Invalid launch values"); }
@@ -302,14 +305,14 @@ export class AppsModel {
     try {
       if (portable && tab) {
         const checked = await this.ops.appsOpen(name, values, { cancel, selectedInstance: portable.instance }, { ...portable, focusOnly: true });
-        if (owner !== this.data.owner.peek() || cancel?.cancelled) return retired;
+        if (owner !== peekOwnerScope(this.data) || cancel?.cancelled) return retired;
         if (!checked.ok) return this.launchFailure(checked.error);
         if (checked.value.name !== name || checked.value.folder_key !== portable.folderKey) return refused("Studio returned invalid folder validation");
         const existing = find(query);
         return existing?.id === tab.id ? { kind: "accepted", tab: existing } : retired;
       }
       const settled = await this.mint(owner, name, values, cancel, ++this.nextTabId, portable);
-      if (owner !== this.data.owner.peek() || cancel?.cancelled) return retired;
+      if (owner !== peekOwnerScope(this.data) || cancel?.cancelled) return retired;
       if (settled.kind !== "accepted") return settled;
       const existing = find(settled.tab.query ?? "");
       if (existing) return { kind: "accepted", tab: existing };
@@ -330,7 +333,7 @@ export class AppsModel {
   private async mint(owner: OwnerFact, name: string, values: LaunchValues, cancel: Cancel | undefined, id: number, portable?: { instance: string; folderKey: string }): Promise<LaunchSettlement> {
     const out = await (portable ? this.ops.appsOpen(name, values, { cancel, selectedInstance: portable.instance }, portable)
       : this.ops.appsOpen(name, values, { cancel }));
-    if (cancel?.cancelled || owner !== this.data.owner.peek()) return retired;
+    if (cancel?.cancelled || owner !== peekOwnerScope(this.data)) return retired;
     if (!out.ok) return this.launchFailure(out.error);
     const url = str(out.value.url);
     if (!url) return refused("Studio returned no address");
@@ -347,7 +350,7 @@ export class AppsModel {
         if (got.value.archived_at) made.threadState = "archived";
       } else if (got.error.kind === "owner") made.threadState = "missing";
     }
-    return !cancel?.cancelled && owner === this.data.owner.peek() ? { kind: "accepted", tab: made } : retired;
+    return !cancel?.cancelled && owner === peekOwnerScope(this.data) ? { kind: "accepted", tab: made } : retired;
   }
 
   /**
@@ -367,8 +370,8 @@ export class AppsModel {
     let selectedInstance: string | undefined;
     if (op === "file.read") {
       const tab = this.tabs.peek().find(tab => appTabKey(tab.name, tab.query) === key);
-      const owner = this.data.owner.peek();
-      selectedInstance = owner.state === "connected" && tab?.owner === owner ? owner.info.instance_id ?? undefined : undefined;
+      const owner = peekOwnerScope(this.data);
+      selectedInstance = tab?.owner === owner ? scopeInfo(owner)?.instance_id ?? undefined : undefined;
       session = tab?.viewerSession;
       if (!session || !selectedInstance) return { ok: false, error: { code: "file_unavailable", message: "Viewer launch is no longer current" } };
     }
@@ -380,9 +383,10 @@ export class AppsModel {
   }
 
   private retireViewer(tab: OpenApp): void {
-    const owner = this.data.owner.peek();
-    if (tab?.viewerSession && tab.owner === owner && owner.state === "connected" && owner.info.instance_id) {
-      void this.ops.appsCall(tab.name, "file.retire", {}, { selectedInstance: owner.info.instance_id }, tab.viewerSession);
+    const owner = peekOwnerScope(this.data);
+    const instance = scopeInfo(owner)?.instance_id;
+    if (tab?.viewerSession && tab.owner === owner && instance) {
+      void this.ops.appsCall(tab.name, "file.retire", {}, { selectedInstance: instance }, tab.viewerSession);
     }
   }
 

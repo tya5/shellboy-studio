@@ -1,11 +1,12 @@
 import { computed, effect, signal } from "@preact/signals-core";
-import type { ShellboyData } from "../data/src";
+import { bridgeOpen, type ScreenData } from "../ui-core/src/owner-connection";
 
-export function createUpdatePreference({ releaseNotice, link }: Pick<ShellboyData, "releaseNotice" | "link">) {
+export function createUpdatePreference(data: ScreenData) {
+  const { releaseNotice, bridge } = data;
   const pending = signal<object | null>(null);
   const failed = signal(false);
   const dispose = effect(() => {
-    if (link.connection.value !== "open") {
+    if (!bridgeOpen(data)) {
       pending.value = null;
       failed.value = false;
     }
@@ -15,11 +16,11 @@ export function createUpdatePreference({ releaseNotice, link }: Pick<ShellboyDat
     failed,
     dispose,
     async setEnabled(enabled: boolean) {
-      if (pending.peek() || !releaseNotice.peek() || link.connection.peek() !== "open") return;
+      if (pending.peek() || !releaseNotice.peek() || !bridgeOpen(data)) return;
       const request = {};
       pending.value = request;
       failed.value = false;
-      const reply = await link.call("bridge.release_preference.set", { enabled }, { mutation: true }).promise;
+      const reply = await bridge.setReleasePreference(enabled);
       if (pending.peek() !== request) return;
       const result = reply.ok && reply.response.ok ? reply.response.result : null;
       failed.value = !result || typeof result !== "object" || !("enabled" in result) || typeof result.enabled !== "boolean";

@@ -2,7 +2,7 @@ import { batch } from "@preact/signals-core";
 import { useEffect, useState } from "preact/hooks";
 import type { OwnerContext, ThreadContext } from "../../../data/src";
 import { pageContinuationBlock } from "../../../data/src/page-run";
-import type { ShellboyData } from "../../../data/src/store";
+import type { ScreenData } from "../../../ui-core/src/owner-connection";
 import type { DesignContext } from "../../../ui-core/src";
 import { ownerPageState } from "../../../ui-core/src/accepted-page";
 import { ThreadGroup } from "../system/components/ThreadGroup";
@@ -11,7 +11,7 @@ import { Section } from "../system/section/Section";
 interface AwaitingBinding {
   owner: OwnerContext;
   label: string;
-  data?: ShellboyData;
+  data?: ScreenData;
   signInNeeded?: boolean;
   refresh?(): void;
   open(thread: ThreadContext): void;
