@@ -24,14 +24,24 @@ function createOwner() {
     event.preventDefault();
     event.stopImmediatePropagation();
     active.close();
-    (visibleFocusTarget(active.returnFocus()) ?? (scope ? tabStops(scope).find(node => !active.slot.contains(node)) : null))?.focus();
   };
   return {
     escape,
+    /**
+     * The one place that decides where the focus goes when a layer closes, whoever closed it (Escape, a choice, its
+     * caller): a close that leaves the focus nowhere (the focused control went with the layer) gives it to the layer's
+     * return target, or else to the first stop of its open modal. A focus the person moved elsewhere stays there.
+     */
     register(child: Child) {
       const entry = { ...child, scope: child.slot.closest(modalSelector) };
       layers.push(entry);
-      return () => { const index = layers.indexOf(entry); if (index !== -1) layers.splice(index, 1); };
+      return () => {
+        const index = layers.indexOf(entry);
+        if (index !== -1) layers.splice(index, 1);
+        if (document.activeElement && document.activeElement !== document.body) return;
+        const scope = entry.scope?.matches(modalSelector) ? entry.scope : null;
+        (visibleFocusTarget(entry.returnFocus()) ?? (scope ? tabStops(scope).find(node => !entry.slot.contains(node)) : null))?.focus();
+      };
     },
     retire(dialog: HTMLDialogElement) {
       for (const child of [...layers].reverse()) if (dialog.contains(child.slot)) child.close();

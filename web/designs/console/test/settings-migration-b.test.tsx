@@ -112,6 +112,22 @@ it("loads the configured connection on open, restores focus on Escape, and stage
   expect(onSave).toHaveBeenCalledExactlyOnceWith(current);
 }));
 
+it("returns the focus to the chooser's trigger after a choice, also while the save blocks it (#595)", () => mount(async (host, draw) => {
+  const modelList = vi.fn<ModelList>(async args => ({ ok: true, source: fixtureSource, value: { api: "responses", connection: args!.connection!, models: ["saved", "next"] } }));
+  const browse = modelLists(signal(catalogOwner), modelList);
+  const saving = signal(false);
+  const Chooser = () => <ConnectionModelBinding readConnections={() => ["first"]} browse={browse} readChoice={() => current} t={t}
+    label="Default model" saving={saving.value} onSave={() => { saving.value = true; }} />;
+  draw(<Chooser />);
+  click(button(host, "first / saved"));
+  await act(async () => {});
+  click(button(host, "first / next"));
+  expect(host.querySelector(".model-picker-list")).toBeNull();
+  const trigger = button(host, `first / saved: ${t("activity.actionPending")}`);
+  expect(trigger.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(trigger);
+}));
+
 it("names the blocked Settings chooser without adding a trigger caption", () => mount((host, draw) => {
   const modelList = vi.fn<ModelList>();
   const browse = modelLists(signal(catalogOwner), modelList);
