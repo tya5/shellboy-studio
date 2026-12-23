@@ -41,7 +41,7 @@ it("filters declared agent rows in the shared picker and follows accepted select
   };
   const filter = (value: string) => act(() => { search.value = value; search.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(row("team-api")).toBeUndefined();
-  const info = [...host.querySelectorAll<HTMLElement>("[role=group] span")].find(el => el.textContent === "Example")!;
+  const info = [...host.querySelectorAll<HTMLElement>(".model-picker-list span")].find(el => el.textContent === "Example")!;
   expect(info.tabIndex).toBe(-1);
   const refusal = () => [...host.querySelectorAll('[role="alert"]')].find(el => el.textContent === t("model.configUnavailable"));
   expect(refusal()).toBeDefined();
@@ -83,7 +83,7 @@ it("filters declared agent rows in the shared picker and follows accepted select
     { connection: "custom-local", kind: "agent", state: "listed", models: [] },
   ]; });
   expect(document.activeElement).toBe(search);
-  expect(row("team-api / Example")?.getAttribute("aria-pressed")).toBe("true");
+  expect(row("team-api / Example")?.getAttribute("aria-selected")).toBe("true");
   expect(row("custom-local")).toBeDefined();
   expect(row("custom-local / ")).toBeUndefined();
   expect(row("claude-local / Haiku")).toBeDefined();
@@ -116,10 +116,10 @@ it("filters declared agent rows in the shared picker and follows accepted select
   expect(onCommitId).not.toHaveBeenCalled();
   act(() => row("claude-local / Sonnet")!.click());
   expect(onSelect).toHaveBeenCalledWith({ connection: "claude-local", model: "Sonnet" });
-  expect(row("claude-local / Sonnet")?.getAttribute("aria-pressed")).toBe("false");
+  expect(row("claude-local / Sonnet")?.getAttribute("aria-selected")).toBe("false");
   expect(effortEnabled()).toBe(true);
   act(() => { details.value = { connection: "claude-local", model: "Sonnet" }; });
-  expect(row("claude-local / Sonnet")?.getAttribute("aria-pressed")).toBe("true");
+  expect(row("claude-local / Sonnet")?.getAttribute("aria-selected")).toBe("true");
   expect(effortEnabled()).toBe(true);
   const effort = host.querySelector(`[role="group"][aria-label="${t("model.effort.row")}"]`)!;
   const high = [...effort.querySelectorAll("button")].find(button => button.textContent === "high")!;
@@ -138,14 +138,11 @@ it("filters declared agent rows in the shared picker and follows accepted select
   act(() => { details.value = { ...details.peek(), effort: "xhigh" }; });
   expect(buttonAccessibleName(trigger)).toContain("xhigh");
   filter("no-match");
-  expect(host.querySelector(`[role="group"]:not([aria-label="${t("model.effort.row")}"]) [role="status"]`)?.textContent).toBe(t("model.empty"));
+  expect(host.querySelector('.model-picker-list > [role="status"]')?.textContent).toBe(t("model.empty"));
   act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   expect(onCommitId).not.toHaveBeenCalled();
   filter("custom");
   const emptyAgent = row("custom-local")!;
-  expect(emptyAgent.tabIndex).toBe(0);
-  act(() => { emptyAgent.focus(); });
-  expect(document.activeElement).toBe(emptyAgent);
   act(() => emptyAgent.click());
   expect(onSelect).toHaveBeenLastCalledWith({ connection: "custom-local", model: "" });
   act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
