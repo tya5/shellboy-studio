@@ -264,6 +264,11 @@ export class ReadLifecycle<C> {
   private readonly events: (Event<C> | ImageOffer<C>)[] = [];
   constructor(private readonly publish: (state: Lifecycle<C>, accepted?: C) => void) {}
 
+  /** An accepted cut that a committed row may edit now: no read in flight, none invalidated or failed. */
+  get imageReady(): boolean {
+    return !this.processing && imageCut(this.state) !== undefined;
+  }
+
   summaryImage(prepare: ImageOffer<C>["prepare"]): boolean {
     return !this.processing && this.enqueue({ type: "offer-summary-image", prepare }) === true;
   }
