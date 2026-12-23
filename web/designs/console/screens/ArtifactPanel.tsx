@@ -19,6 +19,7 @@ import { artifactReadIn, selectedArtifactVersion, transitionArtifactRead, transi
 
 import { Markdown } from "../system/components/Message";
 import { ImageViewerHost, ImageViewerOpener } from "../system/components/ImageViewer";
+import { ownerInfo } from "../../../ui-core/src/owner-connection";
 
 const media = (mime: string | null) => mime?.split(";", 1)[0]?.trim().toLowerCase();
 function artifactIcon(mime: string | null): IconRole {
@@ -31,7 +32,7 @@ export function useArtifactReveal(files: ArtifactFiles, active: boolean, owner: 
   const scope = useMemo(() => ({}), [files, active, owner]);
   const [state, setState] = useState<ArtifactRead<ArtifactRevealPlatform | null>>();
   useEffect(() => {
-    if (!active || owner.state !== "connected") return;
+    if (!active || !ownerInfo(owner)) return;
     const abort = new AbortController();
     const request = { scope };
     setState(state => transitionArtifactRead(state, { type: "request", request }));
@@ -267,7 +268,7 @@ export function ArtifactDetail({ model, platform }: { model: AppModel; platform:
   const reveal = useRevealAction(model.data.artifactFiles, owner, target, localPlatform);
   const mime = action?.kind === "preview" ? action.mime : undefined;
   const contentScope = useMemo(() => ({}), [model, owner, thread, artifact, version?.version, action?.kind, mime]);
-  const preview = usePreview(model.data.artifactFiles, contentScope, owner.state === "connected" ? target : undefined, mime);
+  const preview = usePreview(model.data.artifactFiles, contentScope, ownerInfo(owner) ? target : undefined, mime);
   const [open, setOpen] = useState<ArtifactRead<boolean>>();
   const intent = (event: DetailIntent) => {
     switch (event.type) {

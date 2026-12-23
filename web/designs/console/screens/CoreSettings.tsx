@@ -4,7 +4,7 @@ import { useContext, useEffect, useRef } from "preact/hooks";
 import { coreWorkKey } from "../../../data/src/store";
 import type { WorkItem } from "../../../data/src/protocol";
 import { formatRoute, type AppModel } from "../../../ui-core/src";
-import { SUBJECT_READY, subjectState } from "../../../ui-core/src/accepted-page";
+import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import { Button } from "../system/components/Button";
 import { GuideCopy } from "../system/components/GuideCopy";
 import { Icon } from "../system/components/Icon";
@@ -20,6 +20,8 @@ import { coreWorkState, transitionCoreSettings, type CoreSettingsEvent, type Cor
 import { protocolRefusalText } from "./StartupTroubleshooting";
 import { AppQuit } from "./AppConnection";
 import { isDatabaseStage, type QuitView } from "./app-connection-state";
+import { ownerInfo } from "../../../ui-core/src/owner-connection";
+import { coreWorkView } from "../../../ui-core/src/core-work";
 
 const coreHref = formatRoute({ view: "settings", section: "core" });
 
@@ -31,10 +33,11 @@ export function coreState(model: { t: CoreSettingsInput["t"]; data: Pick<CoreSet
   const connecting = link === "connecting" || link === "open" && owner.state === "unknown";
   const lifecycle = model.data.launcher.value;
   const stage = model.data.startupStage.value;
-  const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
+  const info = ownerInfo(owner);
+  const instance = info?.instance_id ?? undefined;
   const managed = !!instance && lifecycle?.phase === "running" && lifecycle.instance_id === instance;
   const phase = lifecycle?.phase === "starting" || lifecycle?.phase === "stopping" ? lifecycle.phase
-    : owner.state === "connected" ? "running" : connecting ? "connecting"
+    : info ? "running" : connecting ? "connecting"
     : lifecycle?.phase === "failed" ? "failed" : stage && !lifecycle ? "starting" : "stopped";
   const label = t(`core.${phase}`);
   const stageLabel = phase === "starting" && stage ? `${t(stage === "database_migration" ? "core.migrating" : isDatabaseStage(stage) ? "core.checking" : "core.stage")} (${stage})` : undefined;
@@ -115,7 +118,7 @@ export function CoreSettingsView({ view, heading, exitOpener, opener, returnExit
   const { instance, managed, lifecycle, label, stageLabel, allowed, desktop, current, error, canStart, canStop } = facts;
   const { confirmExit, restartStamp } = state;
   const feedback = state.feedback && ("key" in state.feedback ? t(state.feedback.key) : state.feedback.owner === facts.owner ? state.feedback.message : undefined);
-  const rows = current?.rows ?? [];
+  const work = coreWorkView(current, error);
   const workState = coreWorkState(facts, state);
   const { busy, available, refused } = workState;
   const pageBlock = workState.pageBlock && t(workState.pageBlock);
@@ -156,20 +159,18 @@ export function CoreSettingsView({ view, heading, exitOpener, opener, returnExit
       <div>{t("core.pendingScope")}</div>
       {!managed && <div>{t("setup.restartExternal")}</div>}
     </>}
-    {allowed && instance && (rows.length || current?.complete || error || showWorkStatus) ? <>
+    {allowed && instance && (work.shown || showWorkStatus) ? <>
       {error && <Notice tone="bad">{error}</Notice>}
-      <Section t={t} subject="core-work" spec={{ title: t("core.work"), rows: workRows(rows, true),
-        state: subjectState({ loaded: rows.length > 0, firstLoading: !current?.complete && !error, error: error || undefined,
-          emptyAllowed: !rows.length, readiness: "ready" }),
+      <Section t={t} subject="core-work" spec={{ title: t("core.work"), rows: workRows(work.rows, true), state: work.state,
       }} />
-      {!error && current && !current.complete && showWorkStatus && <p role="status">{t("core.partial")}</p>}
+      {!error && work.partial && showWorkStatus && <p role="status">{t("core.partial")}</p>}
     </> : null}
     {desktop && quit && confirmExit ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("launcher.exit")} close={{ label: t("core.cancel"), placement: "footer", focus: "initial" }} onClose={() => onIntent({ type: "cancelExit" })} getReturnFocusTarget={returnExitFocus} footerActions={<Button variant="warn" onClick={() => onIntent({ type: "exit" })}>{t("launcher.exit")}</Button>}>
       <p>{t("launcher.exitScope")}</p>
     </WorkSheet> : null}
     {restartStamp ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("launcher.restart")} close={{ label: t("core.cancel"), focus: "initial" }} onClose={() => onIntent({ type: "cancelRestart" })} committedReturn getReturnFocusTarget={returnRestartFocus}>
-      <div>{t("core.interrupted")}</div><div>{t("core.rule")}</div>{current?.rows.length ? <Section t={t} subject="core-work" spec={{ title: t("core.work"), rows: workRows(current.rows, false), state: SUBJECT_READY }} /> : null}
-      {current && !current.complete ? <div>{t("core.partial")}</div> : null}
+      <div>{t("core.interrupted")}</div><div>{t("core.rule")}</div>{work.rows.length ? <Section t={t} subject="core-work" spec={{ title: t("core.work"), rows: workRows(work.rows, false), state: SUBJECT_READY }} /> : null}
+      {work.partial ? <div>{t("core.partial")}</div> : null}
       <Button variant="primary" disabled={!!confirmationBlock} reasonSlot disabledReason={confirmationBlock ?? ""} onClick={() => onIntent({ type: "confirmRestart" })}>{t("launcher.restart")}</Button>
     </WorkSheet> : null}
   </>;

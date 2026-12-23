@@ -8,6 +8,7 @@ import { formatBytes, type AppModel, type Translate } from "../../../ui-core/src
 import { qualifiedResource, type ReadState } from "../../../ui-core/src/insights";
 import { Button } from "../system/components/Button";
 import { StorageReview } from "./StorageActions";
+import { ownerInfo } from "../../../ui-core/src/owner-connection";
 
 export function ManagedMaintenance({ model, action, label, children, fallback }: {
   model: AppModel; action: MaintenanceAction; label: string; children: ComponentChildren; fallback: ComponentChildren;
@@ -65,7 +66,7 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
       if (status === "superseded") setRefused("refused");
     }
   }, [pending, status]);
-  const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
+  const instance = ownerInfo(owner)?.instance_id;
   const managed = !!instance && lifecycle?.phase === "running" && lifecycle.instance_id === instance
     && enabled;
   const available = managed && qualifiedResource(storage) !== undefined;
@@ -111,7 +112,7 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
       {refused ? <p role="status">{t(refused === "uncertain" ? "storage.maintenanceResult.unknown" : "storage.maintenanceUnavailable")}</p> : null}
       {operation ? <MaintenanceResult t={t} operation={operation} /> : null}
       {operation?.phase === "start_failed" && lifecycle && (lifecycle.phase === "failed" || lifecycle.phase === "exited")
-        && owner.state !== "connected" ? <>
+        && !ownerInfo(owner) ? <>
           {lifecycle.startup_diagnostic && <p>{lifecycle.startup_diagnostic}</p>}
           <Button variant="ghost" onClick={() => {
             if (isCurrent()) start();

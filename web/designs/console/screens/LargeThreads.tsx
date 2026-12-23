@@ -13,11 +13,12 @@ import { WorkSheet } from "../system/components/WorkSheet";
 import { StorageConsultForm } from "./StorageActions";
 import { largeThreadsConsultText } from "../../../ui-core/src/large-threads-consult";
 import { CommittedFocusScope, createCommittedFocusReturn, visibleFocusTarget } from "../system/focus";
+import { ownerInfo } from "../../../ui-core/src/owner-connection";
 
 export function LargeThreads({ model, onBack }: { model: AppModel; onBack(): void }) {
-  const owner = model.data.owner.value;
-  const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
-  const epoch = owner.state === "connected" ? owner.info.operation_epoch : undefined;
+  const owner = ownerInfo(model.data.owner.value);
+  const instance = owner?.instance_id;
+  const epoch = owner?.operation_epoch;
   const t = model.t.value;
   return model.data.coreManagement.value && instance && epoch
     ? <LargeThreadsBinding key={JSON.stringify([instance, epoch])} model={model} instance={instance} epoch={epoch} onBack={onBack} />
@@ -27,8 +28,8 @@ export function LargeThreads({ model, onBack }: { model: AppModel; onBack(): voi
 
 function LargeThreadsBinding({ model, instance, epoch, onBack }: { model: AppModel; instance: string; epoch: string; onBack(): void }) {
   const current = () => {
-    const owner = model.data.owner.peek();
-    return model.data.coreManagement.peek() && owner.state === "connected" && owner.info.instance_id === instance && owner.info.operation_epoch === epoch;
+    const owner = ownerInfo(model.data.owner.peek());
+    return model.data.coreManagement.peek() && !!owner && owner.instance_id === instance && owner.operation_epoch === epoch;
   };
   const [focusReturn] = useState(createCommittedFocusReturn);
   const [review] = useState(() => new LargeThreadReview(model.ops, model.data.listHint, instance, epoch, current));

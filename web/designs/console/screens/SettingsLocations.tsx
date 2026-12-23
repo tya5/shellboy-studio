@@ -6,6 +6,7 @@ import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 
 import { Section } from "../system/section/Section";
 import type { PropertyRowSpec } from "../system/section/spec";
+import { ownerInfo } from "../../../ui-core/src/owner-connection";
 
 interface Row { settingId: string; label: string }
 export function SettingsLocations({ model, config, data }: { model: AppModel; config: Row; data: Row }) {
@@ -22,8 +23,9 @@ function useLocationRow({ model, row, owner, locations, kind, path }: { model: A
   const [feedback, setFeedback] = useState<{ owner: OwnerView; locations?: OwnerLocations; message: string }>();
   const revealPending = useRef<{ owner: OwnerView; locations?: OwnerLocations }>();
   const message = feedback?.owner === owner && feedback.locations === locations ? feedback.message : "";
-  const instance = owner.state === "connected" ? owner.info.instance_id : null;
-  const epoch = owner.state === "connected" ? owner.info.operation_epoch : null;
+  const info = ownerInfo(owner);
+  const instance = info ? info.instance_id : null;
+  const epoch = info ? info.operation_epoch : null;
   const current = () => model.data.owner.peek() === owner && model.data.ownerLocations.peek() === locations;
   const local = model.data.localReveal.value && instance && epoch;
   const reveal = () => {
@@ -42,7 +44,7 @@ function useLocationRow({ model, row, owner, locations, kind, path }: { model: A
       });
   };
   return { family: "property", id: kind, ...row,
-    value: path ? { kind: "path", path } : { kind: "scope", name: t(owner.state !== "connected" ? "common.notReadable" : locations ? "common.notReported" : "common.loading") },
+    value: path ? { kind: "path", path } : { kind: "scope", name: t(!info ? "common.notReadable" : locations ? "common.notReported" : "common.loading") },
     editor: path ? { kind: "location", path, current, reveal: local ? reveal : undefined } : undefined,
     feedback: message ? { kind: "status", message } : undefined,
   };

@@ -30,7 +30,9 @@ export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "co
         publish(feedback(action, { ok: false, error: { message: model.t.value("recovery.agentFailure.refused") } }));
         return;
       }
-      const id = details.ok ? details.value.run_id : undefined;
+      // The Run read at press, through the same projection as the selected Thread's controls (Studio 558 #5).
+      const run = details.ok ? threadControls({ threadId: row.thread_id, summary: row, detail: details.value, ownerId: undefined }).stopRun : undefined;
+      const id = run && "runId" in run ? run.runId : undefined;
       if (!id) {
         const result = verb === "retry" && !details.ok ? details : { ok: false, error: { message: model.t.value(verb === "stop" ? "action.stopRefused" : "action.retryNoRun") } };
         publish(feedback(action, result));
