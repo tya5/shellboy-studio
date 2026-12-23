@@ -308,7 +308,12 @@ describe("Desktop navigation", () => {
 });
 
 describe("Thread model picker", () => {
-  it("changes the model after an index-only notification without reopening the Thread (#586)", async () => {
+  // Every list-only mark names no Thread yet retires the open row's settings proof: index, retention, or both.
+  it.each([
+    ["index-only", { index_changed: true }],
+    ["retention-only", { index_changed: false, retention_changed: true }],
+    ["index and retention", { index_changed: true, retention_changed: true }],
+  ] as const)("changes the model after an %s notification without reopening the Thread (#586)", async (_mark, marks) => {
     const next = "index-refresh-model";
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead",
       capabilities: ["history.window", "thread.settings", "config.edit", "events.thread_summary"], configure(db) {
@@ -331,7 +336,7 @@ describe("Thread model picker", () => {
       await listed.promise;
       holdExact = true;
       const exact = t.request("thread.list", ({ args }) => (args as { thread_ids?: string[] }).thread_ids?.includes("lead") === true);
-      await act(() => t.push({ t: "changed", thread_ids: [], list: true, index_changed: true, config_changed: false }));
+      await act(() => t.push({ t: "changed", thread_ids: [], list: true, config_changed: false, ...marks }));
       // Use the exact owner reply, not a generic list refresh or picker reopen, as the settings basis.
       const read = await exact;
       const accepted = db.answer(read);

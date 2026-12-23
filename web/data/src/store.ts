@@ -1294,9 +1294,10 @@ export class ShellboyData {
           // Retain the displayed facts, but let reads launched after this hint qualify them again.
           this.listFactGeneration++;
           for (const entry of this.entries.values()) entry.publishDetail(entry.observation.peek(), this.readQualificationEpoch);
-          // Index completion carries no Thread IDs. Requalify only the open Threads,
-          // whose saved settings require an exact row rather than a list page.
-          if (f.index_changed && !f.retention_changed && this.entries.size) void this.refresher.requestFresh("open-rows");
+          // A list-only mark (index, retention or both) names no Thread, yet retires every open row's proof.
+          // Requalify the open Threads, whose saved settings require an exact row rather than a list page;
+          // a row retention removed comes back missing, which the exact read admits.
+          if (this.entries.size) void this.refresher.requestFresh("open-rows");
         }
         if (keyed) this.deletionHint.value = { ids: f.thread_ids };
         this.invalidateResourceCuts(f.index_changed === true, f.retention_changed === true);

@@ -142,3 +142,39 @@ it("shows a renamed title in the Settings row from the summary after-image, with
   expect(titleRow().textContent).toContain(after.title);
   f.model.dispose(); f.data.stop();
 });
+
+// #586: a list-only mark names no Thread yet retires the open row's saved-settings proof. The Thread tab's
+// settings action shares that proof with the model picker and the header rename, so it must recover too.
+it.each([
+  ["retention-only", { index_changed: false, retention_changed: true }],
+  ["index and retention", { index_changed: true, retention_changed: true }],
+] as const)("renames from the Thread tab after a %s notification without reopening the Thread (#586)", async (_mark, marks) => {
+  const row = summary("lead", { title: "Title before", detail_revision: 1 });
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["events.thread_summary", "thread.settings"],
+    ownerResponds: call => call.command !== "thread.set", configure(db) {
+      db.threads = { lead: row };
+      db.details.lead = details("lead", { title: row.title, detail_revision: 1 });
+      const answer = db.answer.bind(db);
+      db.answer = call => call.command === "thread.list" && (call.args as { thread_ids?: string[] }).thread_ids?.includes("lead")
+        ? { ok: true, result: { items: [row], change_cursor: activeCursor(1) } } : answer(call);
+    } });
+  const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
+  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, setPrefs() {}, submitToken: async () => true };
+  host = document.body.appendChild(document.createElement("div"));
+  const titleRow = () => host!.querySelector<HTMLElement>('[data-setting-id="thread.title"]')!;
+  const ready = signalArrival(() => f.data.threadRows.value.get("lead") && f.model.handle.value?.captureSavedSettings() ? true : undefined);
+  await act(async () => { render(<App context={context} />, host!); f.model.setPanelTab("thread"); await ready.promise; });
+  const exact = f.t.request("thread.list", ({ args }) => (args as { thread_ids?: string[] }).thread_ids?.includes("lead") === true);
+  await act(async () => { f.t.push({ t: "changed", thread_ids: [], list: true, config_changed: false, ...marks }); await flush(); });
+  // The exact owner reply is the settings basis, not a list page or a reopen.
+  const read = await exact;
+  const answered = f.db.answer(read);
+  if (!answered.ok) throw new Error("Fixture refused the exact Thread read");
+  await act(async () => { f.t.ok(read.id, answered.result); await flush(); });
+  act(() => titleRow().querySelector("button")!.click());
+  const input = host!.querySelector<HTMLInputElement>("dialog[open] input")!;
+  act(() => { input.value = "Title after"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { host!.querySelector<HTMLButtonElement>('dialog[open] button[type="submit"]')!.click(); await flush(); });
+  expect(f.t.calls("thread.set").map(call => call.args)).toEqual([{ thread_id: "lead", title: "Title after" }]);
+  f.model.dispose(); f.data.stop();
+});
