@@ -31,19 +31,21 @@ export function EffortRow({ value, label, labels, disabled, disabledReason, onSe
   const row = useRef<HTMLDivElement>(null);
   const editing = draft !== undefined;
   const custom = !isPreset(value);
+  /** Leaving the field gives the focus to the Other segment only if the field had it. */
+  const refocus = useRef(false);
+  const leave = () => { refocus.current = !!row.current?.contains(document.activeElement); setDraft(undefined); };
   // Escape leaves the field first; the popup is the next layer.
-  useFloatingSurface(editing, row.current, () => setDraft(undefined), () => null);
-  const wasEditing = useRef(false);
+  useFloatingSurface(editing, row.current, leave, () => null);
   useLayoutEffect(() => {
     if (editing) row.current?.querySelector("input")?.focus();
-    else if (wasEditing.current) row.current?.querySelector<HTMLElement>("button:last-of-type")?.focus();
-    wasEditing.current = editing;
+    else if (refocus.current) row.current?.querySelector<HTMLElement>("button:last-of-type")?.focus();
+    refocus.current = false;
   }, [editing]);
   return <div class="model-picker-effort-row" ref={row}><span class="model-picker-effort-label">{label}</span>
     {editing ? <Field ariaLabel={`${label}: ${labels.other}`} placeholder={labels.other} value={draft} onInput={event => setDraft(event.currentTarget.value)} onKeyDown={event => {
       if (event.key !== "Enter" || isImeKeydown(event)) return;
       const next = draft.trim();
-      if (next && !disabled) { setDraft(undefined); onSelect(next); }
+      if (next && !disabled) { leave(); onSelect(next); }
     }} /> : <ButtonGroup label={label}>
       {PRESETS.map((preset, index) => <PickerChoice key={preset || "default"} label={presetLabels(labels)[index]!} blocked={disabled} reason={disabledReason} pressed={value === preset} onClick={() => onSelect(preset)} />)}
       <PickerChoice label={custom ? value : labels.other} blocked={disabled} reason={disabledReason} pressed={custom} onClick={() => setDraft(custom ? value : "")} />

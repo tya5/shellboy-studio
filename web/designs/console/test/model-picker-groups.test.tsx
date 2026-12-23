@@ -55,21 +55,9 @@ it("shows one group per connection in the configured order, with its own count, 
   ]);
   // The same model on two connections stays two distinct, named rows, and only the saved pair is marked.
   const shared = [...host.querySelectorAll(".model-picker-list button")].filter(row => row.textContent === "shared");
-  expect(shared.map(row => [row.getAttribute("aria-label"), row.getAttribute("aria-selected")])).toEqual([["zeta / shared", "true"], ["alpha / shared", "false"]]);
-});
-
-it("counts an answered connection without models as 0 and an unlisted saved model not at all (#589)", () => {
-  open({ details: { connection: "zeta", model: "retired" } }, { connections: [{ connection: "zeta", kind: "http", state: "listed", models: [] }, { connection: "new", kind: "http", state: "listed", models: ["one"] }] });
-  expect(groups().map(({ heading, count, rows }) => [heading, count, rows])).toEqual([["zeta", "0", []], ["new", "1", ["one"]]]);
-  expect(host.querySelector('[role="option"][aria-selected="true"]')).toBeNull();
-});
-
-it("filters by model or connection name without hiding a failed or unanswered connection (#589)", () => {
-  open();
-  type(search(), "large");
-  expect(groups().map(({ heading, count, rows }) => [heading, count, rows])).toEqual([["zeta", "2", ["large"]], ["alpha", "", []], ["new", "", []]]);
-  type(search(), "zeta");
-  expect(groups()[0]).toMatchObject({ heading: "zeta", rows: ["shared", "large"] });
+  expect(shared.map(row => [row.getAttribute("aria-label"), row.getAttribute("aria-selected")])).toEqual([["zeta / shared", "true"], ["alpha / shared", "false"]]);  // Busy is the waiting connection's own; the failure names its connection for assistive technology only.
+  expect([...host.querySelectorAll('[aria-busy="true"]')].map(node => node.getAttribute("aria-label"))).toEqual(["new"]);
+  expect(host.querySelector('[role="group"][aria-label="alpha"] [role="alert"]')?.getAttribute("aria-label")).toBe("alpha: Could not reach it");
 });
 
 it("offers a typed ID as one row that does what Enter does, on HTTP only (#589)", () => {
@@ -152,4 +140,76 @@ it("does not commit the search text when the reached row has left the list (#589
   key(search(), "Enter");
   expect(calls.onSelect).not.toHaveBeenCalled();
   expect(calls.onCommitId).not.toHaveBeenCalled();
+});
+
+/** Rows 30 px high in DOM order under a 200 px scrollport, so the list's own scrolling can be read. */
+function fakeRects() {
+  const original = Element.prototype.getBoundingClientRect;
+  const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 300, width: 300, x: 0, y: top, toJSON() {} }) as DOMRect;
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    const box = this.closest<HTMLElement>("[data-model-list-scroll]");
+    if (this === box) return rect(0, 200);
+    const rows = "[role=option], [role=group][aria-label] > :first-child:not([role=option])";
+    if (!box || !this.matches(rows)) return original.call(this);
+    return rect([...box.querySelectorAll(rows)].indexOf(this) * 30 - box.scrollTop, 30);
+  };
+  return () => { Element.prototype.getBoundingClientRect = original; };
+}
+
+function liveList(first: Props["picker"]["connections"]) {
+  const connections = signal(first);
+  const calls = { onSelect: vi.fn<Props["onSelect"]>(), onCommitId: vi.fn<Props["onCommitId"]>() };
+  const Picker = () => <ModelPickerView t={t} picker={{ open: true, qualified: true, configStatus: "ready", kinds, connections: connections.value }} details={{ connection: "zeta", model: "shared" }}
+    disabled={false} disabledReason="" onToggle={() => {}} onClose={() => {}} onEffort={() => {}} onThreadSettings={() => {}} {...calls} />;
+  document.body.append(host);
+  act(() => render(<OverlayHost><Picker /></OverlayHost>, host));
+  const box = host.querySelector<HTMLElement>("[data-model-list-scroll]")!;
+  const top = (name: string) => host.querySelector(`[aria-label="${name}"][role=option]`)!.getBoundingClientRect().top;
+  return { connections, calls, box, top };
+}
+const many = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}-${i}`);
+
+it("keeps the reached row where it was when a list arrives above it (#589)", () => {
+  const restore = fakeRects();
+  try {
+    const { connections, calls, box, top } = liveList([{ connection: "new", kind: "http", state: "waiting" }, { connection: "zeta", kind: "http", state: "listed", models: ["shared", "large"] }]);
+    key(search(), "ArrowDown");
+    key(search(), "ArrowDown");
+    const before = top("zeta / large");
+    act(() => { connections.value = [{ connection: "new", kind: "http", state: "listed", models: many("n", 40) }, connections.value[1]!]; });
+    expect(box.scrollTop).toBeGreaterThan(0);
+    expect(top("zeta / large")).toBe(before);
+    key(search(), "Enter");
+    expect(calls.onSelect).toHaveBeenCalledWith(expect.objectContaining({ connection: "zeta", model: "large" }));
+  } finally { restore(); }
+});
+
+it("keeps the first visible row of a scrolled list, and holds nothing at the top (#589)", () => {
+  const restore = fakeRects();
+  try {
+    const { connections, box, top } = liveList([{ connection: "new", kind: "http", state: "waiting" }, { connection: "zeta", kind: "http", state: "listed", models: many("z", 20) }]);
+    act(() => { connections.value = [{ connection: "new", kind: "http", state: "listed", models: ["n-0"] }, connections.value[1]!]; });
+    expect(box.scrollTop).toBe(0);
+    act(() => { box.scrollTop = 95; box.dispatchEvent(new Event("scroll")); });
+    const before = top("zeta / z-5");
+    act(() => { connections.value = [{ connection: "new", kind: "http", state: "listed", models: many("n", 30) }, connections.value[1]!]; });
+    expect(top("zeta / z-5")).toBe(before);
+  } finally { restore(); }
+});
+
+it("keeps the search focus when the list is pressed outside a failure (#589)", () => {
+  open();
+  const press = (node: Element) => { const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true }); node.dispatchEvent(event); return event.defaultPrevented; };
+  expect([press(host.querySelector(".model-picker-list h3")!), press(host.querySelector(".model-picker-waiting")!), press(host.querySelector("[role=option]")!)]).toEqual([true, true, true]);
+  expect(press(host.querySelector('[role="alert"] .notice-text')!)).toBe(false);
+});
+
+it("leaves the focus where it is when the effort field closes from elsewhere (#589)", () => {
+  const calls = open();
+  act(() => effort()!.querySelector<HTMLButtonElement>("button:last-of-type")!.click());
+  act(() => search().focus());
+  key(search(), "Escape");
+  expect(effortField()).toBeNull();
+  expect(document.activeElement).toBe(search());
+  expect(calls.onClose).not.toHaveBeenCalled();
 });

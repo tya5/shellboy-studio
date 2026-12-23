@@ -2817,7 +2817,7 @@ const ja: Record<MessageKey, string> = {
   "model.connection": "接続先",
   "model.search": "モデルを検索",
   "model.models": "モデル",
-  "model.effort": "推論の深さ（任意）",
+  "model.effort": "推論の強さ（任意）",
   "model.effort.row": "推論の強さ",
   "model.effort.default": "既定",
   "model.effort.other": "その他",

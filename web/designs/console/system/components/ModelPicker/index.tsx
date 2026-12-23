@@ -5,7 +5,6 @@ import { MonitorPopover } from "../MonitorPopover";
 import { Notice } from "../Notice";
 import { ConnectionModelList, modelLabel, type ConnectionModel } from "./ConnectionModelList";
 import { EffortRow } from "./EffortControl";
-import { isReading } from "./model-groups";
 
 type Details = ConnectionModel & { effort?: string | null };
 
@@ -46,9 +45,8 @@ export function ModelPickerView({ t, picker, details, disabled, disabledReason, 
   return <MonitorPopover className="model-picker-anchor" triggerVariant="ghost" label={takesEffort ? `${modelLabel(details)} · ${effortText}` : modelLabel(details)}
     content={<><span class="model-picker-name" data-icon-label="">{modelLabel(details)}</span>{takesEffort && <span class="model-picker-effort" data-icon-label="">{effortText}</span>}<Icon role="composer.modelMenu" size="small" /></>}
     open={picker.open} onToggle={onToggle} onClose={onClose} panelClass="model-picker" panelLabel={t("model.change")}>
-      <ConnectionModelList t={t} connections={unavailable ? picker.connections.filter(entry => !isReading(entry)) : picker.connections} unknown={details.connection && !kind ? details : undefined}
-        typedConnection={!locked && kind === "http" ? details.connection : undefined} selected={details} canCommit={!locked} disabledReason={lockReason} onSelect={onSelect}
-        onCommitId={(id, connection) => { if (picker.kinds.get(connection ?? details.connection) === "http") onCommitId(id, connection); }}
+      <ConnectionModelList t={t} list={{ purpose: "thread", connections: picker.connections, selected: details, selectedKind: kind, locked, catalogueUnavailable: unavailable }}
+        canCommit={!locked} disabledReason={lockReason} onSelect={onSelect} onCommitId={onCommitId}
         pickerNotice={picker.error ? <Notice tone="bad">{picker.error.kind === "owner" ? picker.error.message : t(picker.error.kind === "changed" ? "config.targetExpired" : "model.submitSettingsUnavailable")}</Notice>
           : lockReason ? <Notice tone={unavailable ? "bad" : "wait"}>{lockReason}</Notice> : null} />
       <EffortRow label={t("model.effort.row")} value={details.effort ?? ""} labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }} disabled={locked || !kind} disabledReason={lockReason} onSelect={onEffort} />

@@ -35,7 +35,7 @@ function SettingsPicker() {
   const [open, setOpen] = useState(true);
   const [choice, select] = useState<{ connection: string; model: string }>(models[0]);
   return <ModelChooser label="Change default model" trigger={`${choice.connection} / ${choice.model}`} open={open} onToggle={() => setOpen(!open)} onClose={() => setOpen(false)}>
-    <ConnectionModelList t={t} connections={listed} selected={choice} onSelect={select} />
+    <ConnectionModelList t={t} list={{ purpose: "default", connections: listed, selected: choice }} onSelect={select} />
   </ModelChooser>;
 }
 

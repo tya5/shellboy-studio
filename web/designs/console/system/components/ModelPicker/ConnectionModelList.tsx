@@ -1,5 +1,5 @@
 import { isImeKeydown, type Translate } from "../../../../../ui-core/src";
-import { catalogueCount, type ConnectionCatalogue } from "../../../../../ui-core/src/model-picker";
+import { projectModelList, type ModelListSource, type ModelOption } from "../../../../../ui-core/src/model-list";
 import type { ComponentChildren, JSX } from "preact";
 import { useContext, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ownedScrollport } from "../../owned-scrollport";
@@ -12,24 +12,20 @@ import { MenuRow } from "../Menu";
 import { MonitorPopover } from "../MonitorPopover";
 import { Notice } from "../Notice";
 import { countFact } from "../StableValue";
-import { isBareAgent, isReading, modelGroups, type ConnectionModel } from "./model-groups";
 
-export type { ConnectionModel } from "./model-groups";
+export type ConnectionModel = { connection: string; model: string };
 export const modelLabel = ({ connection, model }: ConnectionModel) => model ? `${connection} / ${model}` : connection;
 
-const rowKey = ({ connection, model }: ConnectionModel) => JSON.stringify([connection, model]);
-/** A pressed row does not take the focus from the search field, where the arrow keys work. */
-const keepSearchFocus = (event: MouseEvent) => { if ((event.target as Element).closest("[role=option]")) event.preventDefault(); };
+/** A press anywhere in the list but on a failure keeps the focus in the search field, where the keys work. */
+const keepSearchFocus = (event: MouseEvent) => { if (!(event.target as Element).closest("[role=alert]")) event.preventDefault(); };
+/** The rows that can hold the place, with their keys: options by DOM id, a connection's heading by its group. */
+const holdable = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>("[role=option], [role=group][aria-label] > :first-child:not([role=option])")]
+  .map(node => ({ node, key: node.getAttribute("role") === "option" ? node.id : `heading:${node.parentElement!.getAttribute("aria-label")}` }));
 
-/** The searchable list of both pickers: one group per connection, independent of the operation that uses a choice. */
-export function ConnectionModelList({ t, connections, unknown, typedConnection, selected, canCommit = true, disabledReason, onSelect, onCommitId, pickerNotice }: {
+/** The searchable list of both pickers. ui-core projects it; this draws it and owns the keys and the position. */
+export function ConnectionModelList({ t, list: input, canCommit = true, disabledReason, onSelect, onCommitId, pickerNotice }: {
   t: Translate;
-  connections: readonly ConnectionCatalogue[];
-  /** The saved pair while its connection's kind is unknown: shown, but not a choice. */
-  unknown?: ConnectionModel | undefined;
-  /** The connection a typed ID goes to when nothing matches; absent where typed IDs are not allowed. */
-  typedConnection?: string | undefined;
-  selected: ConnectionModel;
+  list: ModelListSource;
   canCommit?: boolean;
   disabledReason?: string | undefined;
   onSelect: (choice: ConnectionModel) => void;
@@ -38,63 +34,80 @@ export function ConnectionModelList({ t, connections, unknown, typedConnection, 
   pickerNotice?: ComponentChildren;
 }) {
   const [query, setQuery] = useState("");
-  /** The row the arrow keys reached. It survives a new list, and typing clears it. */
+  /** The key of the row the arrow keys reached. It survives a new list, and typing clears it. */
   const [active, setActive] = useState<string>();
-  const list = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  /** The row that holds the person's place and its offset in the scrollport, as last drawn or scrolled. */
+  const held = useRef<{ key: string; offset: number; active: boolean }>();
+  const shown = useRef({ active, hasNotice: !!pickerNotice });
   const listId = useId();
   const locale = useContext(SectionLanguage)?.value;
-  const groups = modelGroups(connections, query, typedConnection);
-  const choices = groups.flatMap(group => group.choices);
-  const activeIndex = choices.findIndex(choice => rowKey(choice) === active);
-  const rowId = (index: number) => `${listId}-${index}`;
-  // The person moves by the arrow keys; the Notice that answers their Enter takes height from the list.
-  useLayoutEffect(() => {
-    if (activeIndex >= 0) ownedScrollport("models", list.current)?.reveal(list.current?.querySelectorAll("[role=option]")[activeIndex]);
-  }, [active, !pickerNotice]);
-  const firstReading = groups.find(({ entry }) => isReading(entry));
-  const empty = !choices.length && !firstReading && !unknown && (query.trim() || !groups.length);
-  /** The sole matching connection takes the ID. Otherwise it names none, so it follows the current connection. */
-  const commit = (text: string) => {
-    const id = text.trim();
-    if (!id || !canCommit || !onCommitId) return;
-    const targets = modelGroups(connections, id).filter(group => group.choices.length);
-    onCommitId(id, targets.length === 1 ? targets[0]!.entry.connection : undefined);
+  const view = projectModelList({ ...input, query });
+  const activeIndex = view.options.findIndex(option => option.key === active);
+  const idOf = (key: string) => `${listId}-${encodeURIComponent(key)}`;
+  const activeId = active === undefined ? undefined : idOf(active);
+  const firstReading = view.groups.find(group => group.reading);
+  const capture = () => {
+    const box = root.current;
+    if (!box) return;
+    const top = box.getBoundingClientRect().top;
+    const nodes = holdable(box);
+    const row = active !== undefined ? nodes.find(row => row.key === activeId)
+      : box.scrollTop > 0 ? nodes.find(row => row.node.getBoundingClientRect().bottom > top) : undefined;
+    held.current = row && { key: row.key, offset: row.node.getBoundingClientRect().top - top, active: active !== undefined };
   };
-  const typedGroup = groups.find(group => group.typed);
-  const choose = (choice: ConnectionModel) => typedGroup ? commit(choice.model) : onSelect(choice);
+  // One owner of the position (native anchoring is off): when the groups change, the held row keeps its offset.
+  useLayoutEffect(() => {
+    const box = root.current, scrollport = ownedScrollport("models", box);
+    if (!box || !scrollport) return;
+    const hold = held.current;
+    if (hold && hold.active === (active !== undefined) && (!hold.active || hold.key === activeId)) {
+      const node = holdable(box).find(row => row.key === hold.key)?.node;
+      const moved = node ? node.getBoundingClientRect().top - box.getBoundingClientRect().top - hold.offset : 0;
+      if (Math.abs(moved) >= 0.5) scrollport.setTop(box.scrollTop + moved);
+    }
+    // The person moved by the arrow keys, or the Notice that answers their Enter took height from the list.
+    if (activeIndex >= 0 && (shown.current.active !== active || shown.current.hasNotice !== !!pickerNotice))
+      scrollport.reveal(holdable(box).find(row => row.key === activeId)?.node);
+    shown.current = { active, hasNotice: !!pickerNotice };
+    capture();
+  });
+  const commit = (intent = view.commit) => { if (intent && canCommit && onCommitId) onCommitId(intent.id, intent.connection); };
+  const choose = ({ typed, connection, model }: ModelOption) => typed ? commit() : onSelect({ connection, model });
   const onKeyDown = (event: JSX.TargetedKeyboardEvent<HTMLInputElement>) => {
     if (isImeKeydown(event)) return;
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     if (step && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
-      const from = activeIndex >= 0 ? activeIndex : step > 0 ? -1 : choices.length;
-      const next = choices[Math.min(Math.max(from + step, 0), choices.length - 1)];
-      setActive(next && rowKey(next));
+      const from = activeIndex >= 0 ? activeIndex : step > 0 ? -1 : view.options.length;
+      setActive(view.options[Math.min(Math.max(from + step, 0), view.options.length - 1)]?.key);
     } else if (event.key === "Enter" && !event.repeat) {
       event.preventDefault();
-      if (active === undefined) return commit(event.currentTarget.value);
+      // The field can hold text the list has not drawn yet (input and Enter in one task); Enter commits what it holds.
+      const text = event.currentTarget.value;
+      if (active === undefined) return commit(text === query ? view.commit : projectModelList({ ...input, query: text }).commit);
       // The reached row can leave the list. Enter then does nothing; it never commits the search text instead.
       if (activeIndex < 0) setActive(undefined);
-      else if (canCommit) choose(choices[activeIndex]!);
+      else if (canCommit) choose(view.options[activeIndex]!);
     }
   };
+  const { informational } = view;
   return <>
-    <Field ariaLabel={t("model.search")} placeholder={t("model.search")} leading={<Icon role="thread.search" size="small" />} value={query} onInput={event => { setQuery(event.currentTarget.value); setActive(undefined); }} onKeyDown={onKeyDown}
-      role="combobox" autoComplete="off" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeIndex >= 0 ? rowId(activeIndex) : undefined} />
+    <Field ariaLabel={t("model.search")} placeholder={t("model.search")} leading={<Icon role="thread.search" size="small" />} value={query} onKeyDown={onKeyDown}
+      onInput={event => { setQuery(event.currentTarget.value); setActive(undefined); held.current = undefined; }}
+      role="combobox" autoComplete="off" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="true" aria-controls={listId}
+      aria-activedescendant={activeIndex >= 0 ? activeId : undefined} />
     <div class="model-picker-results">
-      <div class="model-picker-list" data-model-list-scroll ref={list} id={listId} role="listbox" tabIndex={-1} aria-label={t("model.models")} onMouseDown={keepSearchFocus} aria-busy={!!firstReading || undefined}>
-        {unknown && <section><ListDivider label={unknown.connection} /><span class="model-picker-text">{unknown.model || unknown.connection}</span></section>}
-        {groups.map(group => {
-          const { entry, typed } = group;
-          return <section key={entry.connection} role="group" aria-label={entry.connection}>
-            {!isBareAgent(entry) && <ListDivider label={entry.connection} count={countFact(catalogueCount(entry))} counting={isReading(entry)} locale={locale} />}
-            {entry.state === "failed" && <Notice tone="bad">{typeof entry.error === "string" ? entry.error : t(entry.error.reason)}</Notice>}
-            {isReading(entry) && <div class="model-picker-waiting" {...(group === firstReading ? { role: "status", "aria-label": t("common.loading") } : {})}><LoadingCount rowPlaceholder onRaised /></div>}
-            {group.choices.map(choice => { const index = choices.indexOf(choice); return <MenuRow key={typed ? "typed" : choice.model} label={choice.model || choice.connection} name={modelLabel(choice)} blocked={!canCommit} reason={disabledReason}
-              option={{ id: rowId(index), active: index === activeIndex, checked: choice.connection === selected.connection && choice.model === selected.model }} onClick={() => choose(choice)} />; })}
-          </section>;
-        })}
-        {empty && <span class="model-picker-text" role="status">{t("model.empty")}</span>}
+      <div class="model-picker-list" data-model-list-scroll ref={root} id={listId} role="listbox" tabIndex={-1} aria-label={t("model.models")} onMouseDown={keepSearchFocus} onScroll={capture}>
+        {informational && <section><ListDivider label={informational.connection} /><span class="model-picker-text">{informational.model || informational.connection}</span></section>}
+        {view.groups.map(group => <section key={group.connection} role="group" aria-label={group.connection} aria-busy={group.reading || undefined}>
+          {group.heading && <ListDivider label={group.connection} count={countFact(group.count)} counting={group.reading} locale={locale} />}
+          {group.failure !== undefined && <Notice tone="bad" label={`${group.connection}: ${typeof group.failure === "string" ? group.failure : t(group.failure.reason)}`}>{typeof group.failure === "string" ? group.failure : t(group.failure.reason)}</Notice>}
+          {group.reading && <div class="model-picker-waiting" {...(group === firstReading ? { role: "status", "aria-label": t("common.loading") } : {})}><LoadingCount rowPlaceholder onRaised /></div>}
+          {group.options.map(option => <MenuRow key={option.key} label={option.model || option.connection} name={modelLabel(option)} blocked={!canCommit} reason={disabledReason}
+            option={{ id: idOf(option.key), active: option.key === active, checked: option.selected }} onClick={() => choose(option)} />)}
+        </section>)}
+        {view.empty && <span class="model-picker-text" role="status">{t("model.empty")}</span>}
       </div>
       {pickerNotice}
     </div>
