@@ -47,10 +47,15 @@ function viewportCommitted(snapshot: WindowAcceptedSnapshot) {
   }
 }
 // Every frame the scroller schedules, counted for the idle check (Studio 592); the browser still runs them.
-const scrollerFrames = { scheduled: 0 };
+// `outstanding` is the frames scheduled and neither run nor cancelled yet.
+const scrollerFrames = { scheduled: 0, outstanding: 0 };
 const countingScheduler = { ...browserScheduler, frame: (callback: (timestamp: number) => void) => {
+  let open = true;
+  const close = () => { if (open) { open = false; scrollerFrames.outstanding--; } };
   scrollerFrames.scheduled++;
-  return browserScheduler.frame(callback);
+  scrollerFrames.outstanding++;
+  const cancel = browserScheduler.frame(timestamp => { close(); callback(timestamp); });
+  return () => { close(); cancel(); };
 } };
 render(<main class="convo" style="height:100dvh"><SchedulerContext.Provider value={countingScheduler}>
   <WindowedScroll model={f.model} win={win} onViewportCommitted={viewportCommitted}

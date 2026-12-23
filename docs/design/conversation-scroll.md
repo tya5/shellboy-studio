@@ -33,9 +33,16 @@ and `../development/scroll-verification.md` for reproducible evidence and limits
   anchor, and it is replaced only when one of them differs. A correction is the
   argument of one write pass and comes back as that pass's target; it is never
   part of the frame. Rows, and a Work group's frame, heading and members,
-  register through refs with one lifetime per mounted key, so a render that
-  changes nothing does not observe them again: a new ResizeObserver
-  observation always delivers once and would start another pass.
+  register through refs with one lifetime per slot set, so a render that
+  keeps the slots does not observe them again: a new ResizeObserver
+  observation always delivers once and would start another pass. The slot set
+  is rebuilt when one of its inputs changes, and Conversation passes a new
+  `isItemAbsent` on every render of its saved items (for example a new
+  `model.shells` map with the same content). Then every row and Work group
+  registers again and the cut is published with the same keys: one more pass,
+  then quiet. The trailing content is outside the slots and not observed; its
+  size changes are measured through this registration, so a stable predicate
+  needs another way to observe the trailing content first.
 
 ## Opt-in viewport trace (#467)
 

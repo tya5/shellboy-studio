@@ -108,6 +108,10 @@ jobs:
           npm --prefix web run build
           cargo +"$OWNER_RUST" build --locked --bin shellboy-studio
           python3 tools/tail-e2e.py --core "$SHELLBOY_BIN" --studio target/debug/shellboy-studio --chrome "$CHROME_BIN"
+      # Owner-free, so it runs beside the tail check on the same runner (no macOS run): reading position and idle frames (#592).
+      - name: Run the append anchor and idle-frame check in headless Chrome
+        if: runner.os == 'Linux'
+        run: node tools/append-anchor-e2e.mjs "$(command -v google-chrome)"
       - name: Build and smoke desktop AppImage
         if: runner.os == 'Linux' && inputs.linux_appimage
         env:
