@@ -16,7 +16,7 @@ async function scope({ github, context, allOses }) {
     });
     for (const run of runs) {
       if (run.id === context.runId || run.head_sha !== context.sha || run.status !== 'completed' ||
-          run.conclusion !== 'success' || run.run_attempt !== 1 ||
+          run.conclusion !== 'success' ||
           run.head_repository?.id !== context.payload.repository.id ||
           !['push', 'workflow_dispatch'].includes(run.event)) continue;
       const jobs = await github.paginate(actions.listJobsForWorkflowRun, {
