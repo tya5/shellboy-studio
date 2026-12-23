@@ -21,6 +21,12 @@ type View = ReturnType<typeof projectAppConnection>;
 /** What the band slot shows, chosen by `bandNotice`; `details` is the Startup details body for a setup warning or diagnostic. */
 export type BandNoticeView = { fact?: BandNotice | undefined; dismiss?: (() => void) | undefined; details?: ComponentChildren };
 
+/**
+ * The status bar's connection status text (Studio issues 590, 603): the one visible place of a lost connection. An action
+ * blocked only by it names it through Button `blockedBy`. One footer is mounted at a time (desktop or phone), so it is unique.
+ */
+export const CONNECTION_STATUS_ID = "app-connection-status";
+
 export function AppConnectionFooter({ view: { status, refusal }, t, coreStatus, panelToggle, phone = false, band: { fact, dismiss, details } = {} }: { view: View; t: Translate; coreStatus?: ComponentChildren; panelToggle?: ComponentChildren; phone?: boolean; band?: BandNoticeView }) {
   const extent = useShellExtent<HTMLElement>("block");
   const id = useId();
@@ -32,7 +38,7 @@ export function AppConnectionFooter({ view: { status, refusal }, t, coreStatus, 
   const close = () => setAnchor(null);
   const connected = status === "connected";
   const label = t(`conn.${status}`);
-  const mark = <StatusMark feedback status={connected ? "completed" : status === "disconnected" || status === "mismatch" ? "recovery" : "waiting"} label={label} />;
+  const mark = <StatusMark feedback status={connected ? "completed" : status === "disconnected" || status === "mismatch" ? "recovery" : "waiting"} label={label} wordId={CONNECTION_STATUS_ID} />;
   const guidance = connected ? null : status === "mismatch" ? refusal && protocolRefusalText(refusal, t) : t(`conn.guidance.${status}`);
   const setup = (onClick?: () => void) => <a class="nav-link" href={formatRoute({ view: "setup" })} onClick={onClick}>{t("setup.openConnection")}</a>;
   const releaseNotes = (onClick?: () => void) => <a class="nav-link" href="https://github.com/tya5/shellboy-studio/releases" onClick={onClick}>{t("conn.releaseNotes")}</a>;
