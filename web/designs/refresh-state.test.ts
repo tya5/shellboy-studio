@@ -25,7 +25,7 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "ui-core/src/insights.ts": [7, "read scheduling; bucket ranking marked stale only for other bounds or a failure; storage cleanup decides from the last accepted read through qualifiedResource (#532)"],
   "ui-core/src/large-threads-consult.ts": [1, "own `stale`: the list changed since a manual cut, no read in flight"],
   "ui-core/src/large-threads.ts": [11, "own `stale`: the list changed since a manual cut, no read in flight"],
-  "ui-core/src/model.ts": [6, "sidebar unread seeding and sender cache (not display); message body reads; reply settlement waits for an accepted page"],
+  "ui-core/src/model.ts": [3, "message body reads; reply settlement waits for an accepted page"],
   "ui-core/src/panel-decisions.ts": [1, "For you coverage (threadDecisions, #558 A5): the human list reads only before its first accepted page or for an explicit More (#530)"],
   "ui-core/src/shell-activity.ts": [4, "shell output body reads and placement scheduling, not page refresh"],
   "ui-core/src/window.ts": [1, "message body read completeness"],
