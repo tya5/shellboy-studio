@@ -71,7 +71,8 @@ interface ListPages {
 }
 
 type HintKind = "owner" | "data";
-export type PageTransport = "unavailable" | "available" | "owner-replaced";
+/** `owner-replaced`: a new instance of the same data directory; `owner-moved`: another data directory (Studio issue 590). */
+export type PageTransport = "unavailable" | "available" | "owner-replaced" | "owner-moved";
 export interface HintWatch extends Handle { cool(): void }
 
 export interface Handle {
@@ -1433,6 +1434,8 @@ export class ShellboyData {
         return;
       case "announcement":
         batch(() => {
+          // The bridge serves one data directory, so another one arrives as a new hello with another data_dir.
+          const moved = next.identity === "replaced" && this.session.peek().dataDir !== next.state.dataDir;
           this.session.value = next.state;
           this.invalidateDeletePreviews();
           this.clearSessionReads();
@@ -1449,7 +1452,7 @@ export class ShellboyData {
           }
           if (next.identity === "replaced") {
             this.discardSessionPreviews("owner_restarted");
-            this.requalifyOwnerIndex();
+            this.requalifyOwnerIndex(moved);
           }
           if (next.identity !== "replaced") this.invalidateChildReads();
           if (next.unavailable) {
@@ -1457,7 +1460,7 @@ export class ShellboyData {
             this.discardSessionPreviews("owner_unreachable");
           }
           if (next.restarted) this.discardSessionPreviews("owner_restarted");
-          this.publishPageTransport(next.identity === "replaced" ? "owner-replaced" : this.canRead() ? "available" : "unavailable");
+          this.publishPageTransport(next.identity === "replaced" ? moved ? "owner-moved" : "owner-replaced" : this.canRead() ? "available" : "unavailable");
         });
         if (!next.refreshTracked) return;
         break;
@@ -1484,7 +1487,7 @@ export class ShellboyData {
     this.markAllStale();
   }
 
-  private requalifyOwnerIndex(): void {
+  private requalifyOwnerIndex(moved: boolean): void {
     this.indexOwnerEpoch = this.readQualificationEpoch;
     this.listFactGeneration++;
     this.markListsStale();
@@ -1493,10 +1496,20 @@ export class ShellboyData {
     delete this.bandDemand.pinned;
     // Leased list rows and child totals stay on screen. The new epoch
     // disqualifies old receipts and requires fresh counts.
-    this.retainedRows.clear();
-    this.threadRowsSig.value = new Map();
-    this.inboxIdHold?.release(); this.inboxIdHold = undefined;
-    this.inboxThreadIdsSig.value = [];
+    if (moved) {
+      this.retainedRows.clear();
+      this.threadRowsSig.value = new Map();
+      this.inboxIdHold?.release(); this.inboxIdHold = undefined;
+      this.inboxThreadIdsSig.value = [];
+      return;
+    }
+    // Same data directory (Studio issue 590): rows a screen holds or a cut selects stay until the new
+    // instance's read replaces or removes them; the resync reads each of them again. The new generation
+    // lets any new row replace a kept one. The rest of the cache goes now, so nothing deleted meanwhile
+    // stays unread in it.
+    const selected = this.rowSelection();
+    for (const id of [...this.retainedRows.keys()]) if (!selected.has(id)) this.retainedRows.delete(id);
+    this.threadRowsSig.value = new Map([...this.threadRowsSig.peek()].filter(([id]) => selected.has(id)));
   }
 
   private retireOwnerIndex(): void {

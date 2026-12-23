@@ -42,7 +42,7 @@ type CutEdit<C> = { revise: (value: C) => C; edits?: ReadonlyMap<string, Display
 type ImageEdit<C> = { value: C; edits?: ReadonlyMap<string, DisplayLease | undefined> };
 type ImageOffer<C> = { type: "offer-summary-image"; prepare: (value: C) => ImageEdit<C> | undefined };
 type Event<C> =
-  | { type: "demand"; request: Request<C>; replace?: boolean; newScope?: boolean; available?: boolean; warm?: boolean }
+  | { type: "demand"; request: Request<C>; replace?: boolean; newScope?: boolean; keep?: boolean; available?: boolean; warm?: boolean }
   | { type: "reply"; demand: Demand<C>; result: ReadResult<C> }
   | { type: "cancel"; unavailable?: boolean }
   /** `keep`: an owner-wide display run keeps its cut, stale, over a replaced instance (Studio issue 590). */
@@ -98,7 +98,8 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
   switch (event.type) {
     case "demand": {
       if (event.request.admits && !event.request.admits(next)) { finish(event.request); break; }
-      if (event.newScope) { detach(); drop(); update({ mode: stepMode(next.mode, event.available === false ? "bind-offline" : "bind") }); }
+      // A kept run's cut stays over its rebinding, stale until the new binding's accepted read (Studio issue 590).
+      if (event.newScope) { detach(); if (event.keep && next.cut) update({ invalidated: true }); else drop(); update({ mode: stepMode(next.mode, event.available === false ? "bind-offline" : "bind") }); }
       if (event.available && next.mode.readiness !== "ready") update({ mode: stepMode(next.mode, "ready") });
       if (event.warm && next.mode.attachment === "cooled") {
         update({ mode: stepMode(next.mode, "warm") });
