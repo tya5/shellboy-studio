@@ -1,19 +1,19 @@
 import { fixtureSource } from "../../../data/test/read-session";
 // @vitest-environment happy-dom
-import { signal } from "@preact/signals";
+import { signal, type ReadonlySignal } from "@preact/signals";
 import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import type { LauncherState, Outcome, OwnerView, WorkItem } from "../../../data/src";
 import { type AppModel, translator } from "../../../ui-core/src";
 import { readConfigFacts } from "../../../ui-core/src/config";
+import { ModelPicker } from "../../../ui-core/src/model-picker";
 import { CoreSettings, coreState } from "../screens/CoreSettings";
 import { AppQuit } from "../screens/AppConnection";
 import type { QuitView } from "../screens/app-connection-state";
-import { ConnectionModelBinding, ModelCatalogView } from "../system/components/ModelPicker/ConnectionModelBinding";
+import { ConnectionModelBinding } from "../system/components/ModelPicker/ConnectionModelBinding";
 import { SettingsShareBinding, SettingsShareView } from "../screens/SettingsShare";
 import { coreWorkState, transitionCoreSettings, type CoreSettingsFacts } from "../screens/core-settings-state";
-import { modelCatalogView, transitionModelCatalog } from "../system/components/ModelPicker/catalog-state";
 import { initShare, projectShare, transitionShare, type ShareFacts } from "../screens/settings-share-state";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
@@ -36,32 +36,55 @@ function mount(test: (host: HTMLElement, draw: (node: ComponentChildren) => void
 const current = { connection: "first", model: "saved" };
 const connected = (instance_id: string) => ({ state: "connected", info: { instance_id, protocol_version: 92, capabilities: [] } } satisfies OwnerView);
 const catalogOwner = connected("core");
-it("renders the configured pair and accepts only the current catalog, preserving connection order", () => mount((host, draw) => {
-  const demand = { owner: catalogOwner, connections: ["second", "third"] };
-  const first = transitionModelCatalog({}, { ...demand, connections: ["first"] }, { type: "load" }).state;
-  const second = transitionModelCatalog(first, demand, { type: "load" }).state;
-  const old = transitionModelCatalog(second, demand, { type: "result", request: first.request!, results: [{ models: ["stale"] }] }).state;
-  expect(modelCatalogView(old, demand, current)).toEqual({ choices: [current], loading: true, errors: [] });
-  const done = transitionModelCatalog(old, demand, { type: "result", request: second.request!, results: [{ models: ["z", "a", "a"] }, { models: [], error: "Third unavailable" }] }).state;
-  const select = vi.fn();
-  draw(<ModelCatalogView state={done} demand={demand} current={current} t={t} onSelect={select} />);
-  expect(button(host, "first / saved").getAttribute("aria-pressed")).toBe("true");
+type ModelList = AppModel["ops"]["modelList"];
+/** The real shared list store over a config that names `connections`; no Conversation is open. */
+function modelLists(owner: ReadonlySignal<OwnerView>, modelList: ModelList, connections: readonly string[] = ["first"]) {
+  const loaded = { values: { connections: Object.fromEntries(connections.map(name => [name, { definition_id: `${name}-v1` }])) } };
+  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal([]), operations: { modelList, setThreadModel: vi.fn(), agentConnectionTest: vi.fn() } },
+    { loadedConnections: () => ({ loaded: loaded as never, status: "ready" }), settleLoadedConnections: () => undefined, ensure: nothing },
+    { route: signal({ view: "settings" }), handle: signal(undefined), selected: signal(undefined) });
+  return (names: () => readonly string[]) => picker.browse(names);
+}
+it("replaces each connection's rows as it answers and shows the accepted ones at once on the next opening", () => mount(async (host, draw) => {
+  const answers = new Map<string, (models: string[] | { refused: string }) => Promise<void>>();
+  const modelList = vi.fn<ModelList>(args => new Promise(resolve => answers.set(args!.connection!, async outcome => {
+    await act(async () => { resolve(Array.isArray(outcome) ? { ok: true, source: fixtureSource, value: { api: "responses", connection: args!.connection!, models: outcome } }
+      : { ok: false, source: fixtureSource, error: { kind: "owner", code: "io_failed", message: outcome.refused } }); });
+  })));
+  const names = ["second", "third"], select = vi.fn();
+  draw(<ConnectionModelBinding readConnections={() => names} browse={modelLists(signal(catalogOwner), modelList, names)} readChoice={() => current} t={t} label="Default model" saving={false} onSave={select} />);
+  const trigger = button(host, "first / saved");
+  const rows = () => [...host.querySelectorAll('[role="group"] button')].map(node => node.textContent);
+  click(trigger);
+  expect(rows()).toEqual(["first / saved"]);
+  await answers.get("third")!(["t"]);
+  expect(rows()).toEqual(["first / saved", "third / t"]);
+  await answers.get("second")!(["z", "a", "a"]);
+  expect(rows()).toEqual(["first / saved", "second / a", "second / z", "third / t"]);
+  click(button(host, t("model.close")));
+  click(trigger);
+  expect(modelList).toHaveBeenCalledTimes(4);
+  expect(rows()).toEqual(["first / saved", "second / a", "second / z", "third / t"]);
+  await answers.get("second")!(["new"]);
+  expect(rows()).toEqual(["first / saved", "second / new", "third / t"]);
+  await answers.get("third")!({ refused: "Third unavailable" });
+  expect(rows()).toEqual(["first / saved", "second / new", "third / t"]);
   expect(host.textContent).toContain("Third unavailable");
-  const search = host.querySelector("input")!;
-  act(() => { search.value = "second / a"; search.dispatchEvent(new Event("input", { bubbles: true })); });
-  expect(button(host, "second / z")).toBeUndefined();
-  click(button(host, "second / a"));
-  expect(select).toHaveBeenCalledExactlyOnceWith({ connection: "second", model: "a" });
+  // The notice shares the list's space (#589): inside the constant results area, outside the choices.
+  const notice = [...host.querySelectorAll(".model-picker-results > *")].find(node => node.textContent?.includes("Third unavailable"));
+  expect(notice?.classList.contains("model-picker-list")).toBe(false);
+  click(button(host, "second / new"));
+  expect(select).toHaveBeenCalledExactlyOnceWith({ connection: "second", model: "new" });
 }));
 
 it("loads the configured connection on open, restores focus on Escape, and stages only an explicit pair selection", () => mount((host, draw) => {
-  const modelList = vi.fn<AppModel["ops"]["modelList"]>(() => new Promise(() => {}));
+  const modelList = vi.fn<ModelList>(() => new Promise(() => {}));
   const onSave = vi.fn();
-  draw(<ConnectionModelBinding readConnections={() => ["first"]} owner={signal(catalogOwner)} ops={{ modelList }} readChoice={() => current} t={t} label="Default model" saving={false} onSave={onSave} />);
+  draw(<ConnectionModelBinding readConnections={() => ["first"]} browse={modelLists(signal(catalogOwner), modelList)} readChoice={() => current} t={t} label="Default model" saving={false} onSave={onSave} />);
   const trigger = button(host, "first / saved");
   expect(modelList).not.toHaveBeenCalled();
   click(trigger);
-  expect(modelList).toHaveBeenCalledExactlyOnceWith({ connection: "first" });
+  expect(modelList.mock.calls.map(([args]) => args)).toEqual([{ connection: "first" }]);
   const search = host.querySelector("input")!;
   expect(document.activeElement).toBe(search);
   act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
@@ -74,10 +97,10 @@ it("loads the configured connection on open, restores focus on Escape, and stage
 }));
 
 it("names the blocked Settings chooser without adding a trigger caption", () => mount((host, draw) => {
-  const modelList = vi.fn<AppModel["ops"]["modelList"]>();
-  const owner = signal<OwnerView>(catalogOwner);
-  const chooser = (saving: boolean, connections: string[]) => <ConnectionModelBinding readConnections={() => connections} owner={owner}
-    ops={{ modelList }} readChoice={() => current} t={t} label="Default model" saving={saving} onSave={nothing} />;
+  const modelList = vi.fn<ModelList>();
+  const browse = modelLists(signal(catalogOwner), modelList);
+  const chooser = (saving: boolean, connections: string[]) => <ConnectionModelBinding readConnections={() => connections}
+    browse={browse} readChoice={() => current} t={t} label="Default model" saving={saving} onSave={nothing} />;
   for (const [saving, reason] of [[true, t("activity.actionPending")], [false, t("model.empty")]] as const) {
     draw(chooser(saving, []));
     const trigger = button(host, `first / saved: ${reason}`);
@@ -95,13 +118,13 @@ it("retires held and published catalog rows on replacement even with the same co
   const owner = signal<OwnerView>(connected("core-a"));
   let complete!: (result: Reply) => void;
   let receipt!: Promise<Reply>;
-  const modelList = vi.fn<AppModel["ops"]["modelList"]>(() => receipt = new Promise(resolve => { complete = resolve; }));
+  const modelList = vi.fn<ModelList>(() => receipt = new Promise(resolve => { complete = resolve; }));
   const onSave = vi.fn();
-  draw(<ConnectionModelBinding readConnections={() => ["first"]} owner={owner} ops={{ modelList }} readChoice={() => current} t={t} label="Default model" saving={false} onSave={onSave} />);
+  draw(<ConnectionModelBinding readConnections={() => ["first"]} browse={modelLists(owner, modelList)} readChoice={() => current} t={t} label="Default model" saving={false} onSave={onSave} />);
   click(button(host, "first / saved"));
   const a = { complete, receipt };
   act(() => { owner.value = connected("core-b"); });
-  expect(modelList.mock.calls).toEqual([[{ connection: "first" }], [{ connection: "first" }]]);
+  expect(modelList.mock.calls.map(([args]) => args)).toEqual([{ connection: "first" }, { connection: "first" }]);
   const b = { complete, receipt };
   await act(async () => { a.complete({ ok: true, source: fixtureSource, value: { api: "responses", connection: "first", models: ["retired-model"] } }); await a.receipt; });
   expect(button(host, "first / retired-model")).toBeUndefined();
@@ -110,7 +133,7 @@ it("retires held and published catalog rows on replacement even with the same co
   const live = button(host, "first / live-model");
   expect(live).toBeDefined();
   act(() => {
-    owner.value = connected("core-b");
+    owner.value = connected("core-c");
     expect(live.isConnected).toBe(true);
     live.click();
   });

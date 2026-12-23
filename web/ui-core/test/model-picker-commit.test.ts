@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { details } from "../../data/test/harness";
 import { signalArrival } from "../../test-support/signal-arrival";
 import { closedPicker, transitionModelPicker, type PickerScope } from "../src/model-picker";
@@ -154,4 +154,45 @@ it("leaves the outcome slot to a write already in flight", () => {
 it("lets the owner validate a typed ID, including an empty one", () => {
   const out = transitionModelPicker(listed(), { type: "write", scope, demand: demand({ provider: "http" }), permitted: true, connection: "provider", choice: { kind: "typed", id: "  " } });
   expect(out.write?.changes).toEqual({ connection: "provider", model: "" });
+});
+
+describe("accepted lists across openings (#589)", () => {
+  type State = ReturnType<typeof listed>;
+  const reopen = (state: State, next = demand({ provider: "http" }), at = scope) => {
+    const closed = transitionModelPicker(state, { type: "close" }).state;
+    expect(closed.view.choices).toEqual([]);
+    return transitionModelPicker(transitionModelPicker(closed, { type: "open", scope: at }).state, { type: "list", scope: at, demand: next, settings }).state;
+  };
+  const answer = (state: State, outcome: { ids: string[] } | { error: string }) => transitionModelPicker(state,
+    { type: "listed", scope, demand: demand({ provider: "http" }), receipt: state.listings!.get("provider")!.receipt, settings, outcome }).state;
+  const shown = (state: State) => ({ rows: state.view.choices.map(row => row.model), loading: state.view.loading, errors: state.view.catalogErrors });
+
+  it("shows the accepted rows at once and replaces them when the new answer arrives", () => {
+    const reopened = reopen(listed());
+    expect(shown(reopened)).toEqual({ rows: ["next"], loading: false, errors: [] });
+    expect(reopened.listings!.get("provider")!.outcome).toBeUndefined();
+    expect(shown(answer(reopened, { ids: ["later"] }))).toEqual({ rows: ["later"], loading: false, errors: [] });
+    expect(shown(answer(reopened, { error: "refused" }))).toEqual({ rows: ["next"], loading: false, errors: ["refused"] });
+  });
+
+  it("drops them for a replaced definition, a removed connection and another Core instance", () => {
+    const empty = { rows: [], loading: true, errors: [] };
+    expect(shown(reopen(listed(), { ...demand({ provider: "http" }), definitions: new Map([["provider", "replaced"]]) }))).toEqual(empty);
+    expect(shown(reopen(reopen(listed(), demand({ other: "http" }))))).toEqual(empty);
+    const other = { ...owner, info: { ...owner.info, instance_id: "i2" } };
+    expect(shown(reopen(listed(), { ...demand({ provider: "http" }), owner: other }, { ...scope, owner: other }))).toEqual(empty);
+  });
+
+  it("uses a list Settings accepted, and keeps an agent's rows while its empty answer is checked", () => {
+    const agent = demand({ provider: "agent" });
+    const accepted = transitionModelPicker(closedPicker, { type: "accepted", demand: agent, connection: "provider", definition: "provider-id", ids: ["Zulu", "Alpha"] }).state;
+    const opened = reopen(accepted, agent);
+    expect(shown(opened).rows).toEqual(["Zulu", "Alpha"]);
+    const checking = transitionModelPicker(opened, { type: "listed", scope, demand: agent, receipt: opened.listings!.get("provider")!.receipt, settings, outcome: { ids: [] } }).state;
+    expect(checking.discovery?.phase).toBe("check");
+    expect(shown(checking).rows).toEqual(["Zulu", "Alpha"]);
+    const refused = transitionModelPicker(checking, { type: "discovered", scope, demand: agent, discovery: checking.discovery!, settings, outcome: { error: "refused" } }).state;
+    expect(shown(refused)).toEqual({ rows: ["Zulu", "Alpha"], loading: false, errors: ["refused"] });
+    expect(transitionModelPicker(closedPicker, { type: "accepted", demand: agent, connection: "provider", definition: "old", ids: ["stale"] }).state).toBe(closedPicker);
+  });
 });

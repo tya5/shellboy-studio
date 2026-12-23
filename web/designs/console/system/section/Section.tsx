@@ -146,8 +146,7 @@ function ConnectionInput({ editor, label, t }: { editor: Extract<NonNullable<Pro
 
 function PropertyEditor({ editor, label, value, t, blockedBy }: { blockedBy?: string; label: string; value: ComponentChildren; editor: NonNullable<PropertyRowSpec["editor"]>; t: Translate }) {
   if (editor.kind === "copy") return <>{value}<CopyButton text={editor.text} label={editor.label} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></>;
-  if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} owner={editor.owner}
-    ops={editor.ops} t={t} label={editor.chooserLabel} saving={editor.disabled} readChoice={editor.readChoice} onSave={editor.change} />;
+  if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} browse={editor.browse} t={t} label={editor.chooserLabel} saving={editor.disabled} readChoice={editor.readChoice} onSave={editor.change} />;
   if (editor.kind === "config-effort") {
     const reason = t("activity.actionPending");
     return <div class="stack">{editor.disabled && <Notice tone="wait">{reason}</Notice>}<EffortControl revealOther label={label} value={editor.current} reset={editor.rejection}
