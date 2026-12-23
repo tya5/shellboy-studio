@@ -5,6 +5,8 @@ import { respondAsOwner } from '../../../../data/test/harness';
 import { fixtureModel } from '../../../../ui-core/test/fixture';
 import { SavedWindowContent } from '../../screens/Conversation';
 import { WindowedScroll } from '../../screens/WindowedScroll';
+import { SchedulerContext } from '../../system/scheduler-context';
+import { browserScheduler } from '../../../../ui-core/browser-scheduler';
 import '../../system/tokens/console.css';
 import '../../system/components.css';
 import '../../system/layout.css';
@@ -44,10 +46,17 @@ function viewportCommitted(snapshot: WindowAcceptedSnapshot) {
     receipt.committed();
   }
 }
-render(<main class="convo" style="height:100dvh">
+// Every frame the scroller schedules, counted for the idle check (Studio 592); the browser still runs them.
+const scrollerFrames = { scheduled: 0 };
+const countingScheduler = { ...browserScheduler, frame: (callback: (timestamp: number) => void) => {
+  scrollerFrames.scheduled++;
+  return browserScheduler.frame(callback);
+} };
+render(<main class="convo" style="height:100dvh"><SchedulerContext.Provider value={countingScheduler}>
   <WindowedScroll model={f.model} win={win} onViewportCommitted={viewportCommitted}
     renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot} />} />
-</main>, document.body);
+</SchedulerContext.Provider></main>, document.body);
+Object.assign(window, { scrollerFrames });
 Object.assign(window, { appendAnchorFixture: async (index: number) => {
   if (!index && mode !== 'tail') {
     const group = tool('group', mode === 'keyed' ? 1 : 29);

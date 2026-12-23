@@ -240,9 +240,11 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
                 origin: origin.current === undefined || origin.current === start ? undefined : box.scrollTop + start - origin.current,
               };
               const replacementAnchor = current && planner.result.peek()?.cut !== current.cut ? current.anchor : undefined;
-              const moved = current ? planner.accept(current.cut, { measurements, observation, correction,
+              // The correction is this pass's argument; its target comes back from the pass, never from the published plan.
+              const pass = current ? planner.accept(current.cut, { measurements, observation, correction,
                 ...(replacementAnchor ? { anchor: replacementAnchor } : {}),
-              })
+              }) : undefined;
+              const moved = pass ? pass.moved
                 : revealed ? (planner.observePosition(box), false) : planner.observeUnbound(box, observation.mayFollow);
               if (moved) {
                 win.pathChanged.value = false;
@@ -272,7 +274,7 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
                 if (committedReading !== undefined) {
                   selected = planner.correctionTarget({ ...correction, reading: box.scrollTop + committedReading }, "reading-after-spacers");
                 } else {
-                  selected = current ? plan?.nativeTarget : planner.correctionTarget(correction);
+                  selected = pass ? pass.target : planner.correctionTarget(correction);
                   if (selected?.source === "keyed-anchor" && replacementAnchor) {
                     const row = byKey.current.get(replacementAnchor.key);
                     const rect = row && box.contains(row) ? row.getBoundingClientRect() : undefined;
@@ -418,7 +420,7 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
         const current = active.current;
         const previous = planner.following;
         const mayFollow = win.viewportMayFollow(win.acceptedView.peek());
-        const moved = current ? planner.accept(current.cut, { observation: { kind: "native", sample: b, origin: start, mayFollow } })
+        const moved = current ? planner.accept(current.cut, { observation: { kind: "native", sample: b, origin: start, mayFollow } }).moved
           : planner.observeUnbound(b, mayFollow);
         if (moved) {
           win.pathChanged.value = false;
