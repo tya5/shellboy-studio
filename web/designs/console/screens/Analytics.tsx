@@ -13,7 +13,7 @@ import { ButtonGroup } from "../system/components/ButtonGroup";
 import { Chart, type ChartPoint, type ChartSeries } from "../system/components/Chart";
 import { Section as TypedSection } from "../system/section/Section";
 import type { PropertyValue, SectionState, ViewSpec } from "../system/section/spec";
-import { countFromCut, SUBJECT_READY, subjectState } from "../../../ui-core/src/accepted-page";
+import { countFromCut, SUBJECT_READY, subjectState, type CountEvidence } from "../../../ui-core/src/accepted-page";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { RankedBarLegend } from "../system/components/RankedBar";
@@ -111,6 +111,14 @@ export function compactionState(c: { readonly events: readonly unknown[]; readon
   const loaded = c.events.length > 0;
   const error = c.error ?? (!loaded && (!c.threadId || c.status === "idle") ? WALK_ENDED : undefined);
   return subjectState({ loaded, firstLoading: c.status === "loading" && error === undefined, error, emptyAllowed: !loaded, readiness: "ready" });
+}
+
+/**
+ * A Thread's compaction events in the detailed ranking: a lower bound until the walk is complete, since windows not
+ * yet read can add events to the Thread (#558 step 11, the one count that changed).
+ */
+export function usageEvents(compactions: number, complete: boolean): NonNullable<CountEvidence> {
+  return countFromCut({ loaded: true, complete }, compactions);
 }
 
 function periodPlaceholder(t: Translate, walk: WalkState, complete: boolean): string {
@@ -271,7 +279,7 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
           ? usageValues(g.summary, !complete).map((value, index) => ({ label: usageColumns(t)[index]!.label, value })) : undefined },
         { kind: "tokens", known: meanInput(g), lowerBound: false },
         { kind: "tokens", known: g.inputMax, lowerBound: false },
-        { kind: "count-fact", fact: countFact(countFromCut({ loaded: true, complete }, g.compactions)) },
+        { kind: "count-fact", fact: countFact(usageEvents(g.compactions, complete)) },
         { kind: "table-model-actions", thread: nameOf(g.key), opened: selected === g.key, toggle: () => select(selected === g.key ? undefined : g.key),
           compactionHref: formatRoute({ view: "analytics", section: "compaction", threadId: g.key }) },
       ];
