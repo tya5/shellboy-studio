@@ -20,13 +20,29 @@ const server = await createServer({ root, configFile: false, oxc: { jsx: { runti
     });
   } }] });
 const profile = await mkdtemp(join(tmpdir(), 'studio-append-anchor-'));
-const watchdog = AbortSignal.timeout(30_000);
+// One deadline at a time: start-up, each case, then closing. The DevTools calls of the running stage fail when it
+// expires, and the error names the stage, so a slow stage is not read as a product failure.
+const deadline = new AbortController();
+let stage = { name: 'start-up', timer: undefined };
+const begin = (name, ms) => {
+  clearTimeout(stage.timer);
+  stage = { name, timer: setTimeout(() => deadline.abort(), ms) };
+};
+const within = async (name, ms, work) => {
+  begin(name, ms);
+  try { return await work(); } catch (error) {
+    throw deadline.signal.aborted ? new Error(`${name}: exceeded its ${ms / 1000} s deadline`, { cause: error }) : error;
+  }
+};
+const CASE_MS = 20_000;
 let browser;
 try {
   await server.listen();
   const url = `http://127.0.0.1:${server.httpServer.address().port}/fixture`;
-  browser = launchChrome(chrome, profile, () => {}, watchdog);
-  const { sessionId } = await browser.attachStartupPage();
+  const { sessionId } = await within('start-up', 15_000, () => {
+    browser = launchChrome(chrome, profile, () => {}, deadline.signal);
+    return browser.attachStartupPage();
+  });
   const call = (method, params = {}) => browser.call(method, params, sessionId);
   const evaluate = async (fn, ...args) => {
     const reply = await call('Runtime.evaluate', { expression: `(${fn})(...${JSON.stringify(args)})`, awaitPromise: true, returnByValue: true });
@@ -34,7 +50,7 @@ try {
     return reply.result.value;
   };
   const cases = [];
-  for (const width of [1280, 390]) for (const mode of width === 1280 ? ['tail', 'above', 'below', 'keyed'] : ['tail', 'above', 'below']) {
+  for (const width of [1280, 390]) for (const mode of width === 1280 ? ['tail', 'above', 'below', 'keyed'] : ['tail', 'above', 'below']) await within(`case ${width} ${mode}`, CASE_MS, async () => {
     await call('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false });
     await call('Page.navigate', { url: `${url}?width=${width}&mode=${mode}` });
     const point = await evaluate(() => new Promise(resolve => {
@@ -70,9 +86,10 @@ try {
       };
       requestAnimationFrame(frame);
     }), String(read), args);
-    // Studio 592: a quiet window with a mounted Work group schedules no scroller frame once it settles. Settled
-    // is the first display frame in which the scroller scheduled nothing; then 60 more display frames must stay at
-    // zero. Display frames are the clock, not milliseconds: the loop this guards scheduled one every frame.
+    // Studio 592: a quiet window with a mounted Work group schedules no scroller frame once it settles. Settled is
+    // the first display frame with no scroller frame outstanding (scheduled, not yet run or cancelled) and none
+    // scheduled since the previous display frame; then 60 more display frames must schedule none. Display frames are
+    // the clock, not milliseconds: the loop this guards scheduled one every frame.
     const idleFrames = () => evaluate(() => new Promise(resolve => {
       const counter = window.scrollerFrames, mounted = !!document.querySelector('.convo .scroll .conversation-row.steps');
       let last = counter.scheduled, frames = 0, quietAt, after = 0;
@@ -81,7 +98,7 @@ try {
         const scheduled = counter.scheduled - last;
         last = counter.scheduled;
         if (quietAt === undefined) {
-          if (!scheduled) quietAt = frames;
+          if (!scheduled && !counter.outstanding) quietAt = frames;
           else if (frames >= 120) return resolve({ mounted, settled: false, scheduled: counter.scheduled });
         } else {
           after += scheduled;
@@ -125,11 +142,12 @@ try {
     idle.push({ position: 'following', ...await idleFrames() });
     cases.push({ width, mode, anchor, ...held, detached, idle });
     console.log(JSON.stringify(cases.at(-1)));
-  }
+  });
   assert(cases.every(row => !row.lost && row.drift <= 1 && row.detached), 'Detached reading position must stay within 1 CSS px during all appends');
   assert(cases.every(row => row.idle.length === (row.mode === 'tail' ? 1 : 2) && row.idle.every(check => check.mounted && check.settled && check.scheduled === 0)),
     'A quiet conversation with a mounted Work group must schedule no scroller frame, following or scrolled up');
   console.log('APPEND_ANCHOR_OK');
 } finally {
-  try { await browser?.close(); } finally { await server.close(); await rm(profile, { recursive: true }); }
+  begin('closing', 15_000);
+  try { await browser?.close(); } finally { clearTimeout(stage.timer); await server.close(); await rm(profile, { recursive: true }); }
 }

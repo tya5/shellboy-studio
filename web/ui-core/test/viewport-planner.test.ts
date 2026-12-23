@@ -154,23 +154,34 @@ it("does not swallow subpixel upward movement after a measured position with no 
 });
 
 // Studio 592: a correction is the argument of one pass and comes back as its target. It is never published
-// state, so the write pass of an idle reader (correction, then the achieved sample) publishes nothing.
-it("publishes nothing for a pass that changes nothing and returns its correction as the pass target", () => {
+// state, so the write pass of an idle reader (correction, then the achieved sample) publishes nothing. The two
+// guarantees are separate tests, so each fails for its own reason.
+it("publishes nothing for a pass that changes nothing", () => {
   const planner = new ViewportPlanner(), view = cut();
   planner.accept(view, { observation: native(78), intent: { kind: "detach" } });
   planner.update(view, { observation: measured(78) });
   const seen: (ViewportPlan | undefined)[] = [];
   const stop = planner.result.subscribe(value => seen.push(value));
   for (let pass = 0; pass < 3; pass++) {
-    expect(planner.accept(view, { observation: native(78), correction: { reading: 78 } }))
-      .toEqual({ moved: false, target: { target: 78, source: "reading-before-spacers" } });
+    planner.accept(view, { observation: native(78), correction: { reading: 78 } });
     planner.update(view, { observation: measured(78), anchor: null });
   }
   expect(seen).toHaveLength(1);
   // A following reader's correction resolves to the end without a publication either.
   planner.update(view, { intent: { kind: "jump" } });
   expect(seen).toHaveLength(2);
-  expect(planner.accept(view, { observation: native(78), correction: { reading: 40 } }).target).toEqual({ target: "end", source: "follow-tail" });
+  planner.accept(view, { observation: native(78), correction: { reading: 40 } });
   expect(seen).toHaveLength(2);
   stop();
+});
+
+it("returns a pass's correction as its target", () => {
+  const planner = new ViewportPlanner(), view = cut();
+  planner.accept(view, { observation: native(78), intent: { kind: "detach" } });
+  planner.update(view, { observation: measured(78) });
+  expect(planner.accept(view, { observation: native(78), correction: { reading: 78 } }))
+    .toEqual({ moved: false, target: { target: 78, source: "reading-before-spacers" } });
+  planner.update(view, { observation: measured(78), anchor: null });
+  planner.update(view, { intent: { kind: "jump" } });
+  expect(planner.accept(view, { observation: native(78), correction: { reading: 40 } }).target).toEqual({ target: "end", source: "follow-tail" });
 });
