@@ -760,9 +760,14 @@ the first page, and publish them together; the displayed rows stay until that
 read succeeds, so the selected question and its half-written answer survive a
 hint. A failed read keeps the rows and reports the error; only `cursor_expired`
 drops the continuation. At the retention bound Show more stops and the screen
-says so. A new owner value (other instance, same-instance restart, reconnect)
-is a new scope: rows clear before old reads are cancelled. Closing the inbox
-owner cancels its read and removes its subscriptions.
+says so. A new owner value of the same data directory (other instance,
+same-instance restart, reconnect) revokes every answer and cancel at once; the
+rows stay, shown as stale, until the new owner's first page replaces rows and
+count in one step, so a question answered meanwhile leaves then, and no answer is
+sent against a row the new owner has not confirmed. The names held for those
+rows stay with them. Another data directory (a `hello` with another `data_dir`)
+is a new scope: rows and their names clear before old reads are cancelled.
+Closing the inbox owner cancels its read and removes its subscriptions.
 
 The navigation badge and the Questions heading show the retained count. It is
 exact only when the last read reached the end of Core's list within the bound

@@ -167,41 +167,43 @@ it("page error retains prior page and cancel is not an empty success", async () 
   expect(f.inbox.loading.value).toBe(false); expect(f.inbox.error.value).toMatchObject({ code: "read_failed" });
   f.t.ok(next.id,{items:[]}); await flush(); expect(f.inbox.items.value).toBe(previous); f.close();
 });
-it.each(["B","ABA","disconnect"])("clears owner-scoped actions immediately and ignores late same-ID response after %s",async transition=>{
-  const f=await fixture(); await fill(f); const call=await reread(f);
+it.each(["B","ABA","disconnect"])("revokes owner-scoped actions immediately, keeps the rows and ignores a late same-ID response after %s",async transition=>{
+  const f=await fixture(); await fill(f); const previous=f.inbox.items.value; const call=await reread(f);
   if(transition==="disconnect") f.t.drop();
   else { f.t.push({ t: "owner", event: "connected", owner: ownerB }); if(transition==="ABA") f.t.push({ t: "owner", event: "connected", owner: connected }); }
-  expect(f.inbox.items.value).toEqual([]); expect((await f.inbox.answer("h","forbidden")).ok).toBe(false); expect(f.t.calls("message.reply")).toHaveLength(0);
-  f.t.ok(call.id,{items:[summary("a")]}); await flush(); expect(f.inbox.items.value).toEqual([]); f.close();
+  expect(f.inbox.items.value).toBe(previous); expect((await f.inbox.answer("h","forbidden")).ok).toBe(false); expect(f.t.calls("message.reply")).toHaveLength(0);
+  f.t.ok(call.id,{items:[summary("a")]}); await flush(); expect(f.inbox.items.value).toBe(previous); f.close();
 });
 
 it.each(["loading","success","error","finally"])("synchronous %s subscriber owner transition cannot revive old page/next detail",async boundary=>{
-  const f=await fixture(); await fill(f); let once=false;
+  const f=await fixture(); await fill(f); let once=false; let shown: unknown;
   const stop=effect(()=>{
     const loading=f.inbox.loading.value,items=f.inbox.items.value,error=f.inbox.error.value;
     const hit=boundary==="loading" ? loading : boundary==="success" ? items.some(x=>x.question==="new") : boundary==="error" ? !!error : !loading && items.some(x=>x.question==="new");
-    if(!once && hit){once=true;f.t.push({ t: "owner", event: "connected", owner: ownerB });}
+    if(!once && hit){once=true;shown=items;f.t.push({ t: "owner", event: "connected", owner: ownerB });}
   });
   try{
     const count=f.t.calls("thread.get").length; const page=await reread(f);
-    if(boundary==="loading"){expect(f.inbox.items.value).toEqual([]); expect(f.t.calls("thread.get")).toHaveLength(count);}
-    else if(boundary==="error"){f.t.ownerError(page.id,"test_error");await flush();expect(f.inbox.items.value).toEqual([]);}
-    else {f.t.ok(page.id,{items:[{...human("h"),excerpt:"new"}]});await flush(); expect(f.inbox.items.value).toEqual([]);}
-    expect(once).toBe(true);
+    if(boundary==="error"){f.t.ownerError(page.id,"test_error");await flush();}
+    else if(boundary!=="loading"){f.t.ok(page.id,{items:[{...human("h"),excerpt:"new"}]});await flush();}
+    // The rows shown at the transition stay; nothing of the old read reaches them afterwards.
+    expect(once).toBe(true); expect(f.inbox.items.value).toBe(shown); expect(f.t.calls("thread.get")).toHaveLength(count);
+    expect((await f.inbox.answer("h","not current")).ok).toBe(false); expect(f.t.calls("message.reply")).toHaveLength(0);
   }finally{stop();f.close();}
 });
 it("observes disconnect/unknown then same owner within synchronous subscriber as a new epoch",async()=>{
   const f=await fixture();await fill(f);let once=false;
   const stop=effect(()=>{if(!once&&f.inbox.loading.value){once=true;f.t.drop();f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/synthetic",owner:connected});}});
-  try{await reread(f);expect(once).toBe(true);expect(f.inbox.items.value).toEqual([]);expect((await f.inbox.answer("h","no")).ok).toBe(false);expect(f.t.calls("message.reply")).toHaveLength(0);}finally{stop();f.close();}
+  const previous=f.inbox.items.value;
+  try{await reread(f);expect(once).toBe(true);expect(f.inbox.items.value).toBe(previous);expect((await f.inbox.answer("h","no")).ok).toBe(false);expect(f.t.calls("message.reply")).toHaveLength(0);}finally{stop();f.close();}
 });
 
 it.each(["loading","success","error","finally"].flatMap(boundary=>["B","ABA","unknownSame","unchanged"].map(transition=>({boundary,transition}))))("AW1/R1 $boundary x $transition preserves only current owner facts",async({boundary,transition})=>{
- const f=await fixture();await fill(f);let hit=false;
+ const f=await fixture();await fill(f);let hit=false;let shown:unknown;
  const stop=effect(()=>{
   const loading=f.inbox.loading.value,items=f.inbox.items.value,error=f.inbox.error.value;
   const ready=boundary==="loading"?loading:boundary==="success"?items.some(i=>i.question==="updated"):boundary==="error"?!!error:!loading&&items.some(i=>i.question==="updated");
-  if(hit||!ready)return;hit=true;
+  if(hit||!ready)return;hit=true;shown=items;
   if(transition==="B")f.t.push({ t: "owner", event: "connected", owner: ownerB });
   else if(transition==="ABA"){f.t.push({t:"owner",event:"restarted",owner:ownerB});f.t.push({t:"owner",event:"restarted",owner:connected});}
   else if(transition==="unknownSame"){f.t.drop();f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/synthetic",owner:connected});}
@@ -213,7 +215,7 @@ it.each(["loading","success","error","finally"].flatMap(boundary=>["B","ABA","un
    else{f.t.ok(page.id,{items:[{...human("h"),excerpt:"updated"}]});}
   }
   await flush();expect(hit).toBe(true);
-  if(transition!=="unchanged"){expect(f.inbox.items.value).toEqual([]);expect((await f.inbox.answer("h","not current")).ok).toBe(false);expect(f.t.calls("message.reply")).toHaveLength(0);}
+  if(transition!=="unchanged"){expect(f.inbox.items.value).toBe(shown);expect((await f.inbox.answer("h","not current")).ok).toBe(false);expect(f.t.calls("message.reply")).toHaveLength(0);}
   else if(boundary==="loading"||boundary==="error")expect(f.inbox.items.value).toBe(previous);
   else expect(f.inbox.items.value[0]!.question).toBe("updated");
  }finally{stop();f.close();}
@@ -265,14 +267,14 @@ it("revokes old-page action qualification before owner reset cancellation callba
  expect(answer).toBeDefined();expect(f.t.calls("message.reply")).toHaveLength(0);expect((await answer!).ok).toBe(false);f.close();
 });
 
-it.each(["B","ABA","unknownSame","query"])("cancelcallback answer admission is zero across %s",async transition=>{
+it.each(["B","ABA","unknownSame","moved"])("cancelcallback answer admission is zero across %s",async transition=>{
  const f=await fixture();await fill(f);await reread(f);
  let result:ReturnType<typeof f.inbox.answer>|undefined;
  f.lastRead().add(()=>{result=f.inbox.answer("h","old callback");expect(f.t.calls("message.reply")).toHaveLength(0);});
  if(transition==="B")f.t.push({ t: "owner", event: "connected", owner: ownerB });
  else if(transition==="ABA"){f.t.push({t:"owner",event:"restarted",owner:ownerB});f.t.push({t:"owner",event:"restarted",owner:connected});}
  else if(transition==="unknownSame"){f.t.drop();f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/synthetic",owner:connected});}
- else {const inbox=f.inbox as unknown as {resetScope():void};inbox.resetScope();}
+ else {f.t.drop();f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/other",owner:connected});}
  await flush();expect(result).toBeDefined();expect((await result!).ok).toBe(false);expect(f.t.calls("message.reply")).toHaveLength(0);f.close();
 });
 it("same-session stale page remains authorized rather than globally disabling replies",async()=>{
@@ -281,15 +283,15 @@ it("same-session stale page remains authorized rather than globally disabling re
  f.t.ok(f.t.calls("message.reply")[0]!.id,replyResult(f.t.calls("message.reply")[0]!));await flush();
  const call=humanCalls(f).at(-1)!;f.t.ok(call.id,{items:[]});await flush();expect((await answer).ok).toBe(true);f.close();
 });
-it.each(["B","ABA","unknownSame","query"])("late answer retains original receipt but cannot refresh/cursor new %s scope",async transition=>{
+it.each(["B","ABA","unknownSame","moved"])("late answer retains original receipt but cannot refresh/cursor new %s scope",async transition=>{
  const f=await fixture();await fill(f);const answer=f.inbox.answer("h","original");const reply=f.t.calls("message.reply")[0]!;
  if(transition==="B")f.t.push({ t: "owner", event: "connected", owner: ownerB });
  else if(transition==="ABA"){f.t.push({t:"owner",event:"restarted",owner:ownerB});f.t.push({t:"owner",event:"restarted",owner:connected});}
  else if(transition==="unknownSame"){f.t.drop();f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/synthetic",owner:connected});}
- else(f.inbox as unknown as {resetScope():void}).resetScope();
- await flush();const count=humanCalls(f).length;
+ else {f.t.drop();f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/other",owner:connected});}
+ await flush();const count=humanCalls(f).length;const shown=f.inbox.items.value;
  f.t.ownerError(reply.id,"delivery_unconfirmed");await flush();await answer;
- expect(humanCalls(f)).toHaveLength(count);expect(f.inbox.items.value).toEqual([]);expect(f.t.calls("message.reply")).toHaveLength(1);f.close();
+ expect(humanCalls(f)).toHaveLength(count);expect(f.inbox.items.value).toBe(shown);expect(f.t.calls("message.reply")).toHaveLength(1);f.close();
 });
 it("cancel callback starts a fresh owner read without outer reset erasing its new page",async()=>{
  const f=await fixture();await fill(f);await reread(f);
@@ -359,11 +361,11 @@ it("checks the exact Inbox receipt repeatedly after busy and malformed results, 
   expect(f.inbox.held()).toEqual([]);
   f.close();
 });
-it.each(["owner","query"])("page-two completion reset callback %s change cannot be recaptured as a fresh first-page intent",async transition=>{
+it.each(["owner","moved"])("page-two completion reset callback %s change cannot be recaptured as a fresh first-page intent",async transition=>{
  const f=await fixture();await flush();f.t.ok(humanCalls(f).at(-1)!.id,{items:[human("h", "a")],next_cursor:"p2"});await flush();
  const more=f.inbox.more();await flush();f.t.ok(humanCalls(f).at(-1)!.id,{items:[human("h", "a")]});await more;
  const answer=f.inbox.answer("h","text");const reply=f.t.calls("message.reply").at(-1)!;
- f.lastRead().add(()=>{if(transition==="owner"){f.t.push({ t: "owner", event: "connected", owner: ownerB });}else(f.inbox as unknown as {resetScope():void}).resetScope();});
+ f.lastRead().add(()=>{if(transition==="owner"){f.t.push({ t: "owner", event: "connected", owner: ownerB });}else {f.t.drop();f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/other",owner:connected});}});
  const before=humanCalls(f).length;f.t.ok(reply.id,replyResult(reply));await flush();await answer;expect(humanCalls(f)).toHaveLength(before);expect(f.t.calls("message.reply")).toHaveLength(1);f.close();
 });
 it("different owner cannot reuse or remint an unconfirmed original-owner receipt",async()=>{
@@ -372,10 +374,10 @@ it("different owner cannot reuse or remint an unconfirmed original-owner receipt
  const result=await f.inbox.answer("h","same text");expect(result.ok).toBe(false);expect(f.t.calls("message.reply")).toHaveLength(1);f.close();
 });
 
-it("keeps empty status unconfirmed after owner restart until a new validated page", async () => {
-  const f = await fixture(); await fill(f);
+it("keeps the rows unconfirmed after owner restart until a new validated page replaces them", async () => {
+  const f = await fixture(); await fill(f); const previous = f.inbox.items.peek();
   f.t.push({ t: "owner", event: "restarted", owner: connected }); await flush();
-  expect(f.inbox.items.peek()).toEqual([]);
+  expect(f.inbox.items.peek()).toBe(previous);
   expect(f.inbox.loading.peek() || f.inbox.stale.peek()).toBe(true);
   expect((await f.inbox.answer("h", "must not send")).ok).toBe(false);
   expect(f.t.calls("message.reply")).toHaveLength(0);
@@ -389,7 +391,7 @@ for (const transition of ["unknown-same", "ABA"] as const) it(`confirms empty on
   if (transition === "unknown-same") f.t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } });
   else f.t.push({ t: "owner", event: "restarted", owner: ownerB });
   f.t.push({ t: "owner", event: "restarted", owner: connected }); await flush();
-  expect(f.inbox.items.peek()).toEqual([]); expect(f.inbox.stale.peek() || f.inbox.loading.peek()).toBe(true);
+  expect(f.inbox.items.peek().map(item => item.id)).toEqual(["h"]); expect(f.inbox.stale.peek() || f.inbox.loading.peek()).toBe(true);
   const failed = humanCalls(f).at(-1)!; f.t.ownerError(failed.id, "temporarily_unavailable"); await flush();
   expect(f.inbox.stale.peek()).toBe(true); expect((await f.inbox.answer("h", "no")).ok).toBe(false);
   const page = await reread(f); f.t.ok(page.id, { items: [] }); await flush();
@@ -398,10 +400,50 @@ for (const transition of ["unknown-same", "ABA"] as const) it(`confirms empty on
 it("new scope is unconfirmed before an old read cancellation callback can inspect it", async () => {
   const f = await fixture(); await fill(f); const original = f.data.operations.namedReplyList.bind(f.data.operations); let observed: boolean | undefined;
   f.data.operations.namedReplyList = (args, cursor, read) => {
-    read?.cancel?.add(() => { observed = f.inbox.stale.peek() && f.inbox.items.peek().length === 0; });
+    read?.cancel?.add(() => { observed = f.inbox.stale.peek() && f.inbox.items.peek().length === 1; });
     return original(args, cursor, read);
   };
   const page = await reread(f); f.t.push({ t: "owner", event: "restarted", owner: connected }); await flush();
   expect(observed).toBe(true); expect(f.inbox.stale.peek()).toBe(true);
-  f.t.ok(page.id, { items: [] }); await flush(); expect(f.inbox.stale.peek()).toBe(true); f.close();
+  f.t.ok(page.id, { items: [] }); await flush(); expect(f.inbox.stale.peek()).toBe(true);
+  expect(f.inbox.items.peek().map(item => item.id)).toEqual(["h"]); f.close();
+});
+
+describe("Inbox over a Core restart (Studio issue 590)", () => {
+  it("keeps the questions, refuses answers until the new instance's first page, then swaps rows and count together", async () => {
+    const f = await fixture();
+    try {
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("h"), human("gone")] }); await flush();
+      const previous = f.inbox.items.value;
+      f.t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } }); await flush();
+      f.t.push({ t: "owner", event: "restarted", owner: ownerB }); await flush();
+      expect(f.inbox.items.value).toBe(previous);
+      expect(f.inbox.stale.value).toBe(true);
+      expect((await f.inbox.answer("h", "too early")).ok).toBe(false);
+      expect(f.t.calls("message.reply")).toHaveLength(0);
+      // "gone" was answered elsewhere while Core was down; the new page leaves it out.
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("h"), human("new")] }); await flush();
+      expect(f.inbox.items.value.map(item => item.id)).toEqual(["h", "new"]);
+      expect(f.inbox.stale.value).toBe(false);
+      const answer = f.inbox.answer("h", "now");
+      const reply = f.t.calls("message.reply").at(-1)!;
+      expect(reply.args).toEqual({ message_id: "h", text: "now" });
+      f.t.ok(reply.id, replyResult(reply)); await flush();
+      f.t.ok((await reread(f)).id, { items: [] }); await flush();
+      expect((await answer).ok).toBe(true);
+    } finally { f.close(); }
+  });
+  it("clears the questions at once when the bridge serves another data directory", async () => {
+    const f = await fixture();
+    try {
+      await fill(f);
+      f.t.drop(); await flush();
+      expect(f.inbox.items.value.map(item => item.id)).toEqual(["h"]);
+      f.t.open(); f.t.push({ t: "hello", bridge_version: "test", data_dir: "/other", owner: ownerB }); await flush();
+      expect(f.inbox.items.value).toEqual([]);
+      expect((await f.inbox.answer("h", "other directory")).ok).toBe(false);
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("x")] }); await flush();
+      expect(f.inbox.items.value.map(item => item.id)).toEqual(["x"]);
+    } finally { f.close(); }
+  });
 });

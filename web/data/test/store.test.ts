@@ -918,6 +918,27 @@ describe("resync, restart and loss", () => {
     } finally { data.stop(); }
   });
 
+  it("keeps the Inbox's row names over a Core restart and clears them for another data directory (Studio issue 590)", async () => {
+    const { t, data } = await setup();
+    const answer = (title: string) => {
+      const call = t.calls().filter(c => c.command === "thread.list" && (c.args as { thread_ids?: string[] }).thread_ids?.join() === "a").at(-1)!;
+      t.ok(call.id, { items: [summary("a", { title })] });
+    };
+    const owner = (instance_id: string) => ({ state: "connected" as const, info: { protocol_version: 5, instance_id, capabilities: [] } });
+    try {
+      const first = data.readActiveRows(["a"]); await flush(); answer("Asker"); await first;
+      t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } });
+      t.push({ t: "owner", event: "restarted", owner: owner("i2") }); await flush();
+      expect(data.inboxThreadIds.value).toEqual(["a"]);
+      expect(data.threadRows.value.get("a")?.title).toBe("Asker");
+      answer("Renamed"); await flush();
+      expect(data.threadRows.value.get("a")?.title).toBe("Renamed");
+      t.drop(); t.open(); t.push({ t: "hello", bridge_version: "0.1.0", data_dir: "/other", owner: owner("i3") }); await flush();
+      expect(data.inboxThreadIds.value).toEqual([]);
+      expect(data.threadRows.value.has("a")).toBe(false);
+    } finally { data.stop(); }
+  });
+
   it("owner unreachable keeps values but marks them stale; recovery re-reads", async () => {
     const { t, data, db } = await setup();
     db.details.a = details("a");
