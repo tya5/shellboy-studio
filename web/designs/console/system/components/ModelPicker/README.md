@@ -16,6 +16,13 @@ current connection if the matches are empty or ambiguous. Effort
 presets apply immediately; press Enter to commit Other. The chip and selection
 mark follow the saved settings: the owner's committed `thread.set` answer shows the person's own change at once, and the changed/resync Thread detail readback shows other changes. Both are compared by `detail_revision`; an older readback never replaces a newer committed value. The committed answer is also the settings basis for the next edit until a newer revision is seen, so a second pick needs no re-read. The link opens Thread Settings for advanced values; the picker does not edit them.
 
+The panel has one height from opening to closing, set so that the list has `size-details`
+when nothing else is shown, whatever the row count, the search text or the number of
+connections that have answered (#589). Every notice inside the panel sits below the list
+and takes its height from the list, so the search field and the panel edge never move.
+The list area shrinks only when the window leaves less room, and scrolls when notices
+leave the list less than two rows. The composer, Settings and the phone sheet share the rule.
+
 Model choice buttons keep their intrinsic label width, capped by the list width.
 The selected frame follows the button width rather than stretching across the list.
 
