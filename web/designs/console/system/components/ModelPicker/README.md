@@ -31,6 +31,8 @@ place, disabled, while the connection kind is unknown. The composer, Settings an
 
 ## The list
 
+ui-core `projectModelList` projects the whole list from the shared catalogue: groups, counts, options with keys from connection and model, the typed option and what committing the search text does. The callers name their case (`thread` with the Thread's kind, lock and catalogue state, or `default` for a Settings default); the components only draw it.
+
 - One [ListDivider](../ListDivider/README.md) heading per connection, in the order of the configuration, and one full-width [MenuRow](../Menu/README.md) per model with the model name only. Models keep the order the owner gave. The accessible name of a row includes the connection, so the same model on two connections stays distinct.
 - The heading count is the connection's total, also during a search. It is LoadingCount before the first answer and empty after a failure.
 - A connection that has never answered shows one waiting row of a model row's height. A kept list that is read again shows no sign of it.
@@ -46,7 +48,9 @@ The search field and the list are an [APG combobox with a listbox](https://www.w
 
 - Down and Up move through the rows of all connections and stop at the ends. The reached row scrolls into view, also when the notice shortens the list, and has the look of a focused menu row.
 - Enter commits the typed text. Only after an arrow key reached a row does Enter choose that row. If that row has left the list since, Enter does nothing.
-- Typing clears the reached row. A pressed row leaves the focus in the search field.
+- Typing clears the reached row. A press anywhere in the list except on a failure leaves the focus in the search field.
+- The list owns the position (native scroll anchoring is off). When a list arrives, the reached row keeps its offset in the scrollport; without one, the first visible row of a scrolled list keeps it; at the top nothing is held.
+- A waiting connection marks its own group busy. A failure is announced with its connection.
 
 ## Behavior
 

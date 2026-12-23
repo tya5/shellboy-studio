@@ -212,6 +212,19 @@ it("holds picker writes during a config hint and retires only the replaced defin
   } finally { picker.dispose(); config.leave(); }
 });
 
+// #589: Settings and Conversation share the accepted lists. An answer enters them at the transition that receives it,
+// so a later answer for another connection cannot copy an older list back over a newer one.
+it("lets an answer enter the accepted lists once, at the transition that receives it", () => {
+  const owner = connected("core"), live = { ...scope, owner };
+  const demand = { owner, qualified: true, configStatus: "ready" as const, kinds: new Map([["x", "http"], ["y", "http"]] as const), definitions: new Map([["x", "x-def"], ["y", "y-def"]]) };
+  const listing = picker(picker(closedPicker, { type: "open", scope: live }).state, { type: "list", scope: live, demand }).state;
+  const receipt = (connection: string) => listing.listings!.get(connection)!.receipt;
+  const older = picker(listing, { type: "listed", scope: live, demand, receipt: receipt("x"), outcome: { ids: ["old"] } }).state;
+  const newer = picker(older, { type: "accepted", demand, connection: "x", definition: "x-def", ids: ["new"] }).state;
+  const after = picker(newer, { type: "listed", scope: live, demand, receipt: receipt("y"), outcome: { ids: ["y1"] } }).state;
+  expect(Object.fromEntries([...after.accepted!.lists].map(([connection, { ids }]) => [connection, ids]))).toEqual({ x: ["new"], y: ["y1"] });
+});
+
 it("settles an empty agent catalogue separately from refusal and keeps declared order", () => {
   const opened = picker(closedPicker, { type: "open", scope }).state;
   const loading = picker(opened, { type: "list", scope, demand: agentDemand }).state;

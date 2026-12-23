@@ -49,16 +49,24 @@ function acceptedIds(accepted: AcceptedLists | undefined, demand: Demand, connec
   return list && list.definition === demand.definitions.get(connection) ? list.ids : undefined;
 }
 
-/** Adds newly accepted lists and drops every list whose instance or definition the loaded config no longer names. */
-function acceptLists(previous: AcceptedLists | undefined, demand: Demand, fresh: ReadonlyMap<string, readonly string[]>): AcceptedLists | undefined {
+/** Drops every list whose instance or definition the loaded config no longer names; done where that scope changes. */
+function pruneLists(previous: AcceptedLists | undefined, demand: Demand): AcceptedLists | undefined {
   const instance = instanceOf(demand.owner);
-  if (!instance) return previous;
+  if (!previous || !instance) return previous;
   const lists = new Map<string, { definition: string; ids: readonly string[] }>();
-  for (const [connection, definition] of demand.definitions) {
-    const ids = fresh.get(connection) ?? acceptedIds(previous, demand, connection);
-    if (ids) lists.set(connection, { definition, ids });
+  for (const connection of demand.definitions.keys()) {
+    const kept = acceptedIds(previous, demand, connection);
+    if (kept) lists.set(connection, previous.lists.get(connection)!);
   }
   return { instance, lists };
+}
+
+/** An answer enters the accepted lists once, at the transition that receives it, for the instance and definition it was read for. */
+function acceptAnswer(previous: AcceptedLists | undefined, owner: OwnerView, connection: string, definition: string, ids: readonly string[]): AcceptedLists | undefined {
+  const instance = instanceOf(owner);
+  if (!instance) return previous;
+  const lists = new Map(previous?.instance === instance ? previous.lists : []);
+  return { instance, lists: lists.set(connection, { definition, ids }) };
 }
 
 /** An agent's empty answer is provisional until a check confirms it: it never enters the accepted lists or replaces one (#589). */
@@ -90,21 +98,23 @@ function listState(previous: PickerState, listings: ReadonlyMap<string, Listing>
   const selected = selectedConnection ? listings.get(selectedConnection) : undefined;
   const receipt = selected?.provisional && selected.receipt.kind === "agent" ? selected.receipt : undefined;
   let discovery = receipt ? previous.discovery?.receipt === receipt ? previous.discovery : settings ? { receipt, phase: "check" as const } : undefined : undefined;
+  let { accepted } = previous;
   if (discovery && typeof discovery.phase !== "string" && discoveryQualified(discovery, demand, settings)) {
-    const { receipt, phase } = discovery;
-    listings = new Map(listings).set(receipt.connection, { receipt, retained: selected?.retained, outcome: normalizeOutcome(phase) });
+    const { receipt, phase } = discovery, outcome = normalizeOutcome(phase);
+    listings = new Map(listings).set(receipt.connection, { receipt, retained: selected?.retained, outcome });
+    // The confirmed discovery is the transition that receives this answer.
+    if ("ids" in outcome) accepted = acceptAnswer(accepted, receipt.scope.owner, receipt.connection, receipt.definition, outcome.ids);
     discovery = undefined;
   }
-  const fresh = new Map<string, readonly string[]>(), connections: ConnectionCatalogue[] = [];
+  const connections: ConnectionCatalogue[] = [];
   for (const [connection, { outcome, provisional, retained }] of listings) {
     const kind = demand.kinds.get(connection);
     if (!kind) continue;
-    if (outcome && "ids" in outcome && !provisional) fresh.set(connection, outcome.ids);
     // Only the Thread's own agent is checked; until its settings are read, that is not decided.
     const check = !provisional ? undefined : selectedConnection === undefined ? "undecided" : connection === selectedConnection ? "running" : undefined;
     connections.push(connectionCatalogue(connection, kind, { outcome, provisional, retained, check }));
   }
-  return { ...previous, accepted: acceptLists(previous.accepted, demand, fresh), listings, discovery, selectedConnection, view: { ...previous.view, connections } };
+  return { ...previous, accepted, listings, discovery, selectedConnection, view: { ...previous.view, connections } };
 }
 
 function discoveryQualified(ticket: Discovery, demand: Demand, settings: Settings | undefined) {
@@ -129,7 +139,7 @@ function hasChoice(view: View, choice: Choice) {
 export function transitionModelPicker(previous: PickerState, event: Event): { state: PickerState; write?: { receipt: Receipt; thread: string; changes: Changes; target: WriteTarget } } {
   const { accepted } = previous;
   if (event.type === "accepted") return { state: event.demand.definitions.get(event.connection) !== event.definition || unconfirmed(event.demand.kinds.get(event.connection), event) ? previous
-    : { ...previous, accepted: acceptLists(accepted, event.demand, new Map([[event.connection, event.ids]])) } };
+    : { ...previous, accepted: acceptAnswer(accepted, event.demand.owner, event.connection, event.definition, event.ids) } };
   if (event.type === "open") return { state: { accepted, session: { scope: event.scope }, view: { ...closedPicker.view, open: true, thread: event.scope.handle.threadId } } };
   if (event.type === "close" || previous.session && !sameScope(previous.session.scope, event.scope)) {
     return { state: previous.session ? { accepted, view: { ...previous.view, open: false, connections: [] } } : previous };
@@ -150,7 +160,7 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
         listings.set(connection, existing?.receipt.definition === definition && existing.receipt.kind === kind
           ? existing : { receipt: { scope: session.scope, connection, definition, kind }, retained: acceptedIds(accepted, event.demand, connection) });
       }
-      return { state: listState(previous, listings, event.demand, event.settings) };
+      return { state: listState({ ...previous, accepted: pruneLists(accepted, event.demand) }, listings, event.demand, event.settings) };
     }
     case "listed": {
       const listing = previous.listings?.get(event.receipt.connection);
@@ -160,7 +170,9 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
       const outcome = normalizeOutcome(event.outcome);
       const provisional = unconfirmed(event.receipt.kind, outcome);
       const listings = new Map(previous.listings).set(connection, { ...listing, outcome, provisional });
-      return { state: event.demand.qualified ? listState(previous, listings, event.demand, event.settings) : { ...previous, listings } };
+      const received = "ids" in outcome && !provisional
+        ? { ...previous, accepted: acceptAnswer(accepted, event.receipt.scope.owner, connection, event.receipt.definition, outcome.ids) } : previous;
+      return { state: event.demand.qualified ? listState(received, listings, event.demand, event.settings) : { ...received, listings } };
     }
     case "discovered": {
       const { discovery, settings, demand } = event;

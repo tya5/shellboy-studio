@@ -5,6 +5,8 @@
 - **Why:** A notice gives screen-wide conditions one clear location without misattributing them to a row. The banner is part of the layout grid, so drawers and panels start below it instead of being covered.
 - **Source:** [VS Code Workspace Trust (Restricted Mode banner)](https://code.visualstudio.com/docs/editor/workspace-trust), [WAI-ARIA APG Alert](https://www.w3.org/WAI/ARIA/apg/patterns/alert/), [shadcn/ui Alert](https://ui.shadcn.com/docs/components/alert)
 
+Give `label` when the text alone does not say what it is about (a failure under a list heading: the connection and the text); it becomes the accessible name and changes nothing visible.
+
 A borderless, tinted line for a message that belongs to the screen, not to one row: connection trouble, a failed action. For a Thread in recovery wait, place the Notice above the composer with the saved reason and recovery actions (#252). Keep the status line informational. `bad` for failures, `wait` for things in progress, `advisory` for a quiet accent tint, plain otherwise. Say what happened and what to do; put the action in it. Use ghost buttons or text links for ordinary follow-ups; keep the established treatment for explicit confirmation and forms. An optional semantic `icon` leads the text at `size-icon-small`.
 
 ## Banner
