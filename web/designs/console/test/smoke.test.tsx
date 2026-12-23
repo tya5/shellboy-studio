@@ -101,8 +101,9 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
       button("Set parent", document);
     };
     const alerts = () => el.querySelector("dialog[data-picker-sheet][open]")!;
-    const pick = (candidate: string) => {
+    const pick = async (candidate: string) => {
       openPicker();
+      await act(async () => settle(t, db));
       const dialog = alerts();
       button(candidate, dialog);
       button("Choose", dialog);
@@ -110,7 +111,7 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
     };
     const moves = () => t.calls().filter(call => call.command === "thread.set").map(call => call.args);
     expect(link("lead")?.getAttribute("aria-level")).toBe("1");
-    pick("Destination parent");
+    await pick("Destination parent");
     expect(moves()).toEqual([]);
     button("Move", el.querySelector("dialog[data-picker-sheet][open]")!);
     await act(async () => settle(t, db));
@@ -137,7 +138,7 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
     await act(async () => { await settle(t, db); });
     expect(link("lead")).not.toBeNull();
 
-    pick("Review query path");
+    await pick("Review query path");
     button("Move", el.querySelector("dialog[data-picker-sheet][open]")!);
     await act(async () => settle(t, db));
     expect(moves().at(-1)).toEqual({ thread_id: "lead", parent_thread_id: "child" });
@@ -147,7 +148,7 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
 
     // Close before the owner replies, both with and without a newer picker.
     for (const reopen of [false, true]) {
-      pick("Review query path");
+      await pick("Review query path");
       button("Move", alerts());
       button("Cancel", alerts());
       if (reopen) openPicker();

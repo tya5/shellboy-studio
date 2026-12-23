@@ -52,7 +52,7 @@ export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "co
       }) },
       { key: "edit-tags", modalHandoff: true, icon: "action.editTags" as const, label: model.t.value("sidebar.editTags"), establish: establish(opts.onEditTags) },
     ] : []),
-    { key: "archive", icon: archived ? "action.unarchive" : "action.archive", label: archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), onSelect: () => void report(archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), ops => archived ? ops.threadUnarchive([row.thread_id], { descendants: false }) : ops.threadArchive([row.thread_id], { descendants: false })) },
+    { key: "archive", icon: archived ? "action.unarchive" : "action.archive", label: archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), onSelect: () => void report(archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), ops => archived ? ops.threadUnarchive([row.thread_id], { descendants: true }) : ops.threadArchive([row.thread_id], { descendants: true })) },
     { key: "stop", icon: "action.stop", label: model.t.value("action.stop"), disabled: "reason" in controls.stopRun, onSelect: () => runAction("stop") },
     { key: "retry", icon: "action.retry", label: model.t.value("action.retry"), disabled: "reason" in controls.retry,
       ...(refused ? { disabledReason: model.t.value("recovery.continue") } : {}), onSelect: () => runAction("retry") },

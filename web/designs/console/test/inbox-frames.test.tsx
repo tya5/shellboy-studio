@@ -3,7 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { summary } from "../../../data/test/harness";
-import { threadTree } from "../../../ui-core/src/threads";
+import { projectThread } from "../../../ui-core/src/threads";
 import { formatRoute, parseRoute } from "../../../ui-core/src/route";
 import { translator } from "../../../ui-core/src/i18n";
 import { InboxView, runInboxAction, type InboxViewState } from "../screens/Inbox";
@@ -155,7 +155,7 @@ it("shows the legacy Thread's lower-bound count without inventing an age", () =>
   const dated = { ...question, askedAt: "2026-12-05T00:00:00Z" };
   const items = [legacy, dated];
   const root = draw({ ...empty, human: humanPage(items), local: visible({}, legacy.id, dated.id),
-    titles: new Map(threadTree([published]).map(row => [row.summary.thread_id, row])),
+    titles: new Map([[published.thread_id, projectThread(published)]]),
     ages: inboxAges(items, Date.parse("2026-12-05T00:12:00Z")) });
   const questionRow = (text: string) => [...root.querySelectorAll(".qitem")]
     .find(row => row.querySelector(":scope > span")?.textContent === text);

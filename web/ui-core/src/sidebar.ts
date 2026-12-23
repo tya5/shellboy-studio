@@ -1,4 +1,4 @@
-import { childPageKey, type ChildPageState } from "../../data/src/store";
+import { childPageKey, type ChildPageState, type ShellboyData } from "../../data/src/store";
 import type { ThreadSummary } from "../../data/src";
 import { threadAttention } from "./threads";
 import type { CountEvidence } from "./accepted-page";
@@ -25,9 +25,18 @@ export interface SidebarOccurrence {
   urgency: "awaiting" | "running" | undefined;
 }
 
-export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, flat, visible, closed, open, allMore, archiveMore, selected }: {
+/** The sidebar's first top-level Thread: what a Conversation route with no Thread opens, also after a deletion. */
+export function firstSidebarThread(data: Pick<ShellboyData, "threadList">, deleted?: ReadonlySet<string>): string | undefined {
+  const rows = (data.threadList.value.acceptedRows ?? []).filter(row => !deleted?.has(row.thread_id));
+  const listed = new Set(rows.map(row => row.thread_id));
+  return rows.find(({ parent_thread_id: parent }) => parent === undefined || !listed.has(parent))?.thread_id;
+}
+
+export function sidebarTree({ pages, totals, active, pins, pinIds, listed, archived, flat, visible, closed, open, allMore, archiveMore, selected }: {
   pages: ReadonlyMap<string, ChildPageState>;
   totals?: ReadonlyMap<string, { count?: number; running?: number }>;
+  /** Rows of the Threads Core now counts as running or awaiting. They mark a folded parent, never place a row. */
+  active: readonly ThreadSummary[];
   pins: readonly ThreadSummary[];
   pinIds: readonly string[];
   listed: readonly ThreadSummary[];
@@ -64,11 +73,11 @@ export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, fla
   const pinnedIds = new Set(pinnedRows.map(row => row.thread_id));
   const demand = new Map<string, ChildQuery>();
   const totalDemand = new Map<string, ChildQuery>();
-  function band(key: SidebarBand, rows: readonly ThreadSummary[], partial: boolean, urgencyRows = rows) {
+  function band(key: SidebarBand, rows: readonly ThreadSummary[], partial: boolean, ancestry = rows) {
     const enabled = visible && !closed.includes(key);
     const known = new Set(rows.map(row => row.thread_id));
     const isChildOccurrence = (row: ThreadSummary) => key === "archive" || !pinnedIds.has(row.thread_id);
-    const urgencyByParent = urgency(urgencyRows);
+    const urgencyByParent = urgency(active.filter(row => !!row.archived_at === (key === "archive")));
     const archiveMode = key === "archive" ? "only" : "exclude";
     const childAvailable = (row: ThreadSummary, count: number | undefined) => !flat && row.has_children === true && count !== 0;
     const visit = (row: ThreadSummary, ancestry: readonly string[], position: SidebarOccurrence["position"]): SidebarOccurrence => {
@@ -103,7 +112,7 @@ export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, fla
         exact &&= node.awaiting.exact;
         return node;
       });
-      // Listed urgency can annotate a branch but cannot admit children or complete a page.
+      // An active child can annotate a branch but cannot admit children or complete a page.
       for (const hint of urgencyByParent.get(parent) ?? []) {
         if (!directIds.has(hint.thread_id)) { directIds.add(hint.thread_id); addUrgency(hint); }
       }
@@ -120,7 +129,7 @@ export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, fla
     const roots = visibleRoots.map((row, i) => visit(row, [], { posinset: i + 1, setsize: partial ? -1 : visibleRoots.length }));
     // Listed ancestry is a reveal hint only. Neither it nor selection supplies child membership.
     if (!flat && selected) {
-      const knownRows = new Map([...urgencyRows, ...rows].filter(row => isChildOccurrence(row) || (key === "pins" && known.has(row.thread_id))).map(row => [row.thread_id, row]));
+      const knownRows = new Map([...ancestry, ...rows].filter(row => isChildOccurrence(row) || (key === "pins" && known.has(row.thread_id))).map(row => [row.thread_id, row]));
       const rootIds = new Set(roots.map(root => root.row.thread_id));
       const seen = new Set<string>();
       const path: string[] = [];

@@ -24,6 +24,7 @@ import { localDateKey } from "./format";
 import { observeThreadAnalytics } from "./thread-analytics";
 import { bindRouteTools } from "./route-tools";
 import { seedUnreadMarkers, isUnread, markUnread, type UnreadRecord } from "./sidebar-unread";
+import { firstSidebarThread } from "./sidebar";
 import { captureConversationInput, createConversationIdentity, type ConversationSemanticInput } from "./conversation-input";
 import {localSendAdmission} from "./local-send-admission";
 import { ownSendPresentation } from "./own-send-presentation";
@@ -52,7 +53,7 @@ import { type PendingAdapter } from "./pending";
 import { HumanInbox } from "../../data/src";
 import { formatRoute, type Route, type ViewName } from "./route";
 import { threadControls, type RecoveryProjection, type RecoveryRunTarget, type ThreadControls } from "./status"
-import { projectThread, threadTree, type ThreadPresentation, type ThreadRow } from "./threads"
+import { projectThread, type ThreadPresentation } from "./threads"
 import { contextFacts, needsConnectionSetup, recoveryFacts, isRefusal, type ContextFacts, type RecoveryFacts } from "./usage";
 
 import { countFromCut, lastAcceptedPage, type CountEvidence } from "./accepted-page";
@@ -243,20 +244,19 @@ export class AppModel {
   /** For ages in long lists: it moves every 30 s, so a list doesn't re-render all its rows per tick. */
   readonly coarseNow: Signal<number>;
   /** Use the keyed row, or the accepted occurrence if only its sidebar lease retained it. */
-  readonly sidebarRow: (accepted: ThreadRow["summary"]) => ThreadPresentation;
-  /** Thread rows by ID, built once per list change. */
-  readonly rowById: ReadonlySignal<ReadonlyMap<string, ThreadRow>>;
+  readonly sidebarRow: (accepted: ThreadSummary) => ThreadPresentation;
+  /** Accepted Thread rows by ID, from whichever read owns them; never a list order (Studio issue 587). */
+  readonly rowById: ReadonlySignal<ReadonlyMap<string, ThreadPresentation>>;
   readonly t: ReadonlySignal<Translate>;
 
-  readonly rows: ReadonlySignal<ThreadRow[]>;
   /** Retained awaiting-you questions; inexact while Core has more than the loaded pages. */
   /** Total awaiting you: the human page cut the Inbox rows show (#308; Studio issue 558 step 4). */
   readonly pendingCount: ReadonlySignal<CountEvidence>;
   readonly connection: ReadonlySignal<ConnectionView>;
 
-  /** The Thread the conversation shows: from the route, else the last one, else the newest. */
+  /** The Thread the conversation shows: from the route, else the last one, else the sidebar's first. */
   readonly selectedThreadContext = computed(() => {
-    const id = selectedThread(this.selection.value) ?? this.rows.value[0]?.summary.thread_id;
+    const id = selectedThread(this.selection.value) ?? firstSidebarThread(this.data);
     return id === undefined ? undefined : this.data.threadContext(id);
   });
   readonly selectedId = computed(() => this.selectedThreadContext.value?.threadId);
@@ -280,7 +280,7 @@ export class AppModel {
     return owner.info.capabilities.includes(CAPABILITY_HISTORY_WINDOW) ? "supported" : "unsupported";
   }
   readonly details: ReadonlySignal<ThreadDetails | undefined>;
-  readonly selectedRow: ReadonlySignal<ThreadRow | undefined>;
+  readonly selectedRow: ReadonlySignal<ThreadPresentation | undefined>;
   readonly conversation: ReadonlySignal<ConversationRow[]>;
   readonly context: ReadonlySignal<ContextFacts | undefined>;
   /** The connected owner instance an action targets, else undefined. */
@@ -385,13 +385,16 @@ export class AppModel {
   private trackSidebarRead(): void {
     const prefs = this.unreadPreferences;
     if (!prefs) return;
+    // Each Thread seeds once, when any read first brings its row (Studio issue 587). A rescan of the cache
+    // would put back markers the bounded store dropped and push out manual ones.
+    const entered = new Set<string>();
     this.disposers.push(effect(() => {
-      const list = this.data.threadList.value;
-      if (!list.loaded || list.loading || list.stale) return;
-      // Seed only on list observations; eviction itself must not trigger another write.
+      const rows = [...this.data.threadRows.value.values()].filter(row => !entered.has(row.thread_id));
+      if (!rows.length) return;
+      for (const row of rows) entered.add(row.thread_id);
       untracked(() => {
         const old = prefs.read();
-        const next = seedUnreadMarkers(old, list.items);
+        const next = seedUnreadMarkers(old, rows);
         if (next !== old) prefs.write(next);
       });
     }));
@@ -505,18 +508,7 @@ export class AppModel {
     this.receivedAsks = new RetainedMap(this.data.retainedBudget, undefined, true);
     this.apps = new AppsModel(this.ops, this.data);
 
-    this.rows = computed(() => {
-      const exact = this.data.threadRows.value;
-      const ids = new Set([...this.data.listThreadIds.value, ...this.data.pinnedThreadIds.value, ...this.data.activeThreadIds.value, ...this.data.inboxThreadIds.value]);
-      const rows = [...ids].flatMap(id => { const row = exact.get(id); return row ? [row] : []; });
-      return threadTree(rows);
-    });
-    this.rowById = computed(() => {
-      const rows = new Map(this.rows.value.map(row => [row.summary.thread_id, row]));
-      const exact = this.data.threadRows.value;
-      for (const [id, summary] of exact) if (!rows.has(id)) rows.set(id, threadTree([summary])[0]!);
-      return rows;
-    });
+    this.rowById = computed(() => new Map([...this.data.threadRows.value].map(([id, summary]) => [id, projectThread(summary)])));
     this.sidebarRow = projectThread;
     this.pendingCount = computed(() => countFromCut({ loaded: this.pending.loaded?.value, complete: this.pending.complete?.value }, this.pending.items.value.length));
     this.connection = this.data.availability;
@@ -625,13 +617,13 @@ export class AppModel {
     }));
     let senderOwner: unknown;
     let senderOwnerGeneration = 0;
-    let senderCachedList: unknown;
+    let senderCachedRows: unknown;
     let senderOldWindow: unknown;
     let senderOldWindowVersion = 0;
     this.disposers.push(effect(() => {
       const owner = this.data.owner.value;
-      const list = this.data.threadList.value;
-      if (senderOwner !== owner) { senderOwner = owner; senderOwnerGeneration++; senderCachedList = list.items; senderOldWindow = this.longReader.peek(); senderOldWindowVersion = this.longReader.peek()?.version.peek() ?? 0; }
+      const rows = this.data.threadRows.value;
+      if (senderOwner !== owner) { senderOwner = owner; senderOwnerGeneration++; senderCachedRows = rows; senderOldWindow = this.longReader.peek(); senderOldWindowVersion = this.longReader.peek()?.version.peek() ?? 0; }
       const h = this.handle.value;
       const route = this.route.value;
       const connected = this.data.connection.value === "open" && owner.state === "connected" && typeof owner.info.instance_id === "string" && owner.info.instance_id !== "";
@@ -646,8 +638,8 @@ export class AppModel {
       for (const item of items) { const fact = senderFact(item.provenance?.sender); if (fact.kind === "model") ids.push(fact.threadId); }
       for (const row of this.replyPages.owed_by.value.items) if (row.sender.kind === "model" && row.sender.thread_id) ids.push(row.sender.thread_id);
       const scope = connected && h && route.view === "conversation" ? JSON.stringify([senderOwnerGeneration, owner.info.instance_id, route.view, h.threadId, page]) : undefined;
-      // An owner switch cannot reuse an old list merely because it is still displayed as stale data.
-      const cache = !list.stale && list.items !== senderCachedList ? list.items : [];
+      // Titles come from the by-ID row cache (Studio issue 587); an owner switch cannot reuse the old owner's rows.
+      const cache = rows !== senderCachedRows ? [...rows.values()] : [];
       untracked(() => this.senderTitles.update(scope, ids, cache, detailIds));
     }));
     this.disposers.push(effect(() => {
@@ -956,7 +948,7 @@ export class AppModel {
       this.sendState.value = { kind: "idle" };
     }
     if (!active || !deleted.has(active)) return;
-    const fallback = this.rows.peek().find(row => !deleted.has(row.summary.thread_id))?.summary.thread_id;
+    const fallback = untracked(() => firstSidebarThread(this.data, deleted));
     const next = deleteSelection(this.selection.peek(), active, deleted, fallback)!;
     this.selection.value = next.state;
     if (next.route) this.navigate(next.route);
@@ -1758,7 +1750,8 @@ export class AppModel {
       && owner.info.instance_id === target.instance && owner.info.operation_epoch === target.epoch
       && this.connection.peek() === "connected" && this.data.coreManagement.peek() && this.data.rescue.peek() === null);
     if (!current()) return;
-    const result = await this.ops.threadArchive([threadId], {}, undefined, target ? {
+    // Children follow their parent into Archive (Studio issue 587, rule 3).
+    const result = await this.ops.threadArchive([threadId], { descendants: true }, undefined, target ? {
       selectedInstance: target.instance, canSend: current, onSent() {},
     } : undefined);
     if (!current()) return;

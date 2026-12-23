@@ -749,7 +749,7 @@ Requests by recipient reads `message.recipients` for group membership and the na
 serves reply directions, attachments and artifacts. It retains at most 128
 questions (`HUMAN_RETAINED`, = `REPLY_RETENTION`). There are no per-Thread
 detail reads or sidebar loading prerequisite. Thread titles and per-Thread
-counts come from the by-ID summary read (`readActiveRows`, `thread.list
+counts come from the by-ID summary read (`trackThreadRows`, `thread.list
 thread_ids`) of the retained questions' Threads, so a Thread outside the
 sidebar's page or search still shows its title; counts are absent without a
 summary, and an inexact count is displayed with `+`.

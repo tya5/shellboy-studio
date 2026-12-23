@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activityLabel, composerAction, contextFacts, folderName, formatAge, plainExcerpt, formatDuration, formatRoute, formatTokens,
-  LANGS, loadPrefs, MESSAGES, noPending, parseRoute, materializeHistoryPresentation, recoveryFacts, isRefusal, savePrefs, statusOfActivity, statusOfShell, threadTree,
+  LANGS, loadPrefs, MESSAGES, noPending, parseRoute, materializeHistoryPresentation, recoveryFacts, isRefusal, savePrefs, statusOfActivity, statusOfShell,
   translator, usageFacts, viewShortcut, navShortcut, panelShortcut,
 } from "../src";
 import { details, summary } from "../../data/test/harness";
@@ -67,19 +67,6 @@ describe("previews", () => {
       .toBe("Here is the result with code. first second cargo test See the docs now.");
     expect(plainExcerpt(undefined)).toBeUndefined();
   });
-});
-
-describe("inbox", () => {
-  it("nests children under their parent, keeps the owner's order, keeps orphans", () => {
-    const rows = threadTree([s("c", { parent_thread_id: "p" }), s("p"), s("o", { parent_thread_id: "gone" })]);
-    expect(rows.map((r) => [r.summary.thread_id, r.depth])).toEqual([["p", 0], ["c", 1], ["o", 0]]);
-    expect(rows[0]!.childCount).toBe(1);
-    expect(rows[1]!.parentTitle).toBe("t-p");
-  });
-  it("a parent cycle can't hide a Thread", () => {
-    expect(threadTree([s("a", { parent_thread_id: "b" }), s("b", { parent_thread_id: "a" })])).toHaveLength(2);
-  });
-
 });
 
 describe("conversation projection", () => {

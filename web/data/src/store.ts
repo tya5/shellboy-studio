@@ -467,9 +467,9 @@ export class ShellboyData {
   private activeAt?: number;
   private readonly activeThreadIdsSig = signal<readonly string[]>([]);
   readonly activePartial = signal(false);
-  private readonly inboxTitleSources = signal<ReadonlySet<() => Iterable<string>>>(new Set());
-  private stopInboxTitles?: () => void;
-  private inboxIdHold?: RetainedReservation;
+  private readonly rowSources = signal<ReadonlySet<() => Iterable<string>>>(new Set());
+  private stopRowSources?: () => void;
+  private heldIdCharge?: RetainedReservation;
   /** Accepted owner identity for tree focus and reveal, unchanged by transport gaps. */
   readonly sidebarOwner = computed(() => this.session.value.sidebarOwner);
   private readonly threadActionScopeSig = signal(new ThreadActionScope(false));
@@ -483,7 +483,7 @@ export class ShellboyData {
   }>();
   private listFactGeneration = 0;
   private indexOwnerEpoch = 0;
-  private readonly inboxThreadIdsSig = signal<readonly string[]>([]);
+  private readonly heldThreadIdsSig = signal<readonly string[]>([]);
   private readonly filterSig = signal<ListFilter>({});
   private listRefs = 0;
   private entries = new Map<string, ThreadEntry>();
@@ -533,7 +533,7 @@ export class ShellboyData {
   readonly archivedList: ReadonlySignal<PagedState<ThreadSummary> & Pick<ThreadListState, "filter">>;
   readonly archivedThreadIds: ReadonlySignal<readonly string[]>;
   readonly activeThreadIds: ReadonlySignal<readonly string[]>;
-  readonly inboxThreadIds: ReadonlySignal<readonly string[]>;
+  readonly heldThreadIds: ReadonlySignal<readonly string[]>;
   readonly listFilter: ReadonlySignal<ListFilter>;
 
   readonly retainedBudget: RetainedBudget;
@@ -607,7 +607,7 @@ export class ShellboyData {
     this.pinnedThreadIds = computed(() => this.pinnedThreads.value.map(row => row.thread_id));
     this.pinnedError = computed(() => this.pinnedCut.value.error);
     this.activeThreadIds = this.activeThreadIdsSig;
-    this.inboxThreadIds = this.inboxThreadIdsSig;
+    this.heldThreadIds = this.heldThreadIdsSig;
     this.listFilter = this.filterSig;
     this.link.subscribe((e) => this.onEvent(e));
   }
@@ -739,6 +739,17 @@ export class ShellboyData {
     } };
   }
 
+  /** Notify on each later list hint, never for the current one. */
+  readonly watchListHints = (notify: () => void): Handle => {
+    let seen = this.listHint.peek();
+    return { close: effect(() => {
+      const hint = this.listHint.value;
+      if (hint === seen) return;
+      seen = hint;
+      untracked(notify);
+    }) };
+  };
+
   private awaitingHumanRefs = 0;
 
   acceptedAwaitingThread(thread: ThreadContext): ThreadSummary | undefined {
@@ -749,16 +760,7 @@ export class ShellboyData {
 
   trackAwaitingHuman(): Handle {
     if (++this.awaitingHumanRefs === 1) {
-      if (!this.awaitingHuman.resume()) this.awaitingHuman.observeOwner(notify => {
-        let seen = this.listHint.peek();
-        const close = effect(() => {
-          const hint = this.listHint.value;
-          if (hint === seen) return;
-          seen = hint;
-          untracked(notify);
-        });
-        return { close };
-      }, async (cursor, cancel, lease) => {
+      if (!this.awaitingHuman.resume()) this.awaitingHuman.observeOwner(this.watchListHints, async (cursor, cancel, lease) => {
         const out = await this.operations.threadList({ order: "created", limit: PAGE_LIMIT, awaiting: "human", ...(cursor !== undefined && { cursor }) },
           { cancel, retain: { scope: LIST_READ_SCOPE, lease } });
         return out.ok ? { ok: true, value: { page: out.value } } : out;
@@ -1163,7 +1165,7 @@ export class ShellboyData {
     for (const id of this.entries.keys()) jobs.push(this.requestThread(id));
     // An open Thread's row is its own fact, read by ID whether or not a list page holds it.
     if (this.entries.size) jobs.push(this.refresher.request("open-rows"));
-    if (this.inboxThreadIdsSig.peek().length) jobs.push(this.refresher.requestFresh("inbox-rows"));
+    if (this.heldThreadIdsSig.peek().length) jobs.push(this.refresher.requestFresh("held-rows"));
     return Promise.all(jobs).then(() => undefined);
   }
 
@@ -1327,12 +1329,12 @@ export class ShellboyData {
           }
           if (entry) void this.requestThread(id, !offer && !ends && !unchanged, true);
         }
-        const inboxIds = this.inboxThreadIdsSig.peek();
+        const heldIds = this.heldThreadIdsSig.peek();
         const indexed = new Set(this.listRefs ? this.indexEntries().flatMap(target => target.state.peek().items) : []);
         const rows = f.thread_ids.filter(id => {
           const open = this.entries.has(id);
           const joined = images?.joined.has(id) === true;
-          return joined ? !open && inboxIds.includes(id) : indexed.has(id) || open || inboxIds.includes(id);
+          return joined ? !open && heldIds.includes(id) : indexed.has(id) || open || heldIds.includes(id);
         });
         if (rows.length) void this.refreshThreadRows(rows, { fenceOnly: imageOffered });
         if (globalMembership || keyed) {
@@ -1500,10 +1502,11 @@ export class ShellboyData {
     // Leased list rows and child totals stay on screen. The new epoch
     // disqualifies old receipts and requires fresh counts.
     if (moved) {
+      // Another data directory: no row is this one's. The IDs screens hold stay as demand, and the resync
+      // after this reads their rows; clearing drops the holds, so select them again.
       this.retainedRows.clear();
+      this.pinRows();
       this.threadRowsSig.value = new Map();
-      this.inboxIdHold?.release(); this.inboxIdHold = undefined;
-      this.inboxThreadIdsSig.value = [];
       return;
     }
     // Same data directory (Studio issue 590): rows a screen holds or a cut selects stay until the new
@@ -1522,8 +1525,8 @@ export class ShellboyData {
     this.retireList(this.listPages);
     this.retireBands();
     this.retireChildLists();
-    this.inboxIdHold?.release(); this.inboxIdHold = undefined;
-    this.threadRowsSig.value = new Map(); this.inboxThreadIdsSig.value = [];
+    this.heldIdCharge?.release(); this.heldIdCharge = undefined;
+    this.threadRowsSig.value = new Map(); this.heldThreadIdsSig.value = [];
   }
 
   private admitRows(rows: readonly ThreadSummary[], generation: number): void {
@@ -1592,7 +1595,7 @@ export class ShellboyData {
   }
 
   private rowSelection(active = this.activeThreadIdsSig.peek()): Set<string> {
-    const held = new Set([...this.entries.keys(), ...this.inboxThreadIdsSig.peek()]);
+    const held = new Set([...this.entries.keys(), ...this.heldThreadIdsSig.peek()]);
     if (this.listRefs > 0) for (const id of [...active, ...this.listSig.peek().items, ...this.archivePages.state.peek().items, ...this.pinnedCut.peek().items, ...[...this.childPages.values()].flatMap(pages => pages.state.peek().items)]) held.add(id);
     return held;
   }
@@ -1665,7 +1668,7 @@ export class ShellboyData {
   private async readKey(key: string, onSent: () => void): Promise<void> {
     if (key === "child-totals") return this.readChildTotals(onSent);
     if (key === "core-work") return this.readCoreWork(onSent);
-    if (key === "inbox-rows") return this.readInboxRows();
+    if (key === "held-rows") return this.readHeldRows();
     if (key === "open-rows") { await this.refreshExactRows([...this.entries.keys()], this.readQualificationEpoch); return; }
     if (key === "pinned") return this.readPinned(onSent);
     if (key === "active") return this.readActive(onSent);
@@ -1810,41 +1813,45 @@ export class ShellboyData {
     if (baseline && !complete && mayRecover && epoch === this.readQualificationEpoch) await this.readActive(onSent, false);
   }
 
-  /** Derive one charged read set from the Inbox owners' accepted pages. */
-  trackInboxTitles(source: () => Iterable<string>): () => void {
-    this.inboxTitleSources.value = new Set([...this.inboxTitleSources.peek(), source]);
-    this.stopInboxTitles ??= effect(() => {
+  /**
+   * The one owner of rows read by ID for the screens that name Threads (Studio issue 587). Each screen
+   * gives the IDs it shows; the union is read in pages of 50, held in the row cache against eviction,
+   * kept current by hints, and read again after a reconnect or a Core restart. Closing releases it.
+   */
+  trackThreadRows(source: () => Iterable<string>): () => void {
+    this.rowSources.value = new Set([...this.rowSources.peek(), source]);
+    this.stopRowSources ??= effect(() => {
       const unique = new Set<string>();
-      for (const read of this.inboxTitleSources.value) for (const id of read()) unique.add(id);
-      untracked(() => void this.readActiveRows([...unique]));
+      for (const read of this.rowSources.value) for (const id of read()) unique.add(id);
+      untracked(() => void this.holdThreadRows([...unique]));
     });
     return () => {
-      const sources = new Set(this.inboxTitleSources.peek());
+      const sources = new Set(this.rowSources.peek());
       sources.delete(source);
-      this.inboxTitleSources.value = sources;
+      this.rowSources.value = sources;
       if (!sources.size) {
-        this.stopInboxTitles?.();
-        this.stopInboxTitles = undefined;
-        untracked(() => void this.readActiveRows([]));
+        this.stopRowSources?.();
+        this.stopRowSources = undefined;
+        untracked(() => void this.holdThreadRows([]));
       }
     };
   }
 
-  readActiveRows(unique: readonly string[]): Promise<void> {
-    const prior = this.inboxThreadIdsSig.peek();
+  holdThreadRows(unique: readonly string[]): Promise<void> {
+    const prior = this.heldThreadIdsSig.peek();
     const next = new Set(unique);
     if (next.size === prior.length && prior.every(id => next.has(id))) return Promise.resolve();
-    if (!unique.length) { this.inboxIdHold?.release(); this.inboxIdHold = undefined; }
-    else if (this.inboxIdHold) this.inboxIdHold.resize(this.idBytes(unique));
-    else this.inboxIdHold = this.retainedBudget.reserve(this.idBytes(unique), () => {}, true);
-    this.inboxThreadIdsSig.value = unique;
+    if (!unique.length) { this.heldIdCharge?.release(); this.heldIdCharge = undefined; }
+    else if (this.heldIdCharge) this.heldIdCharge.resize(this.idBytes(unique));
+    else this.heldIdCharge = this.retainedBudget.reserve(this.idBytes(unique), () => {}, true);
+    this.heldThreadIdsSig.value = unique;
     this.pinRows();
-    return unique.length && this.canRead() ? this.refresher.requestFresh("inbox-rows") : Promise.resolve();
+    return unique.length && this.canRead() ? this.refresher.requestFresh("held-rows") : Promise.resolve();
   }
 
-  private async readInboxRows(): Promise<void> {
+  private async readHeldRows(): Promise<void> {
     const epoch = this.readQualificationEpoch;
-    const ids = this.inboxThreadIdsSig.peek();
+    const ids = this.heldThreadIdsSig.peek();
     await this.refreshExactRows(ids, epoch);
   }
 

@@ -823,15 +823,14 @@ fn handle_frame<O: Owner>(
             } else {
                 None
             };
+            // One Thread for the selected Core; its children may follow it (Studio #587, rule 3).
             let selected_single_archive = command == "thread.archive"
                 && selected_instance.is_some()
                 && args.as_ref().is_some_and(|args| {
                     args.get("thread_ids")
                         .and_then(Value::as_array)
                         .is_some_and(|ids| ids.len() == 1)
-                        && args
-                            .get("descendants")
-                            .is_none_or(|value| value.as_bool() == Some(false))
+                        && args.get("descendants").is_none_or(Value::is_boolean)
                 });
             let selected_thread_list = matches!(command.as_str(), "thread.list" | "thread.active")
                 && selected_instance.is_some();
