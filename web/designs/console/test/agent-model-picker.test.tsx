@@ -24,7 +24,7 @@ it("filters declared agent rows in the shared picker and follows accepted select
   const status = signal<Props["picker"]["configStatus"]>("unavailable");
   const kinds = signal<Props["picker"]["kinds"]>(new Map());
   const Picker = () => <ModelPickerView t={t} picker={{ open: open.value, qualified: status.value === "ready", configStatus: status.value, connections: catalogue.value, kinds: kinds.value }}
-    details={details.value} disabled={false} disabledReason="" onToggle={() => { open.value = !open.peek(); }}
+    details={details.value} kind={kinds.value.get(details.value.connection)} disabled={false} disabledReason="" onToggle={() => { open.value = !open.peek(); }}
     onClose={() => { open.value = false; }} onSelect={onSelect} onCommitId={onCommitId} onEffort={onEffort} onThreadSettings={() => {}} />;
   document.body.append(host);
   act(() => { render(<OverlayHost><Picker /></OverlayHost>, host); });

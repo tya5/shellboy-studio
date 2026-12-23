@@ -25,7 +25,7 @@ function open(over: Partial<Props> = {}, picker: Partial<Props["picker"]> = {}) 
   const calls = { onSelect: vi.fn<Props["onSelect"]>(), onCommitId: vi.fn<Props["onCommitId"]>(), onEffort: vi.fn<Props["onEffort"]>(), onClose: vi.fn<Props["onClose"]>() };
   const Picker = () => {
     const [shown, show] = useState(false);
-    return <ModelPickerView t={t} picker={{ open: shown, qualified: true, configStatus: "ready", kinds, connections: CONNECTIONS, ...picker }} details={{ connection: "zeta", model: "shared" }}
+    return <ModelPickerView t={t} picker={{ open: shown, qualified: true, configStatus: "ready", kinds, connections: CONNECTIONS, ...picker }} details={{ connection: "zeta", model: "shared" }} kind={kinds.get("zeta")}
       disabled={false} disabledReason="" onToggle={() => show(!shown)} onThreadSettings={() => {}} {...calls} onClose={() => { calls.onClose(); show(false); }} {...over} />;
   };
   document.body.append(host);
@@ -132,7 +132,7 @@ it("ignores keys of an IME composition (#589)", () => {
 it("does not commit the search text when the reached row has left the list (#589)", () => {
   const connections = signal([CONNECTIONS[0]!]);
   const calls = { onSelect: vi.fn(), onCommitId: vi.fn() };
-  const Picker = () => <ModelPickerView t={t} picker={{ open: true, qualified: true, configStatus: "ready", kinds, connections: connections.value }} details={{ connection: "zeta", model: "shared" }}
+  const Picker = () => <ModelPickerView t={t} picker={{ open: true, qualified: true, configStatus: "ready", kinds, connections: connections.value }} details={{ connection: "zeta", model: "shared" }} kind={kinds.get("zeta")}
     disabled={false} disabledReason="" onToggle={() => {}} onClose={() => {}} onEffort={() => {}} onThreadSettings={() => {}} {...calls} />;
   document.body.append(host);
   act(() => render(<OverlayHost><Picker /></OverlayHost>, host));
@@ -161,7 +161,7 @@ function fakeRects() {
 function liveList(first: Props["picker"]["connections"]) {
   const connections = signal(first);
   const calls = { onSelect: vi.fn<Props["onSelect"]>(), onCommitId: vi.fn<Props["onCommitId"]>() };
-  const Picker = () => <ModelPickerView t={t} picker={{ open: true, qualified: true, configStatus: "ready", kinds, connections: connections.value }} details={{ connection: "zeta", model: "shared" }}
+  const Picker = () => <ModelPickerView t={t} picker={{ open: true, qualified: true, configStatus: "ready", kinds, connections: connections.value }} details={{ connection: "zeta", model: "shared" }} kind={kinds.get("zeta")}
     disabled={false} disabledReason="" onToggle={() => {}} onClose={() => {}} onEffort={() => {}} onThreadSettings={() => {}} {...calls} />;
   document.body.append(host);
   act(() => render(<OverlayHost><Picker /></OverlayHost>, host));

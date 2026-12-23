@@ -27,7 +27,7 @@ function ComposerPicker({ state }: { state: 'ready' | 'closed' | 'loading' | 'fa
   return <ModelPickerView t={t} picker={{ open, qualified: true, configStatus: state === 'unavailable' ? 'unavailable' : 'ready', kinds,
     connections: state === 'loading' ? [{ connection: 'Local', kind: 'http', state: 'waiting' }] : state === 'failed' ? [{ connection: 'Local', kind: 'http', state: 'failed', error: 'Could not reach the connection' }, listed[1]!] : state === 'empty' ? [] : listed,
     error: state === 'refused' ? { kind: 'owner', message: 'The owner refused the requested model.' } : undefined }}
-    details={{ ...choice, effort }} disabled={state === 'blocked'} disabledReason="Thread settings are not ready."
+    details={{ ...choice, effort }} kind={kinds.get(choice.connection)} disabled={state === 'blocked'} disabledReason="Thread settings are not ready."
     onToggle={() => setOpen(!open)} onClose={() => setOpen(false)} onSelect={select}
     onCommitId={(model, connection) => select({ model, connection: connection ?? choice.connection })} onEffort={setEffort} onThreadSettings={noop} />;
 }
