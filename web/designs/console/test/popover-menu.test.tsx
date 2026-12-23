@@ -6,7 +6,8 @@ import { OverlayHost } from "../system/components/OverlayHost";
 
 const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node == null ? null : <OverlayHost>{node}</OverlayHost>, host);
 import { act } from "preact/test-utils";
-import { expect, it } from "vitest";
+import { signal } from "@preact/signals";
+import { expect, it, vi } from "vitest";
 import { Menu } from "../system/components/Menu";
 import { Popover } from "../system/components/Popover";
 import { placePanel, placePointerMenu } from "../system/components/Popover";
@@ -54,7 +55,7 @@ it("tabs out of a portaled disclosure in trigger order", () => {
   anchor.remove(); next.remove(); host.remove();
 });
 
-it("hands focus to the surviving action after the focused popup action is removed", () => {
+it("hands focus to the surviving action after the focused popup action is removed", async () => {
   const host = document.createElement("div");
   const anchor = document.createElement("button");
   document.body.append(anchor, host);
@@ -66,9 +67,49 @@ it("hands focus to the surviving action after the focused popup action is remove
   const notes = host.querySelector<HTMLAnchorElement>('a[href="#/releases"]')!;
   notes.focus();
   expect(document.activeElement).toBe(notes);
-  act(() => draw(false));
+  await act(async () => { draw(false); await Promise.resolve(); });
   expect(notes.isConnected).toBe(false);
   expect(document.activeElement).toBe(setup);
+  act(() => render(null, host));
+  anchor.remove(); host.remove();
+});
+
+it("keeps focus and Escape when only the content renders and removes the focused row", async () => {
+  const host = document.createElement("div");
+  const anchor = document.createElement("button");
+  document.body.append(anchor, host);
+  const rows = signal(["old"]);
+  const closed = vi.fn(), page = vi.fn();
+  const Rows = () => <>{rows.value.map(row => <button key={row}>{row}</button>)}</>;
+  act(() => render(<Popover open anchor={anchor} onClose={closed} focusOnOpen><input /><Rows /></Popover>, host));
+  const row = [...host.querySelectorAll("button")].find(button => button.textContent === "old")!;
+  row.focus();
+  await act(async () => { rows.value = ["new"]; await Promise.resolve(); });
+  expect(row.isConnected).toBe(false);
+  expect(document.activeElement).toBe(host.querySelector("input"));
+  const leave = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented) page(); };
+  document.addEventListener("keydown", leave);
+  act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  document.removeEventListener("keydown", leave);
+  expect(closed).toHaveBeenCalledOnce();
+  expect(page).not.toHaveBeenCalled();
+  act(() => render(null, host));
+  anchor.remove(); host.remove();
+});
+
+it("places the panel in the box of its fixed layer, not in the window", () => {
+  const host = document.createElement("div");
+  const anchor = document.createElement("button");
+  document.body.append(anchor, host);
+  // A phone keyboard leaves 508 px of an 844 px window; the layer starts 20 px down.
+  const rects = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this === anchor ? new DOMRect(40, 460, 100, 40) : this.matches(".popover-dismiss-layer") ? new DOMRect(0, 20, 390, 508) : new DOMRect(0, 0, 200, 300);
+  });
+  try {
+    act(() => render(<Popover open anchor={anchor} align="start" onClose={() => {}}>content</Popover>, host));
+    const placed = (side: string) => host.querySelector<HTMLElement>(".popover-panel")!.style.getPropertyValue(`--popover-${side}`);
+    expect([placed("left"), placed("top"), placed("bottom")]).toEqual(["40px", "auto", "68px"]);
+  } finally { rects.mockRestore(); }
   act(() => render(null, host));
   anchor.remove(); host.remove();
 });

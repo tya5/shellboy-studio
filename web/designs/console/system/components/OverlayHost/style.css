@@ -1,3 +1,4 @@
-[data-overlay-root]{container:app / inline-size;position:fixed;inset:0;z-index:var(--z-popover);pointer-events:none}
+/* contain:layout makes this box, not the browser window, the base of the fixed layers inside it in every engine. */
+[data-overlay-root]{container:app / inline-size;contain:layout;--visible-viewport-height:100dvh;position:fixed;inset:0 0 auto;height:min(100dvh,var(--visible-viewport-height));z-index:var(--z-popover);pointer-events:none}
 [data-overlay-root] > *{pointer-events:auto}
 [data-overlay-slot]{display:contents}

@@ -3,6 +3,7 @@ import { createPortal } from "preact/compat";
 import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isImeKeydown } from "../../../../../ui-core/src";
 import { tabStops, visibleFocusTarget } from "../../focus";
+import { followVisibleViewport } from "../../visible-viewport";
 import "./style.css";
 
 type Child = { slot: HTMLElement; close: () => void; returnFocus: () => HTMLElement | null };
@@ -49,6 +50,7 @@ export function OverlayHost({ children }: { children: ComponentChildren }) {
     document.addEventListener("keydown", owner.escape, true);
     return () => document.removeEventListener("keydown", owner.escape, true);
   }, [owner]);
+  useLayoutEffect(() => root ? followVisibleViewport(root) : undefined, [root]);
   return <Host.Provider value={{ root, owner }}>{children}<div data-overlay-root ref={setRoot} /></Host.Provider>;
 }
 

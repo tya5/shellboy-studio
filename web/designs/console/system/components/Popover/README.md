@@ -18,7 +18,7 @@ focus move naturally. The panel opens below its anchor when it fits there or whe
 below has more room, otherwise above, and is never higher than the room on that side:
 taller content scrolls inside it. It hangs from the anchor edge it opens at, so a height
 change moves only its far edge. `align` picks the anchor edge the panel lines up with
-(default `end`). A panel class may replace this placement with a phone sheet. While open, the transparent viewport layer consumes outside
+(default `end`). Room is measured in the panel's own fixed layer ([OverlayHost](../OverlayHost/README.md)), not in the window. A panel class may replace this placement with a phone sheet. While open, the transparent viewport layer consumes outside
 pointerdown and closes on click, auxclick, or contextmenu without activating the page.
 
 For Menu, pointer opening focuses the panel and keyboard opening focuses the first
@@ -42,6 +42,6 @@ For short guidance with native links (App connection footer), opt into
 `focusOnOpen`: focus enters the first action after positioning. Tab traverses
 any other actions. Forward Tab from the last action closes and continues after
 the trigger in page order; Shift+Tab from the first action closes and returns to
-the trigger. If the focused action is removed and no other control has taken
-focus, the popover focuses the first remaining action (or the panel). This is
+the trigger. If the focused action is removed, by whichever component rendered it, and no other
+control has taken focus, the popover focuses the first remaining action (or the panel). This is
 not a menu and does not replace its keyboard model.

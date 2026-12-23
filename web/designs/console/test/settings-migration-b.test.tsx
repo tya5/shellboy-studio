@@ -38,8 +38,8 @@ const connected = (instance_id: string) => ({ state: "connected", info: { instan
 const catalogOwner = connected("core");
 type ModelList = AppModel["ops"]["modelList"];
 /** The real shared list store over a config that names `connections`; no Conversation is open. */
-function modelLists(owner: ReadonlySignal<OwnerView>, modelList: ModelList, connections: readonly string[] = ["first"]) {
-  const loaded = { values: { connections: Object.fromEntries(connections.map(name => [name, { definition_id: `${name}-v1` }])) } };
+function modelLists(owner: ReadonlySignal<OwnerView>, modelList: ModelList, connections: readonly string[] = ["first"], kind: "agent" | "http" = "http") {
+  const loaded = { values: { connections: Object.fromEntries(connections.map(name => [name, { kind, definition_id: `${name}-v1` }])) } };
   const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal([]), operations: { modelList, setThreadModel: vi.fn(), agentConnectionTest: vi.fn() } },
     { loadedConnections: () => ({ loaded: loaded as never, status: "ready" }), settleLoadedConnections: () => undefined, ensure: nothing },
     { route: signal({ view: "settings" }), handle: signal(undefined), selected: signal(undefined) });
@@ -75,6 +75,22 @@ it("replaces each connection's rows as it answers and shows the accepted ones at
   expect(notice?.classList.contains("model-picker-list")).toBe(false);
   click(button(host, "second / new"));
   expect(select).toHaveBeenCalledExactlyOnceWith({ connection: "second", model: "new" });
+}));
+
+it("keeps an agent's accepted rows when a later answer is empty and unconfirmed (#589)", () => mount(async (host, draw) => {
+  let models = ["Sonnet"];
+  const modelList = vi.fn<ModelList>(async args => ({ ok: true, source: fixtureSource, value: { api: "acp", connection: args!.connection!, models } }));
+  draw(<ConnectionModelBinding readConnections={() => ["first"]} browse={modelLists(signal(catalogOwner), modelList, ["first"], "agent")} readChoice={() => current} t={t} label="Default model" saving={false} onSave={nothing} />);
+  // The opening reads in an effect; the second act lets that answer arrive.
+  const open = async () => { click(button(host, "first / saved")); await act(async () => {}); };
+  const rows = () => [...host.querySelectorAll('[role="group"] button')].map(node => node.textContent);
+  await open();
+  expect(rows()).toEqual(["first / saved", "first / Sonnet"]);
+  click(button(host, t("model.close")));
+  models = [];
+  await open();
+  expect(modelList).toHaveBeenCalledTimes(2);
+  expect(rows()).toEqual(["first / saved", "first / Sonnet"]);
 }));
 
 it("loads the configured connection on open, restores focus on Escape, and stages only an explicit pair selection", () => mount((host, draw) => {
