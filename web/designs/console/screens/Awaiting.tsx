@@ -4,6 +4,7 @@ import type { OwnerContext, ThreadContext } from "../../../data/src";
 import { pageContinuationBlock } from "../../../data/src/page-run";
 import type { ShellboyData } from "../../../data/src/store";
 import type { DesignContext } from "../../../ui-core/src";
+import { ownerPageState } from "../../../ui-core/src/accepted-page";
 import { ThreadGroup } from "../system/components/ThreadGroup";
 import { Section } from "../system/section/Section";
 
@@ -27,8 +28,7 @@ export function AwaitingSection({ binding, t }: { binding: AwaitingBinding; t: T
   const page = data?.awaitingHuman.state.value;
   const unavailable = page?.unavailable ?? false;
   const block = page ? pageContinuationBlock(page) : undefined;
-  const state = signInNeeded ? "sign-in-needed" : unavailable ? "retained-unavailable" : !page?.loaded ? "loading" : page.emptyAllowed ? "empty" : "ready";
-  return <Section t={t} subject={owner.endpoint} spec={{ title: label, state,
+  return <Section t={t} subject={owner.endpoint} spec={{ title: label, state: ownerPageState(page, !!signInNeeded),
     headingAction: refresh ? { kind: "icon", icon: "action.refresh", compact: true, label: t("owners.refreshNamed", { owner: label }), disabled: !!(page?.refreshing || page?.loadingMore || page?.loading && !page.loaded), busy: page?.refreshing, run: refresh } : undefined,
     rows: (page?.items ?? []).map(row => ({ family: "list", id: row.thread_id, title: row.title || row.thread_id,
       mark: { kind: "icon", icon: "nav.conversation" }, line2: { left: { kind: "scope", name: label } },
