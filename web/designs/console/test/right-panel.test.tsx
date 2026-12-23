@@ -870,7 +870,7 @@ describe('right panel purpose',()=>{
 
  it.each(['thread', 'work'] as const)('publishes Decisions count before the tab is opened from %s', async first => {
   const items = signal<import('../../../ui-core/src/pending').PendingItem[]>([]);
-  const f = await setupExposedPanel({ pending: { ...noPending, items, complete: signal(true) } });
+  const f = await setupExposedPanel({ pending: { ...noPending, items, complete: signal(true), loaded: signal(true) } });
   const tab = () => f.host.querySelector('[data-panel-tab="decisions"] .panel-tab-count')?.textContent;
   const panel = () => f.host.querySelector('#panel-page-decisions:not([hidden])');
   try {
@@ -1434,8 +1434,27 @@ describe('right panel purpose',()=>{
  });
 
 
+ // #558 step 10: no count while unread, 0+ on an accepted partial empty cut, 0 on a complete empty cut.
+ it.each([
+  { cut: { items: [], next_cursor: 'more' }, count: '0+' },
+  { cut: { items: [] }, count: '0' },
+ ])('counts an empty attachment cut as $count', async ({ cut, count }) => {
+  const f=await setupExposedPanelWithCapabilities(['attachment.list.page'], {pending:{...noPending, complete:signal(true), loaded:signal(true)}});
+  try {
+   const read = threadRead(f, 'attachment.list');
+   await act(async()=>{f.host.querySelector<HTMLButtonElement>('[role=tab][data-panel-tab="outputs"]')!.click();});
+   const page=f.host.querySelector('#panel-page-outputs')!;
+   const attachments=()=>namedRegion(page, f.model.t.value('panel.attachments'));
+   const call = await read;
+   expect(attachments()?.querySelector('.sect-count')?.getAttribute('title') ?? null).toBeNull();
+   act(() => f.t.ok(call.id, cut));
+   await observePublication(f.host, () => attachments()?.querySelector('.sect-count')?.getAttribute('title') === count);
+   expect(attachments()?.querySelector('.sect-count')?.getAttribute('title')).toBe(count);
+  } finally { f.model.dispose(); f.data.stop(); }
+ });
+
  it('opens the attachment section on demand, pages by cursor, and refreshes on the Thread hint', async () => {
-  const f=await setupExposedPanelWithCapabilities(['attachment.list.page'], {pending:{...noPending, complete:signal(true)}});
+  const f=await setupExposedPanelWithCapabilities(['attachment.list.page'], {pending:{...noPending, complete:signal(true), loaded:signal(true)}});
   const row=(id:string,path:string)=>({attachment_id:id,source_node_id:`source-${id}`,thread_id:'lead',path,kind:'file',delivery_status:'applied',selected:true,managed:false});
   let first:{items:ReturnType<typeof row>[];next_cursor?:string}={items:[row('a','/fixture/readme.txt')],next_cursor:'opaque'};
   const answer=f.db.answer.bind(f.db);

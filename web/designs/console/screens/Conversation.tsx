@@ -9,7 +9,7 @@ import { layoutApp, layoutAppsAvailable } from "../layout/region";
 import type { ConsoleLayout } from "../../../ui-core/src/layout";
 import type { DesignContext } from "../../../ui-core/src";
 import { threadWork } from "../../../ui-core/src/work";
-import type { CountEvidence } from "../../../ui-core/src/accepted-page";
+import { countFromCut } from "../../../ui-core/src/accepted-page";
 import { childPageKey } from "../../../data/src/store";
 import { type ArtifactObservation, type AttachmentSection, type ReplyPages, type ThreadContext, type ThreadHandle } from "../../../data/src";
 import { decisionsState, threadChildren, threadDecisions, type ThreadChildren } from "../../../ui-core/src/panel-decisions";
@@ -854,7 +854,7 @@ function attachmentListSection({ t, state, disconnected, headingRef, rows = [], 
 }): InspectorSection {
   const display = panelPageState(state, disconnected);
   const more: ContinuationSpec | undefined = state.cursor !== undefined && onMore ? { hidden: "unknown", blocked: pageContinuationBlock(state), pending: state.loadingMore, open: onMore } : undefined;
-  return { t, subject: "attachments", spec: { title: t("panel.attachments"), count: state.loaded ? shownCount({ count: state.items.length, exact: state.complete === true }) : undefined,
+  return { t, subject: "attachments", spec: { title: t("panel.attachments"), count: countFact(countFromCut(state, state.items.length)),
     state: display, rows, headingRef, more } };
 }
 
@@ -902,7 +902,7 @@ function contextCommandsViewSection({ t, state, disconnected, rows = [], more }:
 }): InspectorSection {
   const sectionState = panelPageState(state, disconnected, state.loading || !state.loaded && !state.error);
   return { t, subject: "context-commands", spec: { title: t("contextCommands.heading"), state: sectionState, rows, more,
-    count: state.loaded ? countFact(state.items.length, state.complete === true) : undefined } };
+    count: countFact(countFromCut(state, state.items.length)) } };
 }
 
 function QueuedCancel({ model, id }: { model: AppModel; id: string | undefined }) {
@@ -1103,7 +1103,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
         property("managed", t("panel.attachmentManaged"), { kind: "boolean", on: row.managed }),
         property("selected", t("panel.attachmentSelected"), { kind: "boolean", on: row.selected }),
         ...(row.unavailable_reason ? [property("unavailable", t("panel.attachmentUnavailable"), { kind: "scope", name: row.unavailable_reason })] : []),
-      ] }} /> : <p class="muted caption">{t(attachments.complete ? "work.textUnavailable" : "panel.attachmentOutsideCoverage")}</p>}
+      ] }} /> : <p class="muted caption">{t(countFromCut(attachments, attachments.items.length)?.exact ? "work.textUnavailable" : "panel.attachmentOutsideCoverage")}</p>}
     </div>;
   }
   const side = detail.replySide ?? "asked_by";
@@ -1141,11 +1141,6 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
       <Button variant="ghost" onClick={() => model.openSentQuestionInInbox(reply.message_id)}>{t("panel.openInbox")}</Button> : null}
     {replyCancel ? <Button disabled={replyCancel.disabled} reasonSlot disabledReason={replyCancel.disabledReason} onClick={replyCancel.run}>{replyCancel.label}</Button> : null}
   </div>;
-}
-
-/** An accepted count shown when it is exact or nonzero (a partial empty cut stays unshown until #558 step 10). */
-function shownCount(evidence: CountEvidence) {
-  return evidence && (evidence.exact || evidence.count) ? countFact(evidence) : undefined;
 }
 
 function RightPanel({ model, context, layout, layoutContext, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { context: ThreadContext; layout: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; jumpQueued(id: string): boolean; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
@@ -1314,10 +1309,10 @@ function projectInspectorDecisions(model: AppModel, context: ThreadContext, chil
     owed: pages && admitsInspectorPage(pages.owed_by.value, context) ? pages.owed_by.value : undefined,
     sent: pages && admitsInspectorPage(pages.asked_by.value, context) ? pages.asked_by.value : undefined });
   const { forYou, owed_by, asked_by } = decisions.cards;
-  return { direct: decisions.direct, count: shownCount(decisions.count), cards: {
-    forYou: { rows: forYou.rows, state: forYou.state, count: shownCount(forYou.count) },
-    owed_by: { page: owed_by.page, rows: owed_by.rows, state: owed_by.state, count: shownCount(owed_by.count) },
-    asked_by: { page: asked_by.page, rows: asked_by.rows, state: asked_by.state, count: shownCount(asked_by.count) },
+  return { direct: decisions.direct, count: countFact(decisions.count), cards: {
+    forYou: { rows: forYou.rows, state: forYou.state, count: countFact(forYou.count) },
+    owed_by: { page: owed_by.page, rows: owed_by.rows, state: owed_by.state, count: countFact(owed_by.count) },
+    asked_by: { page: asked_by.page, rows: asked_by.rows, state: asked_by.state, count: countFact(asked_by.count) },
   } } as const;
 }
 
@@ -1333,7 +1328,7 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, owner
     savedMessageIds: model.acceptedSavedMessageIds(context), messageBodies: handle?.workBodies.value, connected: ownerReady,
     modelStep: ownerReady && model.rowById.value.get(context.threadId)?.summary.activity === "awaiting_model" ? { model: detail?.model ?? undefined } : undefined });
   const modelStep = work.modelStep;
-  const count = shownCount(work.count);
+  const count = countFact(work.count);
   const state: SectionState = work.state;
   return { runId, work: { work, shells, modelStep, count, state } } as const;
 }
@@ -1520,7 +1515,7 @@ function useInspectorDirectChildren(context: ThreadContext) {
     open: () => void model.data.loadMoreParentChildren(context, "exclude", action) } : undefined;
   const state: SectionState = children?.state ?? "loading";
   return { t, subject: "direct-children",
-    spec: { title: t("panel.directChildren"), state, rows, count: shownCount(children?.count), more } } as const;
+    spec: { title: t("panel.directChildren"), state, rows, count: countFact(children?.count), more } } as const;
 }
 
 function useInspectorOutputs(context: ThreadContext) {
