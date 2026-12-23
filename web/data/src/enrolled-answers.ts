@@ -98,8 +98,8 @@ export class EnrolledAnswers {
   readonly canSend = computed(() => {
     const question = this.current.value;
     const page = this.state.value;
-    // The accepted cut supports picking and drafting, but not sending during a read.
-    return !!question?.text_answer && !!page && !page.loading && !page.refreshing && this.draft.value.trim() !== "" && new TextEncoder().encode(this.draft.value).length <= TEXT_LIMIT
+    // The accepted cut supports picking and drafting, but not sending during a read or from a stale cut.
+    return !!question?.text_answer && !!page && !page.loading && !page.refreshing && !page.stale && this.draft.value.trim() !== "" && new TextEncoder().encode(this.draft.value).length <= TEXT_LIMIT
       && !this.busy.value && !this.attempts.get(key(question)) && !this.attempts.full;
   });
 

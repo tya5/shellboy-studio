@@ -45,7 +45,8 @@ type Event<C> =
   | { type: "demand"; request: Request<C>; replace?: boolean; newScope?: boolean; available?: boolean; warm?: boolean }
   | { type: "reply"; demand: Demand<C>; result: ReadResult<C> }
   | { type: "cancel"; unavailable?: boolean }
-  | { type: "ready"; request?: Request<C>; replaced?: boolean }
+  /** `keep`: an owner-wide display run keeps its cut, stale, over a replaced instance (Studio issue 590). */
+  | { type: "ready"; request?: Request<C>; replaced?: boolean; keep?: boolean }
   | { type: "cool"; request?: Request<C> }
   | { type: "read-retained"; token: object; request: Request<C> }
   | { type: "warm"; request?: Request<C> }
@@ -157,7 +158,9 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
       if (next.mode.attachment === "retired") break;
       if (next.mode.readiness === "ready" && !event.replaced) break;
       detach();
-      if (event.replaced) drop();
+      // Same owner, new instance: a kept cut stays on screen, stale, until the new instance's accepted
+      // read replaces it in one step; every other run empties at once.
+      if (event.replaced) { if (event.keep && next.cut) update({ invalidated: true }); else drop(); }
       update({ mode: stepMode(next.mode, "ready") });
       if (event.request) start(event.request);
       break;
