@@ -16,6 +16,7 @@ import { QuestionItem } from "../system/components/QuestionItem";
 
 import { computed, useSignal } from "@preact/signals";
 import { dispatchInboxAction, inboxAges, transitionInbox, type InboxIntent, type InboxState } from "./inbox-state";
+import { ownerScope, peekOwnerScope } from "../../../ui-core/src/owner-connection";
 
 function inboxFacts(model: AppModel, inbox: NamedInbox) {
   const pending = model.pending;
@@ -69,9 +70,9 @@ export function Inbox({ model }: { model: AppModel }) {
   const inbox = useMemo(() => new NamedInbox(model.data), [model]);
   useEffect(() => inbox.observe(), [inbox]);
   const local = useSignal<InboxState>({});
-  const owner = model.data.owner.value;
+  const owner = ownerScope(model.data);
   const directory = model.data.ownerDataDir.value;
-  const scope = () => ({ owner: model.data.owner.peek(), directory: model.data.ownerDataDir.peek() });
+  const scope = () => ({ owner: peekOwnerScope(model.data), directory: model.data.ownerDataDir.peek() });
   const at = (state: InboxState, event: Parameters<typeof transitionInbox>[3]) => { const now = scope(); return transitionInbox(state, now.owner, now.directory, event); };
   const route = model.route.value;
   const requested = route.view === "inbox" ? route.messageId : undefined;

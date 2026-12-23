@@ -49,9 +49,9 @@ export class ThreadTrimReview {
     return !this.retired && this.ownerScope.value?.selected !== false && this.isSelected();
   }
 
-  observeOwner(owner: Pick<ReadonlySignal<OwnerView>, "subscribe">): void {
+  observeOwner(data: { readonly owner: Pick<ReadonlySignal<OwnerView>, "subscribe"> }): void {
     this.stopOwner?.();
-    this.stopOwner = owner.subscribe(publication => {
+    this.stopOwner = data.owner.subscribe(publication => {
       const selected = publication.state === "connected" && publication.info.instance_id === this.instance;
       const epoch = selected ? publication.info.operation_epoch ?? undefined : undefined;
       const prior = this.ownerScope.peek();

@@ -56,7 +56,7 @@ import { SettingsView } from "./SettingsView";
 import { AuthPrompt } from "./AuthPrompt";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { layoutWidthStyle, shellWidths, type ShellFacts } from "../system/layout";
-import { ownerInfo } from "../../../ui-core/src/owner-connection";
+import { ownerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
 import { panelPageState } from "../../../ui-core/src/accepted-page";
 
 const SEARCH_DEBOUNCE_MS = 200;
@@ -138,9 +138,9 @@ function AppSurface({ context }: { context: DesignContext }) {
   const remote = context.owners?.selected.value ? context.owners : undefined;
   const layout = useInstalledLayoutApps(context.layoutFiles?.arrangement.value ?? defaultConsoleLayout, model.data, model.apps, !remote);
   const renameThread = useRef<(admit: () => ReturnType<NonNullable<typeof model.handle.value>["captureSavedSettings"]>) => void>(null);
-  const instructionsOwner = model.data.owner.value;
+  const instructionsOwner = ownerScope(model.data);
   const instructionsScope = { thread: model.handle.value?.threadId,
-    instance: ownerInfo(instructionsOwner)?.instance_id };
+    instance: scopeInfo(instructionsOwner)?.instance_id };
   const appRef = useRef<HTMLDivElement>(null);
   const sidebarPane = useClockPane();
   const [phonePanel, setPhonePanel] = useState<string>();
@@ -405,7 +405,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   useLayoutEffect(() => {
     connection.value = transitionAppConnection(connection.peek(), { type: "connection", connection: conn, managedShellShown: managedDesktop && !remote }).state;
   }, [conn, managedDesktop, remote]);
-  const chrome = projectAppConnection(connection.value, { connection: conn, launcher, owner: model.data.owner.value, managedDesktop });
+  const chrome = projectAppConnection(connection.value, { connection: conn, launcher, owner: ownerScope(model.data), managedDesktop });
   const quit = useCallback(() => runQuit(model.data.link, () => connection.peek(), next => { connection.value = next; },
     () => isDatabaseStage(model.data.startupStage.peek())), [model]);
   const keepStorage = route.view === "analytics" && route.section === "storage" && (launcher?.maintenance?.phase === "starting" || launcher?.maintenance?.phase === "start_failed");

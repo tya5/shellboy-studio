@@ -10,6 +10,7 @@ import { AppLaunch } from "./AppLaunch";
 import { AppFolderField } from "./Apps";
 import { AuthPrompt } from "./AuthPrompt";
 import { useAppFrameRelay } from "./app-frame-relay";
+import { ownerScope } from "../../../ui-core/src/owner-connection";
 
 export function StandaloneApp({ context, launch }: { context: DesignContext; launch?: StandaloneLaunch }) {
   const { model } = context;
@@ -23,13 +24,13 @@ export function StandaloneApp({ context, launch }: { context: DesignContext; lau
   const opener = useRef<HTMLAnchorElement>(null);
   const connection = model.connection.value;
   const tab = accepted.value;
-  const ready = tab && tab.owner === data.owner.value;
+  const ready = tab && tab.owner === ownerScope(data);
 
   useEffect(() => {
     if (!launch) return;
     let bound: OpenApp["owner"] | undefined;
     const stop = effect(() => {
-      const owner = data.owner.value;
+      const owner = ownerScope(data);
       const connected = model.connection.value === "connected";
       if (bound && (bound !== owner || !connected)) {
         apps.leaveLaunch();

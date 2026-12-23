@@ -137,7 +137,7 @@ it.each(["saved", "handedOff", "cancelled", "failed", "retired"] as const)("owns
     called.settle(abort);
     return held.result;
   });
-  review.observeOwner(owner);
+  review.observeOwner({ owner });
   await review.preview();
   expect(review.confirmation).toEqual({ kind: "ready", preview: before });
   const exportDone = review.export();
@@ -186,7 +186,7 @@ it.each([true, false])("settles a sent Trim after a same-instance epoch roll (ac
       return receipt.result;
     },
   }, "core", { owner: { endpoint: "test" }, threadId: "thread" }, () => true, () => () => {});
-  review.observeOwner(owner);
+  review.observeOwner({ owner });
   try {
     await review.preview();
     const confirming = review.confirm(preview);
@@ -226,7 +226,7 @@ it("retires an unsent Trim on epoch roll without overwriting the fresh review", 
       return { ok: true, value: { gcJobId: "job" } };
     },
   }, "core", { owner: { endpoint: "test" }, threadId: "thread" }, () => true, () => () => {});
-  review.observeOwner(owner);
+  review.observeOwner({ owner });
   try {
     await review.preview();
     const confirming = review.confirm(before);

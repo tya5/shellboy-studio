@@ -8,7 +8,7 @@ import { readThreadSettings, type AppModel, type MessageKey } from "../../../ui-
 import { coreSummaryApplies } from "../../../ui-core/src/usage";
 import { Section } from "../system/section/Section";
 import type { PropertyRowSpec, PropertyValue } from "../system/section/spec";
-import { ownerInfo, pathBrowseOwner, pathBrowseUnavailable } from "../../../ui-core/src/owner-connection";
+import { ownerInfo, peekOwnerScope, pathBrowseOwner, pathBrowseUnavailable } from "../../../ui-core/src/owner-connection";
 
 export type RoutedThreadSetting = "title" | "connection" | "model" | "effort";
 type InlineField = Parameters<AppModel["ops"]["setThreadSetting"]>[1];
@@ -55,7 +55,7 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
   const [highlight, setHighlight] = useState<FieldName | "instructions">();
   useLayoutEffect(() => {
     if (!destination || destination.thread !== details.thread_id) return;
-    const instance = ownerInfo(model.data.owner.value)?.instance_id ?? undefined;
+    const instance = ownerInfo(model.data)?.instance_id ?? undefined;
     if (destination.instance !== instance) return;
     const row = heading.current?.closest("section")?.querySelector<HTMLElement>(`[data-setting-id="${settingId(destination.field)}"]`);
     if (!row) return;
@@ -140,11 +140,11 @@ function useThreadSetting({ model, row, details, saved, action, enabled, unavail
     if (row.own !== unreadable && value === wireValue(shown)) { close(); return; }
     const scope = lifetime.current;
     const handle = model.handle.peek();
-    const owner = model.data.owner.peek();
-    if (!scope || !handle || handle.threadId !== thread || !ownerInfo(owner)) return;
+    const owner = peekOwnerScope(model.data);
+    if (!scope || !handle || handle.threadId !== thread || model.connection.peek() !== "connected") return;
     setSaving(true); setError(undefined); setUndo(undefined);
     const out = await model.ops.setThreadSetting(thread, row.field, value, { canSend: action.isCurrent, onSent() {} });
-    if (lifetime.current !== scope || model.handle.peek() !== handle || model.data.owner.peek() !== owner) return;
+    if (lifetime.current !== scope || model.handle.peek() !== handle || peekOwnerScope(model.data) !== owner) return;
     setSaving(false);
     if (!out.ok) {
       const details = out.error.kind === "owner" ? out.error.details as { reason?: unknown; capability?: unknown } | undefined : undefined;

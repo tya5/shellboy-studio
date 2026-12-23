@@ -2,6 +2,7 @@ import type { LauncherState, StartupStage } from "../../../data/src/protocol";
 import type { CallReply } from "../../../data/src/link";
 import type { OwnerView } from "../../../data/src/store-session";
 import type { ConnectionView } from "../../../ui-core/src/model";
+import { ownerRefusal } from "../../../ui-core/src/owner-connection";
 
 /** The one Quit state shared by the startup and Settings Quit buttons (#528). */
 export type QuitState = { phase: "not-sent" } | { phase: "quitting" } | { phase: "refused"; reason: string } | { phase: "quit"; databaseRunning: boolean };
@@ -43,7 +44,7 @@ export function transitionAppConnection(state: AppConnectionState, event: AppCon
 export function projectAppConnection(state: AppConnectionState, { connection, owner, launcher, managedDesktop }: AppConnectionFacts) {
   const failure = launcher?.phase === "failed" ? launcher.failure : undefined;
   const refusal = failure ? (failure.kind === "protocol_mismatch" ? failure.message : undefined)
-    : owner.state === "protocol_refused" ? owner.refusal : undefined;
+    : ownerRefusal(owner);
   const status: "connected" | "mismatch" | "disconnected" | "reconnecting" | "connecting" = connection === "connected" ? "connected" : refusal ? "mismatch"
     : connection === "ownerDown" || connection === "authNeeded" ? "disconnected" : state.wasConnected ? "reconnecting" : "connecting";
   const trouble = launcher?.phase === "failed" || launcher?.failure?.kind === "exited_before_ready";

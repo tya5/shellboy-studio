@@ -19,7 +19,7 @@ it.each(["en", "ja"] as const)("keeps Confirm across a storage re-read, retires 
   const initial: LauncherState = { phase: "running", instance_id: "i1", ready_at_ms: 1, automatic_restart_available: true, restarted_after: null, failure: null };
   let launcher = initial;
   let storage: ReadState<StorageFacts> = { loading: false, readAt: "qualified", value: readStorage({ db_bytes: 8192 }), error: undefined };
-  const inputs = () => ({ owner, lifecycle: launcher, storage, enabled: true });
+  const inputs = () => ({ owner, readable: true, lifecycle: launcher, storage, enabled: true });
   const receipts: ((result: "refused" | "uncertain" | undefined) => void)[] = [];
   const send = vi.fn((_intent: { action: "vacuum" | "clear_logs"; intent_id: string }, _instance: string, canSend: () => boolean) => {
     expect(canSend()).toBe(true);

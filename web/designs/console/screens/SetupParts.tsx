@@ -49,7 +49,7 @@ export function TestResult({ t, state }: { t: T; state: TestState }) {
 
 export function RestartAfterSetup({ model }: { model: DesignContext["model"] }) {
   const t = model.t.value;
-  const id = ownerInfo(model.data.owner.value)?.instance_id;
+  const id = ownerInfo(model.data)?.instance_id;
   const managed = id && model.data.managedInstance.value === id;
   return <Notice tone="wait" actions={managed ? <Button onClick={() => model.navigate({ view: "settings", section: "core" })}>{t("launcher.restart")}</Button> : undefined}>
     {t(managed ? "setup.restartManaged" : "setup.restartExternal")}

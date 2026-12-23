@@ -22,7 +22,7 @@ export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusT
   const ready = review.view.value.kind === "ready";
   useLayoutEffect(() => { if (!ready) setExtracting(false); }, [ready]);
   useLayoutEffect(() => {
-    review.observeOwner(model.data.owner);
+    review.observeOwner(model.data);
     let latest = model.data.trimReviewChange.peek();
     const stop = model.data.trimReviewChange.subscribe(hint => {
       if (hint === latest) return;
