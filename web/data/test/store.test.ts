@@ -118,12 +118,16 @@ it("coalesces a hint burst behind held Thread detail and Running Work replies", 
 });
 
 describe("deferred Inbox row refresh IDs", () => {
-  it("keeps held rows over a Core restart until the new instance's read replaces or removes them, and drops the rest of the cache (Studio issue 590)", async () => {
+  it("keeps the awaiting cut and held rows over a Core restart until the new instance's reads replace or remove them, and drops the rest of the cache (Studio issues 587, 590)", async () => {
     const { t, data, db } = await setup();
     const exactRead = (call: { args?: unknown }) => !!(call.args as { thread_ids?: string[] } | undefined)?.thread_ids;
-    db.threads.gone = summary("gone", { title: "Gone" });
-    db.threads.kept = summary("kept", { title: "Kept" });
+    const awaitingRead = (call: { args?: unknown }) => (call.args as { awaiting?: string } | undefined)?.awaiting === "human";
+    db.threads.gone = summary("gone", { title: "Gone", awaiting_named_count: 1 });
+    db.threads.kept = summary("kept", { title: "Kept", awaiting_named_count: 1 });
     db.threads.cold = summary("cold", { title: "Cold" });
+    // The fake owner does not filter by awaiting; the cold row is not part of the question.
+    const awaiting = () => data.awaitingHuman.state.value.items.map(row => row.thread_id).filter(id => id !== "cold").sort();
+    const demand = data.trackAwaitingHuman();
     void data.holdThreadRows(["cold"]);
     await settle(t, db);
     void data.holdThreadRows([]);
@@ -131,23 +135,31 @@ describe("deferred Inbox row refresh IDs", () => {
     try {
       await settle(t, db);
       expect(data.threadRows.value.get("cold")?.title).toBe("Cold");
+      expect(awaiting()).toEqual(["gone", "kept"]);
       // Deleted while the owner was down.
       delete db.threads.gone;
+      const list = t.request("thread.list", awaitingRead);
       const reread = t.request("thread.list", exactRead);
       t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "successor", capabilities: ["history.window"] } } });
-      const call = await reread;
-      // Nothing holds the cold row, so it goes at once; held names stay until reread.
+      const calls = await Promise.all([reread, list]);
+      // Nothing holds the cold row, so it goes at once; held names and the mark's cut stay until replaced.
       expect(data.threadRows.value.has("cold")).toBe(false);
       expect(data.threadRows.value.get("gone")?.title).toBe("Gone");
-      expect(data.threadRows.value.get("kept")?.title).toBe("Kept");
-      const out = db.answer(call);
-      if (!out.ok) throw new Error("unexpected fake owner error");
-      db.answered.add(call.id);
-      t.ok(call.id, out.result);
+      expect(awaiting()).toEqual(["gone", "kept"]);
+      expect(data.awaitingHuman.state.value.stale).toBe(true);
+      for (const call of calls) {
+        const out = db.answer(call);
+        if (!out.ok) throw new Error("unexpected fake owner error");
+        db.answered.add(call.id);
+        t.ok(call.id, out.result);
+        await flush();
+      }
       await settle(t, db);
       expect(data.threadRows.value.has("gone")).toBe(false);
       expect(data.threadRows.value.get("kept")?.title).toBe("Kept");
-    } finally { close(); data.stop(); }
+      expect(awaiting()).toEqual(["kept"]);
+      expect(data.awaitingHuman.state.value.stale).toBe(false);
+    } finally { close(); demand.close(); data.stop(); }
   });
 
   it("reads only the IDs a hold adds", async () => {
