@@ -213,8 +213,9 @@ without one it loses coverage rather than starting an exact hydration read.
 A transition qualifies all candidate rows and charges them as one group with
 their membership keys before publishing either. Admission credits pins retired
 by that cut, but not rows another projection still holds. Denial leaves the last cut.
-Exact row reads prompted by a notice require a displayed index, open Thread,
-or Inbox that independently needs that key. Shared admission compares row
+Exact row reads prompted by a notice cover the keys the page did not apply: any
+such key while the lists stay current (it can change their membership), otherwise
+only a key that a displayed index, open Thread or Inbox needs. Shared admission compares row
 proofs in the Core instance, independent of browser read epochs; a stream
 fence advance does not give an older row a new proof. Active row admission
 never arms an ordinary summary join, and a join-only receipt does not write a
@@ -312,11 +313,35 @@ Views below are data-layer view models; their layout belongs to presentation.
 
 ### 4.1 Views
 
-- **Thread list and status surfaces (#94/#96)**: list pages supply membership and
-  ordering. A fenced Core after-image can replace a row only in a cut whose
-  placement the image proves. Otherwise that reader reconciles its loaded
-  pages. Display summaries do not prove search membership, Pin membership,
-  child totals, or pending request rows; those readers reconcile independently.
+- **Thread list and status surfaces (#94/#96, #593)**: list pages supply membership and
+  ordering when read; afterwards a change's committed row is applied, not reread.
+  A row is current while its last exact fence lies inside the summary chain (every
+  change page since then was seen, empty pages included; the Active chain follows the
+  same rule). A position and its row move together: a read by ID that sets a fence
+  applies its row to the lists in the same step, and a read that failed applied
+  nothing, so it is a gap. A list page carries no change position, so the rows a new
+  cut holds only from its pages are read by ID once; until then an image for such a
+  row is not applied to that list but sent to the same read, and an older image never
+  replaces a newer row. Each admitted row goes to every accepted list by the fields
+  its request decides:
+
+  | Request field | Row field | Applied |
+  |---|---|---|
+  | `archived` | `archived_at` | membership |
+  | `tags` | `tags` (all) | membership |
+  | `cwd` | `cwd` | membership |
+  | `parent` | `parent_thread_id` | membership |
+  | `order: created` | `created_at`, ID | position in the loaded prefix; past the read's last row it stays behind the cursor |
+  | `archived` other than `exclude` | `has_children` | relative: Core's committed row counts children that are not archived, so such a list keeps its own value and is read again when a row enters, leaves or moves in it |
+
+  A row that cannot be placed reads that list. A key without an image is read by ID
+  and applied the same way. A gap, lost coverage or a keyed page without images reads
+  the lists once. Lists with full text, the awaiting probe or a derived state
+  reconcile on each change. Child totals are read only for the parents a row moved
+  into or out of (all of them when its previous row is unknown). The awaiting read is
+  read again when a row's `awaiting_named_count`, parent or archived state changes,
+  when a row is new or gone, and whenever the lists are read again; without images,
+  on every keyed change. Pending request rows reconcile independently.
   The sidebar pin band uses its own `tags:["pin"]` list, walked up to 1000 rows;
   its count and the All count carry `+` while Core reports more. open-Thread
   status, pinned tiles, and Inbox titles/counts use exact owner summaries. Activity
