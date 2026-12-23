@@ -38,7 +38,7 @@ it.each([
   const row = summary("t", { activity: "running", ...extra });
   expect(threadAttention(row)).toEqual({ status: "running", attention, awaiting });
   expect(projectThread(row)).toMatchObject({ awaiting, attention });
-  const awaitingChild = sidebarTree({ pages: new Map(), rows: new Map([["t", summary("t", { parent_thread_id: "p", ...extra })]]), pins: [], pinIds: [], listed: [summary("p", { has_children: true })],
+  const awaitingChild = sidebarTree({ pages: new Map(), awaiting: [summary("t", { parent_thread_id: "p", ...extra })], pins: [], pinIds: [], listed: [summary("p", { has_children: true })],
     archived: [], flat: false, visible: true, closed: [], open: [], allMore: false, archiveMore: false });
   expect(awaitingChild.groups.find(band => band.key === "all")?.roots[0]?.awaiting.count).toBe(attention === "awaiting" ? 1 : 0);
 });
@@ -73,7 +73,7 @@ it("child totals: a collapsed parent is a lower bound and a leaf is exact", () =
   const asking = summary("asking", { parent_thread_id: "parent", awaiting_named_count: 1 });
   const quietParent = summary("quiet", { has_children: true });
   const leaf = summary("leaf");
-  const tree = sidebarTree({ pages: new Map(), rows: new Map([["asking", asking]]), pins: [], pinIds: [], listed: [parent, quietParent, leaf], archived: [], flat: false, visible: true, closed: [],
+  const tree = sidebarTree({ pages: new Map(), awaiting: [asking], pins: [], pinIds: [], listed: [parent, quietParent, leaf], archived: [], flat: false, visible: true, closed: [],
     open: [], allMore: false, archiveMore: false });
   const roots = new Map(tree.groups.find(band => band.key === "all")!.roots.map(node => [node.row.thread_id, node]));
   expect(roots.get("parent")).toMatchObject({ expanded: false, awaiting: { count: 1, exact: false }, urgency: "awaiting" });
@@ -139,6 +139,20 @@ describe("sidebar placement from the roots read (Studio issue 587)", () => {
     };
     return { f, expand };
   }
+
+  it("seeds unread markers from every accepted read, so a child on a child page can turn unread", async () => {
+    let records: { thread: string; node: string | null; manual: boolean }[] = [];
+    const end = { node_id: "a", ended_at: "2026-12-23T00:00:00Z" };
+    const f = await fixtureModel({ unreadPreferences: { read: () => records, write: next => { records = next; }, visible: () => true }, configure(db) {
+      db.threads = { child: summary("child", { parent_thread_id: "parent", last_end_message: end }), parent: summary("parent") };
+    } });
+    f.data.trackThreadList();
+    await settle(f.t, f.db);
+    expect(records.map(record => record.thread)).toEqual(["parent"]);
+    f.data.trackParentChildren(f.data.threadContext("parent"), "exclude");
+    await settle(f.t, f.db);
+    expect(records).toContainEqual({ thread: "child", node: "a", manual: false });
+  });
 
   it("places every Thread once, at its parent, and loading more pages moves no row", async () => {
     const { f, expand } = await sidebar();

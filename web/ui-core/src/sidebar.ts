@@ -30,14 +30,16 @@ export interface SidebarOccurrence {
  * (`roots: true`, Core #732) unless `flat`; a row's place is never decided from which pages are loaded
  * (Studio issue 587).
  */
-export function sidebarTree({ pages, totals, rows: cached, pins, pinIds, listed, archived, flat, visible, closed, open, allMore, archiveMore, selected }: {
+export function sidebarTree({ pages, totals, rows: cached, awaiting: awaitingRows = [], pins, pinIds, listed, archived, flat, visible, closed, open, allMore, archiveMore, selected }: {
   pages: ReadonlyMap<string, ChildPageState>;
   totals?: ReadonlyMap<string, { count?: number; running?: number }>;
-  /**
-   * Accepted rows by ID (the row cache, which holds every awaiting Thread from the active read). Only a
-   * hint: it marks a folded parent's awaiting children and reveals the selected Thread's ancestors.
-   */
+  /** Accepted rows by ID (the row cache). Only a hint: the selected Thread's ancestry walk for reveal. */
   rows?: ReadonlyMap<string, ThreadSummary>;
+  /**
+   * The rows of the active read (`thread.active`: every running or awaiting Thread). Only a hint: it marks a
+   * folded parent whose child awaits you; it never admits a row or completes a page.
+   */
+  awaiting?: readonly ThreadSummary[];
   pins: readonly ThreadSummary[];
   pinIds: readonly string[];
   /** All's roots read (`archived: exclude`), or the flat results while filtering. */
@@ -83,9 +85,8 @@ export function sidebarTree({ pages, totals, rows: cached, pins, pinIds, listed,
     const enabled = visible && !closed.includes(key);
     const known = new Set(rows.map(row => row.thread_id));
     const isChildOccurrence = (row: ThreadSummary) => key === "archive" || !isPinned(row);
-    // Accepted rows in this band's archive scope.
-    const scoped = [...cached?.values() ?? []].filter(row => !row.archived_at === (key !== "archive"));
-    const urgencyByParent = urgency(scoped);
+    const inScope = (row: ThreadSummary) => !row.archived_at === (key !== "archive");
+    const urgencyByParent = urgency(awaitingRows.filter(inScope));
     const archiveMode = key === "archive" ? "only" : "exclude";
     const childAvailable = (row: ThreadSummary, count: number | undefined) => !flat && row.has_children === true && count !== 0;
     const visit = (row: ThreadSummary, ancestry: readonly string[], position: SidebarOccurrence["position"]): SidebarOccurrence => {
@@ -134,7 +135,7 @@ export function sidebarTree({ pages, totals, rows: cached, pins, pinIds, listed,
     const roots = visibleRoots.map((row, i) => visit(row, [], { posinset: i + 1, setsize: partial ? -1 : visibleRoots.length }));
     // Accepted ancestry is a reveal hint only. Neither it nor selection supplies child membership.
     if (!flat && selected) {
-      const knownRows = new Map([...scoped, ...rows].filter(row => isChildOccurrence(row) || (key === "pins" && known.has(row.thread_id))).map(row => [row.thread_id, row]));
+      const knownRows = new Map([...[...cached?.values() ?? []].filter(inScope), ...rows].filter(row => isChildOccurrence(row) || (key === "pins" && known.has(row.thread_id))).map(row => [row.thread_id, row]));
       const rootIds = new Set(roots.map(root => root.row.thread_id));
       const seen = new Set<string>();
       const path: string[] = [];
