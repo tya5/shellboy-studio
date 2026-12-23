@@ -1,4 +1,5 @@
-import type { ThreadContext, ThreadSummary } from "../../data/src";
+import type { ReplyPages, ThreadContext, ThreadSummary } from "../../data/src";
+import type { PendingReply } from "../../data/src/protocol";
 import type { ChildAction, ChildPageState } from "../../data/src/store-index";
 import type { CountEvidence, Reason, SubjectState } from "./accepted-page";
 import type { PendingItem } from "./pending";
@@ -42,7 +43,7 @@ export interface ThreadChildren {
  * The one children projection for a Thread (Studio 558 #8): Direct children, the Decisions part it
  * feeds and the child read demand all read it. An unread own row is loading with no demand and an
  * unknown count, never a lasting lower bound; `has_children: false` is an exact empty; `true` is the
- * child page's cut.
+ * child page's cut, loading only until its first page is accepted.
  */
 export function threadChildren({ threadId, summary, page, connected }: ThreadChildInputs): ThreadChildren {
   const known = summary?.has_children;
@@ -51,7 +52,8 @@ export function threadChildren({ threadId, summary, page, connected }: ThreadChi
   const complete = known === false || (known === true && page !== undefined && !page.partial && !page.error);
   const coverageReason: ChildCoverage | undefined = !connected ? "common.notReadable" : complete ? undefined
     : known === undefined ? "common.loading"
-    : page?.error ? "sidebar.childReadFailed" : !page || page.firstLoading || page.loadingMore ? "common.loading" : "panel.partial";
+    // Loading only before the first accepted cut; a More in flight keeps the accepted cut's coverage (design §0).
+    : page?.error ? "sidebar.childReadFailed" : !page || page.firstLoading ? "common.loading" : "panel.partial";
   const more = action === "more" || action === "retry";
   const state: SubjectState = (coverageReason === "common.loading" || coverageReason === "panel.partial") && !rows.length && !more ? "loading"
     : coverageReason === "common.notReadable" || coverageReason === "sidebar.childReadFailed" ? rows.length || more ? "stale" : coverageReason === "common.notReadable" ? "unavailable" : "failed"
@@ -67,4 +69,80 @@ export function decisionsState(coverage: Reason | undefined, rows: number, more 
   if (coverage === "activity.listReadFailed") return rows || more ? "stale" : "failed";
   if (rows || more) return "ready";
   return coverage === "common.loading" ? "loading" : coverage === "panel.partial" ? "partial" : "empty";
+}
+
+/** A Requests page (owed_by or asked_by) admitted for the Thread. */
+export type ReplyPage = ReplyPages["owed_by"]["value"];
+
+/** The human pending list's read facts, as plain values. */
+export interface HumanPendingCut {
+  readonly items: readonly PendingItem[];
+  readonly complete?: boolean;
+  readonly error?: unknown;
+  readonly loading?: boolean;
+  readonly loaded?: boolean;
+  readonly loadingMore?: boolean;
+}
+
+export interface ThreadDecisionInputs {
+  readonly context: ThreadContext;
+  /** The owner the human list belongs to. */
+  readonly owner: ThreadContext["owner"];
+  readonly connected: boolean;
+  readonly children: ThreadChildren;
+  /** Archived direct children: their questions are For you, but they are not Direct children (#475). */
+  readonly archivedChildren: readonly ThreadSummary[];
+  readonly human: HumanPendingCut;
+  readonly owed: ReplyPage | undefined;
+  readonly sent: ReplyPage | undefined;
+}
+
+export type DecisionCoverage = "common.notReadable" | "activity.listReadFailed" | "common.loading" | "panel.partial";
+
+export interface DecisionCard<Row> {
+  readonly rows: readonly Row[];
+  readonly count: CountEvidence;
+  readonly state: SubjectState;
+  readonly coverageReason?: DecisionCoverage;
+}
+
+export interface ThreadDecisions {
+  /** Direct children by ID, for naming a child's question. */
+  readonly direct: ReadonlyMap<string, ThreadSummary>;
+  readonly cards: {
+    readonly forYou: DecisionCard<PendingItem>;
+    readonly owed_by: DecisionCard<PendingReply> & { readonly page?: ReplyPage };
+    readonly asked_by: DecisionCard<PendingReply> & { readonly page?: ReplyPage };
+  };
+  /** The tab badge: For you plus Requests received (#546), from the same cards as the bodies. */
+  readonly count: CountEvidence;
+}
+
+/**
+ * The one Decisions projection for a Thread (Studio 558 A5, A6): For you, Requests received and sent,
+ * and the badge. Rows and counts come only from accepted cuts; For you is unknown while the children are.
+ */
+export function threadDecisions({ context, owner, connected, children, archivedChildren, human, owed, sent }: ThreadDecisionInputs): ThreadDecisions {
+  const facts = panelDecisions(context, owner, [...children.rows, ...archivedChildren], human.items);
+  const humanPartial = !connected || !human.complete || !children.complete;
+  const humanCoverage: DecisionCoverage | undefined = !connected ? "common.notReadable" : !humanPartial ? undefined : human.error ? "activity.listReadFailed"
+    // Reading shows only before the first accepted page or for an explicit More; a hint re-read is not a state (#530).
+    : children.coverageReason === "common.loading" || human.loadingMore || human.loading && human.loaded !== true ? "common.loading" : "panel.partial";
+  const forYou: DecisionCard<PendingItem> = { rows: facts.questions, state: decisionsState(humanCoverage, facts.questions.length),
+    count: children.count && { count: facts.questions.length, exact: !humanPartial }, ...(humanCoverage ? { coverageReason: humanCoverage } : {}) };
+  const directional = (page: ReplyPage | undefined) => {
+    const rows = page?.items.filter(row => !facts.represented.has(row.message_id)) ?? [];
+    const coverageReason: DecisionCoverage | undefined = !connected ? "common.notReadable" : page?.error ? "activity.listReadFailed"
+      : !page?.loaded || page.loadingMore ? "common.loading" : !page.complete ? "panel.partial" : undefined;
+    return { rows, state: decisionsState(coverageReason, rows.length, !!page?.cursor), count: { count: rows.length, exact: connected && !!page?.complete && !page.error },
+      ...(coverageReason ? { coverageReason } : {}), ...(page ? { page } : {}) };
+  };
+  const cards = { forYou, owed_by: directional(owed), asked_by: directional(sent) };
+  return { direct: facts.direct, cards, count: decisionsCount(cards.forYou.count, cards.owed_by.count) };
+}
+
+/** The sum of Decisions parts. A part with no accepted evidence is unknown, so the sum is then a lower bound; unknown when every part is. */
+export function decisionsCount(...parts: readonly CountEvidence[]): CountEvidence {
+  return parts.some(part => part !== undefined)
+    ? { count: parts.reduce((sum, part) => sum + (part?.count ?? 0), 0), exact: parts.every(part => part?.exact === true) } : undefined;
 }
