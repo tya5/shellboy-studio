@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { summary } from "../../data/test/harness";
-import { threadChildren } from "../src/panel-decisions";
+import { decisionsCount, threadChildren, threadDecisions } from "../src/panel-decisions";
 import type { ChildPageState } from "../../data/src/store-index";
 
 // Studio 558 #8: one children projection per Thread.
@@ -22,7 +22,45 @@ describe("threadChildren", () => {
     expect(of(true)).toMatchObject({ demand: true, complete: false, state: "loading" });
     expect(of(true, page())).toMatchObject({ complete: true, state: "ready", count: { count: 1, exact: true } });
     expect(of(true, page({ partial: true }))).toMatchObject({ complete: false, coverageReason: "panel.partial", count: { count: 1, exact: false } });
+    // A More in flight is not a display state: the accepted cut keeps its coverage (design §0).
+    expect(of(true, page({ partial: true, loadingMore: true }))).toMatchObject({ complete: false, coverageReason: "panel.partial", state: "ready" });
+    expect(of(true, page({ rows: [], items: [], partial: true, loadingMore: true }))).toMatchObject({ coverageReason: "panel.partial" });
+    expect(of(true, page({ rows: [], items: [], partial: true, firstLoading: true, loaded: false }))).toMatchObject({ coverageReason: "common.loading", state: "loading" });
     expect(of(true, page({ rows: [], error: { kind: "not_connected", message: "read failed" } }))).toMatchObject({ state: "failed", coverageReason: "sidebar.childReadFailed" });
     expect(of(true, page(), false)).toMatchObject({ state: "stale", coverageReason: "common.notReadable", count: { count: 1, exact: false } });
+  });
+});
+
+describe("threadDecisions", () => {
+  const owner = { endpoint: "test" } as ChildPageState["parent"]["owner"];
+  const children = (has_children: boolean | undefined, page?: Partial<ChildPageState>) => threadChildren({ threadId: "lead", connected: true,
+    summary: has_children === undefined ? undefined : { has_children },
+    page: page && { items: [], rows: [], nextCursor: undefined, loaded: true, loading: false, loadingMore: false, stale: false, error: undefined,
+      partial: false, parent: { owner, threadId: "lead" }, ...page } as unknown as ChildPageState });
+  const forYou = (childState: ReturnType<typeof threadChildren>) => threadDecisions({ context: { owner, threadId: "lead" }, owner, connected: true, children: childState,
+    archivedChildren: [], human: { items: [], complete: true, loaded: true }, owed: undefined, sent: undefined }).cards.forYou;
+
+  it("keeps an empty For you partial while Direct children loads more", () => {
+    expect(forYou(children(true, { partial: true }))).toMatchObject({ state: "partial", coverageReason: "panel.partial" });
+    expect(forYou(children(true, { partial: true, loadingMore: true }))).toMatchObject({ state: "partial", coverageReason: "panel.partial" });
+  });
+  it("is loading with an unknown count only before the children are known", () => {
+    expect(forYou(children(undefined))).toMatchObject({ state: "loading", count: undefined });
+    expect(forYou(children(true, { partial: true, firstLoading: true, loaded: false }))).toMatchObject({ state: "loading" });
+    expect(forYou(children(false))).toMatchObject({ state: "empty", count: { count: 0, exact: true } });
+  });
+});
+
+// The Decisions badge is For you plus Requests received (#546); asked_by is not an input.
+describe("decisionsCount", () => {
+  const part = (count: number, exact: boolean) => ({ count, exact });
+  it("sums the parts and is exact only when every part is", () => {
+    expect(decisionsCount(part(0, true), part(2, true))).toEqual(part(2, true));
+    expect(decisionsCount(part(1, true), part(1, true))).toEqual(part(2, true));
+    expect(decisionsCount(part(2, false), part(0, true))).toEqual(part(2, false));
+  });
+  it("is a lower bound with an unknown part and unknown when every part is", () => {
+    expect(decisionsCount(undefined, part(2, true))).toEqual(part(2, false));
+    expect(decisionsCount(undefined, undefined)).toBeUndefined();
   });
 });
