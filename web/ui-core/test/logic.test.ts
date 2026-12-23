@@ -157,18 +157,24 @@ describe("conversation projection", () => {
 
 describe("usage facts", () => {
   it("shows measured values only", () => {
-    expect(contextFacts(d({}))).toMatchObject({ state: "unknown", fill: undefined });
-    expect(contextFacts(d({ context_usage: { last_successful_attempt: null } }))).toMatchObject({ state: "unknown", fill: undefined });
-    expect(contextFacts(d({ context_usage: { last_successful_attempt: { input_tokens: 1200 } }, effective_auto_compact_at: 200000 }))).toEqual({ inputTokens: 1200, threshold: 200000, state: "normal", fill: 1200 * 100 / 200000 });
+    expect(contextFacts(d({}), "http")).toMatchObject({ state: "unknown", fill: undefined });
+    expect(contextFacts(d({ context_usage: { last_successful_attempt: null } }), "http")).toMatchObject({ state: "unknown", fill: undefined });
+    expect(contextFacts(d({ context_usage: { last_successful_attempt: { input_tokens: 1200 } }, effective_auto_compact_at: 200000 }), "http")).toEqual({ inputTokens: 1200, threshold: 200000, state: "normal", fill: 1200 * 100 / 200000 });
     expect(usageFacts({})).toBeUndefined();
+  });
+  it("gives a ring only where Core's own summary applies: an http connection, not an agent or an unknown kind (#601)", () => {
+    const measured = d({ effective_auto_compact_at: 100, context_usage: { last_successful_attempt: { input_tokens: 150 } }, summarizing: true });
+    expect(contextFacts(measured, "http")?.state).toBe("summarizing");
+    expect(contextFacts(measured, "agent")).toBeUndefined();
+    expect(contextFacts(measured, undefined)).toBeUndefined();
   });
   it("uses only a true current owner flag for indeterminate summary activity", () => {
     const measured = { effective_auto_compact_at: 100, context_usage: { last_successful_attempt: { input_tokens: 150 } } };
-    expect(contextFacts(d({ ...measured, summarizing: true }))).toMatchObject({ state: "summarizing", fill: undefined, inputTokens: 150 });
-    expect(contextFacts(d({ summarizing: true }))).toMatchObject({ state: "summarizing", threshold: undefined, fill: undefined });
-    expect(contextFacts(d({ summarizing: true, effective_auto_compact_at: 0 }))?.state).toBe("summarizing");
-    expect(contextFacts(d({ ...measured, summarizing: false }))?.state).toBe("threshold");
-    expect(contextFacts(d({ ...measured, activity: "summarizing" }))?.state).toBe("threshold");
+    expect(contextFacts(d({ ...measured, summarizing: true }), "http")).toMatchObject({ state: "summarizing", fill: undefined, inputTokens: 150 });
+    expect(contextFacts(d({ summarizing: true }), "http")).toMatchObject({ state: "summarizing", threshold: undefined, fill: undefined });
+    expect(contextFacts(d({ summarizing: true, effective_auto_compact_at: 0 }), "http")?.state).toBe("summarizing");
+    expect(contextFacts(d({ ...measured, summarizing: false }), "http")?.state).toBe("threshold");
+    expect(contextFacts(d({ ...measured, activity: "summarizing" }), "http")?.state).toBe("threshold");
   });
   it("a sum with unknown records is marked partial and gives no percentage", () => {
     const make = (unknown: number) =>

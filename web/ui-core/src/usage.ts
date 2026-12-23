@@ -2,6 +2,7 @@
 // absent here; nothing is estimated. Field shapes observed on the pinned revision.
 import type { ThreadDetails } from "../../data/src";
 import { usageCache, readTokenParts, terminalUsage, type TokenParts } from "./analytics";
+import type { ConnectionKind } from "./config";
 
 const obj = (v: unknown): Record<string, unknown> | undefined =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
@@ -15,8 +16,14 @@ export interface ContextFacts {
   fill: number | undefined;
 }
 
-export function contextFacts(d: ThreadDetails | undefined): ContextFacts | undefined {
-  if (!d) return;
+/**
+ * Core's own summary (threshold and target) applies only to an `http` connection: an agent keeps its own context,
+ * and its billed input is not the size of that context (#601). An unknown kind shows neither.
+ */
+export const coreSummaryApplies = (kind: ConnectionKind | undefined) => kind === "http";
+
+export function contextFacts(d: ThreadDetails | undefined, kind: ConnectionKind | undefined): ContextFacts | undefined {
+  if (!d || !coreSummaryApplies(kind)) return;
   const input = num(obj(obj(d?.context_usage)?.last_successful_attempt)?.input_tokens);
   const limit = num(d?.effective_auto_compact_at);
   const inputTokens = input !== undefined && input >= 0 ? input : undefined;

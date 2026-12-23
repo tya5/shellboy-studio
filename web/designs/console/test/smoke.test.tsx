@@ -385,7 +385,7 @@ describe("Thread model picker", () => {
 });
 
 it("keeps the context disclosure before the first measurement and after summarizing", async () => {
-  const { model, t, db } = await fixtureModel({ configure(db) {
+  const { model, t, db } = await fixtureModel({ connectionKind: "http", configure(db) {
     delete db.details.lead!.context_usage;
     db.details.lead!.summarizing = true;
   } });
@@ -748,7 +748,7 @@ describe("Conversation live text", () => {
 
 describe("Conversation", () => {
   it("shows the Thread, its steps and measured context, and hides bookkeeping", async () => {
-    const { model } = await fixtureModel({configure(db){
+    const { model } = await fixtureModel({ connectionKind: "http",configure(db){
       // This control asserts the public history execution metadata, not a shell-map join.
       db.history.lead=(db.history.lead as import('../../../data/src/protocol').HistoryItem[]).map(node=>({...node,executions:node.executions?.map(execution=>execution.execution_id==='exec-1'?{...execution,exit_code:0}:execution)}));
     }});
@@ -787,7 +787,7 @@ describe("Conversation", () => {
     { threshold: 0, state: "disabled", compact: "41.2k / off", exact: "41,200 / off" },
     { threshold: undefined, state: "unknown", compact: undefined, exact: undefined },
   ] as const)("shows compact context in the tooltip and exact context in the name: $state", async ({ threshold, state, compact, exact }) => {
-    const { model } = await fixtureModel({ configure(db) {
+    const { model } = await fixtureModel({ connectionKind: "http", configure(db) {
       for (const row of Object.values(db.details)) row.effective_auto_compact_at = threshold;
     } });
     const el = draw(model);
@@ -841,7 +841,7 @@ describe("Conversation", () => {
       unobserve(target: Element) { observers.delete(target); }
       disconnect() { for (const [target, notify] of observers) if (notify === this.notify) observers.delete(target); }
     });
-    const { model, t, db } = await fixtureModel();
+    const { model, t, db } = await fixtureModel({ connectionKind: "http" });
     const el = draw(model);
     const panel = el.querySelector<HTMLElement>("[data-panel-root]")!;
     const info = () => el.querySelector(`section[aria-label="${translator("en")("panel.usage")}"]`)?.textContent ?? "";
@@ -877,7 +877,7 @@ describe("Conversation", () => {
     expect(info()).toContain("50%");
   });
   it("edits and resets only the selected Thread setting, then waits for hint readback before Undo", async () => {
-    const { model, t, db } = await fixtureModel({ capabilities: ["thread.settings"], configure(db) {
+    const { model, t, db } = await fixtureModel({ connectionKind: "http", capabilities: ["thread.settings"], configure(db) {
       Object.assign(db.details.lead!, { spill: false, effective_spill: false, auto_compact_at: null, effective_auto_compact_at: 200000 });
     } });
     const el = draw(model);
@@ -925,7 +925,7 @@ describe("Conversation", () => {
   });
 
   it("closes untouched inherited threshold and spill editors without creating overrides", async () => {
-    const { model, t } = await fixtureModel({ capabilities: ["thread.settings"], configure(db) {
+    const { model, t } = await fixtureModel({ connectionKind: "http", capabilities: ["thread.settings"], configure(db) {
       db.details.lead = { ...db.details.lead!, auto_compact_at: null, effective_auto_compact_at: 200000,
         spill: null, effective_spill: true };
     } });
@@ -970,7 +970,7 @@ describe("Conversation", () => {
     expect(row().textContent).not.toContain("Undo");
   });
   it("keeps an unfilled context disclosure without reporting usage when the owner has no measurement", async () => {
-    const { model, t, db } = await fixtureModel();
+    const { model, t, db } = await fixtureModel({ connectionKind: "http" });
     const lead = db.details.lead as unknown as Record<string, unknown>;
     delete lead.context_usage;
     const el = draw(model);
@@ -1072,7 +1072,7 @@ describe("Recorded usage (#118)", () => {
     } finally { dispose(r); }
   });
   async function info(missingUsage = false) {
-    const r = await fixtureModel({ configure(db) {
+    const r = await fixtureModel({ connectionKind: "http", configure(db) {
       const orig = db.answer.bind(db);
       db.answer = c => c.command === "usage.get" ? { ok: true, result: {
         ...group("lead"), thread_id: "lead", coverage: { scope_complete: true },

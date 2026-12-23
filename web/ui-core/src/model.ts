@@ -522,12 +522,17 @@ export class AppModel {
     this.connection = this.data.availability;
     this.picker = new ModelPicker(this.data, this.config, { route: this.route, handle: this.handle, selected: this.selectedId });
     this.modelPicker = this.picker.view;
+    const settingsSession = computed(() => this.route.value.view === "settings" || (this.route.value.view === "setup" && this.route.value.step === "share")
+      || this.modelPicker.value.open);
+    // The open Conversation reads its connection's kind from the same snapshot (#601).
+    const conversationShown = computed(() => this.route.value.view === "conversation" && this.selectedId.value !== undefined);
+    const readable = computed(() => this.connection.value === "connected" && this.data.capabilities.value.includes(CAPABILITY_CONFIG));
     this.disposers.push(effect(() => {
-      const settingsShown = this.route.value.view === "settings" || (this.route.value.view === "setup" && this.route.value.step === "share");
-      if (!settingsShown && !this.modelPicker.value.open) untracked(() => this.config.leave());
-      else if (this.connection.value === "connected" && this.data.capabilities.value.includes(CAPABILITY_CONFIG)) {
-        untracked(() => this.config.ensure());
-      }
+      const session = settingsSession.value, conversation = conversationShown.value, canRead = readable.value;
+      untracked(() => {
+        if (!session) this.config.leave();
+        if ((session || conversation) && canRead) this.config.ensure();
+      });
     }));
     this.details = computed(() => this.handle.value?.detail.value.value);
     this.work = computed(() => {
@@ -550,7 +555,10 @@ export class AppModel {
     const marks = observeHistoryBranchMarks(this.data, this.ops, this.route, this.handle, this.longReader);
     this.rowMarks = marks.value;
     this.disposers.push(marks.close);
-    this.context = computed(() => contextFacts(this.details.value));
+    this.context = computed(() => {
+      const details = this.details.value;
+      return contextFacts(details, details && this.config.connectionKind(details.connection));
+    });
     // The open Thread's own facts: its row-cache activity (read by ID, in the list or not), its execution
     // image, and thread.get. The merged attention mark is not consulted: an open question must not hide recovery.
     this.controls = computed(() => {
