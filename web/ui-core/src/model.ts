@@ -202,6 +202,7 @@ export class AppModel {
   readonly modelPicker: ModelPicker["view"];
   openModelPicker(): void { this.picker.open(); }
   closeModelPicker(): void { this.picker.close(); }
+  readonly browseModels = (names: () => readonly string[]) => this.picker.browse(names);
   selectPickerModel(choice: { connection: string; model: string }): Promise<void> { return this.picker.write({ kind: "catalog", choice }); }
   commitPickerModelId(id: string, filteredConnection?: string): Promise<void> {
     return this.picker.write({ kind: "typed", id, connection: filteredConnection });
