@@ -3,7 +3,7 @@ import "../system/components.css";
 import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { Menu } from "../system/components/Menu";
 import { WorkSheet } from "../system/components/WorkSheet";
@@ -35,7 +35,11 @@ it("owns the root and modal menu slots and dismisses only the active layer", asy
     const root = base.querySelector("[data-overlay-root]")!;
     const menu = root.querySelector<HTMLElement>('#outer-menu [role="menuitem"]')!;
     expect(menu.closest(".popover-panel")?.parentElement).toBe(root);
+    const early = vi.fn();
+    outer.addEventListener("focus", early);
     await act(async () => menu.click());
+    // A command that opens an editor gives its trigger no focus ahead of the editor (#595).
+    expect(early).not.toHaveBeenCalled();
     expect(root.querySelector("#outer-menu")).toBeNull();
     const dialog = root.querySelector<HTMLDialogElement>("dialog[open]")!;
     const inner = dialog.querySelector<HTMLButtonElement>("#inner-trigger")!;

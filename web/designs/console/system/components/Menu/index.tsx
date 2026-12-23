@@ -28,6 +28,9 @@ function isSeparator(entry: MenuEntry): entry is { key: string; separator: true 
 
 export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, id, labelledBy, openMethod = "pointer", pointerPosition }: { open: boolean; anchor: HTMLElement | null; returnFocusTo?: HTMLElement | null; entries: MenuEntry[]; onClose: () => void; tabExit?: (backward: boolean) => HTMLElement | undefined; id: string; labelledBy: string; openMethod?: "pointer" | "keyboard"; pointerPosition?: { x: number; y: number } | null; children?: ComponentChildren }) {
   const menu = useRef<HTMLDivElement>(null);
+  /** A command that opens an editor closes the menu with no return target, so the focus goes nowhere ahead of the editor. */
+  const handedOff = useRef(false);
+  useLayoutEffect(() => { if (!open) handedOff.current = false; }, [open]);
   const typeahead = useRef({ value: "", at: 0 });
   useEffect(() => {
     typeahead.current = { value: "", at: 0 };
@@ -50,8 +53,9 @@ export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, i
     const list = items();
     focusByPrefix(typeahead.current, key, list, list.indexOf(document.activeElement as HTMLElement));
   };
-  // Closed menus build no panel or entries (Radix unmounts closed content); hooks above keep focus state.
-  if (!open) return null;
+  // Closed menus build no panel or entries (Radix unmounts closed content); hooks above keep focus state, and the closed
+  // Popover hands its layer's owner the return target of this close.
+  if (!open) return <Popover open={false} anchor={anchor} returnFocusTo={handedOff.current ? null : returnFocusTo} onClose={onClose}>{null}</Popover>;
   const available = entries.filter((entry) => isSeparator(entry) || !entry.disabled || (!entry.href && !!entry.disabledReason));
   const lead = (entry: MenuItem) => <span class="menu-item-icon">{entry.checked === undefined ? <Icon role={entry.icon} size="menu" /> : entry.checked ? <Icon role="menu.checked" size="menu" /> : null}</span>;
   return <Popover open={open} anchor={anchor} returnFocusTo={returnFocusTo} onClose={onClose} className="menu-popover" pointerPosition={pointerPosition}>
@@ -85,7 +89,7 @@ export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, i
         const role = entry.checked === undefined ? "menuitem" : "menuitemcheckbox";
         const select = () => {
           if (entry.establish && !entry.establish(returnFocusTo ?? anchor)) return;
-          if (entry.modalHandoff) onClose();
+          if (entry.modalHandoff) { handedOff.current = true; onClose(); }
           entry.onSelect?.(returnFocusTo ?? anchor, anchor);
           if (!entry.keepOpen && !entry.modalHandoff) {
             if (entry.focusAfterSelect) { onClose(); entry.focusAfterSelect(returnFocusTo ?? anchor); }
