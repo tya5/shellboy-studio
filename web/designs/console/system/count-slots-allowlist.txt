@@ -56,12 +56,8 @@ connection screens/ThreadSettingsPanel.tsx state:connected
 connection system/components/FilterMenu/index.tsx state:connected
 owner-field screens/App.tsx emptyAllowed
 owner-field screens/Apps.tsx emptyAllowed
-owner-field screens/ArtifactPanel.tsx complete
 owner-field screens/Conversation.tsx activity
 owner-field screens/Conversation.tsx activity
-owner-field screens/Conversation.tsx complete
-owner-field screens/Conversation.tsx complete
-owner-field screens/Conversation.tsx complete
 owner-field screens/Conversation.tsx complete
 owner-field screens/CoreSettings.tsx complete
 owner-field screens/CoreSettings.tsx complete
@@ -74,7 +70,6 @@ raw-count screens/App.tsx countFact
 raw-count screens/App.tsx countFact
 raw-count screens/AppFrame.tsx countFact
 raw-count screens/AppFrame.tsx countFact
-raw-count screens/ArtifactPanel.tsx countFact
 raw-count screens/Branches.tsx countFact
 raw-count screens/Branches.tsx countFact
 raw-count screens/Branches.tsx countFact
@@ -84,7 +79,6 @@ raw-count screens/Branches.tsx countFact
 raw-count screens/Branches.tsx countFact
 raw-count screens/Branches.tsx countFact
 raw-count screens/Branches.tsx countFact
-raw-count screens/Conversation.tsx countFact
 raw-count screens/Conversation.tsx countFact
 raw-count screens/Conversation.tsx countFact
 raw-count screens/EnrolledInbox.tsx countFact

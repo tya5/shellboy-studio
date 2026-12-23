@@ -29,6 +29,12 @@ describe("threadChildren", () => {
     expect(of(true, page({ rows: [], error: { kind: "not_connected", message: "read failed" } }))).toMatchObject({ state: "failed", coverageReason: "sidebar.childReadFailed" });
     expect(of(true, page(), false)).toMatchObject({ state: "stale", coverageReason: "common.notReadable", count: { count: 1, exact: false } });
   });
+  // #558 step 10: an unread list has no count; an accepted partial empty cut is the lower bound 0+.
+  it("has no count until the child page has an accepted cut", () => {
+    expect(of(true).count).toBeUndefined();
+    expect(of(true, page({ rows: [], items: [], partial: true, firstLoading: true, loaded: false })).count).toBeUndefined();
+    expect(of(true, page({ rows: [], items: [], partial: true })).count).toEqual({ count: 0, exact: false });
+  });
 });
 
 describe("threadDecisions", () => {
@@ -48,6 +54,18 @@ describe("threadDecisions", () => {
     expect(forYou(children(undefined))).toMatchObject({ state: "loading", count: undefined });
     expect(forYou(children(true, { partial: true, firstLoading: true, loaded: false }))).toMatchObject({ state: "loading" });
     expect(forYou(children(false))).toMatchObject({ state: "empty", count: { count: 0, exact: true } });
+  });
+  // #558 step 10: an unread list has no count, so it never shows 0+.
+  it("has no count while the human list or a reply page is unread", () => {
+    const decisions = (human: { complete?: boolean; loaded?: boolean }, page?: { loaded: boolean; complete?: boolean }) => threadDecisions({
+      context: { owner, threadId: "lead" }, owner, connected: true, children: children(false), archivedChildren: [], human: { items: [], ...human },
+      owed: page && { items: [], cursor: page.complete ? undefined : "next", loading: false, loadingMore: false, error: undefined, ...page } as never, sent: undefined });
+    expect(decisions({ loading: true } as never).cards.forYou.count).toBeUndefined();
+    expect(decisions({ loaded: true, complete: false }).cards.forYou.count).toEqual({ count: 0, exact: false });
+    expect(decisions({ loaded: true, complete: true }).cards.owed_by.count).toBeUndefined();
+    expect(decisions({ loaded: true, complete: true }, { loaded: false }).cards.owed_by.count).toBeUndefined();
+    expect(decisions({ loaded: true, complete: true }, { loaded: true, complete: false }).cards.owed_by.count).toEqual({ count: 0, exact: false });
+    expect(decisions({ loaded: true, complete: true }, { loaded: true, complete: true }).cards.owed_by.count).toEqual({ count: 0, exact: true });
   });
 });
 

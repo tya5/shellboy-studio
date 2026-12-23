@@ -280,7 +280,9 @@ it("keeps Work loading, failure and partial coverage distinct from accepted empt
     act(() => f.t.ok(refresh.id, { items: [], next_cursor: "more" }));
     await published(host, t("panel.partial"));
     expect(section()?.querySelector('[role="status"]')?.textContent).toBe(t("panel.partial"));
-    expect(section()?.querySelector('.sect-count[title], [data-section-slot=continuation]')).toBeNull();
+    // #558 step 10: an accepted partial empty cut is the lower bound 0+, not an unknown count.
+    expect(section()?.querySelector('.sect-count')?.getAttribute('title')).toBe("0+");
+    expect(section()?.querySelector('[data-section-slot=continuation]')).toBeNull();
     const complete = f.t.request("status", isWork);
     f.db.work.other = [];
     act(() => f.t.push({ t: "changed", config_changed: false, thread_ids: ["other"], list: false }));

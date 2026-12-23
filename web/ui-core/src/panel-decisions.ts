@@ -32,7 +32,7 @@ export interface ThreadChildren {
   readonly rows: readonly ThreadSummary[];
   /** Every direct child is known: none (`has_children: false`) or a complete accepted page. */
   readonly complete: boolean;
-  /** Unknown while the own row is unread. */
+  /** Unknown until the own row says none or the child page has an accepted cut. */
   readonly count: CountEvidence;
   readonly state: SubjectState;
   readonly coverageReason?: ChildCoverage;
@@ -59,7 +59,7 @@ export function threadChildren({ threadId, summary, page, connected }: ThreadChi
     : coverageReason === "common.notReadable" || coverageReason === "sidebar.childReadFailed" ? rows.length || more ? "stale" : coverageReason === "common.notReadable" ? "unavailable" : "failed"
     : !coverageReason && !rows.length && !more ? "empty" : "ready";
   return { known, demand: known === true, rows, complete,
-    count: known === undefined ? undefined : { count: rows.length, exact: connected && complete }, state,
+    count: known === false || known === true && page?.loaded ? { count: rows.length, exact: connected && complete } : undefined, state,
     ...(coverageReason ? { coverageReason } : {}), ...(action ? { action } : {}) };
 }
 
@@ -129,12 +129,12 @@ export function threadDecisions({ context, owner, connected, children, archivedC
     // Reading shows only before the first accepted page or for an explicit More; a hint re-read is not a state (#530).
     : children.coverageReason === "common.loading" || human.loadingMore || human.loading && human.loaded !== true ? "common.loading" : "panel.partial";
   const forYou: DecisionCard<PendingItem> = { rows: facts.questions, state: decisionsState(humanCoverage, facts.questions.length),
-    count: children.count && { count: facts.questions.length, exact: !humanPartial }, ...(humanCoverage ? { coverageReason: humanCoverage } : {}) };
+    count: children.known !== undefined && human.loaded ? { count: facts.questions.length, exact: !humanPartial } : undefined, ...(humanCoverage ? { coverageReason: humanCoverage } : {}) };
   const directional = (page: ReplyPage | undefined) => {
     const rows = page?.items.filter(row => !facts.represented.has(row.message_id)) ?? [];
     const coverageReason: DecisionCoverage | undefined = !connected ? "common.notReadable" : page?.error ? "activity.listReadFailed"
       : !page?.loaded || page.loadingMore ? "common.loading" : !page.complete ? "panel.partial" : undefined;
-    return { rows, state: decisionsState(coverageReason, rows.length, !!page?.cursor), count: { count: rows.length, exact: connected && !!page?.complete && !page.error },
+    return { rows, state: decisionsState(coverageReason, rows.length, !!page?.cursor), count: page?.loaded ? { count: rows.length, exact: connected && page.complete === true && !page.error } : undefined,
       ...(coverageReason ? { coverageReason } : {}), ...(page ? { page } : {}) };
   };
   const cards = { forYou, owed_by: directional(owed), asked_by: directional(sent) };

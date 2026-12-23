@@ -4,6 +4,7 @@ import type { ComponentProps } from "preact";
 import { SchedulerContext } from "../system/scheduler-context";
 import { Cancel, pageContinuationBlock, type ArtifactRevealError, type ArtifactSummary, type ArtifactRevealPlatform, type ArtifactContentTarget, type ArtifactFiles, type ArtifactVersion } from "../../../data/src";
 import { formatRoute, type AppModel } from "../../../ui-core/src";
+import { countFromCut } from "../../../ui-core/src/accepted-page";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "../system/components/Button";
 import { CopyButton } from "../system/components/CopyButton";
@@ -157,7 +158,7 @@ export function artifactListSection({ view, onMore, rows = [] }: {
   const { t, page, disconnected, language } = view;
   return { subject: "artifacts", t, language, spec: {
     title: t("artifact.band"), rows,
-    count: page?.loaded ? countFact(page.items.length, page.complete === true) : undefined,
+    count: countFact(countFromCut(page, page?.items.length ?? 0)),
     state: panelPageState(page, disconnected),
     more: page?.cursor !== undefined ? { hidden: "unknown", blocked: pageContinuationBlock(page), pending: page.loadingMore, open: onMore } : undefined,
   } } as const;
