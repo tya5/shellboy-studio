@@ -11,7 +11,7 @@ import { threadWork } from "../../../ui-core/src/work";
 import type { CountEvidence } from "../../../ui-core/src/accepted-page";
 import { childPageKey } from "../../../data/src/store";
 import { type ArtifactObservation, type AttachmentSection, type ReplyPages, type ThreadContext, type ThreadHandle } from "../../../data/src";
-import { decisionsState, panelDecisions, threadChildren } from "../../../ui-core/src/panel-decisions";
+import { decisionsState, threadChildren, threadDecisions, type ThreadChildren } from "../../../ui-core/src/panel-decisions";
 import { ownedScrollport } from "../system/owned-scrollport";
 import { InspectorTab, conversationInspectorLayout, type InspectorPart, type ThreadPart, type InspectorSection } from "./inspector-layout";
 import { ConversationFileFeedback, ConversationFileLinks } from "./ConversationFileLink";
@@ -914,7 +914,7 @@ function QueuedCancel({ model, id }: { model: AppModel; id: string | undefined }
 
 function replySection({ model, side, decisions, pages, context, live, details }: { model: AppModel; pages: ReplyPages | undefined; context: ThreadContext; live: boolean; details: ThreadHandle["detail"]["value"]["value"]; side: "owed_by" | "asked_by"; decisions: ReturnType<typeof projectInspectorDecisions> }) {
   const t = model.t.value;
-  const { page, count, coverage } = decisions.cards[side];
+  const { page, count, state } = decisions.cards[side];
   const more: ContinuationSpec | undefined = page?.cursor && pages ? { hidden: "unknown", blocked: pageContinuationBlock(page), pending: page.loadingMore, open: () => pages.more(side) } : undefined;
   const askedBack = side === "owed_by" ? details?.pending_replies?.awaiting_own_ask : undefined;
   const rows = decisions.cards[side].rows.map((reply): ListRowSpec => {
@@ -937,7 +937,6 @@ function replySection({ model, side, decisions, pages, context, live, details }:
       menu: items.length ? { label: t("panel.rowActions"), items } : undefined, feedback: failure ? { kind: "error", message: failure } : undefined,
     };
   });
-  const state = decisionsState(coverage, rows.length, !!more);
   return { state, rows, count, more, title: t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply") };
 }
 
@@ -1148,11 +1147,6 @@ function shownCount(evidence: CountEvidence) {
   return evidence && (evidence.exact || evidence.count) ? countFact(evidence) : undefined;
 }
 
-/** The one Decisions count: for-you plus owed_by (#546). A part with no accepted evidence is unknown, so the sum is then a lower bound; absent when both are unknown. */
-export function decisionsCount(...parts: readonly CountEvidence[]) {
-  return shownCount(parts.some(part => shownCount(part)) ? { count: parts.reduce((sum, part) => sum + (part?.count ?? 0), 0), exact: parts.every(part => part?.exact) } : undefined);
-}
-
 function RightPanel({ model, context, layout, layoutContext, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { context: ThreadContext; layout: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; jumpQueued(id: string): boolean; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
   const t = model.t.value;
   const selected = model.panelTab.value;
@@ -1187,7 +1181,7 @@ function RightPanel({ model, context, layout, layoutContext, panelCollapsed = fa
   }, []);
   const panelExposed = phone === true || panelVisible;
   const shown = panelExposed && !panelCollapsed;
-  useInspectorChildren(model, context, shown && (splitInspector || selected === "decisions" || selected === "work"), publication?.activity.children.demand === true);
+  useInspectorChildren(model, context, shown && (splitInspector || selected === "decisions" || selected === "work"), publication?.children.demand === true);
   const artifactPlatform = useArtifactReveal(model.data.artifactFiles,
     shown && (splitInspector || selected === "outputs") && model.data.capabilities.value.includes(CAPABILITY_ARTIFACTS), owner);
   return <SidePanelBinding root={root} t={t} tabs={tabs} selected={selected} tab={model.panelTab} detailInput={model.panelDetail}
@@ -1222,7 +1216,7 @@ export function ConversationInspectorParts({ context, sections, runtime }: {
   const panelHandle = useInspectorThread(runtime.model, context);
   const publication = useInspectorPublication(runtime.model, context, panelHandle);
   useInspectorChildren(runtime.model, context, runtime.shown && sections.some(part => part === "for-you" || part === "thread-requests" || part === "direct-children"),
-    publication?.activity.children.demand === true);
+    publication?.children.demand === true);
   return <PublishedInspectorParts context={context} sections={sections} runtime={{ ...runtime, panelHandle, publication }} />;
 }
 
@@ -1285,13 +1279,17 @@ function useInspectorThread(model: AppModel, context: ThreadContext | undefined)
 function useInspectorPublication(model: AppModel, context: ThreadContext | undefined, handle: InspectorHandle | undefined) {
   const signals = useMemo(() => {
     if (!context || model.data.ownerContext !== context.owner) return;
+    // One children projection per Thread: the child read demand, Direct children and Decisions all read it.
+    const ownerReady = computed(() => model.data.owner.value.state === "connected" && model.connection.value === "connected");
+    const children = computed(() => inspectorChildren(model, context, ownerReady.value));
     return {
-      decisions: computed(() => projectInspectorDecisions(model, context, handle?.panelReads.replies)),
-      activity: computed(() => projectInspectorActivity(model, context, handle)),
+      children,
+      decisions: computed(() => projectInspectorDecisions(model, context, children.value, handle?.panelReads.replies)),
+      activity: computed(() => projectInspectorActivity(model, context, ownerReady.value, handle)),
       thread: computed(() => projectInspectorThread(model, handle)),
     };
   }, [model, context, handle]);
-  return signals && { decisions: signals.decisions.value, activity: signals.activity.value, thread: signals.thread.value };
+  return signals && { children: signals.children.value, decisions: signals.decisions.value, activity: signals.activity.value, thread: signals.thread.value };
 }
 
 /** The Thread's one children projection (Studio 558 #8), from its own row and its accepted child page. */
@@ -1306,41 +1304,23 @@ function admitsInspectorPage<T extends { context?: ThreadContext }>(page: T, con
 }
 
 /** Every Decisions subject is published in every read state; rows and counts come only from accepted cuts (#546). */
-function projectInspectorDecisions(model: AppModel, context: ThreadContext, pages?: ReplyPages) {
+function projectInspectorDecisions(model: AppModel, context: ThreadContext, children: ThreadChildren, pages?: ReplyPages) {
   const connected = model.data.owner.value.state === "connected" && model.data.connection.value === "open";
-  const children = inspectorChildren(model, context, connected);
-  const archivedChildren = [...model.rowById.value.values()].map(row => row.summary)
-    .filter(row => row.archived_at && row.parent_thread_id === context.threadId);
-  const facts = panelDecisions(context, model.data.ownerContext, [...children.rows, ...archivedChildren], model.pending.items.value);
-  const owed = pages && admitsInspectorPage(pages.owed_by.value, context) ? pages.owed_by.value : undefined;
-  const sent = pages && admitsInspectorPage(pages.asked_by.value, context) ? pages.asked_by.value : undefined;
-  const humanPartial = !connected || !model.pending.complete?.value || !children.complete;
-  const humanCoverage: Parameters<AppModel["t"]["value"]>[0] | undefined = !connected ? "common.notReadable" : !humanPartial ? undefined : model.pending.error?.value ? "activity.listReadFailed"
-    // Reading shows only before the first accepted page or for an explicit More; a hint re-read is not a state (#530).
-    : children.coverageReason === "common.loading" || model.pending.loadingMore?.value || model.pending.loading?.value && model.pending.loaded?.value !== true ? "common.loading" : "panel.partial";
-  // For you counts the Thread's and its children's questions, so it is unknown while the children are (Studio 558 #8).
-  const forYou: CountEvidence = children.count && { count: facts.questions.length, exact: !humanPartial };
-  const owedRows = owed?.items.filter(row => !facts.represented.has(row.message_id)) ?? [];
-  const sentRows = sent?.items.filter(row => !facts.represented.has(row.message_id)) ?? [];
-  const directionalCard = (page: typeof owed, rows: typeof owedRows) => {
-    const coverage: Parameters<AppModel["t"]["value"]>[0] | undefined = !connected ? "common.notReadable" : page?.error ? "activity.listReadFailed"
-      : !page?.loaded || page.loadingMore ? "common.loading" : !page.complete ? "panel.partial" : undefined;
-    const evidence: CountEvidence = { count: rows.length, exact: connected && !!page?.complete && !page.error };
-    return { page, rows, coverage, evidence, count: shownCount(evidence) } as const;
-  };
-  const cards = {
-    forYou: { rows: facts.questions, coverage: humanCoverage, count: shownCount(forYou) },
-    owed_by: directionalCard(owed, owedRows),
-    asked_by: directionalCard(sent, sentRows),
-  } as const;
-  const count = decisionsCount(forYou, cards.owed_by.evidence);
-  return { direct: facts.direct, cards, count } as const;
+  const pending = model.pending;
+  const decisions = threadDecisions({ context, owner: model.data.ownerContext, connected, children,
+    archivedChildren: [...model.rowById.value.values()].map(row => row.summary).filter(row => row.archived_at && row.parent_thread_id === context.threadId),
+    human: { items: pending.items.value, complete: pending.complete?.value, error: pending.error?.value, loading: pending.loading?.value, loaded: pending.loaded?.value, loadingMore: pending.loadingMore?.value },
+    owed: pages && admitsInspectorPage(pages.owed_by.value, context) ? pages.owed_by.value : undefined,
+    sent: pages && admitsInspectorPage(pages.asked_by.value, context) ? pages.asked_by.value : undefined });
+  const { forYou, owed_by, asked_by } = decisions.cards;
+  return { direct: decisions.direct, count: shownCount(decisions.count), cards: {
+    forYou: { rows: forYou.rows, state: forYou.state, count: shownCount(forYou.count) },
+    owed_by: { page: owed_by.page, rows: owed_by.rows, state: owed_by.state, count: shownCount(owed_by.count) },
+    asked_by: { page: asked_by.page, rows: asked_by.rows, state: asked_by.state, count: shownCount(asked_by.count) },
+  } } as const;
 }
 
-function projectInspectorActivity(model: AppModel, context: ThreadContext, handle?: InspectorHandle) {
-  const ownerReady = model.data.owner.value.state === "connected" && model.connection.value === "connected";
-  const children = inspectorChildren(model, context, ownerReady);
-  const { questions } = panelDecisions(context, model.data.ownerContext, children.rows, model.pending.items.value);
+function projectInspectorActivity(model: AppModel, context: ThreadContext, ownerReady: boolean, handle?: InspectorHandle) {
   const selected = context.threadId === model.selectedId.value;
   // Stop everything is the selected Thread's action: it reads the one projection the status row and sidebar menu read.
   const stopRun = selected ? model.controls.value?.stopRun : undefined;
@@ -1354,9 +1334,7 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, handl
   const modelStep = work.modelStep;
   const count = shownCount(work.count);
   const state: SectionState = work.state;
-  return { runId, children, work: { work, shells, modelStep, count, state }, cards: {
-    children: { rows: children.rows, questions, action: children.action, count: shownCount(children.count), coverage: children.coverageReason },
-  } } as const;
+  return { runId, work: { work, shells, modelStep, count, state } } as const;
 }
 
 function projectInspectorThread(model: AppModel, handle?: InspectorHandle) {
@@ -1448,7 +1426,7 @@ function useInspectorForYou(context: ThreadContext) {
     line2: question.threadId === context.threadId ? undefined : { left: { kind: "party", name: decisions?.direct.get(question.threadId)?.title ?? question.threadId, relation: "sender" } },
     target: { kind: "link", href: formatRoute({ view: "inbox", messageId: question.id }), navigate: () => model.openInboxQuestion(question.id) },
   })) ?? [];
-  const state = decisionsState(card ? card.coverage : "common.loading", rows.length);
+  const state = card?.state ?? decisionsState("common.loading", rows.length);
   return { t, subject: "for-you",
     spec: { title: t("panel.forYou"), rows, state, count: card?.count } } as const;
 }
@@ -1524,13 +1502,11 @@ function useInspectorDirectChildren(context: ThreadContext) {
   if (!runtime || runtime.model.data.ownerContext !== context.owner) return null;
   const { model } = runtime;
   const t = model.t.value;
-  const activity = runtime.publication?.activity;
-  const card = activity?.cards.children;
-  const children = activity?.children;
+  const children = runtime.publication?.children;
   const action = children?.action;
   // Children is a conditional subject: Core's has_children fact or accepted rows admit it.
-  if (!card?.rows.length && children?.known !== true && action !== "more" && action !== "retry") return null;
-  const rows = card?.rows.map((row): ListRowSpec => {
+  if (!children?.rows.length && children?.known !== true && action !== "more" && action !== "retry") return null;
+  const rows = children?.rows.map((row): ListRowSpec => {
     // The child's own summary decides, not the loaded human page (Studio issue 558, fact #3).
     const status = threadAttention(row).attention ?? "idle";
     const mark = { kind: "thread-status", state: status } as const;
@@ -1543,7 +1519,7 @@ function useInspectorDirectChildren(context: ThreadContext) {
     open: () => void model.data.loadMoreParentChildren(context, "exclude", action) } : undefined;
   const state: SectionState = children?.state ?? "loading";
   return { t, subject: "direct-children",
-    spec: { title: t("panel.directChildren"), state, rows, count: card?.count, more } } as const;
+    spec: { title: t("panel.directChildren"), state, rows, count: shownCount(children?.count), more } } as const;
 }
 
 function useInspectorOutputs(context: ThreadContext) {
