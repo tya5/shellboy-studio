@@ -58,7 +58,6 @@ connection system/components/ModelPicker/catalog-state.ts state:connected
 owner-field screens/App.tsx emptyAllowed
 owner-field screens/Apps.tsx emptyAllowed
 owner-field screens/ArtifactPanel.tsx complete
-owner-field screens/Awaiting.tsx emptyAllowed
 owner-field screens/Conversation.tsx activity
 owner-field screens/Conversation.tsx activity
 owner-field screens/Conversation.tsx complete
@@ -75,9 +74,6 @@ owner-field screens/CoreSettings.tsx complete
 owner-field screens/CoreSettings.tsx complete
 owner-field screens/CoreSettings.tsx complete
 owner-field screens/EnrolledInbox.tsx emptyAllowed
-owner-field screens/Inbox.tsx complete
-owner-field screens/Inbox.tsx complete
-owner-field screens/Inbox.tsx complete
 owner-field screens/OwnerSwitch.tsx emptyAllowed
 owner-field system/components/thread-menu.ts run_id
 raw-count screens/App.tsx countFact
@@ -100,7 +96,6 @@ raw-count screens/Conversation.tsx countFact
 raw-count screens/Conversation.tsx countFact
 raw-count screens/Conversation.tsx countFact
 raw-count screens/EnrolledInbox.tsx countFact
-raw-count screens/Inbox.tsx countFact
 raw-count screens/StorageActions.tsx countFact
 raw-count screens/StorageActions.tsx countFact
 raw-count screens/StorageActions.tsx countFact
@@ -148,11 +143,6 @@ section-state screens/Conversation.tsx unavailable
 section-state screens/Conversation.tsx unavailable
 section-state screens/Conversation.tsx unavailable
 section-state screens/Conversation.tsx unavailable
-section-state screens/GuideRegistrationContent.tsx empty
-section-state screens/GuideRegistrationContent.tsx failed
-section-state screens/GuideRegistrationContent.tsx loading
-section-state screens/GuideRegistrationContent.tsx ready
-section-state screens/GuideRegistrationContent.tsx stale
 section-state screens/Instructions.tsx empty
 section-state screens/Instructions.tsx failed
 section-state screens/Instructions.tsx loading

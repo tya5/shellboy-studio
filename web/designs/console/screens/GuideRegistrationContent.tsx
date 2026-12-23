@@ -1,12 +1,18 @@
 import type { ComponentChildren, Ref } from "preact";
 import type { GuideSource } from "../../../data/src";
 import type { Translate } from "../../../ui-core/src/i18n";
+import { subjectState } from "../../../ui-core/src/accepted-page";
 import { guideCanSave, type GuideSourceIntent, type GuideSourcesState } from "./guide-registration-state";
 import { Field } from "../system/components/Field";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
 import { Section } from "../system/section/Section";
+
+/** The Guide sources section over its one read: the rows, or the read's error message (an empty message is no error). */
+export function guideSourcesState(rows: readonly unknown[] | undefined, readError: string | undefined) {
+  return subjectState({ loaded: rows !== undefined, firstLoading: !readError, error: readError || undefined, emptyAllowed: rows?.length === 0, readiness: "ready" });
+}
 
 export function GuideSourcesView({ view, add, browseButton, returnFocus, picker, onIntent }: {
   view: { t: Translate; state: GuideSourcesState; rows?: readonly GuideSource[]; readError?: string; canBrowse: boolean };
@@ -20,7 +26,7 @@ export function GuideSourcesView({ view, add, browseButton, returnFocus, picker,
   return <>
     <div data-setting-id="guide.sources">
       <Section t={t} subject="guide-sources" spec={{ title: t("guide.sources"),
-        state: readError ? rows ? "stale" : "failed" : rows ? rows.length ? "ready" : "empty" : "loading",
+        state: guideSourcesState(rows, readError),
         headingAction: { kind: "action", label: t("guide.addSource"), buttonRef: add, disabled: !rows,
           run: opener => { if (opener instanceof HTMLButtonElement) onIntent({ type: "open", editor: { kind: "add" } }, opener); } },
         rows: (rows ?? []).map(source => ({ family: "list", id: source.name, title: source.name,

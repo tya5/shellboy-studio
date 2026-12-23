@@ -2,6 +2,7 @@ import { countFact } from "../system/components/StableValue";
 import { EnrolledInbox } from "./EnrolledInbox";
 import { useEffect, useLayoutEffect, useMemo } from "preact/hooks";
 import { errorMessage, statusLabel, type AppModel } from "../../../ui-core/src";
+import { countFromCut, type CountCut, type CountEvidence } from "../../../ui-core/src/accepted-page";
 import { Button } from "../system/components/Button";
 import { EmptyState } from "../system/components/EmptyState";
 import { NamedInbox } from "../../../data/src/named-inbox";
@@ -25,7 +26,7 @@ function inboxFacts(model: AppModel, inbox: NamedInbox) {
     human: {
       items: pending.items.value.map(item => ({ ...item, recipient: "human", sender: undefined })),
       loaded: pending.loaded?.value, loading: pending.loading?.value, error: pending.error?.value,
-      hasMore: pending.hasMore?.value, loadingMore: pending.loadingMore?.value, complete: pending.complete?.value,
+      hasMore: pending.hasMore?.value, loadingMore: pending.loadingMore?.value,
       // The same projection as the nav badge: the page cut, not the directory total (#308).
       count: model.pendingCount.value,
     },
@@ -74,7 +75,7 @@ export function Inbox({ model }: { model: AppModel }) {
     id: requested,
     humanIds: [...human.items.map(item => item.id), ...(facts.target ? [facts.target.id] : [])],
     status: exact?.id === requested && "status" in exact ? exact.status : human.error ? "failed" : !human.loaded ? "loading"
-      : human.complete === true ? "unavailable" : "partial",
+      : human.count?.exact ? "unavailable" : "partial",
   } as const;
   const snapshot = { type: "visible", ids: visible.map(item => item.id), target } as const;
   const current = transitionInbox(local.value, owner, snapshot);
@@ -106,6 +107,20 @@ export function Inbox({ model }: { model: AppModel }) {
     enrolledAnswers={model.enrolledAnswers} locale={model.lang.value} />;
 }
 
+const exactZero = (count: CountEvidence) => count?.exact === true && count.count === 0;
+
+/**
+ * Inbox emptiness is an exact zero, which only a complete empty cut gives (Section README: counts; screens/README,
+ * read-backed empty lines): a refresh or a failed reread cannot take a published empty back. `human` is the
+ * You count (the nav badge's projection, #308); the directory needs only its complete cut.
+ */
+export function inboxEmptiness(human: CountEvidence, directory: CountCut & { readonly items: readonly unknown[] },
+  groups: readonly { readonly state: CountCut; readonly items: readonly unknown[] }[]) {
+  const humanEmpty = exactZero(human);
+  return { humanEmpty, allEmpty: humanEmpty && countFromCut(directory, directory.items.length)?.exact === true
+    && groups.every(({ state, items }) => exactZero(countFromCut(state, items.length))) };
+}
+
 export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: InboxViewState; onIntent(action: InboxIntent): void; enrolledAnswers?: AppModel["enrolledAnswers"]; locale?: string }) {
   const { t, directory, human: pending, groups, held, titles, local, ages } = view;
   const visible = [...pending.items, ...groups.flatMap(group => group.items)];
@@ -121,12 +136,9 @@ export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: I
     const pendingCount = countFact(row?.awaiting);
     return <QuestionItem locale={locale} key={p.id} title={title} count={pendingCount} age={ages.get(p.id)} question={p.question} current={p.id === current?.id} onClick={() => onIntent({ type: "pick", id: p.id })} />;
   };
-  const directoryComplete = directory.complete === true;
-  const namedGroupsEmpty = groups.every(({ state, items }) => state?.complete === true && items.length === 0);
-  const pendingComplete = pending.complete === true;
-  const humanEmpty = pendingComplete && pending.items.length === 0;
-  const showHumanSection = pending.items.length > 0 || !pendingComplete;
-  const showEmpty = !current && humanEmpty && held.length === 0 && directoryComplete && namedGroupsEmpty;
+  const { humanEmpty, allEmpty } = inboxEmptiness(pending.count, directory, groups);
+  const showHumanSection = !humanEmpty;
+  const showEmpty = !current && allEmpty && held.length === 0;
   return (
     <div class="inbox">
       <PageHeader title={t("view.inbox")} />
@@ -143,7 +155,7 @@ export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: I
         </div> : null}
         {pending.error ? <p role="alert">{t(pending.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")} {!pending.loaded ? errorMessage(pending.error) : null}</p> : null}
         {!showEmpty ? groups.map(({ row, state, items }) => <div class="stack" key={row.name} role="region" aria-label={row.name}>
-          <ListDivider locale={locale} label={row.name} count={countFact(row.pending.count, row.pending.exact)} />
+          <ListDivider locale={locale} label={row.name} count={countFact(row.pending)} />
           {items.map(renderRow)}
           {!state?.loaded && state?.loading && !state.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
           {state?.error ? <p role="alert">{t(state.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")}</p> : null}
