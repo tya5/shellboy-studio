@@ -8,6 +8,7 @@ import { Button } from '../system/components/Button';
 import { Markdown } from '../system/components/Message';
 import { WorkSheet } from '../system/components/WorkSheet';
 import { closedInstructionPreview, transitionInstructionPreview, type InstructionPreviewState, type InstructionRead } from './instruction-preview-state';
+import { ownerInfo } from "../../../ui-core/src/owner-connection";
 
 type Model = { t: AppModel['t']; data: Pick<AppModel['data'], 'owner'>; ops: Pick<AppModel['ops'], 'threadContext' | 'instructionPage'> };
 
@@ -26,7 +27,7 @@ export async function readInstructionPreview(state: InstructionPreviewState, can
 
 export function InstructionPreview({ model, thread, path }: { model: Model; thread: string; path: string }) {
   const owner = model.data.owner.value;
-  const instance = owner.state === 'connected' ? owner.info.instance_id : undefined;
+  const instance = ownerInfo(owner)?.instance_id;
   const state = useSignal(closedInstructionPreview);
   const active = useRef<{ owner: typeof owner; cancel: Cancel }>();
   const button = useRef<HTMLButtonElement>(null);

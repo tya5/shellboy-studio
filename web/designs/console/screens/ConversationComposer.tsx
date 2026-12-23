@@ -1,4 +1,4 @@
-import { CorePathPicker, pathPickerOwner, pathPickerUnavailable } from "./CorePathPicker";
+import { CorePathPicker } from "./CorePathPicker";
 import { Icon } from "../system/components/Icon";
 import { Menu, isMenuOpenKey } from "../system/components/Menu";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -8,6 +8,7 @@ import { formatBytes, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { AreaNoteList, AreaNoteRow, Composer, ComposerAttachmentPicker, DraftFileChip, ImageThumbnail, ImageThumbnailStrip } from "../system/components/Composer";
 import { Notice } from "../system/components/Notice";
+import { ownerInfo, pathBrowseOwner, pathBrowseUnavailable } from "../../../ui-core/src/owner-connection";
 
 export function ConversationComposer({ model, start, context, allowStop = false, configurationRecovery, allowImages = false }: {
   model: AppModel; allowImages?: boolean; start?: ComponentChildren; context?: ComponentChildren;
@@ -15,14 +16,13 @@ export function ConversationComposer({ model, start, context, allowStop = false,
 }) {
   const enabled = allowImages && model.data.desktop.value;
   const target = enabled ? model.composerTarget() : undefined;
-  const owner = model.data.owner.value;
-  const local = owner.state === "connected" && owner.info.operation_epoch && model.data.coreManagement.value ? pathPickerOwner(model) : undefined;
+  const local = ownerInfo(model.data.owner.value)?.operation_epoch && model.data.coreManagement.value ? pathBrowseOwner(model.data) : undefined;
   const interrupt = model.controls.value?.interruptTurn;
   const turn = interrupt && "turnId" in interrupt ? interrupt.turnId : undefined;
   return <ConversationComposerView t={model.t.value} turn={turn} allowStop={allowStop} canStop={turn !== undefined}
     stopModel={turnId => void model.stopModel(turnId)} send={model.sendState.value} pending={model.pendingOwnMessage.value}
     connected={model.connection.value === "connected"} ownSendBlocked={model.connection.value === "connected" && model.ownSendBlocked()}
-    enabled={enabled} hasTarget={!!target} draft={model.pageDrafts.get(target)} local={!!local} coreBrowseReason={pathPickerUnavailable(model)}
+    enabled={enabled} hasTarget={!!target} draft={model.pageDrafts.get(target)} local={!!local} coreBrowseReason={pathBrowseUnavailable(model.data)}
     scope={enabled ? undefined : model.handle.value?.threadId}
     corePicker={(close, returnFocus) => <CorePathPicker model={model} kind="file" {...(model.details.value?.cwd ? { initial: model.details.value.cwd } : {})}
       onChoose={selected => { if (target && !selected.folder) model.pageDrafts.selectPath(target, selected, model.ops.localMutationKey()); }} onClose={close} returnFocus={returnFocus} />}
@@ -48,7 +48,7 @@ export function ConversationComposerView({ t, turn, allowStop, canStop, stopMode
   start, context, configurationRecovery }: {
   t: AppModel["t"]["value"]; turn: string | null | undefined; allowStop: boolean; canStop: boolean; stopModel(turn: string): void;
   send: AppModel["sendState"]["value"]; pending?: AppModel["pendingOwnMessage"]["value"];
-  enabled?: boolean; hasTarget?: boolean; draft: ReturnType<AppModel["pageDrafts"]["get"]>; local?: boolean; coreBrowseReason?: ReturnType<typeof pathPickerUnavailable>;
+  enabled?: boolean; hasTarget?: boolean; draft: ReturnType<AppModel["pageDrafts"]["get"]>; local?: boolean; coreBrowseReason?: ReturnType<typeof pathBrowseUnavailable>;
   connected: boolean; ownSendBlocked: boolean; scope?: string | undefined;
   corePicker(close: () => void, returnFocus: () => HTMLButtonElement | null): ComponentChildren;
   pick(files: readonly File[]): void; remove(id: number): void; removePath(): void; read(): string; update(text: string): void;

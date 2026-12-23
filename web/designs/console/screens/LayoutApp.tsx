@@ -6,6 +6,7 @@ import { CompactApp } from "../system/components";
 import { AppFrame } from "../system/components/AppFrame";
 import { Notice } from "../system/components/Notice";
 import { useFrameMessages } from "./app-frame-relay";
+import { ownerInfo } from "../../../ui-core/src/owner-connection";
 
 type Mounted = { owner: object; spec: LayoutApp; title: string; url: string; session: string; params: object };
 
@@ -13,7 +14,7 @@ export function LayoutAppHost({ context, spec }: { context: DesignContext; spec:
   const { model } = context;
   const t = model.t.value;
   const owner = model.data.owner.value;
-  const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
+  const instance = ownerInfo(owner)?.instance_id;
   const thread = useMemo(() => model.data.threadContext(spec.threadId), [model, spec.threadId]);
   const [state, setState] = useState<Mounted | { owner: object; spec: LayoutApp; failed: true }>();
   const current = state?.owner === owner && state.spec === spec ? state : undefined;

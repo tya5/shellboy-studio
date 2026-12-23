@@ -12,6 +12,7 @@ import { Field } from "../system/components/Field";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { Notice } from "../system/components/Notice";
 import { canConfirm, indexPreview, matchesEvidence, StorageReviewSession, type Attempt, type PreviewRequest, type ReviewAction } from "./storage-review-state";
+import { ownerInfo } from "../../../ui-core/src/owner-connection";
 
 function amount(t: Translate, n: unknown): string {
   return typeof n === "number" && Number.isFinite(n) && n >= 0 ? formatBytes(n) : t("storage.cleanupUnknown");
@@ -28,7 +29,7 @@ export function StorageReview({ label, children, forceOpen = false, onToggle, op
 export function StorageCommands({ model, commands, before, after }: { model: AppModel; commands: readonly string[]; before?: string; after?: ComponentChildren }) {
   const t = model.t.value;
   const path = model.data.dataDir.value;
-  const connected = model.data.owner.value.state === "connected";
+  const connected = model.connection.value === "connected";
   const posix = path?.startsWith("/");
   const windows = path && /^[A-Za-z]:[\\/]/.test(path) && !/["\u2018\u2019\u201c\u201d]/.test(path);
   if (!connected || !path || (!posix && !windows) || /[\x00-\x1f\x7f]/.test(path)) return <p>{t("storage.cleanupProfileMissing")}</p>;
@@ -44,7 +45,7 @@ export function StorageCommands({ model, commands, before, after }: { model: App
 function useCleanupOwner(model: AppModel) {
   const owner = model.data.owner.value;
   const allowed = model.connection.value === "connected" && model.data.coreManagement.value && model.data.rescue.value === null;
-  const instance = allowed && owner.state === "connected" ? owner.info.instance_id : undefined;
+  const instance = allowed ? ownerInfo(owner)?.instance_id : undefined;
   const canSend = () => !!instance && model.data.owner.peek() === owner && model.connection.peek() === "connected"
     && model.data.coreManagement.peek() && model.data.rescue.peek() === null;
   return { owner, instance, canSend };
@@ -158,8 +159,9 @@ export function StorageIndexReview({ model }: { model: AppModel }) {
     if (!request || request.preview || !qualified || !matchesEvidence(request.request, { owner: port.owner })) return;
     const { action } = request.request;
     const owner = model.data.owner.peek();
-    if (action.kind === "raw" || action.kind === "managed" || owner.state !== "connected" || owner !== port.owner) return;
-    const instance = owner.info.instance_id;
+    const info = ownerInfo(owner);
+    if (action.kind === "raw" || action.kind === "managed" || !info || owner !== port.owner) return;
+    const instance = info.instance_id;
     if (!instance) return;
     const cancel = new Cancel();
     const call = action.kind === "remove" ? model.ops.previewIndexRemoval(action.space, instance, cancel)

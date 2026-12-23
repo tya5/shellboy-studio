@@ -56,6 +56,8 @@ import { SettingsView } from "./SettingsView";
 import { AuthPrompt } from "./AuthPrompt";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { layoutWidthStyle, shellWidths, type ShellFacts } from "../system/layout";
+import { ownerInfo } from "../../../ui-core/src/owner-connection";
+import { panelPageState } from "../../../ui-core/src/accepted-page";
 
 const SEARCH_DEBOUNCE_MS = 200;
 // Every sidebar scope reserves one tag filter for the Pinned band.
@@ -138,7 +140,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const renameThread = useRef<(admit: () => ReturnType<NonNullable<typeof model.handle.value>["captureSavedSettings"]>) => void>(null);
   const instructionsOwner = model.data.owner.value;
   const instructionsScope = { thread: model.handle.value?.threadId,
-    instance: instructionsOwner.state === "connected" ? instructionsOwner.info.instance_id : undefined };
+    instance: ownerInfo(instructionsOwner)?.instance_id };
   const appRef = useRef<HTMLDivElement>(null);
   const sidebarPane = useClockPane();
   const [phonePanel, setPhonePanel] = useState<string>();
@@ -516,7 +518,7 @@ function AppThreadList({ sidebar }: { sidebar: AppSidebarFacts }) {
               }}>{t(pages.action === "more" ? "threads.more" : pages.action === "retry" ? "action.retry" : "common.refresh")}</Button></div> : null} />;
         })}
       </div>
-      <AppSidebarListStatus loading={!list.loaded && list.loading} empty={list.emptyAllowed === true} filtered={!!(query || activeFilters.length)} t={t} />
+      <AppSidebarListStatus loading={!list.loaded && list.loading} empty={panelPageState(list, false) === "empty"} filtered={!!(query || activeFilters.length)} t={t} />
     </div>);
 }
 

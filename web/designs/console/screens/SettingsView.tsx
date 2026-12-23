@@ -23,6 +23,7 @@ import { SettingsShare } from "./SettingsShare";
 import { connectionSettings, ConnectionDetail, ConnectionActionSurface, ConfigPanel, settingFeedbackSpec, receiptLabel, type ConnectionConfirmation } from "./SettingsConfig";
 
 import { settingSearch, type SettingSearch } from "./setting-search";
+import { ownerInfo } from "../../../ui-core/src/owner-connection";
 
 const ICONS: Record<SettingsSection, IconRole> = { general: "settings.general", connections: "settings.connections", appearance: "settings.appearance", storage: "settings.storage", index: "settings.index", instructions: "settings.agent", docs: "settings.agent", studio: "settings.studio", core: "settings.core" };
 
@@ -274,7 +275,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         return <AppearanceChoices context={context} searchable />;
       case "studio": {
         const owner = model.data.owner.value;
-        const info = owner.state === "connected" ? owner.info : undefined;
+        const info = ownerInfo(owner);
         const retained = search("studio.retained-budget", "studio.retainedBudget", ["studio.retainedHelp"]);
         search("studio.startup", "studio.startup.open", ["studio.startup.hint"]);
         const pairing = model.pairing.value;

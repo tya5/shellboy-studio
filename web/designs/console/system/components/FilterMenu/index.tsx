@@ -8,6 +8,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "../Button";
 import { Icon } from "../Icon";
 import { isMenuOpenKey, Menu, type MenuEntry } from "../Menu";
+import { ownerInfo } from "../../../../../ui-core/src/owner-connection";
 
 export function FilterMenu({ label, count, data, canTag, canCwd, entries }: {
   label: string; count: CountFact; data: ShellboyData; canTag: boolean; canCwd: boolean;
@@ -20,7 +21,7 @@ export function FilterMenu({ label, count, data, canTag, canCwd, entries }: {
     return { tag: names(), cwd: names() };
   }, [data, owner]);
   useEffect(() => {
-    if (!open || owner.state !== "connected") return;
+    if (!open || !ownerInfo(owner)) return;
     return effect(() => {
       data.listHint.value;
       if (canTag) void catalogs.tag.reload("tag");

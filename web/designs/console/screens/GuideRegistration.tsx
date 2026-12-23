@@ -3,10 +3,11 @@ import { useRef } from "preact/hooks";
 import type { GuideSource } from "../../../data/src";
 import type { AppModel, DesignContext } from "../../../ui-core/src";
 import { errorMessage } from "../../../ui-core/src/model";
-import { CorePathPicker, pathPickerOwner, type PathPickerModel } from "./CorePathPicker";
+import { CorePathPicker, type PathPickerModel } from "./CorePathPicker";
 import { settingSearch } from "./setting-search";
 import { GuideSourcesView } from "./GuideRegistrationContent";
 import { initGuideSources, transitionGuideSources, type GuideSourceEvent } from "./guide-registration-state";
+import { pathBrowseOwner } from "../../../ui-core/src/owner-connection";
 
 export function guideSearchRows(context: DesignContext) {
   return [settingSearch(context.model.t.value, "guide.sources", "guide.sources", ["guide.addSource", "guide.removeSource"])];
@@ -47,7 +48,7 @@ export function GuideSourceEditor({ model, instance, rows, readError }: { model:
     void result.then(result => advance({ type: "result", request, result }));
   }
   const current = state.value;
-  return <GuideSourcesView view={{ state: current, t: model.t.value, rows, readError, canBrowse: !!pathPickerOwner(model) }}
+  return <GuideSourcesView view={{ state: current, t: model.t.value, rows, readError, canBrowse: !!pathBrowseOwner(model.data) }}
     add={add} browseButton={browseButton} returnFocus={() => opener.current?.isConnected ? opener.current : add.current}
     onIntent={(intent, target) => { if (target) opener.current = target; advance(intent); }}
     picker={current.browse && <CorePathPicker model={model} kind="folder" initial={current.path} returnFocus={() => browseButton.current}

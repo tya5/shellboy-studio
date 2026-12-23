@@ -13,6 +13,7 @@ import { Section } from "../system/section/Section";
 import type { PropertyRowSpec } from "../system/section/spec";
 
 import { initShare, projectShare, transitionShare, type ShareEvent, type ShareFacts, type ShareIntent, type ShareState } from "./settings-share-state";
+import { ownerInfo } from "../../../ui-core/src/owner-connection";
 
 function importLimitMessage(limit: SettingsImportLimit): [MessageKey, Record<string, string | number>] {
   switch (limit.kind) {
@@ -26,7 +27,8 @@ type ShareProps = { model: AppModel; firstRun?: boolean; settingId?: string };
 
 export function SettingsShare(props: ShareProps) {
   const owner = props.model.data.owner.value;
-  return <ShareForm key={owner.state === "connected" ? owner.info.instance_id : owner.state} {...props} />;
+  const info = ownerInfo(owner);
+  return <ShareForm key={info ? info.instance_id : owner.state} {...props} />;
 }
 
 function ShareForm({ model, firstRun = false, settingId }: ShareProps) {

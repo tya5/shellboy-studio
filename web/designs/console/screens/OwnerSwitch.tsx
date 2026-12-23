@@ -54,7 +54,7 @@ export function RemoteConversation({ context, owners }: RemoteProps) {
       <div class="scroll" data-remote-history="" aria-live="polite">
         {owners.signInNeeded.value ? <p role="status">{statusLabel(t, "sign_in_needed")}</p> : thread && history && <>
           {history.items.length ? history.items.map((item, i) => item.excerpt ? <Message key={item.node_id ?? i} bot={item.kind !== "user"} who={item.kind ?? label}
-            text={item.excerpt} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} /> : null) : history.emptyAllowed && <p>{t("convo.empty")}</p>}
+            text={item.excerpt} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} /> : null) : panelPageState(history, false) === "empty" && <p>{t("convo.empty")}</p>}
           {history.transportReady === false || history.error ? <p role="status">{statusLabel(t, "unavailable")}</p> : !history.loaded && <p role="status">{statusLabel(t, "loading")}</p>}
         </>}
       </div>

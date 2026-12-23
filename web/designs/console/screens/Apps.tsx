@@ -1,7 +1,7 @@
 import { AppTabToolbar } from "./AppTabToolbar";
 import { useAppFrameRelay } from "./app-frame-relay";
 import { AppLaunch } from "./AppLaunch";
-import { CorePathPicker, pathPickerOwner, pathPickerUnavailable, type PathPickerModel } from "./CorePathPicker";
+import { CorePathPicker, type PathPickerModel } from "./CorePathPicker";
 import { Rich } from "./Rich";
 import { useThreadRows } from "./thread-rows";
 import { appTabKey } from "../../../ui-core/src/apps";
@@ -16,6 +16,8 @@ import { Field } from "../system/components/Field";
 import { EmptyState } from "../system/components/EmptyState";
 import { LoadingRows } from "../system/components/LoadingRows";
 import { Notice } from "../system/components/Notice";
+import { pathBrowseOwner, pathBrowseUnavailable } from "../../../ui-core/src/owner-connection";
+import { panelPageState } from "../../../ui-core/src/accepted-page";
 
 function Alerts({ model, tab }: { model: AppModel; tab: OpenApp }) {
   const t = model.t.value;
@@ -50,13 +52,13 @@ function Alerts({ model, tab }: { model: AppModel; tab: OpenApp }) {
 
 export function AppFolderField({ model, cwd, onChange, label, error }: { model: PathPickerModel; cwd: string; label?: string; error?: string; onChange(cwd: string): void }) {
   const t = model.t.value;
-  const owner = pathPickerOwner(model);
+  const owner = pathBrowseOwner(model.data);
   const browse = useRef<HTMLButtonElement>(null);
   const [picking, setPicking] = useState(false);
   return <div class="stack">
     <Field ariaLabel={label ?? t("apps.cwd")} label={label} error={error} value={cwd} onInput={event => onChange(event.currentTarget.value)} />
     {owner ? <Button buttonRef={browse} variant="ghost" onClick={() => setPicking(true)}>{t("picker.browse")}</Button>
-      : <span class="muted caption">{t(pathPickerUnavailable(model))}</span>}
+      : <span class="muted caption">{t(pathBrowseUnavailable(model.data))}</span>}
     {picking && <CorePathPicker model={model} kind="folder" initial={cwd} onChoose={choice => onChange(choice.path)}
       onClose={() => setPicking(false)} returnFocus={() => browse.current} />}
   </div>;
@@ -89,7 +91,7 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
       {creating ? <AppRequest key={draft} title={t("apps.createTitle")} requestLabel={t("apps.request")} cwdLabel={t("apps.cwd")} reviewLabel={t("apps.preview")} previewLabel={t("apps.previewLabel")} sendLabel={t("apps.createSend")} prompt={t("apps.prompt")} busy={submission === "sending"} disabled={model.connection.value !== "connected" || submission === "unconfirmed"} blockedReason={t(submission === "sending" ? "activity.actionPending" : model.connection.value !== "connected" ? "activity.actionDisconnected" : "activity.actionUnconfirmed")} requestReason={t("apps.enterRequest")} folderReason={t("apps.chooseFolder")} formatAccepted={thread => t("apps.createAccepted", { thread })} folderField={(cwd, onChange) => <AppFolderField model={model} cwd={cwd} onChange={onChange} />} defaultCwd={model.selectedRow.value?.summary.cwd ?? ""} templates={templates} templatesLabel={t("apps.templates")} initialDraft={draft} onSend={(text, cwd) => model.createAppRequest(text, cwd)} /> : null}
       {list.unavailable || list.error ? <Notice tone="bad">{list.loaded ? t("activity.refreshFailed") : list.error ? t("common.readError", { message: list.error.message }) : t("common.notReadable")}</Notice> : null}
       {list.loading && !list.loaded && !list.error ? <LoadingRows label={t("common.loading")} /> : null}
-      {list.emptyAllowed ? <><EmptyState role="empty.apps" title={t("apps.empty")} body={t("apps.emptyBody")} /><div>{t("apps.templates")}<div class="app-templates">{templates.map((item) => <Button key={item.id} variant="ghost" onClick={() => { setDraft(item.draft); setCreating(true); }}>{item.title}</Button>)}</div></div></> : null}
+      {panelPageState(list, false) === "empty" ? <><EmptyState role="empty.apps" title={t("apps.empty")} body={t("apps.emptyBody")} /><div>{t("apps.templates")}<div class="app-templates">{templates.map((item) => <Button key={item.id} variant="ghost" onClick={() => { setDraft(item.draft); setCreating(true); }}>{item.title}</Button>)}</div></div></> : null}
       {cards.length > 0 ? (
         <div class="grid">
           {cards.map((a) => (
