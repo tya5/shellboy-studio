@@ -13,6 +13,7 @@
 .model-picker-waiting{display:flex;align-items:center;min-block-size:var(--size-control);padding-inline:var(--space-8)}
 /* The same condition as MenuRow, whose height it stands in for. */
 @media (any-pointer:coarse){.model-picker-waiting{min-block-size:var(--size-touch)}}
+.model-picker-failure-name{position:absolute;inline-size:0;block-size:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .model-picker-text{display:block;padding:var(--space-6) var(--space-8);font:var(--type-label);color:var(--muted);overflow-wrap:anywhere}
 .model-picker-effort-row,.model-picker-footer{flex:none;margin-inline:calc(-1 * var(--space-8));padding:var(--space-8) var(--space-8) 0;border-block-start:1px solid var(--line)}
 .model-picker-effort-row{display:flex;align-items:center;gap:var(--space-8)}

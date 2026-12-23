@@ -12,7 +12,8 @@ ConnectionModelList. ModelPicker (ui-core) keeps the last accepted
 list per connection across openings, for the same Core instance and `definition_id`
 (#589). Opening shows it at once and reads every connection again; each connection's
 rows are replaced when its own answer arrives, and a failed read leaves them below its
-failure row. The size is bounded by the configured connections, and nothing is saved on disk.
+failure row. When the loaded configuration changes, the lists of connections and definitions it no longer
+names are dropped, open picker or not, so the size is bounded by the configured connections; nothing is saved on disk.
 AppModel reads models for configured connections and uses Settings' ConfigEditor
 for connection discovery. Selecting a pair sends both fields together. Enter on
 search commits the typed ID on the sole matching connection or on the Thread's
@@ -49,8 +50,8 @@ The search field and the list are an [APG combobox with a listbox](https://www.w
 - Down and Up move through the rows of all connections and stop at the ends. The reached row scrolls into view, also when the notice shortens the list, and has the look of a focused menu row.
 - Enter commits the typed text. Only after an arrow key reached a row does Enter choose that row. If that row has left the list since, Enter does nothing.
 - Typing clears the reached row. A press anywhere in the list except on a failure leaves the focus in the search field.
-- The list owns the position (native scroll anchoring is off). When a list arrives, the reached row keeps its offset in the scrollport; without one, the first visible row of a scrolled list keeps it; at the top nothing is held.
-- A waiting connection marks its own group busy. A failure is announced with its connection.
+- The list owns the position (native scroll anchoring is off). When a list arrives, the reached row keeps its offset in the scrollport while it is visible; otherwise (also after it has left the list) the first visible row of a scrolled list keeps it; at the top nothing is held.
+- A waiting connection marks its own group busy. A failure is announced with its connection: the name is visually hidden text inside the alert.
 
 ## Behavior
 

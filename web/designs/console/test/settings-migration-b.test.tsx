@@ -71,7 +71,7 @@ it("replaces each connection's rows as it answers and shows the accepted ones at
   expect(rows()).toEqual(["second / new", "third / t"]);
   expect(host.textContent).toContain("Third unavailable");
   // The failure is one row of its own connection, before the rows it keeps (#589).
-  expect(host.querySelector('[role="group"][aria-label="third"] .notice')?.textContent).toBe("Third unavailable");
+  expect(host.querySelector('[role="group"][aria-label="third"] .notice')?.textContent).toBe("third: Third unavailable");
   click(button(host, "second / new"));
   expect(select).toHaveBeenCalledExactlyOnceWith({ connection: "second", model: "new" });
 }));

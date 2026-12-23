@@ -3672,7 +3672,7 @@ const ja: Record<MessageKey, string> = {
   "set.models.defaultConn": "既定の接続",
   "set.models.defaultModel": "既定のモデル",
   "set.models.modelNote": "新しく作る Thread が最初に使う接続とモデル。",
-  "set.models.effortNote": "推論の深さ。「既定」はモデルに任せます。ほかの値は「その他」に書きます。",
+  "set.models.effortNote": "推論の強さ。「既定」はモデルに任せます。ほかの値は「その他」に書きます。",
   "set.models.defaultEffort": "既定の推論の強さ",
   "set.models.defaults": "新規スレッドの既定値",
   "set.models.defaultsSub": "Core が起動時に config.toml から読みます。返す操作はありません。",
