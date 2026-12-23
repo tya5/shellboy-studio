@@ -210,7 +210,7 @@ export class HumanInbox implements PendingAdapter {
       listHint = next;
       untracked(() => { if (this.listRereads()) this.request(); });
     });
-    this.stopTitles = data.trackInboxTitles(function* () {
+    this.stopTitles = data.trackThreadRows(function* () {
       for (const item of state.value.items) if (item.asked_by) yield item.asked_by;
     });
     this.stopRows = effect(() => {

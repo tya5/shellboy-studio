@@ -46,6 +46,7 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "designs/console/screens/StorageActions.tsx": [1, "catalogue Reading status only before the first accepted page"],
   "designs/console/system/components/ChildrenChip/index.tsx": [1, "receives first load only"],
   "designs/console/system/components/FilterMenu/index.tsx": [2, "explicit More guard"],
+  "designs/console/system/components/ThreadMovePicker/index.tsx": [1, "first load (`!loaded`)"],
   "designs/console/system/section/Section.tsx": [2, "explicit continuation pending label"],
 };
 

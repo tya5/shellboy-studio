@@ -24,6 +24,7 @@ import { IndexPane, MemoryPane, StoragePane } from "./Resources";
 import { tokenAmount } from "./usage-label";
 
 import { RollingOverview } from "./RollingOverview";
+import { useThreadRows } from "./thread-rows";
 
 const percent = (v: number): string => `${Math.round(v * 100)}%`;
 /** A share too small to round to 0.1% says so, rather than reading as none. */
@@ -202,6 +203,7 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
   const complete = walkComplete(walk) && Number.isSafeInteger(total);
   const top = Math.max(1, rows[0]?.sum ?? 0);
   const detail = rows.find(row => row.key === selected);
+  useThreadRows(model.data, complete && !details ? [...new Set([...rows.slice(0, limit), ...(detail ? [detail] : [])].map(row => row.key))] : []);
   useLayoutEffect(() => {
     if (selected) detailBack.current?.focus();
     else if (returnTo.current) {
@@ -264,6 +266,7 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
   const rows = [...walk.groups.values()].map(g => ({ g, effective: groupEffective(g, weights) }))
     .sort((a, b) => (b.effective.value ?? -1) - (a.effective.value ?? -1)).slice(0, limit);
   const nameOf = (key: string) => threadRows.get(key)?.summary.title ?? key.slice(0, 8);
+  useThreadRows(model.data, [...new Set([...rows.map(row => row.g.key), ...(selected ? [selected] : [])])]);
   const complete = walkComplete(walk);
   const placeholder = periodPlaceholder(t, walk, complete);
   const view: Extract<ViewSpec, { kind: "analytics-table" }> = { kind: "analytics-table",
@@ -303,6 +306,7 @@ function CompactionEffect({ model, weights }: { model: AppModel; weights: Weight
   const t = model.t.value;
   const c = model.insights.compaction.value;
   const threadRows = model.rowById.value;
+  useThreadRows(model.data, c.threadId ? [c.threadId] : []);
   const name = c.threadId ? (threadRows.get(c.threadId)?.summary.title ?? c.threadId.slice(0, 8)) : "";
   const state = compactionState(c);
   return <>

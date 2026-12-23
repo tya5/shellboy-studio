@@ -290,10 +290,13 @@ function AppSurface({ context }: { context: DesignContext }) {
   const openParents = context.prefs.value.sidebarOpenParents;
   const childPages = model.data.childLists.value;
   const childTotals = model.data.childTotals.value;
-  const { groups, demand: childDemand, totalDemand, revealBands, revealParents } = useMemo(() => sidebarTree({ pages: childPages, totals: childTotals, pins: pinned, pinIds: pinnedIds,
+  const threadRows = model.data.threadRows.value;
+  const activeIds = model.data.activeThreadIds.value;
+  const active = useMemo(() => activeIds.flatMap(id => threadRows.get(id) ?? []), [activeIds, threadRows]);
+  const { groups, demand: childDemand, totalDemand, revealBands, revealParents } = useMemo(() => sidebarTree({ pages: childPages, totals: childTotals, active, pins: pinned, pinIds: pinnedIds,
     listed: listed ?? [], archived: archived ?? [], flat, selected: sidebarSelected, visible: sidebarVisible, closed: closedBands, open: openParents ?? [],
     allMore: list.nextCursor !== undefined, archiveMore: archive.nextCursor !== undefined }),
-    [pinned, pinnedIds, listed, list.nextCursor, archived, archive.nextCursor, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages, childTotals]);
+    [active, pinned, pinnedIds, listed, list.nextCursor, archived, archive.nextCursor, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages, childTotals]);
   const childHandles = useRef<{ owner: typeof model.data; handles: Map<string, Handle> }>({ owner: model.data, handles: new Map() });
   useLayoutEffect(() => {
     const current = childHandles.current;
@@ -426,7 +429,7 @@ function AppSurface({ context }: { context: DesignContext }) {
     setFold, actions, editThreadTags, moveThread, instance };
   const shell: AppShellFacts = { context, model, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, moreItems,
     threadSelection, layout, route, renameThread, selected, fallback, actions, settings, panelView, frameIntent, drawerOpener, setDrawer, editThreadTags,
-    moveThread, title, conn, launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move, listed, archived, pinned,
+    moveThread, title, conn, launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move,
     deleteThread, resolveSidebarLink, shellRef, chrome, managedDesktop, sidebar, appWidth };
 
   return <div class="app" ref={appRef}>
@@ -526,8 +529,7 @@ type AppShellFacts = {
   title?: string; conn: AppModel["connection"]["value"]; launcher: AppModel["data"]["launcher"]["value"]; desktopDiagnostic: AppModel["data"]["desktopDiagnostic"]["value"];
   tagDraft: AppModel["threadActions"]["value"]["tagDraft"]["value"]; tagOpener: AppModel["threadActions"]["value"]["tagOpener"];
   moveOpener: AppModel["threadActions"]["value"]["moveOpener"]; visibleSidebarTarget(target: HTMLElement | null | undefined): HTMLElement | null;
-  move: AppModel["threadActions"]["value"]["move"]["value"]; listed: AppModel["data"]["threadList"]["value"]["acceptedRows"];
-  archived: AppModel["data"]["archivedList"]["value"]["acceptedRows"]; pinned: AppModel["data"]["pinnedThreads"]["value"];
+  move: AppModel["threadActions"]["value"]["move"]["value"];
   deleteThread: AppModel["threadActions"]["value"]["deletion"]["value"]; resolveSidebarLink(linkId: string, threadId?: string): HTMLElement | null | undefined;
   appWidth: number; shellRef: RefObject<HTMLDivElement>; chrome: ReturnType<typeof projectAppConnection>; managedDesktop: boolean; sidebar: AppSidebarFacts;
 };
@@ -535,7 +537,7 @@ type AppShellFacts = {
 function AppShell({ shell }: { shell: AppShellFacts }) {
   const { context, model, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, moreItems, threadSelection, layout,
     route, renameThread, selected, fallback, actions, settings, panelView, frameIntent, drawerOpener, setDrawer, editThreadTags, moveThread, title, conn,
-    launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move, listed, archived, pinned, deleteThread, resolveSidebarLink,
+    launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move, deleteThread, resolveSidebarLink,
     shellRef, chrome, managedDesktop, sidebar, appWidth } = shell;
   const facts: ShellFacts = { appWidth, sidebarCollapsed: !!context.prefs.value.navCollapsed,
     rightPanel: route.view !== "conversation" || remote || panelView.kind !== "docked" ? "absent" : context.prefs.value.panelCollapsed ? "collapsed" : "expanded" };
@@ -563,7 +565,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         {settings ? <Settings context={context} onClose={() => frameIntent({ type: "settings", action: "close" })} /> : null}
         {tagDraft.open && tagDraft.target ? <ThreadTagEditor key={`${actions.scope.key}:${tagDraft.id}`} model={model} actions={actions} threadId={tagDraft.target} opener={() => visibleSidebarTarget(tagOpener)} fallback={fallback} /> : null}
         {move.kind !== "idle" ? <ThreadMovePicker key={`${actions.scope.key}:${move.threadId}`} model={model} actions={actions} opener={() => visibleSidebarTarget(moveOpener)} fallback={fallback} /> : null}
-        <SidebarSelectionDialog selection={threadSelection} titleOf={id => model.data.threadRows.value.get(id)?.title ?? [...(listed ?? []), ...(archived ?? []), ...pinned].find(row => row.thread_id === id)?.title} />
+        <SidebarSelectionDialog selection={threadSelection} titleOf={id => model.data.threadRows.value.get(id)?.title} />
         {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} actions={actions} target={deleteThread} getReturnFocusTarget={id => (deleteThread.rowKey ? visibleSidebarTarget(resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)) : visibleSidebarTarget(deleteThread.opener)) ?? fallback()} onClose={() => { if (actions.deletion.peek() === deleteThread) actions.deletion.value = undefined; }} /> : null}
         </>}
         <ConsoleRegion name="main" layout={layout} context={context} footer={remote ? null : <AppConnectionFooter key={narrow ? "phone" : "desktop"} phone={narrow} view={chrome} t={t} coreStatus={managedDesktop ? <CoreStatusLink model={model} /> : undefined}

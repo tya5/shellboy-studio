@@ -42,7 +42,7 @@ export class NamedInbox {
       untracked(() => this.sync(names));
     });
     const inbox = this;
-    const stopTitles = this.data.trackInboxTitles(function* () {
+    const stopTitles = this.data.trackThreadRows(function* () {
       for (const row of inbox.names.state.value.items) {
         for (const item of inbox.group(row.name)?.state.value.items ?? []) if (item.asked_by) yield item.asked_by;
       }

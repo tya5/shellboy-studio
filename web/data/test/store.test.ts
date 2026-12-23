@@ -118,13 +118,34 @@ it("coalesces a hint burst behind held Thread detail and Running Work replies", 
 });
 
 describe("deferred Inbox row refresh IDs", () => {
+  it("holds the union of what open screens name, reads it again from a new Core, and releases a closed screen's rows", async () => {
+    const { t, data, db } = await setup();
+    data.retainedBudget.setLimit(data.retainedBudget.usage.peek().pinned);
+    db.threads.a = summary("a", { title: "A" });
+    db.threads.b = summary("b", { title: "B" });
+    const closeA = data.trackThreadRows(() => ["a"]);
+    const closeB = data.trackThreadRows(() => ["a", "b"]);
+    await settle(t, db);
+    expect([...data.threadRows.value.keys()].sort()).toEqual(["a", "b"]);
+    db.threads.b = summary("b", { title: "B on the new Core" });
+    t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "successor", capabilities: ["history.window"] } } });
+    await settle(t, db);
+    expect(data.threadRows.value.get("b")?.title).toBe("B on the new Core");
+    closeB();
+    await settle(t, db);
+    expect([...data.threadRows.value.keys()]).toEqual(["a"]);
+    closeA();
+    expect(data.heldThreadIds.value).toEqual([]);
+    data.stop();
+  });
+
   it("rereads Inbox titles on a sender-set change or resync, not on a page publication", async () => {
     const { t, data, db } = await setup();
     db.threads.a = summary("a", { title: "Before" });
     db.threads.b = summary("b");
     db.threads.c = summary("c");
     const accepted = signal(["a", "b"]);
-    const close = data.trackInboxTitles(() => accepted.value);
+    const close = data.trackThreadRows(() => accepted.value);
     const reads = () => t.calls("thread.list").filter(call => (call.args as { thread_ids?: string[] }).thread_ids);
     try {
       await settle(t, db);
@@ -149,13 +170,13 @@ describe("deferred Inbox row refresh IDs", () => {
     db.threads.latestA = summary("latestA");
     db.threads.latestB = summary("latestB");
 
-    const first = data.readActiveRows(["old"]);
+    const first = data.holdThreadRows(["old"]);
     await flush();
     const read = (except?: number) => t.calls("thread.list").find(call => call.id !== except && (call.args as { thread_ids?: string[] }).thread_ids);
     const firstCall = read()!;
     expect((firstCall.args as { thread_ids: string[] }).thread_ids).toEqual(["old"]);
 
-    const second = data.readActiveRows(["latestA", "latestB"]);
+    const second = data.holdThreadRows(["latestA", "latestB"]);
     await flush();
     const firstResult = db.answer(firstCall);
     if (!firstResult.ok) throw new Error("unexpected fake owner error");
@@ -878,7 +899,7 @@ describe("resync, restart and loss", () => {
       t.push({ t: "resync" });
       const reply = await replacement;
       const independent = exact();
-      const read = data.readActiveRows(["member"]);
+      const read = data.holdThreadRows(["member"]);
       t.ok((await independent).id, { items: [row("newer independent")], change_cursor: activeCursor(10) });
       await read;
       expect(data.threadRows.value.get("member")?.title).toBe("newer independent");
@@ -900,7 +921,7 @@ describe("resync, restart and loss", () => {
     const exact = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.list"
       && (call.args as { thread_ids?: string[] }).thread_ids?.join() === "a";
     try {
-      const settled = data.readActiveRows(["a"]);
+      const settled = data.holdThreadRows(["a"]);
       const old = t.calls().find(exact)!;
       t.push({ t: "owner", event: "restarted", owner: connected });
       t.push({ t: "resync" });
@@ -1879,11 +1900,11 @@ describe("pinned set", () => {
       expect(data.pinnedThreads.value).toEqual([]);
       if (observation !== "no exact observation") {
         t.onCall = undefined;
-        const exact = data.readActiveRows(["p"]);
+        const exact = data.holdThreadRows(["p"]);
         const call = t.calls("thread.list").find(call => (call.args as { thread_ids?: string[] }).thread_ids?.includes("p"))!;
         if (observation === "exact absence under pressure") {
           // Release Inbox demand while its uncancelled exact receipt is in flight, so the optional tombstone cannot reserve.
-          await data.readActiveRows([]);
+          await data.holdThreadRows([]);
           data.retainedBudget.setLimit(0);
         }
         t.ok(call.id, { items: observation === "newer title" ? [summary("p", { title: "newer title", tags: ["pin"] })] : [] });
@@ -1902,14 +1923,14 @@ describe("pinned set", () => {
         if (observation === "newer title") {
           const budget = data.retainedBudget;
           const replaceAtLimit = async (title: string) => {
-            await data.readActiveRows([]);
+            await data.holdThreadRows([]);
             const sent = new Promise<number>(resolve => {
               t.onCall = call => {
                 if (call.command === "thread.list" && (call.args as { thread_ids?: string[] }).thread_ids?.includes("p")) resolve(call.id);
                 else replyOther(call);
               };
             });
-            const settled = data.readActiveRows(["p"]);
+            const settled = data.holdThreadRows(["p"]);
             const id = await sent;
             const pinned = budget.usage.peek().pinned;
             budget.setLimit(pinned);

@@ -249,3 +249,17 @@ it("hands Consult only scoped observations and explicit unknowns without acquiri
   expect(threadSize).toHaveBeenCalledTimes(2);
   review.retire();
 });
+
+it("marks the children Core archived with their parent, in loaded rows and in a page still in flight (Studio issue 587)", async () => {
+  let publish!: (value: ReturnType<typeof page>) => void;
+  const held = new Promise<ReturnType<typeof page>>(resolve => { publish = resolve; });
+  const threadList = vi.fn<Operations["threadList"]>().mockResolvedValueOnce(page(["parent", "child", "other"], "next")).mockReturnValueOnce(held);
+  const review = new LargeThreadReview({ threadContext: fixtureThread, threadList, threadSize: measurement }, signal(0), "owner", "epoch", () => true);
+  await review.refresh();
+  const more = review.more();
+  review.settleArchive("parent", { ok: true, value: { archived: ["parent", "child", "late"], already: ["earlier"] } });
+  publish(page(["late", "earlier", "unrelated"]));
+  await more;
+  expect([...review.rows.value.values()].filter(row => row.archived).map(row => row.thread_id)).toEqual(["parent", "child", "late", "earlier"]);
+  review.retire();
+});

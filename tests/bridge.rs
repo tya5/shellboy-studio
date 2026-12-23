@@ -2669,7 +2669,6 @@ async fn size_calls_and_cancellation_reject_unqualified_websocket_requests() {
             }
             shellboy::protocol::Command::ThreadArchive(args) => {
                 assert_eq!(args.thread_ids, ["exact"]);
-                assert!(!args.descendants);
                 Some(json!({"archived":["exact"]}))
             }
             _ => list_handler(command),
@@ -2730,7 +2729,7 @@ async fn size_calls_and_cancellation_reject_unqualified_websocket_requests() {
         for (args, admitted) in [
             (json!({"thread_ids":["exact"]}), true),
             (json!({"thread_ids":["exact","other"]}), false),
-            (json!({"thread_ids":["exact"],"descendants":true}), false),
+            (json!({"thread_ids":["exact"],"descendants":true}), true),
         ] {
             put(&mut ws, json!({"t":"call","id":4,"command":"thread.archive","selected_instance":"inst1","args":args})).await;
             let frame = next_t(&mut ws, "result").await;

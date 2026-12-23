@@ -10,6 +10,7 @@ import { Field } from "../system/components/Field";
 import { Section } from "../system/section/Section";
 import type { SectionState, ViewSpec } from "../system/section/spec";
 import { countFromCut, subjectState } from "../../../ui-core/src/accepted-page";
+import { useThreadRows } from "./thread-rows";
 
 const localLabel = (time: string, exact = false) => time.slice(exact ? 0 : 5, exact ? -6 : 16).replace("T", " ");
 
@@ -117,12 +118,15 @@ export function bucketState(rows: number, stale: boolean | undefined): SectionSt
 
 function BucketDrilldown({ model, t, bucket }: { model: AppModel; t: Translate; bucket: NonNullable<AppModel["insights"]["bucketDrilldown"]["value"]> }) {
   const [rankLimit, setRankLimit] = useState(25);
+  const [scopeOpened, setScopeOpened] = useState(false);
   const { displayed, attempt, key: { context } } = bucket;
   const threadId = context?.threadId;
   const bounds = displayed?.bounds ?? bucket.key.admitted?.bounds;
   const groups = [...(displayed?.rows.values() ?? [])].sort((a, b) => b.requests - a.requests || a.key.localeCompare(b.key));
   const max = Math.max(1, ...groups.map(group => group.requests));
   const isThreadScope = threadId !== undefined;
+  // The rows on screen; the scope menu's other options are read once it is opened.
+  useThreadRows(model.data, threadId !== undefined ? [threadId] : groups.slice(0, scopeOpened ? undefined : rankLimit).map(group => group.key));
   const options = [
     { value: "", label: t("analytics.allThreads") },
     ...(!isThreadScope ? groups : []).map(group => ({ value: group.key, label: model.rowById.value.get(group.key)?.summary.title ?? group.key })),
@@ -146,7 +150,7 @@ function BucketDrilldown({ model, t, bucket }: { model: AppModel; t: Translate; 
     {attempt.state === "reading" ? <Notice tone="wait" actions={<Button variant="ghost" onClick={() => model.insights.stopBucket()}>{t("analytics.stop")}</Button>}>{t("analytics.bucketLoading")}</Notice> : null}
     {attempt.state === "settled" && attempt.stopped ? <Notice tone="wait" actions={attempt.continuation ? <Button variant="ghost" onClick={() => model.insights.continueBucket()}>{t("analytics.continue")}</Button> : undefined}>{t("analytics.stopped", { n: attempt.windows })}</Notice> : null}
     {attempt.state === "failed" ? <Notice tone="bad" actions={<Button variant="ghost" onClick={() => model.insights.retryBucket()}>{t("analytics.retry")}</Button>}>{t("analytics.failed", { message: attempt.error?.message ?? "" })}</Notice> : null}
-    <Field as="select" label={t("analytics.bucketScope")} value={threadId ?? ""} options={options} onSelectChange={threadId => {
+    <Field as="select" label={t("analytics.bucketScope")} value={threadId ?? ""} options={options} onFocus={() => setScopeOpened(true)} onSelectChange={threadId => {
       model.insights.setBucketThread(threadId ? model.data.threadContext(threadId) : undefined);
     }} />
     {displayed && !displayed.complete ? <Notice tone="wait">{t("usage.unfinished")} <span>{t("analytics.bucketPartial")}</span></Notice> : null}
