@@ -1,0 +1,206 @@
+{
+ "typed-1-before-1280-console": {
+  "focus": "input[text]",
+  "fieldsDisabled": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "values": [
+   "レビュー担当"
+  ],
+  "answerBlocked": false,
+  "declineBlocked": false,
+  "tryAgain": null,
+  "check": null
+ },
+ "typed-2-during-1280-console": {
+  "focus": "input[text]",
+  "fieldsDisabled": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "values": [
+   "レビュー担当"
+  ],
+  "answerBlocked": true,
+  "declineBlocked": true,
+  "tryAgain": null,
+  "check": null
+ },
+ "typed-3-reconnecting-1280-console": {
+  "focus": "input[text]",
+  "fieldsDisabled": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "values": [
+   "レビュー担当"
+  ],
+  "answerBlocked": true,
+  "declineBlocked": true,
+  "tryAgain": null,
+  "check": null
+ },
+ "typed-4-after-1280-console": {
+  "focus": "input[text]",
+  "fieldsDisabled": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "values": [
+   "レビュー担当"
+  ],
+  "answerBlocked": false,
+  "declineBlocked": false,
+  "tryAgain": null,
+  "check": null
+ },
+ "held-1-before-1280-console": {
+  "focus": "textarea[textarea]",
+  "fieldsDisabled": [],
+  "values": [
+   "手順書の3章だけ先に見てください"
+  ],
+  "answerBlocked": true,
+  "declineBlocked": null,
+  "tryAgain": null,
+  "check": null
+ },
+ "held-2-during-1280-console": {
+  "focus": "body",
+  "fieldsDisabled": [],
+  "values": [],
+  "answerBlocked": null,
+  "declineBlocked": null,
+  "tryAgain": null,
+  "check": null
+ },
+ "held-3-reconnecting-1280-console": {
+  "focus": "body",
+  "fieldsDisabled": [],
+  "values": [],
+  "answerBlocked": null,
+  "declineBlocked": null,
+  "tryAgain": true,
+  "check": null
+ },
+ "held-4-after-1280-console": {
+  "focus": "body",
+  "fieldsDisabled": [],
+  "values": [],
+  "answerBlocked": null,
+  "declineBlocked": null,
+  "tryAgain": false,
+  "check": null
+ },
+ "typed-1-before-390-console": {
+  "focus": "input[text]",
+  "fieldsDisabled": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "values": [
+   "レビュー担当"
+  ],
+  "answerBlocked": false,
+  "declineBlocked": false,
+  "tryAgain": null,
+  "check": null
+ },
+ "typed-2-during-390-console": {
+  "focus": "input[text]",
+  "fieldsDisabled": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "values": [
+   "レビュー担当"
+  ],
+  "answerBlocked": true,
+  "declineBlocked": true,
+  "tryAgain": null,
+  "check": null
+ },
+ "typed-3-reconnecting-390-console": {
+  "focus": "input[text]",
+  "fieldsDisabled": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "values": [
+   "レビュー担当"
+  ],
+  "answerBlocked": true,
+  "declineBlocked": true,
+  "tryAgain": null,
+  "check": null
+ },
+ "typed-4-after-390-console": {
+  "focus": "input[text]",
+  "fieldsDisabled": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "values": [
+   "レビュー担当"
+  ],
+  "answerBlocked": false,
+  "declineBlocked": false,
+  "tryAgain": null,
+  "check": null
+ },
+ "held-1-before-390-console": {
+  "focus": "textarea[textarea]",
+  "fieldsDisabled": [],
+  "values": [
+   "手順書の3章だけ先に見てください"
+  ],
+  "answerBlocked": true,
+  "declineBlocked": null,
+  "tryAgain": null,
+  "check": null
+ },
+ "held-2-during-390-console": {
+  "focus": "body",
+  "fieldsDisabled": [],
+  "values": [],
+  "answerBlocked": null,
+  "declineBlocked": null,
+  "tryAgain": null,
+  "check": null
+ },
+ "held-3-reconnecting-390-console": {
+  "focus": "body",
+  "fieldsDisabled": [],
+  "values": [],
+  "answerBlocked": null,
+  "declineBlocked": null,
+  "tryAgain": true,
+  "check": null
+ },
+ "held-4-after-390-console": {
+  "focus": "body",
+  "fieldsDisabled": [],
+  "values": [],
+  "answerBlocked": null,
+  "declineBlocked": null,
+  "tryAgain": false,
+  "check": null
+ }
+}
