@@ -16,7 +16,7 @@ export function ConversationComposer({ model, start, context, allowStop = false,
 }) {
   const enabled = allowImages && model.data.desktop.value;
   const target = enabled ? model.composerTarget() : undefined;
-  const local = ownerInfo(model.data.owner.value)?.operation_epoch && model.data.coreManagement.value ? pathBrowseOwner(model.data) : undefined;
+  const local = ownerInfo(model.data)?.operation_epoch && model.data.coreManagement.value ? pathBrowseOwner(model.data) : undefined;
   const interrupt = model.controls.value?.interruptTurn;
   const turn = interrupt && "turnId" in interrupt ? interrupt.turnId : undefined;
   return <ConversationComposerView t={model.t.value} turn={turn} allowStop={allowStop} canStop={turn !== undefined}

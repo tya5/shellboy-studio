@@ -6,12 +6,12 @@ import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 
 import { Section } from "../system/section/Section";
 import type { PropertyRowSpec } from "../system/section/spec";
-import { ownerInfo } from "../../../ui-core/src/owner-connection";
+import { ownerScope, peekOwnerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
 
 interface Row { settingId: string; label: string }
 export function SettingsLocations({ model, config, data }: { model: AppModel; config: Row; data: Row }) {
   const t = model.t.value;
-  const owner = model.data.owner.value;
+  const owner = ownerScope(model.data);
   const locations = model.data.ownerLocations.value;
   const configRow = useLocationRow({ model, row: config, owner, locations, kind: "configuration", path: locations?.config_path });
   const dataRow = useLocationRow({ model, row: data, owner, locations, kind: "data", path: locations?.data_dir });
@@ -23,10 +23,10 @@ function useLocationRow({ model, row, owner, locations, kind, path }: { model: A
   const [feedback, setFeedback] = useState<{ owner: OwnerView; locations?: OwnerLocations; message: string }>();
   const revealPending = useRef<{ owner: OwnerView; locations?: OwnerLocations }>();
   const message = feedback?.owner === owner && feedback.locations === locations ? feedback.message : "";
-  const info = ownerInfo(owner);
+  const info = scopeInfo(owner);
   const instance = info ? info.instance_id : null;
   const epoch = info ? info.operation_epoch : null;
-  const current = () => model.data.owner.peek() === owner && model.data.ownerLocations.peek() === locations;
+  const current = () => peekOwnerScope(model.data) === owner && model.data.ownerLocations.peek() === locations;
   const local = model.data.localReveal.value && instance && epoch;
   const reveal = () => {
     if (!instance || !epoch) return;
@@ -44,7 +44,7 @@ function useLocationRow({ model, row, owner, locations, kind, path }: { model: A
       });
   };
   return { family: "property", id: kind, ...row,
-    value: path ? { kind: "path", path } : { kind: "scope", name: t(!info ? "common.notReadable" : locations ? "common.notReported" : "common.loading") },
+    value: path ? { kind: "path", path } : { kind: "scope", name: t(model.connection.value !== "connected" ? "common.notReadable" : locations ? "common.notReported" : "common.loading") },
     editor: path ? { kind: "location", path, current, reveal: local ? reveal : undefined } : undefined,
     feedback: message ? { kind: "status", message } : undefined,
   };

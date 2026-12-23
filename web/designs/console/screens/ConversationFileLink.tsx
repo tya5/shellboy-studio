@@ -6,7 +6,7 @@ import type { HistoryItem, ThreadHandle } from "../../../data/src";
 import type { AppModel } from "../../../ui-core/src";
 import { MessageFileAction, MessageFileLinks, MessageFileNotice } from "../system/components/Message";
 import { fileDestination, resolveFileDestination } from "../system/components/Message/file-destination";
-import { ownerInfo } from "../../../ui-core/src/owner-connection";
+import { ownerScope, peekOwnerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
 
 type LinkModel = Pick<AppModel, "t" | "selectedId" | "details"> & { data: Pick<AppModel["data"], "owner"> };
 type Target = { instance: string; path: string };
@@ -33,7 +33,7 @@ const FileFeedback = createContext<{
 export function ConversationFileFeedback({ model, children, port = browser }: {
   model: LinkModel; children: ComponentChildren; port?: FileLinkPort;
 }) {
-  const owner = model.data.owner.value;
+  const owner = ownerScope(model.data);
   const thread = model.selectedId.value;
   const [failure, setNotice] = useState<{ owner: typeof owner; thread: typeof thread; reason: Failure; path: string; origin: HTMLElement }>();
   const latest = useRef<symbol>();
@@ -47,12 +47,12 @@ export function ConversationFileFeedback({ model, children, port = browser }: {
     const action = latest.current = Symbol();
     setNotice(undefined);
     return (reason: Failure) => {
-      if (latest.current === action && model.selectedId.peek() === thread && model.data.owner.peek() === owner)
+      if (latest.current === action && model.selectedId.peek() === thread && peekOwnerScope(model.data) === owner)
         setNotice({ owner, thread, reason, path: target.path, origin });
     };
   }, [model, owner, thread]);
   async function reveal(target: Target, origin: HTMLElement) {
-    if (model.selectedId.peek() !== thread || model.data.owner.peek() !== owner) return;
+    if (model.selectedId.peek() !== thread || peekOwnerScope(model.data) !== owner) return;
     const request = new AbortController();
     revealing.current.add(request);
     const fail = begin(target, origin);
@@ -86,11 +86,11 @@ export function ConversationFileLinks({ model, node, children }: {
   model: NodeLinkModel; node?: Pick<HistoryItem, "cwd">; children: ComponentChildren;
 }) {
   const cwd = node?.cwd;
-  const owner = model.data.owner.value;
+  const owner = ownerScope(model.data);
   const thread = model.selectedId.value;
   const details = model.details.value;
   const t = model.t.value;
-  const info = ownerInfo(owner);
+  const info = scopeInfo(owner);
   const instance = info?.instance_id;
   const epoch = info?.operation_epoch;
   const localCapability = model.data.pathBrowse.value === "available";
@@ -129,7 +129,7 @@ function ConversationFileLink({ model, bound, boundOwner, boundThread, children 
 }) {
   const feedback = useContext(FileFeedback);
   const t = model.t.value;
-  const owner = model.data.owner.value;
+  const owner = ownerScope(model.data);
   const thread = model.selectedId.value;
   const { path } = bound;
   const target = boundOwner === owner && boundThread === thread ? bound.target : undefined;
@@ -143,10 +143,10 @@ function ConversationFileLink({ model, bound, boundOwner, boundThread, children 
     return () => { active.current?.abort(); active.current = undefined; };
   }, [model, owner, thread, path]);
   async function activate(target: Target, origin: HTMLElement) {
-    if (!feedback || active.current || model.selectedId.peek() !== thread || model.data.owner.peek() !== owner) return;
+    if (!feedback || active.current || model.selectedId.peek() !== thread || peekOwnerScope(model.data) !== owner) return;
     const request = active.current = new AbortController();
     const current = () => active.current === request && !request.signal.aborted && model.selectedId.peek() === thread
-      && model.data.owner.peek() === owner;
+      && peekOwnerScope(model.data) === owner;
     const scope = { owner, thread, path: target.path };
     const fail = feedback.begin(target, origin);
     setBusy(true);

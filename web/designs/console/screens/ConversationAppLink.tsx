@@ -6,6 +6,7 @@ import type { AppLinkOwner, AppLinkTarget, LaunchSettlement } from "../../../ui-
 import { parsePortableAppLink } from "../../../ui-core/src/app-launch-route";
 import { Button } from "../system/components/Button";
 import { MessageAppLinks } from "../system/components/Message";
+import { ownerScope, peekOwnerScope } from "../../../ui-core/src/owner-connection";
 
 type Apps = Pick<AppModel["apps"], "resolveLink" | "openResolvedLink">;
 type Resolution = Awaited<ReturnType<Apps["resolveLink"]>>;
@@ -40,7 +41,7 @@ function AppChoice({ label, busy, onSelect, returnFocus }: { label: string; busy
 }
 
 function ConversationAppLink({ model, commands, href, children }: { model: LinkViewModel; commands: LinkCommands; href: string; children: ComponentChildren }) {
-  const owner = model.data.owner.value;
+  const owner = ownerScope(model.data);
   const thread = model.selectedId.value;
   const t = model.t.value;
   const link = parsePortableAppLink(href);
@@ -54,7 +55,7 @@ function ConversationAppLink({ model, commands, href, children }: { model: LinkV
   const scoped = (fact: { href: string; thread: typeof thread }) => fact.href === href && fact.thread === thread;
   const result = publication && scoped(publication) && publication.owner === owner ? publication.result : undefined;
   const attempt = action && scoped(action) && action.scope === owner ? action : undefined;
-  const current = (cancel: Cancel) => pending.current === cancel && !cancel.cancelled && model.data.owner.peek() === owner && model.selectedId.peek() === thread;
+  const current = (cancel: Cancel) => pending.current === cancel && !cancel.cancelled && peekOwnerScope(model.data) === owner && model.selectedId.peek() === thread;
   const show = (result: Resolution) => publish({ href, owner, thread, result });
   const transition = (cancel: Cancel, next: { busy?: boolean; error?: string }) => setAction({ cancel, href, scope: owner, thread, ...next });
   const finish = (cancel: Cancel) => {
@@ -97,5 +98,5 @@ function ConversationAppLink({ model, commands, href, children }: { model: LinkV
     {feedback && <span role={attempt?.error ? "alert" : "status"}> {feedback}</span>}
     {result?.kind === "duplicate" && result.candidates.map(candidate => <AppChoice key={JSON.stringify([candidate.name, candidate.folderKey])}
       label={`${candidate.title} (${candidate.thread} / ${candidate.name})`} busy={attempt?.busy} returnFocus={returnFocus}
-      onSelect={() => { if (result.owner === model.data.owner.peek() && model.selectedId.peek() === thread) run(cancel => launch(result.owner, candidate, cancel)); }} />)}</span>;
+      onSelect={() => { if (result.owner === peekOwnerScope(model.data) && model.selectedId.peek() === thread) run(cancel => launch(result.owner, candidate, cancel)); }} />)}</span>;
 }
