@@ -1,7 +1,7 @@
 import type { PendingItem } from "../src/pending";
 import { describe, expect, it } from "vitest";
 import { summary } from "../../data/test/harness";
-import { decisionsCount, threadChildren, threadDecisions } from "../src/panel-decisions";
+import { decisionsCount, threadChildren, threadDecisions, type HumanPendingCut, type ReplyPage } from "../src/panel-decisions";
 import type { ChildPageState } from "../../data/src/store-index";
 
 // Studio 558 #8: one children projection per Thread.
@@ -20,13 +20,13 @@ describe("threadChildren", () => {
     expect(of(false, page())).toMatchObject({ known: false, demand: false, complete: true, state: "empty", count: { count: 0, exact: true }, rows: [] });
   });
   it("follows the child page's cut when the own row has children", () => {
-    expect(of(true)).toMatchObject({ demand: true, complete: false, state: "loading" });
+    expect(of(true)).toMatchObject({ demand: true, complete: false, state: "loading", count: undefined });
     expect(of(true, page())).toMatchObject({ complete: true, state: "ready", count: { count: 1, exact: true } });
     expect(of(true, page({ partial: true }))).toMatchObject({ complete: false, coverageReason: "panel.partial", count: { count: 1, exact: false } });
     // A More in flight is not a display state: the accepted cut keeps its coverage (design §0).
     expect(of(true, page({ partial: true, loadingMore: true }))).toMatchObject({ complete: false, coverageReason: "panel.partial", state: "ready" });
     expect(of(true, page({ rows: [], items: [], partial: true, loadingMore: true }))).toMatchObject({ coverageReason: "panel.partial" });
-    expect(of(true, page({ rows: [], items: [], partial: true, firstLoading: true, loaded: false }))).toMatchObject({ coverageReason: "common.loading", state: "loading" });
+    expect(of(true, page({ rows: [], items: [], partial: true, firstLoading: true, loaded: false }))).toMatchObject({ coverageReason: "common.loading", state: "loading", count: undefined });
     expect(of(true, page({ rows: [], error: { kind: "not_connected", message: "read failed" } }))).toMatchObject({ state: "failed", coverageReason: "sidebar.childReadFailed" });
     // The accepted complete cut keeps its exact count when the connection is lost (#558 step 10 decision 1).
     expect(of(true, page(), false)).toMatchObject({ state: "stale", coverageReason: "common.notReadable", count: { count: 1, exact: true } });
@@ -45,8 +45,9 @@ describe("threadDecisions", () => {
     summary: has_children === undefined ? undefined : { has_children },
     page: page && { items: [], rows: [], nextCursor: undefined, loaded: true, loading: false, loadingMore: false, stale: false, error: undefined,
       partial: false, parent: { owner, threadId: "lead" }, ...page } as unknown as ChildPageState });
-  const forYou = (childState: ReturnType<typeof threadChildren>) => threadDecisions({ context: { owner, threadId: "lead" }, owner, connected: true, children: childState,
-    archivedChildren: [], human: { items: [], complete: true, loaded: true }, owed: undefined, sent: undefined }).cards.forYou;
+  const decisions = (childState: ReturnType<typeof threadChildren>, human: HumanPendingCut = { items: [], complete: true, loaded: true }, owed?: ReplyPage) =>
+    threadDecisions({ context: { owner, threadId: "lead" }, owner, connected: true, children: childState, archivedChildren: [], human, owed, sent: undefined });
+  const forYou = (childState: ReturnType<typeof threadChildren>, human?: HumanPendingCut) => decisions(childState, human).cards.forYou;
 
   it("keeps an empty For you partial while Direct children loads more", () => {
     expect(forYou(children(true, { partial: true }))).toMatchObject({ state: "partial", coverageReason: "panel.partial" });
@@ -100,6 +101,10 @@ describe("threadDecisions", () => {
       ["complete kept after a failure", { children: children(true, { error: { kind: "owner", code: "failed", message: "failed" } }), human: { loaded: true, complete: true, error: { kind: "owner" } } }, { count: 0, exact: true }],
     ];
     for (const [name, row, expected] of table) expect(card(row), name).toEqual(expected);
+  });
+  // More on the human list is not a display state: the accepted cut keeps its coverage (design §0).
+  it("keeps an empty For you partial while the human list loads more", () => {
+    expect(forYou(children(false), { items: [], complete: false, loading: true, loaded: true })).toMatchObject({ state: "partial", coverageReason: "panel.partial" });
   });
 });
 

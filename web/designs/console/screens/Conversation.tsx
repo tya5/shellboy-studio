@@ -12,7 +12,7 @@ import { threadWork } from "../../../ui-core/src/work";
 import { countFromCut } from "../../../ui-core/src/accepted-page";
 import { childPageKey } from "../../../data/src/store";
 import { type ArtifactObservation, type AttachmentSection, type ReplyPages, type ThreadContext, type ThreadHandle } from "../../../data/src";
-import { decisionsState, threadChildren, threadDecisions, type ThreadChildren } from "../../../ui-core/src/panel-decisions";
+import { threadChildren, threadDecisions, type ThreadChildren } from "../../../ui-core/src/panel-decisions";
 import { ownedScrollport } from "../system/owned-scrollport";
 import { InspectorTab, conversationInspectorLayout, type InspectorPart, type ThreadPart, type InspectorSection } from "./inspector-layout";
 import { ConversationFileFeedback, ConversationFileLinks } from "./ConversationFileLink";
@@ -1281,7 +1281,7 @@ function useInspectorPublication(model: AppModel, context: ThreadContext | undef
     const children = computed(() => inspectorChildren(model, context, ownerReady.value));
     return {
       children,
-      decisions: computed(() => projectInspectorDecisions(model, context, children.value, handle?.panelReads.replies)),
+      decisions: computed(() => projectInspectorDecisions(model, context, ownerReady.value, children.value, handle?.panelReads.replies)),
       activity: computed(() => projectInspectorActivity(model, context, ownerReady.value, handle)),
       thread: computed(() => projectInspectorThread(model, handle)),
     };
@@ -1301,14 +1301,13 @@ function admitsInspectorPage<T extends { context?: ThreadContext }>(page: T, con
 }
 
 /** Every Decisions subject is published in every read state; rows and counts come only from accepted cuts (#546). */
-function projectInspectorDecisions(model: AppModel, context: ThreadContext, children: ThreadChildren, pages?: ReplyPages) {
-  const connected = model.data.owner.value.state === "connected" && model.data.connection.value === "open";
+function projectInspectorDecisions(model: AppModel, context: ThreadContext, connected: boolean, children: ThreadChildren, pages?: ReplyPages) {
   const pending = model.pending;
   const decisions = threadDecisions({ context, owner: model.data.ownerContext, connected, children,
     // An archived child that asks is not on the child page; its row is the asking Thread's own, which Inbox holds.
     archivedChildren: pending.items.value.flatMap(item => model.rowById.value.get(item.threadId)?.summary ?? [])
       .filter(row => row.archived_at && row.parent_thread_id === context.threadId),
-    human: { items: pending.items.value, complete: pending.complete?.value, error: pending.error?.value, loading: pending.loading?.value, loaded: pending.loaded?.value, loadingMore: pending.loadingMore?.value },
+    human: { items: pending.items.value, complete: pending.complete?.value, error: pending.error?.value, loading: pending.loading?.value, loaded: pending.loaded?.value },
     owed: pages && admitsInspectorPage(pages.owed_by.value, context) ? pages.owed_by.value : undefined,
     sent: pages && admitsInspectorPage(pages.asked_by.value, context) ? pages.asked_by.value : undefined });
   const { forYou, owed_by, asked_by } = decisions.cards;
@@ -1419,15 +1418,15 @@ function useInspectorForYou(context: ThreadContext) {
   const { model } = runtime;
   const t = model.t.value;
   const decisions = runtime.publication?.decisions;
-  const card = decisions?.cards.forYou;
-  const rows = card?.rows.map((question): ListRowSpec => ({
+  if (!decisions) return null;
+  const card = decisions.cards.forYou;
+  const rows = card.rows.map((question): ListRowSpec => ({
     family: "list", id: question.id, title: question.question, mark: { kind: "thread-status", state: "awaiting" },
-    line2: question.threadId === context.threadId ? undefined : { left: { kind: "party", name: decisions?.direct.get(question.threadId)?.title ?? question.threadId, relation: "sender" } },
+    line2: question.threadId === context.threadId ? undefined : { left: { kind: "party", name: decisions.direct.get(question.threadId)?.title ?? question.threadId, relation: "sender" } },
     target: { kind: "link", href: formatRoute({ view: "inbox", messageId: question.id }), navigate: () => model.openInboxQuestion(question.id) },
-  })) ?? [];
-  const state = card?.state ?? decisionsState("common.loading", rows.length);
+  }));
   return { t, subject: "for-you",
-    spec: { title: t("panel.forYou"), rows, state, count: card?.count } } as const;
+    spec: { title: t("panel.forYou"), rows, state: card.state, count: card.count } } as const;
 }
 
 function useInspectorThreadRequests(context: ThreadContext) {
