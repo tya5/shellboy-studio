@@ -210,8 +210,11 @@ describe("Thread row menu and delete", () => {
       host.remove();
     }
   });
-  it("opens a visible Menu from the ThreadItem button", async () => {
+  it("opens a visible Menu from the ThreadItem button, and Escape returns to it while it is still shown", async () => {
     const host = document.createElement("div");
+    // ListRow/style.css: an unhovered row shows ⋮ only while its menu is open (Vitest loads no imported CSS) (#595).
+    const rules = document.head.appendChild(document.createElement("style"));
+    rules.textContent = '.list-row-action { visibility:hidden; } .list-row[data-menu-open="true"] > .list-row-action { visibility:visible; }';
     document.body.append(host);
     act(() => render(treeRow("One"), host));
     const trigger = host.querySelector<HTMLButtonElement>("[aria-haspopup=menu]")!;
@@ -221,7 +224,7 @@ describe("Thread row menu and delete", () => {
     expectVisibleMenu();
     act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(document.activeElement).toBe(trigger);
-    act(() => render(null, host)); host.remove();
+    act(() => render(null, host)); host.remove(); rules.remove();
   });
   it("uses keyboard modality for native Enter/Space activation of the row trigger", async () => {
     const host = document.createElement("div");
