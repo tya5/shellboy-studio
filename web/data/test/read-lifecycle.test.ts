@@ -296,3 +296,17 @@ it("publishes an image without losing its continuation or a pending reconcile", 
   await reconcile;
   expect(published.at(-1)).toEqual([4]);
 });
+
+// Studio issue 590: "not confirmed by the current owner" belongs to the kept cut; `invalidated` keeps its own meaning.
+it("marks only a kept cut unconfirmed; an incomplete revise under the same owner asks for a read without it", () => {
+  const cut = { ...acceptCut([1, 2], 1, true), token: {}, leases: [], keyed: new Map() };
+  const active = { mode: { attachment: "active", readiness: "ready" } as const, cut };
+  const revised = transition(active, { type: "revise", revise: () => [1], incomplete: true }).next;
+  expect(revised.invalidated).toBe(true);
+  expect(revised.cut?.unconfirmed).toBeUndefined();
+  const kept = transition(active, { type: "ready", replaced: true, keep: true }).next;
+  expect(kept.cut).toMatchObject({ value: [1, 2], unconfirmed: true });
+  expect(kept.invalidated).toBeUndefined();
+  // An edit carries the kept cut's value on.
+  expect(transition(kept, { type: "revise", revise: () => [2] }).next.cut).toMatchObject({ value: [2], unconfirmed: true });
+});

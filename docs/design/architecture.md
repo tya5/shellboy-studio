@@ -761,12 +761,15 @@ read succeeds, so the selected question and its half-written answer survive a
 hint. A failed read keeps the rows and reports the error; only `cursor_expired`
 drops the continuation. At the retention bound Show more stops and the screen
 says so. A new owner value of the same data directory (other instance,
-same-instance restart, reconnect) revokes every answer and cancel at once; the
-rows stay, shown as stale, until the new owner's first page replaces rows and
-count in one step, so a question answered meanwhile leaves then, and no answer is
-sent against a row the new owner has not confirmed. The names held for those
-rows stay with them. Another data directory (a `hello` with another `data_dir`)
-is a new scope: rows and their names clear before old reads are cancelled.
+same-instance restart, reconnect) ends the request in flight and revokes every
+answer and cancel at once. The rows, the names held for them, the other
+recipients' sections, the selected question and its half-written answer stay;
+the Answer and Cancel controls are disabled as for an unreachable owner until
+the new owner's first page replaces rows and count in one step. A question
+answered meanwhile leaves then. A kept page is rows only: it is no fence for
+named changes and no proof for an action. Another data directory (the last
+connected owner's `data_dir` differs, also when the bridge said hello before
+its owner connected) is a new scope: rows, names and the selection clear.
 Closing the inbox owner cancels its read and removes its subscriptions.
 
 The navigation badge and the Questions heading show the retained count. It is

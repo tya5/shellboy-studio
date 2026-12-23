@@ -25,7 +25,7 @@ function inboxFacts(model: AppModel, inbox: NamedInbox) {
     exact, target, t: model.t.value, titles: model.rowById.value, directory,
     human: {
       items: pending.items.value.map(item => ({ ...item, recipient: "human", sender: undefined })),
-      loaded: pending.loaded?.value, loading: pending.loading?.value, error: pending.error?.value,
+      loaded: pending.loaded?.value, loading: pending.loading?.value, error: pending.error?.value, canAct: pending.canAct.value,
       hasMore: pending.hasMore?.value, loadingMore: pending.loadingMore?.value,
       // The same projection as the nav badge: the page cut, not the directory total (#308).
       count: model.pendingCount.value,
@@ -46,17 +46,18 @@ export function runInboxAction(
   sink: Parameters<typeof dispatchInboxAction>[0],
   read: () => InboxState,
   publish: (state: InboxState) => void,
-  owner: () => NonNullable<InboxState["owner"]>,
+  scope: () => { owner: NonNullable<InboxState["owner"]>; directory: string | undefined },
 ) {
   const before = read();
-  const next = transitionInbox(before, owner(), { type: "start", action });
+  const at = (state: InboxState, event: Parameters<typeof transitionInbox>[3]) => { const { owner, directory } = scope(); return transitionInbox(state, owner, directory, event); };
+  const next = at(before, { type: "start", action });
   const request = next.request;
   if (!request || request === before.request) return;
   publish(next);
   const run = async () => {
     let result: Awaited<ReturnType<typeof dispatchInboxAction>>;
     try { result = await dispatchInboxAction(sink, request.action); }
-    finally { publish(transitionInbox(read(), owner(), { type: "result", request, result })); }
+    finally { publish(at(read(), { type: "result", request, result })); }
   };
   return run();
 }
@@ -66,6 +67,9 @@ export function Inbox({ model }: { model: AppModel }) {
   useEffect(() => inbox.observe(), [inbox]);
   const local = useSignal<InboxState>({});
   const owner = model.data.owner.value;
+  const directory = model.data.ownerDataDir.value;
+  const scope = () => ({ owner: model.data.owner.peek(), directory: model.data.ownerDataDir.peek() });
+  const at = (state: InboxState, event: Parameters<typeof transitionInbox>[3]) => { const now = scope(); return transitionInbox(state, now.owner, now.directory, event); };
   const route = model.route.value;
   const requested = route.view === "inbox" ? route.messageId : undefined;
   const facts = inboxFacts(model, inbox);
@@ -78,8 +82,8 @@ export function Inbox({ model }: { model: AppModel }) {
       : human.count?.exact ? "unavailable" : "partial",
   } as const;
   const snapshot = { type: "visible", ids: visible.map(item => item.id), target } as const;
-  const current = transitionInbox(local.value, owner, snapshot);
-  useLayoutEffect(() => { local.value = transitionInbox(local.peek(), model.data.owner.peek(), snapshot); }, [model, owner, current.current, current.targetStatus]);
+  const current = transitionInbox(local.value, owner, directory, snapshot);
+  useLayoutEffect(() => { local.value = at(local.peek(), snapshot); }, [model, owner, directory, current.current, current.targetStatus]);
   const ages = useMemo(() => {
     let published = new Map<string, string>();
     return computed(() => {
@@ -93,14 +97,14 @@ export function Inbox({ model }: { model: AppModel }) {
     const pending = model.pending;
     switch (action.type) {
       case "pick":
-        local.value = transitionInbox(local.peek(), model.data.owner.peek(), action);
+        local.value = at(local.peek(), action);
         if (requested !== undefined) model.navigate({ view: "inbox" });
         return;
       case "moreHuman": await pending.more?.(); return;
       case "moreRecipients": await inbox.names.more(); return;
       case "moreGroup": await inbox.group(action.name)?.more(); return;
-      case "discard": pending.discard?.(action.id); local.value = transitionInbox(local.peek(), model.data.owner.peek(), action); return;
-      default: return runInboxAction(action, pending, () => local.peek(), next => { local.value = next; }, () => model.data.owner.peek());
+      case "discard": pending.discard?.(action.id); local.value = at(local.peek(), action); return;
+      default: return runInboxAction(action, pending, () => local.peek(), next => { local.value = next; }, scope);
     }
   };
   return <InboxView view={{ ...facts, local: current, ages }} onIntent={action => void intent(action)}
@@ -127,6 +131,9 @@ export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: I
   const current = local.current === undefined ? undefined : visible.find(item => item.id === local.current) ?? (view.target?.id === local.current ? view.target : undefined);
   const readOnly = current !== undefined && current.recipient !== "human";
   const busy = local.request !== undefined;
+  // The rows of an owner that has not confirmed them, or of an unreachable one, are shown but not acted on (Studio issue 590).
+  const blocked = busy || !pending.canAct;
+  const blockedReason = busy ? t("activity.actionPending") : !pending.canAct ? t("activity.actionDisconnected") : undefined;
   const failure = local.failure && { ...local.failure, message: t(local.failure.kind, { message: errorMessage(local.failure.error) }) };
   const threadTitle = (id: string | null, sender?: string) => id ? titles.get(id)?.summary.title : sender || t("inbox.unknownSender");
   const recovery = held.find(item => item.id === current?.id);
@@ -190,9 +197,9 @@ export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: I
             answerLabel={t("inbox.answer")}
             submitLabel={t("inbox.answerResume")}
             error={failure?.id === current.id ? failure.message : undefined}
-            busy={busy} disabledReason={busy ? t("activity.actionPending") : undefined} reasonSlot emptyReason={t("inbox.answerEmpty")}
+            busy={blocked} disabledReason={blockedReason} reasonSlot emptyReason={t("inbox.answerEmpty")}
             onAnswer={(text) => onIntent({ type: "answer", id: current.id, input: text })}
-            extra={!readOnly && view.canCancel ? <Button variant="ghost" disabled={busy} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => onIntent({ type: "cancel", id: current.id })}>{t("work.cancel")}</Button> : undefined}
+            extra={!readOnly && view.canCancel ? <Button variant="ghost" disabled={blocked} reasonSlot disabledReason={blockedReason} onClick={() => onIntent({ type: "cancel", id: current.id })}>{t("work.cancel")}</Button> : undefined}
           />
         ) : null}
       </div>

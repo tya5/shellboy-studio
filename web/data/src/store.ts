@@ -515,6 +515,8 @@ export class ShellboyData {
   readonly bridgeVersion: ReadonlySignal<string | undefined>;
   /** Which owner this bridge talks to. Only after sign-in. */
   readonly dataDir: ReadonlySignal<string | undefined>;
+  /** The data directory of the last connected owner (Studio issue 590); it changes only when the owner moves. */
+  readonly ownerDataDir: ReadonlySignal<string | undefined>;
   readonly listen: ReadonlySignal<string | undefined>;
   /** Undecodable frames seen (count and last reason); a bug indicator, not a user message. */
   readonly invalidFrames: ReadonlySignal<{ count: number; last: string | undefined }>;
@@ -584,6 +586,7 @@ export class ShellboyData {
     });
     this.bridgeVersion = computed(() => this.session.value.bridgeVersion);
     this.dataDir = computed(() => this.session.value.dataDir);
+    this.ownerDataDir = computed(() => this.session.value.ownerDataDir);
     this.listen = computed(() => this.session.value.listen);
     this.invalidFrames = computed(() => this.session.value.invalidFrames);
     this.bridgeError = computed(() => this.session.value.bridgeError);
@@ -1434,8 +1437,8 @@ export class ShellboyData {
         return;
       case "announcement":
         batch(() => {
-          // The bridge serves one data directory, so another one arrives as a new hello with another data_dir.
-          const moved = next.identity === "replaced" && this.session.peek().dataDir !== next.state.dataDir;
+          // The session decides once whether the owner is a new instance or another data directory.
+          const moved = next.identity === "moved", replaced = next.identity === "replaced" || moved;
           this.session.value = next.state;
           this.invalidateDeletePreviews();
           this.clearSessionReads();
@@ -1450,17 +1453,17 @@ export class ShellboyData {
             this.activeThreadIdsSig.value = [];
             this.activePartial.value = false;
           }
-          if (next.identity === "replaced") {
+          if (replaced) {
             this.discardSessionPreviews("owner_restarted");
             this.requalifyOwnerIndex(moved);
           }
-          if (next.identity !== "replaced") this.invalidateChildReads();
+          if (!replaced) this.invalidateChildReads();
           if (next.unavailable) {
             this.markSessionStale();
             this.discardSessionPreviews("owner_unreachable");
           }
           if (next.restarted) this.discardSessionPreviews("owner_restarted");
-          this.publishPageTransport(next.identity === "replaced" ? moved ? "owner-moved" : "owner-replaced" : this.canRead() ? "available" : "unavailable");
+          this.publishPageTransport(moved ? "owner-moved" : replaced ? "owner-replaced" : this.canRead() ? "available" : "unavailable");
         });
         if (!next.refreshTracked) return;
         break;

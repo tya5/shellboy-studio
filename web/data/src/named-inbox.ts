@@ -19,19 +19,17 @@ export class NamedInbox {
     return { close: () => this.hints.delete(notify) };
   };
 
+  /**
+   * The runs stay bound over owner changes (Studio issue 590): a disconnect or a new instance of the same data
+   * directory keeps the shown recipients and requests, unconfirmed, until the new owner's first pages; another
+   * data directory empties them.
+   */
   observe(): () => void {
-    const stopScope = effect(() => {
-      const owner = this.data.owner.value;
-      if (this.data.connection.value !== "open" || owner.state !== "connected") return;
-      untracked(() => this.names.observe(this.watch, async (cursor, cancel, lease) => {
-        const out = await this.data.operations.messageRecipients(cursor, { cancel, retain: { scope: LIST_READ_SCOPE, lease } });
-        return out.ok ? { ok: true, value: { page: out.value } } : out;
-      }));
-      return () => {
-        this.names.close();
-        this.sync([]);
-      };
-    });
+    this.names.observe(this.watch, async (cursor, cancel, lease) => {
+      const out = await this.data.operations.messageRecipients(cursor, { cancel, retain: { scope: LIST_READ_SCOPE, lease } });
+      return out.ok ? { ok: true, value: { page: out.value } } : out;
+    }, { keep: true });
+    const stopScope = () => { this.names.close(); this.sync([]); };
     let lastHint = this.data.listHint.peek();
     const stopHints = effect(() => {
       const hint = this.data.listHint.value;
@@ -68,7 +66,7 @@ export class NamedInbox {
         const out = await this.data.operations.namedReplyList(name, cursor, { cancel, retain: { scope: LIST_READ_SCOPE, lease } });
         if (!out.ok) return out;
         return { ok: true, value: { page: out.value } };
-      });
+      }, { keep: true });
     }
     if (changed) this.groupMembership.value++;
   }

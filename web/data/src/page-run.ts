@@ -14,10 +14,12 @@ import { ReadLifecycle, readActivity, type Accepted, type NamedDisplayLease, typ
 type Cut<T, H> = { items: T[]; header?: H; coverage?: Coverage; cursors: Set<string>; paged: Set<string | number>; firstPage: boolean };
 /**
  * `keep`: an owner-wide run (`observeOwner`, or the Inbox's `observe` with `keep`). Its cut stays over a new
- * instance of the same data directory and over a rebinding of the run, published as `stale` until the next
- * accepted read replaces it (Studio issue 590); an action never uses a stale row.
+ * instance of the same data directory and over a rebinding of the run, published as `stale` (unconfirmed)
+ * until the new owner's first page replaces it (Studio issue 590); nothing acts on an unconfirmed row.
+ * `rebinds`: the caller binds the run again on every owner change, and that binding starts the read; the
+ * transport only cancels reads, or empties the run for another data directory.
  */
-type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; watch?: Handle; attachOwnerWatch?: () => Handle; stopTransport?: () => void; resumable: boolean; displayOnly: boolean; keep: boolean; refs?: number };
+type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; watch?: Handle; attachOwnerWatch?: () => Handle; stopTransport?: () => void; resumable: boolean; displayOnly: boolean; keep: boolean; rebinds: boolean; refs?: number };
 type Section<T, H> = { context?: ThreadContext; items: readonly T[]; header?: H; coverage?: Coverage; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; unavailable?: boolean; complete?: boolean; loaded?: boolean; transportReady?: boolean; emptyAllowed?: boolean; signInNeeded?: boolean; stale?: boolean };
 /** The same admission rule backs the visible continuation and its request. */
 export function pageContinuationBlock(page: Pick<Section<unknown, unknown>, "transportReady" | "loadingMore" | "refreshing">): "unavailable" | "busy" | undefined {
@@ -43,7 +45,7 @@ export class PageRun<T, H = never> {
       // Keep the accepted cut visible on failure; only lifecycle retirement drops it.
       unavailable: state.error !== undefined || state.mode.readiness === "unavailable",
       transportReady: session ? state.mode.readiness === "ready" : undefined, signInNeeded: state.mode.readiness === "denied",
-      stale: state.invalidated === true };
+      stale: cut?.unconfirmed === true };
     this.stateSignal.value = section;
     if (accepted) this.onAccepted?.(section, accepted.firstPage);
   });
@@ -53,8 +55,9 @@ export class PageRun<T, H = never> {
     private readonly isEmpty: (items: readonly T[]) => boolean = items => items.length === 0,
     private readonly retainOnRelease?: { extra?(): unknown; evicted?(): void }) {}
 
-  observe(hints: HintSource, load: Load<T, H>, kind: { keep?: boolean } = {}): () => void {
-    if (typeof hints === "function") return this.observeBound({ load, resumable: false, displayOnly: false, keep: kind.keep === true }, hints);
+  observe(hints: HintSource, load: Load<T, H>, kind: { keep?: boolean; rebinds?: boolean } = {}): () => void {
+    // A kept run outlives an owner change; for another data directory it empties and reads again.
+    if (typeof hints === "function") return this.observeBound({ load, resumable: kind.keep === true, displayOnly: false, keep: kind.keep === true, rebinds: kind.rebinds === true }, hints);
     return this.data.binding.thread(hints, thread => this.observeThread(thread, load), () => {
       throw new Error("Page observer requires its Thread owner");
     });
@@ -81,13 +84,13 @@ export class PageRun<T, H = never> {
   }
 
   observeOwner(hints: (notify: () => void) => Handle, load: Load<T, H>): () => void {
-    const session: Session<T, H> = { load, resumable: true, displayOnly: true, keep: true };
+    const session: Session<T, H> = { load, resumable: true, displayOnly: true, keep: true, rebinds: false };
     session.attachOwnerWatch = () => hints(this.notify(session));
     return this.observeBound(session);
   }
 
   private observeThread(context: BoundThread, load: Load<T, H>, observeHints = true, resumable = false): () => void {
-    return this.observeBound({ context, load, resumable, displayOnly: false, keep: false },
+    return this.observeBound({ context, load, resumable, displayOnly: false, keep: false, rebinds: false },
       observeHints ? notify => this.data.watchHints(context.threadId, notify) : undefined);
   }
 
@@ -107,6 +110,7 @@ export class PageRun<T, H = never> {
         binding = false;
         this.lifecycle.dispatch({ type: "demand", newScope: true, keep: session.keep, available: event !== "unavailable", request: this.plan(session, "hint") });
       } else if (event === "unavailable") this.lifecycle.dispatch({ type: "cancel", unavailable: true });
+      else if (session.rebinds) { if (event === "owner-moved") this.close(); }
       else if (event === "owner-replaced" && session.keep) this.lifecycle.dispatch({ type: "ready", replaced: true, keep: true, request: this.plan(session, "hint") });
       else if ((event === "owner-replaced" || event === "owner-moved") && !session.resumable) this.close();
       else this.lifecycle.dispatch({ type: "ready", replaced: event === "owner-replaced" || event === "owner-moved", request: this.plan(session, "hint") });
