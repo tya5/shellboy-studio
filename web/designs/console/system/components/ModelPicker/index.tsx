@@ -49,11 +49,11 @@ export function ModelPickerView({ t, picker, details, disabled, disabledReason, 
       <ConnectionModelList choices={picker.choices} information={!picker.kinds.has(details.connection) ? details.connection : undefined} selected={details} searchLabel={t("model.search")} loadingLabel={!unavailable && picker.loading ? t("common.loading") : undefined} emptyLabel={t(!locked && selectedHttp ? "model.emptyManual" : "model.empty")} canCommit={!locked} disabledReason={lockReason} onSelect={onSelect}
         onCommitId={(id, connection) => { if (picker.kinds.get(connection ?? details.connection) === "http") onCommitId(id, connection); }}
         notices={<>
+          {picker.error ? <Notice tone="bad">{picker.error.kind === "owner" ? picker.error.message : t(picker.error.kind === "changed" ? "config.targetExpired" : "model.submitSettingsUnavailable")}</Notice> : null}
           {lockReason && <Notice tone={unavailable ? "bad" : "wait"}>{lockReason}</Notice>}
           {picker.catalogErrors.map((error, index) => <Notice key={index} tone="bad">{typeof error === "string" ? error : `${error.connection}: ${t(error.reason)}`}</Notice>)}
-          {picker.error ? <Notice tone="bad">{picker.error.kind === "owner" ? picker.error.message : t(picker.error.kind === "changed" ? "config.targetExpired" : "model.submitSettingsUnavailable")}</Notice> : null}
         </>} />
-      {takesEffort && <div class="stack"><EffortControl label={t("model.effort")} value={details.effort ?? ""} labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }} disabled={locked} disabledReason={lockReason} explicitCommit onSelect={onEffort} onCommit={onEffort} /></div>}
+      <div class="stack"><EffortControl label={t("model.effort")} value={details.effort ?? ""} labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }} disabled={locked || !takesEffort} disabledReason={lockReason} explicitCommit onSelect={onEffort} onCommit={onEffort} /></div>
       <Button variant="ghost" onClick={() => { onClose(); onThreadSettings(); }}>{t("threadSettings.link")}</Button>
   </MonitorPopover>;
 }

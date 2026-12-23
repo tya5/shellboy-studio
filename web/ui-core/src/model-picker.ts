@@ -55,6 +55,11 @@ function acceptLists(previous: AcceptedLists | undefined, demand: Demand, fresh:
   return { instance, lists };
 }
 
+/** An agent's empty answer is provisional until a check confirms it: it never enters the accepted lists or replaces one (#589). */
+function unconfirmed(kind: "agent" | "http" | undefined, outcome: { ids: readonly string[] } | { error: CatalogueError }) {
+  return kind === "agent" && "ids" in outcome && !outcome.ids.length;
+}
+
 function listState(previous: PickerState, listings: ReadonlyMap<string, Listing>, demand: Demand, settings: Settings | undefined): PickerState {
   const selectedConnection = settings ? settings.connection ?? null : previous.selectedConnection;
   const selected = selectedConnection ? listings.get(selectedConnection) : undefined;
@@ -72,8 +77,10 @@ function listState(previous: PickerState, listings: ReadonlyMap<string, Listing>
     const kind = demand.kinds.get(connection);
     const discovering = provisional && connection === selectedConnection;
     if (outcome && "error" in outcome) catalogErrors.push(outcome.error);
-    else if (outcome && kind && !discovering && (!provisional || selectedConnection !== undefined)) fresh.set(connection, outcome.ids);
-    const ids = fresh.get(connection) ?? retained;
+    else if (outcome && kind && !provisional) fresh.set(connection, outcome.ids);
+    // Without a kept list, a connection the Thread does not use shows its provisional answer as one connection row.
+    const provisionalIds = provisional && !discovering && selectedConnection !== undefined && outcome && "ids" in outcome ? outcome.ids : undefined;
+    const ids = fresh.get(connection) ?? retained ?? provisionalIds;
     if (ids && kind) for (const model of kind === "agent" && !ids.length ? [""] : ids) choices.push({ connection, model });
     else if (!outcome || discovering) loading = true;
   }
@@ -102,7 +109,7 @@ function hasChoice(view: View, choice: Choice) {
 
 export function transitionModelPicker(previous: PickerState, event: Event): { state: PickerState; write?: { receipt: Receipt; thread: string; changes: Changes; target: WriteTarget } } {
   const { accepted } = previous;
-  if (event.type === "accepted") return { state: event.demand.definitions.get(event.connection) !== event.definition ? previous
+  if (event.type === "accepted") return { state: event.demand.definitions.get(event.connection) !== event.definition || unconfirmed(event.demand.kinds.get(event.connection), event) ? previous
     : { ...previous, accepted: acceptLists(accepted, event.demand, new Map([[event.connection, event.ids]])) } };
   if (event.type === "open") return { state: { accepted, session: { scope: event.scope }, view: { ...closedPicker.view, open: true, thread: event.scope.handle.threadId } } };
   if (event.type === "close" || previous.session && !sameScope(previous.session.scope, event.scope)) {
@@ -132,7 +139,7 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
         || event.demand.qualified && event.demand.definitions.get(event.receipt.connection) !== event.receipt.definition) return { state: previous };
       const { connection } = event.receipt;
       const outcome = normalizeOutcome(event.outcome, event.receipt.kind);
-      const provisional = event.receipt.kind === "agent" && "ids" in outcome && !outcome.ids.length;
+      const provisional = unconfirmed(event.receipt.kind, outcome);
       const listings = new Map(previous.listings).set(connection, { ...listing, outcome, provisional });
       return { state: event.demand.qualified ? listState(previous, listings, event.demand, event.settings) : { ...previous, listings } };
     }
@@ -285,8 +292,7 @@ export class ModelPicker {
       const outcome = normalizeOutcome(this.listingOutcome({ connection }, await this.data.operations.modelList({ connection }, { cancel: request.cancel })), this.demand.peek().kinds.get(connection));
       if (reads.peek().get(connection) !== request) return;
       reads.value = new Map(reads.peek()).set(connection, { ...request, outcome });
-      // An empty agent answer is not accepted: only a Conversation opening may check that agent.
-      if (request.definition && "ids" in outcome && (outcome.ids.length || this.demand.peek().kinds.get(connection) === "http"))
+      if (request.definition && "ids" in outcome)
         this.advance({ type: "accepted", demand: this.demand.peek(), connection, definition: request.definition, ids: outcome.ids });
     };
     const cancel = (keep?: ReadonlyMap<string, Read>) => { for (const [connection, request] of reads.peek()) if (keep?.get(connection) !== request) request.cancel.cancel(); };
@@ -298,7 +304,8 @@ export class ModelPicker {
         for (const connection of names()) {
           const outcome = answers.get(connection)?.outcome;
           if (outcome && "error" in outcome && typeof outcome.error === "string") errors.push(outcome.error);
-          const ids = outcome && "ids" in outcome ? outcome.ids : acceptedIds(accepted, demand, connection);
+          const kept = acceptedIds(accepted, demand, connection);
+          const ids = outcome && "ids" in outcome && !(kept && unconfirmed(demand.kinds.get(connection), outcome)) ? outcome.ids : kept;
           if (ids) for (const model of ids) choices.push({ connection, model });
           else if (!outcome) loading = true;
         }

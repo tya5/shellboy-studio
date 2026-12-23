@@ -24,8 +24,10 @@ The panel has one height from opening to closing, set so that the list has `size
 when nothing else is shown, whatever the row count, the search text or the number of
 connections that have answered (#589). Every notice inside the panel sits below the list
 and takes its height from the list, so the search field and the panel edge never move.
-The list area shrinks only when the window leaves less room, and scrolls when notices
-leave the list less than two rows. The composer, Settings and the phone sheet share the rule.
+The list area shrinks only when the window leaves less room, never below two rows; below
+that the panel scrolls. Beside notices the list keeps at least one row. The first notice stays in view while the list area scrolls, and a
+submit error is always the first, so a refused choice is seen. The effort row keeps its
+place, disabled, while the connection kind is unknown. The composer, Settings and the phone sheet share the rule.
 
 Model choice buttons keep their intrinsic label width, capped by the list width.
 The selected frame follows the button width rather than stretching across the list.
@@ -66,7 +68,7 @@ Place a blocked reason once in the picker notice slot, outside the choice list. 
 
 For External agent connections (#388), use the same searchable list. Populate agent rows only from the accepted agent declarations: one row per declared model, or one connection-only row if none is declared. An agent's model is never a free-form ID. Both agent and HTTP Threads show the effort control and accepted effort label. Keep search, dismissal, the settings link, and accepted selection readback. The picker reads declared IDs only through Core `model.list`, preserves their order, and never fabricates models.
 
-Only the current owner’s accepted loaded config establishes connection kind (omitted kind is HTTP). `model.list` supplies IDs only. HTTP manual IDs and effort remain available even if listing fails. With unknown kind, show only the current connection row and admit no edits. An empty agent declaration is shown only after a successful list result.
+Only the current owner’s accepted loaded config establishes connection kind (omitted kind is HTTP). `model.list` supplies IDs only. HTTP manual IDs and effort remain available even if listing fails. With unknown kind, show only the current connection row and the disabled effort row, and admit no edits. An empty agent declaration is shown only after a successful list result.
 
 Config invalidation keeps the accepted rows, empty label, and controls unchanged. A submit joins any already-active config and Thread settings publications in one await and sends only for the same picker scope and a still-valid choice with fresh settings. A missing receipt is unavailable; a qualified replacement or changed required selection reports that the target changed. It is not queued or replayed. The next qualified loaded publication reuses accepted and pending catalogue entries only for unchanged definitions on the same owner, preserving focus without relisting unchanged connections. Replacing a definition retires its old IDs and receipt even when the name is unchanged. The unknown-kind connection is informational text outside the keyboard tab order; a successfully listed empty agent remains an ordinary button.
 

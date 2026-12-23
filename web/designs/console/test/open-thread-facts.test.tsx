@@ -71,7 +71,9 @@ describe("Open Thread facts (#103)", () => {
     try {
       const el = draw(model);
       const frame = el.querySelector<HTMLElement>(".app")!;
-      const height = () => frame.style.getPropertyValue("--conversation-viewport-height");
+      // The overlay host follows the same area, so a phone sheet stays above the keyboard (#589).
+      const overlay = [...el.querySelectorAll<HTMLElement>("[data-overlay-root]")].at(-1)!;
+      const height = () => frame.style.getPropertyValue("--visible-viewport-height");
       expect(el.querySelector(".dock textarea")).not.toBeNull();
       expect(height()).toBe("790px");
       viewport.height = 380;
@@ -80,6 +82,7 @@ describe("Open Thread facts (#103)", () => {
       viewport.offsetTop = 24;
       viewport.dispatchEvent(new Event("scroll"));
       expect(height()).toBe("404px");
+      expect(overlay.style.getPropertyValue("--visible-viewport-height")).toBe("404px");
       viewport.scale = 2;
       viewport.dispatchEvent(new Event("resize"));
       expect(height()).toBe("");

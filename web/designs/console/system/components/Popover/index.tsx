@@ -47,6 +47,7 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
   dialogLabel?: string;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
   const focusedAction = useRef<HTMLElement>();
   const slot = useFloatingSurface(open, anchor, onClose, () => returnFocusTo === undefined ? anchor : returnFocusTo);
   const [point, setPoint] = useState<PanelPlacement>();
@@ -54,25 +55,27 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
   useLayoutEffect(() => {
     if (!open) { setPoint(undefined); return; }
     if (!anchor && !pointerPosition) { setPoint(undefined); return; }
+    const base = layer.current;
+    if (!base) return;
     const place = () => {
+      const panelRect = panel.current?.getBoundingClientRect();
+      if (!panelRect) return;
+      const margin = tokenPixels("--space-12");
+      // The fixed layer is the box the panel is positioned in; the window can differ from it (an open phone keyboard).
+      const box = base.getBoundingClientRect();
       if (pointerPosition) {
-        const margin = tokenPixels("--space-12");
-        const panelRect = panel.current?.getBoundingClientRect();
-        if (!panelRect) return;
-        setPoint(placePointerMenu(pointerPosition, panelRect, { width: window.innerWidth, height: window.innerHeight }, margin));
+        setPoint(placePointerMenu({ x: pointerPosition.x - box.left, y: pointerPosition.y - box.top }, panelRect, box, margin));
         return;
       }
       if (!anchor) return;
       const rect = anchor.getBoundingClientRect();
-      const margin = tokenPixels("--space-12");
-      const panelRect = panel.current?.getBoundingClientRect();
-      if (!panelRect) return;
-      setPoint(placePanel(rect, panelRect, { width: window.innerWidth, height: window.innerHeight }, margin, align));
+      setPoint(placePanel({ left: rect.left - box.left, right: rect.right - box.left, top: rect.top - box.top, bottom: rect.bottom - box.top }, panelRect, box, margin, align));
     };
     place();
-    addEventListener("resize", place);
+    const resized = new ResizeObserver(place);
+    resized.observe(base);
     document.addEventListener("scroll", place, true);
-    return () => { removeEventListener("resize", place); document.removeEventListener("scroll", place, true); };
+    return () => { resized.disconnect(); document.removeEventListener("scroll", place, true); };
   }, [open, slot, anchor, pointerPosition?.x, pointerPosition?.y, align]);
 
   const placed = point !== undefined;
@@ -83,13 +86,17 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
 
   useLayoutEffect(() => {
     const surface = panel.current;
-    if (!open || !focusOnOpen || !surface) { focusedAction.current = undefined; return; }
-    const previous = focusedAction.current;
-    if (previous && !surface.contains(previous)) {
+    if (!open || !focusOnOpen || !surface) return;
+    // A removed node fires no blur, and the content can render without this component, so the panel is watched itself.
+    const removed = new MutationObserver(() => {
+      const previous = focusedAction.current;
+      if (!previous || surface.contains(previous)) return;
       focusedAction.current = undefined;
       if (document.activeElement === document.body) (tabStops(surface)[0] ?? surface).focus();
-    }
-  });
+    });
+    removed.observe(surface, { childList: true, subtree: true });
+    return () => { removed.disconnect(); focusedAction.current = undefined; };
+  }, [open, slot, focusOnOpen]);
 
   useEffect(() => {
     if (!open) return;
@@ -128,7 +135,7 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
   const style = point ? { "--popover-left": edge(point.left), "--popover-top": edge(point.top), "--popover-bottom": edge(point.bottom),
     "--popover-max-height": edge(point.maxHeight) } : { visibility: "hidden" };
   return createPortal(<>
-    <div class="popover-dismiss-layer" aria-hidden="true" onPointerDown={consumeOutsidePointerDown} onClick={consumeOutsideClick} onAuxClick={consumeOutsideClick} onContextMenu={consumeOutsideClick} />
+    <div ref={layer} class="popover-dismiss-layer" aria-hidden="true" onPointerDown={consumeOutsidePointerDown} onClick={consumeOutsideClick} onAuxClick={consumeOutsideClick} onContextMenu={consumeOutsideClick} />
     {open ? <div ref={panel} tabIndex={-1} role={dialogLabel === undefined ? undefined : "dialog"} aria-label={dialogLabel} onFocusIn={event => {
       if (focusOnOpen && event.target instanceof HTMLElement) focusedAction.current = event.target;
     }} class={`popover-panel ${className}`.trim()} style={style}>{children}</div> : null}

@@ -1,3 +1,4 @@
+import { followVisibleViewport } from "../system/visible-viewport";
 import { Heading } from "../system/heading-level";
 import { WorkGroupHeading, type WorkHeadingFact } from "../system/components/WorkGroupHeading";
 import { countFact } from "../system/components/StableValue";
@@ -1671,26 +1672,7 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
   };
   useLayoutEffect(() => {
     const frame = root.current?.closest<HTMLElement>(".app");
-    const viewport = window.visualViewport;
-    if (!hasComposer || !frame || !viewport) return;
-    const height = "--conversation-viewport-height";
-    const update = () => {
-      // Ignore pinch zoom: it should magnify the page without reflowing it.
-      if (frame.clientWidth > 0 && frame.clientWidth <= 899 && viewport.scale === 1 && viewport.height > 0) {
-        const bottom = viewport.offsetTop + viewport.height;
-        frame.style.setProperty(height, `${Math.max(0, bottom - frame.getBoundingClientRect().top)}px`);
-      } else frame.style.removeProperty(height);
-    };
-    update();
-    window.addEventListener("resize", update);
-    viewport.addEventListener("resize", update);
-    viewport.addEventListener("scroll", update);
-    return () => {
-      window.removeEventListener("resize", update);
-      viewport.removeEventListener("resize", update);
-      viewport.removeEventListener("scroll", update);
-      frame.style.removeProperty(height);
-    };
+    return hasComposer && frame ? followVisibleViewport(frame) : undefined;
   }, [hasComposer]);
   const setSheetLabel = useCallback((label: string | undefined) => dispatch({ type: "sheet-label", label }), []);
   const owner = model.data.owner.value;

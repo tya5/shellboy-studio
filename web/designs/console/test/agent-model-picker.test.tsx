@@ -33,7 +33,12 @@ it("filters declared agent rows in the shared picker and follows accepted select
   let search = host.querySelector<HTMLInputElement>(`input[aria-label="${t("model.search")}"]`)!;
   expect(document.activeElement).toBe(search);
   const row = (label: string) => Array.from(host.querySelectorAll<HTMLButtonElement>("[role=group] button")).find(button => button.textContent === label);
-  const hasEffort = () => !!host.querySelector(`[aria-label="${t("model.effort")}"]`);
+  // The effort row keeps its place before the connection kind is known (#589); only its use waits.
+  const effortEnabled = () => {
+    const presets = [...host.querySelectorAll(`[role="group"][aria-label="${t("model.effort")}"] button`)];
+    expect(presets).toHaveLength(5);
+    return presets.every(preset => preset.getAttribute("aria-disabled") !== "true");
+  };
   const filter = (value: string) => act(() => { search.value = value; search.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(row("team-api")).toBeUndefined();
   const info = [...host.querySelectorAll<HTMLElement>("[role=group] span")].find(el => el.textContent === "team-api")!;
@@ -49,7 +54,7 @@ it("filters declared agent rows in the shared picker and follows accepted select
   filter("");
   expect(row("team-api / Example")).toBeUndefined();
   expect(row("custom-local")).toBeUndefined();
-  expect(hasEffort()).toBe(false);
+  expect(effortEnabled()).toBe(false);
   act(() => { status.value = "ready"; kinds.value = new Map([["team-api", "http"]]); });
   const reading = () => host.querySelector(`[role="status"][aria-label="${t("common.loading")}"]`);
   expect(reading()).not.toBeNull();
@@ -61,7 +66,7 @@ it("filters declared agent rows in the shared picker and follows accepted select
   expect(reading()).toBeNull();
   expect(host.textContent).toContain(t("model.empty"));
   act(() => { status.value = "ready"; kinds.value = new Map([["team-api", "http"], ["claude-local", "agent"], ["custom-local", "agent"]]); });
-  expect(hasEffort()).toBe(true);
+  expect(effortEnabled()).toBe(true);
   expect(refusal()).toBeUndefined();
   filter("manual-id");
   act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
@@ -112,10 +117,10 @@ it("filters declared agent rows in the shared picker and follows accepted select
   act(() => row("claude-local / Sonnet")!.click());
   expect(onSelect).toHaveBeenCalledWith({ connection: "claude-local", model: "Sonnet" });
   expect(row("claude-local / Sonnet")?.getAttribute("aria-pressed")).toBe("false");
-  expect(hasEffort()).toBe(true);
+  expect(effortEnabled()).toBe(true);
   act(() => { details.value = { connection: "claude-local", model: "Sonnet" }; });
   expect(row("claude-local / Sonnet")?.getAttribute("aria-pressed")).toBe("true");
-  expect(hasEffort()).toBe(true);
+  expect(effortEnabled()).toBe(true);
   const effort = host.querySelector(`[role="group"][aria-label="${t("model.effort")}"]`)!;
   const high = [...effort.querySelectorAll("button")].find(button => button.textContent === "high")!;
   act(() => high.click());
