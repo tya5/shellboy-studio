@@ -1,9 +1,10 @@
 import type { AppModel } from "../../../../../ui-core/src";
+import { modelChoices } from "../../../../../ui-core/src/model-picker";
 import { Button } from "../Button";
 import { Icon } from "../Icon";
 import { MonitorPopover } from "../MonitorPopover";
 import { Notice } from "../Notice";
-import { ConnectionModelList, modelLabel, type ConnectionModel } from "./ConnectionModelList";
+import { catalogueNotices, ConnectionModelList, isReading, modelLabel, type ConnectionModel } from "./ConnectionModelList";
 import { EffortControl } from "./EffortControl";
 
 type Details = ConnectionModel & { effort?: string | null };
@@ -23,7 +24,7 @@ export function ModelPicker({ model, details, onThreadSettings }: { model: AppMo
 /** Accepted catalog readback, independent of the owner-specific dispatch and wire shape. */
 export function ModelPickerView({ t, picker, details, disabled, disabledReason, onToggle, onClose, onSelect, onCommitId, onEffort, onThreadSettings }: {
   t: AppModel["t"]["value"];
-  picker: Pick<AppModel["modelPicker"]["value"], "open" | "qualified" | "configStatus" | "kinds" | "choices" | "loading" | "catalogErrors" | "error">;
+  picker: Pick<AppModel["modelPicker"]["value"], "open" | "qualified" | "configStatus" | "kinds" | "connections" | "error">;
   details: ConnectionModel & { effort?: string | null };
   disabled: boolean;
   disabledReason: string;
@@ -46,12 +47,12 @@ export function ModelPickerView({ t, picker, details, disabled, disabledReason, 
     content={<><span class="model-picker-name" data-icon-label="">{modelLabel(details)}</span>{takesEffort && <span class="model-picker-effort" data-icon-label="">{effortText}</span>}<Icon role="composer.modelMenu" size="small" /></>}
     open={picker.open} onToggle={onToggle} onClose={onClose} panelClass="model-picker" panelLabel={t("model.change")}>
       <p class="caption muted">{t("model.note")}</p>
-      <ConnectionModelList choices={picker.choices} information={!picker.kinds.has(details.connection) ? details.connection : undefined} selected={details} searchLabel={t("model.search")} loadingLabel={!unavailable && picker.loading ? t("common.loading") : undefined} emptyLabel={t(!locked && selectedHttp ? "model.emptyManual" : "model.empty")} canCommit={!locked} disabledReason={lockReason} onSelect={onSelect}
+      <ConnectionModelList choices={modelChoices(picker.connections)} information={!picker.kinds.has(details.connection) ? details.connection : undefined} selected={details} searchLabel={t("model.search")} loadingLabel={!unavailable && picker.connections.some(isReading) ? t("common.loading") : undefined} emptyLabel={t(!locked && selectedHttp ? "model.emptyManual" : "model.empty")} canCommit={!locked} disabledReason={lockReason} onSelect={onSelect}
         onCommitId={(id, connection) => { if (picker.kinds.get(connection ?? details.connection) === "http") onCommitId(id, connection); }}
         notices={<>
           {picker.error ? <Notice tone="bad">{picker.error.kind === "owner" ? picker.error.message : t(picker.error.kind === "changed" ? "config.targetExpired" : "model.submitSettingsUnavailable")}</Notice> : null}
           {lockReason && <Notice tone={unavailable ? "bad" : "wait"}>{lockReason}</Notice>}
-          {picker.catalogErrors.map((error, index) => <Notice key={index} tone="bad">{typeof error === "string" ? error : `${error.connection}: ${t(error.reason)}`}</Notice>)}
+          {catalogueNotices(picker.connections, t)}
         </>} />
       <div class="stack"><EffortControl label={t("model.effort")} value={details.effort ?? ""} labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }} disabled={locked || !takesEffort} disabledReason={lockReason} explicitCommit onSelect={onEffort} onCommit={onEffort} /></div>
       <Button variant="ghost" onClick={() => { onClose(); onThreadSettings(); }}>{t("threadSettings.link")}</Button>
