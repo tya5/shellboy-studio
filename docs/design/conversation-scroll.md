@@ -28,6 +28,14 @@ and `../development/scroll-verification.md` for reproducible evidence and limits
   of that position is not user intent. Explicit reveal owns its transaction
   even when already visible. `check-viewport-writer.mjs` enforces the writer
   boundary across the view source trees.
+- A pass that changes nothing publishes nothing (#592). The planner's published
+  frame holds state only: cut, geometry, sample, origin, observation and
+  anchor, and it is replaced only when one of them differs. A correction is the
+  argument of one write pass and comes back as that pass's target; it is never
+  part of the frame. Rows, and a Work group's frame, heading and members,
+  register through refs with one lifetime per mounted key, so a render that
+  changes nothing does not observe them again: a new ResizeObserver
+  observation always delivers once and would start another pass.
 
 ## Opt-in viewport trace (#467)
 

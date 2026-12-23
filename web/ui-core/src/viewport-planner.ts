@@ -115,7 +115,8 @@ export type ViewportUpdate = {
   /** Coordinates are in the slot space. The adapter qualifies and normalizes them. */
   readonly observation?: { readonly kind: "native" | "measured"; readonly sample: ScrollSample; readonly origin?: number; readonly mayFollow?: boolean };
   readonly intent?: { readonly kind: "jump" | "detach" | "upward" | "other" };
-  /** Native adapter resolves identities and supplies candidate coordinates; policy picks one. */
+  /** Candidate coordinates for this pass's one scroll write; the adapter resolves identities, policy picks one.
+   * A correction is an argument of the pass and comes back as its target; it is never published state. */
   readonly correction?: Readonly<{ heading?: number | undefined; reading?: number | undefined; request?: number | undefined; origin?: number | undefined }>;
   /** Omitted preserves the row anchor; re-supply subrow coordinates on a new cut.
    * Null clears it. Removal requires owner proof. */
@@ -130,7 +131,6 @@ export type ViewportPlan = {
   readonly extent: number;
   readonly offset: number;
   readonly scrollTo: number | undefined;
-  readonly nativeTarget: ViewportCorrection | undefined;
   readonly following: boolean;
   readonly anchor: "none" | "preserved" | "displaced" | "lost" | "unresolved";
   readonly offsets: readonly number[];
@@ -140,37 +140,44 @@ export type ViewportPlan = {
 
 const emptySample: ScrollSample = { scrollTop: 0, scrollHeight: 0, clientHeight: 0 };
 
+/** Published state only: a frame changes when its cut, geometry, sample, origin, observation or anchor does. */
 type Frame = {
   cut: ViewportCut;
   geometry: ViewportGeometry;
   sample: ScrollSample | undefined;
   origin: number;
-  correction: ViewportUpdate["correction"];
   observed: boolean;
   anchor: NonNullable<ViewportUpdate["anchor"]> | null;
 };
 
+/** What one accepted pass returns: whether the reader moved, and the target of its one scroll write. */
+export type ViewportPass = { readonly moved: boolean; readonly target: ViewportCorrection | undefined };
+
+/** The row anchor's slot-space position, unclamped; undefined without a resolvable row anchor. */
+function anchorPosition({ geometry, anchor }: Frame): number | undefined {
+  const rowAnchor = typeof anchor === "object" ? anchor : null;
+  const index = rowAnchor ? geometry.indexOf(rowAnchor.key) : undefined;
+  return index !== undefined && rowAnchor ? geometry.offset(index) + (rowAnchor.insideRow ?? 0) - rowAnchor.viewportOffset : undefined;
+}
+
+function scrollEnd(frame: Frame): number {
+  return Math.max(0, frame.geometry.offset(frame.cut.keys.length) - (frame.sample ?? emptySample).clientHeight);
+}
+
 function plan(frame: Frame, following: boolean): ViewportPlan {
   const { cut, geometry, anchor } = frame;
   const sample = frame.sample ?? emptySample;
-  const rowAnchor = typeof anchor === "object" ? anchor : null;
   const extent = geometry.offset(cut.keys.length);
-  const end = Math.max(0, extent - sample.clientHeight);
+  const end = scrollEnd(frame);
   const top = Math.max(0, sample.scrollTop - frame.origin);
-  const index = rowAnchor ? geometry.indexOf(rowAnchor.key) : undefined;
-  const anchorTarget = index !== undefined && rowAnchor
-    ? geometry.offset(index) + (rowAnchor.insideRow ?? 0) - rowAnchor.viewportOffset
-    : undefined;
-  const nativeTarget = frame.correction && correctionTarget(frame.correction, following,
-    anchorTarget === undefined ? undefined : Math.max(0, Math.min(end, anchorTarget)) + frame.origin);
-  const target = following ? end : typeof nativeTarget?.target === "number" ? nativeTarget.target - frame.origin : anchorTarget ?? top;
+  const anchorTarget = anchorPosition(frame);
+  const target = following ? end : anchorTarget ?? top;
   const offset = Math.max(0, Math.min(end, target));
   const range = cut.windowed === false || sample.clientHeight <= 0 ? [0, cut.keys.length] as const
     : geometry.range(offset, sample.clientHeight, following);
   return {
     cut, range, extent, offset, following,
     before: geometry.offset(range[0]), after: extent - geometry.offset(range[1]),
-    nativeTarget,
     scrollTo: !frame.sample || offset === top ? undefined : offset,
     anchor: anchor === "removed" ? "lost" : !anchor ? "none"
       : !frame.sample || anchorTarget === undefined ? "unresolved"
@@ -232,17 +239,17 @@ export class ViewportPlanner {
     return { cut, geometry: new ViewportGeometry(cut.keys, cut.estimate,
       sameScope && prior.cut.measurementContext === cut.measurementContext ? prior.geometry : undefined),
       sample: sameScope ? prior.sample : undefined, origin: sameScope ? prior.origin : 0,
-      correction: undefined, observed: false, anchor: typeof anchor === "object" && anchor?.insideRow !== undefined ? "unresolved" : anchor };
+      observed: false, anchor: typeof anchor === "object" && anchor?.insideRow !== undefined ? "unresolved" : anchor };
   }
 
   /** Called only by the accepted-view owner, never by a delayed DOM callback. */
-  accept(cut: ViewportCut, update: ViewportUpdate = {}): boolean {
+  accept(cut: ViewportCut, update: ViewportUpdate = {}): ViewportPass {
     return this.publish(cut, update);
   }
 
   /** Measurements and intent observations are valid only for the exact current cut. */
   update(cut: ViewportCut, update: ViewportUpdate): boolean {
-    return this.frame.peek()?.cut === cut && this.publish(cut, update);
+    return this.frame.peek()?.cut === cut && this.publish(cut, update).moved;
   }
 
   release(): void {
@@ -250,7 +257,8 @@ export class ViewportPlanner {
     this.frame.value = undefined;
   }
 
-  private publish(cut: ViewportCut, update: ViewportUpdate): boolean {
+  /** A pass that changes nothing publishes nothing: the frame is replaced only when its state differs. */
+  private publish(cut: ViewportCut, update: ViewportUpdate): ViewportPass {
     const prior = this.frame.peek();
     const sameScope = prior?.cut.scope === cut.scope;
     const sameCut = prior?.cut === cut;
@@ -261,7 +269,6 @@ export class ViewportPlanner {
     const { geometry, sample: previousSample, observed: wasObserved, anchor: previousAnchor } = sameCut ? prior : this.nextFrame(cut);
     let sample = previousSample, observed = wasObserved, anchor = previousAnchor;
     const origin = update.observation?.origin ?? (sameScope ? prior.origin : 0);
-    const correction = update.correction;
     let measured = false;
     for (const [key, height] of update.measurements ?? []) {
       if (geometry.measure(key, height)) measured = true;
@@ -291,24 +298,23 @@ export class ViewportPlanner {
     }
     if (update.anchor !== undefined && (!moved || update.anchor === null)) anchor = update.anchor;
     this.intent = intent;
+    const frame: Frame = !sameCut || measured || sample !== prior.sample || origin !== prior.origin || observed !== prior.observed || !sameAnchor(anchor, prior.anchor)
+      ? { cut, geometry, sample, origin, observed, anchor } : prior;
     batch(() => {
-      if (!sameCut || measured || sample !== prior.sample || origin !== prior.origin || observed !== prior.observed || !sameCorrection(correction, prior.correction) || !sameAnchor(anchor, prior.anchor)) {
-        this.frame.value = { cut, geometry, sample, origin, correction, observed, anchor };
-      }
+      if (frame !== prior) this.frame.value = frame;
       this.follow.value = intent.following;
     });
-    return moved;
+    // The write target is resolved against the state this pass published, then returned, not stored.
+    const keyed = anchorPosition(frame);
+    const target = update.correction && correctionTarget(update.correction, intent.following,
+      keyed === undefined ? undefined : Math.max(0, Math.min(scrollEnd(frame), keyed)) + frame.origin);
+    return { moved, target };
   }
 }
 
 function sameAnchor(a: Frame["anchor"], b: Frame["anchor"]): boolean {
   return a === b || (a !== null && typeof a === "object" && b !== null && typeof b === "object"
     && a.key === b.key && a.viewportOffset === b.viewportOffset && a.insideRow === b.insideRow);
-}
-
-function sameCorrection(a: Frame["correction"], b: Frame["correction"]): boolean {
-  return a === b || (a !== undefined && b !== undefined && a.heading === b.heading && a.reading === b.reading
-    && a.request === b.request && a.origin === b.origin);
 }
 
 export type ViewportCorrection = {
