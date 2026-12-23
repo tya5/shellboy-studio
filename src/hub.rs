@@ -574,6 +574,30 @@ impl Hub {
         )
     }
 
+    /// This tab's fence cannot join the shared wait: it gives up the fence and
+    /// takes a new baseline through the existing `lost` offer.
+    pub(crate) fn lose_named_fence(
+        &self,
+        id: u64,
+        fence: &shellboy_protocol::command_args::NamedRequestFence,
+    ) {
+        let mut inner = self.lock();
+        if let Some(session) = inner.sessions.get_mut(&id)
+            && let Some(watch) = &mut session.named
+            && watch.fence.as_ref() == Some(fence)
+        {
+            watch.fence = None;
+            session.pending.named = Some(crate::envelope::NamedOffer {
+                request: None,
+                fence: None,
+                unit_cursor: None,
+                changes: None,
+                reset: true,
+            });
+            session.wake.notify_one();
+        }
+    }
+
     fn apply_named(id: u64, session: &mut Session, event: &NamedEvent, reset: bool) -> bool {
         let Some(watch) = &mut session.named else {
             return false;

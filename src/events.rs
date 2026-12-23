@@ -178,8 +178,20 @@ async fn observe<O, F, Read>(
             }));
         }
         named_changed.borrow_and_update();
-        let (named, selected_named) = hub.named_watch(last_named);
-        let selected_named = cursor.as_ref().and(selected_named);
+        // A fence joins only a wait whose cursor is of the instance the fence
+        // was read from; any other gives up its fence (`lost`) and is not sent.
+        let (named, selected_named) = loop {
+            let (named, selected) = hub.named_watch(last_named);
+            let Some(cut) = cursor.as_deref() else {
+                break (named, None);
+            };
+            match selected {
+                Some((session, fence)) if !same_instance(&fence.page_cursor, cut) => {
+                    hub.lose_named_fence(session, &fence);
+                }
+                selected => break (named, selected),
+            }
+        };
         if named {
             args.named_request_recipient = Some("human".into());
             args.named_request_fence = selected_named.as_ref().map(|(_, fence)| fence.clone());
@@ -528,6 +540,13 @@ fn history_unchanged(
         })
         .cloned()
         .collect()
+}
+
+fn same_instance(fence: &str, cursor: &str) -> bool {
+    matches!(
+        (EventCursor::decode(fence), EventCursor::decode(cursor)),
+        (Ok(fence), Ok(cursor)) if fence.instance_id == cursor.instance_id
+    )
 }
 
 #[cfg(test)]
@@ -1015,5 +1034,222 @@ mod tests {
             },
         )
         .await;
+    }
+
+    struct WaitOwner(
+        mpsc::UnboundedSender<(shellboy::protocol::EventsWaitArgs, oneshot::Sender<Reply>)>,
+    );
+
+    impl Owner for WaitOwner {
+        async fn call_with_welcome(
+            &self,
+            command: Command,
+            _: Option<String>,
+            _: Option<Origin>,
+        ) -> Reply {
+            let Command::EventsWait(args) = command else {
+                return Err(ApiError::new(ErrorCode::InvalidState, "no locations"));
+            };
+            let (send, receive) = oneshot::channel();
+            self.0.send((args, send)).unwrap();
+            receive.await.unwrap()
+        }
+
+        async fn call(
+            &self,
+            _: Command,
+            _: Option<String>,
+            _: Option<Origin>,
+        ) -> Result<Response<Value>, ApiError> {
+            unreachable!()
+        }
+    }
+
+    fn cut(instance: &str, seq: u64) -> String {
+        EventCursor {
+            v: 1,
+            instance_id: instance.into(),
+            seq,
+        }
+        .encode()
+    }
+
+    fn cut_page(instance: &str, status: &str, seq: u64) -> Reply {
+        Ok((
+            Welcome {
+                protocol_version: shellboy::protocol::PROTOCOL_VERSION,
+                instance_id: instance.into(),
+                operation_epoch: format!("{instance}.0"),
+                capabilities: vec!["events.named_request_fence".into()],
+                owner_version: None,
+            },
+            Response::success(
+                "wait",
+                json!({
+                    "status": status, "change_cursor": cut(instance, seq), "changes": [],
+                    "more": false, "config_changed": false, "index_changed": false,
+                    "retention_changed": false,
+                }),
+            ),
+        ))
+    }
+
+    fn answer(reply: oneshot::Sender<Reply>, value: Reply) {
+        assert!(reply.send(value).is_ok(), "the wait is still open");
+    }
+
+    fn inbox(page_cursor: Option<String>) -> Option<crate::envelope::NamedWatch> {
+        Some(crate::envelope::NamedWatch {
+            fence: page_cursor.map(|page_cursor| {
+                serde_json::from_value(json!({"page_cursor": page_cursor})).unwrap()
+            }),
+        })
+    }
+
+    /// Two inbox tabs on one shared wait.
+    struct TwoTabs {
+        hub: Arc<Hub>,
+        first: crate::hub::SessionGuard,
+        second: crate::hub::SessionGuard,
+        waits:
+            mpsc::UnboundedReceiver<(shellboy::protocol::EventsWaitArgs, oneshot::Sender<Reply>)>,
+        cancel: CancellationToken,
+        observer: tokio::task::JoinHandle<()>,
+    }
+
+    impl TwoTabs {
+        fn start() -> Self {
+            let hub = Hub::new();
+            let (first, _) = hub.register().unwrap();
+            let (second, _) = hub.register().unwrap();
+            hub.watch(&first, vec![], false, inbox(None)).unwrap();
+            hub.watch(&second, vec![], false, inbox(None)).unwrap();
+            let cancel = CancellationToken::new();
+            let (send, waits) = mpsc::unbounded_channel();
+            let observer = tokio::spawn(run(
+                Arc::new(WaitOwner(send)),
+                hub.clone(),
+                PollConfig::default(),
+                cancel.clone(),
+            ));
+            Self {
+                hub,
+                first,
+                second,
+                waits,
+                cancel,
+                observer,
+            }
+        }
+
+        /// What one tab was sent since the last look, on a connection to `instance`
+        /// that no tab has seen change.
+        fn named_offer(
+            &self,
+            tab: &crate::hub::SessionGuard,
+            instance: &str,
+        ) -> Option<crate::envelope::NamedOffer> {
+            let (pending, owner) = self.hub.take(tab);
+            assert_eq!(pending.owner, None);
+            assert!(
+                matches!(owner, OwnerState::Connected { info } if info.instance_id.as_deref() == Some(instance))
+            );
+            pending.named
+        }
+
+        async fn finish(self) {
+            self.cancel.cancel();
+            self.observer.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_tab_fence_of_the_old_instance_never_joins_the_wait_after_a_restart() {
+        let mut tabs = TwoTabs::start();
+        let exercise = async {
+            let (_, reply) = tabs.waits.recv().await.unwrap();
+            answer(reply, cut_page("old", "baseline", 1));
+            let (_, reply) = tabs.waits.recv().await.unwrap();
+            for tab in [&tabs.first, &tabs.second] {
+                assert!(tabs.hub.take(tab).0.named.unwrap().reset);
+            }
+            tabs.hub
+                .watch(&tabs.first, vec![], false, inbox(Some(cut("old", 1))))
+                .unwrap();
+            let (args, reply_with_fence) = tabs.waits.recv().await.unwrap();
+            assert!(reply.is_closed());
+            assert!(args.named_request_fence.is_some());
+            // Core restarts: no owner answers, then the new instance does.
+            answer(
+                reply_with_fence,
+                Err(ApiError::new(ErrorCode::AppNotRunning, "restarting")),
+            );
+            let (args, reply) = tabs.waits.recv().await.unwrap();
+            assert_eq!(args.change_cursor, None);
+            answer(reply, cut_page("new", "baseline", 5));
+            let (_, reply) = tabs.waits.recv().await.unwrap();
+            for tab in [&tabs.first, &tabs.second] {
+                assert!(tabs.hub.take(tab).0.named.unwrap().reset);
+            }
+
+            // The first tab offers its kept fence of the old instance again.
+            tabs.hub
+                .watch(&tabs.first, vec![], false, inbox(Some(cut("old", 1))))
+                .unwrap();
+            let (args, next) = tabs.waits.recv().await.unwrap();
+            assert!(reply.is_closed());
+            assert_eq!(args.change_cursor, Some(cut("new", 5)));
+            assert_eq!(args.named_request_fence, None);
+            assert!(tabs.named_offer(&tabs.first, "new").unwrap().reset);
+            assert_eq!(tabs.named_offer(&tabs.second, "new"), None);
+            answer(next, cut_page("new", "timeout", 5));
+            let (args, _) = tabs.waits.recv().await.unwrap();
+            assert_eq!(args.named_request_fence, None);
+            assert_eq!(tabs.named_offer(&tabs.first, "new"), None, "lost once");
+            assert_eq!(tabs.named_offer(&tabs.second, "new"), None);
+        };
+        crate::test_hang::guard("an old fence after a Core restart", exercise).await;
+        tabs.finish().await;
+    }
+
+    #[tokio::test]
+    async fn a_restart_between_two_waits_gives_up_the_fence_without_unreachable() {
+        let mut tabs = TwoTabs::start();
+        let exercise = async {
+            let (_, reply) = tabs.waits.recv().await.unwrap();
+            answer(reply, cut_page("old", "baseline", 1));
+            let (_, reply) = tabs.waits.recv().await.unwrap();
+            for tab in [&tabs.first, &tabs.second] {
+                assert!(tabs.hub.take(tab).0.named.unwrap().reset);
+            }
+            tabs.hub
+                .watch(&tabs.first, vec![], false, inbox(Some(cut("old", 1))))
+                .unwrap();
+            let (args, reply_with_fence) = tabs.waits.recv().await.unwrap();
+            assert!(reply.is_closed());
+            assert!(args.named_request_fence.is_some());
+            answer(reply_with_fence, cut_page("old", "timeout", 1));
+            // Core restarts before the next wait, which still carries the old cut and fence.
+            let (args, reply) = tabs.waits.recv().await.unwrap();
+            assert_eq!(args.change_cursor, Some(cut("old", 1)));
+            assert!(args.named_request_fence.is_some());
+            answer(reply, cut_page("new", "resync_required", 5));
+            let (args, next) = tabs.waits.recv().await.unwrap();
+            assert_eq!(args.change_cursor, Some(cut("new", 5)));
+            assert_eq!(args.named_request_fence, None);
+            for tab in [&tabs.first, &tabs.second] {
+                let (pending, owner) = tabs.hub.take(tab);
+                assert_eq!(pending.owner, Some(OwnerEvent::Restarted));
+                assert!(pending.named.unwrap().reset);
+                assert!(matches!(owner, OwnerState::Connected { .. }));
+            }
+            answer(next, cut_page("new", "timeout", 5));
+            let (args, _) = tabs.waits.recv().await.unwrap();
+            assert_eq!(args.named_request_fence, None);
+            assert_eq!(tabs.named_offer(&tabs.first, "new"), None, "lost once");
+            assert_eq!(tabs.named_offer(&tabs.second, "new"), None);
+        };
+        crate::test_hang::guard("a Core restart between two waits", exercise).await;
+        tabs.finish().await;
     }
 }
