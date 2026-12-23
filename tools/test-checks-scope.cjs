@@ -35,12 +35,17 @@ test('main push reuses only an exact successful full run', async () => {
   const github = api([linux, fullRun], { 2: jobs, 3: jobs.slice(0, 2) });
   assert.deepEqual(await scope({ github, context: push }), { oses: all, reused: 'batch-run' });
 });
+test('a run completed by a rerun qualifies through its latest jobs only', async () => {
+  const rerun = { ...fullRun, run_attempt: 3 };
+  assert.deepEqual(await scope({ github: api([rerun], { 2: jobs }), context: push }), { oses: all, reused: 'batch-run' });
+  assert.deepEqual(await scope({ github: api([rerun], { 2: jobs.map((job, i) => i ? job : { ...job, conclusion: 'cancelled' }) }), context: push }), { oses: all });
+});
 test('missing, skipped or ambiguous jobs and wrong-run evidence never qualify', async () => {
   for (const evidence of [jobs.slice(0, -1), [...jobs, jobs[0]],
     jobs.map(job => ({ ...job, conclusion: 'skipped' }))]) {
     assert.deepEqual(await scope({ github: api([fullRun], { 2: evidence }), context: push }), { oses: all });
   }
-  for (const override of [{ head_sha: 'old' }, { id: 1 }, { run_attempt: 2 },
+  for (const override of [{ head_sha: 'old' }, { id: 1 },
     { head_repository: { id: 43 } }, { conclusion: 'failure' }]) {
     assert.deepEqual(await scope({ github: api([{ ...fullRun, ...override }], { 2: jobs, 1: jobs }), context: push }), { oses: all });
   }
