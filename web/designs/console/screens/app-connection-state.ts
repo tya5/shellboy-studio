@@ -1,8 +1,7 @@
 import type { LauncherState, StartupStage } from "../../../data/src/protocol";
 import type { CallReply } from "../../../data/src/link";
-import type { OwnerView } from "../../../data/src/store-session";
 import type { ConnectionView } from "../../../ui-core/src/model";
-import { ownerRefusal } from "../../../ui-core/src/owner-connection";
+import { ownerRefusal, type OwnerScope } from "../../../ui-core/src/owner-connection";
 
 /** The one Quit state shared by the startup and Settings Quit buttons (#528). */
 export type QuitState = { phase: "not-sent" } | { phase: "quitting" } | { phase: "refused"; reason: string } | { phase: "quit"; databaseRunning: boolean };
@@ -10,7 +9,7 @@ export type QuitAnswer = { kind: "accepted" } | { kind: "not-sent" } | { kind: "
 export type AppConnectionState = { wasConnected: boolean; managedShellShown?: true; quit?: QuitState };
 export type AppConnectionEvent = { type: "connection"; connection: ConnectionView; managedShellShown?: boolean }
   | { type: "quitSent" } | { type: "quitAnswer"; answer: QuitAnswer; databaseRunning: boolean };
-export type AppConnectionFacts = { connection: ConnectionView; owner: OwnerView; launcher: LauncherState | null; managedDesktop: boolean };
+export type AppConnectionFacts = { connection: ConnectionView; owner: OwnerScope; launcher: LauncherState | null; managedDesktop: boolean };
 
 const databaseStages = new Set<StartupStage>(["database", "database_pragmas", "database_migration", "database_validate", "database_foreign_keys", "database_quick_check"]);
 export const isDatabaseStage = (stage: StartupStage | null | undefined) => !!stage && databaseStages.has(stage);

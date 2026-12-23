@@ -9,7 +9,7 @@ import { CorePathPickerView } from "./CorePathPickerView";
 import { choosePath, initCorePathPicker, transitionCorePathPicker, type CorePathEvent, type CorePathIntent, type PickerKind, type Selection } from "./core-path-picker-state";
 
 export type PathPickerModel = Pick<AppModel, "t" | "lang" | "details"> & {
-  data: Pick<AppModel["data"], "owner" | "pathBrowse" | "availability" | "connection">;
+  data: AppModel["data"];
   ops: Pick<AppModel["ops"], "browsePath">;
   guideSources: Pick<AppModel["guideSources"], "value" | "watchPicker">;
 };

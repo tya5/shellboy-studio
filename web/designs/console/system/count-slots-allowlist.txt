@@ -4,7 +4,6 @@
 # `node designs/console/system/check-count-slots.mjs --list` prints the current sites.
 # Format: <rule> <file under designs/console/> <name>, one line per occurrence.
 #   owner-field    a Thread summary/detail/execution or page-state field read in a screen or component
-#   connection     an owner.state === "connected" or connection.value === "open" comparison
 #   section-state  a SectionState literal produced outside ui-core and system/section
 #   raw-count      countFact built from a raw number instead of CountEvidence or localCount
 

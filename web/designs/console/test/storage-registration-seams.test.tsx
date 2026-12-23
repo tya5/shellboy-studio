@@ -1,11 +1,12 @@
 import { fixtureReadSession } from "../../../data/test/read-session";
 // @vitest-environment happy-dom
+import { screenData } from "./fixtures/screen-data";
 import { signal } from "@preact/signals-core";
 import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
-import { Link, Operations, type CallReply, type ConnectionState, type RescueState } from "../../../data/src";
-import { translator, type AppModel } from "../../../ui-core/src";
+import { Link, Operations, type BridgeActions, type CallReply, type ConnectionState, type RescueState } from "../../../data/src";
+import { translator } from "../../../ui-core/src";
 import { GuideSourceEditor } from "../screens/GuideRegistration";
 import { StudioStorage } from "../screens/StudioStorage";
 import { OverlayHost } from "../system/components/OverlayHost";
@@ -36,11 +37,9 @@ it.each([
   const rescue = signal<RescueState | null>({ starting: false, closing: false, session: null, thread: null,
     problem: null, seed_problem: null, totals: { reports: null, rescue: { count: 1, bytes: 42 }, logs: null, guides: null } });
   let completeDelete: ((reply: CallReply) => void) | undefined;
-  const call = vi.fn<AppModel["data"]["link"]["call"]>((_command, args) => ({
-    promise: (args as { action: string }).action === "delete" ? new Promise(resolve => { completeDelete = resolve; }) : Promise.resolve(accepted),
-    cancel() {},
-  }));
-  const { host, close } = mount(<StudioStorage model={{ t: signal(t), data: { connection: signal<ConnectionState>("open"), rescue, link: { call } } }} />);
+  const studioStorage = vi.fn<BridgeActions["studioStorage"]>(request =>
+    request.action === "delete" ? new Promise(resolve => { completeDelete = resolve; }) : Promise.resolve(accepted));
+  const { host, close } = mount(<StudioStorage model={{ t: signal(t), data: screenData({ connection: signal<ConnectionState>("open"), rescue, bridge: { studioStorage } }) }} />);
   try {
     const opener = findButton(host, t("studioStorage.deleteGroup", { group: t("studioStorage.rescue") }));
     const heading = [...host.querySelectorAll("h2,h3")].find(node => node.textContent === t("studioStorage.title"))!;
@@ -48,7 +47,7 @@ it.each([
     expect(completeDelete).toBeUndefined();
     expect(document.activeElement).toBe(findButton(sheet(host), t("core.cancel")));
     click(findButton(sheet(host), t("studioStorage.delete")));
-    expect(call).toHaveBeenLastCalledWith("bridge.studio_storage", { action: "delete", group: "rescue" }, { mutation: true });
+    expect(studioStorage).toHaveBeenLastCalledWith({ action: "delete", group: "rescue" });
     act(() => { rescue.value = { ...rescue.peek()!, totals: { ...rescue.peek()!.totals!, rescue: total } }; });
     // Deliver only the selected command's acknowledgement; WorkSheet commits the close and returns focus.
     await act(async () => { completeDelete!(accepted); });
@@ -64,24 +63,20 @@ it.each<{ outcome: string; reply: CallReply }>([
 ])("keeps a reopened Studio confirmation independent of the dismissed delete's $outcome", async ({ reply }) => {
   const rescue = signal<RescueState | null>({ starting: false, closing: false, session: null, thread: null,
     problem: null, seed_problem: null, totals: { reports: null, rescue: { count: 1, bytes: 42 }, logs: { count: 2, bytes: 91 }, guides: null } });
-  const cancelRequest = vi.fn();
   let completeRescue!: (reply: CallReply) => void;
-  const call = vi.fn<AppModel["data"]["link"]["call"]>((_command, args) =>
-    (args as { action: string }).action === "delete" && (args as { group: string }).group === "rescue"
-      ? { promise: new Promise(resolve => { completeRescue = resolve; }), cancel: cancelRequest }
-      : { promise: Promise.resolve(accepted), cancel() {} });
-  const { host, close } = mount(<StudioStorage model={{ t: signal(t), data: { connection: signal<ConnectionState>("open"), rescue, link: { call } } }} />);
+  const studioStorage = vi.fn<BridgeActions["studioStorage"]>(request =>
+    request.action === "delete" && request.group === "rescue" ? new Promise(resolve => { completeRescue = resolve; }) : Promise.resolve(accepted));
+  const { host, close } = mount(<StudioStorage model={{ t: signal(t), data: screenData({ connection: signal<ConnectionState>("open"), rescue, bridge: { studioStorage } }) }} />);
   try {
     const opener = findButton(host, t("studioStorage.deleteGroup", { group: t("studioStorage.rescue") }));
     click(opener);
     click(findButton(sheet(host), t("studioStorage.delete")));
-    expect(call).toHaveBeenCalledWith("bridge.studio_storage", { action: "delete", group: "rescue" }, { mutation: true });
+    expect(studioStorage).toHaveBeenCalledWith({ action: "delete", group: "rescue" });
     click(findButton(sheet(host), t("core.cancel")));
     expect(sheet(host)).toBeNull();
-    expect(cancelRequest).not.toHaveBeenCalled();
     click(findButton(host, t("studioStorage.deleteGroup", { group: t("studioStorage.logs") })));
     click(findButton(sheet(host), t("studioStorage.delete")));
-    expect(call).not.toHaveBeenCalledWith("bridge.studio_storage", { action: "delete", group: "logs" }, expect.anything());
+    expect(studioStorage).not.toHaveBeenCalledWith({ action: "delete", group: "logs" });
     click(findButton(sheet(host), t("core.cancel")));
     click(opener);
     await act(async () => { completeRescue(reply); });
@@ -98,7 +93,7 @@ it("passes the selected Guide source and expected path through its Remove comman
   type Input = Parameters<typeof GuideSourceEditor>[0]["model"];
   const instance = signal("guide-core");
   const model: Input = { t: signal(t), lang: signal("en"), details: signal(undefined),
-    data: { owner: signal(owner(instance.value)), pathBrowse: signal(undefined), availability: signal("connected"), connection: signal("open") },
+    data: screenData({ owner: signal(owner(instance.value)), pathBrowse: signal(undefined), availability: signal("connected"), connection: signal("open") }),
     guideSources: { owner: () => instance.value, value: { rows: [source], error: undefined }, watchPicker: () => () => {} },
     ops };
   const { host, close } = mount(<GuideSourceEditor model={model} instance={instance.value} rows={[source]} />);

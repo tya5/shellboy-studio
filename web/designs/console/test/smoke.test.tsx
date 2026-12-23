@@ -209,6 +209,26 @@ describe("Desktop navigation", () => {
     } finally { model.dispose(); data.stop(); }
   });
 
+  it("sends the startup Retry and the rescue Open through the bridge link (Studio 558 step 12)", async () => {
+    const { model, t, data } = await fixtureModel({ route: "inbox", desktop: true, initialOwner: { state: "unreachable" } });
+    try {
+      const el = draw(model);
+      await act(async () => {
+        t.push({ t: "launcher_state", state: { phase: "failed", instance_id: null, ready_at_ms: null, automatic_restart_available: true, restarted_after: null,
+          failure: { kind: "owner_failure", message: "Core exited" } } });
+      });
+      const retry = [...el.querySelectorAll<HTMLButtonElement>(".startup-troubleshooting button")].find(b => b.textContent?.trim() === model.t.value("desktop.failure.retry"))!;
+      const before = t.sent.length;
+      act(() => retry.click());
+      expect(t.sent.slice(before)).toEqual([{ t: "launcher", action: "start" }]);
+      await act(async () => {
+        t.push({ t: "rescue_state", state: { starting: false, closing: false, session: null, thread: null, problem: null, seed_problem: null, totals: null } });
+      });
+      act(() => el.querySelector<HTMLElement>(".help-chat summary")!.click());
+      expect(t.calls("rescue.action").map(call => call.args)).toEqual([{ action: "open" }]);
+    } finally { model.dispose(); data.stop(); }
+  });
+
   it.each([
     ["sidebar Thread link", '#thread-sidebar a[id^="thread-link-sidebar-"][href="#/conversation/lead"]', "#/conversation/lead"],
     ["bottom-nav Conversation link", '.tabbar a[href="#/conversation"]', "#/conversation"],
@@ -3145,7 +3165,7 @@ it("publishes exact named requests to the mounted Inbox and Decisions without re
     mounted = await fixtureModel({ route: "inbox", realPending: true, capabilities: ["history.window"], ownerResponds: call => !human(call) });
     el = draw(mounted.model);
   });
-  const { model, t } = mounted;
+  const { model, t, data } = mounted;
   try {
     const firstPage = t.request("message.list", call => human(call) && (call.args as { include_change_cursor?: boolean }).include_change_cursor === true);
     await act(async () => {
@@ -3186,7 +3206,7 @@ it("publishes exact named requests to the mounted Inbox and Decisions without re
     t.onCall = call => {
       previous?.(call);
       if (!human(call)) return;
-      const owner = model.data.owner.peek();
+      const owner = data.owner.peek();
       readScopes.push(owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined);
     };
     const requested = t.request("message.list", call => human(call) && (call.args as { include_change_cursor?: boolean }).include_change_cursor === true);
@@ -3211,7 +3231,7 @@ it("keeps the cold-start Inbox badge live and reads a new baseline only when it 
   const first = { ...pendingReply("badge-first", "lead", recipient, "Badge-only question"), order_key: ["2026-12-13T01:00:00Z", "badge-first"] };
   const second = { ...pendingReply("badge-second", "lead", recipient, "New baseline question"), order_key: ["2026-12-13T02:00:00Z", "badge-second"] };
   const human = (call: { command: string; args?: unknown }) => call.command === "message.list" && (call.args as { to?: string })?.to === "human";
-  const { model, t } = await fixtureModel({ route: "settings", realPending: true, capabilities: ["history.window", "events.named_request_fence"], ownerResponds: call => !human(call) });
+  const { model, t, data } = await fixtureModel({ route: "settings", realPending: true, capabilities: ["history.window", "events.named_request_fence"], ownerResponds: call => !human(call) });
   const publish = (id: number, items: (typeof first)[], cursor: string) => t.okRaw(id, { items, limit: 16, filters: { reply_state: "awaiting" }, change_cursor: cursor });
   const badge = (el: HTMLElement) => el.querySelector('a[href="#/inbox"]')?.getAttribute("aria-label");
   const endpoint = "https://enrolled.example";
@@ -3242,7 +3262,7 @@ it("keeps the cold-start Inbox badge live and reads a new baseline only when it 
     expect(reads).toBe(1);
     await act(async () => { expect(owners.open(session.data.threadContext(remoteId))).toBe(true); });
     expect(badge(el)).toBeUndefined();
-    expect(model.data.owner.peek().state).toBe("connected");
+    expect(data.owner.peek().state).toBe("connected");
     expect(t.watches().at(-1)?.named).toBeUndefined();
     await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], index_changed: true, list: false, config_changed: false }); });
     expect(t.calls("message.list").filter(human)).toHaveLength(reads);

@@ -1,4 +1,5 @@
 import { signalArrival } from "../../test-support/signal-arrival";
+import { peekOwnerScope, scopeInfo } from "../src/owner-connection";
 import { fixtureReadSession } from "../../data/test/read-session";
 import { describe, expect, it } from "vitest";
 import { Cancel, Operations, ShellboyData } from "../../data/src";
@@ -470,8 +471,8 @@ describe("owner-qualified Apps admission", () => {
   });
   it("validates focus without minting or rewriting an existing tab", async () => {
     const { apps, data, t } = owner();
-    const selected = data.owner.peek();
-    if (selected.state !== "connected") throw new Error("Expected selected Core");
+    const selected = peekOwnerScope(data);
+    if (!scopeInfo(selected)) throw new Error("Expected selected Core");
     const launch = async (folderKey: string, focusOnly: boolean, reply: Record<string, unknown>) => {
       const request = t.request("apps.open", call => (call.args as { folder_key?: string }).folder_key === folderKey);
       const result = apps.openResolvedLink(selected, { name: "board", folderKey }, { note: "one" }, new Cancel());

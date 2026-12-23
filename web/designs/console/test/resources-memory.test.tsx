@@ -99,7 +99,7 @@ it.each(["unsupported", "invalid_response", "disconnected"] as const)("renders a
      ? {kind:"owner",code:"invalid_argument",message:"synthetic",details:{reason:"unknown_field",name:"memory",command:"status"}}
      : {kind:issue === "disconnected" ? "connection_lost" : "invalid_response",message:"synthetic"}};
    f.model.insights.bridge.value={loading:false,value:{rssBytes:1024,reason:undefined},error:undefined};
-   const ownerBefore=f.model.data.owner.peek();
+   const ownerBefore=f.data.owner.peek();
    render(<MemoryPane model={f.model}/>,host);
    expectSectionAnatomy(host, 3);
    const card = host.querySelector(`section[aria-label="${f.model.t.value('res.caches')}"]`)!;
@@ -108,7 +108,7 @@ it.each(["unsupported", "invalid_response", "disconnected"] as const)("renders a
    expect(host.textContent).toContain(f.model.t.value(`res.memory.${issue}`));
    const bridge=[...host.querySelectorAll('section')].find(section=>section.getAttribute('aria-label')===f.model.t.value('res.bridge'));
    expect(bridge).not.toBeNull();expect(bridge?.textContent).toContain("1 KiB");
-   expect(f.model.data.owner.peek()).toBe(ownerBefore);
+   expect(f.data.owner.peek()).toBe(ownerBefore);
    expect(host.textContent).not.toContain('owner is not available');
   } finally { render(null,host);host.remove();f.model.dispose();f.data.stop(); }
  }
@@ -156,10 +156,10 @@ it("renders one localized first-failure Section without stale-value wording or r
 it("keeps the global owner connected when only the memory status operation is unsupported", async () => {
  const f=await fixtureModel({configure(db){const answer=db.answer.bind(db);db.answer=call=>call.command==="status"&&(call.args as {memory?:boolean}).memory?{ok:false,code:"invalid_argument",message:"unsupported memory field",details:{reason:"unknown_field",name:"memory",command:"status",request_may_have_been_applied:false}}:answer(call);}});
  try {
-  const before=f.model.data.owner.peek();expect(before.state).toBe("connected");
+  const before=f.data.owner.peek();expect(before.state).toBe("connected");
   f.model.insights.refreshRead("memory");await settle(f.t,f.db);
   expect(f.model.insights.memory.peek().error).toMatchObject({kind:"owner",code:"invalid_argument"});
-  expect(f.model.data.owner.peek()).toBe(before);
+  expect(f.data.owner.peek()).toBe(before);
  } finally {f.model.dispose();f.data.stop();}
 });
 
@@ -175,13 +175,13 @@ it.each(["en", "ja"] as const)("retries an owner admission refusal only on click
  try {
   f.model.lang.value = lang;
   const calls = () => f.t.calls("status").filter(call => (call.args as { memory?: boolean }).memory);
-  const ownerBefore = f.model.data.owner.peek();
+  const ownerBefore = f.data.owner.peek();
   f.model.applyRoute({ view: "analytics", section: "memory" }); await settle(f.t, f.db);
   render(<MemoryPane model={f.model} />, host);
   const card = [...host.querySelectorAll("[role=status]")].find(node => node.textContent?.includes(f.model.t.value("res.memory.ownerBusy")))!;
   expect(card.textContent).toContain(lang === "en" ? "Core is busy." : "Core が処理中です。");
   expect(card.textContent).not.toContain("PRIVATE TRANSPORT DETAIL");
-  expect(f.model.data.owner.peek()).toBe(ownerBefore);
+  expect(f.data.owner.peek()).toBe(ownerBefore);
   const before = calls().length;
   const bridgeBefore = f.t.calls("bridge.memory").length;
   f.model.applyRoute({ view: "analytics", section: "memory" }); await settle(f.t, f.db);

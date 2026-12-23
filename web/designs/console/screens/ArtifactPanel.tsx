@@ -19,7 +19,7 @@ import { artifactReadIn, selectedArtifactVersion, transitionArtifactRead, transi
 
 import { Markdown } from "../system/components/Message";
 import { ImageViewerHost, ImageViewerOpener } from "../system/components/ImageViewer";
-import { ownerScope, peekOwnerScope } from "../../../ui-core/src/owner-connection";
+import { ownerScope, peekOwnerScope, type OwnerScope } from "../../../ui-core/src/owner-connection";
 
 const media = (mime: string | null) => mime?.split(";", 1)[0]?.trim().toLowerCase();
 function artifactIcon(mime: string | null): IconRole {
@@ -28,7 +28,7 @@ function artifactIcon(mime: string | null): IconRole {
     : kind === "application/pdf" ? "artifact.pdf" : "artifact.unknown";
 }
 
-export function useArtifactReveal(files: ArtifactFiles, active: boolean, owner: AppModel["data"]["owner"]["value"], readable: boolean) {
+export function useArtifactReveal(files: ArtifactFiles, active: boolean, owner: OwnerScope, readable: boolean) {
   const scope = useMemo(() => ({}), [files, active, owner, readable]);
   const [state, setState] = useState<ArtifactRead<ArtifactRevealPlatform | null>>();
   useEffect(() => {
@@ -55,7 +55,7 @@ function fileArtifact(uri: string, platform: ArtifactRevealPlatform): boolean {
 
 type RevealStatus = ArtifactRevealError | "busy_request" | "revealed";
 
-function useRevealAction(files: ArtifactFiles, owner: AppModel["data"]["owner"]["value"], target: ArtifactContentTarget | undefined, platform?: ArtifactRevealPlatform) {
+function useRevealAction(files: ArtifactFiles, owner: OwnerScope, target: ArtifactContentTarget | undefined, platform?: ArtifactRevealPlatform) {
   const scheduler = useContext(SchedulerContext);
   const scope = useMemo(() => ({}), [files, owner, target?.thread.owner, target?.thread.threadId, target?.artifact_id, target?.version, platform]);
   const read = useSignal<ArtifactRead<ArtifactRevealError | "revealed">>(undefined);
