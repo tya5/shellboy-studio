@@ -9,7 +9,7 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export type SummaryEnvelope = { from: string; to: string; through: number;
+export type SummaryEnvelope = { from: string; to: string; since: number; through: number;
   rows?: ReadonlyMap<string, { row: ThreadSummary; proof: RowFence }>; membership?: ActivePage };
 
 /** Qualify the Core envelope once. Row images and membership can fail independently. */
@@ -17,7 +17,7 @@ export function summaryImages(raw: unknown, hinted: readonly string[], instance:
   if (!record(raw) || typeof raw.from !== "string" || typeof raw.to !== "string") return;
   const from = activePosition(raw.from, instance), to = activePosition(raw.to, instance);
   if (from === undefined || to === undefined || from >= to) return;
-  const range = { from: raw.from, to: raw.to, through: to };
+  const range = { from: raw.from, to: raw.to, since: from, through: to };
   // A lossy page carries only a frontier; keyed hints remain outside the envelope.
   if (raw.coverage_lost === true) return range;
   if (!Array.isArray(raw.changes) || raw.changes.length !== hinted.length || hinted.length > 64) return range;

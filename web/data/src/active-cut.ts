@@ -15,10 +15,22 @@ export function activePosition(token: string, instance: string): number | undefi
   } catch { /* An unqualified fence cannot cover a page. */ }
 }
 
+/**
+ * One rule for a change chain that ends at `at` (Active membership, Studio issue 646; the summary chain,
+ * Studio issue 593): a page that ends at or before it adds nothing, one that starts at or before it extends
+ * it, and one that starts after it leaves a gap.
+ */
+export function chainStep(at: number | undefined, from: number, to: number): "start" | "stale" | "extends" | "gap" {
+  if (at === undefined) return "start";
+  if (to <= at) return "stale";
+  return from <= at ? "extends" : "gap";
+}
+
 export function applyActivePage(ids: ReadonlySet<string>, at: number, page: ActivePage) {
   const { from, to } = page;
-  if (from > at) return;
-  if (to <= at) return { at, ids, rows: [] as ProvedActiveRow[] };
+  const step = chainStep(at, from, to);
+  if (step === "gap") return;
+  if (step === "stale") return { at, ids, rows: [] as ProvedActiveRow[] };
   const next = new Set(ids);
   const rows: ProvedActiveRow[] = [];
   for (const fact of page.facts) {

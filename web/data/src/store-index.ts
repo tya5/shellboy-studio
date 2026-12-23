@@ -47,6 +47,8 @@ export type ListFilter = Pick<ThreadListArgs, "query" | "archived" | "awaiting" 
 
 
 export type RowShape = Pick<ThreadSummary, "thread_id" | "has_children" | "parent_thread_id" | "archived_at">;
+const sameShape = (a: RowShape, b: RowShape) => a.thread_id === b.thread_id && a.has_children === b.has_children
+  && a.parent_thread_id === b.parent_thread_id && a.archived_at === b.archived_at;
 export function rowShape({ thread_id, has_children, parent_thread_id, archived_at }: ThreadSummary): RowShape { return { thread_id, has_children, parent_thread_id, archived_at }; }
 
 export function projectRows(ids: readonly string[], shape: readonly RowShape[] | undefined,
@@ -69,6 +71,8 @@ export interface IndexValue {
   leasedRows?: ReadonlyMap<string, ThreadSummary>;
   exactRows?: ReadonlyMap<string, CutExact>;
   filter?: Readonly<ListFilter>;
+  /** The last row the read returned: the cursor's place, kept when that row later leaves (Studio issue 593). */
+  end?: Pick<ThreadSummary, "thread_id" | "created_at">;
 }
 
 export interface ThreadListState extends IndexValue, Omit<PagedState<string>, "acceptedRows" | "nextCursor"> {
@@ -128,7 +132,9 @@ export function settleCut(previous: IndexValue, receipt: CutReceipt, incoming: r
   for (const [id, fact] of exact) exactRows.set(id, fact);
   const shape = rows.shape.map(row => exactRows.get(row.thread_id)?.shape ?? row);
   const boundary = cursor === undefined ? undefined : receipt;
-  const state: IndexValue = { ...rows, filter: receipt.filter, pages, boundary, ownerEpoch: receipt.epoch, shape, exactRows };
+  const last = pages.flatMap(page => page.rows).at(-1);
+  const end = last && { thread_id: last.thread_id, created_at: last.created_at };
+  const state: IndexValue = { ...rows, filter: receipt.filter, pages, boundary, ownerEpoch: receipt.epoch, shape, exactRows, ...(end ? { end } : {}) };
   return { state, release: mode === "append" ? "none" : "all" } as const;
 }
 
@@ -172,7 +178,11 @@ export function qualifiedRows(members: PendingCut) {
 
 export type RowFence = { instance: string; seq: number };
 type RowOrder = { generation: number; sequence: number };
-export type ExactReceipt = RowOrder & { fenceOnly?: boolean; fence?: { epoch: number; cursor: string } };
+/**
+ * `image`: the receipt of a summary image. A list read in flight does not take it as an exact observation of
+ * its page row, which has no position to compare with (Studio issue 593).
+ */
+export type ExactReceipt = RowOrder & { image?: boolean; fence?: { epoch: number; cursor: string } };
 export type RowProof = RowOrder & { fence?: RowFence };
 export function admitsRow(generation: number, prior: RowOrder | undefined, next: RowOrder | undefined): boolean {
   return prior?.generation !== generation || (next !== undefined && prior.sequence <= next.sequence);
@@ -193,4 +203,106 @@ export function exactFacts(ids: readonly string[], page: Page<ThreadSummary>, ex
   const returned = new Map(accepted.map(row => [row.thread_id, row]));
   return { eligible, accepted, facts: eligible.filter(id => page.next_cursor === undefined || returned.has(id))
     .map(id => [id, returned.get(id)] as const) };
+}
+
+/** The same decoded row: every field equal (a hint can change any of them, `updated_at` or not). */
+export const sameRow = (a: ThreadSummary | undefined, b: ThreadSummary | undefined): boolean =>
+  a === b || (a !== undefined && JSON.stringify(a) === JSON.stringify(b));
+
+/**
+ * Whether one committed row decides its membership in a list read with these arguments (Studio issue 593).
+ * Full text, the awaiting probe and the derived state are not fields of the row, so such a list is read again.
+ */
+export function rowDecidesMembership(args: Omit<ThreadListArgs, "parent">): boolean {
+  return !args.query && !args.awaiting && !args.state && !args.thread_ids && (!args.order || args.order === "created");
+}
+
+/** The list's own predicate, from the arguments its request sends; `parent` is a child page's parent. */
+export function listAdmits(args: Omit<ThreadListArgs, "parent">, row: ThreadSummary, parent?: string): boolean {
+  const archived = args.archived ?? "exclude";
+  if (archived === "exclude" ? !!row.archived_at : archived === "only" && !row.archived_at) return false;
+  if (args.cwd !== undefined && row.cwd !== args.cwd) return false;
+  if (args.tags?.some(tag => !row.tags?.includes(tag))) return false;
+  return parent === undefined || row.parent_thread_id === parent;
+}
+
+/** Core's `order: created`: newest `created_at` first, then the larger ID; rows without `created_at` last. */
+function sortsBefore(a: Pick<ThreadSummary, "thread_id" | "created_at">, b: Pick<ThreadSummary, "thread_id" | "created_at">): boolean {
+  const left = a.created_at ?? null, right = b.created_at ?? null;
+  if (left !== right) return right === null || (left !== null && left > right);
+  return a.thread_id > b.thread_id;
+}
+
+/** What applying committed rows to one cut did: nothing to change, a changed cut, or a read of the list. */
+export type CommitOutcome =
+  | { kind: "reread" }
+  | { kind: "applied"; value?: IndexValue; held: string[]; released: string[]; deferred: string[] };
+
+/**
+ * Apply committed rows to one accepted cut (Studio issue 593): a member is replaced in place or inserted
+ * at its place in the loaded prefix, a row that left the list is removed, and a row that sorts past the
+ * last row the read returned stays behind the cursor. `held` are the rows that now need a charge.
+ *
+ * Positions: a row the cut holds only from its list page has no change position, so an image (`positioned`
+ * false) is not compared with it; its key is `deferred` to a read by ID, which is positioned.
+ * `has_children` is relative to the list's archived filter: Core's committed row counts the children that
+ * are not archived, so a list with archived Threads keeps its own value, and any row entering, leaving or
+ * moving in it is a read of that list. A row that cannot be placed is a read of that list too.
+ */
+export function applyCommittedRows(cut: IndexValue, args: Omit<ThreadListArgs, "parent">, parent: string | undefined,
+  facts: ReadonlyMap<string, CutExact | undefined>, positioned: boolean): CommitOutcome {
+  let items = cut.items, pages = cut.pages, shape = cut.shape;
+  let exactRows = cut.exactRows, leasedRows = cut.leasedRows;
+  const held: string[] = [], released: string[] = [], deferred: string[] = [];
+  const rowOf = (id: string) => exactRows?.get(id)?.row ?? leasedRows?.get(id);
+  const relative = (args.archived ?? "exclude") !== "exclude";
+  for (const [id, fact] of facts) {
+    const present = items.includes(id);
+    const member = !!fact && listAdmits(args, fact.row, parent);
+    if (present && !positioned && !exactRows?.has(id)) { deferred.push(id); continue; }
+    if (present && member) {
+      const current = rowOf(id)!;
+      if (relative && current.parent_thread_id !== fact.row.parent_thread_id) return { kind: "reread" };
+      const row = relative ? { ...fact.row, has_children: current.has_children } : fact.row;
+      // A positioned read of an unchanged row still gives the list's copy its position.
+      if (sameRow(current, row) && (!positioned || exactRows?.has(id))) continue;
+      const next = relative ? { ...rowShape(row), has_children: shape?.find(entry => entry.thread_id === id)?.has_children ?? row.has_children } : rowShape(row);
+      exactRows = new Map(exactRows).set(id, { ...fact, row, shape: next });
+      // Content alone keeps the shape array, so the published membership stays the same object.
+      if (shape?.some(entry => entry.thread_id === id && !sameShape(entry, next))) shape = shape.map(entry => entry.thread_id === id ? next : entry);
+      held.push(id);
+    } else if (present) {
+      if (relative) return { kind: "reread" };
+      items = items.filter(item => item !== id);
+      pages = pages?.map(page => page.rows.some(row => row.thread_id === id) ? { ...page, rows: page.rows.filter(row => row.thread_id !== id) } : page);
+      shape = shape?.filter(entry => entry.thread_id !== id);
+      exactRows = exactRows && new Map([...exactRows].filter(([key]) => key !== id));
+      leasedRows = leasedRows && new Map([...leasedRows].filter(([key]) => key !== id));
+      released.push(id);
+    } else if (member) {
+      if (relative) return { kind: "reread" };
+      const at = items.findIndex(item => { const row = rowOf(item); return !row || sortsBefore(fact.row, row); });
+      // Past every loaded row: inside the read when it sorts before the read's last row, else behind the cursor.
+      if (at < 0 && cut.boundary) {
+        if (!cut.end) return { kind: "reread" };
+        if (fact.row.thread_id !== cut.end.thread_id && !sortsBefore(fact.row, cut.end)) continue;
+      }
+      if (!pages?.length) return { kind: "reread" };
+      const before = at < 0 ? undefined : items[at];
+      const target = before === undefined ? pages.length - 1 : pages.findIndex(page => page.rows.some(row => row.thread_id === before));
+      if (target < 0) return { kind: "reread" };
+      pages = pages.map((page, index) => {
+        if (index !== target) return page;
+        const position = before === undefined ? page.rows.length : page.rows.findIndex(row => row.thread_id === before);
+        return { ...page, rows: [...page.rows.slice(0, position), fact.row, ...page.rows.slice(position)] };
+      });
+      const index = at < 0 ? items.length : at;
+      items = [...items.slice(0, index), id, ...items.slice(index)];
+      shape = shape && [...shape.slice(0, index), rowShape(fact.row), ...shape.slice(index)];
+      exactRows = new Map(exactRows).set(id, { ...fact, shape: rowShape(fact.row) });
+      leasedRows = new Map(leasedRows).set(id, fact.row);
+      held.push(id);
+    }
+  }
+  return { kind: "applied", ...(held.length || released.length ? { value: { ...cut, items, pages, shape, exactRows, leasedRows } } : {}), held, released, deferred };
 }
