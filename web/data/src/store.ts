@@ -71,6 +71,16 @@ interface ListPages {
 }
 
 type HintKind = "owner" | "data";
+
+/** A computed of `read` that keeps its last array while the rows are equal. */
+function keepEqualRows<T>(read: () => readonly T[]): ReadonlySignal<readonly T[]> {
+  let kept: readonly T[] = [];
+  return computed(() => {
+    const rows = read();
+    const equal = rows.length === kept.length && rows.every((row, i) => row === kept[i] || JSON.stringify(row) === JSON.stringify(kept[i]));
+    return equal ? kept : (kept = rows);
+  });
+}
 /** `owner-replaced`: a new instance of the same data directory; `owner-moved`: another data directory (Studio issue 590). */
 export type PageTransport = "unavailable" | "available" | "owner-replaced" | "owner-moved";
 export interface HintWatch extends Handle { cool(): void }
@@ -470,9 +480,8 @@ export class ShellboyData {
   private readonly rowSources = signal<ReadonlySet<() => Iterable<string>>>(new Set());
   private stopRowSources?: () => void;
   private heldIdCharge?: RetainedReservation;
-  /** Held IDs not read since they were added. */
+  /** Held IDs whose row no accepted read has brought since they were added or since a resync. */
   private readonly heldUnread = new Set<string>();
-  private heldReadAll = false;
   /** Accepted owner identity for tree focus and reveal, unchanged by transport gaps. */
   readonly sidebarOwner = computed(() => this.session.value.sidebarOwner);
   private readonly threadActionScopeSig = signal(new ThreadActionScope(false));
@@ -701,6 +710,11 @@ export class ShellboyData {
   // ---- tracking ----
 
   readonly awaitingHuman = new PageRun<ThreadSummary>(this, row => row.thread_id, "Invalid human attention continuation");
+  /**
+   * The awaiting read's rows, the same array while a new cut brings equal rows: the folded-parent mark
+   * subscribes to this, so a reread that changes nothing redraws nothing (Studio issue 587).
+   */
+  readonly awaitingRows: ReadonlySignal<readonly ThreadSummary[]> = keepEqualRows(() => this.awaitingHuman.state.value.items);
   private namedReader?: { demand: NamedWatch; receive: (result: unknown, request?: NamedWatch, reset?: boolean) => void };
 
   /** Only the accepted human pager may demand this owner's named extension. */
@@ -764,7 +778,8 @@ export class ShellboyData {
   trackAwaitingHuman(): Handle {
     if (++this.awaitingHumanRefs === 1) {
       if (!this.awaitingHuman.resume()) this.awaitingHuman.observeOwner(this.watchListHints, async (cursor, cancel, lease) => {
-        const out = await this.operations.threadList({ order: "created", limit: PAGE_LIMIT, awaiting: "human", ...(cursor !== undefined && { cursor }) },
+        // The Inbox rule: Core's Inbox has no archive filter, so archived Threads' questions count (Studio issue 587).
+        const out = await this.operations.threadList({ order: "created", limit: PAGE_LIMIT, awaiting: "human", archived: "include", ...(cursor !== undefined && { cursor }) },
           { cancel, retain: { scope: LIST_READ_SCOPE, lease } });
         return out.ok ? { ok: true, value: { page: out.value } } : out;
       });
@@ -1168,7 +1183,10 @@ export class ShellboyData {
     for (const id of this.entries.keys()) jobs.push(this.requestThread(id));
     // An open Thread's row is its own fact, read by ID whether or not a list page holds it.
     if (this.entries.size) jobs.push(this.refresher.request("open-rows"));
-    if (this.heldThreadIdsSig.peek().length) { this.heldReadAll = true; jobs.push(this.refresher.requestFresh("held-rows")); }
+    if (this.heldThreadIdsSig.peek().length) {
+      for (const id of this.heldThreadIdsSig.peek()) this.heldUnread.add(id);
+      jobs.push(this.refresher.requestFresh("held-rows"));
+    }
     return Promise.all(jobs).then(() => undefined);
   }
 
@@ -1307,6 +1325,8 @@ export class ShellboyData {
           // Requalify the open Threads, whose saved settings require an exact row rather than a list page;
           // a row retention removed comes back missing, which the exact read admits.
           if (this.entries.size) void this.refresher.requestFresh("open-rows");
+          // The same hint discards a held read in flight; its IDs stay to read.
+          if (this.heldUnread.size) void this.refresher.requestFresh("held-rows");
         }
         if (keyed) this.deletionHint.value = { ids: f.thread_ids };
         this.invalidateResourceCuts(f.index_changed === true, f.retention_changed === true);
@@ -1847,6 +1867,7 @@ export class ShellboyData {
     if (next.size === prior.length && prior.every(id => next.has(id))) return Promise.resolve();
     const before = new Set(prior);
     for (const id of next) if (!before.has(id)) this.heldUnread.add(id);
+    for (const id of this.heldUnread) if (!next.has(id)) this.heldUnread.delete(id);
     if (!unique.length) { this.heldIdCharge?.release(); this.heldIdCharge = undefined; }
     else if (this.heldIdCharge) this.heldIdCharge.resize(this.idBytes(unique));
     else this.heldIdCharge = this.retainedBudget.reserve(this.idBytes(unique), () => {}, true);
@@ -1855,13 +1876,14 @@ export class ShellboyData {
     return this.heldUnread.size && this.canRead() ? this.refresher.requestFresh("held-rows") : Promise.resolve();
   }
 
-  /** The whole held set after a resync; otherwise only the IDs added since the last read. */
+  /** The held IDs still to read; an ID leaves that set only when a read of its row is accepted. */
   private async readHeldRows(): Promise<void> {
-    const all = this.heldReadAll;
-    this.heldReadAll = false;
-    const ids = this.heldThreadIdsSig.peek().filter(id => all || this.heldUnread.has(id));
-    this.heldUnread.clear();
-    await this.refreshExactRows(ids, this.readQualificationEpoch);
+    const epoch = this.readQualificationEpoch;
+    const ids = this.heldThreadIdsSig.peek().filter(id => this.heldUnread.has(id));
+    for (let start = 0; start < ids.length && epoch === this.readQualificationEpoch; start += PAGE_LIMIT) {
+      const page = ids.slice(start, start + PAGE_LIMIT);
+      if (await this.refreshThreadRows(page)) for (const id of page) this.heldUnread.delete(id);
+    }
   }
 
   private async refreshExactRows(ids: Iterable<string>, epoch: number, current = () => true, missingFence = false): Promise<boolean> {
