@@ -17,7 +17,7 @@ import { expect, it } from "vitest";
  * so one added read can hide behind one removed read in the same file.
  */
 const READS: Record<string, readonly [count: number, reason: string]> = {
-  "ui-core/src/accepted-page.ts": [2, "the shared section owner (subjectState): loading only before the first accepted page"],
+  "ui-core/src/accepted-page.ts": [3, "the shared section owner (subjectState, readSubjectState): loading only before the first accepted page"],
   "ui-core/src/apps.ts": [2, "busy/loading only before the first accepted page or for an explicit refresh"],
   "ui-core/src/branch-compare.ts": [1, "own `stale`: the compared path changed, not a read in flight"],
   "ui-core/src/config.ts": [3, "model picker status is `pending` only when no accepted page serves the current owner (before the first page, after a failed read or an owner change), never during a hint re-read; the editor's own read flag on cancel; configSubjectState: loading only before the first accepted config cut, through subjectState. Writes decide from the last accepted page and Core refuses a stale hash (#532)"],
