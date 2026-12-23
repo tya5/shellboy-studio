@@ -10,7 +10,13 @@ type Child = { slot: HTMLElement; close: () => void; returnFocus: () => HTMLElem
 const modalSelector = 'dialog[data-overlay-modal][open]';
 
 function createOwner() {
-  const layers: (Child & { scope: Element | null })[] = [];
+  type Layer = Child & { scope: Element | null };
+  const layers: Layer[] = [];
+  /** A closed layer's focus goes to its return target, or else to the first stop of its open modal. */
+  const restore = (layer: Layer) => {
+    const scope = layer.scope?.matches(modalSelector) ? layer.scope : null;
+    (visibleFocusTarget(layer.returnFocus()) ?? (scope ? tabStops(scope).find(node => !layer.slot.contains(node)) : null))?.focus();
+  };
   const escape = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented || isImeKeydown(event)) return;
     const target = event.target instanceof Element ? event.target : document.activeElement;
@@ -24,13 +30,15 @@ function createOwner() {
     event.preventDefault();
     event.stopImmediatePropagation();
     active.close();
+    // Before the redraw: a target shown only while its layer is open (a row's menu button) is still visible.
+    restore(active);
   };
   return {
     escape,
     /**
-     * The one place that decides where the focus goes when a layer closes, whoever closed it (Escape, a choice, its
-     * caller): a close that leaves the focus nowhere (the focused control went with the layer) gives it to the layer's
-     * return target, or else to the first stop of its open modal. A focus the person moved elsewhere stays there.
+     * The one owner of where the focus goes when a layer closes, whoever closed it: Escape restores it at once, and
+     * any other close (a choice, its caller) that leaves the focus nowhere restores it when the layer retires. A focus
+     * the person moved elsewhere stays there.
      */
     register(child: Child) {
       const entry = { ...child, scope: child.slot.closest(modalSelector) };
@@ -38,9 +46,7 @@ function createOwner() {
       return () => {
         const index = layers.indexOf(entry);
         if (index !== -1) layers.splice(index, 1);
-        if (document.activeElement && document.activeElement !== document.body) return;
-        const scope = entry.scope?.matches(modalSelector) ? entry.scope : null;
-        (visibleFocusTarget(entry.returnFocus()) ?? (scope ? tabStops(scope).find(node => !entry.slot.contains(node)) : null))?.focus();
+        if (!document.activeElement || document.activeElement === document.body) restore(entry);
       };
     },
     retire(dialog: HTMLDialogElement) {
