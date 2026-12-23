@@ -918,9 +918,16 @@ impl Hub {
                 if session.list
                     && (summaries.is_some() || thread_ids.clone().into_iter().next().is_some())
                 {
-                    session.pending.summaries =
-                        Self::coalesce_summaries(&session.pending, summaries.as_ref());
-                    touched = true;
+                    let merged = Self::coalesce_summaries(&session.pending, summaries.as_ref());
+                    // A contiguous page that changed nothing stays coalesced
+                    // without waking the tab; the next frame carries its span.
+                    let quiet = thread_ids.clone().into_iter().next().is_none()
+                        && summaries
+                            .as_ref()
+                            .is_some_and(|page| page.changes.is_empty() && !page.coverage_lost)
+                        && merged.as_ref().is_some_and(|page| !page.coverage_lost);
+                    session.pending.summaries = merged;
+                    touched |= !quiet;
                 }
                 // If an earlier change for this key is still pending, the tab
                 // can only requalify from the hint, not skip a change.
@@ -1380,6 +1387,59 @@ mod tests {
         assert_eq!((gap.from.as_str(), gap.to.as_str()), ("first", "last"));
         assert!(gap.changes.is_empty());
         assert_eq!(pending.threads.keys().collect::<Vec<_>>(), ["a", "b"]);
+    }
+
+    #[test]
+    fn empty_summary_page_stays_coalesced_without_waking_the_list_tab() {
+        use futures_util::FutureExt;
+        use shellboy_protocol::event_reply::EventChange;
+        let hub = Hub::new();
+        let (tab, _) = hub.register().unwrap();
+        hub.watch(&tab, vec![], true, None).unwrap();
+        while tab.wake.notified().now_or_never().is_some() {}
+        let offer = |from: &str, to: &str, changes: Vec<EventChange>, lost: bool| {
+            let ids: Vec<_> = changes.iter().map(|c| c.thread_id.clone()).collect();
+            hub.apply_events(
+                None,
+                ids.iter().map(String::as_str),
+                None,
+                vec![],
+                EventUpdate {
+                    summaries: Some(SummaryPage {
+                        from: from.into(),
+                        to: to.into(),
+                        changes,
+                        coverage_lost: lost,
+                    }),
+                    ..EventUpdate::default()
+                },
+            );
+        };
+        let woken = || tab.wake.notified().now_or_never().is_some();
+        offer("start", "quiet", vec![], false);
+        offer("quiet", "still", vec![], false);
+        assert!(!woken());
+
+        let change: EventChange =
+            serde_json::from_value(serde_json::json!({"thread_id": "a", "seq": 3})).unwrap();
+        offer("still", "changed", vec![change.clone()], false);
+        assert!(woken());
+        let wire = serde_json::to_value(hub.take(&tab).0.changed().unwrap()).unwrap();
+        assert_eq!(wire["summaries"]["from"], "start");
+        assert_eq!(wire["summaries"]["to"], "changed");
+        assert_eq!(wire["summaries"]["changes"], serde_json::json!([change]));
+
+        // A page that loses coverage, alone or by a gap, is news and wakes the tab.
+        offer("changed", "lost", vec![], true);
+        assert!(woken());
+        hub.take(&tab);
+        offer("next", "quiet", vec![], false);
+        assert!(!woken());
+        offer("elsewhere", "gap", vec![], false);
+        assert!(woken());
+        let page = hub.take(&tab).0.summaries.unwrap();
+        assert!(page.coverage_lost);
+        assert_eq!((page.from.as_str(), page.to.as_str()), ("next", "gap"));
     }
 
     #[test]
