@@ -237,7 +237,9 @@ describe("the Inbox over a disconnect and a Core restart", () => {
   }
   const actions = (el: HTMLElement, model: AppModel) => [model.t.value("inbox.answerResume"), model.t.value("work.cancel")]
     .map(label => buttons(el).find(b => b.textContent?.trim() === label)!);
-  const answerBlocked = (el: HTMLElement, model: AppModel) => actions(el, model).every(b => b.disabled || b.getAttribute("aria-disabled") === "true");
+  // Every blocked state is aria-disabled, never native disabled, so a focused action keeps the focus (Studio issue 590).
+  const answerBlocked = (el: HTMLElement, model: AppModel) => actions(el, model).every(b => !b.disabled && b.getAttribute("aria-disabled") === "true");
+  const answerFree = (el: HTMLElement, model: AppModel) => actions(el, model).every(b => !b.disabled && !b.hasAttribute("aria-disabled"));
   // The connection is one fact with one visible place, the status bar: the actions name it and add no caption,
   // so their boxes do not move (Studio issue 590).
   const captions = (el: HTMLElement) => el.querySelectorAll(".q .btn-with-reason > :not(button)").length;
@@ -248,8 +250,10 @@ describe("the Inbox over a disconnect and a Core restart", () => {
   it("keeps the questions, the other recipients and the typed answer, with Answer disabled until the new owner's first page", async () => {
     const { model, t, db, el, box } = await open();
     try {
-      expect(answerBlocked(el, model)).toBe(false);
+      expect(answerFree(el, model)).toBe(true);
       expect(captions(el)).toBe(0);
+      const [answer] = actions(el, model);
+      answer!.focus();
       act(() => { t.drop(); });
       expect(el.querySelector("textarea")).toBe(box);
       expect(box.value).toBe("half-written");
@@ -272,14 +276,46 @@ describe("the Inbox over a disconnect and a Core restart", () => {
       expect(youBusy(el, model)).toBe(true);
       expect(captions(el)).toBe(0);
       expect(claudeShown(el)).toBe(true);
+      expect(actions(el, model)[0]).toBe(answer);
+      expect(document.activeElement).toBe(answer);
       db.answered.add(page.id);
       await act(async () => { const out = db.answer(page); if (out.ok) t.ok(page.id, out.result); await settle(t, db); });
-      expect(answerBlocked(el, model)).toBe(false);
+      expect(answerFree(el, model)).toBe(true);
       expect(youBusy(el, model)).toBe(false);
       expect(captions(el)).toBe(0);
+      expect(document.activeElement).toBe(answer);
       expect(el.querySelector("textarea")).toBe(box);
       expect(box.value).toBe("half-written");
       expect(rows(el).find(row => row.textContent?.includes("Question 1"))?.getAttribute("aria-current")).toBe("true");
+    } finally { model.dispose(); }
+  });
+
+  it("names a failed first page from its failure line, whose Retry reads the page again and frees the actions", async () => {
+    const { model, t, db, el, box } = await open();
+    try {
+      act(() => { t.drop(); });
+      respondAsOwner(t, db, call => !human(call));
+      const failed = t.request("message.list", human);
+      act(() => { t.open(); t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: owner("i2") }); });
+      const first = await failed;
+      await act(async () => { db.answered.add(first.id); t.ownerError(first.id, "busy", "Core is busy"); await settle(t, db); });
+      const failure = model.t.value("inbox.refreshFailed");
+      expect(answerBlocked(el, model)).toBe(true);
+      expect(youBusy(el, model)).toBe(false);
+      expect(captions(el)).toBe(0);
+      expect(described(el, model)).toEqual([failure, failure]);
+      expect(rows(el)).toHaveLength(2);
+      expect(box.value).toBe("half-written");
+      const retry = buttons(el).find(b => b.textContent === model.t.value("action.retry"))!;
+      const again = t.request("message.list", human);
+      act(() => { retry.click(); });
+      const page = await again;
+      db.answered.add(page.id);
+      await act(async () => { const out = db.answer(page); if (out.ok) t.ok(page.id, out.result); await settle(t, db); });
+      expect(answerFree(el, model)).toBe(true);
+      expect(buttons(el).some(b => b.textContent === model.t.value("action.retry"))).toBe(false);
+      expect(captions(el)).toBe(0);
+      expect(box.value).toBe("half-written");
     } finally { model.dispose(); }
   });
 

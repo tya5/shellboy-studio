@@ -31,7 +31,7 @@ export function QuestionCard(props: { id: string; label?: string | undefined; wa
       {props.error ? <div role="alert">{props.error}</div> : null}
       <div class="acts">
         {props.extra}
-        <Button variant="primary" disabled={props.busy || props.textControl?.blocked || answer.trim() === ""} reasonSlot={props.reasonSlot} disabledReason={props.disabledReason ?? (empty ? props.emptyReason : undefined)} blockedBy={empty ? undefined : props.blockedBy} onClick={() => props.onAnswer(answer)}>
+        <Button variant="primary" disabled={empty} aria-disabled={props.busy || props.textControl?.blocked || undefined} reasonSlot={props.reasonSlot} disabledReason={props.disabledReason ?? (empty ? props.emptyReason : undefined)} blockedBy={empty ? undefined : props.blockedBy} onClick={() => props.onAnswer(answer)}>
           {props.submitLabel}
         </Button>
       </div>
