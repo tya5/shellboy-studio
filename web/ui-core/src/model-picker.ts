@@ -12,7 +12,7 @@ type Receipt = { scope: PickerScope };
 type ConfigStatus = ReturnType<ConfigEditor["loadedConnections"]>["status"];
 type Demand = { owner: OwnerView; qualified: boolean; configStatus: ConfigStatus; definitions: ReadonlyMap<string, string>; kinds: Kinds };
 type ListReceipt = Receipt & { connection: string; definition: string; kind: "agent" | "http" };
-type CatalogueError = string | { connection: string; reason: "agentConnection.checkUnavailable" | "agentConnection.unsupportedProtocol" };
+type CatalogueError = string | { reason: "agentConnection.checkUnavailable" | "agentConnection.unsupportedProtocol" };
 type ListingOutcome = { ids: string[] } | { error: CatalogueError };
 /** `retained` is the last accepted list for this definition; it stays shown until this opening's answer replaces it. */
 type Listing = { receipt: ListReceipt; retained?: readonly string[] | undefined; outcome?: ListingOutcome; provisional?: boolean };
@@ -22,9 +22,14 @@ type Settings = NonNullable<ReturnType<ThreadHandle["captureSavedSettings"]>>;
 type Discovery = { receipt: ListReceipt; phase: "check" | "catalogue" | ListingOutcome };
 type Kinds = ReadonlyMap<string, "agent" | "http">;
 type SubmitError = { kind: "changed" | "unavailable" } | { kind: "owner"; message: string };
-type View = { open: boolean; thread: string; choices: Choice[]; catalogErrors: CatalogueError[]; loading: boolean; error?: SubmitError | undefined };
+/** One configured connection's model list as both pickers read it (#589). A re-read of an accepted list is not a state. */
+export type ConnectionCatalogue = { readonly connection: string; readonly kind: "agent" | "http" | undefined } & (
+  | { readonly state: "waiting" | "checking" }
+  | { readonly state: "listed"; readonly models: readonly string[] }
+  | { readonly state: "failed"; readonly error: CatalogueError; readonly models?: readonly string[] | undefined });
+type View = { open: boolean; thread: string; connections: readonly ConnectionCatalogue[]; error?: SubmitError | undefined };
 export type PickerState = { accepted?: AcceptedLists | undefined; session?: Receipt | undefined; listings?: ReadonlyMap<string, Listing>; discovery?: Discovery | undefined; selectedConnection?: string | null | undefined; write?: Receipt | undefined; view: View };
-export const closedPicker: PickerState = { view: { open: false, thread: "", choices: [], catalogErrors: [], loading: false } };
+export const closedPicker: PickerState = { view: { open: false, thread: "", connections: [] } };
 type Event = { type: "accepted"; demand: Demand; connection: string; definition: string; ids: readonly string[] } | { type: "scope"; scope: PickerScope | undefined } | { type: "open"; scope: PickerScope } | { type: "close" }
   | { type: "list"; scope: PickerScope | undefined; demand: Demand; settings?: Settings | undefined }
   | { type: "listed"; scope: PickerScope | undefined; receipt: ListReceipt; demand: Demand; outcome: ListingOutcome; settings?: Settings | undefined }
@@ -60,6 +65,20 @@ function unconfirmed(kind: "agent" | "http" | undefined, outcome: { ids: readonl
   return kind === "agent" && "ids" in outcome && !outcome.ids.length;
 }
 
+function connectionCatalogue(connection: string, kind: "agent" | "http" | undefined, { outcome, provisional, retained, check }: Pick<Listing, "outcome" | "provisional" | "retained"> & { check?: "running" | "undecided" | undefined }): ConnectionCatalogue {
+  if (outcome && "error" in outcome) return { connection, kind, state: "failed", error: outcome.error, models: retained };
+  const models = outcome && !(provisional && (retained || check)) ? outcome.ids : retained;
+  return models ? { connection, kind, state: "listed", models } : { connection, kind, state: check === "running" ? "checking" : "waiting" };
+}
+
+/** The pairs a person can choose. An agent that declares no model is one choice without a model. */
+export function modelChoices(connections: readonly ConnectionCatalogue[]): Choice[] {
+  return connections.flatMap(entry => {
+    const models = "models" in entry ? entry.models : undefined;
+    return (models && !models.length && entry.kind === "agent" ? [""] : models ?? []).map(model => ({ connection: entry.connection, model }));
+  });
+}
+
 function listState(previous: PickerState, listings: ReadonlyMap<string, Listing>, demand: Demand, settings: Settings | undefined): PickerState {
   const selectedConnection = settings ? settings.connection ?? null : previous.selectedConnection;
   const selected = selectedConnection ? listings.get(selectedConnection) : undefined;
@@ -70,21 +89,16 @@ function listState(previous: PickerState, listings: ReadonlyMap<string, Listing>
     listings = new Map(listings).set(receipt.connection, { receipt, retained: selected?.retained, outcome: normalizeOutcome(phase, "agent") });
     discovery = undefined;
   }
-  const choices: Choice[] = [], catalogErrors: CatalogueError[] = [];
-  const fresh = new Map<string, readonly string[]>();
-  let loading = false;
+  const fresh = new Map<string, readonly string[]>(), connections: ConnectionCatalogue[] = [];
   for (const [connection, { outcome, provisional, retained }] of [...listings].sort(([a], [b]) => a.localeCompare(b))) {
     const kind = demand.kinds.get(connection);
-    const discovering = provisional && connection === selectedConnection;
-    if (outcome && "error" in outcome) catalogErrors.push(outcome.error);
-    else if (outcome && kind && !provisional) fresh.set(connection, outcome.ids);
-    // Without a kept list, a connection the Thread does not use shows its provisional answer as one connection row.
-    const provisionalIds = provisional && !discovering && selectedConnection !== undefined && outcome && "ids" in outcome ? outcome.ids : undefined;
-    const ids = fresh.get(connection) ?? retained ?? provisionalIds;
-    if (ids && kind) for (const model of kind === "agent" && !ids.length ? [""] : ids) choices.push({ connection, model });
-    else if (!outcome || discovering) loading = true;
+    if (!kind) continue;
+    if (outcome && "ids" in outcome && !provisional) fresh.set(connection, outcome.ids);
+    // Only the Thread's own agent is checked; until its settings are read, that is not decided.
+    const check = !provisional ? undefined : selectedConnection === undefined ? "undecided" : connection === selectedConnection ? "running" : undefined;
+    connections.push(connectionCatalogue(connection, kind, { outcome, provisional, retained, check }));
   }
-  return { ...previous, accepted: acceptLists(previous.accepted, demand, fresh), listings, discovery, selectedConnection, view: { ...previous.view, choices, catalogErrors, loading } };
+  return { ...previous, accepted: acceptLists(previous.accepted, demand, fresh), listings, discovery, selectedConnection, view: { ...previous.view, connections } };
 }
 
 function discoveryQualified(ticket: Discovery, demand: Demand, settings: Settings | undefined) {
@@ -104,7 +118,7 @@ function normalizeOutcome(outcome: ListingOutcome, kind: "agent" | "http" | unde
 }
 
 function hasChoice(view: View, choice: Choice) {
-  return view.choices.some(row => row.connection === choice.connection && row.model === choice.model);
+  return modelChoices(view.connections).some(row => row.connection === choice.connection && row.model === choice.model);
 }
 
 export function transitionModelPicker(previous: PickerState, event: Event): { state: PickerState; write?: { receipt: Receipt; thread: string; changes: Changes; target: WriteTarget } } {
@@ -113,7 +127,7 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
     : { ...previous, accepted: acceptLists(accepted, event.demand, new Map([[event.connection, event.ids]])) } };
   if (event.type === "open") return { state: { accepted, session: { scope: event.scope }, view: { ...closedPicker.view, open: true, thread: event.scope.handle.threadId } } };
   if (event.type === "close" || previous.session && !sameScope(previous.session.scope, event.scope)) {
-    return { state: previous.session ? { accepted, view: { ...previous.view, open: false, choices: [], catalogErrors: [] } } : previous };
+    return { state: previous.session ? { accepted, view: { ...previous.view, open: false, connections: [] } } : previous };
   }
   const { view, session } = previous;
   if (!session) return { state: previous };
@@ -181,7 +195,7 @@ type PickerHandle = Pick<ThreadHandle, "threadId" | "captureSavedSettings" | "sa
 type Inputs = { route: ReadonlySignal<Route>; handle: ReadonlySignal<PickerHandle | undefined>; selected: ReadonlySignal<string | undefined> };
 type Data = Pick<ShellboyData, "owner" | "connection" | "capabilities"> & { operations: Pick<Operations, "modelList" | "setThreadModel" | "agentConnectionTest"> };
 /** The Settings side of the shared model lists; the caller adds its configured pair and owns saving. */
-export type ModelBrowse = { readonly view: ReadonlySignal<{ choices: readonly Choice[]; errors: readonly string[]; loading: boolean }>; observe(): () => void };
+export type ModelBrowse = { readonly view: ReadonlySignal<readonly ConnectionCatalogue[]>; observe(): () => void };
 export class ModelPicker {
   private readonly state = signal(closedPicker);
   private readonly loaded = computed(() => {
@@ -213,9 +227,9 @@ export class ModelPicker {
   private readonly submitBlocked = computed(() => !this.data.capabilities.value.includes("thread.settings") ? "thread.readOnly" as const : undefined);
   readonly view = computed(() => {
     const state = this.state.value, demand = this.demand.value;
-    const choices = !demand.qualified ? state.view.choices : state.view.choices.filter(row =>
-      state.listings?.get(row.connection)?.receipt.definition === demand.definitions.get(row.connection));
-    return { ...state.view, choices, submitBlocked: state.write ? "activity.actionPending" as const : this.submitBlocked.value, kinds: demand.kinds, qualified: demand.qualified, configStatus: demand.configStatus };
+    const connections = !demand.qualified ? state.view.connections : state.view.connections.filter(({ connection }) =>
+      state.listings?.get(connection)?.receipt.definition === demand.definitions.get(connection));
+    return { ...state.view, connections, submitBlocked: state.write ? "activity.actionPending" as const : this.submitBlocked.value, kinds: demand.kinds, qualified: demand.qualified, configStatus: demand.configStatus };
   });
   private readonly session = computed(() => this.state.value.session);
   private readonly requests = new Map<ListReceipt, Cancel>();
@@ -299,17 +313,10 @@ export class ModelPicker {
     return {
       view: computed(() => {
         const demand = this.demand.value, { accepted } = this.state.value, answers = reads.value;
-        const choices: Choice[] = [], errors: string[] = [];
-        let loading = false;
-        for (const connection of names()) {
-          const outcome = answers.get(connection)?.outcome;
-          if (outcome && "error" in outcome && typeof outcome.error === "string") errors.push(outcome.error);
-          const kept = acceptedIds(accepted, demand, connection);
-          const ids = outcome && "ids" in outcome && !(kept && unconfirmed(demand.kinds.get(connection), outcome)) ? outcome.ids : kept;
-          if (ids) for (const model of ids) choices.push({ connection, model });
-          else if (!outcome) loading = true;
-        }
-        return { choices, errors, loading };
+        return names().map(connection => {
+          const outcome = answers.get(connection)?.outcome, kind = demand.kinds.get(connection);
+          return connectionCatalogue(connection, kind, { outcome, provisional: outcome && unconfirmed(kind, outcome), retained: acceptedIds(accepted, demand, connection) });
+        });
       }),
       observe: () => {
         const stop = effect(() => {
@@ -334,8 +341,8 @@ export class ModelPicker {
   }
   private listingOutcome(receipt: Pick<ListReceipt, "connection">, out: Awaited<ReturnType<Operations["modelList"]>>): ListingOutcome {
     const { connection } = receipt;
-    return !out.ok ? { error: `${connection}: ${out.error.message}` }
-      : out.value.connection !== connection ? { error: `${connection}: invalid model catalog identity` }
+    return !out.ok ? { error: out.error.message }
+      : out.value.connection !== connection ? { error: "invalid model catalog identity" }
       : { ids: out.value.models };
   }
   private syncDiscovery() {
@@ -363,9 +370,9 @@ export class ModelPicker {
     let next: Discovery["phase"] | "unsent";
     if (phase === "check") {
       const check = await this.data.operations.agentConnectionTest(connection, hooks);
-      next = classifyDiscoveryDispatch(sent, check, check => !check.ok ? { error: `${connection}: ${check.error.message}` }
-        : !check.value.launchable ? { error: { connection, reason: "agentConnection.checkUnavailable" } }
-        : !check.value.protocolSupported ? { error: { connection, reason: "agentConnection.unsupportedProtocol" } } : "catalogue");
+      next = classifyDiscoveryDispatch(sent, check, check => !check.ok ? { error: check.error.message }
+        : !check.value.launchable ? { error: { reason: "agentConnection.checkUnavailable" } }
+        : !check.value.protocolSupported ? { error: { reason: "agentConnection.unsupportedProtocol" } } : "catalogue");
     } else {
       const listing = await this.data.operations.modelList({ thread_id: scope.handle.threadId, connection }, { ...hooks, cancel });
       next = classifyDiscoveryDispatch(sent, listing, reply => this.listingOutcome(discovery.receipt, reply));

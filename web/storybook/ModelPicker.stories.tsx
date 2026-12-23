@@ -5,6 +5,7 @@ import { ModelPickerView } from '../designs/console/system/components/ModelPicke
 import { ConnectionModelList, ModelChooser } from '../designs/console/system/components/ModelPicker/ConnectionModelList';
 import { OverlayHost } from '../designs/console/system/components/OverlayHost';
 import { translator } from '../ui-core/src/i18n';
+import type { ConnectionCatalogue } from '../ui-core/src/model-picker';
 
 function PickerStage({ children }: { children: ComponentChildren }) {
   // The desktop popup opens above the trigger, as it does in the composer dock.
@@ -15,6 +16,7 @@ export default meta;
 type Story = StoryObj;
 const t = translator('en');
 const models = [{ connection: 'Local', model: 'Small' }, { connection: 'Local', model: 'A longer model identifier for workspace reasoning' }, { connection: 'Agent', model: 'Thread specialist' }] as const;
+const listed: readonly ConnectionCatalogue[] = [{ connection: 'Local', kind: 'http', state: 'listed', models: ['Small', 'A longer model identifier for workspace reasoning'] }, { connection: 'Agent', kind: 'agent', state: 'listed', models: ['Thread specialist'] }];
 const kinds = new Map([['Local', 'http'], ['Agent', 'agent']] as const);
 const noop = () => {};
 
@@ -23,7 +25,7 @@ function ComposerPicker({ state }: { state: 'ready' | 'closed' | 'loading' | 'em
   const [choice, select] = useState<(typeof models)[number] | { connection: string; model: string }>(models[0]);
   const [effort, setEffort] = useState('medium');
   return <ModelPickerView t={t} picker={{ open, qualified: true, configStatus: state === 'unavailable' ? 'unavailable' : 'ready', kinds,
-    choices: state === 'loading' || state === 'empty' ? [] : [...models], loading: state === 'loading', catalogErrors: [],
+    connections: state === 'loading' ? [{ connection: 'Local', kind: 'http', state: 'waiting' }] : state === 'empty' ? [] : listed,
     error: state === 'refused' ? { kind: 'owner', message: 'The owner refused the requested model.' } : undefined }}
     details={{ ...choice, effort }} disabled={state === 'blocked'} disabledReason="Thread settings are not ready."
     onToggle={() => setOpen(!open)} onClose={() => setOpen(false)} onSelect={select}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { details } from "../../data/test/harness";
 import { signalArrival } from "../../test-support/signal-arrival";
-import { closedPicker, transitionModelPicker, type PickerScope } from "../src/model-picker";
+import { closedPicker, transitionModelPicker, type PickerScope, modelChoices } from "../src/model-picker";
 import { fixtureModel } from "./fixture";
 
 const capabilities = ["thread.settings", "config.edit"];
@@ -21,7 +21,7 @@ async function pickerFixture() {
     } });
   await signalArrival(() => f.model.handle.value?.savedSettings.value?.model === "before" || undefined).promise;
   f.model.openModelPicker();
-  await signalArrival(() => f.model.modelPicker.value.choices.some(row => row.model === "next") || undefined).promise;
+  await signalArrival(() => modelChoices(f.model.modelPicker.value.connections).some(row => row.model === "next") || undefined).promise;
   return { ...f, hold: (held: boolean) => { holdDetails = held; } };
 }
 
@@ -160,23 +160,23 @@ describe("accepted lists across openings (#589)", () => {
   type State = ReturnType<typeof listed>;
   const reopen = (state: State, next = demand({ provider: "http" }), at = scope) => {
     const closed = transitionModelPicker(state, { type: "close" }).state;
-    expect(closed.view.choices).toEqual([]);
+    expect(closed.view.connections).toEqual([]);
     return transitionModelPicker(transitionModelPicker(closed, { type: "open", scope: at }).state, { type: "list", scope: at, demand: next, settings }).state;
   };
   const answer = (state: State, outcome: { ids: string[] } | { error: string }) => transitionModelPicker(state,
     { type: "listed", scope, demand: demand({ provider: "http" }), receipt: state.listings!.get("provider")!.receipt, settings, outcome }).state;
-  const shown = (state: State) => ({ rows: state.view.choices.map(row => row.model), loading: state.view.loading, errors: state.view.catalogErrors });
+  const shown = (state: State) => ({ rows: modelChoices(state.view.connections).map(row => row.model), states: state.view.connections.map(entry => entry.state) });
 
   it("shows the accepted rows at once and replaces them when the new answer arrives", () => {
     const reopened = reopen(listed());
-    expect(shown(reopened)).toEqual({ rows: ["next"], loading: false, errors: [] });
+    expect(shown(reopened)).toEqual({ rows: ["next"], states: ["listed"] });
     expect(reopened.listings!.get("provider")!.outcome).toBeUndefined();
-    expect(shown(answer(reopened, { ids: ["later"] }))).toEqual({ rows: ["later"], loading: false, errors: [] });
-    expect(shown(answer(reopened, { error: "refused" }))).toEqual({ rows: ["next"], loading: false, errors: ["refused"] });
+    expect(shown(answer(reopened, { ids: ["later"] }))).toEqual({ rows: ["later"], states: ["listed"] });
+    expect(shown(answer(reopened, { error: "refused" }))).toEqual({ rows: ["next"], states: ["failed"] });
   });
 
   it("drops them for a replaced definition, a removed connection and another Core instance", () => {
-    const empty = { rows: [], loading: true, errors: [] };
+    const empty = { rows: [], states: ["waiting"] };
     expect(shown(reopen(listed(), { ...demand({ provider: "http" }), definitions: new Map([["provider", "replaced"]]) }))).toEqual(empty);
     expect(shown(reopen(reopen(listed(), demand({ other: "http" }))))).toEqual(empty);
     const other = { ...owner, info: { ...owner.info, instance_id: "i2" } };
@@ -193,8 +193,9 @@ describe("accepted lists across openings (#589)", () => {
     const http = thread("http-thread", "alpha"), agent = thread("agent-thread", "robot");
 
     const inHttp = robot(open(closedPicker, http), http, []);
-    expect(inHttp.view.choices).toEqual([{ connection: "robot", model: "" }]);
-    expect(shown(open(inHttp, agent))).toEqual({ rows: [], loading: true, errors: [] });
+    expect(modelChoices(inHttp.view.connections)).toEqual([{ connection: "robot", model: "" }]);
+    expect(shown(open(inHttp, agent))).toEqual({ rows: [], states: ["waiting", "waiting"] });
+    expect(shown(robot(open(inHttp, agent), agent, []))).toEqual({ rows: [], states: ["waiting", "checking"] });
 
     const kept = robot(open(closedPicker, http), http, ["Sonnet"]);
     const reread = robot(open(kept, http), http, []);
@@ -212,7 +213,7 @@ describe("accepted lists across openings (#589)", () => {
     expect(checking.discovery?.phase).toBe("check");
     expect(shown(checking).rows).toEqual(["Zulu", "Alpha"]);
     const refused = transitionModelPicker(checking, { type: "discovered", scope, demand: agent, discovery: checking.discovery!, settings, outcome: { error: "refused" } }).state;
-    expect(shown(refused)).toEqual({ rows: ["Zulu", "Alpha"], loading: false, errors: ["refused"] });
+    expect(shown(refused)).toEqual({ rows: ["Zulu", "Alpha"], states: ["failed"] });
     expect(transitionModelPicker(closedPicker, { type: "accepted", demand: agent, connection: "provider", definition: "old", ids: ["stale"] }).state).toBe(closedPicker);
   });
 });

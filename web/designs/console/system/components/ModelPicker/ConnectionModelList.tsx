@@ -1,12 +1,17 @@
-import { isImeKeydown } from "../../../../../ui-core/src";
+import { isImeKeydown, type Translate } from "../../../../../ui-core/src";
+import type { ConnectionCatalogue } from "../../../../../ui-core/src/model-picker";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { LoadingRows } from "../LoadingRows";
 import { PickerChoice } from "./PickerChoice";
 import { MonitorPopover } from "../MonitorPopover";
 import { Field } from "../Field";
+import { Notice } from "../Notice";
 
 export type ConnectionModel = { connection: string; model: string };
+export const isReading = ({ state }: ConnectionCatalogue) => state === "waiting" || state === "checking";
+export const catalogueNotices = (connections: readonly ConnectionCatalogue[], t: Translate) => connections.flatMap(entry => entry.state === "failed"
+  ? [<Notice key={entry.connection} tone="bad">{`${entry.connection}: ${typeof entry.error === "string" ? entry.error : t(entry.error.reason)}`}</Notice>] : []);
 export const modelLabel = ({ connection, model }: ConnectionModel) => model ? `${connection} / ${model}` : connection;
 
 /** A filtered list of complete choices, independent of the operation that uses them. */

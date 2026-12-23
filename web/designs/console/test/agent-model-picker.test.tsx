@@ -20,10 +20,10 @@ it("filters declared agent rows in the shared picker and follows accepted select
   const onCommitId = vi.fn<Props["onCommitId"]>();
   const onEffort = vi.fn<Props["onEffort"]>();
   const t = translator("en");
-  const catalogue = signal<Props["picker"]["choices"]>([]);
+  const catalogue = signal<Props["picker"]["connections"]>([{ connection: "team-api", kind: "http", state: "waiting" }]);
   const status = signal<Props["picker"]["configStatus"]>("unavailable");
   const kinds = signal<Props["picker"]["kinds"]>(new Map());
-  const Picker = () => <ModelPickerView t={t} picker={{ open: open.value, qualified: status.value === "ready", configStatus: status.value, choices: catalogue.value, kinds: kinds.value, loading: !catalogue.value.length, catalogErrors: [] }}
+  const Picker = () => <ModelPickerView t={t} picker={{ open: open.value, qualified: status.value === "ready", configStatus: status.value, connections: catalogue.value, kinds: kinds.value }}
     details={details.value} disabled={false} disabledReason="" onToggle={() => { open.value = !open.peek(); }}
     onClose={() => { open.value = false; }} onSelect={onSelect} onCommitId={onCommitId} onEffort={onEffort} onThreadSettings={() => {}} />;
   document.body.append(host);
@@ -78,9 +78,9 @@ it("filters declared agent rows in the shared picker and follows accepted select
   act(() => trigger.click());
   search = host.querySelector<HTMLInputElement>(`input[aria-label="${t("model.search")}"]`)!;
   act(() => { catalogue.value = [
-    { connection: "team-api", model: "Example" },
-    { connection: "claude-local", model: "Sonnet" }, { connection: "claude-local", model: "Haiku" },
-    { connection: "custom-local", model: "" },
+    { connection: "team-api", kind: "http", state: "listed", models: ["Example"] },
+    { connection: "claude-local", kind: "agent", state: "listed", models: ["Sonnet", "Haiku"] },
+    { connection: "custom-local", kind: "agent", state: "listed", models: [] },
   ]; });
   expect(document.activeElement).toBe(search);
   expect(row("team-api / Example")?.getAttribute("aria-pressed")).toBe("true");
