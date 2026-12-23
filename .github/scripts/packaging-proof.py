@@ -68,17 +68,19 @@ def proof(api, repo, repository_id, sha, *, dispatch_only):
     root = f"repos/{repo}/actions"
     for run in api(f"{root}/workflows/ci.yml/runs?head_sha={sha}&status=success&per_page=100", "workflow_runs"):
         if (run.get("head_sha") != sha or not successful(run) or run.get("event") not in events
-                or (run.get("head_repository") or {}).get("id") != repository_id or run.get("run_attempt") != 1):
+                or (run.get("head_repository") or {}).get("id") != repository_id):
             continue
-        run_id = run["id"]
-        jobs = api(f"{root}/runs/{run_id}/attempts/1/jobs?per_page=100", "jobs")
+        # The run's current attempt lists every job, also those a rerun of the others kept
+        # (a macOS job without a runner is cancelled and can only complete in a rerun).
+        run_id, attempt = run["id"], run["run_attempt"]
+        jobs = api(f"{root}/runs/{run_id}/attempts/{attempt}/jobs?per_page=100", "jobs")
         if not required_passed(jobs, CHECKS | OWNERS):
             continue
         # The same immutable Studio SHA determines the pin. The owner job verifies that
         # pin against its Core checkout and lock before running the integration suite.
         if all(required_passed(job.get("steps", []), {CORE_STEP, SUITE_STEP})
                for job in jobs if job["name"] in OWNERS):
-            return run_id
+            return run_id, attempt
     raise ValueError("No successful exact-SHA three-OS Checks and owner acceptance proof")
 
 
@@ -111,8 +113,8 @@ def main():
         print(f"Published Services tag: {services_tag}")
         print(f"Published Core tag: {core_tag}")
     repo = os.environ["GITHUB_REPOSITORY"]
-    run_id = proof(api, repo, int(os.environ["REPOSITORY_ID"]), sha, dispatch_only=args.candidate)
-    receipt = f"Reused Checks https://github.com/{repo}/actions/runs/{run_id} attempt 1; Studio {sha}; Core {pin}"
+    run_id, attempt = proof(api, repo, int(os.environ["REPOSITORY_ID"]), sha, dispatch_only=args.candidate)
+    receipt = f"Reused Checks https://github.com/{repo}/actions/runs/{run_id} attempt {attempt}; Studio {sha}; Core {pin}"
     print(receipt)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         print(receipt, file=summary)

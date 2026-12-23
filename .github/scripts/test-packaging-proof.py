@@ -112,20 +112,27 @@ class ProofTests(unittest.TestCase):
             if key == "workflow_runs":
                 self.assertIn(f"workflows/ci.yml/runs?head_sha={SHA}", path)
                 return [self.run_record]
-            self.assertIn("runs/5/attempts/1/jobs", path)
+            self.assertIn(f"runs/5/attempts/{self.run_record['run_attempt']}/jobs", path)
             return self.jobs
         return P["proof"](api, REPO, 2, SHA, dispatch_only=dispatch_only)
 
     def test_requires_eligible_run(self):
-        self.assertEqual(self.proof(), 5)
+        self.assertEqual(self.proof(), (5, 1))
         original = self.run_record.copy()
         for changes in ({"head_sha": "b" * 40}, {"status": "in_progress"}, {"conclusion": "failure"},
-                        {"head_repository": {"id": 3}}, {"run_attempt": 2}, {"event": "pull_request"}):
+                        {"head_repository": {"id": 3}}, {"event": "pull_request"}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 self.run_record = original | changes
                 self.proof()
         self.run_record = original | {"event": "push"}
-        self.assertEqual(self.proof(dispatch_only=False), 5)
+        self.assertEqual(self.proof(dispatch_only=False), (5, 1))
+        with self.assertRaises(ValueError):
+            self.proof()
+
+    def test_a_rerun_counts_only_when_its_own_attempt_is_complete(self):
+        self.run_record["run_attempt"] = 3
+        self.assertEqual(self.proof(), (5, 3))
+        self.jobs[0]["conclusion"] = "cancelled"
         with self.assertRaises(ValueError):
             self.proof()
 
