@@ -14,6 +14,9 @@ const OWNERS = {
 };
 /** The data store declares the pages. */
 const PROVIDER = "data/src/store.ts";
+/** The by-ID row cache is not a list either: outside its owners a lookup by ID is the only use. */
+const CACHE = new Set(["threadRows", "rowById"]);
+const CACHE_OWNERS = new Set([PROVIDER, "ui-core/src/model.ts"]);
 
 /** Reads of a listed page: property or element access and destructuring. A call is the owner RPC `threadList(...)`. */
 export function listedPageReads(file, text) {
@@ -27,6 +30,31 @@ export function listedPageReads(file, text) {
     if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
       const name = node.propertyName ?? node.name;
       if (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) add(name, name.text);
+    }
+    ts.forEachChild(node, visit);
+  })(source);
+  return found;
+}
+
+/** Uses of the by-ID cache other than `X.threadRows.value.get(id)` / `.has(id)` (or `.peek()`). */
+export function cacheScans(file, text) {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const found = [];
+  const add = (node, name) => found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1} ${name}`);
+  const lookup = node => {
+    let read = node.parent;
+    if (!ts.isPropertyAccessExpression(read) || read.expression !== node) return false;
+    if (read.name.text === "peek" && ts.isCallExpression(read.parent) && read.parent.expression === read) read = read.parent;
+    else if (read.name.text !== "value") return false;
+    const method = read.parent;
+    return ts.isPropertyAccessExpression(method) && method.expression === read && ["get", "has"].includes(method.name.text)
+      && ts.isCallExpression(method.parent) && method.parent.expression === method;
+  };
+  (function visit(node) {
+    if (ts.isPropertyAccessExpression(node) && CACHE.has(node.name.text) && !lookup(node)) add(node.name, node.name.text);
+    if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+      const name = node.propertyName ?? node.name;
+      if ((ts.isIdentifier(name) || ts.isStringLiteralLike(name)) && CACHE.has(name.text)) add(name, name.text);
     }
     ts.forEachChild(node, visit);
   })(source);
@@ -47,8 +75,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const owned = new Set([PROVIDER, ...Object.values(OWNERS).flat()]);
   const stray = ["data/src", "ui-core/src", "designs", "app"].flatMap(dir => [...sources(web, dir)])
     .filter(file => !owned.has(file)).flatMap(file => listedPageReads(file, readFileSync(new URL(file, web), "utf8")));
-  if (stray.length) {
-    console.error(`Only the sidebar and the remote Thread list may read the listed pages (Studio issue 587):\n${stray.join("\n")}`);
-    process.exit(1);
-  }
+  const files = ["data/src", "ui-core/src", "designs", "app"].flatMap(dir => [...sources(web, dir)]);
+  const scans = files.filter(file => !CACHE_OWNERS.has(file)).flatMap(file => cacheScans(file, readFileSync(new URL(file, web), "utf8")));
+  if (stray.length) console.error(`Only the sidebar and the remote Thread list may read the listed pages (Studio issue 587):\n${stray.join("\n")}`);
+  if (scans.length) console.error(`Outside the store and model.ts, the by-ID row cache is only looked up by ID (Studio issue 587):\n${scans.join("\n")}`);
+  if (stray.length || scans.length) process.exit(1);
 }

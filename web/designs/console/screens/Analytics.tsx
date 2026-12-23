@@ -178,7 +178,7 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
   const t = model.t.value;
   const i = model.insights;
   const walk = i.byThread.state.value;
-  const threadRows = model.rowById.value;
+  const rowOf = (id: string) => model.rowById.value.get(id);
   const [limit, setLimit] = useState(25);
   const [choice, choose] = useState(0);
   const [details, setDetails] = useState(false);
@@ -188,7 +188,7 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const metric = RANK_METRICS[choice]!;
   const included: readonly number[] = metric.parts;
-  const nameOf = (key: string) => threadRows.get(key)?.summary.title || key;
+  const nameOf = (key: string) => rowOf(key)?.summary.title || key;
   const rows = [...walk.groups.values()].map(group => {
     const metrics = rankingParts(group);
     const values = metrics.map(metric => metric.value);
@@ -247,7 +247,7 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
         headingAction: detail ? { kind: "action", label: t("ranking.back"), buttonRef: detailBack, run: () => select(undefined) } : undefined,
       }} />
       {complete && detail && <>
-        {threadRows.has(detail.key) ? <a class="nav-link" href={formatRoute({ view: "conversation", threadId: detail.key })}>{detail.title}</a> : null}
+        {rowOf(detail.key) ? <a class="nav-link" href={formatRoute({ view: "conversation", threadId: detail.key })}>{detail.title}</a> : null}
         {compactionLink(model, detail.key)}
       </>}
       {complete && !detail && rows.length > limit ? <Button variant="ghost" onClick={() => setLimit(limit + 25)}>{t("usage.moreRows")}</Button> : null}
@@ -260,12 +260,12 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
   const t = model.t.value;
   const i = model.insights;
   const walk = i.byThread.state.value;
-  const threadRows = model.rowById.value;
+  const rowOf = (id: string) => model.rowById.value.get(id);
   const [limit, setLimit] = useState(25);
   const [selected, select] = useState<string>();
   const rows = [...walk.groups.values()].map(g => ({ g, effective: groupEffective(g, weights) }))
     .sort((a, b) => (b.effective.value ?? -1) - (a.effective.value ?? -1)).slice(0, limit);
-  const nameOf = (key: string) => threadRows.get(key)?.summary.title ?? key.slice(0, 8);
+  const nameOf = (key: string) => rowOf(key)?.summary.title ?? key.slice(0, 8);
   useThreadRows(model.data, [...new Set([...rows.map(row => row.g.key), ...(selected ? [selected] : [])])]);
   const complete = walkComplete(walk);
   const placeholder = periodPlaceholder(t, walk, complete);
@@ -274,7 +274,7 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
     rows: rows.map(({ g, effective }) => {
       const rate = cacheRate(g.conversation, g.unknownPairs, g.cachePairs);
       const cells: AnalyticsCell[] = [
-        { kind: "table-thread", name: nameOf(g.key), href: threadRows.has(g.key) ? formatRoute({ view: "conversation", threadId: g.key }) : undefined, incomplete: groupIncomplete(g) },
+        { kind: "table-thread", name: nameOf(g.key), href: rowOf(g.key) ? formatRoute({ view: "conversation", threadId: g.key }) : undefined, incomplete: groupIncomplete(g) },
         ...usageValues(g.conversation, !complete),
         walk.status === "loading" || effective.value === undefined ? { kind: "scope", name: placeholder } : { kind: "tokens", known: effective.value, lowerBound: effective.lowerBound || !complete },
         { kind: "table-cache-rate", fraction: complete ? rate.value : undefined, missing: placeholder, excluded: rate.excluded },
@@ -305,9 +305,9 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
 function CompactionEffect({ model, weights }: { model: AppModel; weights: Weights }) {
   const t = model.t.value;
   const c = model.insights.compaction.value;
-  const threadRows = model.rowById.value;
+  const rowOf = (id: string) => model.rowById.value.get(id);
   useThreadRows(model.data, c.threadId ? [c.threadId] : []);
-  const name = c.threadId ? (threadRows.get(c.threadId)?.summary.title ?? c.threadId.slice(0, 8)) : "";
+  const name = c.threadId ? (rowOf(c.threadId)?.summary.title ?? c.threadId.slice(0, 8)) : "";
   const state = compactionState(c);
   return <>
     {c.error && <Notice tone="bad">{t("common.readError", { message: c.error.message })}</Notice>}

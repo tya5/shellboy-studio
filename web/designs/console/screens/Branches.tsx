@@ -180,7 +180,7 @@ export function Branches({ model }: { model: AppModel }) {
   const comparePane = useClockPane();
   const now = linesPane.visible ? model.coarseNow : undefined;
   const supported = model.data.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW);
-  const rowsById = model.rowById.value;
+  const rowOf = (id: string) => model.rowById.value.get(id);
   const [phoneView, setPhoneView] = useState<"family" | "compare">("family");
   const scroller = useRef<HTMLDivElement>(null);
   const savedScroll = useRef(0);
@@ -189,7 +189,7 @@ export function Branches({ model }: { model: AppModel }) {
   const picked = useRef<string | undefined>(undefined);
 
   const graph = b.graph.value;
-  const name = (i: BranchItem) => rowsById.get(i.threadId)?.summary.title ?? i.title ?? branchTitle(i);
+  const name = (i: BranchItem) => rowOf(i.threadId)?.summary.title ?? i.title ?? branchTitle(i);
 
   const needOf = (row: LaneRow): LaneNeed | undefined => {
     const lane = graph?.byId.get(row.lane);
@@ -268,7 +268,7 @@ export function Branches({ model }: { model: AppModel }) {
     return <div class="branches"><div class="branches-main">{heldActions}<EmptyState role="empty.branches" title={t("branches.noThread")} body={t("branches.noThreadBody")} /></div></div>;
 
   const current = family?.items.find((i) => i.threadId === family.threadId);
-  const title = current ? name(current) : (rowsById.get(threadId)?.summary.title ?? threadId.slice(0, 8));
+  const title = current ? name(current) : (rowOf(threadId)?.summary.title ?? threadId.slice(0, 8));
   const lanes = graph?.lanes ?? [];
   const nameOf = (id: string) => { const i = graph?.byId.get(id)?.item; return i ? name(i) : id.slice(0, 8); };
 
