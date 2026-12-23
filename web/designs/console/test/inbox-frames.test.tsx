@@ -14,10 +14,12 @@ const step = (state: InboxState, event: Parameters<typeof transition>[2]) => tra
 const t = translator("en");
 const question = { id: "question", threadId: "lead", question: "Synthetic question", askedAt: undefined, recipient: "human", sender: undefined };
 const empty: InboxViewState = {
-  t, titles: new Map(), directory: { items: [], loading: false, complete: true },
-  human: { items: [], complete: true, loaded: true, loading: false, error: undefined, hasMore: false, loadingMore: false, count: { count: 0, exact: true } },
+  t, titles: new Map(), directory: { items: [], loading: false, loaded: true, complete: true },
+  human: { items: [], loaded: true, loading: false, error: undefined, hasMore: false, loadingMore: false, count: { count: 0, exact: true } },
   groups: [], held: [], canCancel: true, canDiscard: true, canRecover: true, local: {}, ages: new Map(),
 };
+/** The You facts over one accepted cut: the count is the cut's (model.pendingCount), exact only when the cut is complete. */
+const humanPage = (items: InboxViewState["human"]["items"], complete = true) => ({ ...empty.human, items, count: { count: items.length, exact: complete } });
 const error = { kind: "owner", code: "synthetic", message: "Synthetic error" } as const;
 let host: HTMLElement | undefined;
 const draw = (view: InboxViewState, onIntent = vi.fn()) => {
@@ -30,10 +32,10 @@ const button = (root: ParentNode, text: string) => [...root.querySelectorAll("bu
 const visible = (state: InboxState, ...ids: string[]) => step(state, { type: "visible", ids });
 
 it("does not confirm empty during unresolved or failed startup, and keeps published empty beside a refresh error", () => {
-  const root = draw({ ...empty, human: { ...empty.human, complete: false, loaded: false, loading: true, hasMore: true } });
+  const root = draw({ ...empty, human: { ...empty.human, loaded: false, loading: true, hasMore: true, count: undefined } });
   expect(root.querySelector(".empty-state-root")).toBeNull();
   expect(button(root, t("inbox.more"))).toBeDefined();
-  draw({ ...empty, human: { ...empty.human, complete: false, loaded: false, error } });
+  draw({ ...empty, human: { ...empty.human, loaded: false, error, count: undefined } });
   expect(root.querySelector(".empty-state-root")).toBeNull();
   expect(root.querySelector(".qlist [role=alert]")?.textContent).toContain(error.message);
   draw({ ...empty, human: { ...empty.human, error } });
@@ -43,7 +45,7 @@ it("does not confirm empty during unresolved or failed startup, and keeps publis
 
 it("renders human facts without a directory row, keeps a draft on refresh, and emits exact cancel and paging intents", () => {
   const onIntent = vi.fn();
-  const view = { ...empty, human: { ...empty.human, items: [question], hasMore: true, complete: false }, local: visible({}, question.id) };
+  const view = { ...empty, human: { ...humanPage([question], false), hasMore: true }, local: visible({}, question.id) };
   const root = draw(view, onIntent);
   const box = root.querySelector("textarea")!;
   act(() => { box.value = "half-written"; box.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -57,7 +59,7 @@ it("renders human facts without a directory row, keeps a draft on refresh, and e
   expect(document.getElementById(more.getAttribute("aria-describedby")!)?.textContent).toBe(t("inbox.loadingQuestions"));
   act(() => more.click());
   expect(onIntent).toHaveBeenCalledTimes(2);
-  draw({ ...empty, human: { ...empty.human, complete: false, error } }, onIntent);
+  draw({ ...empty, human: { ...humanPage([], false), error } }, onIntent);
   expect(root.textContent).not.toContain(question.question);
   expect(root.querySelector(".empty-state-root")).toBeNull();
 });
@@ -127,7 +129,7 @@ it("publishes refusal only for the active mutation and does not remove a questio
 it("dispatches the selected Cancel from the real view to the pending command sink", () => {
   const sink = { answer: vi.fn(), cancel: vi.fn(), recover: vi.fn() };
   let local = visible({}, question.id);
-  const root = draw({ ...empty, human: { ...empty.human, items: [question] }, local }, vi.fn(intent => {
+  const root = draw({ ...empty, human: humanPage([question]), local }, vi.fn(intent => {
     if (intent.type === "cancel") void runInboxAction(intent, sink, () => local, next => { local = next; }, () => owner);
   }));
   act(() => button(root, t("work.cancel"))?.click());
@@ -142,7 +144,7 @@ it("shows the legacy Thread's lower-bound count without inventing an age", () =>
   const published = summary("lead", { awaiting_named_count: 17, awaiting_named_count_exact: false });
   const dated = { ...question, askedAt: "2026-12-05T00:00:00Z" };
   const items = [legacy, dated];
-  const root = draw({ ...empty, human: { ...empty.human, items }, local: visible({}, legacy.id, dated.id),
+  const root = draw({ ...empty, human: humanPage(items), local: visible({}, legacy.id, dated.id),
     titles: new Map(threadTree([published]).map(row => [row.summary.thread_id, row])),
     ages: inboxAges(items, Date.parse("2026-12-05T00:12:00Z")) });
   const questionRow = (text: string) => [...root.querySelectorAll(".qitem")]
@@ -159,7 +161,7 @@ it("dispatches a text answer for the selected question from the real view", () =
   const sink = { answer: vi.fn(), cancel: vi.fn(), recover: vi.fn() };
   const other = { ...question, id: "other", question: "Other question" };
   let local = visible({}, question.id, other.id);
-  const root = draw({ ...empty, human: { ...empty.human, items: [question, other] }, local }, vi.fn(intent => {
+  const root = draw({ ...empty, human: humanPage([question, other]), local }, vi.fn(intent => {
     if (intent.type === "answer") void runInboxAction(intent, sink, () => local, next => { local = next; }, () => owner);
   }));
   expect(root.querySelectorAll(".qitem")).toHaveLength(2);
@@ -174,17 +176,17 @@ it("dispatches a text answer for the selected question from the real view", () =
 it("keeps the same question and draft through reordered facts and resets the editor for a different question", () => {
   const other = { ...question, id: "other", question: "Other question" };
   const first = visible({}, question.id, other.id);
-  const facts = { ...empty.human, items: [question, other] };
+  const facts = humanPage([question, other]);
   const root = draw({ ...empty, human: facts, local: first });
   const box = root.querySelector("textarea")!;
   act(() => { box.value = "synthetic draft"; box.dispatchEvent(new Event("input", { bubbles: true })); });
   const items = [other, { ...question, question: "Updated same message" }];
   const reordered = visible(first, other.id, question.id);
-  draw({ ...empty, human: { ...facts, items }, local: reordered });
+  draw({ ...empty, human: humanPage(items), local: reordered });
   expect(root.querySelector("textarea")).toBe(box);
   expect(box.value).toBe("synthetic draft");
   expect(root.querySelector(".question-card-text")?.textContent).toBe("Updated same message");
-  draw({ ...empty, human: { ...facts, items: [other] }, local: visible(reordered, other.id) });
+  draw({ ...empty, human: humanPage([other]), local: visible(reordered, other.id) });
   expect(root.querySelector("textarea")).not.toBe(box);
   expect(root.querySelector("textarea")?.value).toBe("");
   expect(root.querySelector(".question-card-text")?.textContent).toBe(other.question);
@@ -201,13 +203,13 @@ it("keeps an exact Inbox target unresolved across paging, then uses the existing
   const page = (humanIds: string[], status: "partial" | "failed" | "unavailable") => step(before, {
     type: "visible", ids: humanIds, target: { id, humanIds, status },
   });
-  const root = draw({ ...empty, human: { ...empty.human, items: [question], complete: false, hasMore: true }, local: page([question.id], "partial") }, onIntent);
+  const root = draw({ ...empty, human: { ...humanPage([question], false), hasMore: true }, local: page([question.id], "partial") }, onIntent);
   expect(root.querySelector(".qdetail [role=status]")?.textContent).toBe(t("panel.partial"));
   expect(root.querySelector(".qdetail textarea")).toBeNull();
   act(() => button(root, t("inbox.more"))?.click());
   expect(onIntent.mock.calls).toEqual([[{ type: "moreHuman" }]]);
 
-  draw({ ...empty, human: { ...empty.human, items: [question, target] }, local: page([question.id, id], "unavailable") }, onIntent);
+  draw({ ...empty, human: humanPage([question, target]), local: page([question.id, id], "unavailable") }, onIntent);
   const detail = root.querySelector(".qdetail")!;
   expect(detail.textContent).toContain(target.question);
   expect(detail.textContent).not.toContain(question.question);
@@ -216,10 +218,10 @@ it("keeps an exact Inbox target unresolved across paging, then uses the existing
   act(() => button(detail, t("inbox.answerResume"))?.click());
   expect(onIntent.mock.calls).toEqual([[{ type: "moreHuman" }], [{ type: "answer", id, input: "Exact answer" }]]);
 
-  draw({ ...empty, human: { ...empty.human, items: [question], error }, local: page([question.id], "failed") }, onIntent);
+  draw({ ...empty, human: { ...humanPage([question]), error }, local: page([question.id], "failed") }, onIntent);
   expect(root.querySelector(".qlist [role=alert]")).not.toBeNull();
   expect(detail.textContent).not.toContain(t("panel.requestUnavailable"));
-  draw({ ...empty, human: { ...empty.human, items: [question] }, local: page([question.id], "unavailable") }, onIntent);
+  draw({ ...empty, human: humanPage([question]), local: page([question.id], "unavailable") }, onIntent);
   expect(root.querySelector(".qdetail [role=status]")?.textContent).toBe(t("panel.requestUnavailable"));
   expect(root.querySelector(".qdetail textarea")).toBeNull();
 });

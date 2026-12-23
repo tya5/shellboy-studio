@@ -80,3 +80,14 @@ export function panelPageState(page: { loaded?: boolean; loading: boolean; error
   return subjectState({ loaded: !!page?.loaded, firstLoading: waiting, error: page?.error, emptyAllowed: page?.emptyAllowed,
     readiness: disconnected ? "unavailable" : "ready" });
 }
+
+/**
+ * One owner's page in a list of owners (Awaiting you). An owner that cannot be read (a failed read or an
+ * unavailable owner) keeps its retained rows under `retained-unavailable`. An available page with no accepted
+ * cut is loading: PageRun marks a failed first read unavailable, so nothing else keeps it from its first cut.
+ */
+export function ownerPageState(page: { readonly loaded?: boolean; readonly unavailable?: boolean; readonly emptyAllowed?: boolean } | undefined,
+  signInNeeded: boolean): SubjectState {
+  if (!signInNeeded && page?.unavailable) return "retained-unavailable";
+  return subjectState({ loaded: !!page?.loaded, firstLoading: true, emptyAllowed: page?.emptyAllowed, readiness: signInNeeded ? "denied" : "ready" });
+}
