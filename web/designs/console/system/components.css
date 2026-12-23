@@ -48,9 +48,9 @@
 @import "./shared/setup.css";
 @import "./components/VirtualSpace/style.css";
 @import "./components/AppRequest/style.css";
-@import "./components/ModelPicker/style.css";
 @import "./components/PairingQr/style.css";
 @import "./components/Popover/style.css";
+@import "./components/ModelPicker/style.css";
 @import "./components/Menu/style.css";
 @import "./components/AppCard/style.css";
 @import "./components/BrandLogo/style.css";

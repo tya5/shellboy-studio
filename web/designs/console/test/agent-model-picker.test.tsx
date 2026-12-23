@@ -7,6 +7,7 @@ import { render } from "../../../test/mounted-render";
 import { translator } from "../../../ui-core/src/i18n";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { ModelPickerView } from "../system/components/ModelPicker";
+import { OverlayHost } from "../system/components/OverlayHost";
 
 const host = document.createElement("div");
 afterEach(() => { act(() => render(null, host)); host.remove(); });
@@ -26,7 +27,7 @@ it("filters declared agent rows in the shared picker and follows accepted select
     details={details.value} disabled={false} disabledReason="" onToggle={() => { open.value = !open.peek(); }}
     onClose={() => { open.value = false; }} onSelect={onSelect} onCommitId={onCommitId} onEffort={onEffort} onThreadSettings={() => {}} />;
   document.body.append(host);
-  act(() => { render(<Picker />, host); });
+  act(() => { render(<OverlayHost><Picker /></OverlayHost>, host); });
   const trigger = host.querySelector("button")!;
   act(() => trigger.click());
   let search = host.querySelector<HTMLInputElement>(`input[aria-label="${t("model.search")}"]`)!;

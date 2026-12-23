@@ -4,7 +4,8 @@ import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren, JSX } from "preact";
 
-export type PanelPlacement = { left: number; top: number; maxHeight: number };
+/** The panel hangs from the anchor edge it opens at: `top` below or at a pointer, `bottom` above. */
+export type PanelPlacement = { left: number; maxHeight: number } & ({ top: number; bottom?: never } | { bottom: number; top?: never });
 
 type Rect = { left: number; right: number; top: number; bottom: number };
 type Size = { width: number; height: number };
@@ -17,12 +18,13 @@ export function placePointerMenu(point: { x: number; y: number }, panel: Size, v
   return { left, top, maxHeight: Math.max(1, viewport.height - top - gutter) };
 }
 
-export function placePanel(anchor: Rect, panel: Size, viewport: Viewport, gutter: number): PanelPlacement {
-  const left = Math.max(gutter, Math.min(anchor.right - panel.width, viewport.width - gutter - panel.width));
+/** Opens below when the panel fits or below has more room, else above; the height never exceeds the room on that side. */
+export function placePanel(anchor: Rect, panel: Size, viewport: Viewport, gutter: number, align: "start" | "end" = "end"): PanelPlacement {
+  const left = Math.max(gutter, Math.min(align === "start" ? anchor.left : anchor.right - panel.width, viewport.width - gutter - panel.width));
   const below = viewport.height - anchor.bottom - gutter;
   const above = anchor.top - gutter;
-  const top = below >= panel.height || below >= above ? anchor.bottom : Math.max(gutter, anchor.top - Math.min(panel.height, above));
-  return { left, top, maxHeight: Math.max(1, viewport.height - top - gutter) };
+  return below >= panel.height || below >= above ? { left, top: anchor.bottom, maxHeight: Math.max(1, below) }
+    : { left, bottom: viewport.height - anchor.top, maxHeight: Math.max(1, above) };
 }
 
 function tokenPixels(name: string): number {
@@ -30,7 +32,7 @@ function tokenPixels(name: string): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-export function Popover({ open, anchor, returnFocusTo, onClose, children, className = "", pointerPosition = null, focusOnOpen = false }: {
+export function Popover({ open, anchor, returnFocusTo, onClose, children, className = "", pointerPosition = null, focusOnOpen = false, align = "end", dialogLabel }: {
   open: boolean;
   focusOnOpen?: boolean;
   anchor: HTMLElement | null;
@@ -39,6 +41,10 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
   children: ComponentChildren;
   className?: string;
   pointerPosition?: { x: number; y: number } | null;
+  /** The anchor edge the panel lines up with. */
+  align?: "start" | "end";
+  /** Names the panel as a dialog when its content is not a menu or a self-named surface. */
+  dialogLabel?: string;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const focusedAction = useRef<HTMLElement>();
@@ -61,13 +67,13 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
       const margin = tokenPixels("--space-12");
       const panelRect = panel.current?.getBoundingClientRect();
       if (!panelRect) return;
-      setPoint(placePanel(rect, panelRect, { width: window.innerWidth, height: window.innerHeight }, margin));
+      setPoint(placePanel(rect, panelRect, { width: window.innerWidth, height: window.innerHeight }, margin, align));
     };
     place();
     addEventListener("resize", place);
     document.addEventListener("scroll", place, true);
     return () => { removeEventListener("resize", place); document.removeEventListener("scroll", place, true); };
-  }, [open, slot, anchor, pointerPosition?.x, pointerPosition?.y]);
+  }, [open, slot, anchor, pointerPosition?.x, pointerPosition?.y, align]);
 
   const placed = point !== undefined;
   useLayoutEffect(() => {
@@ -117,10 +123,13 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
     onClose();
   };
   if (!open || !slot) return null;
-  const style: JSX.CSSProperties = point ? { left: `${point.left}px`, top: `${point.top}px`, maxHeight: `${point.maxHeight}px` } : { visibility: "hidden" };
+  const edge = (value: number | undefined) => value === undefined ? "auto" : `${value}px`;
+  // Style properties, not inline geometry, so a panel class can keep its phone sheet.
+  const style = point ? { "--popover-left": edge(point.left), "--popover-top": edge(point.top), "--popover-bottom": edge(point.bottom),
+    "--popover-max-height": edge(point.maxHeight) } : { visibility: "hidden" };
   return createPortal(<>
     <div class="popover-dismiss-layer" aria-hidden="true" onPointerDown={consumeOutsidePointerDown} onClick={consumeOutsideClick} onAuxClick={consumeOutsideClick} onContextMenu={consumeOutsideClick} />
-    {open ? <div ref={panel} tabIndex={-1} onFocusIn={event => {
+    {open ? <div ref={panel} tabIndex={-1} role={dialogLabel === undefined ? undefined : "dialog"} aria-label={dialogLabel} onFocusIn={event => {
       if (focusOnOpen && event.target instanceof HTMLElement) focusedAction.current = event.target;
     }} class={`popover-panel ${className}`.trim()} style={style}>{children}</div> : null}
   </>, slot);

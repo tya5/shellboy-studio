@@ -252,8 +252,8 @@ describe("Thread row menu and delete", () => {
     const menu = document.body.querySelector<HTMLElement>("[role=menu]")!;
     expect(menu.id).toBe(trigger.getAttribute("aria-controls"));
     expect(menu.getAttribute("aria-labelledby")).toBe(trigger.id);
-    expect(document.body.querySelector<HTMLElement>(".popover-panel")!.style.left).toBe("123px");
-    expect(document.body.querySelector<HTMLElement>(".popover-panel")!.style.top).toBe("234px");
+    expect(document.body.querySelector<HTMLElement>(".popover-panel")!.style.getPropertyValue("--popover-left")).toBe("123px");
+    expect(document.body.querySelector<HTMLElement>(".popover-panel")!.style.getPropertyValue("--popover-top")).toBe("234px");
     act(() => render(null, host)); host.remove();
   });
   it("opens the same visible Menu from row contextmenu", async () => {

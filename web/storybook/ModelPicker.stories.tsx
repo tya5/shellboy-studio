@@ -3,11 +3,12 @@ import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { ModelPickerView } from '../designs/console/system/components/ModelPicker';
 import { ConnectionModelList, ModelChooser } from '../designs/console/system/components/ModelPicker/ConnectionModelList';
+import { OverlayHost } from '../designs/console/system/components/OverlayHost';
 import { translator } from '../ui-core/src/i18n';
 
 function PickerStage({ children }: { children: ComponentChildren }) {
   // The desktop popup opens above the trigger, as it does in the composer dock.
-  return <div style={{ minBlockSize: 'calc(100dvh - 2 * var(--space-16))', display: 'flex', flexDirection: 'column', justifyContent: 'end' }}>{children}</div>;
+  return <OverlayHost><div style={{ minBlockSize: 'calc(100dvh - 2 * var(--space-16))', display: 'flex', flexDirection: 'column', justifyContent: 'end' }}>{children}</div></OverlayHost>;
 }
 const meta = { title: 'Console/ModelPicker', decorators: [(Story) => <PickerStage><Story /></PickerStage>] } satisfies Meta;
 export default meta;
