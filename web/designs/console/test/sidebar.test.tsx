@@ -497,12 +497,12 @@ it("gates child reads behind the hidden phone drawer", async () => {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
     expect(pageCalls(f.t).filter(call => (call.args as { parent?: string }).parent === "parent")).toHaveLength(0);
     const allCount = () => host.querySelector('section[aria-label="All"] .tgroup-count')?.textContent;
-    expect(allCount()).toBe("Threads: 1");
+    expect(allCount()).toBe("Threads: 0");
     const open = host.querySelector<HTMLButtonElement>('button[aria-label="Open thread list"]');
     expect(open).not.toBeNull();
     await act(async () => { open!.click(); await settle(f.t, f.db); });
     expect(pageCalls(f.t).filter(call => (call.args as { parent?: string }).parent === "parent")).toHaveLength(1);
-    expect(allCount()).toBe("Threads: 1");
+    expect(allCount()).toBe("Threads: 0");
   } finally { render(null, host); host.remove(); style.remove(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -686,7 +686,7 @@ it("keeps the owner's created order on status hints and inserts a new Thread at 
     await act(() => hint("new"));
     expect(order()).toEqual(["new", "other", "lead", "child"]);
     expect(f.t.calls("thread.list").slice(priorReads).map(call => call.args))
-      .toContainEqual({ order: "created", limit: 50 });
+      .toContainEqual({ roots: true, order: "created", limit: 50 });
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -872,7 +872,7 @@ it("renders overlapping pins as separate roots without reopening the pinned ance
     loaded: true, loading: false, stale: false, loadingMore: false, error: undefined, nextCursor: undefined, partial: false });
   const pages = new Map([[childPageKey("parent", "exclude"), page(child, sibling)],
     [childPageKey("child", "exclude"), page(grandchild)]]);
-  const facts = { pages, pins: [parent, child], pinIds: ["parent", "child"], listed: [parent, child, sibling, grandchild],
+  const facts = { pages, pins: [parent, child], pinIds: ["parent", "child"], listed: [parent],
     archived: [], flat: false, visible: true, closed: [], selected: "child", allMore: false, archiveMore: false };
   const collapsed = sidebarTree({ ...facts, open: [] });
   expect(collapsed.revealBands).toEqual(["pins"]);
@@ -1412,8 +1412,9 @@ it("moves an expanded branch into Archive without showing children from the old 
 
 it("reveals only known ancestry through prefs; a subsequent user fold wins", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "start", configure(db) {
-    db.threads = { start: summary("start"), root: summary("root"), nested: summary("nested", { parent_thread_id: "root" }),
-      known: summary("known", { parent_thread_id: "nested" }), other: summary("other"), otherChild: summary("otherChild", { parent_thread_id: "other" }) };
+    // The ancestry of "known" is accepted through the active read (both are running), not through the All list (Studio issue 587).
+    db.threads = { start: summary("start"), root: summary("root"), nested: summary("nested", { parent_thread_id: "root", activity: "running" }),
+      known: summary("known", { parent_thread_id: "nested", activity: "running" }), other: summary("other"), otherChild: summary("otherChild", { parent_thread_id: "other" }) };
     for (const id of Object.keys(db.threads)) db.details[id] = details(id);
     db.details.unknown = details("unknown");
   } });
@@ -1433,7 +1434,7 @@ it("reveals only known ancestry through prefs; a subsequent user fold wins", asy
     await act(async () => { f.model.openThread("known"); await flush(); });
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
     expect(prefs.peek().sidebarOpenParents).toEqual(expect.arrayContaining(['["all","root"]', '["all","root","nested"]']));
-    expect(link("known")).toBeNull(); // The list proves ancestry, not visible child membership.
+    expect(link("known")).toBeNull(); // Accepted rows prove ancestry, not visible child membership.
     await act(async () => { await settle(f.t, f.db); });
     await act(async () => { await settle(f.t, f.db); });
     expect(link("known")?.getAttribute("aria-current")).toBe("true");
@@ -1455,6 +1456,8 @@ it("holds band totals through folds and nested paging", async () => {
     db.threads = { parent: summary("parent"), nested: summary("nested", { parent_thread_id: "parent" }),
       arch: summary("arch", { archived_at }), archChild: summary("archChild", { archived_at, parent_thread_id: "arch" }) };
     for (let i = 0; i < 51; i++) db.threads[`grand-${i}`] = summary(`grand-${i}`, { parent_thread_id: "nested" });
+    // The count is the band's top-level rows (Studio issue 587): 53 roots page as 50+ then 53; children never count.
+    for (let i = 0; i < 52; i++) db.threads[`root-${i}`] = summary(`root-${i}`);
     db.details.parent = details("parent");
   } });
   const host = document.createElement("div"); document.body.append(host);
@@ -1467,7 +1470,7 @@ it("holds band totals through folds and nested paging", async () => {
   const expand = async (id: string) => { await act(async () => { press(treeItem(link(id))!, "ArrowRight"); }); await act(async () => { await settle(f.t, f.db); }); };
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
-    expect([count("All"), count("Archived")]).toEqual(["Threads: 50+", "Threads: 2"]);
+    expect([count("All"), count("Archived")]).toEqual(["Threads: 50+", "Threads: 1"]);
     await act(async () => { void f.data.loadMoreThreads(); await settle(f.t, f.db); });
     expect(count("All")).toBe("Threads: 53");
     await expand("parent");
@@ -1479,57 +1482,9 @@ it("holds band totals through folds and nested paging", async () => {
       await settle(f.t, f.db);
     });
     await act(async () => { press(treeItem(link("parent"))!, "ArrowLeft"); await settle(f.t, f.db); });
-    expect([count("All"), count("Archived")]).toEqual(["Threads: 53", "Threads: 2"]);
+    expect([count("All"), count("Archived")]).toEqual(["Threads: 53", "Threads: 1"]);
     await act(async () => { (band("All").querySelector(".tgroup-toggle") as HTMLButtonElement).click(); });
-    expect([count("All"), count("Archived")]).toEqual(["Threads: 53", "Threads: 2"]);
-  } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
-});
-
-it("P4-P5: keeps the band root while a scoped copy appears through the off-page parent", async () => {
-  const f = await fixtureModel({ route: "conversation", threadId: "grandparent", configure(db) {
-    db.threads = { grandparent: summary("grandparent"), grandchild: summary("grandchild", { parent_thread_id: "off-page" }) };
-    for (let i = 0; i < 48; i++) db.threads[`filler-${i}`] = summary(`filler-${i}`);
-    db.threads["off-page"] = summary("off-page", { parent_thread_id: "grandparent" });
-    db.details.grandparent = details("grandparent");
-  } });
-  const host = document.createElement("div"); document.body.append(host);
-  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
-    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
-  const link = (id: string) => host.querySelector(`section[aria-label="All"] a[href="#/conversation/${id}"]`);
-  const fold = async (id: string, key: string) => {
-    await act(async () => { press(treeItem(link(id))!, key); });
-    await act(async () => { await settle(f.t, f.db); });
-  };
-  const scopedReads = () => pageCalls(f.t).map(call => call.args as { parent?: string }).filter(args => args.parent !== undefined);
-  try {
-    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
-    const parent = treeItem(link("grandparent"))!;
-    const root = treeItem(link("grandchild"));
-    expect(root?.getAttribute("aria-level")).toBe("1");
-    expect(scopedReads()).toEqual([]);
-    await fold("grandparent", "ArrowRight");
-    expect(treeItem(link("off-page"))?.getAttribute("aria-level")).toBe("2");
-    expect(treeItem(link("grandchild"))).toBe(root);
-    await fold("grandparent", "ArrowLeft");
-    expect(treeItem(link("grandparent"))).toBe(parent);
-    expect(link("off-page")).toBeNull();
-    expect(treeItem(link("grandchild"))).toBe(root);
-    await fold("grandparent", "ArrowRight");
-    const beforeChild = scopedReads().length;
-    expect(scopedReads().every(args => args.parent === "grandparent")).toBe(true);
-    await fold("off-page", "ArrowRight");
-    const branch = treeItem(link("off-page"))?.querySelector(':scope > [role="group"]');
-    const copy = treeItem(branch?.querySelector('a[href="#/conversation/grandchild"]'));
-    expect(copy?.getAttribute("aria-level")).toBe("3");
-    expect(copy).not.toBe(root);
-    expect(root?.isConnected).toBe(true);
-    expect(scopedReads().slice(beforeChild)).toEqual([{ parent: "off-page", archived: "exclude", limit: 50 }]);
-    await fold("grandparent", "ArrowLeft");
-    expect(treeItem(link("grandchild"))).toBe(root);
-    expect(copy?.isConnected).toBe(false);
-    await act(async () => { void f.data.loadMoreThreads(); await settle(f.t, f.db); });
-    expect(root?.isConnected).toBe(false); // P9: only the changed band prefix removes the root.
+    expect([count("All"), count("Archived")]).toEqual(["Threads: 53", "Threads: 1"]);
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -1597,11 +1552,11 @@ it("P7-P8: keeps band roots independent of Pins and child demand", async () => {
     const archRoot = treeItem(link("Archived", "archChild"));
     expect(liveRoot?.getAttribute("aria-level")).toBe("1");
     expect(archRoot?.getAttribute("aria-level")).toBe("1");
-    expect(treeItem(link("All", "sameChild"))?.getAttribute("aria-level")).toBe("1");
+    expect(link("All", "sameChild")).toBeNull(); // A child of a pinned parent is never in All (Studio issue 587).
     await act(async () => { press(pin, "ArrowRight"); });
     await act(async () => { await settle(f.t, f.db); });
     expect(treeItem(link("Pinned", "sameChild"))?.getAttribute("aria-level")).toBe("2");
-    expect(treeItem(link("All", "sameChild"))?.getAttribute("aria-level")).toBe("1");
+    expect(link("All", "sameChild")).toBeNull(); // A child of a pinned parent is never in All (Studio issue 587).
     expect(treeItem(link("All", "liveChild"))).toBe(liveRoot);
     expect(treeItem(link("Archived", "archChild"))).toBe(archRoot);
     expect(pageCalls(f.t).map(call => call.args)).not.toContainEqual(expect.objectContaining({ cursor: expect.any(String) }));

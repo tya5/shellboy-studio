@@ -44,8 +44,6 @@ import type { Transport } from "./transport";
 
 /** Default page size for list reads (the owner's own maximum applies). */
 export const PAGE_LIMIT = 50;
-/** Thread list rows held, however many exist; past this, a search finds the rest. */
-export const MAX_LIST_ROWS = 1000;
 /** The owner reads `history.window` (Shellboy #268). With it, history is read by position and never walked. */
 export const CAPABILITY_HISTORY_WINDOW = "history.window";
 export const CAPABILITY_HISTORY_WINDOW_PLACEMENT = "history.window.placement";
@@ -454,14 +452,14 @@ export class ShellboyData {
         rows: projectRows(state.items, shape, leasedRows, exactRows) }];
     }));
   });
-  private readonly listPages: ListPages = this.makeListPages(this.listSig, listArgs);
+  private readonly listPages: ListPages = this.makeListPages(this.listSig, filter => listArgs(filter, this.treeList && !flatList(filter)));
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
-  private readonly archivePages: ListPages = this.makeListPages(signal(emptyPaged()), filter => listArgs({ ...filter, archived: "only" }));
+  private readonly archivePages: ListPages = this.makeListPages(signal(emptyPaged()), filter => listArgs({ ...filter, archived: "only" }, this.treeList && !flatList(filter)));
   private readonly retainedRows: RetainedMap<string, RetainedThreadRow>;
   private listCacheWatch?: () => void;
   private readonly threadRowsSig = signal<ReadonlyMap<string, ThreadSummary>>(new Map());
   private readonly pinnedCut = signal<ThreadListState>(emptyPaged());
-  private readonly pinnedPages = this.makeListPages(this.pinnedCut, filter => listArgs({ ...filter, archived: "exclude", tags: [...(filter.tags ?? []), "pin"] }));
+  private readonly pinnedPages = this.makeListPages(this.pinnedCut, filter => listArgs({ ...filter, archived: "exclude", tags: [...(filter.tags ?? []), "pin"] }, false));
   private activeFlight?: { cancel: Cancel; pages: { page: ActivePage; charge: ReadCharge }[]; size: number; through: number; unfenced: boolean };
   private activeAt?: number;
   private readonly activeThreadIdsSig = signal<readonly string[]>([]);
@@ -536,6 +534,8 @@ export class ShellboyData {
   readonly retainedBudget: RetainedBudget;
   readonly reads: ReadCache;
   private readonly authorizeEachRead: boolean;
+  /** The sidebar tree reads its top-level rows with `roots: true`; a flat-only route reads the plain list. */
+  private readonly treeList: boolean;
 
   constructor(options: DataOptions) {
     this.ownerContext = options.ownerContext;
@@ -546,6 +546,7 @@ export class ShellboyData {
       : this.ownerContext.endpoint.replace(/\/ws$/, `/rescue-ws/${encodeURIComponent(options.rescueSession)}`);
     const transport = options.connect(endpoint);
     this.authorizeEachRead = transport.authorizeEachRead === true;
+    this.treeList = transport.flatThreadList !== true;
     this.retainedBudget = options.retainedBudget;
     this.coreWorkCache = new RetainedMap(this.retainedBudget, undefined, true);
     this.reads = new ReadCache(this.retainedBudget, (scope, invalidate) => {
@@ -2357,8 +2358,17 @@ function canLoadMore(pages: ListPages): boolean {
   return cur.continuation !== undefined;
 }
 
-function listArgs(filter: ListFilter): ListQuery {
+/**
+ * A filter or search shows the sidebar's owner results flat; otherwise the sidebar is a tree whose
+ * top-level rows are the roots read (Studio issue 587).
+ */
+export function flatList(filter: ListFilter | undefined): boolean {
+  return !!(filter?.query || filter?.cwd || filter?.tags?.length || filter?.awaiting || (filter?.archived && filter.archived !== "exclude"));
+}
+
+function listArgs(filter: ListFilter, roots: boolean): ListQuery {
   return {
+    ...(roots ? { roots: true } : {}),
     ...(filter.query !== undefined ? { query: filter.query } : {}),
     ...(filter.archived !== undefined ? { archived: filter.archived } : {}),
     ...(filter.awaiting !== undefined ? { awaiting: filter.awaiting } : {}),

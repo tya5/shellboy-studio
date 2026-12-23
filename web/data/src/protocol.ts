@@ -795,6 +795,11 @@ export type Deliver = "next" | "complete";
 export interface ThreadListArgs {
   /** Return direct children of one Thread, independently paged. */
   parent?: string;
+  /**
+   * Only rows whose parent is absent, deleted or outside this read's archive selection (Core #732).
+   * Not with `parent` or `count_only`.
+   */
+  roots?: boolean;
   /** Return exact summaries without paging. */
   thread_ids?: string[];
   order?: "updated" | "created";

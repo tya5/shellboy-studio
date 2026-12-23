@@ -1,6 +1,7 @@
-import { MAX_LIST_ROWS, type ThreadSummary } from "../../data/src";
+import type { ThreadSummary } from "../../data/src";
 
-export const UNREAD_LIMIT = MAX_LIST_ROWS;
+/** Unread markers kept, newest last; older markers are dropped. */
+export const UNREAD_LIMIT = 1000;
 export interface UnreadRecord {
   thread: string;
   node: string | null;

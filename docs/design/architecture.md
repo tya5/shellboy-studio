@@ -317,8 +317,9 @@ Views below are data-layer view models; their layout belongs to presentation.
   placement the image proves. Otherwise that reader reconciles its loaded
   pages. Display summaries do not prove search membership, Pin membership,
   child totals, or pending request rows; those readers reconcile independently.
-  The sidebar pin band uses its own `tags:["pin"]` list, walked up to 1000 rows;
-  its count and the All count carry `+` while Core reports more. open-Thread
+  The sidebar pin band uses its own `tags:["pin"]` list, walked to its end; All
+  and Archive read their top-level rows with `roots: true` (Studio #587), and
+  their counts (top-level rows) carry `+` while Core reports more. open-Thread
   status, pinned tiles, and Inbox titles/counts use exact owner summaries. Activity
   and state words come from the owner's fields, not recomputed. Resync and owner
   transitions use the existing resync path; there are no timed refreshes.

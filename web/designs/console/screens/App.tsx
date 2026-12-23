@@ -21,7 +21,7 @@ import { sidebarAge, useClockPane } from "./clock-display";
 import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
 import { CoreStatusLink } from "./CoreSettings";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
-import { PAGE_LIMIT, type ListFilter, type Handle } from "../../../data/src/store";
+import { flatList, PAGE_LIMIT, type ListFilter, type Handle } from "../../../data/src/store";
 import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { threadMenuEntries } from "../system/components/thread-menu";
@@ -279,8 +279,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const list = model.data.threadList.value;
   const sidebarSelected = route.view === "conversation" ? model.selectedId.value : undefined;
   const appliedFilter = list.filter;
-  const flat = !!(appliedFilter?.query || appliedFilter?.cwd || appliedFilter?.tags?.length
-    || appliedFilter?.awaiting || (appliedFilter?.archived && appliedFilter.archived !== "exclude"));
+  const flat = flatList(appliedFilter);
   const pinned = model.data.pinnedThreads.value;
   const pinnedIds = model.data.pinnedThreadIds.value;
   const archive = model.data.archivedList.value;
@@ -290,10 +289,11 @@ function AppSurface({ context }: { context: DesignContext }) {
   const openParents = context.prefs.value.sidebarOpenParents;
   const childPages = model.data.childLists.value;
   const childTotals = model.data.childTotals.value;
-  const { groups, demand: childDemand, totalDemand, revealBands, revealParents } = useMemo(() => sidebarTree({ pages: childPages, totals: childTotals, pins: pinned, pinIds: pinnedIds,
+  const threadRows = model.data.threadRows.value;
+  const { groups, demand: childDemand, totalDemand, revealBands, revealParents } = useMemo(() => sidebarTree({ pages: childPages, totals: childTotals, rows: threadRows, pins: pinned, pinIds: pinnedIds,
     listed: listed ?? [], archived: archived ?? [], flat, selected: sidebarSelected, visible: sidebarVisible, closed: closedBands, open: openParents ?? [],
     allMore: list.nextCursor !== undefined, archiveMore: archive.nextCursor !== undefined }),
-    [pinned, pinnedIds, listed, list.nextCursor, archived, archive.nextCursor, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages, childTotals]);
+    [threadRows, pinned, pinnedIds, listed, list.nextCursor, archived, archive.nextCursor, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages, childTotals]);
   const childHandles = useRef<{ owner: typeof model.data; handles: Map<string, Handle> }>({ owner: model.data, handles: new Map() });
   useLayoutEffect(() => {
     const current = childHandles.current;

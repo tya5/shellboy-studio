@@ -17,6 +17,8 @@ export interface TransportHandlers {
 export interface Transport {
   /** Scoped grant admission must run for every query; display retention is not reuse. */
   readonly authorizeEachRead?: true;
+  /** The route serves only the owner's flat created-order Thread list (no roots read), so the list stays flat. */
+  readonly flatThreadList?: true;
   /** Begin connecting (and reconnecting) until `stop`. Calling twice is an error. */
   start(handlers: TransportHandlers): void;
   /** False when nothing was sent (not open). True means handed to the socket. */

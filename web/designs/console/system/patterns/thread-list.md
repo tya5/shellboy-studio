@@ -5,24 +5,32 @@ when Awaiting you combines with search, tags, and directory. Ancestry determines
 placement, not client arrival time. Status changes only the mark and child
 summary, never row order. Show Pinned
 first when the owner's pinned set is not empty. That set is its own read, `thread.list` with the `pin` tag (and the
-applicable filters), walked in pages of 50 up to 1000 rows into the same row cache
+applicable filters), walked in pages of 50 to its end into the same row cache
 as the list, so a pin older than the loaded pages still shows. Tags on loaded
-rows do not decide membership. Each pin is a top-level row with all its listed
-descendants, even under another pinned root. All is always present and shows
-every listed Thread at its natural parent.
+rows do not decide Pinned membership. Each pin is a top-level row of Pinned with
+its descendants; a pinned Thread shows once, in Pinned only, also when its parent
+is pinned. All is always present. Its top-level rows are Core's roots read
+(`thread.list` with `roots: true`, Core #732): live Threads with no parent or an
+archived parent, minus pinned Threads. Every other Thread shows only under its
+parent, in the parent's band, so a child of a pinned parent is never in All and
+loading more pages moves no row. A row whose own tags hold `pin` is pinned for All
+too, so All never shows a pinned Thread before the pin read arrives or after it
+fails (#587).
 
 All is Core's default list (`archived: exclude`), so it shows no archived Thread;
 the sidebar has no Include archived filter. Archive (#126) is the last band,
 present when its read has rows or an owner continuation. An empty page with a
 continuation is not the end of a band. It is its own read, `thread.list`
 with `archived: "only"` and the applicable filters, in Core's created order
-in pages of 50 with its own Show more
-up to 1000 rows, into the same row cache by ID. It is built like All: an archived
-child sits under its archived parent, and an archived child whose parent is not
-archived is a root in Archive (no parent is guessed). An archived Thread shows only in
+in pages of 50 with its own Show more, into the same row cache by ID, and with
+`roots: true` like All: its top-level rows are archived Threads with no parent or a
+live parent, and an archived child of an archived parent sits under it. An archived Thread shows only in
 Archive: one row rule in the sidebar model drops every Thread with `archived_at`
 from Pinned and All, so an archived child disappears from under its pinned or
-ordinary parent and returns when un-archived. An archived pin leaves Pinned
+ordinary parent and returns when un-archived. Archive and unarchive from a row
+menu send `descendants: true`, so children follow their parent; a child that Core
+later unarchives (it started new work) is a root in All while its parent stays
+archived. An archived pin leaves Pinned
 (its pin tag is kept) and shows in Archive. When All applies a new filter, the data layer retires the
 previous Pinned and Archive results before either band rereads. Archive is
 re-read on resync, a filter change, and a list hint
@@ -30,9 +38,8 @@ whose rows changed archive state, parent or a filtered field. Archive/unarchive
 mutations are initiated from the sidebar selection bar or a row menu; the owner
 event refreshes the same sidebar projections.
 
-A band count is Threads: pinned Threads for Pinned, listed rows for All and
-Archive. It carries `+` when Core says more exist: a list continuation for All
-or Archive, a pinned read stopped at its bound for Pinned. A row's question count carries `+` when
+A band count is Threads: the band's top-level rows. It carries `+` while All or
+Archive has a list continuation; the pin read walks to its end, so Pinned is exact. A row's question count carries `+` when
 the owner marks it inexact (`awaiting_named_count_exact: false`). Never show a
 lower bound as an exact number.
 

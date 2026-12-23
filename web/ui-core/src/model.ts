@@ -1757,7 +1757,8 @@ export class AppModel {
       && owner.info.instance_id === target.instance && owner.info.operation_epoch === target.epoch
       && this.connection.peek() === "connected" && this.data.coreManagement.peek() && this.data.rescue.peek() === null);
     if (!current()) return;
-    const result = await this.ops.threadArchive([threadId], {}, undefined, target ? {
+    // Children follow their parent into Archive (Studio issue 587, rule 3).
+    const result = await this.ops.threadArchive([threadId], { descendants: true }, undefined, target ? {
       selectedInstance: target.instance, canSend: current, onSent() {},
     } : undefined);
     if (!current()) return;

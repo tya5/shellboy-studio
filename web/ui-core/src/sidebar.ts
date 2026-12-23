@@ -25,12 +25,24 @@ export interface SidebarOccurrence {
   urgency: "awaiting" | "running" | undefined;
 }
 
-export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, flat, visible, closed, open, allMore, archiveMore, selected }: {
+/**
+ * The one owner of sidebar membership. `listed` and `archived` are the roots reads of All and Archive
+ * (`roots: true`, Core #732) unless `flat`; a row's place is never decided from which pages are loaded
+ * (Studio issue 587).
+ */
+export function sidebarTree({ pages, totals, rows: cached, pins, pinIds, listed, archived, flat, visible, closed, open, allMore, archiveMore, selected }: {
   pages: ReadonlyMap<string, ChildPageState>;
   totals?: ReadonlyMap<string, { count?: number; running?: number }>;
+  /**
+   * Accepted rows by ID (the row cache, which holds every awaiting Thread from the active read). Only a
+   * hint: it marks a folded parent's awaiting children and reveals the selected Thread's ancestors.
+   */
+  rows?: ReadonlyMap<string, ThreadSummary>;
   pins: readonly ThreadSummary[];
   pinIds: readonly string[];
+  /** All's roots read (`archived: exclude`), or the flat results while filtering. */
   listed: readonly ThreadSummary[];
+  /** Archive's roots read (`archived: only`), or the flat results while filtering. */
   archived: readonly ThreadSummary[];
   flat: boolean;
   visible: boolean;
@@ -62,13 +74,18 @@ export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, fla
   const pinsById = new Map(pins.filter(row => !row.archived_at).map(row => [row.thread_id, row]));
   const pinnedRows = pinIds.flatMap(id => pinsById.get(id) ?? []);
   const pinnedIds = new Set(pinnedRows.map(row => row.thread_id));
+  // A row's own tags carry its pin with the page, so a pinned row never shows in All before the pin
+  // read arrives or after it fails, and then leaves (Studio issue 587).
+  const isPinned = (row: ThreadSummary) => pinnedIds.has(row.thread_id) || row.tags?.includes(SIDEBAR_PIN_TAG) === true;
   const demand = new Map<string, ChildQuery>();
   const totalDemand = new Map<string, ChildQuery>();
-  function band(key: SidebarBand, rows: readonly ThreadSummary[], partial: boolean, urgencyRows = rows) {
+  function band(key: SidebarBand, rows: readonly ThreadSummary[], partial: boolean) {
     const enabled = visible && !closed.includes(key);
     const known = new Set(rows.map(row => row.thread_id));
-    const isChildOccurrence = (row: ThreadSummary) => key === "archive" || !pinnedIds.has(row.thread_id);
-    const urgencyByParent = urgency(urgencyRows);
+    const isChildOccurrence = (row: ThreadSummary) => key === "archive" || !isPinned(row);
+    // Accepted rows in this band's archive scope.
+    const scoped = [...cached?.values() ?? []].filter(row => !row.archived_at === (key !== "archive"));
+    const urgencyByParent = urgency(scoped);
     const archiveMode = key === "archive" ? "only" : "exclude";
     const childAvailable = (row: ThreadSummary, count: number | undefined) => !flat && row.has_children === true && count !== 0;
     const visit = (row: ThreadSummary, ancestry: readonly string[], position: SidebarOccurrence["position"]): SidebarOccurrence => {
@@ -103,7 +120,7 @@ export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, fla
         exact &&= node.awaiting.exact;
         return node;
       });
-      // Listed urgency can annotate a branch but cannot admit children or complete a page.
+      // Accepted urgency can annotate a branch but cannot admit children or complete a page.
       for (const hint of urgencyByParent.get(parent) ?? []) {
         if (!directIds.has(hint.thread_id)) { directIds.add(hint.thread_id); addUrgency(hint); }
       }
@@ -112,15 +129,12 @@ export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, fla
         totals: scopedTotals, awaiting: { count: awaiting, exact },
         urgency: awaiting > 0 ? "awaiting" : (scopedTotals?.running ?? 0) > 0 ? "running" : undefined };
     };
-    // Band roots stay independent of folded or expansion-loaded occurrences.
-    const base = flat || key === "pins" ? rows : rows.filter(({ parent_thread_id: parent }) =>
-      parent === undefined || !known.has(parent));
-    // Hide pinned occurrences after resolving the listed parent relationships.
-    const visibleRoots = key === "all" ? base.filter(isChildOccurrence) : base;
+    // The band's rows are its top-level rows: All shows no pinned Thread.
+    const visibleRoots = key === "all" ? rows.filter(isChildOccurrence) : rows;
     const roots = visibleRoots.map((row, i) => visit(row, [], { posinset: i + 1, setsize: partial ? -1 : visibleRoots.length }));
-    // Listed ancestry is a reveal hint only. Neither it nor selection supplies child membership.
+    // Accepted ancestry is a reveal hint only. Neither it nor selection supplies child membership.
     if (!flat && selected) {
-      const knownRows = new Map([...urgencyRows, ...rows].filter(row => isChildOccurrence(row) || (key === "pins" && known.has(row.thread_id))).map(row => [row.thread_id, row]));
+      const knownRows = new Map([...scoped, ...rows].filter(row => isChildOccurrence(row) || (key === "pins" && known.has(row.thread_id))).map(row => [row.thread_id, row]));
       const rootIds = new Set(roots.map(root => root.row.thread_id));
       const seen = new Set<string>();
       const path: string[] = [];
@@ -135,10 +149,10 @@ export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, fla
         row = parent && childAvailable(parent, totals?.get(childPageKey(parent.thread_id, archiveMode))?.count) ? parent : undefined;
       }
     }
-    const count = key === "all" ? new Set(rows.filter(isChildOccurrence).map(row => row.thread_id)).size : known.size;
-    return { key, roots, count, partial, open: !closed.includes(key) };
+    // "Threads: N" counts the band's top-level rows, a lower bound while the band has more pages.
+    return { key, roots, count: roots.length, partial, open: !closed.includes(key) };
   }
-  const pinned = band("pins", pinnedRows, false, liveRows);
+  const pinned = band("pins", pinnedRows, false);
   const all = band("all", liveRows, allMore);
   const archive = band("archive", archived, archiveMore);
   return { groups: [...(pinned.roots.length ? [pinned] : []), all, ...(archive.count || archiveMore ? [archive] : [])], demand, totalDemand, revealBands: [...revealBands].sort(), revealParents: [...revealParents].sort() };

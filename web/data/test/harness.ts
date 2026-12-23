@@ -221,7 +221,7 @@ export class FakeOwnerDb {
         return { ok: true, result: active.length <= 200 ? activeBaseline(active.map(enrich), 0, c.selected_instance) : { coverage: "incomplete" } };
       }
       case "thread.list": {
-        const f = c.args as { count_only?: boolean; thread_ids?: string[]; parent?: string; tags?: string[]; cwd?: string; limit?: number; cursor?: string; state?: string; archived?: "exclude" | "include" | "only" };
+        const f = c.args as { count_only?: boolean; thread_ids?: string[]; parent?: string; roots?: boolean; tags?: string[]; cwd?: string; limit?: number; cursor?: string; state?: string; archived?: "exclude" | "include" | "only" };
         const rows = Object.values(this.threads);
         // The fake owner builds a parent index once per request, not once per row.
         const archived = f.thread_ids !== undefined ? "include" : f.archived ?? "exclude";
@@ -231,7 +231,9 @@ export class FakeOwnerDb {
         const withChildren = this.withChildFlags(scopedRows);
         if (f.thread_ids !== undefined) return { ok: true, result: { items: f.thread_ids.flatMap(id => this.threads[id] ? [withChildren(this.threads[id])] : []) } };
         if (f.parent !== undefined) return this.page(scopedRows.filter(row => row.parent_thread_id === f.parent).map(withChildren), f.limit, f.cursor);
-        const scoped = scopedRows.map(withChildren);
+        // Core #732: a root's parent is absent, deleted, or outside this read's archive selection.
+        const inSelection = new Set(scopedRows.map(row => row.thread_id));
+        const scoped = (f.roots ? scopedRows.filter(row => row.parent_thread_id === undefined || !inSelection.has(row.parent_thread_id)) : scopedRows).map(withChildren);
         if (f.state !== undefined) return this.page(scoped.filter(row => row.state === f.state), f.limit, f.cursor);
         if (f.tags === undefined && f.cwd === undefined) return this.page(scoped, f.limit, f.cursor);
         // Like the owner: every tag must match (AND), the cwd is exact, a cursor continues one filter.

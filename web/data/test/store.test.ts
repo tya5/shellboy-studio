@@ -8,11 +8,13 @@ import type { Outcome } from "../src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
 import { describe, expect, it } from "vitest";
 import { type Preview } from "../src/live";
-import { MAX_LIST_ROWS, PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, childPageKey, type ListFilter } from "../src/store";
+import { PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, childPageKey, type ListFilter } from "../src/store";
 import { Cancel } from "../src/operations";
 import type { ThreadListArgs, ThreadSummary } from "../src/protocol";
 
 import { activeBaseline, activeCursor, connected, details, FakeOwnerDb, FakeTransport, flush, pendingReply, respondAsOwner, settle, summary } from "./harness";
+/** The 1000-row bound the list and pin reads once had; they now walk every page. */
+const FORMER_CAP = 1000;
 
 async function setup(opts: { owner?: boolean; capabilities?: string[] } = {}) {
   const t = new FakeTransport();
@@ -1175,7 +1177,7 @@ describe("the sidebar Archive band (#126)", () => {
 
   it("keeps every All row in the one row cache past the former cap and Archive adds a page", async () => {
     const { t, data, db } = await setup();
-    const listed: ThreadSummary[] = Array.from({ length: MAX_LIST_ROWS + PAGE_LIMIT }, (_, i) => summary(`t${i}`));
+    const listed: ThreadSummary[] = Array.from({ length: FORMER_CAP + PAGE_LIMIT }, (_, i) => summary(`t${i}`));
     const archived: ThreadSummary[] = Array.from({ length: PAGE_LIMIT * 2 }, (_, i) => summary(`z${i}`, archivedAt));
     const answer = db.answer.bind(db);
     db.answer = (c) => {
@@ -1223,7 +1225,7 @@ describe("the sidebar Archive band (#126)", () => {
     await settle(t, db);
     await more;
     expect(data.archivedList.value.items).toHaveLength(100);
-    expect(t.calls("thread.list").at(-1)!.args).toEqual({ archived: "only", order: "created", limit: PAGE_LIMIT, cursor: "50" });
+    expect(t.calls("thread.list").at(-1)!.args).toEqual({ roots: true, archived: "only", order: "created", limit: PAGE_LIMIT, cursor: "50" });
     const before = t.calls("thread.list").filter(call => (call.args as { archived?: string }).archived === "only").length;
     db.threads.fresh = summary("fresh", archivedAt);
     archived.unshift(db.threads.fresh as ThreadSummary);
@@ -1764,16 +1766,16 @@ describe("reads nobody needs are cancelled", () => {
 describe("pinned set", () => {
   it("walks the pin tag past the old count cap without falsely reporting a partial set", async () => {
     const { t, data, db } = await setup({ capabilities: ["history.window", "thread.tags"] });
-    for (let n = 0; n < MAX_LIST_ROWS + 1; n++) db.threads[`p${n}`] = summary(`p${n}`, { tags: ["pin"] });
+    for (let n = 0; n < FORMER_CAP + 1; n++) db.threads[`p${n}`] = summary(`p${n}`, { tags: ["pin"] });
     data.trackThreadList();
     const pinReads = t.calls("thread.list").filter(call => (call.args as { tags?: string[] }).tags?.includes("pin"));
     expect(pinReads.every(call => (call.args as { order?: string }).order === "created")).toBe(true);
     for (let round = 0; round < 4; round++) await settle(t, db).catch(() => undefined);
-    expect(data.pinnedThreadIds.value).toHaveLength(MAX_LIST_ROWS + 1);
+    expect(data.pinnedThreadIds.value).toHaveLength(FORMER_CAP + 1);
     delete db.threads.p0;
     t.push({ t: "changed", config_changed: false, thread_ids: [], list: false, index_changed: true });
     for (let round = 0; round < 4; round++) await settle(t, db).catch(() => undefined);
-    expect(data.pinnedThreadIds.value).toHaveLength(MAX_LIST_ROWS);
+    expect(data.pinnedThreadIds.value).toHaveLength(FORMER_CAP);
   }, 15000);
 
   it("displays the tagged band even when it exceeds the budget", async () => {
