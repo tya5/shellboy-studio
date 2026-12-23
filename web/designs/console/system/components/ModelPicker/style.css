@@ -7,7 +7,9 @@
 .model-picker{width:min(var(--size-details),calc(100vw - 2 * var(--space-24)));padding:var(--space-16);display:flex;flex-direction:column;gap:var(--space-8);background:var(--panel);border-radius:var(--radius)}
 .model-picker p{margin:0}
 .model-picker>label{display:flex;flex-direction:column;gap:var(--space-4)}
-.model-picker-list{display:flex;flex-direction:column;align-items:stretch;max-height:var(--size-details);overflow:auto}
+.model-picker-results{display:flex;flex-direction:column;gap:var(--space-8);flex:0 1 var(--size-details);min-block-size:0;overflow:auto}
+.model-picker-results>:not(.model-picker-list){flex:none}
+.model-picker-list{display:flex;flex-direction:column;align-items:stretch;flex:1 1 0;min-block-size:calc(2 * var(--size-touch));overflow:auto}
 .model-picker-list > .btn{align-self:flex-start;max-inline-size:100%}
 .model-picker-list .btn{text-align:left;justify-content:flex-start;overflow-wrap:anywhere}
 @container app (max-width:899px){
