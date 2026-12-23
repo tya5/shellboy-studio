@@ -7,7 +7,7 @@ import type { ConsoleLayout, RequiredSidebarPart } from "../../../ui-core/src/la
 import { AwaitingPlacement } from "../screens/Awaiting";
 import { ThreadsHeading } from "../screens/AppFrame";
 import { RemoteThreadList } from "../screens/OwnerSwitch";
-import { ThreadGroup } from "../system/components/ThreadGroup";
+import { OwnerLevel } from "../system/components/OwnerLevel";
 import { OwnerThreadSelection } from "./owner-thread-selection";
 
 import { Region, layoutApp, layoutAppsAvailable } from "./region";
@@ -31,10 +31,13 @@ function OwnerSection({ owner, context, children }: { owner: OwnerContext; conte
     !!model.data.threadList.value.acceptedRows?.length || !!model.data.archivedList.value.acceptedRows?.length
     || model.data.pinnedThreads.value.length > 0);
   const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), onToggle: () => setOpen(!open) };
-  return <div class="sidebar-owner-section"><ThreadGroup label={name} verbatim fold={fold}>
-    {open && unavailable && !hasShownRows ? <div class="side-note" role="status">{t(availability === "authNeeded" ? "owners.signIn" : "owners.unavailable")}</div> : null}
-    {open && (!unavailable || hasShownRows) ? children : null}
-  </ThreadGroup></div>;
+  const note = unavailable && !hasShownRows ? <div class="side-note" role="status">{t(availability === "authNeeded" ? "owners.signIn" : "owners.unavailable")}</div> : null;
+  const rows = !unavailable || hasShownRows ? children : null;
+  // The owner level comes only from the enrolment list, never from loading or connection state (Studio issue 600).
+  // With one owner there is no level and this Studio's list is always open; until the list answers, the rows wait so their first paint is final.
+  const enrolled = context.owners ? context.owners.remote.value : null;
+  return enrolled ? <OwnerLevel name={name} fold={fold}>{note}{rows}</OwnerLevel>
+    : <div class="sidebar-owner-section">{note}{enrolled === null ? rows : null}</div>;
 }
 
 type SidebarProps = PartProps & { slots: SidebarSlots; selection: ComponentChildren };
