@@ -12,7 +12,7 @@ import { threadWork } from "../../../ui-core/src/work";
 import { countFromCut } from "../../../ui-core/src/accepted-page";
 import { childPageKey } from "../../../data/src/store";
 import { type ArtifactObservation, type AttachmentSection, type ReplyPages, type ThreadContext, type ThreadHandle } from "../../../data/src";
-import { threadChildren, threadDecisions, type ThreadChildren } from "../../../ui-core/src/panel-decisions";
+import { humanPendingCut, threadChildren, threadDecisions, type ThreadChildren } from "../../../ui-core/src/panel-decisions";
 import { ownedScrollport } from "../system/owned-scrollport";
 import { InspectorTab, conversationInspectorLayout, type InspectorPart, type ThreadPart, type InspectorSection } from "./inspector-layout";
 import { ConversationFileFeedback, ConversationFileLinks } from "./ConversationFileLink";
@@ -87,6 +87,7 @@ import { Tooltip } from "../system/components/Tooltip";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { OutputLimitNotice as OutputLimitNoticeRow } from "../system/components/OutputLimitNotice";
 import { ownSendRow } from "../../../ui-core/src/own-send-presentation";
+import { ownerInfo } from "../../../ui-core/src/owner-connection";
 
 type OpenThreadSettings = (field: SettingsDestination["field"]) => void;
 
@@ -147,7 +148,7 @@ function SavedAttachmentImage({ model, snapshot, attachment, siblings = [attachm
   const handle = model.handle.value;
   const reader = model.longReader.value;
   const thread = handle && reader && snapshot && reader.isCurrentThread(handle) && reader.acceptedView.isCurrent(snapshot) ? handle.threadId : undefined;
-  const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
+  const instance = ownerInfo(owner)?.instance_id;
   const preview = (id: string) => model.data.desktop.value && model.connection.value === "connected" && instance && thread && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)
     ? `/composer-image-preview/${encodeURIComponent(instance)}/${encodeURIComponent(thread)}/${encodeURIComponent(id)}` : undefined;
   const src = preview(attachment);
@@ -771,7 +772,7 @@ function useAttachmentRemoval(model: AppModel, live: boolean) {
   const attachmentHeading = useRef<HTMLHeadingElement>(null);
   const committedRemoval = useRef<string>();
   const owner = model.data.owner.value;
-  const instance = owner?.state === "connected" ? owner.info.instance_id : undefined;
+  const instance = ownerInfo(owner)?.instance_id;
   const thread = model.handle.value?.threadId;
   const allowed = live && !!instance && !!thread && model.data.coreManagement.value && model.connection.value === "connected";
   const [selection, select] = useState<AttachmentRemoval>();
@@ -783,8 +784,7 @@ function useAttachmentRemoval(model: AppModel, live: boolean) {
   async function remove() {
     if (!target || pending) return;
     const current = () => {
-      const owner = data.owner.peek();
-      return owner.state === "connected" && owner.info.instance_id === target.instance && handle.peek()?.threadId === target.thread;
+      return ownerInfo(data.owner.peek())?.instance_id === target.instance && handle.peek()?.threadId === target.thread;
     };
     committedRemoval.current = target.id;
     setPending(true); setRefusal(undefined);
@@ -1227,7 +1227,7 @@ function PublishedInspectorParts({ context, sections, runtime }: {
   const automationHandle = runtime.panelHandle;
   const automationReaders = automationHandle?.panelReads;
   const automationDemand = useInspectorDemand(showAutomation ? context : undefined, showAutomation && runtime.shown);
-  const automationReadable = showAutomation && automationDemand && runtime.model.data.owner.value.state === "connected";
+  const automationReadable = showAutomation && automationDemand && runtime.model.connection.value === "connected";
   useEffect(() => automationReadable ? automationHandle?.observeDefinitions() : undefined, [automationReadable, automationHandle]);
   useEffect(() => automationReadable ? automationReaders?.observeCommands(context) : undefined, [automationReadable, automationReaders, context]);
   const automation = runtime.publication?.thread.automation;
@@ -1246,7 +1246,7 @@ function PublishedInspectorParts({ context, sections, runtime }: {
   };
   const settings = runtime.publication?.thread.settings;
   const owner = model.data.owner.value;
-  const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
+  const instance = ownerInfo(owner)?.instance_id ?? undefined;
   return <>
     {sections.includes("settings") && settings?.details && settings.saved ? <InspectorSettingsScope key={JSON.stringify([instance ?? owner.state, context.threadId])}
       context={context} sections={sections} runtime={bound} details={settings.details} saved={settings.saved} action={settings.action} instance={instance} />
@@ -1277,7 +1277,7 @@ function useInspectorPublication(model: AppModel, context: ThreadContext | undef
   const signals = useMemo(() => {
     if (!context || model.data.ownerContext !== context.owner) return;
     // One children projection per Thread: the child read demand, Direct children and Decisions all read it.
-    const ownerReady = computed(() => model.data.owner.value.state === "connected" && model.connection.value === "connected");
+    const ownerReady = computed(() => model.connection.value === "connected");
     const children = computed(() => inspectorChildren(model, context, ownerReady.value));
     return {
       children,
@@ -1302,12 +1302,11 @@ function admitsInspectorPage<T extends { context?: ThreadContext }>(page: T, con
 
 /** Every Decisions subject is published in every read state; rows and counts come only from accepted cuts (#546). */
 function projectInspectorDecisions(model: AppModel, context: ThreadContext, connected: boolean, children: ThreadChildren, pages?: ReplyPages) {
-  const pending = model.pending;
   const decisions = threadDecisions({ context, owner: model.data.ownerContext, connected, children,
     // An archived child that asks is not on the child page; its row is the asking Thread's own, which Inbox holds.
-    archivedChildren: pending.items.value.flatMap(item => model.rowById.value.get(item.threadId)?.summary ?? [])
+    archivedChildren: model.pending.items.value.flatMap(item => model.rowById.value.get(item.threadId)?.summary ?? [])
       .filter(row => row.archived_at && row.parent_thread_id === context.threadId),
-    human: { items: pending.items.value, complete: pending.complete?.value, error: pending.error?.value, loading: pending.loading?.value, loaded: pending.loaded?.value },
+    human: humanPendingCut(model.pending),
     owed: pages && admitsInspectorPage(pages.owed_by.value, context) ? pages.owed_by.value : undefined,
     sent: pages && admitsInspectorPage(pages.asked_by.value, context) ? pages.asked_by.value : undefined });
   const { forYou, owed_by, asked_by } = decisions.cards;
@@ -1338,7 +1337,7 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, owner
 function projectInspectorThread(model: AppModel, handle?: InspectorHandle) {
   const caps = model.data.capabilities.value;
   const readers = handle?.panelReads;
-  const readable = model.data.owner.value.state === "connected" && model.data.connection.value === "open";
+  const readable = model.connection.value === "connected";
   function subject<T extends { loaded?: boolean }>(capability: string, page: T | undefined) {
     const supported = caps.includes(capability);
     return supported || !readable && page?.loaded ? { supported, page } : undefined;
@@ -1536,7 +1535,7 @@ function useInspectorOutputs(context: ThreadContext) {
   const opened = useInspectorDemand(context, !!runtime?.shown);
   useEffect(() => opened && readAttachments ? attachments?.observe(context) : undefined, [opened, readAttachments, attachments, context]);
   useEffect(() => opened && readArtifacts ? artifacts?.observeList(context) : undefined, [opened, readArtifacts, artifacts, context]);
-  const readHistory = opened && publication?.artifacts?.supported && model?.data.owner.value.state === "connected";
+  const readHistory = opened && publication?.artifacts?.supported && model?.connection.value === "connected";
   useEffect(() => readHistory && artifacts && artifactId ? artifacts.observeHistory(context, artifactId) : undefined, [readHistory, artifacts, context, artifactId]);
   return usePossessionSections({ model, platform: live ? runtime?.artifactPlatform : undefined, attachments, artifacts, live, context, publication, removal: runtime?.removal, attachmentHeading: runtime?.attachmentHeading });
 }
@@ -1578,7 +1577,7 @@ function useInspectorSettings(): ReturnType<ThreadPart> {
   const runtime = useContext(InspectorRuntime);
   if (!runtime) return null;
   return runtime.settings ?? { t: runtime.model.t.value, subject: "thread-settings", spec: {
-    title: runtime.model.t.value("threadSettings.tab"), state: runtime.model.data.owner.value.state === "connected" && !runtime.publication?.thread.settings.error ? "loading" : "failed", rows: [],
+    title: runtime.model.t.value("threadSettings.tab"), state: runtime.model.connection.value === "connected" && !runtime.publication?.thread.settings.error ? "loading" : "failed", rows: [],
   } };
 }
 
@@ -1632,7 +1631,7 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
   const setSheetLabel = useCallback((label: string | undefined) => dispatch({ type: "sheet-label", label }), []);
   const owner = model.data.owner.value;
   const { destination, clearDestination, disclosure, openThreadPanel, openWorkPanel, openPhonePanelIfHidden } = useThreadSettingsDestination({
-    instance: owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined, thread: handle?.threadId,
+    instance: ownerInfo(owner)?.instance_id ?? undefined, thread: handle?.threadId,
     tab: model.panelTab.value, requestedDestination, dispatch, panel: panelView, panelCollapsed,
     setTab: next => model.setPanelTab(next), onExpandDockedPanel,
   });

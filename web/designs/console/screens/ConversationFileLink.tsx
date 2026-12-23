@@ -6,6 +6,7 @@ import type { HistoryItem, ThreadHandle } from "../../../data/src";
 import type { AppModel } from "../../../ui-core/src";
 import { MessageFileAction, MessageFileLinks, MessageFileNotice } from "../system/components/Message";
 import { fileDestination, resolveFileDestination } from "../system/components/Message/file-destination";
+import { ownerInfo } from "../../../ui-core/src/owner-connection";
 
 type LinkModel = Pick<AppModel, "t" | "selectedId" | "details"> & { data: Pick<AppModel["data"], "owner"> };
 type Target = { instance: string; path: string };
@@ -89,8 +90,9 @@ export function ConversationFileLinks({ model, node, children }: {
   const thread = model.selectedId.value;
   const details = model.details.value;
   const t = model.t.value;
-  const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
-  const epoch = owner.state === "connected" ? owner.info.operation_epoch : undefined;
+  const info = ownerInfo(owner);
+  const instance = info?.instance_id;
+  const epoch = info?.operation_epoch;
   const localCapability = model.data.pathBrowse.value === "available";
   const local = model.connection.value === "connected" && localCapability && model.handle.value?.threadId === thread;
   const scope = model.data.sidebarOwner.value;

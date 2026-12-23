@@ -4,6 +4,7 @@ import { useEffect, useRef } from "preact/hooks";
 import { errorMessage } from "../../../ui-core/src/model";
 import { isImeKeydown, type AppModel } from "../../../ui-core/src";
 import { focusByPrefix } from "../system/typeahead";
+import { pathBrowseOwner } from "../../../ui-core/src/owner-connection";
 import { CorePathPickerView } from "./CorePathPickerView";
 import { choosePath, initCorePathPicker, transitionCorePathPicker, type CorePathEvent, type CorePathIntent, type PickerKind, type Selection } from "./core-path-picker-state";
 
@@ -13,27 +14,11 @@ export type PathPickerModel = Pick<AppModel, "t" | "lang" | "details"> & {
   guideSources: Pick<AppModel["guideSources"], "value" | "watchPicker">;
 };
 
-export function pathPickerOwner(model: Pick<PathPickerModel, "data">) {
-  const owner = model.data.owner.value;
-  return model.data.pathBrowse.value === "available" && model.data.connection.value === "open" && owner.state === "connected"
-    ? owner.info.instance_id ?? undefined : undefined;
-}
-
-export function pathPickerUnavailable(model: Pick<PathPickerModel, "data">) {
-  if (model.data.connection.value === "open") {
-    switch (model.data.pathBrowse.value) {
-      case "remote_owner": return "picker.remote";
-      case "rescue_session": return "picker.rescue";
-    }
-  }
-  return "picker.unavailable";
-}
-
 export function CorePathPicker({ model, kind, initial, onClose, onChoose, returnFocus, chooseLabel, choiceNote }: {
   model: PathPickerModel; kind: PickerKind; initial?: string; onClose(): void; onChoose(selected: Selection): void;
   returnFocus(): HTMLElement | null; chooseLabel?: string; choiceNote?: string;
 }) {
-  const owner = pathPickerOwner(model);
+  const owner = pathBrowseOwner(model.data);
   const state = useSignal(initCorePathPicker(kind, owner));
   const typeAhead = useRef({ value: "", at: 0 });
   const advance = (event: CorePathEvent) => {
@@ -44,7 +29,7 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
   const intent = (action: CorePathIntent) => {
     if (action.type === "close") { onClose(); return; }
     if (action.type !== "choose" && action.type !== "browse") { advance(action); return; }
-    const liveOwner = pathPickerOwner(model);
+    const liveOwner = pathBrowseOwner(model.data);
     const previous = state.peek();
     if (action.type === "choose") {
       const selected = choosePath(previous, liveOwner, action.selected);
@@ -57,7 +42,7 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
     const { request } = advance({ ...action, owner: liveOwner });
     if (!request || request === previous.request) return;
     void model.ops.browsePath(request.owner, request.path, request.hidden).then(result => {
-      const owner = pathPickerOwner(model);
+      const owner = pathBrowseOwner(model.data);
       advance(result.ok ? { type: "listed", request, owner, listing: result.value }
         : { type: "refused", request, owner, error: errorMessage(result.error) });
     });

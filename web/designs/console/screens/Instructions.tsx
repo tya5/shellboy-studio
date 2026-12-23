@@ -14,6 +14,7 @@ import { PhoneSectionOpener } from '../system/components/SectionNav';
 import { WorkSheet } from '../system/components/WorkSheet';
 import { InstructionPreviewSheet, readInstructionPreview } from './InstructionPreview';
 import { closedInstructionPreview, transitionInstructionPreview as advance, type InstructionPreviewState } from './instruction-preview-state';
+import { ownerInfo } from "../../../ui-core/src/owner-connection";
 
 type Model = Pick<AppModel, 't' | 'instructionLayers'> & { data: Pick<AppModel['data'], 'owner' | 'capabilities' | 'configChanged'>;
   ops: Pick<AppModel['ops'], 'threadContext' | 'layerFilePage'> };
@@ -22,8 +23,8 @@ const nameOf = (row: InstructionLayer) => (row.source.kind === 'file' ? row.sour
   : row.source.text.split(/\r?\n/).find(line => line.trim())?.trim()) || row.id;
 
 function useInstructionRead({ model, thread, revision, focus, enabled = true, canWrite }: { model: Model; thread?: string; revision?: number; focus?: string; enabled?: boolean; canWrite?: () => boolean }) {
-  const owner = model.data.owner.value;
-  const instance = owner.state === 'connected' && model.data.capabilities.value.includes('config.edit') ? owner.info.instance_id ?? undefined : undefined;
+  const owner = ownerInfo(model.data.owner.value);
+  const instance = owner && model.data.capabilities.value.includes('config.edit') ? owner.instance_id ?? undefined : undefined;
   const hint = model.data.configChanged.value;
   const port = model.instructionLayers;
   useLayoutEffect(() => { if (enabled) port.observe(instance ? { instance, thread, revision, hint } : undefined); }, [port, instance, thread, revision, hint, enabled]);

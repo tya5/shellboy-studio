@@ -294,7 +294,7 @@ describe("sidebar exact-set delete", () => {
   it("discards an earlier Stop error once a newer bulk Delete is claimed", async () => {
     const { rig, open, button, click } = await setup(true);
     try {
-      rig.model.ops.threadGet = vi.fn(async () => ({ ok: true, value: { run_id: "held-run" } })) as never;
+      rig.model.ops.threadGet = vi.fn(async () => ({ ok: true, value: { thread_id: "lead", run_id: "held-run" } })) as never;
       let finishStop!: () => void;
       const stop = vi.fn(() => new Promise(resolve => { finishStop = () => resolve({ ok: false, error: { message: "stale Stop result" } }); }));
       rig.model.ops.runStop = stop as never;

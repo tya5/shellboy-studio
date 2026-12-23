@@ -2,6 +2,7 @@ import type { DesignContext, MessageKey, TestState } from "../../../ui-core/src"
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
 import { Rich } from "./Rich";
+import { ownerInfo } from "../../../ui-core/src/owner-connection";
 
 export const FIRST_SETUP_GUIDE = "https://github.com/tya5/shellboy/blob/v0.16.0/docs/guides/configuration.md#first-setup-without-an-owner";
 
@@ -48,8 +49,7 @@ export function TestResult({ t, state }: { t: T; state: TestState }) {
 
 export function RestartAfterSetup({ model }: { model: DesignContext["model"] }) {
   const t = model.t.value;
-  const owner = model.data.owner.value;
-  const id = owner.state === "connected" ? owner.info.instance_id : undefined;
+  const id = ownerInfo(model.data.owner.value)?.instance_id;
   const managed = id && model.data.managedInstance.value === id;
   return <Notice tone="wait" actions={managed ? <Button onClick={() => model.navigate({ view: "settings", section: "core" })}>{t("launcher.restart")}</Button> : undefined}>
     {t(managed ? "setup.restartManaged" : "setup.restartExternal")}

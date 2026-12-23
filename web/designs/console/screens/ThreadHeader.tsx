@@ -15,6 +15,7 @@ import { WorkSheet } from "../system/components/WorkSheet";
 import type { MenuEntry } from "../system/components/Menu";
 import { ThreadTrim } from "./ThreadTrim";
 import { threadMenuEntries } from "../system/components/thread-menu";
+import { ownerInfo } from "../../../ui-core/src/owner-connection";
 
 type RenameAdmission = () => SavedSettingsAction | undefined;
 
@@ -41,8 +42,8 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
   useLayoutEffect(() => {
     if (!request || !trimModel) return;
     trimModel.pendingTrimReview.value = undefined;
-    const owner = trimModel.data.owner.peek();
-    if (request.threadId === id && request.instance === trimInstance && owner.state === "connected" && owner.info.operation_epoch === request.epoch)
+    const owner = ownerInfo(trimModel.data.owner.peek());
+    if (request.threadId === id && request.instance === trimInstance && !!owner && owner.operation_epoch === request.epoch)
       setTrim({ threadId: request.threadId, instance: request.instance, scope: actions.scope.key, opener: null });
   }, [request, trimModel, id, trimInstance, actions.scope.key]);
   const trimOpen = trim && trimInstance === trim.instance && id === trim.threadId && actions.scope.key === trim.scope;

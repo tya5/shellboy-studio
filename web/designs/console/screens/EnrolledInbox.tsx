@@ -7,6 +7,7 @@ import { QuestionItem } from "../system/components/QuestionItem";
 import { ThreadGroup } from "../system/components/ThreadGroup";
 import { countFact } from "../system/components/StableValue";
 import type { AppModel } from "../../../ui-core/src/model";
+import { panelPageState } from "../../../ui-core/src/accepted-page";
 
 type Translate = AppModel["t"]["value"];
 
@@ -50,7 +51,7 @@ function EnrolledQuestions({ answers, owner, ja }: { answers: EnrolledAnswers; o
     {permission === "read_only" && <Notice icon="status.readOnly" title={ja ? "読み取り専用" : "Read only"} />}
     {permission === "sign_in_needed" && <Notice title={ja ? "サインインが必要" : "Sign-in needed"} />}
     {!permission && page?.unavailable && <Notice title={ja ? "利用できません" : "Unavailable"} />}
-    {!permission && page?.emptyAllowed && <p role="status">{ja ? "待機中の質問はありません" : "No questions awaiting an answer"}</p>}
+    {!permission && panelPageState(page, false) === "empty" && <p role="status">{ja ? "待機中の質問はありません" : "No questions awaiting an answer"}</p>}
     {!permission && page?.items.map(row =>
       <QuestionItem key={row.message_id} title={owner} question={reference(row.excerpt)}
         current={row.message_id === current?.message_id} disabled={page.unavailable} onClick={() => answers.pick(row.message_id)} />)}

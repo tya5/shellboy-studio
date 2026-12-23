@@ -1,6 +1,7 @@
 import type { ReplyPages, ThreadContext, ThreadSummary } from "../../data/src";
 import type { PendingReply } from "../../data/src/protocol";
 import type { ChildAction, ChildPageState } from "../../data/src/store-index";
+import type { PendingAdapter } from "../../data/src/human-inbox";
 import { countFromCut, type CountEvidence, type Reason, type SubjectState } from "./accepted-page";
 import type { PendingItem } from "./pending";
 
@@ -82,6 +83,11 @@ export interface HumanPendingCut {
   readonly error?: unknown;
   readonly loading?: boolean;
   readonly loaded?: boolean;
+}
+
+/** The human pending list's current cut, read once from its adapter. */
+export function humanPendingCut(pending: Pick<PendingAdapter, "items" | "complete" | "error" | "loading" | "loaded">): HumanPendingCut {
+  return { items: pending.items.value, complete: pending.complete?.value, error: pending.error?.value, loading: pending.loading?.value, loaded: pending.loaded?.value };
 }
 
 export interface ThreadDecisionInputs {

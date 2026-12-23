@@ -1,6 +1,6 @@
 import { ownedScrollport } from '../system/owned-scrollport';
 import type { ComponentProps } from "preact";
-import { CorePathPicker, pathPickerOwner, pathPickerUnavailable, type PathPickerModel } from "./CorePathPicker";
+import { CorePathPicker, type PathPickerModel } from "./CorePathPicker";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { SavedSettingsAction, SavedThreadSettings, ThreadDetails } from "../../../data/src";
@@ -8,6 +8,7 @@ import { readThreadSettings, type AppModel, type MessageKey } from "../../../ui-
 import { coreSummaryApplies } from "../../../ui-core/src/usage";
 import { Section } from "../system/section/Section";
 import type { PropertyRowSpec, PropertyValue } from "../system/section/spec";
+import { ownerInfo, pathBrowseOwner, pathBrowseUnavailable } from "../../../ui-core/src/owner-connection";
 
 export type RoutedThreadSetting = "title" | "connection" | "model" | "effort";
 type InlineField = Parameters<AppModel["ops"]["setThreadSetting"]>[1];
@@ -44,6 +45,7 @@ type ThreadSettingsModel = PathPickerModel & {
   data: Pick<AppModel["data"], "capabilities">;
   ops: Pick<AppModel["ops"], "setThreadSetting">;
   handle: { peek(): { threadId: string } | undefined };
+  connection: AppModel["connection"];
   rowById: AppModel["rowById"];
 };
 
@@ -53,8 +55,7 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
   const [highlight, setHighlight] = useState<FieldName | "instructions">();
   useLayoutEffect(() => {
     if (!destination || destination.thread !== details.thread_id) return;
-    const owner = model.data.owner.value;
-    const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
+    const instance = ownerInfo(model.data.owner.value)?.instance_id ?? undefined;
     if (destination.instance !== instance) return;
     const row = heading.current?.closest("section")?.querySelector<HTMLElement>(`[data-setting-id="${settingId(destination.field)}"]`);
     if (!row) return;
@@ -63,7 +64,7 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
     row.querySelector("button")?.focus({ preventScroll: true });
     destination.consume();
   }, [destination]);
-  const connected = model.data.owner.value.state === "connected";
+  const connected = model.connection.value === "connected";
   const offered = model.data.capabilities.value.includes("thread.settings");
   const enabled = !readOnly && connected && offered;
   const unavailable = connected ? offered ? undefined : t("threadSettings.unavailable") : t("activity.actionDisconnected");
@@ -103,7 +104,7 @@ function useThreadSetting({ model, row, details, saved, action, enabled, unavail
   const [picking, setPicking] = useState(false);
   const picker = useRef<HTMLButtonElement>(null);
   const pathField = row.field === "cwd";
-  const local = pathPickerOwner(model);
+  const local = pathBrowseOwner(model.data);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const cwdReadOnly = cwdSupported === false;
@@ -140,7 +141,7 @@ function useThreadSetting({ model, row, details, saved, action, enabled, unavail
     const scope = lifetime.current;
     const handle = model.handle.peek();
     const owner = model.data.owner.peek();
-    if (!scope || !handle || handle.threadId !== thread || owner.state !== "connected") return;
+    if (!scope || !handle || handle.threadId !== thread || !ownerInfo(owner)) return;
     setSaving(true); setError(undefined); setUndo(undefined);
     const out = await model.ops.setThreadSetting(thread, row.field, value, { canSend: action.isCurrent, onSent() {} });
     if (lifetime.current !== scope || model.handle.peek() !== handle || model.data.owner.peek() !== owner) return;
@@ -183,7 +184,7 @@ function useThreadSetting({ model, row, details, saved, action, enabled, unavail
         reset: row.defaultable && !inherited ? () => void save("") : undefined,
         choices: row.field === "spill" ? [{ value: "on", label: t("config.on") }, { value: "off", label: t("config.off") }] : undefined,
         browse: pathField && local ? { trigger: picker, open: () => setPicking(true) } : undefined,
-        browseUnavailable: pathField && !local ? t(pathPickerUnavailable(model)) : undefined, pickerOpen: picking },
+        browseUnavailable: pathField && !local ? t(pathBrowseUnavailable(model.data)) : undefined, pickerOpen: picking },
     },
   };
   return { spec, picker: pathField && picking && editing ? { model, initial: edit, choose: setEdit, close: () => setPicking(false), returnFocus: () => picker.current } : undefined };
