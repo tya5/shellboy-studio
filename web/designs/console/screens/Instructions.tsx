@@ -23,7 +23,7 @@ const nameOf = (row: InstructionLayer) => (row.source.kind === 'file' ? row.sour
   : row.source.text.split(/\r?\n/).find(line => line.trim())?.trim()) || row.id;
 
 function useInstructionRead({ model, thread, revision, focus, enabled = true, canWrite }: { model: Model; thread?: string; revision?: number; focus?: string; enabled?: boolean; canWrite?: () => boolean }) {
-  const owner = ownerInfo(model.data.owner.value);
+  const owner = ownerInfo(model.data);
   const instance = owner && model.data.capabilities.value.includes('config.edit') ? owner.instance_id ?? undefined : undefined;
   const hint = model.data.configChanged.value;
   const port = model.instructionLayers;

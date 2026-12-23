@@ -13,10 +13,10 @@ import { WorkSheet } from "../system/components/WorkSheet";
 import { StorageConsultForm } from "./StorageActions";
 import { largeThreadsConsultText } from "../../../ui-core/src/large-threads-consult";
 import { CommittedFocusScope, createCommittedFocusReturn, visibleFocusTarget } from "../system/focus";
-import { ownerInfo } from "../../../ui-core/src/owner-connection";
+import { ownerInfo, peekOwnerInfo } from "../../../ui-core/src/owner-connection";
 
 export function LargeThreads({ model, onBack }: { model: AppModel; onBack(): void }) {
-  const owner = ownerInfo(model.data.owner.value);
+  const owner = ownerInfo(model.data);
   const instance = owner?.instance_id;
   const epoch = owner?.operation_epoch;
   const t = model.t.value;
@@ -28,7 +28,7 @@ export function LargeThreads({ model, onBack }: { model: AppModel; onBack(): voi
 
 function LargeThreadsBinding({ model, instance, epoch, onBack }: { model: AppModel; instance: string; epoch: string; onBack(): void }) {
   const current = () => {
-    const owner = ownerInfo(model.data.owner.peek());
+    const owner = peekOwnerInfo(model.data);
     return model.data.coreManagement.peek() && !!owner && owner.instance_id === instance && owner.operation_epoch === epoch;
   };
   const [focusReturn] = useState(createCommittedFocusReturn);

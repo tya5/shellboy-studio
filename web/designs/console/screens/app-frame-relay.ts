@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type Inputs } from "preact/hooks";
 import { appTabKey } from "../../../ui-core/src/apps";
 import { readAppMessage, type AppModel } from "../../../ui-core/src";
+import { peekOwnerScope } from "../../../ui-core/src/owner-connection";
 
 type Theme = {theme: string; tokens?: Readonly<Record<string, string>>};
 type Reply = {ok: unknown; result?: unknown; error?: unknown};
@@ -54,10 +55,10 @@ export function useAppFrameRelay(model: AppModel, theme: Theme) {
     for (const tab of apps.tabs.peek()) {
       const key = appTabKey(tab.name, tab.query);
       const frame = frames.current.get(key);
-      if (!frame || tab.owner !== model.data.owner.peek()) continue;
+      if (!frame || tab.owner !== peekOwnerScope(model.data)) continue;
       yield {
         frame, params: tab.params,
-        current: () => tab.owner === model.data.owner.peek() && frames.current.get(key) === frame,
+        current: () => tab.owner === peekOwnerScope(model.data) && frames.current.get(key) === frame,
         call: (op, args) => apps.call(tab.name, op, args, tab.query),
         report: error => apps.report(tab.name, error, tab.query),
       };

@@ -8,27 +8,28 @@ import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "../Button";
 import { Icon } from "../Icon";
 import { isMenuOpenKey, Menu, type MenuEntry } from "../Menu";
-import { ownerInfo } from "../../../../../ui-core/src/owner-connection";
+import { ownerScope } from "../../../../../ui-core/src/owner-connection";
 
 export function FilterMenu({ label, count, data, canTag, canCwd, entries }: {
   label: string; count: CountFact; data: ShellboyData; canTag: boolean; canCwd: boolean;
   entries: (catalogs: { tags: readonly string[]; directories: readonly string[]; moreTags?: () => void; moreDirectories?: () => void }) => MenuEntry[];
 }) {
   const [open, setOpen] = useState(false);
-  const owner = data.owner.value;
+  const owner = ownerScope(data);
+  const readable = data.availability.value === "connected";
   const catalogs = useMemo(() => {
     const names = () => new ThreadHeadings(data.operations, () => ({ mode: "exclude", query: "" }), () => {});
     return { tag: names(), cwd: names() };
   }, [data, owner]);
   useEffect(() => {
-    if (!open || !ownerInfo(owner)) return;
+    if (!open || !readable) return;
     return effect(() => {
       data.listHint.value;
       if (canTag) void catalogs.tag.reload("tag");
       if (canCwd) void catalogs.cwd.reload("cwd");
       return () => { catalogs.tag.leave(); catalogs.cwd.leave(); };
     });
-  }, [open, data, catalogs, owner, canTag, canCwd]);
+  }, [open, data, catalogs, owner, readable, canTag, canCwd]);
   const tags = catalogs.tag.headings.value;
   const directories = catalogs.cwd.headings.value;
   const items = open ? entries({ tags: tags.names, directories: directories.names,

@@ -87,7 +87,7 @@ import { Tooltip } from "../system/components/Tooltip";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { OutputLimitNotice as OutputLimitNoticeRow } from "../system/components/OutputLimitNotice";
 import { ownSendRow } from "../../../ui-core/src/own-send-presentation";
-import { ownerInfo } from "../../../ui-core/src/owner-connection";
+import { peekOwnerInfo, ownerScope, scopeInfo, scopeKey } from "../../../ui-core/src/owner-connection";
 
 type OpenThreadSettings = (field: SettingsDestination["field"]) => void;
 
@@ -144,11 +144,11 @@ export function AcceptedWindowConversation({ reader, project, renderItem, render
 }
 
 function SavedAttachmentImage({ model, snapshot, attachment, siblings = [attachment] }: { model: AppModel; snapshot?: WindowAcceptedSnapshot; attachment: string; siblings?: readonly string[] }) {
-  const owner = model.data.owner.value;
+  const owner = ownerScope(model.data);
   const handle = model.handle.value;
   const reader = model.longReader.value;
   const thread = handle && reader && snapshot && reader.isCurrentThread(handle) && reader.acceptedView.isCurrent(snapshot) ? handle.threadId : undefined;
-  const instance = ownerInfo(owner)?.instance_id;
+  const instance = scopeInfo(owner)?.instance_id;
   const preview = (id: string) => model.data.desktop.value && model.connection.value === "connected" && instance && thread && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)
     ? `/composer-image-preview/${encodeURIComponent(instance)}/${encodeURIComponent(thread)}/${encodeURIComponent(id)}` : undefined;
   const src = preview(attachment);
@@ -771,8 +771,8 @@ type AttachmentRemoval = { id: string; name: string; image: boolean; managed: bo
 function useAttachmentRemoval(model: AppModel, live: boolean) {
   const attachmentHeading = useRef<HTMLHeadingElement>(null);
   const committedRemoval = useRef<string>();
-  const owner = model.data.owner.value;
-  const instance = ownerInfo(owner)?.instance_id;
+  const owner = ownerScope(model.data);
+  const instance = scopeInfo(owner)?.instance_id;
   const thread = model.handle.value?.threadId;
   const allowed = live && !!instance && !!thread && model.data.coreManagement.value && model.connection.value === "connected";
   const [selection, select] = useState<AttachmentRemoval>();
@@ -784,7 +784,7 @@ function useAttachmentRemoval(model: AppModel, live: boolean) {
   async function remove() {
     if (!target || pending) return;
     const current = () => {
-      return ownerInfo(data.owner.peek())?.instance_id === target.instance && handle.peek()?.threadId === target.thread;
+      return peekOwnerInfo(data)?.instance_id === target.instance && handle.peek()?.threadId === target.thread;
     };
     committedRemoval.current = target.id;
     setPending(true); setRefusal(undefined);
@@ -1147,7 +1147,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
 function RightPanel({ model, context, layout, layoutContext, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { context: ThreadContext; layout: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; jumpQueued(id: string): boolean; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
   const t = model.t.value;
   const selected = model.panelTab.value;
-  const owner = model.data.owner.value;
+  const owner = ownerScope(model.data);
   const panelHandle = useInspectorThread(model, context);
   const publication = useInspectorPublication(model, context, panelHandle);
   const tabParts = {
@@ -1180,7 +1180,7 @@ function RightPanel({ model, context, layout, layoutContext, panelCollapsed = fa
   const shown = panelExposed && !panelCollapsed;
   useInspectorChildren(model, context, shown && (splitInspector || selected === "decisions" || selected === "work"), publication?.children.demand === true);
   const artifactPlatform = useArtifactReveal(model.data.artifactFiles,
-    shown && (splitInspector || selected === "outputs") && model.data.capabilities.value.includes(CAPABILITY_ARTIFACTS), owner);
+    shown && (splitInspector || selected === "outputs") && model.data.capabilities.value.includes(CAPABILITY_ARTIFACTS), owner, model.connection.value === "connected");
   return <SidePanelBinding root={root} t={t} tabs={tabs} selected={selected} tab={model.panelTab} detailInput={model.panelDetail}
     panelCollapsed={panelCollapsed} phone={phone} onSheetActiveLabel={onSheetActiveLabel}
     layout={layout} layoutTab={model.panelLayoutTab.value} onLayoutTab={id => { clearDestination(); model.setPanelLayoutTab(id); }}
@@ -1245,10 +1245,10 @@ function PublishedInspectorParts({ context, sections, runtime }: {
     requestRunStop: (target: RunStopTarget) => setConfirmation({ context, target }),
   };
   const settings = runtime.publication?.thread.settings;
-  const owner = model.data.owner.value;
-  const instance = ownerInfo(owner)?.instance_id ?? undefined;
+  const owner = ownerScope(model.data);
+  const instance = scopeInfo(owner)?.instance_id ?? undefined;
   return <>
-    {sections.includes("settings") && settings?.details && settings.saved ? <InspectorSettingsScope key={JSON.stringify([instance ?? owner.state, context.threadId])}
+    {sections.includes("settings") && settings?.details && settings.saved ? <InspectorSettingsScope key={JSON.stringify([scopeKey(owner), context.threadId])}
       context={context} sections={sections} runtime={bound} details={settings.details} saved={settings.saved} action={settings.action} instance={instance} />
     : <InspectorRuntime.Provider value={bound}><InspectorTab context={context} sections={sections} parts={inspectorParts} /></InspectorRuntime.Provider>}
     <AttachmentRemovalOverlay {...removal.overlay} />
@@ -1629,9 +1629,9 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
     return hasComposer && frame ? followVisibleViewport(frame) : undefined;
   }, [hasComposer]);
   const setSheetLabel = useCallback((label: string | undefined) => dispatch({ type: "sheet-label", label }), []);
-  const owner = model.data.owner.value;
+  const owner = ownerScope(model.data);
   const { destination, clearDestination, disclosure, openThreadPanel, openWorkPanel, openPhonePanelIfHidden } = useThreadSettingsDestination({
-    instance: ownerInfo(owner)?.instance_id ?? undefined, thread: handle?.threadId,
+    instance: scopeInfo(owner)?.instance_id ?? undefined, thread: handle?.threadId,
     tab: model.panelTab.value, requestedDestination, dispatch, panel: panelView, panelCollapsed,
     setTab: next => model.setPanelTab(next), onExpandDockedPanel,
   });

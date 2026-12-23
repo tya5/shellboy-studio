@@ -19,7 +19,7 @@ import { artifactReadIn, selectedArtifactVersion, transitionArtifactRead, transi
 
 import { Markdown } from "../system/components/Message";
 import { ImageViewerHost, ImageViewerOpener } from "../system/components/ImageViewer";
-import { ownerInfo } from "../../../ui-core/src/owner-connection";
+import { ownerScope, peekOwnerScope } from "../../../ui-core/src/owner-connection";
 
 const media = (mime: string | null) => mime?.split(";", 1)[0]?.trim().toLowerCase();
 function artifactIcon(mime: string | null): IconRole {
@@ -28,11 +28,11 @@ function artifactIcon(mime: string | null): IconRole {
     : kind === "application/pdf" ? "artifact.pdf" : "artifact.unknown";
 }
 
-export function useArtifactReveal(files: ArtifactFiles, active: boolean, owner: AppModel["data"]["owner"]["value"]) {
-  const scope = useMemo(() => ({}), [files, active, owner]);
+export function useArtifactReveal(files: ArtifactFiles, active: boolean, owner: AppModel["data"]["owner"]["value"], readable: boolean) {
+  const scope = useMemo(() => ({}), [files, active, owner, readable]);
   const [state, setState] = useState<ArtifactRead<ArtifactRevealPlatform | null>>();
   useEffect(() => {
-    if (!active || !ownerInfo(owner)) return;
+    if (!active || !readable) return;
     const abort = new AbortController();
     const request = { scope };
     setState(state => transitionArtifactRead(state, { type: "request", request }));
@@ -100,7 +100,7 @@ type ArtifactAttempt = { controller: AbortController; status: RevealStatus; clea
 
 export function useArtifactListRows(model: AppModel | undefined, platform: ArtifactRevealPlatform | undefined, page: ArtifactPage | undefined,
   onSelect?: (id: string, opener: HTMLButtonElement) => void): ListRowSpec[] {
-  const owner = model?.data.owner.value;
+  const owner = model && ownerScope(model.data);
   const files = model?.data.artifactFiles;
   const scheduler = useContext(SchedulerContext);
   const attempts = useMemo(() => new Map<string, ArtifactAttempt>(), [owner, platform, files, scheduler]);
@@ -124,7 +124,7 @@ export function useArtifactListRows(model: AppModel | undefined, platform: Artif
   const reveal = async (row: ArtifactSummary) => {
     const id = key(row);
     const prior = attempts.get(id);
-    if (prior?.status === "busy_request" || model.data.owner.peek() !== owner) return;
+    if (prior?.status === "busy_request" || peekOwnerScope(model.data) !== owner) return;
     prior?.clear?.();
     const request: ArtifactAttempt = { controller: new AbortController(), status: "busy_request" };
     attempts.set(id, request); notify();
@@ -247,7 +247,7 @@ export function ArtifactDetail({ model, platform }: { model: AppModel; platform:
   const { selection } = versionState;
   const thread = row?.thread_id;
   const artifact = row?.artifact_id;
-  const owner = model.data.owner.value;
+  const owner = ownerScope(model.data);
   const versionScope = useMemo(() => ({}), [model, owner, thread, artifact, selection]);
   useEffect(() => {
     if (thread === undefined || artifact === undefined || selection === undefined) return;
@@ -255,7 +255,7 @@ export function ArtifactDetail({ model, platform }: { model: AppModel; platform:
     const request = { scope: versionScope };
     setVersionState(state => transitionArtifactVersion(state, { type: "request", request }));
     void model.data.operations.artifactVersion(model.data.threadContext(thread), artifact, selection, { cancel }).then(out => {
-      if (cancel.cancelled || model.data.owner.peek() !== owner) return;
+      if (cancel.cancelled || peekOwnerScope(model.data) !== owner) return;
       setVersionState(state => transitionArtifactVersion(state, { type: "result", request, value: out.ok ? out.value : "refused" }));
     });
     return () => cancel.cancel();
@@ -268,7 +268,7 @@ export function ArtifactDetail({ model, platform }: { model: AppModel; platform:
   const reveal = useRevealAction(model.data.artifactFiles, owner, target, localPlatform);
   const mime = action?.kind === "preview" ? action.mime : undefined;
   const contentScope = useMemo(() => ({}), [model, owner, thread, artifact, version?.version, action?.kind, mime]);
-  const preview = usePreview(model.data.artifactFiles, contentScope, ownerInfo(owner) ? target : undefined, mime);
+  const preview = usePreview(model.data.artifactFiles, contentScope, model.connection.value === "connected" ? target : undefined, mime);
   const [open, setOpen] = useState<ArtifactRead<boolean>>();
   const intent = (event: DetailIntent) => {
     switch (event.type) {

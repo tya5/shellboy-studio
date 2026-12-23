@@ -49,9 +49,12 @@ function sites(path, text) {
   const cwd = '/virtual', fixture = `${cwd}/designs/console/${path}`;
   const sources = new Map([
     [fixture, text],
-    [`${cwd}/data/src/protocol.ts`, 'export interface ThreadSummary { id: string; activity?: string; has_children: boolean; awaiting_named_count?: number } export interface ThreadDetails { run_id?: string }'],
+    [`${cwd}/data/src/protocol.ts`, 'export interface ThreadSummary { id: string; activity?: string; has_children: boolean; awaiting_named_count?: number } export interface ThreadDetails { run_id?: string } export type OwnerState = { state: "connected"; info: { instance_id?: string } } | { state: "unreachable" };'],
     [`${cwd}/data/src/page-run.ts`, 'export type Section = { complete?: boolean; emptyAllowed?: boolean; items: string[] };'],
     [`${cwd}/ui-core/src/accepted-page.ts`, 'export type SubjectState = "ready" | "loading" | "empty";'],
+    [`${cwd}/data/src/protocol.ts`.replace('protocol', 'store-session'), 'import type { OwnerState } from "./protocol"; export type OwnerView = { state: "unknown" } | OwnerState;'],
+    [`${cwd}/data/src/store.ts`, 'import type { OwnerView } from "./store-session"; type Signal<T> = { value: T; peek(): T }; export declare class ShellboyData { owner: Signal<OwnerView>; connection: Signal<"connecting" | "open" | "closed">; availability: Signal<"connected" | "connecting">; }'],
+    [`${cwd}/ui-core/src/owner-connection.ts`, 'type Data = { owner: { value: { state: string } }; connection: { value: string } }; export declare function ownerInfo(data: Pick<Data, "owner">): { instance_id?: string } | undefined; export declare function ownerScope(data: Pick<Data, "owner">): Data["owner"]["value"]; export declare function bridgeOpen(data: Pick<Data, "connection">): boolean; type Pick<T, K extends keyof T> = { [P in K]: T[P] };'],
     [`${cwd}/designs/console/system/components/StableValue/spelling.ts`, 'export type CountFact = { n: number }; export declare function countFact(evidence: { count: number; exact: boolean }): CountFact; export declare function countFact(count: number, exact?: boolean): CountFact;'],
   ]);
   const host = ts.createCompilerHost({ noLib: true });
@@ -68,12 +71,24 @@ test('lists owner facts read in screens and produced section states (Studio issu
   const declared = 'declare const row: ThreadSummary, detail: ThreadDetails, page: Section, owner: { state: string };\n';
   assert.deepEqual(sites('screens/Example.tsx', `${imports}${declared}row.activity; row.id; detail.run_id; const { has_children: kids } = row; page.complete; page.items;`),
     ['owner-field screens/Example.tsx activity', 'owner-field screens/Example.tsx run_id', 'owner-field screens/Example.tsx has_children', 'owner-field screens/Example.tsx complete']);
-  assert.deepEqual(sites('screens/Example.tsx', `${imports}${declared}owner.state === "connected"; owner.state === "idle";`), ['connection screens/Example.tsx state:connected']);
   assert.deepEqual(sites('screens/Example.tsx', `${imports}declare const s: SubjectState; const a: SubjectState = s === "ready" ? "loading" : "empty"; const b: { state?: SubjectState } = { state: "ready" }; switch (s) { case "ready": }`),
     ['section-state screens/Example.tsx loading', 'section-state screens/Example.tsx empty', 'section-state screens/Example.tsx ready']);
   assert.deepEqual(sites('screens/Example.tsx', `${imports}countFact(3); countFact({ count: 3, exact: true });`), ['raw-count screens/Example.tsx countFact']);
   assert.deepEqual(sites('system/section/Example.ts', `${imports}${declared}const a: SubjectState = "ready"; row.activity;`), []);
   assert.deepEqual(sites('test/example.test.tsx', `${imports}const a: SubjectState = "ready"; countFact(1);`), []);
+});
+
+test('refuses the raw connection sources in screens, whatever is done with the value (Studio issue 558 #13)', () => {
+  const imports = 'import type { ShellboyData } from "../../../data/src/store"; import type { OwnerView } from "../../../data/src/store-session"; import { ownerInfo, ownerScope, bridgeOpen } from "../../../ui-core/src/owner-connection";\n';
+  const declared = 'type Pick<T, K extends keyof T> = { [P in K]: T[P] }; declare const data: ShellboyData; declare const picked: Pick<ShellboyData, "owner" | "connection">;\n';
+  const check = (path, text) => sites(path, `${imports}${declared}${text}`);
+  assert.deepEqual(check('screens/Example.tsx', 'const signal = data.owner; const view = signal.value;'), ['connection screens/Example.tsx owner']);
+  assert.deepEqual(check('screens/Example.tsx', 'const { owner, connection: link } = picked;'), ['connection screens/Example.tsx owner', 'connection screens/Example.tsx connection']);
+  assert.deepEqual(check('screens/Example.tsx', 'switch (picked.connection.value) { case "open": }'), ['connection screens/Example.tsx connection']);
+  assert.deepEqual(check('screens/Example.tsx', 'declare const scope: OwnerView; switch (scope.state) { case "connected": } const { info } = scope as { state: "connected"; info: {} } & typeof scope;'),
+    ['connection screens/Example.tsx state', 'connection screens/Example.tsx info']);
+  assert.deepEqual(check('screens/Example.tsx', 'ownerInfo(data)?.instance_id; ownerScope(data) === ownerScope(picked); bridgeOpen(picked); data.availability.value === "connected";'), []);
+  assert.deepEqual(check('test/example.test.tsx', 'data.owner.value.state; picked.connection.value;'), []);
 });
 
 test('the allowlist only shrinks (Studio issue 558)', () => {

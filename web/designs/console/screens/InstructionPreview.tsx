@@ -8,7 +8,7 @@ import { Button } from '../system/components/Button';
 import { Markdown } from '../system/components/Message';
 import { WorkSheet } from '../system/components/WorkSheet';
 import { closedInstructionPreview, transitionInstructionPreview, type InstructionPreviewState, type InstructionRead } from './instruction-preview-state';
-import { ownerInfo } from "../../../ui-core/src/owner-connection";
+import { ownerScope, peekOwnerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
 
 type Model = { t: AppModel['t']; data: Pick<AppModel['data'], 'owner'>; ops: Pick<AppModel['ops'], 'threadContext' | 'instructionPage'> };
 
@@ -26,8 +26,8 @@ export async function readInstructionPreview(state: InstructionPreviewState, can
 }
 
 export function InstructionPreview({ model, thread, path }: { model: Model; thread: string; path: string }) {
-  const owner = model.data.owner.value;
-  const instance = ownerInfo(owner)?.instance_id;
+  const owner = ownerScope(model.data);
+  const instance = scopeInfo(owner)?.instance_id;
   const state = useSignal(closedInstructionPreview);
   const active = useRef<{ owner: typeof owner; cancel: Cancel }>();
   const button = useRef<HTMLButtonElement>(null);
@@ -40,13 +40,13 @@ export function InstructionPreview({ model, thread, path }: { model: Model; thre
   useLayoutEffect(() => close, [owner]);
 
   const open = async () => {
-    if (!instance || state.peek().kind !== 'closed' || model.data.owner.peek() !== owner) return;
+    if (!instance || state.peek().kind !== 'closed' || peekOwnerScope(model.data) !== owner) return;
     const cancel = new Cancel();
     active.current = { owner, cancel };
     state.value = transitionInstructionPreview(state.peek(), { type: 'open', target: { thread, path, instance } });
     await readInstructionPreview(state.peek(), cancel, (read, cancel) =>
       model.ops.instructionPage(model.ops.threadContext(read.thread), read.path, read.instance, read.cursor, cancel),
-      next => { if (model.data.owner.peek() === owner) state.value = next; });
+      next => { if (peekOwnerScope(model.data) === owner) state.value = next; });
   };
   const view = state.value;
 

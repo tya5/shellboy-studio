@@ -1,6 +1,7 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import type { AppModel } from "../../../ui-core/src";
+import { bridgeOpen } from "../../../ui-core/src/owner-connection";
 import { visibleFocusTarget } from "../system/focus";
 import { StudioStorageView } from "./StudioStorageView";
 import { initStudioStorage, studioStorageReturnToOpener, transitionStudioStorage, type StudioStorageEvent } from "./studio-storage-state";
@@ -10,7 +11,7 @@ type StudioStorageInput = Pick<AppModel, "t"> & {
 };
 
 export function StudioStorage({ model }: { model: StudioStorageInput }) {
-  const connection = model.data.connection.value;
+  const open = bridgeOpen(model.data);
   const totals = () => model.data.rescue.value?.totals;
   const state = useSignal(initStudioStorage());
   const opener = useRef<HTMLButtonElement>();
@@ -27,9 +28,9 @@ export function StudioStorage({ model }: { model: StudioStorageInput }) {
       .then(reply => advance({ type: "result", request, error: reply.ok ? undefined : reply.error }));
   }
   useEffect(() => {
-    advance({ type: "connection", open: connection === "open" });
+    advance({ type: "connection", open });
     return () => { advance({ type: "connection", open: false }); };
-  }, [connection, model]);
+  }, [open, model]);
 
   return <StudioStorageView view={{ state: state.value, totals: totals(), t: model.t.value }} heading={heading}
     returnFocus={group => studioStorageReturnToOpener(totals()?.[group]) ? visibleFocusTarget(opener.current) ?? heading.current : heading.current}

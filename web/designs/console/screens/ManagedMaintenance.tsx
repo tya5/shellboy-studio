@@ -8,14 +8,15 @@ import { formatBytes, type AppModel, type Translate } from "../../../ui-core/src
 import { qualifiedResource, type ReadState } from "../../../ui-core/src/insights";
 import { Button } from "../system/components/Button";
 import { StorageReview } from "./StorageActions";
-import { ownerInfo } from "../../../ui-core/src/owner-connection";
+import { ownerScope, peekOwnerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
 
 export function ManagedMaintenance({ model, action, label, children, fallback }: {
   model: AppModel; action: MaintenanceAction; label: string; children: ComponentChildren; fallback: ComponentChildren;
 }) {
   const read = (peek: boolean): ReviewFacts => ({
     lifecycle: peek ? model.data.launcher.peek() : model.data.launcher.value,
-    owner: peek ? model.data.owner.peek() : model.data.owner.value,
+    owner: peek ? peekOwnerScope(model.data) : ownerScope(model.data),
+    readable: (peek ? model.connection.peek() : model.connection.value) === "connected",
     storage: peek ? model.insights.storage.peek() : model.insights.storage.value,
     enabled: peek ? model.data.coreManagement.peek() && model.data.rescue.peek() === null
       : model.data.coreManagement.value && model.data.rescue.value === null,
@@ -31,7 +32,7 @@ export function ManagedMaintenance({ model, action, label, children, fallback }:
   </ManagedMaintenanceReview>;
 }
 
-type ReviewFacts = { lifecycle: LauncherState | null; owner: OwnerView; storage: ReadState<StorageFacts>; enabled: boolean };
+type ReviewFacts = { lifecycle: LauncherState | null; owner: OwnerView; readable: boolean; storage: ReadState<StorageFacts>; enabled: boolean };
 type Refusal = "refused" | "uncertain";
 
 export function ManagedMaintenanceReview({ t, facts, current: read, action, label, children, fallback, send, start }: {
@@ -40,7 +41,7 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
   send(intent: { action: MaintenanceAction; intent_id: string }, instance: string, canSend: () => boolean): Promise<Refusal | undefined>;
   start(): void;
 }) {
-  const { lifecycle, owner, storage, enabled } = facts;
+  const { lifecycle, owner, readable, storage, enabled } = facts;
   const isCurrent = () => {
     const current = read();
     return current.owner === owner && current.lifecycle === lifecycle && current.enabled === enabled;
@@ -66,7 +67,7 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
       if (status === "superseded") setRefused("refused");
     }
   }, [pending, status]);
-  const instance = ownerInfo(owner)?.instance_id;
+  const instance = scopeInfo(owner)?.instance_id;
   const managed = !!instance && lifecycle?.phase === "running" && lifecycle.instance_id === instance
     && enabled;
   const available = managed && qualifiedResource(storage) !== undefined;
@@ -112,7 +113,7 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
       {refused ? <p role="status">{t(refused === "uncertain" ? "storage.maintenanceResult.unknown" : "storage.maintenanceUnavailable")}</p> : null}
       {operation ? <MaintenanceResult t={t} operation={operation} /> : null}
       {operation?.phase === "start_failed" && lifecycle && (lifecycle.phase === "failed" || lifecycle.phase === "exited")
-        && !ownerInfo(owner) ? <>
+        && !readable ? <>
           {lifecycle.startup_diagnostic && <p>{lifecycle.startup_diagnostic}</p>}
           <Button variant="ghost" onClick={() => {
             if (isCurrent()) start();

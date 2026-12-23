@@ -6,15 +6,15 @@ import { CompactApp } from "../system/components";
 import { AppFrame } from "../system/components/AppFrame";
 import { Notice } from "../system/components/Notice";
 import { useFrameMessages } from "./app-frame-relay";
-import { ownerInfo } from "../../../ui-core/src/owner-connection";
+import { ownerScope, peekOwnerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
 
 type Mounted = { owner: object; spec: LayoutApp; title: string; url: string; session: string; params: object };
 
 export function LayoutAppHost({ context, spec }: { context: DesignContext; spec: LayoutApp }) {
   const { model } = context;
   const t = model.t.value;
-  const owner = model.data.owner.value;
-  const instance = ownerInfo(owner)?.instance_id;
+  const owner = ownerScope(model.data);
+  const instance = scopeInfo(owner)?.instance_id;
   const thread = useMemo(() => model.data.threadContext(spec.threadId), [model, spec.threadId]);
   const [state, setState] = useState<Mounted | { owner: object; spec: LayoutApp; failed: true }>();
   const current = state?.owner === owner && state.spec === spec ? state : undefined;
@@ -30,15 +30,15 @@ export function LayoutAppHost({ context, spec }: { context: DesignContext; spec:
     // Keep the launch receipt alive: a removed slot must retire a late session too.
     void model.data.operations.openLayoutApp(thread, spec.name, spec.params, {selectedInstance: instance}).then(out => {
       if (!out.ok) {
-        if (live && owner === model.data.owner.peek()) failed();
+        if (live && owner === peekOwnerScope(model.data)) failed();
         return;
       }
       const {name, title, thread: returned, url, params, page} = out.value;
       const match = typeof url === "string" ? /^\/a\/([a-f0-9]{32})\/index\.html$/.exec(url) : null;
       if (match) session = match[1]!;
-      if (!live || owner !== model.data.owner.peek() || !session || typeof url !== "string" || name !== spec.name || returned !== thread.threadId || page !== false || typeof title !== "string" || !params || typeof params !== "object" || Array.isArray(params)) {
+      if (!live || owner !== peekOwnerScope(model.data) || !session || typeof url !== "string" || name !== spec.name || returned !== thread.threadId || page !== false || typeof title !== "string" || !params || typeof params !== "object" || Array.isArray(params)) {
         if (session) { retire(session); session = undefined; }
-        if (live && owner === model.data.owner.peek()) failed();
+        if (live && owner === peekOwnerScope(model.data)) failed();
         return;
       }
       setState({owner, spec, title, url, session, params});
@@ -53,7 +53,7 @@ export function LayoutAppHost({ context, spec }: { context: DesignContext; spec:
     if (!target || !mounted || !instance) return;
     yield {
       frame: target, params: mounted.params,
-      current: () => !cancel.cancelled && frame.current === target && owner === model.data.owner.peek(),
+      current: () => !cancel.cancelled && frame.current === target && owner === peekOwnerScope(model.data),
       call: async (op, args) => {
         const out = await model.data.operations.callLayoutApp(thread, spec.name, mounted.session, op, args, {
           cancel, selectedInstance: instance, waits: op === "data.wait" || op === "events.wait",

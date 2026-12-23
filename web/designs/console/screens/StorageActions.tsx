@@ -12,7 +12,7 @@ import { Field } from "../system/components/Field";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { Notice } from "../system/components/Notice";
 import { canConfirm, indexPreview, matchesEvidence, StorageReviewSession, type Attempt, type PreviewRequest, type ReviewAction } from "./storage-review-state";
-import { ownerInfo } from "../../../ui-core/src/owner-connection";
+import { ownerScope, peekOwnerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
 
 function amount(t: Translate, n: unknown): string {
   return typeof n === "number" && Number.isFinite(n) && n >= 0 ? formatBytes(n) : t("storage.cleanupUnknown");
@@ -43,10 +43,10 @@ export function StorageCommands({ model, commands, before, after }: { model: App
 }
 
 function useCleanupOwner(model: AppModel) {
-  const owner = model.data.owner.value;
+  const owner = ownerScope(model.data);
   const allowed = model.connection.value === "connected" && model.data.coreManagement.value && model.data.rescue.value === null;
-  const instance = allowed ? ownerInfo(owner)?.instance_id : undefined;
-  const canSend = () => !!instance && model.data.owner.peek() === owner && model.connection.peek() === "connected"
+  const instance = allowed ? scopeInfo(owner)?.instance_id : undefined;
+  const canSend = () => !!instance && peekOwnerScope(model.data) === owner && model.connection.peek() === "connected"
     && model.data.coreManagement.peek() && model.data.rescue.peek() === null;
   return { owner, instance, canSend };
 }
@@ -97,13 +97,13 @@ function useReviewPort<T>(model: AppModel, read: { value: ReadState<T>; peek(): 
   const send = (attempt: Attempt) => {
     if (!instance) return;
     const dispatch = { selectedInstance: instance, canSend: () => qualifies(read.peek()) && session.admitsSend(attempt,
-      { owner: model.data.owner.peek() }), onSent() {} };
+      { owner: peekOwnerScope(model.data) }), onSent() {} };
     const action = attempt.action;
     const call = action.kind === "raw" ? model.ops.collectRawStorage(dispatch)
       : action.kind === "managed" ? model.ops.collectManagedImages(dispatch)
       : action.kind === "remove" ? model.ops.removeIndexSpace(action.space, dispatch)
       : model.ops.changeIndexShrink(attempt.mode === "cancel" ? "cancel" : action.kind, dispatch);
-    void call.then(receipt => session.accept({ type: "result", attempt, owner: model.data.owner.peek(), receipt }));
+    void call.then(receipt => session.accept({ type: "result", attempt, owner: peekOwnerScope(model.data), receipt }));
   };
   return { t: model.t.value, session, owner, available: !!instance, qualifies, send };
 }
@@ -158,8 +158,8 @@ export function StorageIndexReview({ model }: { model: AppModel }) {
   useEffect(() => {
     if (!request || request.preview || !qualified || !matchesEvidence(request.request, { owner: port.owner })) return;
     const { action } = request.request;
-    const owner = model.data.owner.peek();
-    const info = ownerInfo(owner);
+    const owner = peekOwnerScope(model.data);
+    const info = scopeInfo(owner);
     if (action.kind === "raw" || action.kind === "managed" || !info || owner !== port.owner) return;
     const instance = info.instance_id;
     if (!instance) return;
@@ -167,7 +167,7 @@ export function StorageIndexReview({ model }: { model: AppModel }) {
     const call = action.kind === "remove" ? model.ops.previewIndexRemoval(action.space, instance, cancel)
       : model.ops.previewIndexShrink(action.kind === "revert", instance, cancel);
     void call.then(receipt => {
-      if (!cancel.cancelled && port.qualifies(model.insights.index.peek()) && matchesEvidence(request.request, { owner: model.data.owner.peek() }))
+      if (!cancel.cancelled && port.qualifies(model.insights.index.peek()) && matchesEvidence(request.request, { owner: peekOwnerScope(model.data) }))
         port.session.accept({ type: "preview", request: request.request, receipt: indexPreview(action, receipt) });
     });
     return () => cancel.cancel();

@@ -20,24 +20,23 @@ import { coreWorkState, transitionCoreSettings, type CoreSettingsEvent, type Cor
 import { protocolRefusalText } from "./StartupTroubleshooting";
 import { AppQuit } from "./AppConnection";
 import { isDatabaseStage, type QuitView } from "./app-connection-state";
-import { ownerInfo } from "../../../ui-core/src/owner-connection";
+import { ownerScope, scopeInfo, coreOwnerFacts } from "../../../ui-core/src/owner-connection";
 import { coreWorkView } from "../../../ui-core/src/core-work";
 
 const coreHref = formatRoute({ view: "settings", section: "core" });
 
 export function coreState(model: { t: CoreSettingsInput["t"]; data: Pick<CoreSettingsInput["data"], "owner" | "launcher" | "startupStage" | "connection"> }) {
   const t = model.t.value;
-  const owner = model.data.owner.value;
-  const link = model.data.connection.value;
+  const owner = ownerScope(model.data);
   // Connecting only while Link really attempts a connection, never from an unknown owner alone (#528).
-  const connecting = link === "connecting" || link === "open" && owner.state === "unknown";
+  const core = coreOwnerFacts(model.data);
   const lifecycle = model.data.launcher.value;
   const stage = model.data.startupStage.value;
-  const info = ownerInfo(owner);
+  const info = scopeInfo(owner);
   const instance = info?.instance_id ?? undefined;
   const managed = !!instance && lifecycle?.phase === "running" && lifecycle.instance_id === instance;
   const phase = lifecycle?.phase === "starting" || lifecycle?.phase === "stopping" ? lifecycle.phase
-    : info ? "running" : connecting ? "connecting"
+    : core.running ? "running" : core.connecting ? "connecting"
     : lifecycle?.phase === "failed" ? "failed" : stage && !lifecycle ? "starting" : "stopped";
   const label = t(`core.${phase}`);
   const stageLabel = phase === "starting" && stage ? `${t(stage === "database_migration" ? "core.migrating" : isDatabaseStage(stage) ? "core.checking" : "core.stage")} (${stage})` : undefined;
@@ -61,8 +60,7 @@ function coreSettingsFacts(model: CoreSettingsInput) {
   const desktop = model.data.desktop.value;
   const { snapshot, error } = model.data.coreWork.value;
   const current = snapshot?.instance === instance ? snapshot : undefined;
-  const ownerState = model.data.owner.value.state;
-  const canStart = allowed && (ownerState === "unreachable" || ownerState === "protocol_refused") && !!lifecycle && ["stopped", "exited", "failed", "external"].includes(lifecycle.phase);
+  const canStart = allowed && coreOwnerFacts(model.data).absent && !!lifecycle && ["stopped", "exited", "failed", "external"].includes(lifecycle.phase);
   const canStop = allowed && (phase === "starting" ? lifecycle?.phase === "starting" && !instance : phase === "running" && !!instance && (!lifecycle || managed || ["external", "exited", "stopped", "failed"].includes(lifecycle.phase)));
   return { owner, instance, managed, lifecycle, label, stageLabel, allowed, desktop, current, error, canStart, canStop, starting: phase === "starting" };
 }

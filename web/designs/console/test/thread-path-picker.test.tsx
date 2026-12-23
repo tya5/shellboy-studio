@@ -155,7 +155,7 @@ it('browses once per folder gesture, stages Choose locally, and writes only on s
     t: signal(t), lang: signal<'en' | 'ja'>('en'), details: signal(details), handle: { peek: () => handle }, connection: signal('connected'), rowById: signal(new Map()), config: { connectionKind: () => 'http' },
     data: {
       owner: signal({ state: 'connected', info: { instance_id: owner, protocol_version: 85, capabilities: ['thread.settings'] } }),
-      capabilities: signal(['thread.settings']), pathBrowse, connection: signal('open'),
+      capabilities: signal(['thread.settings']), pathBrowse, availability: signal('connected'), connection: signal('open'),
     },
     guideSources: { value: { rows: undefined, error: undefined }, watchPicker: () => () => {} },
     ops: { browsePath, setThreadSetting },
