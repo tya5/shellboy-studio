@@ -44,9 +44,23 @@ describe("store session transitions", () => {
       coreManagement: false, desktopDiagnostic: null, bridgeVersion: "test", listen: "fixture", dataDir: "/fixture",
       pathBrowse: "available", bridgeError: { code: "invalid_watch", message: "too many" },
       invalidFrames: { count: 1, last: "unknown frame" } });
-    expect(ownerIdentityChange(closed, owner("i1"))).toBeUndefined();
-    expect(ownerIdentityChange(closed, owner("i2"))).toBe("replaced");
-    expect(ownerIdentityChange(initSession(), owner(null))).toBe("first");
+    expect(ownerIdentityChange(closed, owner("i1"), "/fixture")).toBeUndefined();
+    expect(ownerIdentityChange(closed, owner("i2"), "/fixture")).toBe("replaced");
+    expect(ownerIdentityChange(closed, owner("i2"), "/other")).toBe("moved");
+    expect(ownerIdentityChange(initSession(), owner(null), "/fixture")).toBe("first");
+  });
+
+  it("tells another data directory from the last connected owner's, also when the bridge says hello before its owner connects (Studio issue 590)", () => {
+    const apply = (state: SessionState, event: Lifecycle) => sessionLifecycle(state, event);
+    const first = apply(initSession(), { kind: "hello", frame: { t: "hello", bridge_version: "test", data_dir: "/a", owner: owner("i1") } }).state;
+    const closed = apply(first, { kind: "closed" }).state;
+    // The new bridge starts with its Core unreachable; its hello names its directory before any owner.
+    const hello = apply(closed, { kind: "hello", frame: { t: "hello", bridge_version: "test", data_dir: "/b", owner: { state: "unreachable" } } });
+    expect(hello.kind === "announcement" && hello.identity).toBeFalsy();
+    const connected = apply(hello.state, { kind: "owner", frame: { t: "owner", event: "connected", owner: owner("i2") } });
+    expect(connected.kind === "announcement" && connected.identity).toBe("moved");
+    const restarted = apply(connected.state, { kind: "owner", frame: { t: "owner", event: "restarted", owner: owner("i3") } });
+    expect(restarted.kind === "announcement" && restarted.identity).toBe("replaced");
   });
 
   it("retires prior qualification on actual lifecycle events", () => {

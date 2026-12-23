@@ -13,6 +13,8 @@ export type InboxIntent = InboxAction | { type: "pick" | "discard"; id: string }
 type Request = { action: InboxAction };
 export type InboxState = {
   owner?: OwnerView;
+  /** The data directory of the owner whose questions are shown (Studio issue 590). */
+  directory?: string | undefined;
   picked?: string | undefined;
   current?: string | undefined;
   targetStatus?: TargetStatus | undefined;
@@ -29,8 +31,14 @@ export function inboxAges(items: readonly { id: string; askedAt?: string | undef
   return new Map(items.map(item => [item.id, formatAge(item.askedAt, now) ?? ""]));
 }
 
-export function transitionInbox(previous: InboxState, owner: OwnerView, event: Event): InboxState {
-  const state = previous.owner === owner ? previous : { owner };
+/**
+ * An owner change ends the request and its failure; the person's pick and the question they are answering stay
+ * with their row (Studio issue 590). Only another data directory starts over.
+ */
+export function transitionInbox(previous: InboxState, owner: OwnerView, directory: string | undefined, event: Event): InboxState {
+  const state = previous.owner === owner ? previous
+    : previous.owner !== undefined && previous.directory === directory ? { ...previous, owner, request: undefined, failure: undefined }
+    : { owner, directory };
   switch (event.type) {
     case "visible": {
       const { ids, target } = event;

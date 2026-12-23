@@ -1512,7 +1512,7 @@ describe('right panel purpose',()=>{
     const {thread_id, cursor} = call.args as {thread_id?: string; cursor?: string};
     return thread_id === 'lead' && cursor === undefined;
    };
-   const hello = (instance_id: string) => f.t.push({t:'hello',bridge_version:'0.0.1',owner:{state:'connected',info:{protocol_version:5,instance_id,capabilities:['attachment.list.page']}}});
+   const hello = (instance_id: string) => f.t.push({t:'hello',bridge_version:'0.0.1',data_dir:'/temp/owner-a',owner:{state:'connected',info:{protocol_version:5,instance_id,capabilities:['attachment.list.page']}}});
    const reopened = f.t.request('attachment.list', firstInputPage);
    act(() => { f.t.open(); hello('i1'); });
    const refresh = await reopened;
