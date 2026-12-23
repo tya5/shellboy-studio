@@ -8,10 +8,10 @@ const MARK: Record<StatusKey | ShellStatusKey | FeedbackStatus, [string, IconRol
   recovery: ["bad", undefined], completed: ["ok", "status.complete"], failed: ["fail", "status.failed"], stopped: ["halt", undefined],
 };
 
-type Props = { label: string; word?: boolean; idleWord?: boolean } & ({ status: StatusKey; shell?: false; feedback?: false } | { status: ShellStatusKey; shell: true; feedback?: false } | { status: FeedbackStatus; feedback: true; shell?: false });
+type Props = { label: string; word?: boolean; idleWord?: boolean; /** ID of the visible word, for a control that names this status as its blocker. */ wordId?: string } & ({ status: StatusKey; shell?: false; feedback?: false } | { status: ShellStatusKey; shell: true; feedback?: false } | { status: FeedbackStatus; feedback: true; shell?: false });
 
 /** Shape and colour both carry the state. Without `word` the label is for screen readers only. */
-export function StatusMark({ status, label, word = true, idleWord = false }: Props) {
+export function StatusMark({ status, label, word = true, idleWord = false, wordId }: Props) {
   const [tone, role] = MARK[status];
   const arc = status === "running";
   const showWord = word && (status !== "idle" || idleWord);
@@ -20,7 +20,7 @@ export function StatusMark({ status, label, word = true, idleWord = false }: Pro
       <span class="mark status-shape" data-running-arc={arc || undefined}>
         {role ? <Icon role={role} size="small" /> : <span class="dot" />}
       </span>
-      {showWord ? <span data-icon-label="">{label}</span> : null}
+      {showWord ? <span id={wordId} data-icon-label="">{label}</span> : null}
     </span>
   );
 }

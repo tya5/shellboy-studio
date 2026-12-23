@@ -617,13 +617,12 @@ export class AppModel {
     }));
     let senderOwner: unknown;
     let senderOwnerGeneration = 0;
-    let senderCachedRows: unknown;
     let senderOldWindow: unknown;
     let senderOldWindowVersion = 0;
     this.disposers.push(effect(() => {
       const owner = this.data.owner.value;
       const rows = this.data.threadRows.value;
-      if (senderOwner !== owner) { senderOwner = owner; senderOwnerGeneration++; senderCachedRows = rows; senderOldWindow = this.longReader.peek(); senderOldWindowVersion = this.longReader.peek()?.version.peek() ?? 0; }
+      if (senderOwner !== owner) { senderOwner = owner; senderOwnerGeneration++; senderOldWindow = this.longReader.peek(); senderOldWindowVersion = this.longReader.peek()?.version.peek() ?? 0; }
       const h = this.handle.value;
       const route = this.route.value;
       const connected = this.data.connection.value === "open" && owner.state === "connected" && typeof owner.info.instance_id === "string" && owner.info.instance_id !== "";
@@ -638,9 +637,8 @@ export class AppModel {
       for (const item of items) { const fact = senderFact(item.provenance?.sender); if (fact.kind === "model") ids.push(fact.threadId); }
       for (const row of this.replyPages.owed_by.value.items) if (row.sender.kind === "model" && row.sender.thread_id) ids.push(row.sender.thread_id);
       const scope = connected && h && route.view === "conversation" ? JSON.stringify([senderOwnerGeneration, owner.info.instance_id, route.view, h.threadId, page]) : undefined;
-      // Titles come from the by-ID row cache (Studio issue 587); an owner switch cannot reuse the old owner's rows.
-      const cache = rows !== senderCachedRows ? [...rows.values()] : [];
-      untracked(() => this.senderTitles.update(scope, ids, cache, detailIds));
+      // Titles come from the by-ID row cache (Studio issue 587); another data directory clears it, the same one keeps its rows.
+      untracked(() => this.senderTitles.update(scope, ids, [...rows.values()], detailIds));
     }));
     this.disposers.push(effect(() => {
       if (!this.longReader.value) this.retainToolState(this.conversation.value);

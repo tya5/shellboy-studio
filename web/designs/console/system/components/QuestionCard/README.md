@@ -23,7 +23,7 @@ Numeric fields distinguish a blank optional value from unfinished native number 
 
 Typed mode requires the saved schema and active translator in one prop. The card owns the localized field labels and guidance. Date-time submission reads the native input, distinguishes incomplete input from an intentional clear, and sends an untouched default verbatim; an edit uses the time zone at the entered date, requiring an explicit choice between the two UTC offsets in an overlap and showing a field error for a gap.
 
-Place the reason at the affected Answer or Withdraw action, keeping it focusable while blocked. Explain missing answer text at Answer only. Use the card read-only note, not disabled controls, when the viewer has no answer action.
+Place the reason at the affected Answer or Withdraw action, keeping it focusable while blocked. Explain missing answer text at Answer only. A blocker shown elsewhere is referenced through `blockedBy`, not repeated: in the Inbox a lost connection names the status bar's connection status and a failed question read names the list's failure; while the owner's question read is in flight the list is `aria-busy` and the actions stay blocked without a sentence. Use the card read-only note, not disabled controls, when the viewer has no answer action.
 
 Pass `reasonSlot` when the free-text Submit action needs to reserve the inline reason wrapper even while no reason is visible. The slot affects only free-text Submit, not Withdraw or the typed-answer controls, which own their own slots.
 

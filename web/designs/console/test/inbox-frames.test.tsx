@@ -15,7 +15,7 @@ const t = translator("en");
 const question = { id: "question", threadId: "lead", question: "Synthetic question", askedAt: undefined, recipient: "human", sender: undefined };
 const empty: InboxViewState = {
   t, rowOf: () => undefined, directory: { items: [], loading: false, loaded: true, complete: true },
-  human: { items: [], loaded: true, loading: false, error: undefined, canAct: true, hasMore: false, loadingMore: false, count: { count: 0, exact: true } },
+  human: { items: [], loaded: true, loading: false, error: undefined, canAct: true, connected: true, hasMore: false, loadingMore: false, count: { count: 0, exact: true } },
   groups: [], held: [], canCancel: true, canDiscard: true, canRecover: true, local: {}, ages: new Map(),
 };
 /** The You facts over one accepted cut: the count is the cut's (model.pendingCount), exact only when the cut is complete. */
