@@ -32,11 +32,15 @@ export function firstSidebarThread(data: Pick<ShellboyData, "threadList">, delet
   return rows.find(({ parent_thread_id: parent }) => parent === undefined || !listed.has(parent))?.thread_id;
 }
 
-export function sidebarTree({ pages, totals, active, pins, pinIds, listed, archived, flat, visible, closed, open, allMore, archiveMore, selected }: {
+export function sidebarTree({ pages, totals, awaiting, pins, pinIds, listed, archived, flat, visible, closed, open, allMore, archiveMore, selected }: {
   pages: ReadonlyMap<string, ChildPageState>;
   totals?: ReadonlyMap<string, { count?: number; running?: number }>;
-  /** Rows of the Threads Core now counts as running or awaiting. They mark a folded parent, never place a row. */
-  active: readonly ThreadSummary[];
+  /**
+   * Rows of the Threads that await a human: the awaiting read that also feeds Awaiting (Studio issue 587).
+   * They mark a folded parent, never place a row. A partial cut is a lower bound: a mark for a Thread
+   * outside it is missing, never wrong.
+   */
+  awaiting: readonly ThreadSummary[];
   pins: readonly ThreadSummary[];
   pinIds: readonly string[];
   listed: readonly ThreadSummary[];
@@ -77,7 +81,7 @@ export function sidebarTree({ pages, totals, active, pins, pinIds, listed, archi
     const enabled = visible && !closed.includes(key);
     const known = new Set(rows.map(row => row.thread_id));
     const isChildOccurrence = (row: ThreadSummary) => key === "archive" || !pinnedIds.has(row.thread_id);
-    const urgencyByParent = urgency(active.filter(row => !!row.archived_at === (key === "archive")));
+    const urgencyByParent = urgency(awaiting.filter(row => !!row.archived_at === (key === "archive")));
     const archiveMode = key === "archive" ? "only" : "exclude";
     const childAvailable = (row: ThreadSummary, count: number | undefined) => !flat && row.has_children === true && count !== 0;
     const visit = (row: ThreadSummary, ancestry: readonly string[], position: SidebarOccurrence["position"]): SidebarOccurrence => {
@@ -112,7 +116,7 @@ export function sidebarTree({ pages, totals, active, pins, pinIds, listed, archi
         exact &&= node.awaiting.exact;
         return node;
       });
-      // An active child can annotate a branch but cannot admit children or complete a page.
+      // An awaiting child can annotate a branch but cannot admit children or complete a page.
       for (const hint of urgencyByParent.get(parent) ?? []) {
         if (!directIds.has(hint.thread_id)) { directIds.add(hint.thread_id); addUrgency(hint); }
       }

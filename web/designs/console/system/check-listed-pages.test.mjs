@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { listedPageReads } from "./check-listed-pages.mjs";
+import { cacheScans, listedPageReads } from "./check-listed-pages.mjs";
 
 test("every way to read a listed page is found, and the owner RPC of the same name is not", () => {
   assert.deepEqual(listedPageReads("x.ts", `
@@ -10,4 +10,14 @@ test("every way to read a listed page is found, and the owner RPC of the same na
     await ops.threadList({ limit: 1 });
     const rows = model.data.threadRows.value;
   `), ["x.ts:2 threadList", "x.ts:3 archivedList", "x.ts:3 listThreadIds", "x.ts:4 pinnedThreads"]);
+});
+
+test("the by-ID cache may only be looked up by ID", () => {
+  assert.deepEqual(cacheScans("x.ts", `
+    const a = model.rowById.value.get(id);
+    const b = data.threadRows.peek().has(id);
+    const all = [...model.rowById.value.values()];
+    const rows = model.data.threadRows.value;
+    const { rowById } = model;
+  `), ["x.ts:4 rowById", "x.ts:5 threadRows", "x.ts:6 rowById"]);
 });

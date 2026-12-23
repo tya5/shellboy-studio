@@ -1310,7 +1310,9 @@ function projectInspectorDecisions(model: AppModel, context: ThreadContext, chil
   const connected = model.data.owner.value.state === "connected" && model.data.connection.value === "open";
   const pending = model.pending;
   const decisions = threadDecisions({ context, owner: model.data.ownerContext, connected, children,
-    archivedChildren: [...model.rowById.value.values()].map(row => row.summary).filter(row => row.archived_at && row.parent_thread_id === context.threadId),
+    // An archived child that asks is not on the child page; its row is the asking Thread's own, which Inbox holds.
+    archivedChildren: pending.items.value.flatMap(item => model.rowById.value.get(item.threadId)?.summary ?? [])
+      .filter(row => row.archived_at && row.parent_thread_id === context.threadId),
     human: { items: pending.items.value, complete: pending.complete?.value, error: pending.error?.value, loading: pending.loading?.value, loaded: pending.loaded?.value, loadingMore: pending.loadingMore?.value },
     owed: pages && admitsInspectorPage(pages.owed_by.value, context) ? pages.owed_by.value : undefined,
     sent: pages && admitsInspectorPage(pages.asked_by.value, context) ? pages.asked_by.value : undefined });

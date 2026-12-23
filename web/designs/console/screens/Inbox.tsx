@@ -22,7 +22,7 @@ function inboxFacts(model: AppModel, inbox: NamedInbox) {
   const exact = pending.exact?.value;
   const target = exact && "item" in exact ? { ...exact.item, recipient: "human", sender: undefined } : undefined;
   return {
-    exact, target, t: model.t.value, titles: model.rowById.value, directory,
+    exact, target, t: model.t.value, rowOf: (id: string) => model.rowById.value.get(id), directory,
     human: {
       items: pending.items.value.map(item => ({ ...item, recipient: "human", sender: undefined })),
       loaded: pending.loaded?.value, loading: pending.loading?.value, error: pending.error?.value, canAct: pending.canAct.value,
@@ -126,7 +126,7 @@ export function inboxEmptiness(human: CountEvidence, directory: CountCut & { rea
 }
 
 export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: InboxViewState; onIntent(action: InboxIntent): void; enrolledAnswers?: AppModel["enrolledAnswers"]; locale?: string }) {
-  const { t, directory, human: pending, groups, held, titles, local, ages } = view;
+  const { t, directory, human: pending, groups, held, rowOf, local, ages } = view;
   const visible = [...pending.items, ...groups.flatMap(group => group.items)];
   const current = local.current === undefined ? undefined : visible.find(item => item.id === local.current) ?? (view.target?.id === local.current ? view.target : undefined);
   const readOnly = current !== undefined && current.recipient !== "human";
@@ -135,10 +135,10 @@ export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: I
   const blocked = busy || !pending.canAct;
   const blockedReason = busy ? t("activity.actionPending") : !pending.canAct ? t("activity.actionDisconnected") : undefined;
   const failure = local.failure && { ...local.failure, message: t(local.failure.kind, { message: errorMessage(local.failure.error) }) };
-  const threadTitle = (id: string | null, sender?: string) => id ? titles.get(id)?.summary.title : sender || t("inbox.unknownSender");
+  const threadTitle = (id: string | null, sender?: string) => id ? rowOf(id)?.summary.title : sender || t("inbox.unknownSender");
   const recovery = held.find(item => item.id === current?.id);
   const renderRow = (p: typeof visible[number]) => {
-    const row = p.threadId && p.recipient === "human" ? titles.get(p.threadId) : undefined;
+    const row = p.threadId && p.recipient === "human" ? rowOf(p.threadId) : undefined;
     const title = threadTitle(p.threadId, p.sender) || t("inbox.titleUnavailable");
     const pendingCount = countFact(row?.awaiting);
     return <QuestionItem locale={locale} key={p.id} title={title} count={pendingCount} age={ages.get(p.id)} question={p.question} current={p.id === current?.id} onClick={() => onIntent({ type: "pick", id: p.id })} />;
