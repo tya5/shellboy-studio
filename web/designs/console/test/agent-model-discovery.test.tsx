@@ -44,7 +44,7 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config
     await signalArrival(() => model.details.value?.connection === "local-agent" ? true : undefined).promise;
     const Picker = () => model.details.value ? <ModelPicker model={model} details={model.details.value} onThreadSettings={() => {}} /> : null;
     act(() => { render(<OverlayHost><Picker /></OverlayHost>, host); });
-    const modelRows = `[role="group"][aria-label="${model.t.value("model.search")}"] button`;
+    const modelRows = ".model-picker-list button";
     const search = () => host.querySelector(`[aria-label="${model.t.value("model.search")}"]`);
     let pendingSettings;
     if (scenario === "catalogue first") {
@@ -129,7 +129,7 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config
       const listed = await reread;
       expect(listed.selected_instance).toBe("i1");
       expect(listed.args).toEqual({ thread_id: "lead", connection: "local-agent" });
-      const visible = () => [...host.querySelectorAll("[role=group] button")]
+      const visible = () => [...host.querySelectorAll(modelRows)]
         .map(name).filter(text => text?.startsWith("local-agent / "));
       const rows = domPublication(host, () => visible().length === 2);
       act(() => t.ok(listed.id, catalogue(["Zulu", "Alpha"])));

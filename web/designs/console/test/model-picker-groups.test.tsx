@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import "@preact/signals";
+import { signal } from "@preact/signals";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
@@ -55,7 +55,13 @@ it("shows one group per connection in the configured order, with its own count, 
   ]);
   // The same model on two connections stays two distinct, named rows, and only the saved pair is marked.
   const shared = [...host.querySelectorAll(".model-picker-list button")].filter(row => row.textContent === "shared");
-  expect(shared.map(row => [row.getAttribute("aria-label"), row.getAttribute("aria-pressed")])).toEqual([["zeta / shared", "true"], ["alpha / shared", "false"]]);
+  expect(shared.map(row => [row.getAttribute("aria-label"), row.getAttribute("aria-selected")])).toEqual([["zeta / shared", "true"], ["alpha / shared", "false"]]);
+});
+
+it("counts an answered connection without models as 0 and an unlisted saved model not at all (#589)", () => {
+  open({ details: { connection: "zeta", model: "retired" } }, { connections: [{ connection: "zeta", kind: "http", state: "listed", models: [] }, { connection: "new", kind: "http", state: "listed", models: ["one"] }] });
+  expect(groups().map(({ heading, count, rows }) => [heading, count, rows])).toEqual([["zeta", "0", []], ["new", "1", ["one"]]]);
+  expect(host.querySelector('[role="option"][aria-selected="true"]')).toBeNull();
 });
 
 it("filters by model or connection name without hiding a failed or unanswered connection (#589)", () => {
@@ -104,4 +110,46 @@ it("edits another effort in the segments' place and gives Escape to the field fi
 it("shows one notice about the picker at a time, the submit error first (#589)", () => {
   open({ disabled: true, disabledReason: "Busy" }, { error: { kind: "changed" }, connections: [CONNECTIONS[0]!] });
   expect([...host.querySelectorAll(".model-picker .notice")].map(node => node.textContent)).toEqual([t("config.targetExpired")]);
+});
+
+it("moves through the rows of all connections from the search field, and Enter chooses only a reached row (#589)", () => {
+  const calls = open({}, { connections: CONNECTIONS.slice(0, 2) });
+  const reached = () => document.getElementById(search().getAttribute("aria-activedescendant") ?? "")?.getAttribute("aria-label");
+  expect(document.getElementById(search().getAttribute("aria-controls")!)?.getAttribute("role")).toBe("listbox");
+  const walk = (name: string, times = 1) => Array.from({ length: times }, () => { key(search(), name); return reached(); });
+  expect(walk("ArrowDown", 5)).toEqual(["zeta / shared", "zeta / large", "alpha / kept", "alpha / shared", "alpha / shared"]);
+  expect(walk("ArrowUp", 2)).toEqual(["alpha / kept", "zeta / large"]);
+  expect(document.activeElement).toBe(search());
+  key(search(), "Enter");
+  expect(calls.onSelect.mock.calls).toEqual([[{ connection: "zeta", model: "large" }]]);
+  // Typing clears the reached row, so Enter commits the text again, although a row matches it.
+  type(search(), "lar");
+  expect(reached()).toBeUndefined();
+  key(search(), "Enter");
+  expect(calls.onCommitId.mock.calls).toEqual([["lar", "zeta"]]);
+  expect(calls.onSelect).toHaveBeenCalledOnce();
+  expect([...host.querySelectorAll<HTMLElement>("[role=option]")].map(row => row.tabIndex)).toEqual([-1]);
+});
+
+it("ignores keys of an IME composition (#589)", () => {
+  const calls = open({}, { connections: CONNECTIONS.slice(0, 2) });
+  type(search(), "l");
+  for (const name of ["ArrowDown", "Enter"]) act(() => { search().dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, isComposing: true })); });
+  expect(search().getAttribute("aria-activedescendant")).toBeNull();
+  expect(calls.onCommitId).not.toHaveBeenCalled();
+});
+
+it("does not commit the search text when the reached row has left the list (#589)", () => {
+  const connections = signal([CONNECTIONS[0]!]);
+  const calls = { onSelect: vi.fn(), onCommitId: vi.fn() };
+  const Picker = () => <ModelPickerView t={t} picker={{ open: true, qualified: true, configStatus: "ready", kinds, connections: connections.value }} details={{ connection: "zeta", model: "shared" }}
+    disabled={false} disabledReason="" onToggle={() => {}} onClose={() => {}} onEffort={() => {}} onThreadSettings={() => {}} {...calls} />;
+  document.body.append(host);
+  act(() => render(<OverlayHost><Picker /></OverlayHost>, host));
+  type(search(), "l");
+  key(search(), "ArrowDown");
+  act(() => { connections.value = [{ connection: "zeta", kind: "http", state: "listed", models: ["xl"] }]; });
+  key(search(), "Enter");
+  expect(calls.onSelect).not.toHaveBeenCalled();
+  expect(calls.onCommitId).not.toHaveBeenCalled();
 });

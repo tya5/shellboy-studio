@@ -3,6 +3,7 @@ const roots = {
   subview: '.subview-main, .subview',
   inspector: '#panel-page-thread',
   picker: '[data-picker-table-scroll]',
+  models: '[data-model-list-scroll]',
 };
 
 /** Bind local operations to an independent, mounted scroll root. */

@@ -40,6 +40,14 @@ place, disabled, while the connection kind is unknown. The composer, Settings an
 - When nothing matches and the Thread's connection is HTTP, the typed text is one ordinary row under that connection. Choosing it equals Enter.
 - The saved pair marks its row. If the list does not have it, no row is invented: the trigger shows it.
 
+## Keyboard
+
+The search field and the list are an [APG combobox with a listbox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/). The focus stays in the search field; neither the rows nor the scrolling list is a Tab stop, so Tab goes on to the effort row and the footer.
+
+- Down and Up move through the rows of all connections and stop at the ends. The reached row scrolls into view, also when the notice shortens the list, and has the look of a focused menu row.
+- Enter commits the typed text. Only after an arrow key reached a row does Enter choose that row. If that row has left the list since, Enter does nothing.
+- Typing clears the reached row. A pressed row leaves the focus in the search field.
+
 ## Behavior
 
 Opening the Conversation picker reads published agent models. An accepted empty

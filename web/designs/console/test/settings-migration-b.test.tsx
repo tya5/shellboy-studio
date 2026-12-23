@@ -108,7 +108,7 @@ it("loads the configured connection on open, restores focus on Escape, and stage
   expect(onSave).not.toHaveBeenCalled();
   click(trigger);
   await act(async () => {});
-  click([...host.querySelectorAll("button")].find(node => node.getAttribute("aria-pressed") === "true" && buttonAccessibleName(node) === "first / saved")!);
+  click([...host.querySelectorAll("button")].find(node => node.getAttribute("aria-selected") === "true" && buttonAccessibleName(node) === "first / saved")!);
   expect(onSave).toHaveBeenCalledExactlyOnceWith(current);
 }));
 
@@ -145,7 +145,7 @@ it("retires held and published catalog rows on replacement even with the same co
   await act(async () => { a.complete({ ok: true, source: fixtureSource, value: { api: "responses", connection: "first", models: ["retired-model"] } }); await a.receipt; });
   expect(button(host, "first / retired-model")).toBeUndefined();
   // The saved pair is not in the list: no row stands in for it, and the trigger still shows it (#589).
-  expect(host.querySelector('button[aria-pressed="true"]')).toBeNull();
+  expect(host.querySelector('[role="option"][aria-selected="true"]')).toBeNull();
   expect(button(host, "first / saved")).toBeDefined();
   await act(async () => { b.complete({ ok: true, source: fixtureSource, value: { api: "responses", connection: "first", models: ["live-model"] } }); await b.receipt; });
   const live = button(host, "first / live-model");
@@ -157,7 +157,7 @@ it("retires held and published catalog rows on replacement even with the same co
   });
   expect(button(host, "first / live-model")).toBeUndefined();
   // The saved pair is not in the list: no row stands in for it, and the trigger still shows it (#589).
-  expect(host.querySelector('button[aria-pressed="true"]')).toBeNull();
+  expect(host.querySelector('[role="option"][aria-selected="true"]')).toBeNull();
   expect(button(host, "first / saved")).toBeDefined();
   expect(onSave).not.toHaveBeenCalled();
 }));

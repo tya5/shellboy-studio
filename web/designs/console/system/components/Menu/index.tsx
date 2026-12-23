@@ -10,12 +10,15 @@ export type ActionMenuItem = Item & { icon: IconRole; checked?: never; href?: st
 export type MenuItem = ActionMenuItem | (Item & { checked: boolean; icon?: never; href?: never });
 export type MenuEntry = MenuItem | { key: string; separator: true };
 
-/** A menu-sized row outside a menu (a picker's choice or footer action). `checked` adds the fixed trailing check slot. */
-export function MenuRow({ label, name, icon, checked, blocked, reason, onClick }: { label: string; name?: string; icon?: IconRole; checked?: boolean; blocked?: boolean; reason?: string | undefined; onClick: () => void }) {
-  return <Button variant="ghost" class="menu-item menu-row" aria-pressed={checked} aria-disabled={blocked || undefined} label={blocked && reason ? `${name ?? label}: ${reason}` : name} onClick={blocked ? undefined : onClick}>
+/**
+ * A menu-sized row outside a menu. With `option` it is one choice of a listbox whose search field keeps the focus:
+ * `checked` marks the saved choice in the trailing slot, `active` the row the arrow keys reached. Otherwise it is an action.
+ */
+export function MenuRow({ label, name, icon, option, blocked, reason, onClick }: { label: string; name?: string; icon?: IconRole; option?: { id: string; checked: boolean; active: boolean }; blocked?: boolean; reason?: string | undefined; onClick: () => void }) {
+  return <Button variant="ghost" class={`menu-item menu-row${option?.active ? " menu-row-active" : ""}`} {...(option ? { id: option.id, role: "option", tabIndex: -1, "aria-selected": option.checked } : {})} aria-disabled={blocked || undefined} label={blocked && reason ? `${name ?? label}: ${reason}` : name} onClick={blocked ? undefined : onClick}>
     {icon && <span class="menu-item-icon"><Icon role={icon} size="menu" /></span>}
     <span class="menu-row-label" data-icon-label="">{label}</span>
-    {checked !== undefined && <span class="menu-item-icon">{checked && <Icon role="menu.checked" size="menu" />}</span>}
+    {option && <span class="menu-item-icon">{option.checked && <Icon role="menu.checked" size="menu" />}</span>}
   </Button>;
 }
 
