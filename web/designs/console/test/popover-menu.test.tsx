@@ -55,44 +55,31 @@ it("tabs out of a portaled disclosure in trigger order", () => {
   anchor.remove(); next.remove(); host.remove();
 });
 
-it("hands focus to the surviving action after the focused popup action is removed", async () => {
+it.each(["removed", "disabled"] as const)("keeps Tab and Escape with the popover when its focused control is %s", how => {
   const host = document.createElement("div");
   const anchor = document.createElement("button");
   document.body.append(anchor, host);
-  const draw = (refused: boolean) => render(<Popover open anchor={anchor} onClose={() => {}} focusOnOpen>
-    <a href="#/setup">Setup</a>{refused && <a href="#/releases">Release notes</a>}
-  </Popover>, host);
-  act(() => draw(true));
-  const setup = host.querySelector('a[href="#/setup"]')!;
-  const notes = host.querySelector<HTMLAnchorElement>('a[href="#/releases"]')!;
-  notes.focus();
-  expect(document.activeElement).toBe(notes);
-  await act(async () => { draw(false); await Promise.resolve(); });
-  expect(notes.isConnected).toBe(false);
-  expect(document.activeElement).toBe(setup);
-  act(() => render(null, host));
-  anchor.remove(); host.remove();
-});
-
-it("keeps focus and Escape when only the content renders and removes the focused row", async () => {
-  const host = document.createElement("div");
-  const anchor = document.createElement("button");
-  document.body.append(anchor, host);
-  const rows = signal(["old"]);
-  const closed = vi.fn(), page = vi.fn();
-  const Rows = () => <>{rows.value.map(row => <button key={row}>{row}</button>)}</>;
-  act(() => render(<Popover open anchor={anchor} onClose={closed} focusOnOpen><input /><Rows /></Popover>, host));
-  const row = [...host.querySelectorAll("button")].find(button => button.textContent === "old")!;
-  row.focus();
-  await act(async () => { rows.value = ["new"]; await Promise.resolve(); });
-  expect(row.isConnected).toBe(false);
-  expect(document.activeElement).toBe(host.querySelector("input"));
+  const lost = signal(false);
+  const page = vi.fn();
   const leave = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented) page(); };
   document.addEventListener("keydown", leave);
-  act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
-  document.removeEventListener("keydown", leave);
-  expect(closed).toHaveBeenCalledOnce();
+  const Row = () => how === "removed" && lost.value ? null : <button disabled={lost.value}>row</button>;
+  const draw = (open: boolean) => render(<Popover open={open} anchor={anchor} onClose={() => draw(false)} focusOnOpen><input /><Row /></Popover>, host);
+  act(() => draw(true));
+  const row = host.querySelector<HTMLButtonElement>(".popover-panel button")!;
+  row.focus();
+  // A browser leaves the focus nowhere when the control is disabled; happy-dom would keep it there.
+  if (how === "disabled") row.blur();
+  act(() => { lost.value = true; });
+  expect(document.activeElement).toBe(document.body);
+  const press = (key: string) => act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+  press("Tab");
+  expect(host.querySelector(".popover-panel")).not.toBeNull();
+  press("Escape");
+  expect(host.querySelector(".popover-panel")).toBeNull();
   expect(page).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(anchor);
+  document.removeEventListener("keydown", leave);
   act(() => render(null, host));
   anchor.remove(); host.remove();
 });

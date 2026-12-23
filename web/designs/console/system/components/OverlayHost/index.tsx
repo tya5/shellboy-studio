@@ -15,9 +15,11 @@ function createOwner() {
     if (event.key !== "Escape" || event.defaultPrevented || isImeKeydown(event)) return;
     const target = event.target instanceof Element ? event.target : document.activeElement;
     const scope = target?.closest(modalSelector) ?? null;
+    // Focus can leave a layer without a move (its control is removed or disabled): then the topmost open layer decides.
+    const nowhere = target === document.body && !document.querySelector(modalSelector);
     // Root containment includes portaled dialogs; only the owning scope can claim Escape.
     const active = [...layers].reverse().find(child => child.scope === scope &&
-      (scope !== null || child.slot.contains(target) || child.returnFocus() === target));
+      (scope !== null || nowhere || child.slot.contains(target) || child.returnFocus() === target));
     if (!active) return;
     event.preventDefault();
     event.stopImmediatePropagation();

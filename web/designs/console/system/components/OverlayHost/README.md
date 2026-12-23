@@ -6,10 +6,10 @@ Escape dismisses the active child in its own scope before the dialog gets a canc
 
 Do not use for in-flow disclosures or noninteractive native hints. More and quick Settings retain their own placement unless a user-visible defect requires migration (#299).
 
-The host is the visible area: at phone width it follows the visual viewport as the App frame does, so an open keyboard shrinks it. Fixed surfaces inside it are placed and sized against the host, never against the browser window.
+The host is the visible area: at phone width it follows the visual viewport as the App frame does, so an open keyboard shrinks it. A Popover inside it is placed and sized against the host. A WorkSheet is in the top layer, so it, and a Popover inside it, is placed against the window.
 
 Styles: style.css in this directory.
 
 Each App owns its registration and dismissals. Standalone component tests must mount an explicit host; an unhosted floating surface or WorkSheet does not mount.
 
-Escape only reaches overlays registered to the focused modal, even if a root menu is still mounted underneath.
+Escape only reaches overlays registered to the focused modal, even if a root menu is still mounted underneath. With no modal open, Escape goes to the root layer that holds the focus or whose return target has it. When the focus is nowhere (the focused control was removed or disabled), the topmost root layer takes it, so Escape never reaches the view behind an open layer. A layer does not repair the focus for this.
