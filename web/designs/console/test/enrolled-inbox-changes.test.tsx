@@ -96,7 +96,8 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
       editor()!.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(editor()?.value).toBe("Draft");
-    expect(namedButton("Send answer")?.disabled).toBe(true);
+    // Blocked during the reread: focusable and declining, like every blocked QuestionCard action (Studio issue 590).
+    expect(namedButton("Send answer")?.getAttribute("aria-disabled")).toBe("true");
     const retained = { thread_id: "new-thread", message_id: "other-question", excerpt: "Retained question", text_answer: true };
     const removed = domPublication(host, () => host.textContent?.includes(retained.excerpt) === true);
     try {

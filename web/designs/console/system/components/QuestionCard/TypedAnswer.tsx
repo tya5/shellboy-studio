@@ -163,7 +163,7 @@ export function TypedAnswer({ schema, error, pointer, busy, disabledReason, bloc
       </Fragment>;
     })}
     {error && !keys.some(matches) ? <div role="alert">{error}</div> : null}
-    <div class="acts">{extra}<Button variant="ghost" disabled={busy} disabledReason={disabledReason} blockedBy={blockedBy} reasonSlot onClick={() => onReply({ action: "decline" })}>{labels.decline}</Button>
-      <Button type="submit" variant="primary" disabled={busy} disabledReason={disabledReason} blockedBy={blockedBy} reasonSlot>{labels.submit}</Button></div>
+    <div class="acts">{extra}<Button variant="ghost" aria-disabled={busy || undefined} disabledReason={disabledReason} blockedBy={blockedBy} reasonSlot onClick={() => onReply({ action: "decline" })}>{labels.decline}</Button>
+      <Button type="submit" variant="primary" aria-disabled={busy || undefined} disabledReason={disabledReason} blockedBy={blockedBy} reasonSlot>{labels.submit}</Button></div>
   </form>;
 }
