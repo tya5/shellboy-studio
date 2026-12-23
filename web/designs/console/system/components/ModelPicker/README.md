@@ -8,7 +8,11 @@
 The Conversation composer chip shows owner-confirmed connection, model and effort.
 Focus model search when the chooser opens and return focus to the trigger on Escape.
 Use the existing shared popover for dismissal and the shared searchable
-ConnectionModelList and EffortControl. The catalog is scoped to the open picker;
+ConnectionModelList and EffortControl. ModelPicker (ui-core) keeps the last accepted
+list per connection across openings, for the same Core instance and `definition_id`
+(#589). Opening shows it at once and reads every connection again; each connection's
+rows are replaced when its own answer arrives, and a failed read leaves them beside its
+notice. The size is bounded by the configured connections, and nothing is saved on disk.
 AppModel reads models for configured connections and uses Settings' ConfigEditor
 for connection discovery. Selecting a pair sends both fields together. Enter on
 search commits the typed ID on the sole matching connection or on the Thread's
@@ -35,8 +39,8 @@ notice. The picker makes no periodic or stage-2 probes.
 
 Settings also uses the shared model list and effort control. Its General default model and Index embedding model chooser triggers use Button’s `picker-value` variant via MonitorPopover. Button draws the persistent chevron; The shared Popover places the chooser on the side with room, in Conversation and Settings alike (#591). Do not apply this variant to read-only facts, Thread Settings’ separate Change action, or the Composer trigger, which already has its own cue. The Settings picker
 uses the shared popover with search focused on open and focus returned to the
-trigger on Escape. Settings supplies catalog choices only for the current owner
-publication and configured connection demand. The selected pair comes from the
+trigger on Escape. Settings reads and shows the same accepted lists as the Conversation
+picker (`AppModel.browseModels`) for its configured connections. The selected pair comes from the
 configuration even while the catalog is unavailable. The shared list does not
 load models. Do not infer
 supported effort values, or include effort for embedding models.

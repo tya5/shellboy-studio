@@ -54,7 +54,6 @@ connection screens/ThreadSettingsPanel.tsx state:connected
 connection screens/ThreadSettingsPanel.tsx state:connected
 connection screens/ThreadSettingsPanel.tsx state:connected
 connection system/components/FilterMenu/index.tsx state:connected
-connection system/components/ModelPicker/catalog-state.ts state:connected
 owner-field screens/App.tsx emptyAllowed
 owner-field screens/Apps.tsx emptyAllowed
 owner-field screens/ArtifactPanel.tsx complete
