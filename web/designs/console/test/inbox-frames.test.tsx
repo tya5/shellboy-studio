@@ -10,12 +10,12 @@ import { InboxView, runInboxAction, type InboxViewState } from "../screens/Inbox
 import { inboxAges, transitionInbox as transition, type InboxState } from "../screens/inbox-state";
 
 const owner = { state: "unknown" } as const;
-const step = (state: InboxState, event: Parameters<typeof transition>[2]) => transition(state, owner, event);
+const step = (state: InboxState, event: Parameters<typeof transition>[3]) => transition(state, owner, "/owner-a", event);
 const t = translator("en");
 const question = { id: "question", threadId: "lead", question: "Synthetic question", askedAt: undefined, recipient: "human", sender: undefined };
 const empty: InboxViewState = {
   t, titles: new Map(), directory: { items: [], loading: false, loaded: true, complete: true },
-  human: { items: [], loaded: true, loading: false, error: undefined, hasMore: false, loadingMore: false, count: { count: 0, exact: true } },
+  human: { items: [], loaded: true, loading: false, error: undefined, canAct: true, hasMore: false, loadingMore: false, count: { count: 0, exact: true } },
   groups: [], held: [], canCancel: true, canDiscard: true, canRecover: true, local: {}, ages: new Map(),
 };
 /** The You facts over one accepted cut: the count is the cut's (model.pendingCount), exact only when the cut is complete. */
@@ -111,26 +111,36 @@ it("publishes refusal only for the active mutation and does not remove a questio
   const cancel = { type: "cancel", id: question.id } as const;
   const old = step(initial, { type: "start", action: cancel });
   const replacement = { state: "unknown" } as const;
-  const inReplacement = transition(old, replacement, { type: "visible", ids: [question.id] });
+  const inReplacement = transition(old, replacement, "/owner-a", { type: "visible", ids: [question.id] });
   expect(inReplacement.request).toBeUndefined();
-  const current = transition(old, replacement, { type: "start", action: cancel });
-  const stale = transition(current, replacement, { type: "result", request: old.request!, result: { ok: false, error } });
+  const current = transition(old, replacement, "/owner-a", { type: "start", action: cancel });
+  const stale = transition(current, replacement, "/owner-a", { type: "result", request: old.request!, result: { ok: false, error } });
   expect(stale.failure).toBeUndefined();
-  const refused = transition(stale, replacement, { type: "result", request: current.request!, result: { ok: false, error } });
+  const refused = transition(stale, replacement, "/owner-a", { type: "result", request: current.request!, result: { ok: false, error } });
   expect(refused.failure).toMatchObject({ id: question.id, kind: "work.cancelFailed", error });
   expect(refused.request).toBeUndefined();
   expect(step(refused, { type: "visible", ids: [question.id] }).failure).toBeUndefined();
-  const ready = transition(refused, replacement, { type: "visible", ids: [question.id] });
-  const retried = transition(ready, replacement, { type: "start", action: cancel });
-  expect(transition(retried, replacement, { type: "result", request: retried.request!, result: { ok: true, value: undefined } }).current).toBe(question.id);
+  const ready = transition(refused, replacement, "/owner-a", { type: "visible", ids: [question.id] });
+  const retried = transition(ready, replacement, "/owner-a", { type: "start", action: cancel });
+  expect(transition(retried, replacement, "/owner-a", { type: "result", request: retried.request!, result: { ok: true, value: undefined } }).current).toBe(question.id);
 });
 
+
+it("keeps the pick and the question being answered over an owner change and starts over only for another data directory (Studio issue 590)", () => {
+  const picked = visible(step({}, { type: "pick", id: "b" }), "a", "b");
+  const asking = step(picked, { type: "start", action: { type: "answer", id: "b", input: "typed" } });
+  const disconnected = transition(asking, { state: "unknown" }, "/owner-a", { type: "visible", ids: ["a", "b"] });
+  expect(disconnected).toMatchObject({ picked: "b", current: "b", request: undefined, failure: undefined });
+  const moved = transition(disconnected, owner, "/owner-b", { type: "visible", ids: ["c", "b"] });
+  expect(moved.picked).toBeUndefined();
+  expect(moved.current).toBe("c");
+});
 
 it("dispatches the selected Cancel from the real view to the pending command sink", () => {
   const sink = { answer: vi.fn(), cancel: vi.fn(), recover: vi.fn() };
   let local = visible({}, question.id);
   const root = draw({ ...empty, human: humanPage([question]), local }, vi.fn(intent => {
-    if (intent.type === "cancel") void runInboxAction(intent, sink, () => local, next => { local = next; }, () => owner);
+    if (intent.type === "cancel") void runInboxAction(intent, sink, () => local, next => { local = next; }, () => ({ owner, directory: "/owner-a" }));
   }));
   act(() => button(root, t("work.cancel"))?.click());
   expect(sink.cancel.mock.calls).toEqual([[question.id]]);
@@ -162,7 +172,7 @@ it("dispatches a text answer for the selected question from the real view", () =
   const other = { ...question, id: "other", question: "Other question" };
   let local = visible({}, question.id, other.id);
   const root = draw({ ...empty, human: humanPage([question, other]), local }, vi.fn(intent => {
-    if (intent.type === "answer") void runInboxAction(intent, sink, () => local, next => { local = next; }, () => owner);
+    if (intent.type === "answer") void runInboxAction(intent, sink, () => local, next => { local = next; }, () => ({ owner, directory: "/owner-a" }));
   }));
   expect(root.querySelectorAll(".qitem")).toHaveLength(2);
   expect(root.querySelector(".question-card-text")?.textContent).toBe(question.question);

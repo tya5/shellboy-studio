@@ -640,7 +640,7 @@ describe("AppModel over the fake transport", () => {
       t.drop();
       expect(model.recovery.value?.retry).toEqual({ reason: "recovery.retryDisconnected" });
       t.open();
-      t.push({ t: "hello", bridge_version: "0.0.1", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities } } });
+      t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities } } });
       expect(selects().at(-1)).toEqual({ t: "execution_select", selection: select.selection + 1, thread_id: "broken" });
       expect(model.recovery.value?.retry).toEqual({ reason: "recovery.retryChecking" });
     } finally { model.dispose(); model.data.stop(); }

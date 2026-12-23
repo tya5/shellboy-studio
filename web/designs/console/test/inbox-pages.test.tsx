@@ -5,9 +5,9 @@ import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
-import { pendingReply, settle, summary } from "../../../data/test/harness";
+import { pendingReply, respondAsOwner, settle, summary } from "../../../data/test/harness";
 import type { DesignContext, Prefs, AppModel } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
@@ -219,4 +219,64 @@ it("counts a Thread's open questions the same in the sidebar and the Inbox", asy
       expect({ id, projected, inbox, sidebar }).toEqual({ id, projected: expected[id], inbox: expected[id], sidebar: expected[id] });
     }
   } finally { model.dispose(); }
+});
+
+// Studio issue 590: a disconnect or a Core restart ends requests, not the person's work.
+describe("the Inbox over a disconnect and a Core restart", () => {
+  const owner = (instance_id: string) => ({ state: "connected" as const, info: { protocol_version: 5, instance_id, capabilities: ["history.window"] } });
+  const human = (call: { args?: unknown }) => (call.args as { to?: string } | undefined)?.to === "human";
+  async function open() {
+    const claude = pendingReply("claude-0", "lead", { kind: "name", name: "claude" }, "Review the outline");
+    const fixture = await fixtureModel({ route: "inbox", realPending: true, configure: db => { db.replies = [...questions(2), claude]; } });
+    const el = draw(fixture.model);
+    await act(async () => { await settle(fixture.t, fixture.db); });
+    act(() => { rows(el).find(r => r.textContent?.includes("Question 1"))!.click(); });
+    const box = el.querySelector<HTMLTextAreaElement>("textarea")!;
+    act(() => { box.value = "half-written"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    return { ...fixture, el, box };
+  }
+  // A blocked control with a reason stays focusable and says so through aria-disabled.
+  const answerBlocked = (el: HTMLElement, model: AppModel) => buttons(el).find(b => b.textContent?.trim() === model.t.value("inbox.answerResume"))!.getAttribute("aria-disabled") === "true";
+  const claudeShown = (el: HTMLElement) => !!region(el, "claude") && buttons(region(el, "claude")!).some(b => b.textContent?.includes("Review the outline"));
+
+  it("keeps the questions, the other recipients and the typed answer, with Answer disabled until the new owner's first page", async () => {
+    const { model, t, db, el, box } = await open();
+    try {
+      expect(answerBlocked(el, model)).toBe(false);
+      act(() => { t.drop(); });
+      expect(el.querySelector("textarea")).toBe(box);
+      expect(box.value).toBe("half-written");
+      expect(answerBlocked(el, model)).toBe(true);
+      expect(rows(el)).toHaveLength(2);
+      expect(claudeShown(el)).toBe(true);
+      // The same bridge comes back with a restarted Core; its first human page is held.
+      respondAsOwner(t, db, call => !human(call));
+      const firstPage = t.request("message.list", human);
+      act(() => { t.open(); t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: owner("i2") }); });
+      const page = await firstPage;
+      await act(async () => {});
+      expect(el.querySelector("textarea")).toBe(box);
+      expect(box.value).toBe("half-written");
+      expect(answerBlocked(el, model)).toBe(true);
+      expect(claudeShown(el)).toBe(true);
+      db.answered.add(page.id);
+      await act(async () => { const out = db.answer(page); if (out.ok) t.ok(page.id, out.result); await settle(t, db); });
+      expect(answerBlocked(el, model)).toBe(false);
+      expect(el.querySelector("textarea")).toBe(box);
+      expect(box.value).toBe("half-written");
+      expect(rows(el).find(row => row.textContent?.includes("Question 1"))?.getAttribute("aria-current")).toBe("true");
+    } finally { model.dispose(); }
+  });
+
+  it("clears everything for another data directory, also when the bridge says hello before its Core connects", async () => {
+    const { model, t, el } = await open();
+    try {
+      act(() => { t.drop(); t.open(); t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-b", owner: { state: "unreachable" } }); });
+      // The other directory's bridge has no owner yet; nothing of it is known.
+      act(() => { t.push({ t: "owner", event: "connected", owner: owner("i3") }); });
+      expect(rows(el)).toHaveLength(0);
+      expect(claudeShown(el)).toBe(false);
+      expect(el.querySelector("textarea")).toBeNull();
+    } finally { model.dispose(); }
+  });
 });

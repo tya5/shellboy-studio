@@ -93,6 +93,11 @@ export interface PendingAdapter {
   readonly loadingMore?: ReadonlySignal<boolean>;
   readonly loaded?: ReadonlySignal<boolean>;
   readonly stale?: ReadonlySignal<boolean>;
+  /**
+   * The shown questions may be answered or withdrawn: the current owner confirmed them and the owner is
+   * reachable (Studio issue 590). The controls and the adapter's own admission read this one fact.
+   */
+  readonly canAct: ReadonlySignal<boolean>;
   readonly hasMore?: ReadonlySignal<boolean>;
   /** True only when the last read reached the end of Core's list within the retention bound. */
   readonly complete?: ReadonlySignal<boolean>;
@@ -137,12 +142,11 @@ export class HumanInbox implements PendingAdapter {
   readonly loadingMore: ReadonlySignal<boolean>;
   readonly loaded: ReadonlySignal<boolean>;
   readonly stale: ReadonlySignal<boolean>;
+  readonly canAct: ReadonlySignal<boolean>;
   readonly complete: ReadonlySignal<boolean>;
   /** The owner the retained pages belong to; any new owner value is a new scope. */
   private scope: Connected | undefined;
   private scopeEpoch = 0;
-  /** The scope epoch whose first page was accepted; actions need the current one. */
-  private settledEpoch = -1;
   private handoffSource?: { item: PendingItem };
   private handoffRead?: Cancel;
   private readonly exactSig = signal<ExactQuestion | undefined>(undefined);
@@ -158,7 +162,6 @@ export class HumanInbox implements PendingAdapter {
   private readonly attempts = new InboxOutcomeLedger<InboxOutcome & { question: string; action: HeldInboxAction["action"]; input: ReplyInput | undefined; owner: string; operationId?: string | undefined; result?: Promise<Outcome<unknown>> | undefined }>();
   constructor(private readonly data: ShellboyData) {
     this.pages = new PageRun(data, row => row.message_id, "Invalid human inbox continuation", (cut, firstPage) => {
-      if (firstPage) this.settledEpoch = this.scopeEpoch;
       if (firstPage && cut.header) {
         if (this.namedWatch) this.join?.baseline(cut.header);
         else this.join?.close();
@@ -180,12 +183,14 @@ export class HumanInbox implements PendingAdapter {
     this.loadingMore = computed(() => state.value.loadingMore === true);
     this.loaded = computed(() => state.value.loaded === true);
     this.stale = computed(() => { const s = state.value; return s.error !== undefined || !s.loaded || s.stale === true; });
+    // Rows kept over an owner change are not confirmed (`stale`) until the new owner's first page.
+    this.canAct = computed(() => { const s = state.value; return s.loaded === true && s.stale !== true && s.transportReady === true; });
     this.complete = computed(() => state.value.complete === true);
     // Observe disconnects even if reactive subscribers coalesce an unknown -> same-owner ABA.
     // A new owner value is a new scope (Studio issue 590): actions are revoked at once, and the shown rows
-    // stay until the new owner's first page replaces them. The run is bound again because the new owner's
-    // capabilities choose the page and its join. Another data directory arrives as `owner-moved`, which
-    // closes the page run, so its rows clear.
+    // stay, unconfirmed, until the new owner's first page replaces them. The run is bound again, and that
+    // binding alone reads, because the new owner's capabilities choose the page and its join. Another data
+    // directory arrives as `owner-moved`, which empties the run first.
     this.stopSession = data.link.subscribe(event => {
       if (event.kind === "closed") { this.scope = undefined; this.revokeScope(); }
       if (event.kind !== "frame" || (event.frame.t !== "owner" && event.frame.t !== "hello")) return;
@@ -203,7 +208,7 @@ export class HumanInbox implements PendingAdapter {
       const next = data.listHint.value;
       if (next === listHint) return;
       listHint = next;
-      untracked(() => { if (!this.namedWatch) this.request(); });
+      untracked(() => { if (this.listRereads()) this.request(); });
     });
     this.stopTitles = data.trackInboxTitles(function* () {
       for (const item of state.value.items) if (item.asked_by) yield item.asked_by;
@@ -281,6 +286,9 @@ export class HumanInbox implements PendingAdapter {
     return this.items.peek().find(row => row.id === id) ?? (exact?.id === id && "item" in exact ? exact.item : undefined);
   }
 
+  /** A list hint rereads unless the named watch keeps the page current; an unconfirmed page always rereads. */
+  private listRereads(): boolean { return !this.namedWatch || this.pages.state.peek().stale === true; }
+
   private capable(): boolean { return this.data.capabilities.peek().includes("events.named_request_fence"); }
 
   observe(): () => void {
@@ -303,7 +311,8 @@ export class HumanInbox implements PendingAdapter {
       join.receive(decodeNamedWait(raw, false, decodeNamedHumanRow), namedFenceOf((raw as { request?: unknown } | undefined)?.request));
     });
     const cut = this.pages.state.peek();
-    if (cut.loaded && cut.header) join.baseline(cut.header);
+    // Only a confirmed page's header is a fence; a kept cut's header belongs to the owner before.
+    if (cut.loaded && cut.header && !cut.stale) join.baseline(cut.header);
     else if (!cut.loading && !cut.refreshing) this.hint?.();
   }
 
@@ -339,7 +348,7 @@ export class HumanInbox implements PendingAdapter {
     if (this.closed || !this.scope || this.scope !== this.currentScope()) return;
     const exact = this.capable();
     if (exact && !this.observed) return;
-    if (this.hint) { if (!this.namedWatch) this.hint(); return; }
+    if (this.hint) { if (this.listRereads()) this.hint(); return; }
     this.bind(exact);
   }
   /** Bind the run for the current owner; a run bound before keeps its rows, stale, until this one reads. */
@@ -362,7 +371,7 @@ export class HumanInbox implements PendingAdapter {
       if (page.value.items.some(duty => !duty.asked_by)) return { ok: false, error: { kind: "invalid_response", message: "named reply lacks its asking Thread" } };
       const header = "changeCursor" in page.value && typeof page.value.changeCursor === "string" ? page.value.changeCursor : undefined;
       return { ok: true, value: { page: page.value, header } };
-    }, { keep: true });
+    }, { keep: true, rebinds: true });
   }
   more(): Promise<void> {
     return this.closed ? Promise.resolve() : this.pages.more();
@@ -395,7 +404,7 @@ export class HumanInbox implements PendingAdapter {
     const fail = (message: string): Outcome<unknown> => ({ ok: false, error: { kind: "bridge", code: "not_available", message } });
     const scope = this.scope; const epoch = this.scopeEpoch;
     const handoff = this.handoffSource;
-    const authorized = () => !this.closed && !!scope && scope === this.scope && epoch === this.scopeEpoch && epoch === this.settledEpoch
+    const authorized = () => !this.closed && !!scope && scope === this.scope && epoch === this.scopeEpoch && this.canAct.peek()
       && scope === this.currentScope() && !!this.acceptedItem(id);
     if (this.closed) return fail("human inbox is closed");
     let attempt = this.attempts.get(id);

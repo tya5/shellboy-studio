@@ -11,7 +11,7 @@ import { parseServerFrame } from "../../../data/src/protocol";
 import { accessibleDescription, buttonAccessibleName } from "./fixtures/accessible-name";
 import { ANALYTICS_NOW, analyticsPeriodFixture } from "../../../ui-core/test/analytics-period-fixture";
 import { namedInput, selectProvider } from "./setup-controls";
-import { pendingReply } from "../../../data/test/harness";
+import { flush, pendingReply } from "../../../data/test/harness";
 // @vitest-environment happy-dom
 // One smoke test per view on the shared fixture, through the real components.
 import "@preact/signals";
@@ -3086,6 +3086,51 @@ describe("limited Branches comparison UI", () => {
       expect(model.branchCompare.state.value.selected).toEqual([]);
     } finally { model.dispose(); }
   });
+});
+
+it("joins named changes only from a first page of the current owner, keeping the shown question over a restart (Studio issue 590)", async () => {
+  const recipient = { kind: "name", name: "human" } as const;
+  const first = { ...pendingReply("ask-first", "lead", recipient, "First fenced question"), order_key: ["2026-12-13T01:00:00Z", "receipt-first"] };
+  const human = (call: { command: string; args?: unknown }) => call.command === "message.list" && (call.args as { to?: string })?.to === "human";
+  const exactPage = (call: { command: string; args?: unknown }) => human(call) && (call.args as { include_change_cursor?: boolean }).include_change_cursor === true;
+  const fenced = (instance_id: string) => ({ state: "connected" as const, info: { protocol_version: 117, instance_id, capabilities: ["history.window", "events.named_request_fence"] } });
+  let mounted!: Awaited<ReturnType<typeof fixtureModel>>;
+  let el!: HTMLElement;
+  await act(async () => {
+    mounted = await fixtureModel({ route: "inbox", realPending: true, capabilities: ["history.window"], ownerResponds: call => !human(call) });
+    el = draw(mounted.model);
+  });
+  const { model, t } = mounted;
+  const fences = () => t.watches().map(watch => (watch.named as { fence?: { page_cursor?: string } } | undefined)?.fence?.page_cursor).filter(Boolean);
+  try {
+    const firstPage = t.request("message.list", exactPage);
+    await act(async () => {
+      t.push({ t: "owner", event: "restarted", owner: fenced("fenced-owner") });
+      t.okRaw((await firstPage).id, { items: [first], limit: 16, filters: { reply_state: "awaiting" }, change_cursor: "first-fence" });
+    });
+    await signalArrival(() => model.pending.items.value.some(row => row.id === first.message_id) ? true : undefined).promise;
+    expect(fences().at(-1)).toBe("first-fence");
+    const replacement = t.request("message.list", exactPage);
+    await act(async () => { t.push({ t: "owner", event: "restarted", owner: fenced("replacement-owner") }); });
+    const page = await replacement;
+    await act(async () => { await flush(); });
+    // The kept question stays on screen; its old fence is not offered to the new owner.
+    expect(el.textContent).toContain(first.excerpt);
+    // The watch in force (the last one sent) no longer carries the old owner's fence.
+    expect((t.watches().at(-1)?.named as { fence?: { page_cursor?: string } } | undefined)?.fence?.page_cursor).not.toBe("first-fence");
+    // The first page fails; with the cut unconfirmed, a list hint reads it again although the named watch is attached.
+    await act(async () => { t.ownerError(page.id, "busy"); });
+    const again = t.request("message.list", exactPage);
+    await act(async () => { t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false }); });
+    const retry = await again;
+    expect(model.pending.canAct.value).toBe(false);
+    await act(async () => { t.okRaw(retry.id, { items: [first], limit: 16, filters: { reply_state: "awaiting" }, change_cursor: "replacement-fence" }); });
+    await act(async () => { await flush(); });
+    expect(model.pending.canAct.value).toBe(true);
+    // The watch goes out on its own microtask after the page is accepted.
+    await act(async () => { await flush(); });
+    expect(fences().at(-1)).toBe("replacement-fence");
+  } finally { model.dispose(); }
 });
 
 it("publishes exact named requests to the mounted Inbox and Decisions without reading the named page again", async () => {

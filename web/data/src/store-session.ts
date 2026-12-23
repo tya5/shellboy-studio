@@ -21,6 +21,8 @@ export type SessionState = {
   owner: OwnerView;
   locations?: OwnerLocations;
   sidebarOwner?: string | null;
+  /** The data directory of the last connected owner; `dataDir` is the bridge's, known before its owner connects. */
+  ownerDataDir?: string;
   desktop: boolean;
   desktopDiagnostic: string | null;
   rescue: RescueState | null;
@@ -100,10 +102,16 @@ export function shouldRequalifyRead(state: SessionState, receipt: number, bridge
   return receipt !== state.readEpoch && bridgeOpen && state.owner.state === "connected";
 }
 
-export function ownerIdentityChange(state: SessionState, owner: OwnerState): "first" | "replaced" | undefined {
-  if (owner.state === "connected" && owner.info.instance_id !== state.sidebarOwner) {
-    return state.sidebarOwner === undefined ? "first" : "replaced";
-  }
+/**
+ * The one answer to "is this still the owner whose facts are shown" (Studio issue 590). It compares with the
+ * last connected owner: `replaced` is a new instance of the same data directory, whose shown facts may stay
+ * until the new instance replaces them; `moved` is another data directory, whose facts are not this one's.
+ */
+export function ownerIdentityChange(state: SessionState, owner: OwnerState, dataDir: string | undefined): "first" | "replaced" | "moved" | undefined {
+  if (owner.state !== "connected") return;
+  if (state.sidebarOwner === undefined) return "first";
+  if (dataDir !== state.ownerDataDir) return "moved";
+  if (owner.info.instance_id !== state.sidebarOwner) return "replaced";
 }
 
 export type Lifecycle = { kind: "open" | "closed" | "stop" | "resync" }
@@ -127,18 +135,20 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
       const { frame } = event;
       const owner = frame.owner;
       const restarted = frame.t === "owner" && frame.event === "restarted";
-      const identity = ownerIdentityChange(state, owner);
+      const dataDir = frame.t === "hello" ? frame.data_dir : state.dataDir;
+      const identity = ownerIdentityChange(state, owner, dataDir);
       const startup = frame.t === "hello" ? {
         desktop: frame.desktop === true, pathBrowse: frame.path_browse, localReveal: frame.local_reveal === true,
         coreManagement: frame.core_management === true, bridgeVersion: frame.bridge_version,
-        bundledServicesVersion: frame.bundled_services_version, dataDir: frame.data_dir,
+        bundledServicesVersion: frame.bundled_services_version, dataDir,
         listen: typeof frame.listen === "string" ? frame.listen : undefined,
       } : {};
       const sidebarOwner = owner.state === "connected" ? owner.info.instance_id : state.sidebarOwner;
+      const ownerDataDir = owner.state === "connected" ? dataDir : state.ownerDataDir;
       const locations = owner.state === "connected" ? owner.info.locations : undefined;
       const connectionGeneration = state.connectionGeneration + Number(owner.state === "connected" &&
-        (frame.t === "hello" || state.owner.state !== "connected" || restarted || identity === "replaced"));
-      return { kind: "announcement", state: { ...state, ...startup, owner, locations, sidebarOwner, readEpoch, connectionGeneration }, identity, restarted,
+        (frame.t === "hello" || state.owner.state !== "connected" || restarted || identity === "replaced" || identity === "moved"));
+      return { kind: "announcement", state: { ...state, ...startup, owner, locations, sidebarOwner, ownerDataDir, readEpoch, connectionGeneration }, identity, restarted,
         unavailable: owner.state !== "connected", refreshTracked: owner.state === "connected" } as const;
     }
   }
