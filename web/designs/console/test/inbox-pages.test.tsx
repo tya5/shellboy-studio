@@ -235,18 +235,28 @@ describe("the Inbox over a disconnect and a Core restart", () => {
     act(() => { box.value = "half-written"; box.dispatchEvent(new Event("input", { bubbles: true })); });
     return { ...fixture, el, box };
   }
-  // A blocked control with a reason stays focusable and says so through aria-disabled.
-  const answerBlocked = (el: HTMLElement, model: AppModel) => buttons(el).find(b => b.textContent?.trim() === model.t.value("inbox.answerResume"))!.getAttribute("aria-disabled") === "true";
+  const actions = (el: HTMLElement, model: AppModel) => [model.t.value("inbox.answerResume"), model.t.value("work.cancel")]
+    .map(label => buttons(el).find(b => b.textContent?.trim() === label)!);
+  const answerBlocked = (el: HTMLElement, model: AppModel) => actions(el, model).every(b => b.disabled || b.getAttribute("aria-disabled") === "true");
+  // The connection is one fact with one visible place, the status bar: the actions name it and add no caption,
+  // so their boxes do not move (Studio issue 590).
+  const captions = (el: HTMLElement) => el.querySelectorAll(".q .btn-with-reason > :not(button)").length;
+  const described = (el: HTMLElement, model: AppModel) => actions(el, model).map(b => accessibleDescription(b));
+  const youBusy = (el: HTMLElement, model: AppModel) => region(el, model.t.value("inbox.recipientYou"))?.getAttribute("aria-busy") === "true";
   const claudeShown = (el: HTMLElement) => !!region(el, "claude") && buttons(region(el, "claude")!).some(b => b.textContent?.includes("Review the outline"));
 
   it("keeps the questions, the other recipients and the typed answer, with Answer disabled until the new owner's first page", async () => {
     const { model, t, db, el, box } = await open();
     try {
       expect(answerBlocked(el, model)).toBe(false);
+      expect(captions(el)).toBe(0);
       act(() => { t.drop(); });
       expect(el.querySelector("textarea")).toBe(box);
       expect(box.value).toBe("half-written");
       expect(answerBlocked(el, model)).toBe(true);
+      expect(captions(el)).toBe(0);
+      const status = el.querySelector("footer [data-icon-label]")!.textContent!;
+      expect(described(el, model)).toEqual([status, status]);
       expect(rows(el)).toHaveLength(2);
       expect(claudeShown(el)).toBe(true);
       // The same bridge comes back with a restarted Core; its first human page is held.
@@ -257,11 +267,16 @@ describe("the Inbox over a disconnect and a Core restart", () => {
       await act(async () => {});
       expect(el.querySelector("textarea")).toBe(box);
       expect(box.value).toBe("half-written");
+      // Connected, the new owner's first page outstanding: blocked by canAct, the list is busy, no sentence.
       expect(answerBlocked(el, model)).toBe(true);
+      expect(youBusy(el, model)).toBe(true);
+      expect(captions(el)).toBe(0);
       expect(claudeShown(el)).toBe(true);
       db.answered.add(page.id);
       await act(async () => { const out = db.answer(page); if (out.ok) t.ok(page.id, out.result); await settle(t, db); });
       expect(answerBlocked(el, model)).toBe(false);
+      expect(youBusy(el, model)).toBe(false);
+      expect(captions(el)).toBe(0);
       expect(el.querySelector("textarea")).toBe(box);
       expect(box.value).toBe("half-written");
       expect(rows(el).find(row => row.textContent?.includes("Question 1"))?.getAttribute("aria-current")).toBe("true");
