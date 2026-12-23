@@ -31,7 +31,7 @@ export type ConnectionCatalogue = { readonly connection: string; readonly kind: 
 type View = { open: boolean; thread: string; connections: readonly ConnectionCatalogue[]; error?: SubmitError | undefined };
 export type PickerState = { accepted?: AcceptedLists | undefined; session?: Receipt | undefined; listings?: ReadonlyMap<string, Listing>; discovery?: Discovery | undefined; selectedConnection?: string | null | undefined; write?: Receipt | undefined; view: View };
 export const closedPicker: PickerState = { view: { open: false, thread: "", connections: [] } };
-type Event = { type: "accepted"; demand: Demand; connection: string; definition: string; ids: readonly string[] } | { type: "scope"; scope: PickerScope | undefined } | { type: "open"; scope: PickerScope } | { type: "close" }
+type Event = { type: "configured"; demand: Demand } | { type: "accepted"; demand: Demand; connection: string; definition: string; ids: readonly string[] } | { type: "scope"; scope: PickerScope | undefined } | { type: "open"; scope: PickerScope } | { type: "close" }
   | { type: "list"; scope: PickerScope | undefined; demand: Demand; settings?: Settings | undefined }
   | { type: "listed"; scope: PickerScope | undefined; receipt: ListReceipt; demand: Demand; outcome: ListingOutcome; settings?: Settings | undefined }
   | { type: "discovered"; scope: PickerScope | undefined; demand: Demand; discovery: Discovery; outcome: Discovery["phase"] | "unsent"; settings: Settings | undefined }
@@ -49,16 +49,16 @@ function acceptedIds(accepted: AcceptedLists | undefined, demand: Demand, connec
   return list && list.definition === demand.definitions.get(connection) ? list.ids : undefined;
 }
 
-/** Drops every list whose instance or definition the loaded config no longer names; done where that scope changes. */
+/** Drops every list whose instance or definition the loaded config no longer names; done where that config changes. */
 function pruneLists(previous: AcceptedLists | undefined, demand: Demand): AcceptedLists | undefined {
   const instance = instanceOf(demand.owner);
-  if (!previous || !instance) return previous;
+  if (!previous || !instance || !demand.qualified) return previous;
   const lists = new Map<string, { definition: string; ids: readonly string[] }>();
   for (const connection of demand.definitions.keys()) {
     const kept = acceptedIds(previous, demand, connection);
     if (kept) lists.set(connection, previous.lists.get(connection)!);
   }
-  return { instance, lists };
+  return instance === previous.instance && lists.size === previous.lists.size ? previous : { instance, lists };
 }
 
 /** An answer enters the accepted lists once, at the transition that receives it, for the instance and definition it was read for. */
@@ -138,6 +138,10 @@ function hasChoice(view: View, choice: Choice) {
 
 export function transitionModelPicker(previous: PickerState, event: Event): { state: PickerState; write?: { receipt: Receipt; thread: string; changes: Changes; target: WriteTarget } } {
   const { accepted } = previous;
+  if (event.type === "configured") {
+    const pruned = pruneLists(accepted, event.demand);
+    return { state: pruned === accepted ? previous : { ...previous, accepted: pruned } };
+  }
   if (event.type === "accepted") return { state: event.demand.definitions.get(event.connection) !== event.definition || unconfirmed(event.demand.kinds.get(event.connection), event) ? previous
     : { ...previous, accepted: acceptAnswer(accepted, event.demand.owner, event.connection, event.definition, event.ids) } };
   if (event.type === "open") return { state: { accepted, session: { scope: event.scope }, view: { ...closedPicker.view, open: true, thread: event.scope.handle.threadId } } };
@@ -160,7 +164,7 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
         listings.set(connection, existing?.receipt.definition === definition && existing.receipt.kind === kind
           ? existing : { receipt: { scope: session.scope, connection, definition, kind }, retained: acceptedIds(accepted, event.demand, connection) });
       }
-      return { state: listState({ ...previous, accepted: pruneLists(accepted, event.demand) }, listings, event.demand, event.settings) };
+      return { state: listState(previous, listings, event.demand, event.settings) };
     }
     case "listed": {
       const listing = previous.listings?.get(event.receipt.connection);
@@ -254,6 +258,11 @@ export class ModelPicker {
   private readonly stop: () => void;
 
   constructor(private readonly data: Data, private readonly config: Pick<ConfigEditor, "loadedConnections" | "settleLoadedConnections" | "ensure">, private readonly inputs: Inputs) {
+    // The accepted lists follow the loaded configuration whether or not a picker is open.
+    const stopConfigured = effect(() => {
+      const demand = this.demand.value;
+      untracked(() => this.advance({ type: "configured", demand }));
+    });
     const stopList = effect(() => {
       const session = this.session.value;
       const demand = this.demand.value;
@@ -266,7 +275,7 @@ export class ModelPicker {
       this.inputs.route.value; this.inputs.selected.value; this.data.owner.value; this.data.connection.value;
       untracked(() => this.advance({ type: "scope", scope: this.scope() }));
     });
-    this.stop = () => { stopList(); stopScope(); this.retireRequests(); };
+    this.stop = () => { stopConfigured(); stopList(); stopScope(); this.retireRequests(); };
   }
   private scope() {
     const route = this.inputs.route.peek(), handle = this.inputs.handle.peek(), owner = this.data.owner.peek();

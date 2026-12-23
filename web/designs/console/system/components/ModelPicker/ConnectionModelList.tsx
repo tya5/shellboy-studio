@@ -38,7 +38,7 @@ export function ConnectionModelList({ t, list: input, canCommit = true, disabled
   const [active, setActive] = useState<string>();
   const root = useRef<HTMLDivElement>(null);
   /** The row that holds the person's place and its offset in the scrollport, as last drawn or scrolled. */
-  const held = useRef<{ key: string; offset: number; active: boolean }>();
+  const held = useRef<{ key: string; offset: number }>();
   const shown = useRef({ active, hasNotice: !!pickerNotice });
   const listId = useId();
   const locale = useContext(SectionLanguage)?.value;
@@ -47,21 +47,22 @@ export function ConnectionModelList({ t, list: input, canCommit = true, disabled
   const idOf = (key: string) => `${listId}-${encodeURIComponent(key)}`;
   const activeId = active === undefined ? undefined : idOf(active);
   const firstReading = view.groups.find(group => group.reading);
+  // The reached row holds the place while it is visible; otherwise the first visible row of a scrolled list does.
   const capture = () => {
     const box = root.current;
     if (!box) return;
-    const top = box.getBoundingClientRect().top;
-    const nodes = holdable(box);
-    const row = active !== undefined ? nodes.find(row => row.key === activeId)
-      : box.scrollTop > 0 ? nodes.find(row => row.node.getBoundingClientRect().bottom > top) : undefined;
-    held.current = row && { key: row.key, offset: row.node.getBoundingClientRect().top - top, active: active !== undefined };
+    const { top, bottom } = box.getBoundingClientRect();
+    const visible = ({ node }: { node: HTMLElement }) => { const rect = node.getBoundingClientRect(); return rect.bottom > top && rect.top < bottom; };
+    const nodes = holdable(box), reached = nodes.find(row => row.key === activeId);
+    const row = reached && visible(reached) ? reached : box.scrollTop > 0 ? nodes.find(visible) : undefined;
+    held.current = row && { key: row.key, offset: row.node.getBoundingClientRect().top - top };
   };
   // One owner of the position (native anchoring is off): when the groups change, the held row keeps its offset.
   useLayoutEffect(() => {
     const box = root.current, scrollport = ownedScrollport("models", box);
     if (!box || !scrollport) return;
     const hold = held.current;
-    if (hold && hold.active === (active !== undefined) && (!hold.active || hold.key === activeId)) {
+    if (hold) {
       const node = holdable(box).find(row => row.key === hold.key)?.node;
       const moved = node ? node.getBoundingClientRect().top - box.getBoundingClientRect().top - hold.offset : 0;
       if (Math.abs(moved) >= 0.5) scrollport.setTop(box.scrollTop + moved);
@@ -102,7 +103,7 @@ export function ConnectionModelList({ t, list: input, canCommit = true, disabled
         {informational && <section><ListDivider label={informational.connection} /><span class="model-picker-text">{informational.model || informational.connection}</span></section>}
         {view.groups.map(group => <section key={group.connection} role="group" aria-label={group.connection} aria-busy={group.reading || undefined}>
           {group.heading && <ListDivider label={group.connection} count={countFact(group.count)} counting={group.reading} locale={locale} />}
-          {group.failure !== undefined && <Notice tone="bad" label={`${group.connection}: ${typeof group.failure === "string" ? group.failure : t(group.failure.reason)}`}>{typeof group.failure === "string" ? group.failure : t(group.failure.reason)}</Notice>}
+          {group.failure !== undefined && <Notice tone="bad"><span class="model-picker-failure-name">{group.connection}: </span>{typeof group.failure === "string" ? group.failure : t(group.failure.reason)}</Notice>}
           {group.reading && <div class="model-picker-waiting" {...(group === firstReading ? { role: "status", "aria-label": t("common.loading") } : {})}><LoadingCount rowPlaceholder onRaised /></div>}
           {group.options.map(option => <MenuRow key={option.key} label={option.model || option.connection} name={modelLabel(option)} blocked={!canCommit} reason={disabledReason}
             option={{ id: idOf(option.key), active: option.key === active, checked: option.selected }} onClick={() => choose(option)} />)}

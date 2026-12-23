@@ -178,7 +178,12 @@ describe("accepted lists across openings (#589)", () => {
   it("drops them for a replaced definition, a removed connection and another Core instance", () => {
     const empty = { rows: [], states: ["waiting"] };
     expect(shown(reopen(listed(), { ...demand({ provider: "http" }), definitions: new Map([["provider", "replaced"]]) }))).toEqual(empty);
-    expect(shown(reopen(reopen(listed(), demand({ other: "http" }))))).toEqual(empty);
+    // The configuration changes while no picker is open: the removed connection's list leaves at once.
+    const closed = transitionModelPicker(listed(), { type: "close" }).state;
+    expect(transitionModelPicker(closed, { type: "configured", demand: demand({ other: "http" }, "pending") }).state).toBe(closed);
+    const removed = transitionModelPicker(closed, { type: "configured", demand: demand({ other: "http" }) }).state;
+    expect([...removed.accepted!.lists.keys()]).toEqual([]);
+    expect(shown(reopen(removed))).toEqual(empty);
     const other = { ...owner, info: { ...owner.info, instance_id: "i2" } };
     expect(shown(reopen(listed(), { ...demand({ provider: "http" }), owner: other }, { ...scope, owner: other }))).toEqual(empty);
   });

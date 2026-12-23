@@ -49,7 +49,7 @@ it("shows one group per connection in the configured order, with its own count, 
   open();
   expect(groups()).toEqual([
     { heading: "zeta", count: "2", failure: undefined, waiting: false, rows: ["shared", "large"] },
-    { heading: "alpha", count: "", failure: "Could not reach it", waiting: false, rows: ["kept", "shared"] },
+    { heading: "alpha", count: "", failure: "alpha: Could not reach it", waiting: false, rows: ["kept", "shared"] },
     { heading: "new", count: "", failure: undefined, waiting: true, rows: [] },
     { heading: undefined, count: undefined, failure: undefined, waiting: false, rows: ["plain-agent"] },
   ]);
@@ -57,7 +57,9 @@ it("shows one group per connection in the configured order, with its own count, 
   const shared = [...host.querySelectorAll(".model-picker-list button")].filter(row => row.textContent === "shared");
   expect(shared.map(row => [row.getAttribute("aria-label"), row.getAttribute("aria-selected")])).toEqual([["zeta / shared", "true"], ["alpha / shared", "false"]]);  // Busy is the waiting connection's own; the failure names its connection for assistive technology only.
   expect([...host.querySelectorAll('[aria-busy="true"]')].map(node => node.getAttribute("aria-label"))).toEqual(["new"]);
-  expect(host.querySelector('[role="group"][aria-label="alpha"] [role="alert"]')?.getAttribute("aria-label")).toBe("alpha: Could not reach it");
+  // The name is text inside the alert, so a live region announces it; it is hidden only visually.
+  const alert = host.querySelector('[role="group"][aria-label="alpha"] [role="alert"]')!;
+  expect([alert.getAttribute("aria-label"), alert.querySelector(".model-picker-failure-name")?.textContent]).toEqual([null, "alpha: "]);
 });
 
 it("offers a typed ID as one row that does what Enter does, on HTTP only (#589)", () => {
@@ -194,6 +196,34 @@ it("keeps the first visible row of a scrolled list, and holds nothing at the top
     const before = top("zeta / z-5");
     act(() => { connections.value = [{ connection: "new", kind: "http", state: "listed", models: many("n", 30) }, connections.value[1]!]; });
     expect(top("zeta / z-5")).toBe(before);
+  } finally { restore(); }
+});
+
+it("keeps the first visible row when the person scrolled past the reached row (#589)", () => {
+  const restore = fakeRects();
+  try {
+    const { connections, box, top } = liveList([{ connection: "zeta", kind: "http", state: "listed", models: many("z", 20) },
+      { connection: "new", kind: "http", state: "waiting" }, { connection: "alpha", kind: "http", state: "listed", models: many("a", 20) }]);
+    key(search(), "ArrowDown");
+    act(() => { box.scrollTop = 700; box.dispatchEvent(new Event("scroll")); });
+    const reached = top("zeta / z-0"), before = top("alpha / a-0");
+    act(() => { connections.value = [connections.value[0]!, { connection: "new", kind: "http", state: "listed", models: many("n", 30) }, connections.value[2]!]; });
+    expect(top("alpha / a-0")).toBe(before);
+    expect(top("zeta / z-0")).not.toBe(reached);
+  } finally { restore(); }
+});
+
+it("keeps the first visible row after the reached row's connection was removed (#589)", () => {
+  const restore = fakeRects();
+  try {
+    const { connections, box, top } = liveList([{ connection: "new", kind: "http", state: "waiting" },
+      { connection: "zeta", kind: "http", state: "listed", models: many("z", 10) }, { connection: "alpha", kind: "http", state: "listed", models: many("a", 20) }]);
+    for (let i = 0; i < 5; i++) key(search(), "ArrowDown");
+    act(() => { box.scrollTop = 60; box.dispatchEvent(new Event("scroll")); });
+    act(() => { connections.value = [connections.value[0]!, connections.value[2]!]; });
+    const before = top("alpha / a-0");
+    act(() => { connections.value = [{ connection: "new", kind: "http", state: "listed", models: many("n", 30) }, connections.value[1]!]; });
+    expect(top("alpha / a-0")).toBe(before);
   } finally { restore(); }
 });
 
