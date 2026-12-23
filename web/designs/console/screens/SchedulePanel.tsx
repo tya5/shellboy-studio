@@ -2,13 +2,13 @@ import { countFact } from "../system/components/StableValue";
 import type { ComponentProps } from "preact";
 import type { ThreadHandle } from "../../../data/src";
 import { Section } from "../system/section/Section";
-import type { ListRowSpec, PropertyRowSpec, PropertyValue, SectionState } from "../system/section/spec";
+import type { ListRowSpec, PropertyRowSpec, PropertyValue } from "../system/section/spec";
 import { useRef, useState } from "preact/hooks";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../../data/src/schedules";
 import type { AppModel } from "../../../ui-core/src/model";
 import { Button } from "../system/components/Button";
 import { Icon } from "../system/components/Icon";
-import { panelReadStatus } from "./panel-read";
+import { countFromCut, readSubjectState, SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import { Switch } from "../system/components/Switch";
 import { WorkSheet } from "../system/components/WorkSheet";
 import "./schedule-detail.css";
@@ -140,7 +140,6 @@ export function SchedulePanel(props: DefinitionPanelProps) {
   const detail = detailId ? resource?.value?.get(detailId) : undefined;
   if (open) return <>{section && <Section {...section} />}<DefinitionFeedback notices={notices} /><DefinitionConfirmation notices={notices} /></>;
   if (!resource) return null;
-  const read = panelReadStatus(resource, disconnected);
   const rows: PropertyRowSpec[] = [];
   const add = (id: string, label: Parameters<typeof t>[0], value: PropertyValue) => rows.push({ family: "property", id, label: t(label), value });
   const text = (name: string): PropertyValue => ({ kind: "scope", name });
@@ -157,12 +156,12 @@ export function SchedulePanel(props: DefinitionPanelProps) {
     add("cwd", "schedule.cwd", { kind: "path", path: detail.cwd });
     add("command", "schedule.command", { kind: "command", command: detail.command });
   }
-  const state: SectionState = read === "loading" && !detail ? "loading" : read === "unavailable" ? disconnected ? "unavailable" : "failed" : read === "refreshFailed" ? "stale" : detail ? "ready" : "empty";
+  const state = readSubjectState(resource, disconnected, !detail);
   return <div class="definition-detail-page">
     <DefinitionFeedback notices={notices} />
     <Section t={t} subject="definition-detail" language={model.lang.value}
       spec={{ title: detail ? nameOf(detail) : t(kind === "schedule" ? "schedule.heading" : "service.heading"), rows, state }} />
-    {detail?.latest?.output && <Section t={t} subject="execution-output" spec={{ title: t("schedule.output"), state: "ready", view: { kind: "log", text: detail.latest.output } }} />}
+    {detail?.latest?.output && <Section t={t} subject="execution-output" spec={{ title: t("schedule.output"), state: SUBJECT_READY, view: { kind: "log", text: detail.latest.output } }} />}
     {detail && <div class="definition-actions">{controls(detail)}</div>}
     <DefinitionConfirmation notices={notices} />
   </div>;
@@ -177,9 +176,8 @@ function definitionListSection({ t, kind, resource, disconnected, rows = [] }: {
   resource: { value: ReadonlyMap<string, ShellDefinition> | undefined; loading: boolean; error?: unknown } | undefined;
   disconnected: boolean; rows?: readonly ListRowSpec[];
 }): ComponentProps<typeof Section> {
-  const read = panelReadStatus(resource, disconnected);
-  const count = resource?.value?.size;
-  const state: SectionState = read === "loading" ? "loading" : read === "refreshFailed" ? "stale" : read === "unavailable" ? disconnected ? "unavailable" : "failed" : count === 0 ? "empty" : "ready";
+  const definitions = resource?.value;
   return { t, subject: kind, spec: { title: t(kind === "schedule" ? "schedule.heading" : "service.heading"),
-    rows, state, count: count === undefined ? undefined : countFact(count) } };
+    rows, state: readSubjectState(resource, disconnected, definitions?.size === 0),
+    count: countFact(countFromCut({ loaded: definitions !== undefined, complete: true }, definitions?.size ?? 0)) } };
 }

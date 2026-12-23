@@ -8,7 +8,8 @@ import { Stat } from "../system/components/Stat";
 import { useState } from "preact/hooks";
 import { Field } from "../system/components/Field";
 import { Section } from "../system/section/Section";
-import type { ViewSpec } from "../system/section/spec";
+import type { SectionState, ViewSpec } from "../system/section/spec";
+import { countFromCut, subjectState } from "../../../ui-core/src/accepted-page";
 
 const localLabel = (time: string, exact = false) => time.slice(exact ? 0 : 5, exact ? -6 : 16).replace("T", " ");
 
@@ -66,7 +67,7 @@ export function RollingOverview({ context }: { context: DesignContext }) {
     if (change) outline.differences.set(h.key, changeLabel(change));
   });
   const bucket = facts.find(h => h.key === selection?.key);
-  const count = (n: number | undefined) => n === undefined ? t("analytics.noValue") : <CountPhrase locale={model.lang.value} lowerBound={value => t("usage.minimum", { value })} pattern="{n}" facts={{ n: countFact(n, !cutIncomplete) }} />;
+  const count = (n: number | undefined) => n === undefined ? t("analytics.noValue") : <CountPhrase locale={model.lang.value} lowerBound={value => t("usage.minimum", { value })} pattern="{n}" facts={{ n: countFact(countFromCut({ loaded: true, complete: !cutIncomplete }, n)) }} />;
   const intervalLabel = `${localLabel(hours[0]!.since)} – ${localLabel(hours[hours.length - 1]!.until)} (UTC${interval.zone})`;
   return <div class="rolling-overview">
     <div class="head">
@@ -108,6 +109,12 @@ export function RollingOverview({ context }: { context: DesignContext }) {
   </div>;
 }
 
+/** A stale bucket cut (other bounds, or a failed re-read) keeps its rows; with no rows the bucket is empty. */
+export function bucketState(rows: number, stale: boolean | undefined): SectionState {
+  const loaded = rows > 0;
+  return subjectState({ loaded, firstLoading: false, error: loaded && stale ? "bucket-stale" : undefined, emptyAllowed: !loaded, readiness: "ready" });
+}
+
 function BucketDrilldown({ model, t, bucket }: { model: AppModel; t: Translate; bucket: NonNullable<AppModel["insights"]["bucketDrilldown"]["value"]> }) {
   const [rankLimit, setRankLimit] = useState(25);
   const { displayed, attempt, key: { context } } = bucket;
@@ -144,7 +151,7 @@ function BucketDrilldown({ model, t, bucket }: { model: AppModel; t: Translate; 
     }} />
     {displayed && !displayed.complete ? <Notice tone="wait">{t("usage.unfinished")} <span>{t("analytics.bucketPartial")}</span></Notice> : null}
     {(view.rows.length > 0 || displayed?.complete) && <Section t={t} language={model.lang.value} subject="analytics-bucket" spec={{
-      title, state: view.rows.length ? displayed?.stale ? "stale" : "ready" : "empty", view,
+      title, state: bucketState(view.rows.length, displayed?.stale), view,
     }} />}
     {groups.length > rankLimit ? <Button variant="ghost" onClick={() => setRankLimit(rankLimit + 25)}>{t("usage.moreRows")}</Button> : null}
   </div>;

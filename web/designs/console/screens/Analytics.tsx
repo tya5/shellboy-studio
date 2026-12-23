@@ -13,6 +13,7 @@ import { ButtonGroup } from "../system/components/ButtonGroup";
 import { Chart, type ChartPoint, type ChartSeries } from "../system/components/Chart";
 import { Section as TypedSection } from "../system/section/Section";
 import type { PropertyValue, SectionState, ViewSpec } from "../system/section/spec";
+import { countFromCut, SUBJECT_READY, subjectState } from "../../../ui-core/src/accepted-page";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { RankedBarLegend } from "../system/components/RankedBar";
@@ -63,7 +64,7 @@ function Weighting({ context }: { context: DesignContext }) {
     context.setPrefs({ weights: readWeights({ cached: cached ?? weights.cached, output: output ?? weights.output }) });
   };
   return <>
-    <TypedSection t={t} subject="analytics-weights" spec={{ title: t("weights.title"), state: "ready",
+    <TypedSection t={t} subject="analytics-weights" spec={{ title: t("weights.title"), state: SUBJECT_READY,
       headingAction: { kind: "action", label: t("weights.reset"), run: () => {
         setDraft({ n: String(DEFAULT_WEIGHTS.cached), m: String(DEFAULT_WEIGHTS.output) }); context.setPrefs({ weights: DEFAULT_WEIGHTS });
       } }, rows: [
@@ -80,6 +81,36 @@ function Weighting({ context }: { context: DesignContext }) {
 function walkComplete(walk: WalkState): boolean {
   const c = walk.coverage;
   return walk.status === "done" && !walk.capped && !c.scopeIncomplete && c.excludedTime === 0 && c.unknownTimeCompactions === 0 && c.malformedCompactions === 0;
+}
+
+/** A walk that ended (stopped, failed or done with gaps) without the cut a section needs. */
+const WALK_ENDED = "walk-ended-incomplete";
+
+/** The model breakdown keeps its read groups; with none, a walk not yet past its first window is loading. */
+export function modelUsageState(walk: Pick<WalkState, "status" | "groups">, complete: boolean): SectionState {
+  const loaded = walk.groups.size > 0;
+  return subjectState({ loaded, firstLoading: walk.status === "loading" || walk.status === "idle",
+    error: walk.status === "failed" ? WALK_ENDED : undefined, emptyAllowed: !loaded && complete, readiness: "ready" });
+}
+
+/** The ranking is decided only from a complete walk. */
+export function rankingState(walk: Pick<WalkState, "status">, complete: boolean, rows: number): SectionState {
+  return subjectState({ loaded: complete, firstLoading: walk.status === "loading", error: complete ? undefined : WALK_ENDED,
+    emptyAllowed: rows === 0, readiness: "ready" });
+}
+
+/** The detailed ranking shows the rows read so far; with none, only a complete walk is empty. */
+export function usageDetailsState(walk: Pick<WalkState, "status">, complete: boolean, rows: number): SectionState {
+  const loaded = rows > 0;
+  return subjectState({ loaded, firstLoading: walk.status === "loading", error: loaded || complete ? undefined : WALK_ENDED,
+    emptyAllowed: !loaded, readiness: "ready" });
+}
+
+/** Compaction events of one Thread: without a Thread or a started read there is no cut to wait for. */
+export function compactionState(c: { readonly events: readonly unknown[]; readonly error?: unknown; readonly threadId?: string; readonly status: WalkState["status"] }): SectionState {
+  const loaded = c.events.length > 0;
+  const error = c.error ?? (!loaded && (!c.threadId || c.status === "idle") ? WALK_ENDED : undefined);
+  return subjectState({ loaded, firstLoading: c.status === "loading" && error === undefined, error, emptyAllowed: !loaded, readiness: "ready" });
 }
 
 function periodPlaceholder(t: Translate, walk: WalkState, complete: boolean): string {
@@ -107,8 +138,7 @@ function ModelUsage({ model, threadId, title, onClose }: { model: AppModel; thre
   const state = walk.state.value;
   const label = t("usage.models", { thread: title });
   const complete = walkComplete(state);
-  const display: SectionState = state.groups.size ? state.status === "failed" ? "stale" : "ready"
-    : state.status === "loading" || state.status === "idle" ? "loading" : complete ? "empty" : state.status === "failed" ? "failed" : "ready";
+  const display = modelUsageState(state, complete);
   const rows = [...state.groups.values()].map(g => ({ id: g.key, cells: [
     { kind: "scope", name: g.key } satisfies PropertyValue, ...usageValues(g.conversation, !complete),
   ] }));
@@ -203,7 +233,7 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
         {detail.excluded ? <p>{excludedNote(t, detail.excluded)}</p> : null}
       </> : <RankedBarLegend labels={RANK_PARTS.map((part, index) => included.includes(index) ? t(part) : undefined)} />)}
       <TypedSection t={t} language={language} subject="analytics-thread-ranking" spec={{ title: detail?.title ?? t("threads.heading"),
-        state: !complete ? walk.status === "loading" ? "loading" : "failed" : rows.length ? "ready" : "empty", view: table,
+        state: rankingState(walk, complete, rows.length), view: table,
         headingAction: detail ? { kind: "action", label: t("ranking.back"), buttonRef: detailBack, run: () => select(undefined) } : undefined,
       }} />
       {complete && detail && <>
@@ -241,7 +271,7 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
           ? usageValues(g.summary, !complete).map((value, index) => ({ label: usageColumns(t)[index]!.label, value })) : undefined },
         { kind: "tokens", known: meanInput(g), lowerBound: false },
         { kind: "tokens", known: g.inputMax, lowerBound: false },
-        { kind: "count-fact", fact: countFact(g.compactions) },
+        { kind: "count-fact", fact: countFact(countFromCut({ loaded: true, complete }, g.compactions)) },
         { kind: "table-model-actions", thread: nameOf(g.key), opened: selected === g.key, toggle: () => select(selected === g.key ? undefined : g.key),
           compactionHref: formatRoute({ view: "analytics", section: "compaction", threadId: g.key }) },
       ];
@@ -254,7 +284,7 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
     <WalkNotice t={t} state={walk} onStop={() => i.byThread.stop()} onContinue={() => void i.byThread.continue()} onRetry={() => void i.byThread.start()} />
     <Coverage language={model.lang.value} t={t} walk={walk} source="usage.get group_by=thread" />
     <TypedSection t={t} language={model.lang.value} subject="analytics-thread-ranking" spec={{ title: t("threads.heading"), view,
-      state: rows.length ? "ready" : complete ? "empty" : walk.status === "loading" ? "loading" : "failed",
+      state: usageDetailsState(walk, complete, rows.length),
     }} />
     {walk.groups.size > limit ? <Button variant="ghost" onClick={() => setLimit(limit + 25)}>{t("usage.moreRows")}</Button> : null}
     {selected ? <ModelUsage model={model} threadId={selected} title={nameOf(selected)} onClose={() => select(undefined)} /> : null}
@@ -266,7 +296,7 @@ function CompactionEffect({ model, weights }: { model: AppModel; weights: Weight
   const c = model.insights.compaction.value;
   const threadRows = model.rowById.value;
   const name = c.threadId ? (threadRows.get(c.threadId)?.summary.title ?? c.threadId.slice(0, 8)) : "";
-  const state: SectionState = c.events.length ? c.error ? "stale" : "ready" : c.error || !c.threadId || c.status === "idle" ? "failed" : c.status === "loading" ? "loading" : "empty";
+  const state = compactionState(c);
   return <>
     {c.error && <Notice tone="bad">{t("common.readError", { message: c.error.message })}</Notice>}
     <TypedSection t={t} language={model.lang.value} subject={c.threadId ? "analytics-compaction" : "analytics-compaction-no-thread"} spec={{
@@ -318,6 +348,8 @@ function PeriodHead({ model, section }: { model: AppModel; section: PeriodSectio
 function Coverage({ language, t, walk, source }: { language: string; t: Translate; walk: WalkState; source: ComponentChildren }) {
   const c = walk.coverage;
 
+  // The counts describe the pages the walk read; they are shown only once it is done.
+  const walked = (n: number) => countFact(countFromCut({ loaded: true, complete: walk.status === "done" }, n));
   const exclusions = ([
     [c.excludedTime, "analytics.excludedStarts"],
     [c.unknownTimeCompactions, "analytics.excludedSummaryStarts"],
@@ -327,9 +359,9 @@ function Coverage({ language, t, walk, source }: { language: string; t: Translat
   return (
     <Disclosure class="muted caption">
       <summary>{t("analytics.details")}</summary>
-      {walk.status === "done" ? <div>{walk.suffix ? `${t("analytics.suffixCoverage")} ` : ""}{<CountPhrase locale={language} pattern={t("analytics.covered", { ms: formatDuration(c.elapsedMs) })} facts={{ windows: countFact(c.windows), requests: countFact(c.matchedAttempts), compactions: countFact(c.matchedCompactions) }} />}{" "}
+      {walk.status === "done" ? <div>{walk.suffix ? `${t("analytics.suffixCoverage")} ` : ""}{<CountPhrase locale={language} pattern={t("analytics.covered", { ms: formatDuration(c.elapsedMs) })} facts={{ windows: walked(c.windows), requests: walked(c.matchedAttempts), compactions: walked(c.matchedCompactions) }} />}{" "}
       {c.scopeIncomplete ? t("usage.unfinished") : null}{" "}
-      {exclusions.map(([n, key], i) => <Fragment key={key}>{i > 0 && " "}<CountPhrase locale={language} pattern={t(key)} facts={{ n: countFact(n) }} /></Fragment>)}
+      {exclusions.map(([n, key], i) => <Fragment key={key}>{i > 0 && " "}<CountPhrase locale={language} pattern={t(key)} facts={{ n: walked(n) }} /></Fragment>)}
       </div> : null}
       <div>{t("common.source", { source: "" })}<code>{source}</code></div>
     </Disclosure>
@@ -373,7 +405,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
   const dailyTotals = dailyParts.map(values => values.some(v => v !== undefined) ? values.reduce<number>((sum, v) => sum + (v ?? 0), 0) : undefined);
   const dailyLowerBound = !complete || days.some((d, index) => d.recorded && (d.incomplete || d.inconsistent || dailyParts[index]!.some(v => v === undefined)));
 
-  const summaryCount = walk.coverage.windows > 0 ? countFact(totals.summaryRequests, complete) : undefined;
+  const summaryCount = countFact(countFromCut({ loaded: walk.coverage.windows > 0, complete }, totals.summaryRequests));
   const summaryShare = complete && !totals.effectiveLowerBound && !totals.summaryEffectiveLowerBound
     && totals.summaryEffective !== undefined && totals.effective !== undefined && totals.effective > 0
     ? shareText(totals.summaryEffective / totals.effective) : undefined;
@@ -384,7 +416,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
       note={<>{summaryCount && <CountPhrase locale={language} lowerBound={value => t("usage.minimum", { value })} pattern={t("stat.summaryRequests")} facts={{ n: summaryCount }} />}{summaryShare !== undefined && <>{summaryCount && "; "}{t("stat.summaryShare", { share: summaryShare })}</>}</>}
     />
   );
-  const eventsStat = <Stat label={t("stat.compactions")} {...statValue(hasSomething ? <CountPhrase locale={language} lowerBound={value => t("usage.minimum", { value })} pattern="{n}" facts={{ n: countFact(totals.compactions, complete) }} /> : undefined)} note={t("stat.compactionsNote")} />;
+  const eventsStat = <Stat label={t("stat.compactions")} {...statValue(hasSomething ? <CountPhrase locale={language} lowerBound={value => t("usage.minimum", { value })} pattern="{n}" facts={{ n: countFact(countFromCut({ loaded: true, complete }, totals.compactions)) }} /> : undefined)} note={t("stat.compactionsNote")} />;
 
   return (
     <>
