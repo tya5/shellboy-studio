@@ -1,5 +1,5 @@
 import { WINDOW_NODES } from "../../../ui-core/src/window";
-import { ViewportPlanner } from "../../../ui-core/src/viewport-planner";
+import { ViewportPlanner, type ViewportCut } from "../../../ui-core/src/viewport-planner";
 // @vitest-environment happy-dom
 import { signal } from "@preact/signals-core";
 import { render } from "preact";
@@ -448,6 +448,38 @@ it("retires only the destination on scope change, and clears the captured confir
   expect(state.sheetLabel).toBe("Activity");
   expect(state.shellStop).toBe(target);
   expect(transitionConversationSurface(state, { type: "shell-stop", target: undefined }).shellStop).toBeUndefined();
+});
+
+// Studio 592: a mounted Work group registers once per mounted key, like an ordinary row. A render that changes
+// nothing must not register it again: a new registration observes again, and a new observation always delivers.
+it("does not register a mounted Work group again when the conversation renders without a change", async () => {
+  const { model, data } = await fixtureConversation({ nodes: [{ node_id: "work-node", kind: "assistant_response",
+    selection: { ordinal: 0 }, items: [{ kind: "tool_call", item_identity: "call", execution_ids: ["shell-1"] }] }] });
+  try {
+    const snapshot = model.longReader.value!.acceptedView.current;
+    const plan = snapshot.displayPlan!;
+    const registered: (string | null)[] = [];
+    let cut: ViewportCut | undefined;
+    const planner = new ViewportPlanner();
+    const viewport = { planner, scope: plan.capability, publication: snapshot, fallback: 40, focusedKey: undefined,
+      commit: (mounted?: { cut: ViewportCut }) => { cut = mounted?.cut ?? cut; },
+      mount: (key: string, element: HTMLElement | null) => { if (key.startsWith("heading:")) registered.push(element && key); } };
+    act(() => render(<conversationViewport.Provider value={viewport}>
+      <SavedConversationItems model={model} snapshot={snapshot} nodes={snapshot.rows} displayPlan={plan} />
+    </conversationViewport.Provider>, host));
+    expect(registered.at(-1)).toMatch(/^heading:/);
+    const sample = { scrollTop: 0, scrollHeight: 100, clientHeight: 100 };
+    act(() => { planner.accept(cut!, { observation: { kind: "native", sample } }); });
+    const first = registered.length;
+    // Each publication renders the items again with the same slots.
+    act(() => planner.submit("detach"));
+    act(() => planner.submit("jump"));
+    expect(registered).toHaveLength(first);
+  } finally {
+    render(null, host);
+    model.dispose();
+    data.stop();
+  }
 });
 
 it("keeps an unresolved Work member from opening the windowed group until the user opens it", async () => {

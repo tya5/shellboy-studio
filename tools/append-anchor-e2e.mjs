@@ -70,6 +70,28 @@ try {
       };
       requestAnimationFrame(frame);
     }), String(read), args);
+    // Studio 592: a quiet window with a mounted Work group schedules no scroller frame once it settles. Settled
+    // is the first display frame in which the scroller scheduled nothing; then 60 more display frames must stay at
+    // zero. Display frames are the clock, not milliseconds: the loop this guards scheduled one every frame.
+    const idleFrames = () => evaluate(() => new Promise(resolve => {
+      const counter = window.scrollerFrames, mounted = !!document.querySelector('.convo .scroll .conversation-row.steps');
+      let last = counter.scheduled, frames = 0, quietAt, after = 0;
+      const tick = () => {
+        frames++;
+        const scheduled = counter.scheduled - last;
+        last = counter.scheduled;
+        if (quietAt === undefined) {
+          if (!scheduled) quietAt = frames;
+          else if (frames >= 120) return resolve({ mounted, settled: false, scheduled: counter.scheduled });
+        } else {
+          after += scheduled;
+          if (frames - quietAt >= 60) return resolve({ mounted, settled: true, scheduled: after });
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }));
+    const idle = [];
     await wheel(point.deltaY);
     await waitFor(() => !!document.querySelector('.jump-newest button'));
     if (mode !== 'tail') {
@@ -89,6 +111,7 @@ try {
       });
       await wheel(delta);
     } else await wheel(-64);
+    if (mode !== 'tail') idle.push({ position: 'scrolled-up', ...await idleFrames() });
     const anchor = await evaluate(watchReadingAnchor, '[data-viewport-key]', 0, true);
     for (let index = 0; index < (mode === 'keyed' ? 1 : 12); index++) {
       await evaluate(index => window.appendAnchorFixture(index), index);
@@ -97,10 +120,15 @@ try {
     }
     const held = await evaluate(checkReadingAnchor, true);
     const detached = await evaluate(() => !!document.querySelector('.jump-newest button'));
-    cases.push({ width, mode, anchor, ...held, detached });
+    await evaluate(() => document.querySelector('.jump-newest button').click());
+    await waitFor(() => !document.querySelector('.jump-newest button'));
+    idle.push({ position: 'following', ...await idleFrames() });
+    cases.push({ width, mode, anchor, ...held, detached, idle });
     console.log(JSON.stringify(cases.at(-1)));
   }
   assert(cases.every(row => !row.lost && row.drift <= 1 && row.detached), 'Detached reading position must stay within 1 CSS px during all appends');
+  assert(cases.every(row => row.idle.length === (row.mode === 'tail' ? 1 : 2) && row.idle.every(check => check.mounted && check.settled && check.scheduled === 0)),
+    'A quiet conversation with a mounted Work group must schedule no scroller frame, following or scrolled up');
   console.log('APPEND_ANCHOR_OK');
 } finally {
   try { await browser?.close(); } finally { await server.close(); await rm(profile, { recursive: true }); }

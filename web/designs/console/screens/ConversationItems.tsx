@@ -1,6 +1,6 @@
 import { historyBoundaries } from "./historyViewportRange";
 import { useContext, useLayoutEffect, useMemo } from "preact/hooks";
-import { conversationViewport } from "./conversationViewport";
+import { conversationViewport, type SlotMeasurement } from "./conversationViewport";
 import type { ViewportCut } from "../../../ui-core/src/viewport-planner";
 import { Fragment, type ComponentChildren, type RefCallback } from 'preact';
 import { canonicalSavedItemKey, type WorkGroup } from "../../../ui-core/src/conversation-items";
@@ -157,6 +157,8 @@ export function ConversationItems<Group extends WorkGroup>({ items, toolSummarie
   }))), [slots, historyStarts, paintsBranchMark]);
   const mount = viewport?.mount;
   const mountedRefs = useMemo(() => new Map((mount ? slots : []).map(slot => [slot.key, (node: HTMLElement | null) => mount?.(slot.key, node)])), [slots, mount]);
+  // A Work group registers its frame, heading and members through refs with the same lifetime as an ordinary row's.
+  const workRefs = useMemo(() => new Map(mount ? slots.flatMap(slot => slot.heading ? [[slot.key, workGroupRefs(slot.key, mount)] as const] : []) : []), [slots, mount]);
   const spacers: { from: number; to: number; node: HTMLDivElement }[] = [];
   const [first, end] = plan?.range ?? [0, slots.length];
   const activeControl = viewport?.focusedKey && document.activeElement instanceof HTMLElement
@@ -223,23 +225,8 @@ export function ConversationItems<Group extends WorkGroup>({ items, toolSummarie
             children.push(spacer(previous + 1, next));
             groupRow(member);
           }
-          let frame: HTMLDivElement | null = null;
-          let heading: HTMLElement | null = null;
-          let members: HTMLDivElement | null = null;
-          const register = () => {
-            const outer = frame, list = members;
-            mount?.(slot.key, heading, {
-              boundaries: outer && list ? [outer, list] : [],
-              // The heading owns the Work frame, but not the members or their spacers.
-              height: () => outer?.isConnected && list?.isConnected
-                ? outer.getBoundingClientRect().height - list.getBoundingClientRect().height : undefined,
-            });
-          };
-          const windowed = mount ? {
-            headingRef: (node: HTMLElement | null) => { heading = node; register(); },
-            membersRef: (node: HTMLDivElement | null) => { members = node; register(); },
-          } : undefined;
-          slice.push(<div key={`work:${group.key}`} class="conversation-row steps" ref={windowed ? node => { frame = node; register(); } : undefined}>
+          const windowed = workRefs.get(slot.key);
+          slice.push(<div key={`work:${group.key}`} class="conversation-row steps" ref={windowed?.frameRef}>
             {normalizedRenderWorkGroup(group, children, windowed)}
           </div>);
           continue;
@@ -284,4 +271,25 @@ export function ConversationItems<Group extends WorkGroup>({ items, toolSummarie
     </div>);
   }
   return <div class="conversation-items">{rows}{trailing}</div>;
+}
+
+/** One Work group's registration: the heading slot owns the frame minus its members, measured through both boundaries. */
+function workGroupRefs(key: string, mount: (key: string, element: HTMLElement | null, measurement?: SlotMeasurement) => void) {
+  let frame: HTMLDivElement | null = null;
+  let heading: HTMLElement | null = null;
+  let members: HTMLDivElement | null = null;
+  const register = () => {
+    const outer = frame, list = members;
+    mount(key, heading, {
+      boundaries: outer && list ? [outer, list] : [],
+      // The heading owns the Work frame, but not the members or their spacers.
+      height: () => outer?.isConnected && list?.isConnected
+        ? outer.getBoundingClientRect().height - list.getBoundingClientRect().height : undefined,
+    });
+  };
+  return {
+    frameRef: (node: HTMLDivElement | null) => { frame = node; register(); },
+    headingRef: (node: HTMLElement | null) => { heading = node; register(); },
+    membersRef: (node: HTMLDivElement | null) => { members = node; register(); },
+  };
 }
