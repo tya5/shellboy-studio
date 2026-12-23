@@ -23,6 +23,7 @@ export type SessionState = {
   sidebarOwner?: string | null;
   /** The data directory of the last connected owner; `dataDir` is the bridge's, known before its owner connects. */
   ownerDataDir?: string;
+  /** Whether the bridge runs in the desktop shell: a bridge fact kept over a socket gap until the next hello. */
   desktop: boolean;
   desktopDiagnostic: string | null;
   rescue: RescueState | null;
@@ -128,7 +129,7 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
     case "resync":
       return { kind: event.kind, state: { ...state, readEpoch } } as const;
     case "closed": {
-      const facts = { owner: { state: "unknown" } as const, locations: undefined, desktop: false, desktopDiagnostic: null, launcher: null,
+      const facts = { owner: { state: "unknown" } as const, locations: undefined, desktopDiagnostic: null, launcher: null,
         rescue: null, releaseNotice: null, startupStage: null, startupProgress: null, coreManagement: false };
       return { kind: "closed", state: { ...state, ...facts, readEpoch } } as const;
     }

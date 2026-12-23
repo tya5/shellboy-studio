@@ -304,7 +304,7 @@ it("marks only a kept cut unconfirmed; an incomplete revise under the same owner
   const revised = transition(active, { type: "revise", revise: () => [1], incomplete: true }).next;
   expect(revised.invalidated).toBe(true);
   expect(revised.cut?.unconfirmed).toBeUndefined();
-  const kept = transition(active, { type: "ready", replaced: true, keep: true }).next;
+  const kept = transition(active, { type: "ready", owner: "replaced" }).next;
   expect(kept.cut).toMatchObject({ value: [1, 2], unconfirmed: true });
   expect(kept.invalidated).toBeUndefined();
   // An edit carries the kept cut's value on.

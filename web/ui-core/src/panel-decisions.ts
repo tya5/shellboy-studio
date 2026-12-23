@@ -1,7 +1,7 @@
 import type { ReplyPages, ThreadContext, ThreadSummary } from "../../data/src";
 import type { PendingReply } from "../../data/src/protocol";
 import type { ChildAction, ChildPageState } from "../../data/src/store-index";
-import { countFromCut, type CountEvidence, type Reason, type SubjectState } from "./accepted-page";
+import { countFromCut, readFailed, type CountEvidence, type Reason, type SubjectState } from "./accepted-page";
 import type { PendingItem } from "./pending";
 
 export function panelDecisions(context: ThreadContext, owner: ThreadContext["owner"], children: readonly ThreadSummary[], human: readonly PendingItem[]) {
@@ -49,11 +49,13 @@ export function threadChildren({ threadId, summary, page, connected }: ThreadChi
   const known = summary?.has_children;
   const rows = known === false ? [] : (page?.rows ?? []).filter(row => row.parent_thread_id === threadId);
   const action = known === false ? undefined : page?.action;
-  const complete = known === false || (known === true && page !== undefined && !page.partial && !page.error);
-  const coverageReason: ChildCoverage | undefined = !connected ? "common.notReadable" : complete ? undefined
+  // A lost connection keeps the accepted cut's coverage; it is not a failed read (#603).
+  const complete = known === false || (known === true && page !== undefined && !page.partial && !readFailed(page.error));
+  const coverageReason: ChildCoverage | undefined = complete ? undefined
+    : !connected && !page?.loaded ? "common.notReadable"
     : known === undefined ? "common.loading"
     // Loading only before the first accepted cut; a More in flight keeps the accepted cut's coverage (design §0).
-    : page?.error ? "sidebar.childReadFailed" : !page || page.firstLoading ? "common.loading" : "panel.partial";
+    : readFailed(page?.error) ? "sidebar.childReadFailed" : !page || page.firstLoading ? "common.loading" : "panel.partial";
   const more = action === "more" || action === "retry";
   const state: SubjectState = (coverageReason === "common.loading" || coverageReason === "panel.partial") && !rows.length && !more ? "loading"
     : coverageReason === "common.notReadable" || coverageReason === "sidebar.childReadFailed" ? rows.length || more ? "stale" : coverageReason === "common.notReadable" ? "unavailable" : "failed"
@@ -125,15 +127,16 @@ export interface ThreadDecisions {
  */
 export function threadDecisions({ context, owner, connected, children, archivedChildren, human, owed, sent }: ThreadDecisionInputs): ThreadDecisions {
   const facts = panelDecisions(context, owner, [...children.rows, ...archivedChildren], human.items);
-  const humanPartial = !connected || !human.complete || !children.complete;
-  const humanCoverage: DecisionCoverage | undefined = !connected ? "common.notReadable" : !humanPartial ? undefined : human.error ? "activity.listReadFailed"
+  // A lost connection keeps each accepted cut's coverage; it is not a failed read (#603).
+  const humanCoverage: DecisionCoverage | undefined = human.complete && children.complete ? undefined
+    : !connected && human.loaded !== true ? "common.notReadable" : readFailed(human.error) ? "activity.listReadFailed"
     // Reading shows only before the first accepted page or for an explicit More; a hint re-read is not a state (#530).
     : children.coverageReason === "common.loading" || human.loadingMore || human.loading && human.loaded !== true ? "common.loading" : "panel.partial";
   const forYou: DecisionCard<PendingItem> = { rows: facts.questions, state: decisionsState(humanCoverage, facts.questions.length),
     count: forYouCount(human, children, facts.questions.length), ...(humanCoverage ? { coverageReason: humanCoverage } : {}) };
   const directional = (page: ReplyPage | undefined) => {
     const rows = page?.items.filter(row => !facts.represented.has(row.message_id)) ?? [];
-    const coverageReason: DecisionCoverage | undefined = !connected ? "common.notReadable" : page?.error ? "activity.listReadFailed"
+    const coverageReason: DecisionCoverage | undefined = !connected && !page?.loaded ? "common.notReadable" : readFailed(page?.error) ? "activity.listReadFailed"
       : !page?.loaded || page.loadingMore ? "common.loading" : !page.complete ? "panel.partial" : undefined;
     return { rows, state: decisionsState(coverageReason, rows.length, !!page?.cursor), count: countFromCut(page, rows.length),
       ...(coverageReason ? { coverageReason } : {}), ...(page ? { page } : {}) };

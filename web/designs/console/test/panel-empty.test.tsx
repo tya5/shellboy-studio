@@ -37,7 +37,8 @@ it.each([
   { name: "refreshing accepted empty", loaded: true, complete: true, loading: true },
   { name: "refresh failure over accepted empty", loaded: true, complete: true, error: { kind: "owner", code: "busy", message: "Refused" }, label: "activity.refreshFailed" },
   { name: "expired empty partial cut", loaded: true, complete: false, error: { kind: "owner", code: "cursor_expired", message: "Expired" }, label: "activity.refreshFailed" },
-  { name: "transport loss over accepted empty", loaded: true, complete: true, disconnected: true, label: "activity.refreshFailed" },
+  // A lost connection is the status bar's fact: no sentence is inserted (#603).
+  { name: "transport loss over accepted empty", loaded: true, complete: true, disconnected: true },
 ] as const)("does not render artifact Empty during $name", scenario => {
   const root = document.createElement("div");
   const { name: _name, ...cut } = scenario;

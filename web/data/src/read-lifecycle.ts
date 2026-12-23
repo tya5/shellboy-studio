@@ -51,8 +51,8 @@ type Event<C> =
   | { type: "demand"; request: Request<C>; replace?: boolean; newScope?: boolean; keep?: boolean; available?: boolean; warm?: boolean }
   | { type: "reply"; demand: Demand<C>; result: ReadResult<C> }
   | { type: "cancel"; unavailable?: boolean }
-  /** `keep`: an owner-wide display run keeps its cut, unconfirmed, over a replaced instance (Studio issue 590). */
-  | { type: "ready"; request?: Request<C>; replaced?: boolean; keep?: boolean }
+  /** `owner`: a new instance of the same data directory keeps the cut, unconfirmed; another data directory drops it (Studio issues 590, 603). */
+  | { type: "ready"; request?: Request<C>; owner?: "replaced" | "moved" }
   | { type: "cool"; request?: Request<C> }
   | { type: "read-retained"; token: object; request: Request<C> }
   | { type: "warm"; request?: Request<C> }
@@ -166,11 +166,12 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
       break;
     case "ready":
       if (next.mode.attachment === "retired") break;
-      if (next.mode.readiness === "ready" && !event.replaced) break;
+      if (next.mode.readiness === "ready" && !event.owner) break;
       detach();
-      // Same owner data, new instance: a kept cut stays on screen, unconfirmed, until the new instance's first
-      // page replaces it in one step; every other run empties at once.
-      if (event.replaced) { if (event.keep && next.cut) keep(next.cut); else drop(); }
+      // Same owner data, new instance: the cut stays on screen, unconfirmed, until the new instance's first
+      // page replaces it in one step; another data directory empties it at once.
+      if (event.owner === "replaced") { if (next.cut) keep(next.cut); }
+      else if (event.owner === "moved") drop();
       update({ mode: stepMode(next.mode, "ready") });
       if (event.request) start(event.request);
       break;

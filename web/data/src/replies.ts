@@ -39,4 +39,5 @@ export class ReplyPages {
   close(): void { this.runs.owed_by.close(); this.runs.asked_by.close(); }
 
   more(side: ReplySide): void { this.runs[side].more(); }
+  refresh(side: ReplySide): void { void this.runs[side].refresh(); }
 }

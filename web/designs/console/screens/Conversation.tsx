@@ -35,9 +35,10 @@ import type { OutputState } from "../../../ui-core/src/shell-activity";
 import { useClockText } from "./clock-display";
 import { Section as TypedSection } from "../system/section/Section";
 import type { ContinuationSpec, ListRowSpec, MetricRowSpec, PropertyRowSpec, PropertyValue, SectionState } from "../system/section/spec";
-import { panelPageState, panelReadStatus } from "./panel-read";
+import { panelPageState, panelReadStatus, subjectState } from "./panel-read";
 import { DefinitionListOverlay, SchedulePanel, useDefinitionList } from "./SchedulePanel";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
+import { ConnectionStatus } from "../system/connection-status";
 import { ReplyAnnouncement } from "./ReplyAnnouncement";
 import { External, FIRST_SETUP_GUIDE } from "./SetupParts";
 import { ArtifactDetail, artifactListSection, useArtifactListRows, useArtifactReveal } from "./ArtifactPanel";
@@ -773,7 +774,12 @@ function useAttachmentRemoval(model: AppModel, live: boolean) {
   const owner = model.data.owner.value;
   const instance = owner?.state === "connected" ? owner.info.instance_id : undefined;
   const thread = model.handle.value?.threadId;
-  const allowed = live && !!instance && !!thread && model.data.coreManagement.value && model.connection.value === "connected";
+  // Removal stays in place over a lost connection, blocked by the status bar's status, and over rows an earlier
+  // instance of the same data directory answered, until this one answers (#603).
+  const managed = live && !!thread && model.data.coreManagement.value;
+  const lost = model.connection.value !== "connected" || !instance;
+  const unconfirmed = model.attachmentSection.state.value.stale === true;
+  const allowed = managed && !lost && !unconfirmed;
   const [selection, select] = useState<AttachmentRemoval>();
   const [pending, setPending] = useState(false);
   const [refusal, setRefusal] = useState<{ instance: string; thread: string; error: import("../../../data/src").OpError }>();
@@ -794,7 +800,7 @@ function useAttachmentRemoval(model: AppModel, live: boolean) {
     if (!out.ok && current()) setRefusal({ instance: target.instance, thread: target.thread, error: out.error });
     // The existing Thread watch publishes the updated attachment selection.
   }
-  const controls = allowed && instance && thread ? { attachmentHeading, instance, thread, pending,
+  const controls = managed && thread ? { attachmentHeading, instance, thread, pending, lost, blocked: !allowed,
     request: (target: AttachmentRemoval) => { committedRemoval.current = undefined; select(target); },
   } : undefined;
   const overlay = { model, live, refusal, thread, instance, target, pending, description, committedRemoval, attachmentHeading, cancel: () => { if (!pending) select(undefined); }, remove };
@@ -830,18 +836,19 @@ function usePossessionSections({ model, platform, attachments, artifacts, live, 
   const t = model.t.value;
   const { instance, thread, pending } = removal ?? {};
   const artifactsSection = publication?.artifacts ? artifactListSection({ view: { t, page: publication.artifacts.page,
-    disconnected: model.connection.value !== "connected", language: model.lang.value }, rows: artifactRows, onMore: () => void artifacts.list.more() }) : undefined;
+    disconnected: model.connection.value !== "connected", language: model.lang.value }, rows: artifactRows, onMore: () => void artifacts.list.more(), onRetry: () => void artifacts.list.refresh() }) : undefined;
   const rows = state.items.map((row): ListRowSpec => {
     const name = row.path.split(/[\\/]/).filter(Boolean).at(-1) ?? row.path;
     return { family: "list", id: row.attachment_id, title: name, mark: { kind: "icon", icon: "panel.attachment" }, line2: { left: { kind: "path", path: row.path } },
       selected: model.panelOpener.value.outputs?.id === row.attachment_id,
-      control: removal && row.selected && instance && thread && row.thread_id === thread ? { kind: "icon", icon: "action.delete", label: t("attachment.removeNamed", { name }),
-        disabled: pending, run: opener => { if (!opener) return; removal.request({ id: row.attachment_id, name, image: row.kind === "image", managed: row.managed, thread, instance, opener }); } } : undefined,
+      control: removal && row.selected && thread && row.thread_id === thread ? { kind: "icon", icon: "action.delete", label: t("attachment.removeNamed", { name }),
+        disabled: pending || removal.blocked, blockedBy: removal.lost ? "connection" : removal.blocked ? "unconfirmed" : undefined,
+        run: opener => { if (!opener || !instance || removal.blocked) return; removal.request({ id: row.attachment_id, name, image: row.kind === "image", managed: row.managed, thread, instance, opener }); } } : undefined,
       target: live ? { kind: "open", open: opener => model.openInPanel({ kind: "attachment", id: row.attachment_id }, panelFocusReturn(opener), true) } : { kind: "none" },
     };
   });
   return [artifactsSection, publication?.attachments ? attachmentListSection({ t, state, rows,
-    disconnected: model.connection.value !== "connected", headingRef: attachmentHeading, onMore: () => attachments.more() }) : undefined]
+    disconnected: model.connection.value !== "connected", headingRef: attachmentHeading, onMore: () => attachments.more(), onRetry: () => attachments.refresh() }) : undefined]
     .filter((section): section is InspectorSection => section !== undefined);
 }
 
@@ -849,24 +856,35 @@ export function AttachmentListView(props: Parameters<typeof attachmentListSectio
   return <TypedSection {...attachmentListSection(props)} />;
 }
 
-function attachmentListSection({ t, state, disconnected, headingRef, rows = [], onMore }: {
+function attachmentListSection({ t, state, disconnected, headingRef, rows = [], onMore, onRetry }: {
   t: AppModel["t"]["value"]; state: AppModel["attachmentSection"]["state"]["value"]; disconnected: boolean;
-  headingRef?: Ref<HTMLHeadingElement>; rows?: readonly ListRowSpec[]; onMore?(): void;
+  headingRef?: Ref<HTMLHeadingElement>; rows?: readonly ListRowSpec[]; onMore?(): void; onRetry?(): void;
 }): InspectorSection {
   const display = panelPageState(state, disconnected);
   const more: ContinuationSpec | undefined = state.cursor !== undefined && onMore ? { hidden: "unknown", blocked: pageContinuationBlock(state), pending: state.loadingMore, open: onMore } : undefined;
   return { t, subject: "attachments", spec: { title: t("panel.attachments"), count: countFact(countFromCut(state, state.items.length)),
-    state: display, rows, headingRef, more } };
+    state: display, retry: onRetry, rows, headingRef, more } };
 }
 
 function panelCancel(model: AppModel, id: string, target: "pending" | "reply" = "pending") {
   const action = { kind: "cancel", target } as const;
   const decision = model.panelAction(id, action);
   const reason = "reason" in decision ? decision.reason : undefined;
+  // `lost`: blocked only by the lost connection, which the status bar names (#603); a menu entry still says it.
   return { key: "cancel", icon: "action.cancel" as const, label: model.t.value("work.cancel"),
-    disabled: reason !== undefined, disabledReason: reason ? model.t.value(reason) : "",
+    disabled: decision.kind === "blocked" || reason !== undefined, disabledReason: reason ? model.t.value(reason) : "", lost: reason === "activity.actionDisconnected",
+    unconfirmed: decision.kind === "blocked" && reason === undefined,
     run: () => { void model.runPanelOperation(id, action); },
   };
+}
+
+/** A panel action's button: blocked only by the lost connection, it names the status bar's status instead of a caption (#603). */
+function PanelActionButton({ action, variant }: { action: ReturnType<typeof panelCancel>; variant?: "ghost" }) {
+  const connectionStatus = useContext(ConnectionStatus);
+  // Rows from an earlier instance wait for this one: the action stays focusable and declines, without a caption.
+  if (action.unconfirmed) return <Button variant={variant} aria-disabled reasonSlot onClick={action.run}>{action.label}</Button>;
+  return <Button variant={variant} disabled={action.disabled} reasonSlot disabledReason={action.lost ? "" : action.disabledReason}
+    blockedBy={action.lost ? connectionStatus : undefined} onClick={action.run}>{action.label}</Button>;
 }
 
 type PanelOperation = NonNullable<ReturnType<AppModel["panelOperations"]["value"]["get"]>>;
@@ -890,19 +908,19 @@ function contextCommandsSection({ model, pages = model.contextCommands, live = t
     target: live ? { kind: "open", open: opener => model.openInPanel({ kind: "context-command", id: row.name }, panelFocusReturn(opener), true) } : { kind: "none" },
   }));
   const more = state.cursor === undefined ? undefined : { hidden: "unknown" as const, blocked: pageContinuationBlock(state), pending: state.loadingMore, open: () => pages.more() };
-  return contextCommandsViewSection({ t, state, disconnected, rows, more });
+  return contextCommandsViewSection({ t, state, disconnected, rows, more, retry: live ? () => void pages.refresh() : undefined });
 }
 
 export function ContextCommandsView(props: Parameters<typeof contextCommandsViewSection>[0]) {
   return <TypedSection {...contextCommandsViewSection(props)} />;
 }
 
-function contextCommandsViewSection({ t, state, disconnected, rows = [], more }: {
+function contextCommandsViewSection({ t, state, disconnected, rows = [], more, retry }: {
   t: AppModel["t"]["value"]; state: AppModel["contextCommands"]["state"]["value"]; disconnected: boolean;
-  rows?: readonly ListRowSpec[]; more?: ContinuationSpec;
+  rows?: readonly ListRowSpec[]; more?: ContinuationSpec; retry?: () => void;
 }): InspectorSection {
   const sectionState = panelPageState(state, disconnected, state.loading || !state.loaded && !state.error);
-  return { t, subject: "context-commands", spec: { title: t("contextCommands.heading"), state: sectionState, rows, more,
+  return { t, subject: "context-commands", spec: { title: t("contextCommands.heading"), state: sectionState, retry, rows, more,
     count: countFact(countFromCut(state, state.items.length)) } };
 }
 
@@ -911,7 +929,7 @@ function QueuedCancel({ model, id }: { model: AppModel; id: string | undefined }
   if (!row) return null;
   const action = panelCancel(model, row.id);
   const error = panelOperationError(model, row.id);
-  return <>{action ? <Button variant="ghost" disabled={action.disabled} reasonSlot disabledReason={action.disabledReason} onClick={action.run}>{action.label}</Button> : null}{error ? <p role="alert">{error}</p> : null}</>;
+  return <>{action ? <PanelActionButton variant="ghost" action={action} /> : null}{error ? <p role="alert">{error}</p> : null}</>;
 }
 
 function replySection({ model, side, decisions, pages, context, live, details }: { model: AppModel; pages: ReplyPages | undefined; context: ThreadContext; live: boolean; details: ThreadHandle["detail"]["value"]["value"]; side: "owed_by" | "asked_by"; decisions: ReturnType<typeof projectInspectorDecisions> }) {
@@ -939,7 +957,7 @@ function replySection({ model, side, decisions, pages, context, live, details }:
       menu: items.length ? { label: t("panel.rowActions"), items } : undefined, feedback: failure ? { kind: "error", message: failure } : undefined,
     };
   });
-  return { state, rows, count, more, title: t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply") };
+  return { state, rows, count, more, retry: pages ? () => pages.refresh(side) : undefined, title: t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply") };
 }
 
 function useThreadAnalytics(model: AppModel | undefined, context: ThreadContext, demanded: boolean) {
@@ -958,7 +976,8 @@ function useThreadAnalytics(model: AppModel | undefined, context: ThreadContext,
   const status = observation?.status.value;
   const rows = usage ? [...conversationUsageRows(t, usage), requestMetric(t, summary)] : [];
   return { t, subject: "usage", language: model.lang.value, spec: { title: t("panel.usage"), rows,
-    state: usage ? status?.usageFailed ? "stale" : "ready" : !status || status.loading ? "loading" : "failed" } } as const;
+    state: subjectState({ loaded: !!usage, firstLoading: !status || status.loading, error: status?.usageFailed ? "usage-read-failed" : undefined,
+      readiness: model.connection.value !== "connected" ? "unavailable" : "ready" }) } } as const;
 }
 
 
@@ -1028,7 +1047,7 @@ export function PendingDetail({ t, back, row, body, action, operation, heldAtAcc
         property("status", t("details.status"), { kind: "delivery", state: row.state }),
       ] }} /> : <p class="muted caption">{t("work.textUnavailable")}</p>}
       {heldAtAcceptance ? <p class="caption muted" data-held-at-acceptance=""><OwnerDiagnostic t={t} code="held" message={t("diagnostic.heldAtAcceptance")} hint={heldAtAcceptance.hint} operationId={heldAtAcceptance.operationId} /></p> : null}
-      {action ? <Button disabled={action.disabled} reasonSlot disabledReason={action.disabledReason} onClick={action.run}>{action.label}</Button> : null}
+      {action ? <PanelActionButton action={action} /> : null}
       {error ? <p role="alert">{error}</p> : null}
       {body?.loading ? <p role="status">{t("convo.loadingBody")}</p> : null}
     </div>;
@@ -1037,6 +1056,7 @@ export function PendingDetail({ t, back, row, body, action, operation, heldAtAcc
 function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { visible: boolean; model: AppModel; tabLabel: string; onBack: () => void; artifactPlatform: ReturnType<typeof useArtifactReveal> }) {
   const t = model.t.value;
   const detail = model.panelDetail.value;
+  const connectionStatus = useContext(ConnectionStatus);
   const step = model.selectedStep.value;
   const running = detail?.kind === "step" ? model.work.value.running.find(row => row.id === detail.id) : undefined;
   const startedAt = step?.startedAt ?? running?.startedAt;
@@ -1134,13 +1154,15 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const parties = reply ? <RequestParties t={t} from={senderParty} to={recipientParty} /> : null;
   const replyCancel = reply && side === "asked_by" ? panelCancel(model, reply.message_id, "reply") : undefined;
   const answer = reply ? model.panelAction(reply.message_id, { kind: "answer", side }) : undefined;
+  const answerBlocked = answer?.kind === "blocked";
   const answerBlock = answer && "reason" in answer ? answer.reason : undefined;
+  const answerLost = answerBlock === "activity.actionDisconnected";
   return <div class="panel-detail" data-panel-detail="" role="region" aria-label={t("panel.requestDetail")}><div class="panel-detail-head">{back}</div>
-    {reply && answer && answer.kind !== "absent" ? <QuestionCard key={reply.message_id} id={`panel-${reply.message_id}`} typed={reply.answer_schema ? { schema: reply.answer_schema, t, field: operation && operation.disposition !== "pending" ? operation.field : undefined } : undefined} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} busy={!!answerBlock} disabledReason={answerBlock ? t(answerBlock) : undefined} reasonSlot emptyReason={t("inbox.answerEmpty")} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
+    {reply && answer && answer.kind !== "absent" ? <QuestionCard key={reply.message_id} id={`panel-${reply.message_id}`} typed={reply.answer_schema ? { schema: reply.answer_schema, t, field: operation && operation.disposition !== "pending" ? operation.field : undefined } : undefined} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} busy={answerBlocked} disabledReason={answerBlock && !answerLost ? t(answerBlock) : undefined} blockedBy={answerLost ? connectionStatus : undefined} reasonSlot emptyReason={t("inbox.answerEmpty")} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
       : <>{parties}<p>{body?.text ?? reply?.excerpt ?? t("work.textUnavailable")}</p></>}
     {side === "asked_by" && reply?.recipient.kind === "name" && reply.recipient.name === "human" ?
       <Button variant="ghost" onClick={() => model.openSentQuestionInInbox(reply.message_id)}>{t("panel.openInbox")}</Button> : null}
-    {replyCancel ? <Button disabled={replyCancel.disabled} reasonSlot disabledReason={replyCancel.disabledReason} onClick={replyCancel.run}>{replyCancel.label}</Button> : null}
+    {replyCancel ? <PanelActionButton action={replyCancel} /> : null}
   </div>;
 }
 
@@ -1227,7 +1249,9 @@ function PublishedInspectorParts({ context, sections, runtime }: {
   const automationHandle = runtime.panelHandle;
   const automationReaders = automationHandle?.panelReads;
   const automationDemand = useInspectorDemand(showAutomation ? context : undefined, showAutomation && runtime.shown);
-  const automationReadable = showAutomation && automationDemand && runtime.model.data.owner.value.state === "connected";
+  // The page runs follow the connection themselves and keep their accepted cut over a lost one; releasing them on a
+  // disconnect would empty the shown rows (#603).
+  const automationReadable = showAutomation && automationDemand;
   useEffect(() => automationReadable ? automationHandle?.observeDefinitions() : undefined, [automationReadable, automationHandle]);
   useEffect(() => automationReadable ? automationReaders?.observeCommands(context) : undefined, [automationReadable, automationReaders, context]);
   const automation = runtime.publication?.thread.automation;
@@ -1247,8 +1271,10 @@ function PublishedInspectorParts({ context, sections, runtime }: {
   const settings = runtime.publication?.thread.settings;
   const owner = model.data.owner.value;
   const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
+  // The Thread tab is scoped to the owner data directory it was read from: a lost connection and a restarted Core
+  // end requests, not what is shown or the person's work (#590 C, #603); another data directory starts it again.
   return <>
-    {sections.includes("settings") && settings?.details && settings.saved ? <InspectorSettingsScope key={JSON.stringify([instance ?? owner.state, context.threadId])}
+    {sections.includes("settings") && settings?.details && settings.saved ? <InspectorSettingsScope key={JSON.stringify([model.data.ownerDataDir.value ?? null, context.threadId])}
       context={context} sections={sections} runtime={bound} details={settings.details} saved={settings.saved} action={settings.action} instance={instance} />
     : <InspectorRuntime.Provider value={bound}><InspectorTab context={context} sections={sections} parts={inspectorParts} /></InspectorRuntime.Provider>}
     <AttachmentRemovalOverlay {...removal.overlay} />

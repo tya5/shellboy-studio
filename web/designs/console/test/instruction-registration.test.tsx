@@ -29,7 +29,7 @@ async function mount() {
     if (expected === undefined) f.t.okRaw(call.id, { outcome: 'changed' });
     else f.t.ownerError(call.id, 'operation_conflict', conflict, { reason: 'expected_registration_changed', request_may_have_been_applied: false, current: 'R2' });
   };
-  return { ...f, host, tr, button, row, core, accepted: () => f.model.instructionLayers.rows('i1')![0]!, dispose() { act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); } };
+  return { ...f, host, tr, button, row, core, accepted: () => f.model.instructionLayers.shown('/temp/owner-a')!.rows[0]!, dispose() { act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); } };
 }
 
 it.each(['toggle', 'edit', 'remove'] as const)('sends the accepted registration on a %s and shows Core\'s refusal in the row, leaving it unchanged', async kind => {

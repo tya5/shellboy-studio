@@ -1,3 +1,4 @@
+import { lostConnection, type OpError } from "../../data/src";
 import type { MessageKey } from "./i18n";
 
 /**
@@ -51,21 +52,38 @@ export type SubjectRead = {
   readonly readiness: "ready" | "unavailable" | "denied";
 };
 
-/** `loading` only before the first accepted cut; `stale` is retained facts plus a failure. */
+const opError = (error: unknown): error is OpError => typeof error === "object" && error !== null && "kind" in error;
+
+/**
+ * The one rule for what ended a read (#603): a read that failed while connected is a failure of its subject.
+ * A read the lost connection ended is not: the connection is one fact with one visible place, the status bar.
+ */
+export function readFailed(error: unknown): boolean {
+  return error !== undefined && !(opError(error) && lostConnection(error));
+}
+
+/**
+ * `loading` only before the first accepted cut; `stale` is retained facts plus a read that failed while connected.
+ * A lost connection (`unavailable`, or a read it ended) leaves retained facts in their state, so nothing in a Section
+ * appears, moves or goes without the person acting (#603); before a first cut it is `unavailable`.
+ */
 export function subjectState(read: SubjectRead): SubjectState {
   if (read.readiness === "denied") return "sign-in-needed";
-  const unavailable = read.readiness === "unavailable";
-  if (!unavailable && !read.loaded && read.firstLoading) return "loading";
-  if (unavailable || read.error !== undefined) return read.loaded ? "stale" : unavailable ? "unavailable" : "failed";
+  const unavailable = read.readiness === "unavailable", failed = readFailed(read.error);
+  if (read.loaded) return failed ? "stale" : read.emptyAllowed ? "empty" : "ready";
+  if (!unavailable && read.firstLoading) return "loading";
+  if (unavailable) return "unavailable";
+  if (read.error !== undefined) return failed ? "failed" : "unavailable";
   return read.emptyAllowed ? "empty" : "ready";
 }
 
 type SectionRead = { value: unknown; loading: boolean; error?: unknown };
 
+/** `subjectState`'s rule for a read shown through its own status line. */
 export function panelReadStatus(resource: SectionRead | undefined, disconnected?: boolean, partial?: boolean) {
-  const loaded = resource?.value !== undefined;
-  if (!disconnected && !loaded && !partial && resource?.loading) return "loading";
-  if (disconnected || resource?.error !== undefined) return loaded ? "refreshFailed" : "unavailable";
+  const state = subjectState({ loaded: resource?.value !== undefined, firstLoading: !partial && !!resource?.loading, error: resource?.error,
+    readiness: disconnected ? "unavailable" : "ready" });
+  return state === "loading" ? "loading" : state === "stale" ? "refreshFailed" : state === "failed" || state === "unavailable" ? "unavailable" : undefined;
 }
 
 /** A section over one resource read: `panelReadStatus`'s rule, with the reader's own empty decision. */

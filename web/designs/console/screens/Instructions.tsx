@@ -3,7 +3,8 @@ import type { ComponentProps } from "preact";
 import { Section } from '../system/section/Section';
 import type { ListRowSpec } from '../system/section/spec';
 import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { Cancel, layerIdentity, type InstructionLayer, type LayerSource, type LayerWrite } from '../../../data/src';
+import { Cancel, layerIdentity, type InstructionLayer, type LayerSource, type LayerWrite, type OpError } from '../../../data/src';
+import { subjectState } from './panel-read';
 import { formatRoute, type AppModel } from '../../../ui-core/src';
 import { resolveInstruction, type WriteState } from '../../../ui-core/src/instruction-layers';
 import { Button } from '../system/components/Button';
@@ -15,7 +16,7 @@ import { WorkSheet } from '../system/components/WorkSheet';
 import { InstructionPreviewSheet, readInstructionPreview } from './InstructionPreview';
 import { closedInstructionPreview, transitionInstructionPreview as advance, type InstructionPreviewState } from './instruction-preview-state';
 
-type Model = Pick<AppModel, 't' | 'instructionLayers'> & { data: Pick<AppModel['data'], 'owner' | 'capabilities' | 'configChanged'>;
+type Model = Pick<AppModel, 't' | 'instructionLayers'> & { data: Pick<AppModel['data'], 'owner' | 'capabilities' | 'configChanged' | 'ownerDataDir'>;
   ops: Pick<AppModel['ops'], 'threadContext' | 'layerFilePage'> };
 type Intent = { kind: 'add'; opener: HTMLElement } | { kind: 'edit' | 'remove' | 'preview'; row: InstructionLayer; opener: HTMLElement };
 const nameOf = (row: InstructionLayer) => (row.source.kind === 'file' ? row.source.path.split(/[\\/]/).filter(Boolean).at(-1)
@@ -23,21 +24,26 @@ const nameOf = (row: InstructionLayer) => (row.source.kind === 'file' ? row.sour
 
 function useInstructionRead({ model, thread, revision, focus, enabled = true, canWrite }: { model: Model; thread?: string; revision?: number; focus?: string; enabled?: boolean; canWrite?: () => boolean }) {
   const owner = model.data.owner.value;
-  const instance = owner.state === 'connected' && model.data.capabilities.value.includes('config.edit') ? owner.info.instance_id ?? undefined : undefined;
+  const connected = owner.state === 'connected';
+  const instance = connected && model.data.capabilities.value.includes('config.edit') ? owner.info.instance_id ?? undefined : undefined;
   const hint = model.data.configChanged.value;
+  const dataDir = model.data.ownerDataDir.value;
   const port = model.instructionLayers;
-  useLayoutEffect(() => { if (enabled) port.observe(instance ? { instance, thread, revision, hint } : undefined); }, [port, instance, thread, revision, hint, enabled]);
+  useLayoutEffect(() => { if (enabled) port.observe(instance && dataDir ? { instance, dataDir, thread, revision, hint } : undefined); }, [port, instance, dataDir, thread, revision, hint, enabled]);
   useLayoutEffect(() => enabled ? () => port.observe() : undefined, [port, enabled]);
   const publication = port.publication.value;
-  const props: InstructionListProps = { model, instance, thread, focus,
-    rows: enabled ? port.rows(instance, thread) : undefined, write: enabled ? port.write.value : undefined,
-    error: enabled && !!publication && 'error' in publication, submit: change => enabled && (!canWrite || canWrite()) && !!instance && port.submit(change, instance) };
+  // What is shown is the last accepted rows of this owner data directory, over a lost connection and a restarted
+  // Core, until the connected instance's answer replaces them (#603). Writing needs that answer.
+  const shown = enabled ? port.shown(dataDir, thread) : undefined;
+  const props: InstructionListProps = { model, connected, instance, scope: JSON.stringify([dataDir ?? null, thread ?? null]), thread, focus,
+    rows: shown?.rows, unconfirmed: !!shown && shown.instance !== instance, write: enabled ? port.write.value : undefined,
+    error: enabled && publication && 'error' in publication ? publication.error : undefined, submit: change => enabled && (!canWrite || canWrite()) && !!instance && port.submit(change, instance) };
   return props;
 }
 
 export function Instructions(input: Parameters<typeof useInstructionRead>[0]) {
   const props = useInstructionRead(input);
-  return <InstructionList key={JSON.stringify([props.instance, props.thread])} {...props} />;
+  return <InstructionList key={props.scope} {...props} />;
 }
 
 export function useThreadInstructions(input: Parameters<typeof useInstructionRead>[0]) {
@@ -46,10 +52,12 @@ export function useThreadInstructions(input: Parameters<typeof useInstructionRea
 
 type ViewModel = Pick<Model, 't' | 'ops'>;
 type InstructionListProps = {
-  model: ViewModel; instance?: string; thread?: string; focus?: string; rows?: readonly InstructionLayer[]; error?: boolean;
+  model: ViewModel; connected: boolean; instance?: string; scope?: string; thread?: string; focus?: string; rows?: readonly InstructionLayer[];
+  /** The rows were answered by an earlier instance of the same data directory; no action uses them until this one answers. */
+  unconfirmed?: boolean; error?: OpError;
   write?: WriteState; submit(change: LayerWrite): boolean;
 };
-function useInstructionList({ model, instance, thread, focus, rows, error = false, write = { kind: 'done' }, submit: admit }: InstructionListProps) {
+function useInstructionList({ model, connected, instance, unconfirmed = false, thread, focus, rows, error, write = { kind: 'done' }, submit: admit }: InstructionListProps) {
   const t = model.t.value;
   const pending = write.kind === 'writing' || write.kind === 'awaiting';
   const failure = write.kind === 'failed' || write.kind === 'unavailable' ? write : undefined;
@@ -71,11 +79,15 @@ function useInstructionList({ model, instance, thread, focus, rows, error = fals
   }, [focus, rows]);
   const phoneOpener = useContext(PhoneSectionOpener);
   const usePaneHeading = !thread && Boolean(phoneOpener);
-  const reason = pending ? t('activity.actionPending') : !rows || error ? t('instructions.unavailable') : undefined;
+  // A lost connection is named once by the status bar: the switch and Add keep their place, blocked by it (#603).
+  const lost = !pending && !connected;
+  const reason = pending ? t('activity.actionPending') : lost || unconfirmed ? undefined : !instance || !rows || error ? t('instructions.unavailable') : undefined;
+  const blocked = !!reason || lost || unconfirmed;
+  const menuReason = reason ?? (lost ? t('activity.actionDisconnected') : undefined);
   const submit = (change: LayerWrite) => {
-    if (!reason && !intentChanged && admit(change)) close();
+    if (!blocked && !intentChanged && admit(change)) close();
   };
-  const list = instance ? rows?.map((row): ListRowSpec => {
+  const list = rows?.map((row): ListRowSpec => {
     const id = layerIdentity(row), name = nameOf(row);
     const scope = !row.thread ? t('instructions.global') : row.readOnly ? t('instructions.project') : t('instructions.thread');
     const open = (kind: 'preview' | 'edit' | 'remove', opener: HTMLElement | null) => { if (opener) setIntent({ kind, row, opener }); };
@@ -84,25 +96,25 @@ function useInstructionList({ model, instance, thread, focus, rows, error = fals
       href: formatRoute({ view: 'settings', section: 'instructions', instruction: id }) }] : thread ? [] : [
       { id: 'view', label: t('instructions.view'), icon: 'list.openDetail', modalHandoff: true, run: opener => open('preview', opener) },
       ...(!row.readOnly ? [
-        { id: 'edit', label: t('instructions.edit'), icon: 'thread.rename' as const, modalHandoff: true, disabled: !!reason, disabledReason: reason, run: (opener: HTMLElement | null) => open('edit', opener) },
-        { id: 'remove', label: t('instructions.remove'), icon: 'action.delete' as const, destructive: true, modalHandoff: true, disabled: !!reason, disabledReason: reason, run: (opener: HTMLElement | null) => open('remove', opener) },
+        { id: 'edit', label: t('instructions.edit'), icon: 'thread.rename' as const, modalHandoff: true, disabled: blocked, disabledReason: menuReason, run: (opener: HTMLElement | null) => open('edit', opener) },
+        { id: 'remove', label: t('instructions.remove'), icon: 'action.delete' as const, destructive: true, modalHandoff: true, disabled: blocked, disabledReason: menuReason, run: (opener: HTMLElement | null) => open('remove', opener) },
       ] : []),
     ];
     return { family: 'list', id, settingId: id, title: name, mark: { kind: 'icon', icon: 'work.command' },
       valuePlacement: "secondary", value: thread ? { kind: 'instruction-state', state: row.enabled ? row.applied ? 'applied' : 'next-reply' : row.applied ? 'previously-applied' : 'off' } : undefined,
       line2: { left: row.source.kind === 'file' ? { kind: 'path', path: row.source.path } : { kind: 'scope', name: scope } },
       target: { kind: 'open', open: opener => open('preview', opener) },
-      control: external ? undefined : { kind: 'switch', label: name, on: row.enabled, disabled: !!reason, disabledReason: reason,
-        change: enabled => { if (!reason) admit({ kind: 'toggle', row, enabled }); } },
+      control: external ? undefined : { kind: 'switch', label: name, on: row.enabled, disabled: blocked, disabledReason: reason, blockedBy: lost ? 'connection' : undefined,
+        change: enabled => { if (!blocked) admit({ kind: 'toggle', row, enabled }); } },
       menu: items.length ? { label: t('instructions.actions', { name }), items } : undefined,
       feedback: failure?.target === id ? { kind: 'error', message: failureText } : undefined };
-  }) ?? [] : [];
+  }) ?? [];
   const section: ComponentProps<typeof Section> = { t, subject: 'instructions', blockedActions: !thread && pending ? { reason: t('activity.actionPending'), heading: true } : undefined, spec: { title: t('instructions.title'), headingRef: heading, rows: list,
-    state: !instance || error ? list.length ? 'stale' : 'failed' : !rows ? 'loading' : list.length ? 'ready' : 'empty',
-    headingAction: thread ? undefined : { kind: 'action', label: t('instructions.add'), buttonRef: add, disabled: !!reason || !instance,
-      disabledReason: reason ?? (!instance ? t('instructions.unavailable') : undefined), run: opener => { if (opener) setIntent({ kind: 'add', opener }); } },
+    state: subjectState({ loaded: rows !== undefined, firstLoading: true, error, emptyAllowed: list.length === 0, readiness: instance ? 'ready' : 'unavailable' }),
+    headingAction: thread ? undefined : { kind: 'action', label: t('instructions.add'), buttonRef: add, disabled: blocked || !instance, blockedBy: lost ? 'connection' : undefined,
+      disabledReason: reason ?? (!instance && !lost ? t('instructions.unavailable') : undefined), run: opener => { if (opener) setIntent({ kind: 'add', opener }); } },
   } };
-  const overlay: InstructionOverlayProps = { model, instance, intent, close, returnFocus, reason, submit, intentChanged, failure: failure && !rows?.some(row => layerIdentity(row) === failure.target) ? failureText : undefined };
+  const overlay: InstructionOverlayProps = { model, instance, intent, close, returnFocus, reason: menuReason, submit, intentChanged, failure: failure && !rows?.some(row => layerIdentity(row) === failure.target) ? failureText : undefined };
   return { section, overlay, heading, paneTitle: usePaneHeading ? t('instructions.title') : undefined };
 }
 

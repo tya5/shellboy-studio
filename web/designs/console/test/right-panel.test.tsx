@@ -1,3 +1,4 @@
+import { CONNECTION_STATUS_ID } from '../screens/AppConnection';
 import { Section } from "../system/section/Section";
 import { domPublication } from "../../../test-support/dom-publication";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
@@ -1520,14 +1521,16 @@ describe('right panel purpose',()=>{
    expect(continuation()).toBeDefined();
    expect(continuation()?.getAttribute('aria-disabled')).not.toBe('true');
    act(() => f.t.drop());
-   await observePublication(page, () => !!inputs()?.textContent?.includes(t('activity.refreshFailed')));
+   // A lost connection is the status bar's fact: the rows stay without a sentence (#603) and the count stays exact (#558 step 10).
+   await observePublication(f.host, () => continuation()?.getAttribute('aria-disabled') === 'true');
    expect(inputs()?.textContent).toContain('after-hide.txt');
-   expect(requests()?.textContent).toContain(t('activity.refreshFailed'));
+   expect(inputs()?.textContent).not.toContain(t('activity.refreshFailed'));
+   expect(requests()?.textContent).not.toContain(t('activity.refreshFailed'));
    expect(requests()?.textContent).toContain('Waiting for the child Thread');
-   // A lost connection changes no count: the complete accepted cut stays exact.
    expect(badge()).toBe('1');
    expect(continuation()?.getAttribute('aria-disabled')).toBe('true');
-   expect(document.getElementById(continuation()?.getAttribute('aria-describedby') ?? '')?.textContent).toBe(t('common.notReadable'));
+   expect(continuation()?.getAttribute('aria-describedby')).toBe(CONNECTION_STATUS_ID);
+   expect(continuation()?.parentElement?.querySelector('.caption')).toBeNull();
    const firstInputPage = (call: {args?: unknown}) => {
     const {thread_id, cursor} = call.args as {thread_id?: string; cursor?: string};
     return thread_id === 'lead' && cursor === undefined;
@@ -1542,9 +1545,11 @@ describe('right panel purpose',()=>{
    const replaced = f.t.request('attachment.list', firstInputPage);
    act(() => hello('i2'));
    const successor = await replaced;
-   expect(inputs()?.textContent).not.toContain('reopened.txt');
+   // A new instance of the same data directory: the rows stay until its first page replaces them in one step (#603).
+   expect(inputs()?.textContent).toContain('reopened.txt');
    act(() => f.t.ok(successor.id, {items:[row('successor','/fixture/successor.txt')]}));
    await observePublication(page, () => !!inputs()?.textContent?.includes('successor.txt'));
+   expect(inputs()?.textContent).not.toContain('reopened.txt');
   } finally {f.model.dispose();f.data.stop();}
  });
 

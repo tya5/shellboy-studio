@@ -1,5 +1,5 @@
 import type { Page, RunStopSettlementFailure, ShellEntry, WorkItem } from "../../data/src";
-import type { CountEvidence, SubjectState } from "./accepted-page";
+import { readFailed, type CountEvidence, type SubjectState } from "./accepted-page";
 
 export interface WorkRow {
   id: string;
@@ -68,7 +68,7 @@ export interface ThreadWorkInputs {
   readonly shellSummary: string;
   readonly savedMessageIds?: ReadonlySet<string> | undefined;
   readonly messageBodies?: ReadonlyMap<string, string> | undefined;
-  /** The owner is connected; without it the retained facts are stale, never unavailable. */
+  /** The owner is connected; without it the retained facts stay as they are (a lost connection is the status bar's, Studio #603), never unavailable. */
   readonly connected: boolean;
   /** The model is responding (a Work row of its own). */
   readonly modelStep?: { readonly model?: string | undefined } | undefined;
@@ -98,8 +98,9 @@ export function threadWork({ read, shells, shellSummary, savedMessageIds, messag
   const complete = loaded && regions.coverage === "complete";
   const subject = (rows: number): WorkSubject => ({
     count: loaded || rows ? { count: rows, exact: complete } : undefined,
-    state: !connected ? loaded || rows ? "stale" : "unavailable"
-      : read?.error !== undefined ? loaded || rows ? "stale" : "failed"
+    // A lost connection keeps the shown rows in their state; only a read that failed while connected is stale (#603).
+    state: readFailed(read?.error) ? loaded || rows ? "stale" : "failed"
+      : !connected && !loaded && !rows ? "unavailable"
       : rows ? "ready" : complete ? "empty" : regions.coverage === "partial" ? "partial" : "loading",
   });
   const rows = regions.running.length + regions.pending.length + (modelStep ? 1 : 0);

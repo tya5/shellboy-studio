@@ -1,3 +1,4 @@
+import { subjectState } from "./panel-read";
 import { AppTabToolbar } from "./AppTabToolbar";
 import { useAppFrameRelay } from "./app-frame-relay";
 import { AppLaunch } from "./AppLaunch";
@@ -79,6 +80,8 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
   };
   const submission = model.appRequestState.value;
   const launch = apps.launch.value;
+  // A lost connection is the status bar's fact: only a read that failed while connected is reported over retained apps (#603).
+  const listState = subjectState({ loaded: list.loaded, firstLoading: false, error: list.error, readiness: list.unavailable ? "unavailable" : "ready" });
   const templates = APP_TEMPLATES.map((x) => ({ id: x.id, title: x.title[model.lang.value], draft: x.draft[model.lang.value] }));
   return (
     <div class="apps-list">
@@ -87,7 +90,7 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
         <div class="app-list-actions">{list.thread !== undefined ? <IconButton glyph="action.retry" label={t("common.refresh")} disabled={!list.canRefresh} disabledReason={t("common.loadingRows")} onClick={() => list.thread !== undefined && void apps.refresh(list.thread)} /> : null}<Button variant="primary" aria-pressed={creating} onClick={() => { setDraft(""); setCreating(!creating); }}>{t("apps.new")}</Button></div>
       </div>
       {creating ? <AppRequest key={draft} title={t("apps.createTitle")} requestLabel={t("apps.request")} cwdLabel={t("apps.cwd")} reviewLabel={t("apps.preview")} previewLabel={t("apps.previewLabel")} sendLabel={t("apps.createSend")} prompt={t("apps.prompt")} busy={submission === "sending"} disabled={model.connection.value !== "connected" || submission === "unconfirmed"} blockedReason={t(submission === "sending" ? "activity.actionPending" : model.connection.value !== "connected" ? "activity.actionDisconnected" : "activity.actionUnconfirmed")} requestReason={t("apps.enterRequest")} folderReason={t("apps.chooseFolder")} formatAccepted={thread => t("apps.createAccepted", { thread })} folderField={(cwd, onChange) => <AppFolderField model={model} cwd={cwd} onChange={onChange} />} defaultCwd={model.selectedRow.value?.summary.cwd ?? ""} templates={templates} templatesLabel={t("apps.templates")} initialDraft={draft} onSend={(text, cwd) => model.createAppRequest(text, cwd)} /> : null}
-      {list.unavailable || list.error ? <Notice tone="bad">{list.loaded ? t("activity.refreshFailed") : list.error ? t("common.readError", { message: list.error.message }) : t("common.notReadable")}</Notice> : null}
+      {listState === "stale" || listState === "failed" || listState === "unavailable" ? <Notice tone="bad">{listState === "stale" ? t("activity.refreshFailed") : listState === "failed" && list.error ? t("common.readError", { message: list.error.message }) : t("common.notReadable")}</Notice> : null}
       {list.loading && !list.loaded && !list.error ? <LoadingRows label={t("common.loading")} /> : null}
       {list.emptyAllowed ? <><EmptyState role="empty.apps" title={t("apps.empty")} body={t("apps.emptyBody")} /><div>{t("apps.templates")}<div class="app-templates">{templates.map((item) => <Button key={item.id} variant="ghost" onClick={() => { setDraft(item.draft); setCreating(true); }}>{item.title}</Button>)}</div></div></> : null}
       {cards.length > 0 ? (

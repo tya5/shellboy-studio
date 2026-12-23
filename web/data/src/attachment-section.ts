@@ -18,5 +18,6 @@ export class AttachmentSection {
   }
 
   more(): void { this.pages.more(); }
+  refresh(): void { void this.pages.refresh(); }
   close(): void { this.pages.close(); }
 }

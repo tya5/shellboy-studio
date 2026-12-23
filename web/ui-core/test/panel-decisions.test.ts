@@ -27,9 +27,11 @@ describe("threadChildren", () => {
     expect(of(true, page({ partial: true, loadingMore: true }))).toMatchObject({ complete: false, coverageReason: "panel.partial", state: "ready" });
     expect(of(true, page({ rows: [], items: [], partial: true, loadingMore: true }))).toMatchObject({ coverageReason: "panel.partial" });
     expect(of(true, page({ rows: [], items: [], partial: true, firstLoading: true, loaded: false }))).toMatchObject({ coverageReason: "common.loading", state: "loading" });
-    expect(of(true, page({ rows: [], error: { kind: "not_connected", message: "read failed" } }))).toMatchObject({ state: "failed", coverageReason: "sidebar.childReadFailed" });
-    // The accepted complete cut keeps its exact count when the connection is lost (#558 step 10 decision 1).
-    expect(of(true, page(), false)).toMatchObject({ state: "stale", coverageReason: "common.notReadable", count: { count: 1, exact: true } });
+    expect(of(true, page({ rows: [], error: { kind: "owner", code: "internal", message: "read failed" } }))).toMatchObject({ state: "failed", coverageReason: "sidebar.childReadFailed" });
+    // A lost connection is the status bar's fact (#603): the accepted cut keeps its state and its exact count (#558 step 10).
+    expect(of(true, page(), false)).toMatchObject({ state: "ready", count: { count: 1, exact: true } });
+    expect(of(true, page(), false).coverageReason).toBeUndefined();
+    expect(of(true, page({ error: { kind: "connection_lost", message: "lost" } }), false)).toMatchObject({ state: "ready", complete: true });
   });
   // #558 step 10: an unread list has no count; an accepted partial empty cut is the lower bound 0+.
   it("has no count until the child page has an accepted cut", () => {

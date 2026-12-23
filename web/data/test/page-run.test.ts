@@ -192,8 +192,8 @@ it("publishes unavailable with an accepted ordinary cut and revalidates on the s
   } finally { pages.close(); data.stop(); }
 });
 
-// Studio issue 590: an owner-wide display run keeps its cut over a replaced instance until the new read replaces it.
-describe("owner-wide display run over a replaced instance", () => {
+// Studio issues 590, 603: a run keeps its cut over a replaced instance until the new read replaces it.
+describe("a run over a replaced instance", () => {
   type Reply = (result: Outcome<{ page: Page<number> }>) => void;
   const replace = (t: FakeTransport) => t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "successor", capabilities: [] } } });
   function owned() {
@@ -274,19 +274,27 @@ describe("owner-wide display run over a replaced instance", () => {
     } finally { f.done(); }
   });
 
-  it("still empties a run that is not owner-wide", async () => {
+  // Studio issue 603: the same rule holds for every run, Thread-scoped ones included; another data directory empties it.
+  it.each(["observe", "share"] as const)("keeps a Thread run's cut over a replaced instance and empties it for another data directory: %s", async how => {
     const { t, data, open } = fixture();
     open();
     let reply!: Reply;
+    const context = { owner: data.ownerContext, threadId: "t1" };
     const pages = new PageRun<number>(data, n => n, "bad cursor");
-    pages.observe(() => ({ close() {} }), () => new Promise(resolve => { reply = resolve; }));
+    const load = () => new Promise<Outcome<{ page: Page<number> }>>(resolve => { reply = resolve; });
+    const release = how === "share" ? pages.share(context, load) : pages.observe(context, load);
     try {
       reply({ ok: true, value: { page: { items: [1] } } });
       await flush();
-      expect(pages.state.value.items).toEqual([1]);
       replace(t);
       await flush();
+      expect(pages.state.value).toMatchObject({ items: [1], stale: true });
+      reply({ ok: true, value: { page: { items: [1, 2] } } });
+      await flush();
+      expect(pages.state.value).toMatchObject({ items: [1, 2], stale: false });
+      t.drop(); t.open(); t.push({ t: "hello", bridge_version: "0.1.0", data_dir: "/other", owner: { state: "connected", info: { protocol_version: 5, instance_id: "elsewhere", capabilities: [] } } });
+      await flush();
       expect(pages.state.value.items).toEqual([]);
-    } finally { pages.close(); data.stop(); }
+    } finally { release(); data.stop(); }
   });
 });

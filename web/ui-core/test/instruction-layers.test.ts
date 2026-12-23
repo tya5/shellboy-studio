@@ -14,7 +14,7 @@ it('publishes in Core order with exact scoped status, not an invented Off for an
 });
 
 const row: InstructionLayer = { id: 'lead', owner: 'user', thread: 't', registration: 'original', source: { kind: 'text', text: 'Lead' }, readOnly: false, launch: false, enabled: true, applied: true };
-const demand = { instance: 'owner', thread: 't', hint: 1 };
+const demand = { instance: 'owner', dataDir: '/data', thread: 't', hint: 1 };
 const accepted = { rows: [{ ...row, enabled: false }] };
 const refusal: OpError = { kind: 'invalid_response', message: 'Core refused' };
 const step = transitionInstructionLayers;
@@ -37,12 +37,25 @@ it('starts a read on changed and accepts only the walk covering the latest deman
   for (const read of [changed.read!, hint.read!]) {
     expect(step(revision.state, { type: 'publication', read, result: accepted }).state).toBe(revision.state);
   }
-  expect(revision.state.publication).toEqual({ hint: 1, rows: [row] });
+  expect(revision.state.publication).toEqual({ hint: 1, revision: undefined, instance: 'owner', rows: [row] });
   const current = step(revision.state, { type: 'publication', read: revision.read!, result: accepted });
-  expect(current.state.publication).toEqual({ hint: 3, revision: 1, ...accepted });
+  expect(current.state.publication).toEqual({ hint: 3, revision: 1, instance: 'owner', ...accepted });
   expect(current.state.write).toEqual({ kind: 'done' });
   expect(step(revision.state, { type: 'publication', read: revision.read!, result: { error: refusal } }).state.write)
     .toEqual({ kind: 'unavailable', target: 'lead' });
+});
+
+// Studio issue 603: a restarted Core of the same data directory reads again; its rows replace the shown ones in one step.
+it('keeps the rows of the same data directory over a new instance until it answers, and drops them for another', () => {
+  const shown = step(initialInstructionState, { type: 'demand', demand });
+  const accepted1 = step(shown.state, { type: 'publication', read: shown.read!, result: { rows: [row] } }).state;
+  const restarted = step(accepted1, { type: 'demand', demand: { ...demand, instance: 'successor' } });
+  expect(restarted.read?.demand.instance).toBe('successor');
+  expect(restarted.state.publication).toEqual({ hint: 1, revision: undefined, instance: 'owner', rows: [row] });
+  expect(step(restarted.state, { type: 'publication', read: restarted.read!, result: accepted }).state.publication)
+    .toEqual({ hint: 1, revision: undefined, instance: 'successor', ...accepted });
+  const moved = step(accepted1, { type: 'demand', demand: { ...demand, instance: 'elsewhere', dataDir: '/other' } });
+  expect(moved.state.publication).toBeUndefined();
 });
 
 it('unchanged and refused receipts schedule no reads and do not replace the accepted rows', () => {
@@ -73,16 +86,16 @@ it('writes against the last accepted rows while a hint re-read is held; a missin
   const layers = new InstructionLayers(ops, new RetainedBudget());
   const global: InstructionLayer = { ...row, thread: undefined };
   const settle = async (outcome: unknown) => { reads.shift()!(outcome); await flush(); };
-  layers.observe({ instance: 'owner', hint: 1 });
+  layers.observe({ instance: 'owner', dataDir: '/data', hint: 1 });
   await settle({ ok: true, value: { rows: [global], next: undefined } });
   expect(layers.publication.peek()).toMatchObject({ rows: [global] });
-  layers.observe({ instance: 'owner', hint: 2 });
+  layers.observe({ instance: 'owner', dataDir: '/data', hint: 2 });
   expect(reads).toHaveLength(1);
   expect(layers.submit({ kind: 'toggle', row: global, enabled: false }, 'owner')).toBe(true);
   expect(writes).toHaveLength(1);
   await settle({ ok: true, value: { rows: [], next: undefined } });
   expect(layers.submit({ kind: 'remove', row: global }, 'owner')).toBe(false);
-  layers.observe({ instance: 'owner', hint: 3 });
+  layers.observe({ instance: 'owner', dataDir: '/data', hint: 3 });
   await settle({ ok: false, error: refusal });
   expect(layers.publication.peek()).toMatchObject({ error: refusal });
   expect(layers.submit({ kind: 'remove', row: global }, 'owner')).toBe(false);

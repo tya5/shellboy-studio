@@ -37,18 +37,24 @@ describe("subjectState", () => {
     ["complete empty cut", read({ emptyAllowed: true }), "empty"],
     ["failed with retained rows", read({ error: { kind: "x" } }), "stale"],
     ["failed with no cut", read({ loaded: false, error: { kind: "x" } }), "failed"],
-    ["disconnected with retained rows", read({ readiness: "unavailable" }), "stale"],
+    // A lost connection is the status bar's fact, not a failed read: retained facts keep their state (#603).
+    ["disconnected with retained rows", read({ readiness: "unavailable" }), "ready"],
+    ["disconnected with a retained empty cut", read({ readiness: "unavailable", emptyAllowed: true }), "empty"],
+    ["a read the lost connection ended, rows retained", read({ error: { kind: "connection_lost", message: "lost" } }), "ready"],
+    ["a read not sent for no connection, rows retained", read({ error: { kind: "not_connected", message: "closed" } }), "ready"],
+    ["failed while connected, then disconnected", read({ error: { kind: "x" }, readiness: "unavailable" }), "stale"],
     ["disconnected with no cut", read({ loaded: false, firstLoading: true, readiness: "unavailable" }), "unavailable"],
+    ["a read the lost connection ended before a cut", read({ loaded: false, error: { kind: "connection_lost", message: "lost" } }), "unavailable"],
     ["sign-in needed", read({ readiness: "denied" }), "sign-in-needed"],
   ] as const)("%s", (_, input, expected) => expect(subjectState(input)).toBe(expected));
 
-  it("keeps the panel page state of every read shape (no visible change)", () => {
+  it("gives the panel page state of every read shape from the one rule", () => {
     for (const loaded of [undefined, false, true]) for (const loading of [false, true]) for (const error of [undefined, { kind: "x" }])
       for (const emptyAllowed of [undefined, false, true]) for (const disconnected of [false, true]) for (const waiting of [undefined, false, true]) {
         const page = { loaded, loading, error, emptyAllowed };
         const wait = waiting ?? loading;
-        const expected = !disconnected && !loaded && wait ? "loading"
-          : disconnected || error ? loaded ? "stale" : disconnected ? "unavailable" : "failed"
+        const expected = loaded ? error ? "stale" : emptyAllowed ? "empty" : "ready"
+          : !disconnected && wait ? "loading" : disconnected ? "unavailable" : error ? "failed"
           : emptyAllowed ? "empty" : "ready";
         expect(panelPageState(page, disconnected, waiting)).toBe(expected);
       }

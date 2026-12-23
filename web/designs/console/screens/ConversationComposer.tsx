@@ -1,7 +1,8 @@
 import { CorePathPicker, pathPickerOwner, pathPickerUnavailable } from "./CorePathPicker";
 import { Icon } from "../system/components/Icon";
 import { Menu, isMenuOpenKey } from "../system/components/Menu";
-import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useContext, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { ConnectionStatus } from "../system/connection-status";
 import type { ComponentChildren, ComponentProps } from "preact";
 import { draftControls, draftHasContent, draftMessageText, isComposerImage } from "../../../ui-core/src/page-drafts";
 import { formatBytes, type AppModel } from "../../../ui-core/src";
@@ -19,7 +20,7 @@ export function ConversationComposer({ model, start, context, allowStop = false,
   const local = owner.state === "connected" && owner.info.operation_epoch && model.data.coreManagement.value ? pathPickerOwner(model) : undefined;
   const interrupt = model.controls.value?.interruptTurn;
   const turn = interrupt && "turnId" in interrupt ? interrupt.turnId : undefined;
-  return <ConversationComposerView t={model.t.value} turn={turn} allowStop={allowStop} canStop={turn !== undefined}
+  return <ConversationComposerView t={model.t.value} connectionStatus={useContext(ConnectionStatus)} turn={turn} allowStop={allowStop} canStop={turn !== undefined}
     stopModel={turnId => void model.stopModel(turnId)} send={model.sendState.value} pending={model.pendingOwnMessage.value}
     connected={model.connection.value === "connected"} ownSendBlocked={model.connection.value === "connected" && model.ownSendBlocked()}
     enabled={enabled} hasTarget={!!target} draft={model.pageDrafts.get(target)} local={!!local} coreBrowseReason={pathPickerUnavailable(model)}
@@ -43,10 +44,10 @@ function failedSendDetail(t: AppModel["t"]["value"], send: Extract<AppModel["sen
 /** A refused or lost draft image's reason, for its thumbnail Tooltip. */
 const imageDetail = (image: { state: string; reason?: string }) => (image.state === "refused" || image.state === "unconfirmed") && image.reason ? image.reason : undefined;
 
-export function ConversationComposerView({ t, turn, allowStop, canStop, stopModel, send, pending, enabled, hasTarget, draft, local, coreBrowseReason,
+export function ConversationComposerView({ t, connectionStatus, turn, allowStop, canStop, stopModel, send, pending, enabled, hasTarget, draft, local, coreBrowseReason,
   connected, ownSendBlocked, scope, corePicker, pick, remove: removeImage, removePath, read, update, admission, onSend,
   start, context, configurationRecovery }: {
-  t: AppModel["t"]["value"]; turn: string | null | undefined; allowStop: boolean; canStop: boolean; stopModel(turn: string): void;
+  t: AppModel["t"]["value"]; connectionStatus?: string; turn: string | null | undefined; allowStop: boolean; canStop: boolean; stopModel(turn: string): void;
   send: AppModel["sendState"]["value"]; pending?: AppModel["pendingOwnMessage"]["value"];
   enabled?: boolean; hasTarget?: boolean; draft: ReturnType<AppModel["pageDrafts"]["get"]>; local?: boolean; coreBrowseReason?: ReturnType<typeof pathPickerUnavailable>;
   connected: boolean; ownSendBlocked: boolean; scope?: string | undefined;
@@ -76,10 +77,13 @@ export function ConversationComposerView({ t, turn, allowStop, canStop, stopMode
   });
   const lost = draft.images.some(row => row.state === "unconfirmed");
   const disconnected = !connected;
-  const sendBlock = disconnected ? "activity.actionDisconnected" : ownSendBlocked ? "composer.pending.capacity"
+  // A lost connection is named once by the status bar: Send and + keep their place, blocked by it (#603).
+  const sendBlock = disconnected ? undefined : ownSendBlocked ? "composer.pending.capacity"
     : lost ? "composer.images.lost" : enabled && !hasTarget ? "composer.chooseThread" : enabled && !controls.canSend ? "activity.actionPending" : undefined;
   const pickerBlock = disconnected ? "activity.actionDisconnected" : !hasTarget ? "composer.chooseThread"
     : !controls.editable ? "activity.actionPending" : lost ? "composer.images.lost" : undefined;
+  const pickerReason = pickerBlock && !disconnected ? t(pickerBlock) : "";
+  const pickerBlockedBy = disconnected ? connectionStatus : undefined;
   const corePickerBlock = pickerBlock ?? (!local ? (coreBrowseReason ?? "picker.unavailable") : draft.pathAttachment ? "picker.pathAlreadyStaged" : undefined);
   const toggleSources = (method: "pointer" | "keyboard") => {
     if (pickerBlock) return;
@@ -103,16 +107,16 @@ export function ConversationComposerView({ t, turn, allowStop, canStop, stopMode
         draftStatus={text => {
           const readiness = admission(draftMessageText({ text, images: draft.images }));
           return { blocked: readiness !== "ready", feedback: readiness === "slotsfull" ? t("composer.pending.slotsfull") : readiness === "bytesfull" ? t("composer.pending.bytesfull") : undefined };
-        }} start={<>{enabled && <ComposerAttachmentPicker label={t("composer.images.attach")} buttonRef={picker} disabled={!!pickerBlock} disabledReason={pickerBlock ? t(pickerBlock) : ""} onPick={pick} source={openDevice => <>
+        }} start={<>{enabled && <ComposerAttachmentPicker label={t("composer.images.attach")} buttonRef={picker} disabled={!!pickerBlock} disabledReason={pickerReason} blockedBy={pickerBlockedBy} onPick={pick} source={openDevice => <>
           <Button tooltipSlot icon buttonRef={picker} id={`${menuId}-trigger`} label={t("composer.images.attach")} actionTooltip={t("composer.images.attach")} variant="ghost" aria-haspopup="menu" aria-expanded={!!sources}
-            disabled={!!pickerBlock} disabledReason={pickerBlock ? t(pickerBlock) : ""}
+            disabled={!!pickerBlock} disabledReason={pickerReason} blockedBy={pickerBlockedBy}
             onKeyDown={event => { if (isMenuOpenKey(event.key)) { event.preventDefault(); toggleSources("keyboard"); } }} onClick={() => toggleSources("pointer")}><Icon role="composer.addAttachment" /></Button>
           <Menu open={!!sources} anchor={picker.current} id={menuId} labelledBy={`${menuId}-trigger`} openMethod={sources ?? "pointer"} onClose={() => setSources(undefined)} entries={[
             { key: "device", icon: "composer.addAttachment", label: t("picker.device"), disabled: !!pickerBlock, disabledReason: pickerBlock ? t(pickerBlock) : undefined, onSelect: openDevice },
             { key: "core", icon: "thread.directory", label: t("picker.browse"), disabled: !!corePickerBlock, disabledReason: corePickerBlock ? t(corePickerBlock) : undefined, onSelect: () => setPicking(true) },
           ]} />
         </>} />}{start}</>} context={context} stop={stop} sendLabel={t("composer.send")}
-        canSend={!sendBlock} sendBlockReason={sendBlock ? t(sendBlock) : undefined} emptyReason={t("composer.enterMessage")} busyReason={t("activity.actionPending")} busy={send.kind === "sending" || !!draft.preparingImages}
+        canSend={!disconnected && !sendBlock} sendBlockReason={sendBlock ? t(sendBlock) : undefined} sendBlockedBy={disconnected ? connectionStatus : undefined} emptyReason={t("composer.enterMessage")} busyReason={t("activity.actionPending")} busy={send.kind === "sending" || !!draft.preparingImages}
         draftScope={scope}
         controlledDraft={enabled ? { readonly: !hasTarget || !controls.editable, text: draft.text, read, update } : undefined}
         hasContent={enabled && hasTarget && draftHasContent(draft)}

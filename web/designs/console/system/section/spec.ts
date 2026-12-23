@@ -19,10 +19,16 @@ export type Count = { readonly kind: "exact" | "lower-bound"; readonly n: number
 export type SectionState = SubjectState;
 export type ContinuationSpec = { readonly hidden: ExactCountFact | "unknown"; readonly owner?: string; readonly open: () => void; readonly pending?: boolean; readonly retry?: boolean; readonly blocked?: "busy" | "unavailable" };
 type Invoke = { readonly run: (opener: HTMLElement | null) => void; readonly href?: never } | { readonly run?: never; readonly href: string };
-export type IconActionSpec = { readonly kind: "icon"; readonly icon: IconRole; readonly label: string; readonly disabled?: boolean; readonly disabledReason?: string; readonly run: (opener?: HTMLButtonElement) => void };
-type SwitchSpec = { readonly kind: "switch"; readonly on: boolean; readonly label: string; readonly describedBy?: string; readonly disabled?: boolean; readonly disabledReason?: string; readonly change: (on: boolean) => void };
+/**
+ * `blockedBy: "connection"`: blocked only because the connection is lost; the control names the status bar's connection
+ * status instead of a reason. `"unconfirmed"`: its row was answered by an earlier instance of the same data directory and
+ * waits for this one; the control stays focusable, `aria-disabled`, without a caption (Studio issue 603).
+ */
+type ConnectionBlock = { readonly blockedBy?: "connection" | "unconfirmed" };
+export type IconActionSpec = ConnectionBlock & { readonly kind: "icon"; readonly icon: IconRole; readonly label: string; readonly disabled?: boolean; readonly disabledReason?: string; readonly run: (opener?: HTMLButtonElement) => void };
+type SwitchSpec = ConnectionBlock & { readonly kind: "switch"; readonly on: boolean; readonly label: string; readonly describedBy?: string; readonly disabled?: boolean; readonly disabledReason?: string; readonly change: (on: boolean) => void };
 type MenuEntrySpec = { readonly id: string; readonly label: string; readonly icon: IconRole; readonly destructive?: boolean; readonly modalHandoff?: boolean; readonly disabled?: boolean; readonly disabledReason?: string } & Invoke;
-type HeadingAction = (IconActionSpec & { readonly compact?: boolean; readonly busy?: boolean }) | { readonly kind: "menu"; readonly label: string; readonly items: readonly MenuEntrySpec[] } | ({ readonly kind: "action"; readonly label: string; readonly busy?: boolean; readonly disabled?: boolean; readonly disabledReason?: string; readonly buttonRef?: Ref<HTMLButtonElement> } & Invoke);
+type HeadingAction = (IconActionSpec & { readonly compact?: boolean; readonly busy?: boolean }) | { readonly kind: "menu"; readonly label: string; readonly items: readonly MenuEntrySpec[] } | (ConnectionBlock & { readonly kind: "action"; readonly label: string; readonly busy?: boolean; readonly disabled?: boolean; readonly disabledReason?: string; readonly buttonRef?: Ref<HTMLButtonElement> } & Invoke);
 
 type Code = { readonly kind: "command"; readonly command: string };
 type Path = { readonly kind: "path"; readonly path: string; readonly home?: string };
@@ -163,7 +169,7 @@ type PropertyEditorSpec = SwitchSpec | PropertyUpdate | { readonly kind: "copy";
   readonly discard: () => void;
 } | { readonly kind: "decimal"; readonly draft: string; readonly min: number; readonly step: number; readonly input: (draft: string) => void } | { readonly kind: "choose"; readonly choices: readonly { readonly id: string; readonly label: string }[]; readonly select: (id: string) => void } | { readonly kind: "text-entry"; readonly initial: string; readonly apply: (value: string) => void };
 type Feedback = { readonly id?: string; readonly kind: "error" | "status"; readonly message: string; readonly undo?: { readonly run: () => void; readonly disabled: boolean; readonly reason?: string } };
-export type PropertyRowSpec = { readonly family: "property"; readonly sharedBlocker?: { readonly edit?: boolean; readonly undo?: boolean }; readonly id: string; readonly label: string; readonly compositionKey?: CompositionPart | "overhead"; readonly value: PropertyValue; readonly settingId?: string; readonly highlighted?: boolean; readonly help?: { readonly id: string; readonly text: string; readonly link?: { readonly href: string; readonly label: string } }; readonly editor?: PropertyEditorSpec; readonly feedback?: Feedback };
+export type PropertyRowSpec = { readonly family: "property"; readonly sharedBlocker?: { readonly edit?: boolean; readonly undo?: boolean; readonly by?: "connection" }; readonly id: string; readonly label: string; readonly compositionKey?: CompositionPart | "overhead"; readonly value: PropertyValue; readonly settingId?: string; readonly highlighted?: boolean; readonly help?: { readonly id: string; readonly text: string; readonly link?: { readonly href: string; readonly label: string } }; readonly editor?: PropertyEditorSpec; readonly feedback?: Feedback };
 export type MetricRowSpec = { readonly family: "metric"; readonly id: string; readonly label: string; readonly value: NumberValue };
 
 type IndexCell = PropertyValue
@@ -198,6 +204,8 @@ export type SectionSpec = {
   readonly count?: CountFact;
   readonly headingAction?: HeadingAction;
   readonly state: SectionState;
+  /** Reads the Section's facts again; offered beside the status of a read that failed while connected (`stale`, `failed`). */
+  readonly retry?: () => void;
   readonly more?: ContinuationSpec;
   readonly settingId?: string;
   readonly headingRef?: Ref<HTMLHeadingElement>;

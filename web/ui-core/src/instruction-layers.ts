@@ -2,15 +2,17 @@ import { batch, signal } from '@preact/signals-core';
 import { Cancel, layerIdentity, type InstructionLayer, type LayerWrite, type OpError, type Operations } from '../../data/src';
 import { RetainedMap, retainedStringBytes, type RetainedBudget } from '../../data/src/retained-budget';
 
-type Demand = { instance: string; thread?: string; revision?: number; hint: number };
-type Publication = { hint: number; revision?: number } & ({ rows: readonly InstructionLayer[] } | { error: OpError });
+/** `dataDir` scopes the shown rows; `instance` is the Core instance a read went to and a write goes to. */
+type Demand = { instance: string; dataDir: string; thread?: string; revision?: number; hint: number };
+/** `instance`: the instance that answered; rows of another instance of the same data directory stay shown, unconfirmed, until this one answers (Studio #603). */
+type Publication = { hint: number; revision?: number; instance: string } & ({ rows: readonly InstructionLayer[] } | { error: OpError });
 type Receipt = 'changed' | 'unchanged';
 export type WriteState = { kind: 'writing' | 'awaiting'; target: string } | { kind: 'done' }
   | { kind: 'failed'; target: string; error: OpError } | { kind: 'unavailable'; target: string };
 const invalid = (message: string): OpError => ({ kind: 'invalid_response', message });
 const target = (write: LayerWrite) => write.kind === 'add' ? write.id : layerIdentity(write.row);
-const keyOf = (demand: Demand) => JSON.stringify([demand.instance, demand.thread ?? null]);
-const sameGeneration = (a: { hint: number; revision?: number } | undefined, b: Demand) => a?.hint === b.hint && a.revision === b.revision;
+const keyOf = (demand: Pick<Demand, 'dataDir' | 'thread'>) => JSON.stringify([demand.dataDir, demand.thread ?? null]);
+const sameGeneration = (a: { hint: number; revision?: number; instance: string } | undefined, b: Demand) => a?.hint === b.hint && a.revision === b.revision && a.instance === b.instance;
 export const resolveInstruction = (rows: readonly InstructionLayer[] | undefined, target: InstructionLayer) =>
   rows?.find(row => layerIdentity(row) === layerIdentity(target) && row.registration === target.registration);
 
@@ -51,7 +53,7 @@ export function transitionInstructionLayers(state: State, event: Event): { state
       if (state.read !== event.read) return { state };
       const { hint, revision } = event.read.demand;
       const { write } = state;
-      return { state: { ...state, read: undefined, publication: { hint, revision, ...event.result },
+      return { state: { ...state, read: undefined, publication: { hint, revision, instance: event.read.demand.instance, ...event.result },
         write: write.kind !== 'awaiting' ? write : 'error' in event.result ? { kind: 'unavailable', target: write.target } : { kind: 'done' } } };
     }
   }
@@ -70,8 +72,10 @@ export class InstructionLayers {
     this.retained = new RetainedMap(budget, undefined, true);
   }
 
-  rows(instance: string | undefined, thread?: string) {
-    return instance ? this.retained.get(keyOf({ instance, thread, hint: 0 }))?.rows : undefined;
+  /** The last accepted rows of this data directory and the instance that answered them. */
+  shown(dataDir: string | undefined, thread?: string) {
+    const shown = dataDir ? this.retained.get(keyOf({ dataDir, thread })) : undefined;
+    return shown && { rows: shown.rows, instance: shown.instance };
   }
 
   observe(next?: Demand) {
@@ -115,7 +119,7 @@ export class InstructionLayers {
     const publish = (result: { rows: readonly InstructionLayer[] } | { error: OpError }) => batch(() => {
       if (this.state.read !== read) return;
       staging?.release();
-      if ('rows' in result && !this.retained.set(key, { hint: demand.hint, revision: demand.revision, ...result }, bytes)) {
+      if ('rows' in result && !this.retained.set(key, { hint: demand.hint, revision: demand.revision, instance: demand.instance, ...result }, bytes)) {
         result = { error: invalid('Instruction list exceeds retained capacity') };
       }
       this.advance({ type: 'publication', read, result });
@@ -151,7 +155,7 @@ export class InstructionLayers {
   submit(change: LayerWrite, selectedInstance: string): boolean {
     const demand = this.state.demand;
     const publication = this.publication.peek();
-    if (!demand || demand.instance !== selectedInstance || !publication || !('rows' in publication) || this.operation) return false;
+    if (!demand || demand.instance !== selectedInstance || !publication || publication.instance !== selectedInstance || !('rows' in publication) || this.operation) return false;
     if (['writing', 'awaiting'].includes(this.write.peek().kind)) return false;
     if (change.kind !== 'add') {
       const row = resolveInstruction(publication.rows, change.row);
@@ -164,7 +168,7 @@ export class InstructionLayers {
     this.advance({ type: 'submit', target: target(change) });
     void this.ops.writeInstruction(change, { selectedInstance, canSend: () => {
       const accepted = this.publication.peek();
-      return this.operation === operation && !!accepted && 'rows' in accepted &&
+      return this.operation === operation && !!accepted && accepted.instance === selectedInstance && 'rows' in accepted &&
         (change.kind === 'add' || !!resolveInstruction(accepted.rows, change.row));
     }, onSent() {} }).then(result => {
       if (this.operation !== operation) return;

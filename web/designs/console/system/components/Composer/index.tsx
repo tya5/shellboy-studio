@@ -6,7 +6,7 @@ import { Icon } from "../Icon";
 import { Button } from "../Button";
 import { TooltipBubble, useTooltip } from "../Tooltip";
 
-export function Composer(props: { label: string; placeholder: string; feedback?: string; feedbackDetail?: string; feedbackActions?: ComponentChildren; shortcutHint?: string; sendLabel: string; sendBlockReason?: string; emptyReason?: string; busyReason?: string; canSend: boolean; busy: boolean; hasContent?: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; disabledInput?: boolean; onSend?: (text: string, onReserved?: () => void) => Promise<boolean> }) {
+export function Composer(props: { label: string; placeholder: string; feedback?: string; feedbackDetail?: string; feedbackActions?: ComponentChildren; shortcutHint?: string; sendLabel: string; sendBlockReason?: string; sendBlockedBy?: string; emptyReason?: string; busyReason?: string; canSend: boolean; busy: boolean; hasContent?: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; disabledInput?: boolean; onSend?: (text: string, onReserved?: () => void) => Promise<boolean> }) {
   const [, renderDraft] = useState(0);
   const drafts = useRef(new Map<string | undefined, string>());
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -31,7 +31,7 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
   const hint = useTooltip({ label: detail, descriptionId: detailId });
 
   const decideSend = (text: string, draft = props.draftStatus?.(text)) => !props.canSend
-    ? { reason: props.sendBlockReason } : props.busy ? { reason: props.busyReason }
+    ? { reason: props.sendBlockReason, by: props.sendBlockedBy } : props.busy ? { reason: props.busyReason }
       : draft?.blocked ? { reason: draft.feedback } : !text.trim() && !props.hasContent ? { reason: props.emptyReason } : undefined;
   const blocked = decideSend(text, status);
   const submitting = useRef(false);
@@ -60,7 +60,7 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
     finally { notifying = false; submitting.current = false; }
   };
   const send = <Button tooltipSlot icon label={props.sendLabel} actionTooltip={props.shortcutHint ?? props.sendLabel} describeActionTooltip={!!props.shortcutHint}
-    disabledReason={blocked?.reason} variant="primary" disabled={!!blocked} onClick={() => void submit()}>
+    disabledReason={blocked?.reason} blockedBy={blocked && "by" in blocked ? blocked.by : undefined} variant="primary" disabled={!!blocked} onClick={() => void submit()}>
     <Icon role="composer.send" />
   </Button>;
   return (
@@ -101,13 +101,13 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
   );
 }
 
-export function ComposerAttachmentPicker({ label, disabled, disabledReason, buttonRef, onPick, source }: {
-  label: string; disabled: boolean; disabledReason: string; buttonRef: import("preact").Ref<HTMLButtonElement>; onPick: (files: readonly File[]) => void; source?: (openDevice: () => void) => ComponentChildren;
+export function ComposerAttachmentPicker({ label, disabled, disabledReason, blockedBy, buttonRef, onPick, source }: {
+  label: string; disabled: boolean; disabledReason: string; blockedBy?: string; buttonRef: import("preact").Ref<HTMLButtonElement>; onPick: (files: readonly File[]) => void; source?: (openDevice: () => void) => ComponentChildren;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return <><input ref={input} hidden type="file" multiple onChange={event => {
     onPick(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = "";
-  }} />{source ? source(() => input.current?.click()) : <Button tooltipSlot icon buttonRef={buttonRef} label={label} actionTooltip={label} variant="ghost" disabled={disabled} disabledReason={disabledReason} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button>}</>;
+  }} />{source ? source(() => input.current?.click()) : <Button tooltipSlot icon buttonRef={buttonRef} label={label} actionTooltip={label} variant="ghost" disabled={disabled} disabledReason={disabledReason} blockedBy={blockedBy} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button>}</>;
 }
 
 export function ImageThumbnail({ src, file, name, status, detail, remove, onError, onLoad }: {

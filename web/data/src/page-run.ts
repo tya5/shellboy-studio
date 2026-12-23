@@ -13,9 +13,10 @@ import { ReadLifecycle, readActivity, type Accepted, type NamedDisplayLease, typ
 /** `paged` holds the keys continuation pages delivered; other rows came from exact edits. */
 type Cut<T, H> = { items: T[]; header?: H; coverage?: Coverage; cursors: Set<string>; paged: Set<string | number>; firstPage: boolean };
 /**
- * `keep`: an owner-wide run (`observeOwner`, or the Inbox's `observe` with `keep`). Its cut stays over a new
- * instance of the same data directory and over a rebinding of the run, published as `stale` (unconfirmed)
- * until the new owner's first page replaces it (Studio issue 590); nothing acts on an unconfirmed row.
+ * Every run's cut stays over a new instance of the same data directory, published as `stale` (unconfirmed) until
+ * the new instance's first page replaces it in one step (Studio issues 590, 603); nothing acts on an unconfirmed row.
+ * Another data directory empties it. `keep`: an owner-wide run (`observeOwner`, or the Inbox's `observe` with
+ * `keep`) also keeps its cut, unconfirmed, over a rebinding of the run.
  * `rebinds`: the caller binds the run again on every owner change, and that binding starts the read; the
  * transport only cancels reads, or empties the run for another data directory.
  */
@@ -111,9 +112,8 @@ export class PageRun<T, H = never> {
         this.lifecycle.dispatch({ type: "demand", newScope: true, keep: session.keep, available: event !== "unavailable", request: this.plan(session, "hint") });
       } else if (event === "unavailable") this.lifecycle.dispatch({ type: "cancel", unavailable: true });
       else if (session.rebinds) { if (event === "owner-moved") this.close(); }
-      else if (event === "owner-replaced" && session.keep) this.lifecycle.dispatch({ type: "ready", replaced: true, keep: true, request: this.plan(session, "hint") });
-      else if ((event === "owner-replaced" || event === "owner-moved") && !session.resumable) this.close();
-      else this.lifecycle.dispatch({ type: "ready", replaced: event === "owner-replaced" || event === "owner-moved", request: this.plan(session, "hint") });
+      else if (event === "owner-moved" && !session.resumable) this.close();
+      else this.lifecycle.dispatch({ type: "ready", owner: event === "owner-replaced" ? "replaced" : event === "owner-moved" ? "moved" : undefined, request: this.plan(session, "hint") });
     });
     if (this.session === session) session.watch = session.attachOwnerWatch?.() ?? hints?.(this.notify(session));
     return () => { if (this.session === session) this.close(); };
