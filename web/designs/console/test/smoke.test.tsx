@@ -2195,7 +2195,7 @@ describe("Settings controls previously colocated with Threads", () => {
     const button = (name: string) => [...el.querySelectorAll<HTMLButtonElement>(".subview-main button")].find((b) => text(b) === name)!;
     act(() => button("proxy / old-model").click());
     await act(async () => { await settle(made.t, made.db); });
-    act(() => button("second / new-model").click());
+    act(() => [...document.querySelectorAll<HTMLButtonElement>(".model-picker button")].find((b) => text(b) === "second / new-model")!.click());
     await act(async () => { await settle(made.t, made.db); });
     expect(made.t.calls("config.set").map((c) => c.args)).toEqual([{ expected_hash: "h1", changes: [{ field: "default_connection", value: "second" }, { field: "default_model", value: "new-model" }] }]);
     await act(async () => { void made.model.config.configChanged(); await settle(made.t, made.db); });

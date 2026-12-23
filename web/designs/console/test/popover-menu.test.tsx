@@ -120,7 +120,15 @@ it("places measured panels within a narrow viewport and flips above", () => {
   const short = placePanel({ left: 100, right: 200, top: 100, bottom: 124 }, { width: 100, height: 32 }, { width: 320, height: 768 }, gutter);
   expect(short.left).toBe(100);
   const flipped = placePanel({ left: 100, right: 200, top: 740, bottom: 764 }, { width: 100, height: 80 }, { width: 320, height: 768 }, gutter);
-  expect(flipped.top).toBe(660);
+  expect(flipped).toEqual({ left: 100, bottom: 28, maxHeight: 728 });
+});
+
+it("opens to the side with room and never exceeds the space there (#591)", () => {
+  const viewport = { width: 1280, height: 800 }, panel = { width: 340, height: 700 };
+  // Settings: the trigger is near the top. Composer: it is near the bottom.
+  expect(placePanel({ left: 800, right: 1000, top: 170, bottom: 200 }, panel, viewport, 12, "start")).toEqual({ left: 800, top: 200, maxHeight: 588 });
+  expect(placePanel({ left: 300, right: 500, top: 690, bottom: 720 }, panel, viewport, 12, "start")).toEqual({ left: 300, bottom: 110, maxHeight: 678 });
+  expect(placePanel({ left: 1100, right: 1260, top: 170, bottom: 200 }, panel, viewport, 12, "start").left).toBe(928);
 });
 
 it("keyboard opening focuses the first menu item", async () => {

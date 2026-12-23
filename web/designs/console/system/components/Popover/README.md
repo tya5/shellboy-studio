@@ -14,7 +14,11 @@ handle custom Tab and Shift+Tab destinations first; dialog Escape remains native
 It stores a separate optional focus-return target
 when opened; placement anchor and Escape target need not be the same element. Escape
 closes and synchronously restores the captured focus target; Tab closes and lets
-focus move naturally. While open, the transparent viewport layer consumes outside
+focus move naturally. The panel opens below its anchor when it fits there or when
+below has more room, otherwise above, and is never higher than the room on that side:
+taller content scrolls inside it. It hangs from the anchor edge it opens at, so a height
+change moves only its far edge. `align` picks the anchor edge the panel lines up with
+(default `end`). A panel class may replace this placement with a phone sheet. While open, the transparent viewport layer consumes outside
 pointerdown and closes on click, auxclick, or contextmenu without activating the page.
 
 For Menu, pointer opening focuses the panel and keyboard opening focuses the first
@@ -24,7 +28,9 @@ shifting to the viewport gutter on collision. This follows Radix ContextMenu
 `context-menu:254,256` and Popper alignment-axis shift `popper:244`, plus Radix
 `dropdown-menu` modal dismissal and WAI-ARIA APG Menu Button focus behavior.
 
-Do not use this for dialogs, settings forms, or a surface that belongs inside a pane.
+The model chooser (through MonitorPopover) is a non-modal dialog: `dialogLabel` names it.
+
+Do not use this for modal dialogs, settings forms, or a surface that belongs inside a pane.
 
 Styles are colocated in `system/components/Popover/style.css`.
 

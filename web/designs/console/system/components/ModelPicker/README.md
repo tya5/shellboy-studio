@@ -26,7 +26,7 @@ definition for local admission, not as a Core-side guard. Only a usable
 handshake triggers a same-instance reread; refusals use the existing catalogue
 notice. The picker makes no periodic or stage-2 probes.
 
-Settings also uses the shared model list and effort control. Its General default model and Index embedding model chooser triggers use Button’s `picker-value` variant via MonitorPopover. Button draws the persistent chevron; MonitorPopover still handles opening and dismissal. Do not apply this variant to read-only facts, Thread Settings’ separate Change action, or the Composer trigger, which already has its own cue. The Settings picker
+Settings also uses the shared model list and effort control. Its General default model and Index embedding model chooser triggers use Button’s `picker-value` variant via MonitorPopover. Button draws the persistent chevron; The shared Popover places the chooser on the side with room, in Conversation and Settings alike (#591). Do not apply this variant to read-only facts, Thread Settings’ separate Change action, or the Composer trigger, which already has its own cue. The Settings picker
 uses the shared popover with search focused on open and focus returned to the
 trigger on Escape. Settings supplies catalog choices only for the current owner
 publication and configured connection demand. The selected pair comes from the
