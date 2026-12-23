@@ -1,0 +1,94 @@
+{
+ "http-composer-1-connected-1280": {
+  "ring": true,
+  "effort": "既定",
+  "rows": []
+ },
+ "http-composer-2-lost-1280": {
+  "ring": true,
+  "effort": null,
+  "rows": []
+ },
+ "http-composer-3-restarted-held-1280": {
+  "ring": false,
+  "effort": null,
+  "rows": []
+ },
+ "http-composer-4-read-failed-1280": {
+  "ring": false,
+  "effort": null,
+  "rows": []
+ },
+ "http-settings-1-connected-1280": {
+  "ring": true,
+  "effort": "既定",
+  "rows": [
+   "thread.auto_compact_at",
+   "thread.auto_compact_target_percent"
+  ]
+ },
+ "http-settings-2-lost-1280": {
+  "ring": true,
+  "effort": null,
+  "rows": [
+   "thread.auto_compact_at",
+   "thread.auto_compact_target_percent"
+  ]
+ },
+ "http-settings-3-restarted-held-1280": {
+  "ring": false,
+  "effort": null,
+  "rows": []
+ },
+ "http-settings-4-read-failed-1280": {
+  "ring": false,
+  "effort": null,
+  "rows": []
+ },
+ "http-composer-1-connected-390": {
+  "ring": true,
+  "effort": "既定",
+  "rows": []
+ },
+ "http-composer-2-lost-390": {
+  "ring": true,
+  "effort": null,
+  "rows": []
+ },
+ "http-composer-3-restarted-held-390": {
+  "ring": false,
+  "effort": null,
+  "rows": []
+ },
+ "http-composer-4-read-failed-390": {
+  "ring": false,
+  "effort": null,
+  "rows": []
+ },
+ "http-settings-1-connected-390": {
+  "ring": true,
+  "effort": "既定",
+  "rows": [
+   "thread.auto_compact_at",
+   "thread.auto_compact_target_percent"
+  ]
+ },
+ "http-settings-2-lost-390": {
+  "ring": true,
+  "effort": null,
+  "rows": [
+   "thread.auto_compact_at",
+   "thread.auto_compact_target_percent"
+  ]
+ },
+ "http-settings-3-restarted-held-390": {
+  "ring": false,
+  "effort": null,
+  "rows": []
+ },
+ "http-settings-4-read-failed-390": {
+  "ring": false,
+  "effort": null,
+  "rows": []
+ }
+}
