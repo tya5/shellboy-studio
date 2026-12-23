@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { readSubjectState } from "../../../ui-core/src/accepted-page";
 import type { WalkStatus } from "../../../ui-core/src";
-import { compactionState, modelUsageState, rankingState, usageDetailsState } from "../screens/Analytics";
+import { compactionState, modelUsageState, rankingState, usageDetailsState, usageEvents } from "../screens/Analytics";
 import { outsideFilesState, receiptsState, resourceState } from "../screens/Resources";
 import { bucketState } from "../screens/RollingOverview";
 
@@ -77,6 +77,12 @@ describe("Analytics walks (complete only when done)", () => {
     [0, "done", false, "failed"], [0, "done", true, "empty"], [1, "idle", false, "ready"], [1, "loading", false, "ready"],
     [1, "stopped", false, "ready"], [1, "failed", false, "ready"], [1, "done", false, "ready"], [1, "done", true, "ready"],
   ], (rows, status, complete) => usageDetailsState(walk(status), complete, rows)));
+  // The one changed count: before, every walk state gave an exact count. Now only a complete walk does.
+  it("detailed Thread usage, Events column: [compactions, complete] -> [count, exact]", () => {
+    const table: [number, boolean, number, boolean][] = [[0, false, 0, false], [3, false, 3, false], [0, true, 0, true], [3, true, 3, true]];
+    for (const [compactions, complete, count, exact] of table)
+      expect([compactions, complete, usageEvents(compactions, complete)]).toEqual([compactions, complete, { count, exact }]);
+  });
   it("compaction effect: [events, failed, Thread, status]", () => check<[number, boolean, boolean, WalkStatus]>([
     [0, false, false, "idle", "failed"], [0, false, false, "loading", "failed"], [0, false, false, "stopped", "failed"], [0, false, false, "failed", "failed"],
     [0, false, false, "done", "failed"], [0, false, true, "idle", "failed"], [0, false, true, "loading", "loading"], [0, false, true, "stopped", "empty"],
