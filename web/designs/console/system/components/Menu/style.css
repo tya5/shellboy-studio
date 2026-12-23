@@ -10,6 +10,11 @@
 .menu-item.menu-item-destructive:hover{background:var(--bad-soft)}
 .menu-item.menu-item-destructive:focus-visible{background:var(--bad-soft)}
 @media (any-pointer:coarse){.menu-item:is(button,a){min-height:var(--size-touch)}}
+.menu-item.menu-row{white-space:normal;overflow-wrap:anywhere}
+.menu-row-label{flex:1;min-width:0}
+.menu-item.menu-row[aria-pressed=true]{background:var(--accent-bg)}
+.menu-item.menu-row[aria-pressed=true] .menu-item-icon{color:var(--fg)}
+.menu-item.menu-row[aria-disabled=true]{color:var(--muted);cursor:not-allowed}
 .menu-separator{height:1px;margin:var(--space-4) calc(-1 * var(--space-4));background:var(--line)}
 
 .menu-popover [role=menu] > :has(> .menu-item){display:flex;align-items:stretch;min-inline-size:0}

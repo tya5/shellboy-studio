@@ -10,6 +10,15 @@ export type ActionMenuItem = Item & { icon: IconRole; checked?: never; href?: st
 export type MenuItem = ActionMenuItem | (Item & { checked: boolean; icon?: never; href?: never });
 export type MenuEntry = MenuItem | { key: string; separator: true };
 
+/** A menu-sized row outside a menu (a picker's choice or footer action). `checked` adds the fixed trailing check slot. */
+export function MenuRow({ label, name, icon, checked, blocked, reason, onClick }: { label: string; name?: string; icon?: IconRole; checked?: boolean; blocked?: boolean; reason?: string | undefined; onClick: () => void }) {
+  return <Button variant="ghost" class="menu-item menu-row" aria-pressed={checked} aria-disabled={blocked || undefined} label={blocked && reason ? `${name ?? label}: ${reason}` : name} onClick={blocked ? undefined : onClick}>
+    {icon && <span class="menu-item-icon"><Icon role={icon} size="menu" /></span>}
+    <span class="menu-row-label" data-icon-label="">{label}</span>
+    {checked !== undefined && <span class="menu-item-icon">{checked && <Icon role="menu.checked" size="menu" />}</span>}
+  </Button>;
+}
+
 export const isMenuOpenKey = (key: string): boolean => key === "ArrowDown" || key === "Enter" || key === " ";
 
 function isSeparator(entry: MenuEntry): entry is { key: string; separator: true } { return "separator" in entry; }

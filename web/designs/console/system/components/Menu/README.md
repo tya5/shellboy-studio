@@ -63,3 +63,7 @@ Use modalHandoff only for a command that opens an editor or Picker. It closes th
 For an action that stays in the same surface but changes the focus destination, pass `focusAfterSelect`. Menu closes and invokes this handoff instead of focusing the trigger. Escape and outside dismissal keep the normal return target. Do not use `modalHandoff` for this case.
 
 For a scoped destination, `establish` must synchronously establish the receiving intent. Refusal keeps the menu open. On success, the receiving surface owns focus when it mounts.
+
+## Rows outside a menu
+
+`MenuRow` is the same row for a surface that is not a menu, such as the model picker (#589): full width, start-aligned, long names wrap. With `checked` it has a fixed trailing `size-icon-menu` slot, empty when false, so labels never move; the chosen row also has the `accent-bg` fill. With `icon` it is an action with a leading icon. A list where every row has the same kind puts its check at the end; a menu that mixes actions and choices keeps the leading column above.

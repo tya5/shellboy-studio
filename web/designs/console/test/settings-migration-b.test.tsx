@@ -54,25 +54,24 @@ it("replaces each connection's rows as it answers and shows the accepted ones at
   const names = ["second", "third"], select = vi.fn();
   draw(<ConnectionModelBinding readConnections={() => names} browse={modelLists(signal(catalogOwner), modelList, names)} readChoice={() => current} t={t} label="Default model" saving={false} onSave={select} />);
   const trigger = button(host, "first / saved");
-  const rows = () => [...host.querySelectorAll('[role="group"] button')].map(node => node.textContent);
+  const rows = () => [...host.querySelectorAll(".model-picker-list button")].map(node => node.getAttribute("aria-label"));
   click(trigger);
-  expect(rows()).toEqual(["first / saved"]);
+  expect(rows()).toEqual([]);
   await answers.get("third")!(["t"]);
-  expect(rows()).toEqual(["first / saved", "third / t"]);
+  expect(rows()).toEqual(["third / t"]);
   await answers.get("second")!(["z", "a", "a"]);
-  expect(rows()).toEqual(["first / saved", "second / a", "second / z", "third / t"]);
+  expect(rows()).toEqual(["second / z", "second / a", "third / t"]);
   click(button(host, t("model.close")));
   click(trigger);
   expect(modelList).toHaveBeenCalledTimes(4);
-  expect(rows()).toEqual(["first / saved", "second / a", "second / z", "third / t"]);
+  expect(rows()).toEqual(["second / z", "second / a", "third / t"]);
   await answers.get("second")!(["new"]);
-  expect(rows()).toEqual(["first / saved", "second / new", "third / t"]);
+  expect(rows()).toEqual(["second / new", "third / t"]);
   await answers.get("third")!({ refused: "Third unavailable" });
-  expect(rows()).toEqual(["first / saved", "second / new", "third / t"]);
+  expect(rows()).toEqual(["second / new", "third / t"]);
   expect(host.textContent).toContain("Third unavailable");
-  // The notice shares the list's space (#589): inside the constant results area, outside the choices.
-  const notice = [...host.querySelectorAll(".model-picker-results > *")].find(node => node.textContent?.includes("Third unavailable"));
-  expect(notice?.classList.contains("model-picker-list")).toBe(false);
+  // The failure is one row of its own connection, before the rows it keeps (#589).
+  expect(host.querySelector('[role="group"][aria-label="third"] .notice')?.textContent).toBe("Third unavailable");
   click(button(host, "second / new"));
   expect(select).toHaveBeenCalledExactlyOnceWith({ connection: "second", model: "new" });
 }));
@@ -83,18 +82,18 @@ it("keeps an agent's accepted rows when a later answer is empty and unconfirmed 
   draw(<ConnectionModelBinding readConnections={() => ["first"]} browse={modelLists(signal(catalogOwner), modelList, ["first"], "agent")} readChoice={() => current} t={t} label="Default model" saving={false} onSave={nothing} />);
   // The opening reads in an effect; the second act lets that answer arrive.
   const open = async () => { click(button(host, "first / saved")); await act(async () => {}); };
-  const rows = () => [...host.querySelectorAll('[role="group"] button')].map(node => node.textContent);
+  const rows = () => [...host.querySelectorAll(".model-picker-list button")].map(node => node.getAttribute("aria-label"));
   await open();
-  expect(rows()).toEqual(["first / saved", "first / Sonnet"]);
+  expect(rows()).toEqual(["first / Sonnet"]);
   click(button(host, t("model.close")));
   models = [];
   await open();
   expect(modelList).toHaveBeenCalledTimes(2);
-  expect(rows()).toEqual(["first / saved", "first / Sonnet"]);
+  expect(rows()).toEqual(["first / Sonnet"]);
 }));
 
-it("loads the configured connection on open, restores focus on Escape, and stages only an explicit pair selection", () => mount((host, draw) => {
-  const modelList = vi.fn<ModelList>(() => new Promise(() => {}));
+it("loads the configured connection on open, restores focus on Escape, and stages only an explicit pair selection", () => mount(async (host, draw) => {
+  const modelList = vi.fn<ModelList>(async args => ({ ok: true, source: fixtureSource, value: { api: "responses", connection: args!.connection!, models: ["saved"] } }));
   const onSave = vi.fn();
   draw(<ConnectionModelBinding readConnections={() => ["first"]} browse={modelLists(signal(catalogOwner), modelList)} readChoice={() => current} t={t} label="Default model" saving={false} onSave={onSave} />);
   const trigger = button(host, "first / saved");
@@ -108,6 +107,7 @@ it("loads the configured connection on open, restores focus on Escape, and stage
   expect(document.activeElement).toBe(trigger);
   expect(onSave).not.toHaveBeenCalled();
   click(trigger);
+  await act(async () => {});
   click([...host.querySelectorAll("button")].find(node => node.getAttribute("aria-pressed") === "true" && buttonAccessibleName(node) === "first / saved")!);
   expect(onSave).toHaveBeenCalledExactlyOnceWith(current);
 }));
@@ -144,7 +144,9 @@ it("retires held and published catalog rows on replacement even with the same co
   const b = { complete, receipt };
   await act(async () => { a.complete({ ok: true, source: fixtureSource, value: { api: "responses", connection: "first", models: ["retired-model"] } }); await a.receipt; });
   expect(button(host, "first / retired-model")).toBeUndefined();
-  expect(host.querySelector('button[aria-pressed="true"]')?.textContent).toContain("first / saved");
+  // The saved pair is not in the list: no row stands in for it, and the trigger still shows it (#589).
+  expect(host.querySelector('button[aria-pressed="true"]')).toBeNull();
+  expect(button(host, "first / saved")).toBeDefined();
   await act(async () => { b.complete({ ok: true, source: fixtureSource, value: { api: "responses", connection: "first", models: ["live-model"] } }); await b.receipt; });
   const live = button(host, "first / live-model");
   expect(live).toBeDefined();
@@ -154,7 +156,9 @@ it("retires held and published catalog rows on replacement even with the same co
     live.click();
   });
   expect(button(host, "first / live-model")).toBeUndefined();
-  expect(host.querySelector('button[aria-pressed="true"]')?.textContent).toContain("first / saved");
+  // The saved pair is not in the list: no row stands in for it, and the trigger still shows it (#589).
+  expect(host.querySelector('button[aria-pressed="true"]')).toBeNull();
+  expect(button(host, "first / saved")).toBeDefined();
   expect(onSave).not.toHaveBeenCalled();
 }));
 

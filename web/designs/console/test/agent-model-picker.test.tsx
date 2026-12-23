@@ -32,16 +32,16 @@ it("filters declared agent rows in the shared picker and follows accepted select
   act(() => trigger.click());
   let search = host.querySelector<HTMLInputElement>(`input[aria-label="${t("model.search")}"]`)!;
   expect(document.activeElement).toBe(search);
-  const row = (label: string) => Array.from(host.querySelectorAll<HTMLButtonElement>("[role=group] button")).find(button => button.textContent === label);
+  const row = (label: string) => Array.from(host.querySelectorAll<HTMLButtonElement>("[role=group] button")).find(button => (button.getAttribute("aria-label") ?? button.textContent) === label);
   // The effort row keeps its place before the connection kind is known (#589); only its use waits.
   const effortEnabled = () => {
-    const presets = [...host.querySelectorAll(`[role="group"][aria-label="${t("model.effort")}"] button`)];
+    const presets = [...host.querySelectorAll(`[role="group"][aria-label="${t("model.effort.row")}"] button`)];
     expect(presets).toHaveLength(5);
     return presets.every(preset => preset.getAttribute("aria-disabled") !== "true");
   };
   const filter = (value: string) => act(() => { search.value = value; search.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(row("team-api")).toBeUndefined();
-  const info = [...host.querySelectorAll<HTMLElement>("[role=group] span")].find(el => el.textContent === "team-api")!;
+  const info = [...host.querySelectorAll<HTMLElement>("[role=group] span")].find(el => el.textContent === "Example")!;
   expect(info.tabIndex).toBe(-1);
   const refusal = () => [...host.querySelectorAll('[role="alert"]')].find(el => el.textContent === t("model.configUnavailable"));
   expect(refusal()).toBeDefined();
@@ -121,7 +121,7 @@ it("filters declared agent rows in the shared picker and follows accepted select
   act(() => { details.value = { connection: "claude-local", model: "Sonnet" }; });
   expect(row("claude-local / Sonnet")?.getAttribute("aria-pressed")).toBe("true");
   expect(effortEnabled()).toBe(true);
-  const effort = host.querySelector(`[role="group"][aria-label="${t("model.effort")}"]`)!;
+  const effort = host.querySelector(`[role="group"][aria-label="${t("model.effort.row")}"]`)!;
   const high = [...effort.querySelectorAll("button")].find(button => button.textContent === "high")!;
   act(() => high.click());
   expect(onEffort).toHaveBeenLastCalledWith("high");
@@ -129,7 +129,7 @@ it("filters declared agent rows in the shared picker and follows accepted select
   act(() => { details.value = { ...details.peek(), effort: "high" }; });
   expect(high.getAttribute("aria-pressed")).toBe("true");
   act(() => [...effort.querySelectorAll("button")].find(button => button.textContent === t("model.effort.other"))!.click());
-  const other = host.querySelector<HTMLInputElement>(`input[aria-label="${t("model.effort.other")}"]`)!;
+  const other = host.querySelector<HTMLInputElement>(`input[aria-label="${t("model.effort.row")}: ${t("model.effort.other")}"]`)!;
   act(() => { other.value = "xhigh"; other.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(onEffort.mock.calls).toEqual([["high"]]);
   act(() => { other.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
@@ -138,8 +138,7 @@ it("filters declared agent rows in the shared picker and follows accepted select
   act(() => { details.value = { ...details.peek(), effort: "xhigh" }; });
   expect(buttonAccessibleName(trigger)).toContain("xhigh");
   filter("no-match");
-  expect(host.querySelector(`[role="group"]:not([aria-label="${t("model.effort")}"]) [role="status"]`)?.textContent).toBe(t("model.empty"));
-  expect(host.textContent).not.toContain(t("model.emptyManual"));
+  expect(host.querySelector(`[role="group"]:not([aria-label="${t("model.effort.row")}"]) [role="status"]`)?.textContent).toBe(t("model.empty"));
   act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   expect(onCommitId).not.toHaveBeenCalled();
   filter("custom");

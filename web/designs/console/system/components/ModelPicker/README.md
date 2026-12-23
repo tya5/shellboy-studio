@@ -3,34 +3,44 @@
 - **Use for:** Choose a connection/model pair and reasoning effort in Conversation and Settings. In Conversation, Enter commits a typed model ID.
 - **Do not use for:** Do not duplicate a Settings picker or attach effort to embedding models. Use typed Property editor to frame Settings edits.
 - **Why:** One shared list and effort control keep the displayed pair and supported choices consistent; the caller owns scope and saving.
-- **Source:** [Studio Settings pattern (Orca, VS Code, macOS)](../../patterns/settings.md); [Studio #66](https://github.com/tya5/shellboy-studio/issues/66); [Studio #39](https://github.com/tya5/shellboy-studio/issues/39)
+- **Source:** [Studio Settings pattern (Orca, VS Code, macOS)](../../patterns/settings.md); [Studio #66](https://github.com/tya5/shellboy-studio/issues/66); [Studio #39](https://github.com/tya5/shellboy-studio/issues/39); [Studio #589, the approved layout and its research table](https://github.com/tya5/shellboy-studio/issues/589)
 
 The Conversation composer chip shows owner-confirmed connection, model and effort.
 Focus model search when the chooser opens and return focus to the trigger on Escape.
 Use the existing shared popover for dismissal and the shared searchable
-ConnectionModelList and EffortControl. ModelPicker (ui-core) keeps the last accepted
+ConnectionModelList. ModelPicker (ui-core) keeps the last accepted
 list per connection across openings, for the same Core instance and `definition_id`
 (#589). Opening shows it at once and reads every connection again; each connection's
-rows are replaced when its own answer arrives, and a failed read leaves them beside its
-notice. The size is bounded by the configured connections, and nothing is saved on disk.
+rows are replaced when its own answer arrives, and a failed read leaves them below its
+failure row. The size is bounded by the configured connections, and nothing is saved on disk.
 AppModel reads models for configured connections and uses Settings' ConfigEditor
 for connection discovery. Selecting a pair sends both fields together. Enter on
 search commits the typed ID on the sole matching connection or on the Thread's
 current connection if the matches are empty or ambiguous. Effort
-presets apply immediately; press Enter to commit Other. The chip and selection
+presets apply immediately; press Enter to commit a value typed in Other. The chip and selection
 mark follow the saved settings: the owner's committed `thread.set` answer shows the person's own change at once, and the changed/resync Thread detail readback shows other changes. Both are compared by `detail_revision`; an older readback never replaces a newer committed value. The committed answer is also the settings basis for the next edit until a newer revision is seen, so a second pick needs no re-read. The link opens Thread Settings for advanced values; the picker does not edit them.
 
 The panel has one height from opening to closing, set so that the list has `size-details`
 when nothing else is shown, whatever the row count, the search text or the number of
-connections that have answered (#589). Every notice inside the panel sits below the list
-and takes its height from the list, so the search field and the panel edge never move.
+connections that have answered (#589). The one notice slot sits between the list and the
+effort row and takes its height from the list, so the search field and the panel edge never move.
 The list area shrinks only when the window leaves less room, never below two rows; below
-that the panel scrolls. Beside notices the list keeps at least one row. The first notice stays in view while the list area scrolls, and a
-submit error is always the first, so a refused choice is seen. The effort row keeps its
+that the panel scrolls. Beside the notice the list keeps at least one row, and the notice
+stays in view while the list area scrolls, so a refused choice is seen. The effort row keeps its
 place, disabled, while the connection kind is unknown. The composer, Settings and the phone sheet share the rule.
 
-Model choice buttons keep their intrinsic label width, capped by the list width.
-The selected frame follows the button width rather than stretching across the list.
+## The list
+
+- One [ListDivider](../ListDivider/README.md) heading per connection, in the order of the configuration, and one full-width [MenuRow](../Menu/README.md) per model with the model name only. Models keep the order the owner gave. The accessible name of a row includes the connection, so the same model on two connections stays distinct.
+- The heading count is the connection's total, also during a search. It is LoadingCount before the first answer and empty after a failure.
+- A connection that has never answered shows one waiting row of a model row's height. A kept list that is read again shows no sign of it.
+- A failure of one connection (its listing or its agent check) is one Notice with the owner's text under that heading. A search never hides a connection that failed or has not answered.
+- An agent that declares no model is one row with the connection name, without a heading or a count. Settings leaves it out, because a default needs a model.
+- Search matches the model name. If the connection name matches, all its rows stay.
+- When nothing matches and the Thread's connection is HTTP, the typed text is one ordinary row under that connection. Choosing it equals Enter.
+- The saved pair marks its row. If the list does not have it, no row is invented: the trigger shows it.
+
+## Behavior
 
 Opening the Conversation picker reads published agent models. An accepted empty
 catalogue for the Thread's selected agent may trigger one prompt-free Check for
@@ -39,7 +49,7 @@ definition for local admission, not as a Core-side guard. Only a usable
 handshake triggers a same-instance reread; refusals use the existing catalogue
 notice. The picker makes no periodic or stage-2 probes.
 
-Settings also uses the shared model list and effort control. Its General default model and Index embedding model chooser triggers use Button’s `picker-value` variant via MonitorPopover. Button draws the persistent chevron; The shared Popover places the chooser on the side with room, in Conversation and Settings alike (#591). Do not apply this variant to read-only facts, Thread Settings’ separate Change action, or the Composer trigger, which already has its own cue. The Settings picker
+Settings uses the shared model list without the agent check, the effort row or the footer. Its General default model and Index embedding model chooser triggers use Button’s `picker-value` variant via MonitorPopover. Button draws the persistent chevron; The shared Popover places the chooser on the side with room, in Conversation and Settings alike (#591). Do not apply this variant to read-only facts, Thread Settings’ separate Change action, or the Composer trigger, which already has its own cue. The Settings picker
 uses the shared popover with search focused on open and focus returned to the
 trigger on Escape. Settings reads and shows the same accepted lists as the Conversation
 picker (`AppModel.browseModels`) for its configured connections. The selected pair comes from the
@@ -49,7 +59,9 @@ supported effort values, or include effort for embedding models.
 
 Styles: style.css in this directory
 
-The Conversation footer link opens this Thread’s Settings at the Connection section. It does not write or own settings.
+The effort row is a label and one ButtonGroup. Other turns the same slot into the field; Escape or Enter returns to the segments, and Escape does not close the picker then. A saved value outside the presets takes the place of the word Other. Settings rows keep `EffortControl`, where Other adds a field below the framed presets.
+
+The Conversation footer row opens this Thread’s Settings at the Connection section. It does not write or own settings.
 
 The picker does not own Thread setting destinations. Use its Settings link to open
 the right-panel Thread Settings; callers that target a specific row provide the
@@ -64,17 +76,15 @@ The model and effort labels beside the menu icon follow [Icon alignment](../Icon
 
 Enter in the model ID and custom effort fields does not commit during IME composition.
 
-Place a blocked reason once in the picker notice slot, outside the choice list. Blocked choices and effort chips keep their layout and focus treatment; their accessible names include the reason, but they never render a per-item caption. The Settings chooser keeps its trigger footprint and adds the accessible reason through the popover Button’s accessible name; the binding renders one notice outside the trigger. Effort keeps the same framed controls as main; disablement only dims them. Native inputs keep their normal disabled behavior. First catalogue load uses the shared [LoadingRows](../LoadingRows/README.md) placeholder when no accepted rows are available. A background config refresh retains accepted content; never put visible loading prose in the results list.
+The notice slot is about the picker as a whole: a submit error, or else the blocked reason, one at a time. Blocked rows and effort segments keep their layout and focus treatment; their accessible names include the reason, but they never render a per-item caption. The Settings chooser keeps its trigger footprint and adds the accessible reason through the popover Button’s accessible name; the binding renders one notice outside the trigger. Native inputs keep their normal disabled behavior. A background config refresh retains accepted content; never put visible loading prose in the results list.
 
 For External agent connections (#388), use the same searchable list. Populate agent rows only from the accepted agent declarations: one row per declared model, or one connection-only row if none is declared. An agent's model is never a free-form ID. Both agent and HTTP Threads show the effort control and accepted effort label. Keep search, dismissal, the settings link, and accepted selection readback. The picker reads declared IDs only through Core `model.list`, preserves their order, and never fabricates models.
 
-Only the current owner’s accepted loaded config establishes connection kind (omitted kind is HTTP). `model.list` supplies IDs only. HTTP manual IDs and effort remain available even if listing fails. With unknown kind, show only the current connection row and the disabled effort row, and admit no edits. An empty agent declaration is shown only after a successful list result.
+Only the current owner’s accepted loaded config establishes connection kind (omitted kind is HTTP). `model.list` supplies IDs only. HTTP manual IDs and effort remain available even if listing fails. With unknown kind, show the saved connection as a heading, its model as text and the disabled effort row, and admit no edits. An empty agent declaration is shown only after a successful list result.
 
-Config invalidation keeps the accepted rows, empty label, and controls unchanged. A submit joins any already-active config and Thread settings publications in one await and sends only for the same picker scope and a still-valid choice with fresh settings. A missing receipt is unavailable; a qualified replacement or changed required selection reports that the target changed. It is not queued or replayed. The next qualified loaded publication reuses accepted and pending catalogue entries only for unchanged definitions on the same owner, preserving focus without relisting unchanged connections. Replacing a definition retires its old IDs and receipt even when the name is unchanged. The unknown-kind connection is informational text outside the keyboard tab order; a successfully listed empty agent remains an ordinary button.
+Config invalidation keeps the accepted rows, empty label, and controls unchanged. A submit joins any already-active config and Thread settings publications in one await and sends only for the same picker scope and a still-valid choice with fresh settings. A missing receipt is unavailable; a qualified replacement or changed required selection reports that the target changed. It is not queued or replayed. The next qualified loaded publication reuses accepted and pending catalogue entries only for unchanged definitions on the same owner, preserving focus without relisting unchanged connections. Replacing a definition retires its old IDs and receipt even when the name is unchanged. The unknown-kind model is informational text outside the keyboard tab order; a successfully listed empty agent remains an ordinary button.
 
 The catalogue keys receipts by the exact owner and the opaque `definition_id` from that owner's qualified `config.get` loaded connection. An unrelated publication retains both ready and in-flight entries, including redacted definitions. A missing identity leaves the connection informational; file IDs and redacted values never establish identity. The selected agent keeps one discovery ticket across a pending publication. The existing dispatch gate holds its unsent phase; a completed check is consumed once, and a local pre-send cancellation is not a catalogue refusal. IDs are not persisted. A settled config refusal shows unavailable, not Loading, and retains read-only rows until the next qualified publication.
-
-The refusal notice sits outside the model results so an informational connection row or search filter cannot hide it. The empty search result offers manual IDs only for an editable HTTP connection.
 
 The selected saved connection, model, and effort come from the Thread settings projection certified by the owner detail revision. Do not use the execution detail as a fallback.
 

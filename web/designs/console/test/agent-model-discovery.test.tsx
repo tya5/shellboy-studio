@@ -14,6 +14,7 @@ const checkResult = { stage: "handshake", disposition: "reported", launchable: t
   auth: "unknown", capabilities: { resume: false, cwd_change: false } };
 const namesConnection = (call: { args?: unknown }, connection: string) => typeof call.args === "object" && call.args !== null
   && "connection" in call.args && call.args.connection === connection;
+const name = (button: Element) => button.getAttribute("aria-label");
 const catalogue = (models: string[]) => ({ connection: "local-agent", api: "agent", models });
 
 it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config first", "settings first", "replaced", "cannot start", "unsupported protocol"] as const)("opens the agent picker with an empty catalogue: %s", async scenario => {
@@ -77,15 +78,15 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config
     };
     act(() => t.ok(initial.id, catalogue([])));
     if (pendingSettings) {
-      const other = domPublication(host, () => [...host.querySelectorAll(modelRows)].some(button => button.textContent === "other / Independent"));
+      const other = domPublication(host, () => [...host.querySelectorAll(modelRows)].some(button => name(button) === "other / Independent"));
       await other.promise;
-      expect(host.textContent).not.toContain("local-agent / ");
+      expect([...host.querySelectorAll(modelRows)].some(button => name(button)?.startsWith("local-agent / "))).toBe(false);
       holdDetails = false;
       const details = db.details.lead!;
       await act(async () => { t.ok(pendingSettings.id, details); });
     }
     const check = await discovery;
-    const emptyAgentRow = () => [...host.querySelectorAll(modelRows)].find(button => button.textContent === "local-agent");
+    const emptyAgentRow = () => [...host.querySelectorAll(modelRows)].find(button => name(button) === "local-agent");
     expect(emptyAgentRow()).toBeUndefined();
     if (scenario === "settings refreshed") {
       holdDetails = true;
@@ -109,7 +110,7 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config
     } else if (scenario === "cannot start" || scenario === "unsupported protocol") {
       const launchRefused = scenario === "cannot start";
       const reason = model.t.value(launchRefused ? "agentConnection.checkUnavailable" : "agentConnection.unsupportedProtocol");
-      const refusal = domPublication(host, () => host.textContent!.includes(`local-agent: ${reason}`));
+      const refusal = domPublication(host, () => host.querySelector('[role="group"][aria-label="local-agent"]')?.textContent?.includes(reason) === true);
       act(() => t.ok(check.id, launchRefused
         ? { stage: "handshake", disposition: "unavailable", launchable: false, launch_failure: { kind: "not_found" } }
         : { ...checkResult, protocol_supported: false }));
@@ -129,14 +130,14 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config
       expect(listed.selected_instance).toBe("i1");
       expect(listed.args).toEqual({ thread_id: "lead", connection: "local-agent" });
       const visible = () => [...host.querySelectorAll("[role=group] button")]
-        .map(button => button.textContent).filter(text => text?.startsWith("local-agent / "));
+        .map(name).filter(text => text?.startsWith("local-agent / "));
       const rows = domPublication(host, () => visible().length === 2);
       act(() => t.ok(listed.id, catalogue(["Zulu", "Alpha"])));
       await rows.promise;
       expect(visible()).toEqual(["local-agent / Zulu", "local-agent / Alpha"]);
       expect(unexpected).toEqual([]);
       if (scenario === "config first" || scenario === "settings first") {
-        const row = [...host.querySelectorAll<HTMLButtonElement>(modelRows)].find(button => button.textContent === "local-agent / Zulu")!;
+        const row = [...host.querySelectorAll<HTMLButtonElement>(modelRows)].find(button => name(button) === "local-agent / Zulu")!;
         holdDetails = true;
         const settingsRefresh = t.request("thread.get", () => true);
         await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); });
@@ -161,7 +162,7 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config
       }
       if (scenario === "ready") {
         settled = true;
-        const choice = () => [...host.querySelectorAll<HTMLButtonElement>(modelRows)].find(button => button.textContent === "local-agent / Zulu");
+        const choice = () => [...host.querySelectorAll<HTMLButtonElement>(modelRows)].find(button => name(button) === "local-agent / Zulu");
         const focused = choice()!;
         act(() => focused.focus());
         holdDetails = true;

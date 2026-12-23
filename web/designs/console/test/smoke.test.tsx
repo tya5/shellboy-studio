@@ -363,7 +363,7 @@ describe("Thread model picker", () => {
     } finally { listed.dispose(); model.dispose(); model.data.stop(); }
   });
 
-  it("opens from the composer model and effort chip and explains when changes apply", async () => {
+  it("opens from the composer model and effort chip and offers a free effort value", async () => {
     const { model, t, db } = await fixtureModel({ capabilities: ["history.window", "thread.settings", "config.edit"], configure(db) {
       const answer = db.answer.bind(db);
       const values = { connections: { [db.details.lead!.connection]: { definition_id: "loaded-fixture" } } };
@@ -374,13 +374,12 @@ describe("Thread model picker", () => {
     const button = [...el.querySelectorAll<HTMLButtonElement>(".composer-row button")].find((b) => text(b).includes("example-model"))!;
     button.focus();
     act(() => button.click());
-    expect(document.activeElement).toBe(el.querySelector('input[aria-label="Search models or enter an ID"]'));
+    expect(document.activeElement).toBe(el.querySelector('input[aria-label="Search models"]'));
     await act(async () => { await settle(t, db); });
-    expect(el.querySelector('[role="dialog"]')?.textContent).toContain("next request");
-    expect(el.querySelector<HTMLInputElement>('input[aria-label="Search models or enter an ID"]')).not.toBeNull();
+    expect(el.querySelector<HTMLInputElement>('input[aria-label="Search models"]')).not.toBeNull();
     const other = [...el.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((item) => text(item) === "Other")!;
     act(() => other.click());
-    expect(el.querySelector<HTMLInputElement>('input[aria-label="Other"]')).not.toBeNull();
+    expect(el.querySelector<HTMLInputElement>('input[aria-label="Effort: Other"]')).not.toBeNull();
     model.dispose();
   });
 });
@@ -2195,7 +2194,7 @@ describe("Settings controls previously colocated with Threads", () => {
     const button = (name: string) => [...el.querySelectorAll<HTMLButtonElement>(".subview-main button")].find((b) => text(b) === name)!;
     act(() => button("proxy / old-model").click());
     await act(async () => { await settle(made.t, made.db); });
-    act(() => [...document.querySelectorAll<HTMLButtonElement>(".model-picker button")].find((b) => text(b) === "second / new-model")!.click());
+    act(() => [...document.querySelectorAll<HTMLButtonElement>(".model-picker button")].find((b) => b.getAttribute("aria-label") === "second / new-model")!.click());
     await act(async () => { await settle(made.t, made.db); });
     expect(made.t.calls("config.set").map((c) => c.args)).toEqual([{ expected_hash: "h1", changes: [{ field: "default_connection", value: "second" }, { field: "default_model", value: "new-model" }] }]);
     await act(async () => { void made.model.config.configChanged(); await settle(made.t, made.db); });

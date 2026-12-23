@@ -149,7 +149,7 @@ function PropertyEditor({ editor, label, value, t, blockedBy }: { blockedBy?: st
   if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} browse={editor.browse} t={t} label={editor.chooserLabel} saving={editor.disabled} readChoice={editor.readChoice} onSave={editor.change} />;
   if (editor.kind === "config-effort") {
     const reason = t("activity.actionPending");
-    return <div class="stack">{editor.disabled && <Notice tone="wait">{reason}</Notice>}<EffortControl revealOther label={label} value={editor.current} reset={editor.rejection}
+    return <div class="stack">{editor.disabled && <Notice tone="wait">{reason}</Notice>}<EffortControl label={label} value={editor.current} reset={editor.rejection}
       labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }}
       disabled={editor.disabled} disabledReason={reason} onSelect={editor.change} onCommit={editor.change} /></div>;
   }
