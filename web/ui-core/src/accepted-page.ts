@@ -23,6 +23,8 @@ export type CountCut = { readonly loaded?: boolean; readonly complete?: boolean;
  * The one rule for a count over an accepted cut: no accepted cut is unknown, a partial cut is a
  * lower bound (`0+` included), and only a complete cut is exact (an exact zero is a complete empty cut).
  */
+export function countFromCut(cut: CountCut & { readonly loaded: true }, n: number): NonNullable<CountEvidence>;
+export function countFromCut(cut: CountCut, n: number): CountEvidence;
 export function countFromCut(cut: CountCut, n: number): CountEvidence {
   if (!cut?.loaded) return undefined;
   return { count: n, exact: cut.complete === true && cut.coverage !== "partial" };
@@ -64,6 +66,12 @@ export function panelReadStatus(resource: SectionRead | undefined, disconnected?
   const loaded = resource?.value !== undefined;
   if (!disconnected && !loaded && !partial && resource?.loading) return "loading";
   if (disconnected || resource?.error !== undefined) return loaded ? "refreshFailed" : "unavailable";
+}
+
+/** A section over one resource read: `panelReadStatus`'s rule, with the reader's own empty decision. */
+export function readSubjectState(resource: SectionRead | undefined, disconnected: boolean, emptyAllowed: boolean): SubjectState {
+  return subjectState({ loaded: resource?.value !== undefined, firstLoading: !!resource?.loading, error: resource?.error, emptyAllowed,
+    readiness: disconnected ? "unavailable" : "ready" });
 }
 
 /** PageRun owns empty eligibility; request activity can only show first loading. */

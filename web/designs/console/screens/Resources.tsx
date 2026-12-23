@@ -4,6 +4,7 @@ import { scratchGroups } from "../../../ui-core/src/resources";
 import { ReadDiagnostic } from "./OwnerDiagnostic";
 import { memoryReadIssue } from "../../../data/src";
 import { formatBytes, formatClock, formatRoute, type AppModel, type Translate } from "../../../ui-core/src";
+import { countFromCut, subjectState, type SubjectState } from "../../../ui-core/src/accepted-page";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
@@ -26,6 +27,26 @@ function Head({ model, title, sub, loading, readAt, retry }: { model: AppModel; 
     : retry && <Button variant="ghost" disabled={loading} reasonSlot disabledReason={t("common.loadingRows")} onClick={retry}>{t("convo.retryLoad")}</Button>} />;
 }
 
+/**
+ * A section over one Analytics resource read. The pane starts the read when it opens, so no cut and no failure is the
+ * first read; a failure without a cut is failed, and with a cut it is stale.
+ */
+export function resourceState(loaded: boolean, failure: unknown, emptyAllowed = false): SubjectState {
+  return subjectState({ loaded, firstLoading: failure === undefined, error: failure, emptyAllowed, readiness: "ready" });
+}
+
+/** The receipts read is empty only once a read has answered (it has a read time) without a cut. */
+export function receiptsState(receipts: { readonly value?: unknown; readonly loading: boolean; readonly error?: unknown; readonly readAt?: string }): SubjectState {
+  const loaded = receipts.value !== undefined;
+  return subjectState({ loaded, firstLoading: receipts.error === undefined && (receipts.loading || !receipts.readAt), error: receipts.error,
+    emptyAllowed: !loaded, readiness: "ready" });
+}
+
+/** The files outside the database are shown without a storage cut while a log cleanup runs; only a retained cut can be stale. */
+export function outsideFilesState(loaded: boolean, failure: unknown): SubjectState {
+  return subjectState({ loaded, firstLoading: false, error: loaded ? failure : undefined, readiness: "ready" });
+}
+
 const storageReference = "https://github.com/tya5/shellboy/blob/c8d015c87c386e3cf4df1dc77e91a198d7dd0c63/docs/guides/cli-reference.md#storage-2-operations-plus-standalone-check-vacuum-and-clear";
 
 export function StoragePane({ model, onLargeThreads }: { model: AppModel; onLargeThreads?: () => void }) {
@@ -36,7 +57,7 @@ export function StoragePane({ model, onLargeThreads }: { model: AppModel; onLarg
   const s = storage.value;
   const operation = model.data.launcher.value?.maintenance;
   const storageHref = formatRoute({ view: "settings", section: "storage" });
-  const storageState = s ? storage.error ? "stale" : "ready" : storage.error ? "failed" : "loading";
+  const storageState = resourceState(s !== undefined, storage.error);
   const total = s?.dbBytes, logical = s?.liveBytes;
   const categories = s?.categories ?? [];
   const coherent = total !== undefined && logical !== undefined && total >= logical
@@ -73,7 +94,7 @@ export function StoragePane({ model, onLargeThreads }: { model: AppModel; onLarg
       }} />
     </>}
     {(s || operation?.action === "clear_logs") && <>
-      <Section t={t} subject="resource-storage" spec={{ title: t("res.outsideFiles"), state: s && storage.error ? "stale" : "ready", rows: [
+      <Section t={t} subject="resource-storage" spec={{ title: t("res.outsideFiles"), state: outsideFilesState(s !== undefined, storage.error), rows: [
         ...(s ? [byteFact("wal", t("res.wal"), s.walBytes)] : []),
         byteFact("logs", t("res.logs"), s?.logBytes),
         ...(s ? [...scratchGroups.map(group => byteFact(group, t(`storage.cleanupGroup.${group}`), s.scratch[group].bytes)), byteFact("files", t("res.files"), s.managedFileBytes)] : []),
@@ -99,7 +120,7 @@ export function StoragePane({ model, onLargeThreads }: { model: AppModel; onLarg
     ] }} />}
     {model.data.desktop.value && model.data.coreManagement.value && model.data.rescue.value !== null && <StudioStorage model={model} />}
     <Section t={t} subject="resource-storage" spec={{ title: t("res.receipts"),
-      state: receipts.value ? receipts.error ? "stale" : "ready" : receipts.error ? "failed" : receipts.loading || !receipts.readAt ? "loading" : "empty",
+      state: receiptsState(receipts),
       rows: receipts.value ? [{ family: "metric", id: "receipts", label: t("res.live"), value: {
         kind: "bounded-bytes", used: receipts.value.accounted, limit: receipts.value.limit, atLimit: receipts.value.atLimit,
       } }] : [],
@@ -137,19 +158,19 @@ export function MemoryPane({ model }: { model: AppModel }) {
     <>
       <Head model={model} title={t("ana.section.memory")} sub={t("ana.sub.memory")} loading={memory.loading || (!ownerBusy && bridge.loading)} readAt={memory.readAt} retry={(memory.error || bridge.error) && (() => { i.refreshRead("memory"); if (!ownerBusy) i.refreshRead("bridge"); })} />
       <Section t={t} subject="resource-memory" spec={{ title: t("res.memory"),
-        state: memory.value ? memoryFailure ? "stale" : "ready" : memoryFailure ? "failed" : "loading",
+        state: resourceState(memory.value !== undefined, memoryFailure),
         rows: (memory.value?.metrics ?? []).map(m => ({ family: "property", id: m.name, label: metricName(t, m.name), value: resourceBytes(m.bytes, m.reason) })),
       }} />
       {memory.value?.observedAt && <p class="muted caption">{t("res.memorySub", { at: observedAt ?? "" })}</p>}
       {memoryFailure && <Notice tone="wait">{memoryFailure}{!ownerBusy && memory.error?.kind === "owner" && <div><ReadDiagnostic t={t} error={memory.error} ownerOperationId={memory.ownerOperationId} /></div>}{memory.value && <div class="muted caption">{t("res.memory.readFailedStale")}</div>}</Notice>}
       <Section t={t} subject="resource-memory" spec={{ title: t("res.bridge"),
-        state: bridge.value ? bridge.error ? "stale" : "ready" : bridge.error ? "failed" : "loading",
+        state: resourceState(bridge.value !== undefined, bridge.error),
         rows: bridge.value ? [{ family: "property", id: "bridge-rss", label: t("res.bridgeRss"), value: resourceBytes(bridge.value.rssBytes, bridge.value.reason) }] : [],
       }} />
       <p class="muted caption">{t("res.bridgeSub")}</p>
       {bridge.error && <Notice tone="bad"><ReadDiagnostic t={t} error={bridge.error} ownerOperationId={bridge.ownerOperationId} /></Notice>}
       {((caches?.length ?? 0) > 0 || (caches === undefined && !!memoryFailure)) && <Section t={t} subject="resource-caches" spec={{ title: t("res.caches"),
-        state: caches?.length ? memoryFailure ? "stale" : "ready" : caches ? "empty" : "failed",
+        state: resourceState(caches !== undefined, memoryFailure, caches?.length === 0),
         rows: (caches ?? []).map(cache => ({ family: "metric", id: cache.name, label: cacheName(t, cache.name),
           value: { kind: "bounded-bytes", used: cache.retained, limit: cache.limit, entries: cache.entries },
         })),
@@ -166,13 +187,13 @@ export function IndexPane({ model }: { model: AppModel }) {
   return <>
     <Head model={model} title={t("res.index")} sub={t("ana.sub.index")} loading={index.loading} readAt={index.readAt} retry={index.error && (() => i.refreshRead("index"))} />
     <Section t={t} subject="resource-index" language={model.lang.value} spec={{ title: t("res.spaces"),
-      state: facts ? index.error ? "stale" : facts.spaces.length || facts.truncated ? "ready" : "empty" : index.error ? "failed" : "loading",
+      state: resourceState(facts !== undefined, index.error, facts !== undefined && !facts.spaces.length && !facts.truncated),
       view: { kind: "data-table", columns: [t("res.space.model"), t("res.space.state"), { label: t("res.space.dimension"), numeric: true }, { label: t("res.space.segments"), numeric: true }, { label: t("res.space.size"), numeric: true }],
         rows: (facts?.spaces ?? []).map(sp => ({ id: sp.id, cells: [
           { kind: "index-model", connection: sp.connection, model: sp.model },
           { kind: "index-state", state: sp.state, selected: sp.selected },
           sp.dimension === undefined ? resourceBytes() : { kind: "exact", n: sp.dimension },
-          sp.segments === undefined ? resourceBytes() : { kind: "count-fact", fact: countFact(sp.segments) },
+          sp.segments === undefined ? resourceBytes() : { kind: "count-fact", fact: countFact(countFromCut({ loaded: true, complete: true }, sp.segments)) },
           resourceBytes(sp.vectorBytes),
         ] })),
       },
