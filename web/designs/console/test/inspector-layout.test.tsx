@@ -371,7 +371,7 @@ it("reopens Settings with a newer exact summary and publishes only the matching 
 
     // Publish a newer exact row without invalidating the retained detail cache.
     f.db.threads[id] = summary(id, { title: "New header", detail_revision: 2 });
-    await f.data.readActiveRows([id]);
+    await f.data.holdThreadRows([id]);
     held = true;
     const match = f.t.request("thread.get", detailRequest);
     const reopened = f.data.openThread(context, () => 0);

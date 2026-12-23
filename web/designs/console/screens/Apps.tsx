@@ -3,6 +3,7 @@ import { useAppFrameRelay } from "./app-frame-relay";
 import { AppLaunch } from "./AppLaunch";
 import { CorePathPicker, pathPickerOwner, pathPickerUnavailable, type PathPickerModel } from "./CorePathPicker";
 import { Rich } from "./Rich";
+import { useThreadRows } from "./thread-rows";
 import { appTabKey } from "../../../ui-core/src/apps";
 import { useContext, useMemo, useRef, useState } from "preact/hooks";
 import { APP_TEMPLATES, formatRoute, type AppModel, type DesignContext, type OpenApp } from "../../../ui-core/src";
@@ -69,6 +70,7 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
   const list = apps.list.value;
   const cards = list.apps;
   const rows = model.rowById.value;
+  useThreadRows(model.data, list.thread === undefined ? [] : [...new Set(cards.flatMap(card => card.thread ?? []))]);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState("");
   // A Thread without a known title is named by its id, which is machine text.

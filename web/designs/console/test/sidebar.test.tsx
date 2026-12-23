@@ -115,7 +115,7 @@ it("updates joined header images and keeps the saved value fixed during effectiv
     holdDetail = true;
     const nextDetail = f.t.request("thread.get", detail);
     const older = f.t.request("thread.list", exact);
-    const olderRead = f.data.readActiveRows([before.thread_id]);
+    const olderRead = f.data.holdThreadRows([before.thread_id]);
     try {
       const old = await older;
       await act(async () => {
@@ -872,7 +872,7 @@ it("renders overlapping pins as separate roots without reopening the pinned ance
     loaded: true, loading: false, stale: false, loadingMore: false, error: undefined, nextCursor: undefined, partial: false });
   const pages = new Map([[childPageKey("parent", "exclude"), page(child, sibling)],
     [childPageKey("child", "exclude"), page(grandchild)]]);
-  const facts = { pages, pins: [parent, child], pinIds: ["parent", "child"], listed: [parent, child, sibling, grandchild],
+  const facts = { pages, active: [], pins: [parent, child], pinIds: ["parent", "child"], listed: [parent, child, sibling, grandchild],
     archived: [], flat: false, visible: true, closed: [], selected: "child", allMore: false, archiveMore: false };
   const collapsed = sidebarTree({ ...facts, open: [] });
   expect(collapsed.revealBands).toEqual(["pins"]);
@@ -1356,7 +1356,7 @@ it("keeps an ancestor continuation after its last child folds in a Pinned branch
     [childPageKey("tail", "exclude"), page([grandchild])]]);
   const parentFold = JSON.stringify(["pins", "parent"]);
   const tailFold = JSON.stringify(["pins", "parent", "tail"]);
-  const project = (open: string[]) => sidebarTree({ pages, open, pins: [parent], pinIds: ["parent"],
+  const project = (open: string[]) => sidebarTree({ pages, open, active: [], pins: [parent], pinIds: ["parent"],
     listed: [parent], archived: [], flat: false, visible: true, closed: [], allMore: false, archiveMore: false })
     .groups.find(band => band.key === "pins")!.roots[0]!;
 
@@ -1717,7 +1717,7 @@ it("renders first-load offline and hands continuation focus back to the parent o
   const status = () => host.querySelector('[role="status"]');
   const treeRow = (id: string) => host.querySelector(`[data-id="${id}"]`);
   const show = (page: ChildPageState, count?: number) => {
-    const tree = sidebarTree({ pages: new Map([[key, page]]), totals: count === undefined ? undefined : new Map([[key, {count, exact: true}]]), listed: [], archived: [parent], pins: [], pinIds: [],
+    const tree = sidebarTree({ pages: new Map([[key, page]]), totals: count === undefined ? undefined : new Map([[key, {count, exact: true}]]), active: [], listed: [], archived: [parent], pins: [], pinIds: [],
       flat: false, visible: true, closed: [], open: [occurrence], allMore: false, archiveMore: false });
     const node = tree.groups.find(band => band.key === "archive")!.roots[0]!;
     render(<SidebarOccurrenceNode present={row => projectThread(row)} scope={scope} requestPage={requestPage} node={node} labels={labels}
@@ -1962,7 +1962,7 @@ it.each(["en", "ja"] as const)("renders independent child totals through fold an
   const node = () => shown!;
   const publish = () => {
     const { groups } = sidebarTree({ pages: new Map<string, ChildPageState>(), totals: totals ? new Map([[key, totals]]) : undefined,
-      pins: [], pinIds: [], listed: [parent], archived: [], flat: false, visible: true, closed: [],
+      active: [], pins: [], pinIds: [], listed: [parent], archived: [], flat: false, visible: true, closed: [],
       open: open ? [JSON.stringify(["all", "parent"])] : [], allMore: false, archiveMore: false });
     const node = groups.find(group => group.key === "all")!.roots[0]!;
     shown = node;

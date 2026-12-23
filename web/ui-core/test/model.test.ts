@@ -34,21 +34,21 @@ describe("AppModel over the fake transport", () => {
       };
     } });
     try {
-      expect(model.rows.value.map(row => row.summary.thread_id)).toContain("cold");
-      expect(model.rows.value.find(row => row.summary.thread_id === "cold")?.summary.activity).toBe("tools");
-      const inboxRead = data.readActiveRows(["inbox"]);
+      expect([...model.rowById.value.keys()]).toContain("cold");
+      expect(model.rowById.value.get("cold")?.summary.activity).toBe("tools");
+      const inboxRead = data.holdThreadRows(["inbox"]);
       await settle(t, db); await inboxRead;
-      expect(model.rows.value.map(row => row.summary.thread_id)).toContain("inbox");
+      expect([...model.rowById.value.keys()]).toContain("inbox");
       db.threads.changed = summary("changed", { activity: "awaiting_model" });
       t.push({ t: "changed", thread_ids: ["changed"], list: true, config_changed: false });
       await settle(t, db);
-      expect(model.rows.value.map(row => row.summary.thread_id)).toContain("changed");
+      expect([...model.rowById.value.keys()]).toContain("changed");
       expect(data.activeThreadIds.value).toContain("changed");
       db.threads.waiting = summary("waiting", { activity: "waiting" });
       t.push({ t: "changed", thread_ids: ["waiting"], list: true, config_changed: false });
       await settle(t, db);
       expect(data.activeThreadIds.value).toContain("waiting");
-      expect(model.rows.value.find(row => row.summary.thread_id === "waiting")?.status).toBe("waiting");
+      expect(model.rowById.value.get("waiting")?.status).toBe("waiting");
       db.threads.changed = summary("changed", { activity: "idle" });
       t.push({ t: "changed", thread_ids: ["changed"], list: true, config_changed: false });
       await settle(t, db);
@@ -56,7 +56,7 @@ describe("AppModel over the fake transport", () => {
       expect(data.activeThreadIds.value).not.toContain("completed");
       expect(data.activeThreadIds.value).not.toContain("stopped");
       t.push({ t: "resync" }); await settle(t, db);
-      expect(model.rows.value.map(row => row.summary.thread_id)).toContain("inbox");
+      expect([...model.rowById.value.keys()]).toContain("inbox");
     } finally { model.dispose(); }
   });
   it("reuses an accepted newest body and reads a different tail candidate", async () => {

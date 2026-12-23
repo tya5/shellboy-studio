@@ -1,8 +1,11 @@
 import type { ThreadActions } from "../../../../../ui-core/src/branching";
-import { useState } from "preact/hooks";
-import type { AppModel } from "../../../../../ui-core/src";
+import { useLayoutEffect, useState } from "preact/hooks";
+import { errorMessage, type AppModel } from "../../../../../ui-core/src";
+import { ParentCandidates } from "../../../../../ui-core/src/parent-candidates";
+import { pageContinuationBlock } from "../../../../../data/src/page-run";
 import { Button } from "../Button";
 import { Field } from "../Field";
+import { LoadingRows } from "../LoadingRows";
 import { Notice } from "../Notice";
 import { Picker, PickerOption } from "../Picker";
 
@@ -11,14 +14,15 @@ export function ThreadMovePicker({ model, actions: org, opener, fallback }: { mo
   const t = model.t.value;
   const move = org.move.value;
   const [filter, setFilter] = useState("");
-  const [choice, setChoice] = useState<string>();
+  const [choice, setChoice] = useState<{ id: string; title: string }>();
+  const [candidates] = useState(() => new ParentCandidates(model.data));
+  useLayoutEffect(() => candidates.observe(), [candidates]);
   if (move.kind === "idle") return null;
-  const rows = [...model.data.threadRows.value.values()];
-  const titleOf = (id: string) => rows.find(row => row.thread_id === id)?.title ?? id.slice(0, 8);
+  const page = candidates.state.value;
+  const titleOf = (id: string) => (choice?.id === id ? choice.title : model.data.threadRows.value.get(id)?.title) ?? id.slice(0, 8);
   const title = move.kind === "picking" ? move.title ?? titleOf(move.threadId) : titleOf(move.threadId);
   const noParent = t("org.noParent");
-  const selected = choice === "" ? noParent : rows.find(row => row.thread_id === choice)?.title;
-  const candidates = rows.filter(row => row.thread_id !== move.threadId && row.title.toLowerCase().includes(filter.trim().toLowerCase())).slice(0, 50);
+  const parent = choice?.id;
   const preview = move.kind === "picking" ? undefined : {
     body: move.kind === "moved" ? <Notice>{t("org.moved", { title })}</Notice> : <>
       <p>{move.parent === "" ? t("org.previewDetach", { title }) : t("org.previewUnder", { title, parent: titleOf(move.parent) })}</p>
@@ -28,11 +32,14 @@ export function ThreadMovePicker({ model, actions: org, opener, fallback }: { mo
     actions: move.kind === "moved" || move.kind === "refused" ? undefined : <Button variant="primary" disabled={move.kind === "moving"} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => void org.confirmMove(move)}>{t("org.confirmMove")}</Button>,
   };
   return <Picker title={t("org.moveTitle", { title })} cancelLabel={t(move.kind === "moved" ? "common.close" : "thread.deleteCancel")}
-    chooseLabel={t("picker.choose")} chooseDisabled={choice === undefined || selected === undefined || (move.kind === "picking" && choice !== "" && choice === move.parentId)}
-    onClose={() => org.cancelMove(move)} onChoose={() => { if (move.kind === "picking" && selected !== undefined && choice !== undefined && (choice === "" || choice !== move.parentId)) org.previewMove(move, choice); }}
+    chooseLabel={t("picker.choose")} chooseDisabled={parent === undefined || (move.kind === "picking" && parent !== "" && parent === move.parentId)}
+    onClose={() => org.cancelMove(move)} onChoose={() => { if (move.kind === "picking" && parent !== undefined && (parent === "" || parent !== move.parentId)) org.previewMove(move, parent); }}
     returnFocus={() => opener() ?? fallback()} preview={preview} ghostCancel committedReturn
-    choice={selected === undefined ? undefined : <span role="status">{selected}</span>}
-    input={<Field autoFocus ariaLabel={t("org.moveFilter")} placeholder={t("org.moveFilter")} value={filter} onInput={event => setFilter(event.currentTarget.value)} />}
-    results={<><PickerOption title={noParent} result selected={choice === ""} onSelect={() => setChoice("")} />
-      {candidates.map(row => <PickerOption key={row.thread_id} title={row.title} result disabled={move.kind === "picking" && move.parentId === row.thread_id} selected={choice === row.thread_id} onSelect={() => setChoice(row.thread_id)} />)}</>} />;
+    choice={choice && <span role="status">{choice.title}</span>}
+    input={<Field autoFocus ariaLabel={t("org.moveFilter")} placeholder={t("org.moveFilter")} value={filter} onInput={event => { setFilter(event.currentTarget.value); candidates.search(event.currentTarget.value); }} />}
+    results={<><PickerOption title={noParent} result selected={parent === ""} onSelect={() => setChoice({ id: "", title: noParent })} />
+      {page.items.map(row => row.thread_id === move.threadId ? null : <PickerOption key={row.thread_id} title={row.title} result disabled={move.kind === "picking" && move.parentId === row.thread_id} selected={parent === row.thread_id} onSelect={() => setChoice({ id: row.thread_id, title: row.title })} />)}
+      {page.loading && !page.loaded ? <LoadingRows label={t("common.loadingRows")} /> : null}
+      {page.error ? <Notice tone="bad" actions={<Button variant="ghost" onClick={() => candidates.retry()}>{t("action.retry")}</Button>}>{t("common.readError", { message: errorMessage(page.error) })}</Notice>
+        : page.cursor !== undefined ? <Button variant="list-action" disabled={pageContinuationBlock(page) !== undefined} reasonSlot disabledReason={t("common.loadingRows")} onClick={() => candidates.more()}>{t("threads.more")}</Button> : null}</>} />;
 }

@@ -69,6 +69,7 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, us
 import { collectExecutionSteps, delegatedToolStep, threadAttention, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatNumber, formatTokens, type UsageFacts, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
 import { SettingPathPicker, useThreadSettingsPanel, type RoutedThreadSetting, type SettingsDestination } from "./ThreadSettingsPanel";
 import { WindowedScroll } from "./WindowedScroll";
+import { useThreadRows } from "./thread-rows";
 import { BranchMark } from "../system/components/BranchMark";
 import { Button, IconButton } from "../system/components/Button";
 import { CopyButton } from "../system/components/CopyButton";
@@ -1438,6 +1439,7 @@ function useInspectorThreadRequests(context: ThreadContext) {
   const pages = handle?.panelReads.replies;
   useEffect(() => pages?.observe(context), [pages, context]);
   const decisions = runtime?.publication?.decisions;
+  useThreadRows(runtime?.model.data, [...new Set(decisions?.cards.asked_by.rows.flatMap(({ recipient }) => recipient.kind === "thread" ? recipient.thread_id ?? [] : []))]);
   if (!runtime || !decisions) return null;
   const { model } = runtime;
   const props = { model, context, live: runtime.actions === context, visible: runtime.visible, pages, details: handle?.detail.value.value, decisions };

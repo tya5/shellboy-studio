@@ -75,11 +75,13 @@ export class LargeThreadReview {
       });
       return;
     }
+    // Core names every Thread it archived, the children included (Studio issue 587).
     const { archived, already } = result.value;
-    if (!(Array.isArray(archived) && archived.includes(id)) && !(Array.isArray(already) && already.includes(id))) return;
+    const ids = [archived, already].flatMap(part => Array.isArray(part) ? part : []);
+    if (!ids.includes(id)) return;
     batch(() => {
       this.error.value = undefined;
-      this.setMembership(id, "archived");
+      for (const each of ids) this.setMembership(each, "archived");
     });
   }
 
