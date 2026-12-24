@@ -5,6 +5,7 @@ import { errorMessage, type AppModel } from "../../../../../ui-core/src";
 import { ParentCandidates } from "../../../../../ui-core/src/parent-candidates";
 import { pageContinuationBlock } from "../../../../../data/src/page-run";
 import { Button } from "../Button";
+import { continuationControl } from "../../connection-status";
 import { Field } from "../Field";
 import { LoadingRows } from "../LoadingRows";
 import { Notice } from "../Notice";
@@ -45,5 +46,5 @@ export function ThreadMovePicker({ model, actions: org, opener, fallback }: { mo
       {page.items.map(row => row.thread_id === move.threadId ? null : <PickerOption key={row.thread_id} title={row.title} result disabled={move.kind === "picking" && move.parentId === row.thread_id} selected={parent === row.thread_id} onSelect={() => setChoice({ id: row.thread_id, title: row.title })} />)}
       {page.loading && !page.loaded ? <LoadingRows label={t("common.loadingRows")} /> : null}
       {page.error ? <Notice tone="bad" actions={<Button variant="retry" onClick={() => candidates.retry()}>{t("action.retry")}</Button>}>{t("common.readError", { message: errorMessage(page.error) })}</Notice>
-        : page.cursor !== undefined ? <Button variant="list-action" disabled={pageContinuationBlock(page) !== undefined} reasonSlot disabledReason={t("common.loadingRows")} onClick={() => candidates.more()}>{t("threads.more")}</Button> : null}</>} />;
+        : page.cursor !== undefined ? <Button variant="list-action" {...continuationControl(pageContinuationBlock(page), t("common.loadingRows"), undefined)} onClick={() => candidates.more()}>{t("threads.more")}</Button> : null}</>} />;
 }

@@ -219,8 +219,7 @@ describe("AppsModel over the fake transport", () => {
     const notification = t.request("apps.list", call => (call.args as { thread?: string }).thread === "lead");
     t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
     const hint = await notification;
-    expect(model.apps.list.value.canShowMore).toBe(true);
-    expect(model.apps.list.value.canRefresh).toBe(true);
+    expect(model.apps.list.value.readBlock).toBeUndefined();
     const request = action === "more" ? model.apps.more() : model.apps.refresh("lead");
     t.ok(hint.id, { apps: [{ name: "replaced", thread: "lead" }], next_cursor: "fresh" });
     await flush();
@@ -276,15 +275,13 @@ describe("AppsModel over the fake transport", () => {
     const initial = t.calls("apps.list").at(-1)!;
     t.ok(initial.id, { apps: [{ name: "thread-card", thread: "lead" }], next_cursor: "thread-cursor" });
     await flush();
-    expect(model.apps.list.value.canRefresh).toBe(true);
-    expect(model.apps.list.value.canShowMore).toBe(true);
+    expect(model.apps.list.value.readBlock).toBeUndefined();
 
     void model.apps.refresh("lead");
     await flush();
     const refresh = t.calls("apps.list").at(-1)!;
     expect(model.apps.list.value.loading).toBe(true);
-    expect(model.apps.list.value.canRefresh).toBe(false);
-    expect(model.apps.list.value.canShowMore).toBe(false);
+    expect(model.apps.list.value.readBlock).toBe("busy");
     const callCount = t.calls("apps.list").length;
     await model.apps.more();
     expect(t.calls("apps.list")).toHaveLength(callCount);
@@ -292,8 +289,7 @@ describe("AppsModel over the fake transport", () => {
     t.ok(refresh.id, { apps: [{ name: "refreshed-card", thread: "lead" }], next_cursor: "refreshed-cursor" });
     await flush();
     expect(model.apps.list.value.next).toBe("refreshed-cursor");
-    expect(model.apps.list.value.canRefresh).toBe(true);
-    expect(model.apps.list.value.canShowMore).toBe(true);
+    expect(model.apps.list.value.readBlock).toBeUndefined();
     model.dispose();
   });
   it("keeps an admitted Show more page when a hint arrives during reconciliation", async () => {
@@ -324,7 +320,7 @@ describe("AppsModel over the fake transport", () => {
     await flush();
     expect(model.apps.list.value.apps.map((a) => a.name)).toEqual(["new", "a2", "a1", "a0"]);
     expect(model.apps.list.value.next).toBe("opaque-later");
-    expect(model.apps.list.value.canShowMore).toBe(true);
+    expect(model.apps.list.value.readBlock).toBeUndefined();
     model.dispose();
   });
   it("Show more with no hint starts at the published cursor without restarting", async () => {

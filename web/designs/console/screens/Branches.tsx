@@ -259,8 +259,10 @@ export function Branches({ model }: { model: AppModel }) {
       ? t("branches.pendingDestination", { thread: address, node: action.target.nodeId }) : t("branches.destination", { thread: address });
     const label = action.choice === "check" ? t("composer.checkReceipt") : action.choice === "send" ? t("composer.send")
       : action.followUp || action.notSent ? t("composer.retry") : t("branches.tryAgain");
+    // Sending again after a definite refusal (not sent) is a Retry; after an unknown outcome it stays warn (Studio issue 624).
+    const variant = action.choice !== "check" && action.choice !== "send" && action.notSent ? "retry" : "warn";
     return <Notice key={action.id} tone="wait" actions={<>
-      {action.choice && !action.running ? <Button variant="warn" aria-label={`${label}: ${context}`} onClick={() => void b.recover(action.id)}>{label}</Button> : null}
+      {action.choice && !action.running ? <Button variant={variant} aria-label={`${label}: ${context}`} onClick={() => void b.recover(action.id)}>{label}</Button> : null}
       {!action.running && <Button variant="ghost" aria-label={`${t("composer.discard")}: ${context}`} onClick={() => b.recover(action.id, true)}>{t("composer.discard")}</Button>}
     </>}>
       {action.notSent ? <div>{t("branches.notSent")}</div> : null}
@@ -296,10 +298,10 @@ export function Branches({ model }: { model: AppModel }) {
       const button = admission === "ready" || admission === "blocked" || busy;
       return { ...base, run: {
         text: from === to ? t("branches.runOne", { n: from + 1 }) : <CountPhrase locale={model.lang.value} pattern={t("branches.run", { from: from + 1, to: to + 1 })} facts={{ n: countFact(to - from + 1) }} />,
-        action: admission === "unavailable" ? undefined : busy ? t("common.loading") : admission === "limit" ? t("branches.openedMax") : openFailed.has(row.key) ? t("branches.showFailed") : t("branches.showMore"),
-        busy,
+        action: admission === "unavailable" ? undefined : admission === "limit" ? t("branches.openedMax") : openFailed.has(row.key) ? t("branches.showFailed") : t("branches.showMore"),
+        busy: busy ? t("common.loadingRows") : undefined,
         disabled: admission === "blocked",
-        disabledReason: t(busy ? "common.loadingRows" : "branches.expansionBlocked"),
+        disabledReason: t("branches.expansionBlocked"),
         label: t("branches.showMoreAria", { from: from + 1, to: to + 1 }),
         ...(button ? { onOpen: () => void b.open(row.key) } : {}),
       }, leavingNote: targetOrdinal !== undefined ? t("branches.leavingNote", { lane: laneName, n: targetOrdinal + 1 }) : undefined };

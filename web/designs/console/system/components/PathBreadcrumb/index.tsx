@@ -43,7 +43,7 @@ export function PathBreadcrumb({ label, overflowLabel, ancestors, current, onNav
   return <nav class="path-breadcrumb" aria-label={label}><ol>
     {ancestors.map((segment, index) => <Fragment key={segment.path}>{index === 1 && hidden.length > 0 && <PathOverflow id={id} label={overflowLabel} anchor={anchor} method={method} setMethod={setMethod} />}<li key={segment.path} data-path-middle={index > 0 && index < ancestors.length - 1 || undefined}>
       {index > 0 && <Divider />}
-      <Button variant="ghost" title={segment.path} onClick={() => { focusAddress(); onNavigate(segment.path); }}>{segment.name}</Button>
+      <Button variant="plain" title={segment.path} onClick={() => { focusAddress(); onNavigate(segment.path); }}>{segment.name}</Button>
     </li></Fragment>)}
     <li>{ancestors.length > 0 && <Divider />}<span aria-current="location" title={current.path}>{current.name}</span></li>
   </ol>

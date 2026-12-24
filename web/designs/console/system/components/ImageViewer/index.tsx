@@ -175,11 +175,11 @@ export function ImageViewer({ images, index, onIndex, onClose, getReturnFocusTar
         </div>
         <div class="image-viewer-group">
           <IconButton glyph="viewer.zoomOut" label={labels.zoomOut} disabled={zoom <= 1 || marking} onClick={() => setZoom(Math.max(1, zoom - ZOOM_STEP))} />
-          <Button variant="ghost" aria-label={labels.fit(Math.round(zoom * 100))} disabled={marking} onClick={() => setZoom(1)}><span class="image-viewer-zoom">{Math.round(zoom * 100)}%</span></Button>
+          <Button variant="plain" aria-label={labels.fit(Math.round(zoom * 100))} disabled={marking} onClick={() => setZoom(1)}><span class="image-viewer-zoom">{Math.round(zoom * 100)}%</span></Button>
           <IconButton glyph="viewer.zoomIn" label={labels.zoomIn} disabled={zoom >= ZOOM_MAX || marking} onClick={() => setZoom(Math.min(ZOOM_MAX, zoom + ZOOM_STEP))} />
         </div>
         <div class="image-viewer-group">
-          <Button variant="ghost" buttonRef={markButton} aria-pressed={marking} disabled={!markable} onClick={() => {
+          <Button variant="plain" buttonRef={markButton} aria-pressed={marking} disabled={!markable} onClick={() => {
             setMarking(!marking); setBox(undefined); setNote(""); setZoom(1);
           }}>{labels.markArea}</Button>
           <Button variant="ghost" disabled={!markable} onClick={() => { setMarking(false); setZoom(1); setNote(""); setBox(WHOLE_IMAGE); }}>{labels.noteWhole}</Button>

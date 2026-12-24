@@ -20,8 +20,9 @@ export interface AppListState {
   apps: AppInfo[];
   /** Core's cursor for the next page of this Thread's artifacts; undefined when all were read. */
   next: string | undefined;
-  canRefresh: boolean;
-  canShowMore: boolean;
+  /** Why the list cannot be read now, again or further: the owner is out of reach, or the list's own read runs
+   * (`pageContinuationBlock`). Refresh and the next page share it. */
+  readBlock: "unavailable" | "busy" | undefined;
   error: OpError | undefined;
 }
 
@@ -125,7 +126,7 @@ export class AppsModel {
         return [...apps.values()];
       },
       next: page.cursor, error: page.error,
-      canRefresh: thread !== undefined && page.transportReady === true && !busy, canShowMore: page.cursor !== undefined && page.transportReady === true && !busy,
+      readBlock: page.transportReady !== true ? "unavailable" : busy ? "busy" : undefined,
     };
   });
   readonly tabs: Signal<readonly OpenApp[]> = signal([]);
@@ -166,11 +167,11 @@ export class AppsModel {
 
   refresh(thread: string): Promise<void> {
     const list = this.list.peek();
-    if (list.thread !== thread || !list.canRefresh) return Promise.resolve();
+    if (list.thread !== thread || list.readBlock !== undefined) return Promise.resolve();
     return this.catalogue.refresh();
   }
 
-  more(): Promise<void> { return this.list.peek().canShowMore ? this.catalogue.more() : Promise.resolve(); }
+  more(): Promise<void> { const list = this.list.peek(); return list.next !== undefined && list.readBlock === undefined ? this.catalogue.more() : Promise.resolve(); }
 
   readonly launch = signal<AppLaunchState>();
   private launchScope?: { cancel: Cancel; name: string; query: string | undefined; malformed: boolean; owner: OwnerScope; activate(tab: OpenApp): void };

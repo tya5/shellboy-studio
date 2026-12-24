@@ -31,5 +31,3 @@
 @container app (max-width:899px){
   .tbl[data-compact="true"] :is(th,td){padding-inline:var(--space-4)}
 }
-/* A sortable header keeps the header look under the Text action rule (Studio issue 624). */
-.tbl-wrap th > .btn{color:var(--fg)}

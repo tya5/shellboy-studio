@@ -29,7 +29,7 @@ import { CopyButton } from "../components/CopyButton";
 import { LocationPath } from "../components/LocationPath";
 import { CompactionTable } from "./compaction-table";
 import { SectionLanguage } from "./language";
-import { ConnectionStatus, controlBlock } from "../connection-status";
+import { ConnectionStatus, continuationControl, controlBlock } from "../connection-status";
 import { SectionPage } from "./navigation";
 import { INDEX_CONTENT } from "./spec";
 import { StatusMark } from "../components/StatusMark";
@@ -152,6 +152,7 @@ function ConnectionInput({ editor, label, t }: { editor: Extract<NonNullable<Pro
 }
 
 function PropertyEditor({ editor, label, value, t, blockedBy }: { blockedBy?: string; label: string; value: ComponentChildren; editor: NonNullable<PropertyRowSpec["editor"]>; t: Translate }) {
+  const connectionStatus = useContext(ConnectionStatus);
   if (editor.kind === "copy") return <>{value}<CopyButton text={editor.text} label={editor.label} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></>;
   if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} browse={editor.browse} t={t} label={editor.chooserLabel} saving={editor.disabled} readChoice={editor.readChoice} onSave={editor.change} />;
   if (editor.kind === "config-effort") {
@@ -170,7 +171,7 @@ function PropertyEditor({ editor, label, value, t, blockedBy }: { blockedBy?: st
   if (editor.kind === "config-boolean") return <ButtonGroup label={label}>
     {([true, false] as const).map(on => <Button key={String(on)} disabled={editor.disabled} busy={running} blockedBy={blockedBy} reasonSlot disabledReason={editor.reason}
       aria-pressed={editor.current === on} onClick={() => editor.change(on)}>{t(on ? "config.on" : "config.off")}</Button>)}
-    {editor.inherit && <Button blockedBy={editor.current !== undefined ? blockedBy : undefined} reasonSlot disabled={editor.disabled || editor.current === undefined} disabledReason={blockedBy && editor.current === undefined ? t("config.alreadyInherited") : editor.disabled ? editor.reason : t("config.alreadyInherited")}
+    {editor.inherit && <Button busy={running} blockedBy={editor.current !== undefined ? blockedBy : undefined} reasonSlot disabled={editor.disabled || editor.current === undefined} disabledReason={blockedBy && editor.current === undefined ? t("config.alreadyInherited") : editor.disabled ? editor.reason : t("config.alreadyInherited")}
       aria-pressed={editor.current === undefined} onClick={editor.inherit}>{t("config.inherit")}</Button>}
   </ButtonGroup>;
   if (editor.kind === "config-index-content") return <fieldset class="settings-checks" disabled={editor.disabled}><legend>{label}</legend>
@@ -178,7 +179,7 @@ function PropertyEditor({ editor, label, value, t, blockedBy }: { blockedBy?: st
   </fieldset>;
   if (editor.kind === "config-integer") return <ConfigInteger editor={editor} label={label} t={t} />;
   if (editor.kind === "update") return <PropertyUpdate blockedBy={blockedBy} editor={editor} label={label} value={value} t={t} />;
-  if (editor.kind === "switch") return <Switch label={editor.label} stateLabel={t(editor.on ? "schedule.on" : "schedule.off")} checked={editor.on} describedBy={editor.describedBy} disabled={editor.disabled} disabledReason={editor.disabledReason} onChange={editor.change} />;
+  if (editor.kind === "switch") return <Switch label={editor.label} stateLabel={t(editor.on ? "schedule.on" : "schedule.off")} checked={editor.on} describedBy={editor.describedBy} {...controlBlock(editor, connectionStatus)} onChange={editor.change} />;
   if (editor.kind === "location") return <LocationPath key={editor.path} path={editor.path}>
     <CopyButton treatment="text" text={editor.path} canCopy={editor.current} label={t("set.locationsCopy")}
       copiedLabel={t("set.locationsCopied")} failedLabel={t("output.copyFailed")} />
@@ -202,7 +203,7 @@ function PropertyUpdate({ editor, label, value, t, blockedBy }: { blockedBy?: st
   const draft = editor.draft;
   const editing = draft !== undefined;
   useLayoutEffect(() => { if (editing) root.current?.querySelector<HTMLElement>("input,select")?.focus(); }, [editing]);
-  if (!draft) return <Button variant="ghost" class="section-property-trigger" buttonRef={editor.trigger} aria-label={editor.label} disabled={editor.disabled}
+  if (!draft) return <Button variant="plain" class="section-property-trigger" buttonRef={editor.trigger} aria-label={editor.label} disabled={editor.disabled}
     blockedBy={blockedBy} disabledReason={editor.reason} onClick={editor.open}><span class="section-property-text">{value}</span><Icon role="settings.picker" size="small" /></Button>;
   return <div class="section-property-editor" ref={root} onKeyDown={event => {
     if (isImeKeydown(event) || editor.disabled || draft.pickerOpen) return;
@@ -300,8 +301,8 @@ export function Section({ spec, labelOnly, t, subject, clock, blockedActions, co
   const retry = spec.retry && (state === "stale" || state === "failed") ? <Button variant="retry" class="section-status-retry" data-section-slot="retry"
     aria-disabled={spec.retry.blockedBy === "connection" || undefined} blockedBy={spec.retry.blockedBy === "connection" ? connectionStatus : undefined}
     onClick={spec.retry.run}>{t("action.retry")}</Button> : undefined;
-  const continuationProps = { "data-section-slot": "continuation", busy: more?.pending ? t("common.loadingRows") : undefined, disabled: more?.blocked !== undefined,
-    blockedBy: more?.blocked === "unavailable" ? connectionStatus : continuationBlocker, disabledReason: more?.blocked === "busy" ? t("common.loadingRows") : undefined, onClick: more?.open };
+  const continuationProps = { "data-section-slot": "continuation", onClick: more?.open,
+    ...continuationControl(more?.pending ? "busy" : more?.blocked, t("common.loadingRows"), connectionStatus) };
   // A continuation that failed reads again, so it is a Retry; it stays the same button in the same lane (Studio issue 624).
   const continuation = more && (state === "ready" || state === "stale") ? <div data-section-slot="continuation-lane">{more.retry
     ? <Button variant="retry" {...continuationProps}>{t("action.retry")}</Button>

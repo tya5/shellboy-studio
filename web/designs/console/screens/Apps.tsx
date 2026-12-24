@@ -9,6 +9,7 @@ import { appTabKey } from "../../../ui-core/src/apps";
 import { useContext, useMemo, useRef, useState } from "preact/hooks";
 import { APP_TEMPLATES, formatRoute, type AppModel, type DesignContext, type OpenApp } from "../../../ui-core/src";
 import { AppCard } from "../system/components/AppCard";
+import { continuationControl } from "../system/connection-status";
 import { AppFrame } from "../system/components/AppFrame";
 import { PhoneSectionOpener, SectionNav, type SectionNavItem } from "../system/components/SectionNav";
 import { AppRequest } from "../system/components/AppRequest";
@@ -89,7 +90,7 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
     <div class="apps-list">
       <div class={phoneOpener ? "head secnav-toolbar" : "head"}>
         {phoneOpener}<h2>{t("view.apps")}</h2>
-        <div class="app-list-actions">{list.thread !== undefined ? <IconButton glyph="action.retry" label={t("common.refresh")} disabled={!list.canRefresh} disabledReason={t("common.loadingRows")} onClick={() => list.thread !== undefined && void apps.refresh(list.thread)} /> : null}<Button variant="primary" aria-pressed={creating} onClick={() => { setDraft(""); setCreating(!creating); }}>{t("apps.new")}</Button></div>
+        <div class="app-list-actions">{list.thread !== undefined ? <IconButton glyph="action.retry" label={t("common.refresh")} {...continuationControl(list.readBlock, t("common.loadingRows"), undefined)} onClick={() => list.thread !== undefined && void apps.refresh(list.thread)} /> : null}<Button variant="primary" aria-pressed={creating} onClick={() => { setDraft(""); setCreating(!creating); }}>{t("apps.new")}</Button></div>
       </div>
       {creating ? <AppRequest key={draft} title={t("apps.createTitle")} requestLabel={t("apps.request")} cwdLabel={t("apps.cwd")} reviewLabel={t("apps.preview")} previewLabel={t("apps.previewLabel")} sendLabel={t("apps.createSend")} prompt={t("apps.prompt")} busy={submission === "sending"} disabled={model.connection.value !== "connected" || submission === "unconfirmed"} blockedReason={t(submission === "sending" ? "activity.actionPending" : model.connection.value !== "connected" ? "activity.actionDisconnected" : "activity.actionUnconfirmed")} requestReason={t("apps.enterRequest")} folderReason={t("apps.chooseFolder")} formatAccepted={thread => t("apps.createAccepted", { thread })} folderField={(cwd, onChange) => <AppFolderField model={model} cwd={cwd} onChange={onChange} />} defaultCwd={model.selectedRow.value?.summary.cwd ?? ""} templates={templates} templatesLabel={t("apps.templates")} initialDraft={draft} onSend={(text, cwd) => model.createAppRequest(text, cwd)} /> : null}
       {listState === "stale" || listState === "failed" || listState === "unavailable" ? <Notice tone="bad">{listState === "stale" ? t("activity.refreshFailed") : listState === "failed" && list.error ? t("common.readError", { message: list.error.message }) : t("common.notReadable")}</Notice> : null}
@@ -111,7 +112,7 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
           ))}
         </div>
       ) : null}
-      {list.next !== undefined ? <Button variant="list-action" disabled={!list.canShowMore} reasonSlot disabledReason={t("common.loadingRows")} onClick={() => void apps.more()}>{t("apps.more")}</Button> : null}
+      {list.next !== undefined ? <Button variant="list-action" {...continuationControl(list.readBlock, t("common.loadingRows"), undefined)} onClick={() => void apps.more()}>{t("apps.more")}</Button> : null}
     </div>
   );
 }

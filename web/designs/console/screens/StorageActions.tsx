@@ -198,7 +198,7 @@ export function StorageIndexReviewView({ port, catalogue }: { port: ReviewPort; 
     {catalogue.error && <Notice tone="bad">{catalogue.error.message}</Notice>}
     {facts && <>
       {facts.truncated || facts.spaces.length < facts.spacesTotal ? <p>{t("storage.cleanupIndexPartial")}</p> : spaces.length === 0 && <p>{t("storage.cleanupNoIndexes")}</p>}
-      {spaces.map(space => <Button key={space.id} variant="ghost" aria-pressed={current?.request.action.kind === "remove" && current.request.action.space === space.id} disabled={!!attempt} onClick={() => select({ kind: "remove", space: space.id })}>{space.model ? `${space.model} (${space.id})` : space.id}</Button>)}
+      {spaces.map(space => <Button key={space.id} variant="plain" aria-pressed={current?.request.action.kind === "remove" && current.request.action.space === space.id} disabled={!!attempt} onClick={() => select({ kind: "remove", space: space.id })}>{space.model ? `${space.model} (${space.id})` : space.id}</Button>)}
       <Button variant="ghost" disabled={!!attempt} onClick={() => select({ kind: "run" })}>{t("storage.cleanupIndexShrink")}</Button>
       <Button variant="ghost" disabled={!!attempt} onClick={() => select({ kind: "revert" })}>{t("storage.cleanupIndexRevert")}</Button>
     </>}

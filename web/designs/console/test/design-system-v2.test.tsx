@@ -20,9 +20,9 @@ const mount = (node: preact.ComponentChild) => {
 };
 afterEach(() => { render(null, host); host.remove(); });
 
-it("names button variants by action strength with outline as the default", () => {
-  const root = mount(<><Button>Cancel</Button><Button variant="ghost">Refresh</Button><Button variant="primary">Save</Button><Button variant="ghost">Undo</Button></>);
-  expect([...root.querySelectorAll("button")].map((b) => b.className)).toEqual(["btn", "btn btn-ghost", "btn btn-primary", "btn btn-ghost"]);
+it("names button variants by action strength with outline as the default; the Text action look comes from the variant", () => {
+  const root = mount(<><Button>Cancel</Button><Button variant="ghost">Refresh</Button><Button variant="primary">Save</Button><Button variant="ghost" icon label="Undo">U</Button><Button variant="plain">Sort</Button></>);
+  expect([...root.querySelectorAll("button")].map((b) => b.className)).toEqual(["btn", "btn btn-ghost btn-text", "btn btn-primary", "btn btn-ghost btn-icon", "btn btn-plain btn-ghost"]);
 });
 
 it("keeps ButtonGroup a labelled group of pressed buttons", () => {

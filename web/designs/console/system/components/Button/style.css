@@ -8,9 +8,10 @@
 .btn-ghost:hover,.btn-ghost:focus-visible,.btn-ghost[aria-haspopup][aria-expanded=true]{background:var(--hover)}
 .btn-ghost:is(:disabled,[aria-disabled="true"]){background:transparent}
 .btn-ghost.btn-icon .i{color:var(--muted)}
-/* A words-only action is accent text at rest and muted while blocked or running (Studio issue 624). */
-.btn-ghost:not(.btn-icon,.btn-picker-value,:has(.i)){color:var(--accent)}
-.btn-ghost:not(.btn-icon,.btn-picker-value,:has(.i)):is(:disabled,[aria-disabled="true"]){color:var(--muted)}
+/* A Text action (`ghost` without `icon`) is accent text at rest and muted while blocked or running; `plain` keeps the
+   owner's look for controls that are not actions (Studio issue 624). */
+.btn-text{color:var(--accent)}
+.btn-text:is(:disabled,[aria-disabled="true"]){color:var(--muted)}
 .btn.btn-retry{gap:var(--space-4);color:var(--accent)}
 .btn.btn-retry:is(:disabled,[aria-disabled="true"]){color:var(--muted)}
 @container app (max-width:899px){

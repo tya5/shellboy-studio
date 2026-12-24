@@ -19,7 +19,7 @@ export function DataTable({ caption, columns, rows, flat, centerRows, compact, c
         <thead>
           <tr>
             {columns.map((c, i) => (
-              <th key={i} scope="col" class={c.numeric ? "num" : undefined} aria-sort={c.sort}>{c.onSort ? <Button variant="ghost" onClick={c.onSort}>{c.label}{c.sort ? <span aria-hidden="true">{c.sort === "ascending" ? " ↑" : " ↓"}</span> : null}</Button> : c.label}</th>
+              <th key={i} scope="col" class={c.numeric ? "num" : undefined} aria-sort={c.sort}>{c.onSort ? <Button variant="plain" onClick={c.onSort}>{c.label}{c.sort ? <span aria-hidden="true">{c.sort === "ascending" ? " ↑" : " ↓"}</span> : null}</Button> : c.label}</th>
             ))}
           </tr>
         </thead>

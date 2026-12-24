@@ -98,7 +98,7 @@ export function CorePathPickerView({ view, onIntent, returnFocus, onResultKeyDow
     table={{ onKeyDown: onResultKeyDown, controls: <>
       {suggestions.length ? <section data-picker-suggestions aria-labelledby={suggestionLabelId}>
         <div class="muted caption" id={suggestionLabelId}>{t("picker.suggestions")}</div>
-        <div data-picker-completions ref={completionList} onFocusOut={endEdit}>{suggestions.map(row => <Button key={row.path} variant="ghost"
+        <div data-picker-completions ref={completionList} onFocusOut={endEdit}>{suggestions.map(row => <Button key={row.path} variant="plain"
           onMouseDown={event => event.preventDefault()} onClick={() => { focusAddress(); browse(row.path); }}>{row.path}</Button>)}</div>
       </section> : null}
       <div data-picker-controls>

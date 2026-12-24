@@ -14,7 +14,7 @@ export function ChildrenChip(p: ChildrenChipProps) {
     ? <span class="children-chip-spinner" data-child-loading="" aria-hidden="true"><StatusMark status="running" label="" word={false} /></span>
     : <Icon role="thread.children" size="small" />;
   return <Tooltip label={label}><span class="children-chip" data-urgency={p.urgency}>
-    {p.onToggle ? <Button variant="ghost" aria-expanded={p.open} aria-label={label} onClick={() => p.onToggle?.(!p.open)}>{parts}</Button>
+    {p.onToggle ? <Button variant="plain" aria-expanded={p.open} aria-label={label} onClick={() => p.onToggle?.(!p.open)}>{parts}</Button>
       : <span class="children-chip-count" role="img" aria-label={label}>{parts}</span>}
   </span></Tooltip>;
 }

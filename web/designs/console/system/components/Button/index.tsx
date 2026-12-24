@@ -3,7 +3,7 @@ import { Icon, type IconRole } from "../Icon";
 import { Tooltip } from "../Tooltip";
 import type { ComponentChildren, JSX, Ref } from "preact";
 
-type Variant = "outline" | "primary" | "ghost" | "list-action" | "retry" | "warn" | "stop" | "stop-confirm" | "picker-value";
+type Variant = "outline" | "primary" | "ghost" | "plain" | "list-action" | "retry" | "warn" | "stop" | "stop-confirm" | "picker-value";
 
 type SharedProps = {
   /** Icon only: `label` becomes the accessible name. */
@@ -47,7 +47,7 @@ type LinkProps = SharedProps & Omit<JSX.AnchorHTMLAttributes<HTMLAnchorElement>,
 };
 
 function buttonClass(variant: Variant, icon: boolean | undefined, panelLink: boolean | undefined, customClass: JSX.ButtonHTMLAttributes<HTMLButtonElement>["class"], compactIcon = false) {
-  return ["btn", variant !== "outline" ? `btn-${variant}` : "", variant === "picker-value" || variant === "retry" ? "btn-ghost" : "", icon ? "btn-icon" : "", icon && compactIcon ? "btn-icon-compact" : "", panelLink ? "btn-panel-link" : "", customClass].filter(Boolean).join(" ");
+  return ["btn", variant !== "outline" ? `btn-${variant}` : "", variant === "picker-value" || variant === "retry" || variant === "plain" ? "btn-ghost" : "", variant === "ghost" && !icon ? "btn-text" : "", icon ? "btn-icon" : "", icon && compactIcon ? "btn-icon-compact" : "", panelLink ? "btn-panel-link" : "", customClass].filter(Boolean).join(" ");
 }
 
 export function Button(props: ActionProps | LinkProps) {

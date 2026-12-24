@@ -51,19 +51,32 @@ function conditionsOf(node, element) {
   return found;
 }
 
+/** The variant the Button takes when its label is shown: each conditional of the variant is resolved by the same
+ * condition around the label (`variant={a ? "list-action" : b ? "retry" : "ghost"}` with `t(a ? … : b ? retry : …)`). */
 function variantIsRetry(element, label) {
   const variant = variantOf(element);
   if (!variant) return false;
   if (ts.isStringLiteral(variant)) return variant.text === 'retry';
   if (!ts.isJsxExpression(variant) || !variant.expression) return false;
-  const expression = variant.expression;
-  if (ts.isStringLiteral(expression)) return expression.text === 'retry';
-  if (!ts.isConditionalExpression(expression)) return false;
-  const condition = expression.condition.getText();
-  const branch = conditionsOf(label, element).find(([text]) => text === condition);
-  if (!branch) return false;
-  const chosen = branch[1] ? expression.whenTrue : expression.whenFalse;
-  return ts.isStringLiteral(chosen) && chosen.text === 'retry';
+  const conditions = conditionsOf(label, element);
+  let expression = variant.expression;
+  while (ts.isParenthesizedExpression(expression)) expression = expression.expression;
+  while (ts.isConditionalExpression(expression)) {
+    const condition = expression.condition.getText();
+    const branch = conditions.find(([text]) => text === condition);
+    if (!branch) return false;
+    expression = branch[1] ? expression.whenTrue : expression.whenFalse;
+    while (ts.isParenthesizedExpression(expression)) expression = expression.expression;
+  }
+  return ts.isStringLiteral(expression) && expression.text === 'retry';
+}
+
+/** The string-literal keys a call's first argument can take, through nested conditionals (`t(a ? "x" : "y")`). */
+function literalBranches(node) {
+  while (ts.isParenthesizedExpression(node)) node = node.expression;
+  if (ts.isStringLiteral(node)) return [node];
+  if (ts.isConditionalExpression(node)) return [...literalBranches(node.whenTrue), ...literalBranches(node.whenFalse)];
+  return [];
 }
 
 function enclosingButtonChild(node) {
@@ -88,14 +101,15 @@ function heldByRetryName(node) {
 export function retryVariantProblems(file, path, keys) {
   const issues = [];
   const line = node => file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1;
+  const check = (node, label, call) => {
+    const button = enclosingButtonChild(node);
+    if (button) { if (!variantIsRetry(button, node)) issues.push(`${path}:${line(node)}: the Retry label ${label} is drawn by a Button without variant="retry"`); }
+    else if (call && !heldByRetryName(node)) issues.push(`${path}:${line(node)}: the Retry label ${label} is outside a Button and not held by a retry name`);
+  };
   const visit = node => {
-    const label = ts.isCallExpression(node) && node.arguments[0] && ts.isStringLiteral(node.arguments[0]) && keys.has(node.arguments[0].text) ? node.arguments[0].text
-      : namedValue(node) && retryName(nameOf(node) ?? '') ? nameOf(node) : undefined;
-    if (label) {
-      const button = enclosingButtonChild(node);
-      if (button) { if (!variantIsRetry(button, node)) issues.push(`${path}:${line(node)}: the Retry label ${label} is drawn by a Button without variant="retry"`); }
-      else if (ts.isCallExpression(node) && !heldByRetryName(node)) issues.push(`${path}:${line(node)}: the Retry label ${label} is outside a Button and not held by a retry name`);
-    }
+    if (ts.isCallExpression(node) && node.arguments[0])
+      for (const key of literalBranches(node.arguments[0])) if (keys.has(key.text)) check(key, key.text, true);
+    if (namedValue(node) && retryName(nameOf(node) ?? '')) check(node, nameOf(node), false);
     ts.forEachChild(node, visit);
   };
   visit(file);

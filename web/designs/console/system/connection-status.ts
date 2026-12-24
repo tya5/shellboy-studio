@@ -24,6 +24,17 @@ export function blocked<K extends string>(reason: K | undefined, t: (key: K) => 
 }
 
 /**
+ * A list continuation's admission as control props (Studio issue 624): while its list's own read runs (a page or a
+ * refresh, `pageContinuationBlock` "busy") it is busy, the read's words only its description; a lost connection names
+ * the status bar's connection status where there is one. Nothing is shown under it in either case.
+ */
+export function continuationControl(block: "unavailable" | "busy" | undefined, readingWords: string, status: string | undefined): { disabled: boolean; busy?: string; blockedBy?: string } {
+  if (block === "busy") return { disabled: false, busy: readingWords };
+  if (block === "unavailable") return status ? { disabled: true, blockedBy: status } : { disabled: true };
+  return { disabled: false };
+}
+
+/**
  * What a control (Button, Switch, composer Send and picker, a sheet's button) gets for a blocked action: blocked only by
  * the lost connection, it is described by the status bar's connection status with no words and keeps its focus; on a
  * page without that status (Rescue) it keeps the words. Blocked by its own running action, it is busy: the words are

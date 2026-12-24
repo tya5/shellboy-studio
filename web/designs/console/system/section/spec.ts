@@ -23,7 +23,8 @@ type Invoke = { readonly run: (opener: HTMLElement | null) => void; readonly hre
  * `blockedBy: "connection"`: blocked only because the connection is lost; the control keeps its place and names the
  * status bar's connection status instead of a reason (Studio issue 603).
  */
-type ConnectionBlock = { readonly blockedBy?: "connection" };
+/** Set by `blocked()`: only the lost connection blocks it, or its own action runs (Studio issues 603, 624). */
+type ConnectionBlock = { readonly blockedBy?: "connection"; readonly pending?: true };
 export type IconActionSpec = ConnectionBlock & { readonly kind: "icon"; readonly icon: IconRole; readonly label: string; readonly disabled?: boolean; readonly disabledReason?: string; readonly run: (opener?: HTMLButtonElement) => void };
 type SwitchSpec = ConnectionBlock & { readonly kind: "switch"; readonly on: boolean; readonly label: string; readonly describedBy?: string; readonly disabled?: boolean; readonly disabledReason?: string; readonly change: (on: boolean) => void };
 type MenuEntrySpec = { readonly id: string; readonly label: string; readonly icon: IconRole; readonly destructive?: boolean; readonly modalHandoff?: boolean; readonly disabled?: boolean; readonly disabledReason?: string } & Invoke;
