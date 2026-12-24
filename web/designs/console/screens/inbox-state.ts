@@ -1,16 +1,12 @@
 import { formatAge } from "../../../ui-core/src/format";
 import type { OwnerScope } from "../../../ui-core/src/owner-connection";
-import { answerErrorPointer } from "../../../data/src/typed-answer";
 import type { PendingAdapter } from "../../../ui-core/src/pending";
 
-type Answer = Awaited<ReturnType<PendingAdapter["answer"]>>;
 export type InboxAction =
   | { type: "answer"; id: string; input: Parameters<PendingAdapter["answer"]>[1] }
-  | { type: "cancel"; id: string }
-  | { type: "recover"; id: string; withdraw: boolean };
-export type InboxIntent = InboxAction | { type: "pick" | "discard"; id: string }
-  | { type: "moreHuman" | "retryHuman" | "moreRecipients" } | { type: "moreGroup"; name: string };
-type Request = { action: InboxAction };
+  | { type: "cancel"; id: string };
+export type InboxIntent = InboxAction | { type: "pick"; id: string }
+  | { type: "moreHuman" | "retryHuman" | "retryHandoff" | "moreRecipients" } | { type: "moreGroup"; name: string };
 export type InboxState = {
   owner?: OwnerScope;
   /** The data directory of the owner whose questions are shown (Studio issue 590). */
@@ -18,26 +14,22 @@ export type InboxState = {
   picked?: string | undefined;
   current?: string | undefined;
   targetStatus?: TargetStatus | undefined;
-  request?: Request | undefined;
-  failure?: { id: string; kind: "work.cancelFailed" | "inbox.answerFailed"; error: Extract<Answer, { ok: false }>["error"]; field: string | undefined } | undefined;
 };
 type TargetStatus = "loading" | "partial" | "failed" | "unavailable";
 type TargetRead = { id: string; humanIds: readonly string[]; status: TargetStatus };
-type Event = { type: "visible"; ids: readonly string[]; target?: TargetRead | undefined } | { type: "pick"; id: string }
-  | { type: "start"; action: InboxAction } | { type: "result"; request: Request; result: Answer | undefined }
-  | { type: "discard" };
+type Event = { type: "visible"; ids: readonly string[]; target?: TargetRead | undefined } | { type: "pick"; id: string };
 
 export function inboxAges(items: readonly { id: string; askedAt?: string | undefined }[], now: number) {
   return new Map(items.map(item => [item.id, formatAge(item.askedAt, now) ?? ""]));
 }
 
 /**
- * An owner change ends the request and its failure; the person's pick and the question they are answering stay
- * with their row (Studio issue 590). Only another data directory starts over.
+ * The person's pick and the question they are answering stay with their row over an owner change (Studio issue 590).
+ * Only another data directory starts over. A question's send and its failure belong to the question (`PendingAdapter`).
  */
 export function transitionInbox(previous: InboxState, owner: OwnerScope, directory: string | undefined, event: Event): InboxState {
   const state = previous.owner === owner ? previous
-    : previous.owner !== undefined && previous.directory === directory ? { ...previous, owner, request: undefined, failure: undefined }
+    : previous.owner !== undefined && previous.directory === directory ? { ...previous, owner }
     : { owner, directory };
   switch (event.type) {
     case "visible": {
@@ -52,25 +44,12 @@ export function transitionInbox(previous: InboxState, owner: OwnerScope, directo
       return current === state.current && state.targetStatus === undefined ? state : { ...state, current, targetStatus: undefined };
     }
     case "pick": return { ...state, picked: event.id };
-    case "start": return state.request ? state : { ...state, request: { action: event.action }, failure: undefined };
-    case "discard": return { ...state, failure: undefined };
-    case "result": {
-      if (state.request !== event.request) return state;
-      const { action } = event.request;
-      const failure = event.result && !event.result.ok ? {
-        id: action.id,
-        kind: action.type === "cancel" || action.type === "recover" && action.withdraw ? "work.cancelFailed" as const : "inbox.answerFailed" as const,
-        error: event.result.error, field: answerErrorPointer(event.result.error),
-      } : undefined;
-      return { ...state, request: undefined, failure };
-    }
   }
 }
 
-export function dispatchInboxAction(sink: Pick<PendingAdapter, "answer" | "cancel" | "recover">, action: InboxAction) {
+export function dispatchInboxAction(sink: Pick<PendingAdapter, "answer" | "cancel">, action: InboxAction) {
   switch (action.type) {
     case "answer": return sink.answer(action.id, action.input);
     case "cancel": return sink.cancel?.(action.id);
-    case "recover": return sink.recover?.(action.id);
   }
 }

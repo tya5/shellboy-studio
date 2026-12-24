@@ -1204,7 +1204,7 @@ export class Operations {
   callLayoutApp(context: ThreadContext, name: string, session: string, op: string, args: unknown, read: ReadOptions): Promise<ThreadReadOutcome<Record<string, unknown>>> {
     return this.read("apps.call", { name, op, args, embedded_session: session }, outcomeDecoder(decodeRecord), read, context);
   }
-  async mutationReceipt<T>(operationId: string, decode: Decoder<T>, atomic = false): Promise<Outcome<T>> {
+  async mutationReceipt<T>(operationId: string, decode: Decoder<T>): Promise<Outcome<T>> {
     const found = await this.operationGet(operationId);
     if (!found.ok) return { ...found, operationId };
     const receipt = found.value;
@@ -1217,19 +1217,17 @@ export class Operations {
       if (receipt.state === "completed" && saved.error == null && Object.hasOwn(saved, "result")) {
         return { ...outcomeDecoder(decode)(saved.result), operationId };
       }
-      // For atomic database mutations, a saved terminal failure proves no commit.
-      if (atomic && receipt.state === "failed" && saved.result == null && isObject(saved.error)
+      // Every receipt read here is of an atomic database mutation: a saved terminal failure proves no commit.
+      if (receipt.state === "failed" && saved.result == null && isObject(saved.error)
         && typeof saved.error.code === "string" && typeof saved.error.message === "string") {
         return { ok: false, error: { kind: "not_applied", message: saved.error.message }, operationId };
       }
     }
     return { ok: false, error: { kind: "invalid_response", message: "Receipt does not prove a completed mutation" }, operationId };
   }
-  forkReceipt(id: string) { return this.mutationReceipt(id, decodeDetails, true); }
-  rewindReceipt(id: string, args: ThreadRewindArgs) { return this.mutationReceipt(id, decodeRewind(args), true); }
-  sendReceipt(id: string, threadId: string) { return this.mutationReceipt(id, decodeSendFor(threadId), true); }
-  replyReceipt(id: string, messageId: string) { return this.mutationReceipt(id, decodeReplyFor(messageId)); }
-  cancelReceipt(id: string, messageId: string) { return this.mutationReceipt(id, decodeCancelFor(messageId)); }
+  forkReceipt(id: string) { return this.mutationReceipt(id, decodeDetails); }
+  rewindReceipt(id: string, args: ThreadRewindArgs) { return this.mutationReceipt(id, decodeRewind(args)); }
+  sendReceipt(id: string, threadId: string) { return this.mutationReceipt(id, decodeSendFor(threadId)); }
   operationGet(operationId: string): Promise<AdmittedRead<OperationReceiptDetails, OwnerReadProvenance>> {
     return this.read("operation.get", { operation_id: operationId }, outcomeDecoder(decodeOperationReceipt(operationId)), undefined, undefined);
   }

@@ -45,7 +45,8 @@ it('submits native typed fields to the fixture owner and locates the returned fi
     await act(async () => { form.querySelector<HTMLButtonElement>('button[type=submit]')!.click(); });
     const submitted = t.calls('message.reply').at(-1)!;
     expect(submitted.args).toMatchObject({ message_id: question.message_id, action: 'accept', answer: { 'a/b': 'edited', count: 1, amount: 1e20, day: '2026-12-04', email: 'person@example', options: ['one', 'two'] } });
-    await act(async () => { t.ownerError(submitted.id, 'invalid_argument', 'Owner rejected this name', { field: '/a~1b', keyword: 'minLength' }); await flush(); });
+    // The refused question waits for the read its reply starts; the page that lists it frees it again (Studio issue 602).
+    await act(async () => { t.ownerError(submitted.id, 'invalid_argument', 'Owner rejected this name', { field: '/a~1b', keyword: 'minLength' }); await settle(t, db); });
     const input = form.querySelector<HTMLInputElement>('input[aria-invalid=true]')!;
     expect(input.value).toBe('edited');
     expect(count?.value).toBe('1.00000000000000001');
@@ -233,4 +234,31 @@ it('keeps the focus and sends nothing from a blocked typed question over a Core 
     expect(asked).toHaveBeenCalledTimes(1);
     expect(replies()).toHaveLength(1);
   } finally { render(null, host); host.remove(); model.dispose(); data.stop(); }
+});
+
+it('keeps typed fields editable and focused over a disconnect, blocking only its actions (Studio issue 602)', async () => {
+  const question = pendingReply('form', 'lead', { kind: 'name', name: 'human' }, 'Choose');
+  question.answer_schema = { type: 'object', properties: {
+    name: { type: 'string', title: 'Name' },
+    notify: { type: 'boolean', title: 'Notify' },
+    pick: { type: 'string', oneOf: [{ const: 'keep', title: 'Keep' }, { const: 'drop', title: 'Drop' }] },
+  } };
+  const { model, t, db } = await fixtureModel({ route: 'inbox', realPending: true, configure: db => { db.replies = [question]; } });
+  const host = document.createElement('div'); document.body.append(host);
+  try {
+    await act(async () => { render(<Inbox model={model} owners={undefined} />, host); await settle(t, db); });
+    const form = host.querySelector('form')!;
+    const name = form.querySelector<HTMLInputElement>('input[type=text]')!;
+    name.focus();
+    name.value = 'half'; name.dispatchEvent(new Event('input', { bubbles: true }));
+    const blocked = (label: string) => [...form.querySelectorAll('button')].find(b => b.textContent?.trim() === label)?.getAttribute('aria-disabled') === 'true';
+    expect(blocked(model.t.value('inbox.answerResume'))).toBe(false);
+    act(() => { t.drop(); });
+    expect(host.querySelector('form')).toBe(form);
+    expect(document.activeElement).toBe(name);
+    expect(name.value).toBe('half');
+    for (const field of form.querySelectorAll<HTMLInputElement>('input')) expect(field.disabled).toBe(false);
+    expect(blocked(model.t.value('inbox.answerResume'))).toBe(true);
+    expect(blocked(model.t.value('inbox.decline'))).toBe(true);
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); }
 });
