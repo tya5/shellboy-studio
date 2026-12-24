@@ -520,11 +520,20 @@ async fn ws_upgrade<O: Owner>(
         peer.map(|axum::Extension(axum::extract::ConnectInfo(addr))| addr),
         &headers,
     );
+    let enrolled_owner = crate::enrolled::hello_owner(&state, &headers);
     upgrade
         .max_message_size(ws::MAX_CLIENT_FRAME)
         .max_frame_size(ws::MAX_CLIENT_FRAME)
         .on_upgrade(move |socket: WebSocket| {
-            ws::session(socket, state, guard, owner_state, has_origin, local_reveal)
+            ws::session(
+                socket,
+                state,
+                guard,
+                owner_state,
+                has_origin,
+                local_reveal,
+                enrolled_owner,
+            )
         })
 }
 
@@ -574,7 +583,9 @@ async fn rescue_ws<O: Owner>(
     upgrade
         .max_message_size(ws::MAX_CLIENT_FRAME)
         .max_frame_size(ws::MAX_CLIENT_FRAME)
-        .on_upgrade(move |socket| ws::session(socket, state, guard, owner_state, false, false))
+        .on_upgrade(move |socket| {
+            ws::session(socket, state, guard, owner_state, false, false, None)
+        })
 }
 
 /// Run the bridge until `cancel` fires: the HTTP server and the one `events.wait` loop.

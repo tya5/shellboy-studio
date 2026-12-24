@@ -15,6 +15,6 @@ A ghost disclosure button the width of the sidebar: the chevron (`group.expand` 
 
 ## When it shows
 
-`OwnerSection` is its only user. It draws the level only when a remote owner is enrolled, a fact of the bridge's enrolment list. Loading, reconnecting or an offline enrolled Studio never adds or removes it; an offline enrolled Studio keeps its row with no new mark, and its existing note shows inside when opened. Until the enrolment list has answered, this Studio's list waits, so its first paint already has its final form. With no level, this Studio's list is always open, whatever an earlier fold was.
+`OwnerSection` is its only user. It draws the level only when a remote owner is enrolled, a fact the bridge's `hello` frame carries (`enrolled_owner`, a launch setting of the bridge; it changes only when the bridge restarts). Loading, reconnecting or an offline enrolled Studio never adds or removes it; an offline enrolled Studio keeps its row with no new mark, and its existing note shows inside when opened. No Thread row can be read before the `hello`, so until then the list's Loading status stands in this Studio's place, without bands or a level; the bands and, if enrolled, the level arrive together. A reconnect with the same value changes nothing. With no level, this Studio's list is always open, whatever an earlier fold was.
 
 Styles: style.css in this directory

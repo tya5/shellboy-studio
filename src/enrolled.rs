@@ -123,7 +123,6 @@ pub(crate) fn routes<O: Owner>(
     }
     if enrolled.upstream.is_some() {
         router = router
-            .route("/enrolled-read/owner", post(owner::<O>))
             .route(
                 "/enrolled-read/history",
                 post(history::<O>).layer(DefaultBodyLimit::max(4096)),
@@ -479,15 +478,12 @@ async fn thread_list<O: Owner>(
     relay_read::<O, ThreadListPage>(&state, &headers, READ, &request, |_| true).await
 }
 
-async fn owner<O: Owner>(
-    State(state): State<AppState<O>>,
-    headers: HeaderMap,
-) -> Result<Response, StatusCode> {
-    person(&state, &headers)?;
-    let upstream = state.enrolled.upstream.as_ref().expect("upstream route");
-    Ok(json_response(
-        serde_json::json!({"owner": upstream.origin.origin().ascii_serialization()}),
-    ))
+/// The enrolled Studio named in this browser session's `hello` (Studio #600): only where the enrolled reads
+/// admit the person (authentication on, live session), so the page never shows an owner it cannot read.
+pub(crate) fn hello_owner<O>(state: &AppState<O>, headers: &HeaderMap) -> Option<String> {
+    let upstream = state.enrolled.upstream.as_ref()?;
+    person(state, headers).ok()?;
+    Some(upstream.origin.origin().ascii_serialization())
 }
 
 async fn history<O: Owner>(

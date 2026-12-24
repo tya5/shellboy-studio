@@ -32,7 +32,8 @@ describe("store session transitions", () => {
 
   it("keeps durable bridge facts and retained Sidebar identity across a socket gap, not session status", () => {
     const hello = sessionLifecycle(initSession(), { kind: "hello", frame: { t: "hello", bridge_version: "test", listen: "fixture", data_dir: "/fixture",
-      desktop: true, core_management: true, path_browse: "available", owner: owner("i1") } }).state;
+      desktop: true, core_management: true, path_browse: "available", enrolled_owner: "https://enrolled.example", owner: owner("i1") } }).state;
+    expect(initSession().enrolledOwner).toBeUndefined();
     const admitted = after(hello,
       { kind: "frame", frame: { t: "launcher_diagnostic", message: "setup failed" } },
       { kind: "frame", frame: { t: "error", error: { code: "invalid_watch", message: "too many" } } },
@@ -42,7 +43,7 @@ describe("store session transitions", () => {
     const closed = sessionLifecycle(admitted, { kind: "closed" }).state;
     expect(closed).toMatchObject({ owner: { state: "unknown" }, sidebarOwner: "i1", desktop: false,
       coreManagement: false, desktopDiagnostic: null, bridgeVersion: "test", listen: "fixture", dataDir: "/fixture",
-      pathBrowse: "available", bridgeError: { code: "invalid_watch", message: "too many" },
+      pathBrowse: "available", enrolledOwner: "https://enrolled.example", bridgeError: { code: "invalid_watch", message: "too many" },
       invalidFrames: { count: 1, last: "unknown frame" } });
     expect(ownerIdentityChange(closed, owner("i1"), "/fixture")).toBeUndefined();
     expect(ownerIdentityChange(closed, owner("i2"), "/fixture")).toBe("replaced");

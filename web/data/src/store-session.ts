@@ -32,6 +32,8 @@ export type SessionState = {
   startupStage: StartupStage | null;
   pathBrowse: PathBrowse | undefined;
   localReveal: boolean;
+  /** The enrolled Studio named by the bridge's hello: `undefined` before the first hello, `null` when none (Studio issue 600). A launch fact, kept over a closed socket. */
+  enrolledOwner?: string | null;
   coreManagement: boolean;
   bundledServicesVersion?: string;
   bridgeVersion?: string;
@@ -139,6 +141,7 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
       const identity = ownerIdentityChange(state, owner, dataDir);
       const startup = frame.t === "hello" ? {
         desktop: frame.desktop === true, pathBrowse: frame.path_browse, localReveal: frame.local_reveal === true,
+        enrolledOwner: typeof frame.enrolled_owner === "string" ? frame.enrolled_owner : null,
         coreManagement: frame.core_management === true, bridgeVersion: frame.bridge_version,
         bundledServicesVersion: frame.bundled_services_version, dataDir,
         listen: typeof frame.listen === "string" ? frame.listen : undefined,
