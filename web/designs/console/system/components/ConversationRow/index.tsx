@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { useId, useLayoutEffect, useRef } from "preact/hooks";
 import { ConversationCharacter, type CharacterTone } from "../ConversationCharacter";
 import { Button, IconButton } from "../Button";
 import { Icon, type IconRole } from "../Icon";
@@ -26,9 +26,15 @@ export function heldCharacter(count: number): RowCharacter {
   return count ? { name: "thinking", running: false, tone: "muted" } : { name: "neutral", running: false, tone: "muted" };
 }
 
-/** One action of the held row's action variant: its button, and its item when it goes into the row's overflow at phone width. */
-/** `reason`: standing words; alone they mean the action cannot be taken now (Button README, Studio issue 624). */
-export type RowAction = { key: string; label: string; icon: IconRole; variant: "warn" | "ghost"; run(): void; destructive?: boolean; reason?: string };
+/**
+ * One action of the action variant: its button, and its item when it goes into the row's overflow at phone width.
+ * `run` gets the control the person used (the button, or the overflow's trigger for an item). A `stop` action is the
+ * emergency Stop and never goes into the overflow (row-actions.md). A blocked action has the `unavailable` state and
+ * the reason the shared Tooltip describes it with.
+ */
+export type RowActions = { list: readonly RowAction[]; menuLabel: string; focusAfterMenu?: () => HTMLElement | null };
+export type RowAction = { key: string; label: string; icon: IconRole; variant: "warn" | "retry" | "ghost" | "stop"; run(opener: HTMLElement | null): void; destructive?: boolean;
+  state?: { kind: "unavailable" }; reason?: string };
 
 type RowProps = {
   kind: "status" | "held";
@@ -38,12 +44,11 @@ type RowProps = {
   text?: string | undefined;
   muted?: boolean;
   facts?: ComponentChildren;
-  actions?: ComponentChildren;
   /**
-   * The held row's actions. With three or more, phone width keeps the first visible and puts the rest in one row
-   * overflow, the destructive one last after a separator (row-actions.md, mixed-risk form; Studio issue 618).
+   * The row's actions. With three or more, phone width keeps the first and every Stop visible and puts the rest in one
+   * row overflow, the destructive one last after a separator (row-actions.md, mixed-risk form; Studio issues 618, 631).
    */
-  rowActions?: { list: readonly RowAction[]; menuLabel: string; focusAfterMenu?: () => HTMLElement | null };
+  rowActions?: RowActions;
   open?: { label: string; run(): void } | undefined;
   /** The whole row is the open target; it then takes no separate actions. A row with actions uses the action variant, same lanes. */
   whole?: boolean;
@@ -75,7 +80,7 @@ function rowText(text: string | undefined, word: string, muted: boolean | undefi
   return text ? { value: text, muted, word: false } : { value: word || undefined, muted: true, word: !!word };
 }
 
-function ActionRow({ kind, character, word, text, muted, facts, actions, rowActions, open }: RowProps) {
+function ActionRow({ kind, character, word, text, muted, facts, rowActions, open }: RowProps) {
   const shown = rowText(text, word, muted);
   return <div class={`conversation-line conversation-${kind}`} data-conversation-row={kind} data-row-variant="action">
     <Lead><Tooltip label={word || undefined}>
@@ -86,22 +91,23 @@ function ActionRow({ kind, character, word, text, muted, facts, actions, rowActi
         data-state-word={shown.word ? "" : undefined} aria-hidden={shown.word ? true : undefined}>{shown.value}</span></Tooltip>
       <span class="conversation-status-facts">{facts}</span>
     </span>
-    {rowActions?.list.length ? <RowActions {...rowActions} /> : actions ? <span class="conversation-line-actions">{actions}</span> : null}
+    {rowActions?.list.length ? <RowActionList {...rowActions} /> : null}
     {open ? <Trail><IconButton glyph="list.openDetail" label={open.label} onClick={open.run} /></Trail> : null}
   </div>;
 }
 
 /**
- * Every action is a button; with three or more the row also owns the overflow that holds the second and later ones.
- * style.css shows the overflow instead of those buttons at phone width only. A menu item runs exactly its button's action.
+ * Every action is a button; with three or more the row also owns the overflow that holds the second and later ones,
+ * except Stop. style.css shows the overflow instead of those buttons at phone width only. A menu item runs exactly its
+ * button's action.
  * When the overflow leaves while open (the row or its actions changed), focus goes where the screen says.
  */
-function RowActions({ list, menuLabel, focusAfterMenu }: NonNullable<RowProps["rowActions"]>) {
-  const overflow = list.length >= 3 ? list.slice(1) : [];
+function RowActionList({ list, menuLabel, focusAfterMenu }: RowActions) {
+  const overflow = list.length >= 3 ? list.slice(1).filter(action => action.variant !== "stop") : [];
   const entries: MenuEntry[] = overflow.flatMap(action => [
     ...(action.destructive ? [{ key: `${action.key}-separator`, separator: true as const }] : []),
-    { key: action.key, label: action.label, icon: action.icon, onSelect: () => action.run(),
-      ...(action.destructive && { destructive: true }), ...(action.reason && { disabled: true, disabledReason: action.reason }) },
+    { key: action.key, label: action.label, icon: action.icon, onSelect: (opener: HTMLElement | null) => action.run(opener),
+      ...(action.destructive && { destructive: true }), ...(action.state?.kind === "unavailable" && { disabled: true, disabledReason: action.reason }) },
   ]);
   const menu = useRowMenu(overflow.length ? { label: menuLabel, entries } : undefined);
   const open = useRef(false);
@@ -112,13 +118,22 @@ function RowActions({ list, menuLabel, focusAfterMenu }: NonNullable<RowProps["r
     if (open.current) void returnFocusAfterCommit(() => placeFocus.current?.() ?? null);
   }, [overflow.length > 0]);
   return <span class="conversation-line-actions" data-row-menu-owner={overflow.length ? "" : undefined} data-row-overflow={overflow.length ? "" : undefined}>
-    {list.map(action => <span key={action.key} class="conversation-line-action">
-      {action.variant === "ghost"
-        ? <Button variant="ghost" reason={action.reason} reasonSlot={!!action.reason} onClick={() => action.run()}>{action.label}</Button>
-        : <Button variant="warn" reason={action.reason} reasonSlot={!!action.reason} onClick={() => action.run()}>{action.label}</Button>}
+    {list.map(action => <span key={action.key} class="conversation-line-action" data-row-overflowed={overflow.includes(action) ? "" : undefined}>
+      <RowActionButton action={action} />
     </span>)}
     <RowMenuTrigger menu={menu} /><RowMenu menu={menu} />
   </span>;
+}
+
+/** One form for a blocked action, in every row: the button stays in place, blocked, described by the shared Tooltip. */
+function RowActionButton({ action }: { action: RowAction }) {
+  const reason = useId();
+  const blocked = action.state?.kind === "unavailable";
+  const state = blocked ? { kind: "unavailable" as const, by: action.reason ? reason : undefined } : undefined;
+  const run = (event: { currentTarget: HTMLButtonElement }) => action.run(event.currentTarget);
+  const button = action.variant === "ghost" ? <Button variant="ghost" state={state} onClick={run}>{action.label}</Button>
+    : <Button variant={action.variant} state={state} onClick={run}>{action.label}</Button>;
+  return blocked ? <Tooltip label={action.reason} descriptionId={action.reason ? reason : undefined}>{button}</Tooltip> : button;
 }
 
 function NavigationRow({ kind, character, word, text, muted, facts, open }: RowProps & { open: NonNullable<RowProps["open"]> }) {

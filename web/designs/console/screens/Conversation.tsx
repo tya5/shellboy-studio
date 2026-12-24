@@ -86,6 +86,7 @@ import { RequestParties, type RequestParty } from "../system/components/RequestP
 import { StatusMark } from "../system/components/StatusMark";
 import { SummaryStrip } from "../system/components/SummaryStrip";
 import { Tooltip } from "../system/components/Tooltip";
+import type { RowAction, RowActions } from "../system/components/ConversationRow";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { OutputLimitNotice as OutputLimitNoticeRow } from "../system/components/OutputLimitNotice";
 import { ownSendRow } from "../../../ui-core/src/own-send-presentation";
@@ -412,10 +413,21 @@ export function ConversationStatus({ model, openWork }: { model: AppModel; openW
   const row = model.selectedRow.value;
   const recovery = model.recovery.value;
   const t = model.t.value;
-  return <ConversationStatusView t={t} lang={model.lang.value} activity={row?.summary.activity} status={row?.status}
-    interruptedByShutdown={row?.summary.latest_run_stop_reason === "app_shutdown"} work={model.work.value} clock={model.now}
-    recovery={recovery ? { reason: recovery.agentFailureReason ? t(`recovery.agentFailure.${recovery.agentFailureReason}`) : recovery.message ?? "",
-      actions: <RecoveryActions model={model} />, open: openWork } : undefined} openWork={openWork} />;
+  const stop = recovery?.stop;
+  // A confirmation belongs to one recovery Stop: when that Stop leaves or another takes its place, it goes, and a Run
+  // that comes back does not bring it back.
+  const stopKey = stop ? JSON.stringify([stop.ownerId, stop.runId]) : undefined;
+  const [stopTarget, setStopTarget] = useState<RunStopTarget>();
+  const [stopFor, setStopFor] = useState(stopKey);
+  if (stopFor !== stopKey) { setStopFor(stopKey); setStopTarget(undefined); }
+  return <>
+    <ConversationStatusView t={t} lang={model.lang.value} activity={row?.summary.activity} status={row?.status}
+      interruptedByShutdown={row?.summary.latest_run_stop_reason === "app_shutdown"} work={model.work.value} clock={model.now}
+      recovery={recovery ? { reason: recovery.agentFailureReason ? t(`recovery.agentFailure.${recovery.agentFailureReason}`) : recovery.message ?? "",
+        actions: recoveryActions(model, recovery, setStopTarget), open: openWork } : undefined} openWork={openWork} />
+    {stopTarget && stop && stopFor === stopKey
+      ? <RunStopConfirmation model={model} target={stopTarget} close={() => setStopTarget(undefined)} confirm={() => void model.stopRecovery(stop)} /> : null}
+  </>;
 }
 
 function ConversationHeld({ model, openWork }: { model: AppModel; openWork: () => void }) {
@@ -424,7 +436,7 @@ function ConversationHeld({ model, openWork }: { model: AppModel; openWork: () =
     send={ownSendRow(record, model.selectedId.value)} unconfirmedActions={record?.state === "unconfirmed" ? unconfirmedSendActions(model, record) : undefined} />;
 }
 
-type RunStopTarget = { runId: string; opener: HTMLElement };
+type RunStopTarget = { runId: string; opener: HTMLElement | null };
 
 function RunStopConfirmation({ model, target, close, confirm }: { model: AppModel; target: RunStopTarget; close: () => void; confirm: (runId: string) => void }) {
   const t = model.t.value;
@@ -438,27 +450,20 @@ function RunStopConfirmation({ model, target, close, confirm }: { model: AppMode
   </WorkSheet>;
 }
 
-function RecoveryStop({ model, action }: { model: AppModel; action: RecoveryRunTarget }) {
-  const [target, setTarget] = useState<RunStopTarget>();
-  return <>
-    <Button variant="stop" onClick={event => setTarget({ runId: action.runId, opener: event.currentTarget })}>{model.t.value("action.stop")}</Button>
-    {target ? <RunStopConfirmation model={model} target={target} close={() => setTarget(undefined)} confirm={() => void model.stopRecovery(action)} /> : null}
-  </>;
-}
-
-/** The recovery wait's actions in the status row; a blocked Retry keeps its reason in the shared Tooltip. */
-function RecoveryActions({ model }: { model: AppModel }) {
-  const recovery = model.recovery.value;
+/**
+ * The recovery wait's actions in the status row (#631): Retry (a blocked one keeps its reason in the shared Tooltip),
+ * Stop, which opens its confirmation from the control the person used, and Change model.
+ */
+function recoveryActions(model: AppModel, recovery: NonNullable<AppModel["recovery"]["value"]>, requestStop: (target: RunStopTarget) => void): RowActions {
   const t = model.t.value;
-  const reason = useId();
-  if (!recovery) return null;
   const { retry, stop, changeModel } = recovery;
-  return <>
-    {"target" in retry ? <Button variant="retry" onClick={() => void model.retryRecovery(retry.target)}>{t("action.retry")}</Button>
-      : <Tooltip label={t(retry.reason)} descriptionId={reason}><Button variant="retry" state={{ kind: "unavailable", by: reason }}>{t("action.retry")}</Button></Tooltip>}
-    {stop ? <RecoveryStop key={JSON.stringify([stop.ownerId, stop.runId])} model={model} action={stop} /> : null}
-    {changeModel ? <Button variant="ghost" onClick={() => model.changeRecoveryModel(changeModel)}>{t("recovery.changeModel")}</Button> : null}
-  </>;
+  const list: RowAction[] = [
+    "target" in retry ? { key: "retry", label: t("action.retry"), icon: "action.retry", variant: "retry", run: () => void model.retryRecovery(retry.target) }
+      : { key: "retry", label: t("action.retry"), icon: "action.retry", variant: "retry", run: () => {}, state: { kind: "unavailable" }, reason: t(retry.reason) },
+    ...(stop ? [{ key: "stop", label: t("action.stop"), icon: "action.stop" as const, variant: "stop" as const, run: (opener: HTMLElement | null) => requestStop({ runId: stop.runId, opener }) }] : []),
+    ...(changeModel ? [{ key: "changeModel", label: t("recovery.changeModel"), icon: "panel.threadSettings" as const, variant: "ghost" as const, run: () => model.changeRecoveryModel(changeModel) }] : []),
+  ];
+  return { list, menuLabel: t("nav.more"), focusAfterMenu: () => document.getElementById("composer") };
 }
 
 /** A saved `tool_result` node's text as output: the existing on-request body read, no new RPC. */

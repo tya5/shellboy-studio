@@ -2,7 +2,7 @@ import type { ComponentChildren, ComponentProps } from "preact";
 import { parseTime, threadStatusLabel, type AppModel } from "../../../ui-core/src";
 import { deliveryStateLabel } from "../../../ui-core/src/status";
 import type { OwnSendRow } from "../../../ui-core/src/own-send-presentation";
-import { ConversationRow, heldCharacter, rowCharacter } from "../system/components/ConversationRow";
+import { ConversationRow, heldCharacter, rowCharacter, type RowActions } from "../system/components/ConversationRow";
 import { CountValue, countFact } from "../system/components/StableValue";
 import { ClockElapsed } from "./clock-display";
 
@@ -15,7 +15,7 @@ export function ConversationStatusView({ t, lang, activity, status, interruptedB
   status: NonNullable<AppModel["selectedRow"]["value"]>["status"] | undefined;
   clock: AppModel["now"];
   /** A recovery wait: its short reason, actions and the right-panel destination for the full content. */
-  recovery?: { reason: string; actions: ComponentChildren; open?: (() => void) | undefined } | undefined;
+  recovery?: { reason: string; actions: RowActions; open?: (() => void) | undefined } | undefined;
   /** Opens the right panel's Work tab, whose first card holds the full stop-settlement text. */
   openWork?: (() => void) | undefined;
 }) {
@@ -34,7 +34,7 @@ export function ConversationStatusView({ t, lang, activity, status, interruptedB
         {work.running.length > 1 ? <span>{t("work.runningCount", { n: work.running.length })}</span> : null}
         {start === undefined ? null : <span data-run-elapsed><ClockElapsed clock={clock} started={start} /></span>}
       </> : undefined}
-      actions={recovery?.actions} open={recovery?.open ? { label: t("status.recovery"), run: recovery.open }
+      rowActions={recovery?.actions} open={recovery?.open ? { label: t("status.recovery"), run: recovery.open }
         : settlement && openWork ? { label: t("run.stopSettlement.title"), run: openWork } : undefined} />
     <span key="conversation-announcement" class="conversation-announcement" data-conversation-announcement role="status" aria-live="polite" aria-atomic="true">
       {label}{interruption ? <span>{label ? ": " : ""}{interruption}</span> : null}
@@ -46,7 +46,7 @@ export function ConversationStatusView({ t, lang, activity, status, interruptedB
 export function ConversationHeldView({ t, lang, work, open, send, unconfirmedActions }: {
   t: AppModel["t"]["value"]; lang: AppModel["lang"]["value"]; work: AppModel["work"]["value"]; open(): void;
   /** An own send whose acceptance is unconfirmed: the same row takes its text and actions in place (#547). */
-  send: OwnSendRow; unconfirmedActions?: ComponentProps<typeof ConversationRow>["rowActions"];
+  send: OwnSendRow; unconfirmedActions?: RowActions | undefined;
 }) {
   if (send.kind === "unconfirmed") return <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")}
     text={send.text} rowActions={unconfirmedActions} open={{ label: t("work.pending"), run: open }} />;

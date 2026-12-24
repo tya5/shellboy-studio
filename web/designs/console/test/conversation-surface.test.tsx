@@ -205,7 +205,7 @@ it("keeps the status row, held row and composer in place for 0 or N held message
     <ConversationSurfaceView {...baseSurface} t={ja} admitted history={<section data-accepted-history />}
       status={<ConversationStatusView t={ja} lang="ja" activity={recovery ? "recovery" : "tools"} status={recovery ? "error" : "running"} interruptedByShutdown={false}
         work={work} clock={clock}
-        recovery={recovery ? { reason: "provider: connection interrupted", actions: <button type="button">retry</button>, open } : undefined} />}
+        recovery={recovery ? { reason: "provider: connection interrupted", actions: { list: [{ key: "retry", label: "retry", icon: "action.retry", variant: "retry", run: () => {} }], menuLabel: "More" }, open } : undefined} />}
       held={<ConversationHeldView t={ja} lang="ja" work={work} open={open} send={{ kind: "none" }} />}
       composer={<textarea />} />, host));
   const chrome = () => [...host.querySelector(".conversation-column-chrome")!.children].filter(node => !node.matches(".conversation-announcement, .tooltip-bubble"));
@@ -260,7 +260,7 @@ it("takes an unconfirmed send into the held row in place, with the status row's 
   const show = (unconfirmed: boolean, recovery = false) => act(() => render(
     <ConversationSurfaceView {...baseSurface} admitted history={<section data-accepted-history />}
       status={<ConversationStatusView t={t} lang="en" activity={recovery ? "recovery" : "idle"} status={recovery ? "error" : "idle"} interruptedByShutdown={false}
-        work={work} clock={clock} recovery={recovery ? { reason: "provider: connection interrupted", actions: <button type="button">retry</button>, open } : undefined} />}
+        work={work} clock={clock} recovery={recovery ? { reason: "provider: connection interrupted", actions: { list: [{ key: "retry", label: "retry", icon: "action.retry", variant: "retry", run: () => {} }], menuLabel: "More" }, open } : undefined} />}
       held={<ConversationHeldView t={t} lang="en" work={work} open={open}
         send={ownSendRow(unconfirmed ? { thread: "lead", instance: "i1", operationId: "epoch-1:op", text: "Please also check the Windows build", kind: "plain", state: "unconfirmed" } : undefined, "lead")}
         unconfirmedActions={{ list: [{ key: "discard", label: t("composer.discard"), icon: "action.delete", variant: "ghost", destructive: true, run: discard }], menuLabel: t("nav.more") }} />}
