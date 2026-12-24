@@ -27,10 +27,10 @@ function OwnerSection({ owner, context, children }: { owner: OwnerContext; conte
   const t = model.t.value;
   const name = ownerLabel(owner, context);
   const availability = local ? model.data.availability.value : undefined;
-  const unavailable = availability === "ownerDown" || availability === "authNeeded" || (local && model.data.threadList.value.error);
+  const unavailable = availability === "ownerDown" || availability === "authNeeded" || (local && model.data.listMembership.value.error);
   const hasShownRows = local && (
-    !!model.data.threadList.value.acceptedRows?.length || !!model.data.archivedList.value.acceptedRows?.length
-    || model.data.pinnedThreads.value.length > 0);
+    !!model.data.listMembership.value.members?.length || !!model.data.archiveMembership.value.members?.length
+    || model.data.pinnedMembership.value.length > 0);
   const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), onToggle: () => setOpen(!open) };
   const note = unavailable && !hasShownRows ? <div class="side-note" role="status">{t(availability === "authNeeded" ? "owners.signIn" : "owners.unavailable")}</div> : null;
   const rows = !unavailable || hasShownRows ? children : null;

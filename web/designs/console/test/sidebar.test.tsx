@@ -918,7 +918,8 @@ it("renders overlapping pins as separate roots without reopening the pinned ance
   expect([...expanded.demand.keys()]).toEqual([childPageKey("parent", "exclude"), childPageKey("child", "exclude")]);
   const t = translator("en");
   const host = document.createElement("div");
-  const row = (node: SidebarOccurrence) => <AppSidebarOccurrence key={node.occurrence} node={node} firstLoading={false} presentation={projectThread(node.row)}
+  const rows = new Map([parent, child, sibling, grandchild].map(row => [row.thread_id, row]));
+  const row = (node: SidebarOccurrence) => <AppSidebarOccurrence key={node.occurrence} node={node} firstLoading={false} presentation={projectThread(rows.get(node.member.thread_id)!)}
     selected={facts.selected} t={t} lang="en" onFold={() => {}}
     group={node.children.length ? <div role="group">{node.children.map(row)}</div> : undefined} />;
   const links = (band: string, id: string) => host.querySelectorAll(`section[data-band="${band}"] a[href="#/conversation/${id}"]`);
@@ -1395,12 +1396,12 @@ it("keeps an ancestor continuation after its last child folds in a Pinned branch
     .groups.find(band => band.key === "pins")!.roots[0]!;
 
   const expanded = project([parentFold, tailFold]);
-  expect(expanded.children.at(-1)?.children.map(child => child.row.thread_id)).toEqual(["grandchild"]);
+  expect(expanded.children.at(-1)?.children.map(child => child.member.thread_id)).toEqual(["grandchild"]);
   expect(expanded.footer).toBe(true);
 
   const folded = project([parentFold]);
   const foldedTail = folded.children.at(-1);
-  expect(foldedTail?.row.thread_id).toBe("tail");
+  expect(foldedTail?.member.thread_id).toBe("tail");
   expect(foldedTail).toMatchObject({ expanded: false, children: [], footer: false });
   expect(folded.footer).toBe(true);
 });
@@ -1740,7 +1741,7 @@ it("renders first-load offline and hands continuation focus back to the parent o
   const archived_at = "2026-12-02T00:00:00Z";
   const parent = summary("parent", { has_children: true, archived_at });
   const child = summary("accepted", { parent_thread_id: "parent", archived_at });
-  const scope = {};
+  const scope = { listedRow: (_source: string, id: string) => [parent, child].find(row => row.thread_id === id) };
   const labels = { more: "More", retry: "Retry", loading: "Loading", loaded: "Child Threads loaded", failure: "Child read failed", offline: "Core disconnected" };
   let accept!: (ids: readonly string[]) => void;
   const requestPage = vi.fn((_query: SidebarOccurrence["query"]) => new Promise<readonly string[]>(resolve => { accept = resolve; }));
@@ -1755,7 +1756,7 @@ it("renders first-load offline and hands continuation focus back to the parent o
       flat: false, visible: true, closed: [], open: [occurrence], allMore: false, archiveMore: false });
     const node = tree.groups.find(band => band.key === "archive")!.roots[0]!;
     render(<SidebarOccurrenceNode present={row => projectThread(row)} scope={scope} requestPage={requestPage} node={node} labels={labels}
-      renderRow={(item, _, group) => <div role="treeitem" data-id={item.row.thread_id} tabIndex={-1}>
+      renderRow={(item, _, group) => <div role="treeitem" data-id={item.member.thread_id} tabIndex={-1}>
         <span id={sidebarLinkId(item.occurrence)} />{group}
       </div>} />, host);
   };
@@ -2000,7 +2001,7 @@ it.each(["en", "ja"] as const)("renders independent child totals through fold an
       open: open ? [JSON.stringify(["all", "parent"])] : [], allMore: false, archiveMore: false });
     const node = groups.find(group => group.key === "all")!.roots[0]!;
     shown = node;
-    render(<AppSidebarOccurrence node={node} firstLoading={false} presentation={projectThread(node.row)} t={t} lang={lang}
+    render(<AppSidebarOccurrence node={node} firstLoading={false} presentation={projectThread(parent)} t={t} lang={lang}
       onFold={next => { open = next; publish(); }} />, host);
   };
   try {
@@ -2045,4 +2046,25 @@ it.each(["en", "ja"] as const)("renders independent child totals through fold an
     expect(label()).not.toContain(stopped);
     expect(label()).not.toContain(active);
   } finally { act(() => render(null, host)); }
+});
+
+it("re-renders only the row node whose own row changed (Studio issue 593)", () => {
+  const host = document.createElement("div"); document.body.append(host);
+  const first = summary("first"), second = summary("second");
+  const rows = signal(new Map([[first.thread_id, first], [second.thread_id, second]]));
+  const scope = { listedRow: (_source: string, id: string) => rows.value.get(id) };
+  const { groups } = sidebarTree({ pages: new Map(), awaiting: [], pins: [], pinIds: [], listed: [first, second], archived: [],
+    flat: false, visible: true, closed: [], open: [], allMore: false, archiveMore: false });
+  const renders: string[] = [];
+  const labels = { loading: "Loading", retry: "Retry", more: "More", failure: "Failed", offline: "Offline" };
+  try {
+    act(() => render(<>{groups.find(group => group.key === "all")!.roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={projectThread} scope={scope}
+      requestPage={() => Promise.resolve(undefined)} node={node} labels={labels}
+      renderRow={(item, presentation) => { renders.push(item.member.thread_id); return <div data-id={item.member.thread_id}>{presentation.summary.title}</div>; }} />)}</>, host));
+    expect(renders).toEqual(["first", "second"]);
+    // A commit republishes every projected row; only the one whose content differs renders again.
+    act(() => { rows.value = new Map([[first.thread_id, { ...first, title: "renamed" }], [second.thread_id, { ...second }]]); });
+    expect(renders).toEqual(["first", "second", "first"]);
+    expect(host.querySelector('[data-id="first"]')?.textContent).toBe("renamed");
+  } finally { act(() => render(null, host)); host.remove(); }
 });

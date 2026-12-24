@@ -19,13 +19,13 @@ it("uses the exact accepted child scope without admitting the pinned parent in A
   const options = { pages, awaiting: [], pins: [parent], pinIds: ["parent"], listed: [parent, first, nested, second], archived: [], flat: false, visible: true, closed: [], allMore: false, archiveMore: true };
   const result = sidebarTree({ ...options, open: [key("pins", "parent"), key("all", "parent"), key("all", "parent", "nested")] });
   expect(result.groups.map(band => band.key)).toEqual(["pins", "all", "archive"]);
-  expect(result.groups[1]?.roots.map(node => node.row.thread_id)).toEqual(["first", "second"]);
-  expect(result.groups[0]?.roots[0]?.children.map(node => node.row.thread_id)).toEqual(["nested"]);
+  expect(result.groups[1]?.roots.map(node => node.member.thread_id)).toEqual(["first", "second"]);
+  expect(result.groups[0]?.roots[0]?.children.map(node => node.member.thread_id)).toEqual(["nested"]);
   expect([...result.demand.keys()]).toEqual([childPageKey("parent", "exclude")]);
   expect([...sidebarTree({ ...options, open: [key("all", "parent", "nested")] }).demand]).toEqual([]);
   const archived = summary("parent", { archived_at: "now" });
   const flat = sidebarTree({ ...options, pins: [archived], archived: [archived], flat: true, open: [key("all", "parent")] });
-  expect(flat.groups.map(group => [group.key, group.roots.map(node => node.row.thread_id)])).toEqual([["all", ["parent", "first", "nested", "second"]], ["archive", ["parent"]]]);
+  expect(flat.groups.map(group => [group.key, group.roots.map(node => node.member.thread_id)])).toEqual([["all", ["parent", "first", "nested", "second"]], ["archive", ["parent"]]]);
   expect(flat.demand.size).toBe(0);
 });
 
@@ -76,7 +76,7 @@ it("child totals: a collapsed parent is a lower bound and a leaf is exact", () =
   const leaf = summary("leaf");
   const tree = sidebarTree({ pages: new Map(), awaiting: [asking], pins: [], pinIds: [], listed: [parent, asking, quietParent, leaf], archived: [], flat: false, visible: true, closed: [],
     open: [], allMore: false, archiveMore: false });
-  const roots = new Map(tree.groups.find(band => band.key === "all")!.roots.map(node => [node.row.thread_id, node]));
+  const roots = new Map(tree.groups.find(band => band.key === "all")!.roots.map(node => [node.member.thread_id, node]));
   expect(roots.get("parent")).toMatchObject({ expanded: false, awaiting: { count: 1, exact: false }, urgency: "awaiting" });
   expect(roots.get("quiet")).toMatchObject({ awaiting: { count: 0, exact: false }, urgency: undefined });
   expect(roots.get("leaf")).toMatchObject({ childAvailable: false, awaiting: { count: 0, exact: true }, urgency: undefined });
@@ -94,7 +94,7 @@ it.each([
   const rows = [parent, asking];
   const tree = sidebarTree({ pages: new Map(), awaiting: rows.filter(row => awaitingIds.some(id => id === row.thread_id)), pins: [], pinIds: [],
     listed: archived_at === undefined ? rows : [], archived: archived_at === undefined ? [] : rows, flat: false, visible: true, closed: [], open: [], allMore: false, archiveMore: false });
-  expect(tree.groups.find(group => group.key === band)!.roots[0]).toMatchObject({ row: { thread_id: "parent" }, awaiting, urgency });
+  expect(tree.groups.find(group => group.key === band)!.roots[0]).toMatchObject({ member: { thread_id: "parent" }, awaiting, urgency });
 });
 
 it("keeps a live child's mark off a parent that is in Archive", () => {
@@ -105,8 +105,8 @@ it("keeps a live child's mark off a parent that is in Archive", () => {
 });
 
 it("names the sidebar's first top-level Thread, also without deleted ones", () => {
-  const acceptedRows = [summary("child", { parent_thread_id: "parent" }), summary("parent"), summary("older")];
-  const data = { threadList: signal({ acceptedRows }) } as unknown as Parameters<typeof firstSidebarThread>[0];
+  const members = [summary("child", { parent_thread_id: "parent" }), summary("parent"), summary("older")];
+  const data = { listMembership: signal({ members }) } as unknown as Parameters<typeof firstSidebarThread>[0];
   expect(firstSidebarThread(data)).toBe("parent");
   expect(firstSidebarThread(data, new Set(["child", "parent"]))).toBe("older");
 });

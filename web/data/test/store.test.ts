@@ -2455,6 +2455,27 @@ describe("summary chain (Studio issue 593)", () => {
     } finally { f.close(); }
   });
 
+  it("publishes only the changed row on a content-only commit; every membership keeps its object", async () => {
+    const f = await sidebar();
+    try {
+      const memberships = () => [f.data.listMembership.value, f.data.archiveMembership.value, f.data.pinnedMembership.value, f.data.childMembership.value];
+      const before = memberships();
+      const lead = f.data.listedRow("main", "lead");
+      const child = f.data.listedRow(childPageKey("p", "exclude"), "c");
+      await f.push([{ id: "c", row: { ...f.db.threads.c!, title: "child renamed" } }]);
+      memberships().forEach((membership, index) => expect(membership).toBe(before[index]));
+      expect(f.data.listedRow(childPageKey("p", "exclude"), "c")?.title).toBe("child renamed");
+      expect(f.data.listedRow("main", "c")?.title).toBe("child renamed");
+      expect(f.data.listedRow(childPageKey("p", "exclude"), "c")).not.toBe(child);
+      expect(f.data.listedRow("main", "lead")).toEqual(lead);
+      // A membership change publishes a new membership.
+      await f.push([{ id: "lead", row: { ...f.db.threads.lead!, archived_at: f.at(7) } }]);
+      expect(f.data.listMembership.value).not.toBe(before[0]);
+      expect(f.data.listMembership.value.members?.map(member => member.thread_id)).toEqual(["p", "c", "pin1"]);
+      expect(f.data.archiveMembership.value.members?.map(member => member.thread_id)).toEqual(["arch", "lead"]);
+    } finally { f.close(); }
+  });
+
   it("applies create, archive and move by each list's predicate and reads only the totals they change", async () => {
     const f = await sidebar();
     try {
