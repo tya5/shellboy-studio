@@ -311,3 +311,20 @@ test.each([
   await owners.request(path, {});
   expect(owners.state.value).toBe(expected === "unchanged" ? prior : expected);
 });
+
+// Audit of ba2a242, item 2: an answer to an earlier enrollment of the same endpoint (A, then B, then A again) writes nothing.
+test("an answer to an earlier enrollment of the same endpoint writes nothing", async () => {
+  const replies: ((value: unknown) => void)[] = [];
+  const owners = new OwnerSwitch(new RetainedBudget(), () => new Promise(resolve => { replies.push(resolve); }));
+  owners.follow(ENDPOINT);
+  const old = owners.request("questions", {});
+  owners.follow("https://other.example");
+  owners.follow(ENDPOINT);
+  replies[0]!(undefined);
+  await old;
+  expect(owners.state.value).toBeUndefined();
+  const current = owners.request("questions", {});
+  replies[1]!(undefined);
+  await current;
+  expect(owners.state.value).toBe("unavailable");
+});
