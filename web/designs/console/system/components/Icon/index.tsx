@@ -139,6 +139,8 @@ export const ICON_ROLES = [
 export type IconRole = (typeof ICON_ROLES)[number];
 
 // Preact attaches parent links to mounted VNodes; never keep them in this table.
+// The glyphs README.md names as Lucide are its icons' SVG elements, unchanged (ISC; some derived from Feather, MIT).
+// Third-party material: lucide 1.84.0 (tools/notice-sources/copied.json)
 const glyphs = {
   backgroundPlacement: () => <><path d="M4 12h15m-6-6 6 6-6 6" /><path d="M4 17v3" /></>,
   reply: () => <><path d="M20 18v-2a4 4 0 0 0-4-4H4" /><path d="m9 17-5-5 5-5" /></>,

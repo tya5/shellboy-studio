@@ -154,7 +154,7 @@ Action menu roles: `action.cancel` (cross), `thread.move` (tree),
 
 ## Glyph sources
 
-Lucide symbols are inline SVG paths from the official `lucide-icons/lucide` repository (`icons/*.svg`); see the upstream license notices below. Existing stroke width (1.7), round caps/joins and 24px viewBox are supplied by Icon styles. No runtime icon package is used.
+Lucide symbols are inline SVG paths from the official `lucide-icons/lucide` repository at release 1.84.0 (`icons/*.svg`); see the upstream license notices below. `index.tsx` names the copy with a `Third-party material:` marker line, which puts Lucide's notice into the release notice and package list (`tools/notice-sources/copied.json`, Studio #622); a new copied source needs its own marker and reviewed entry. Existing stroke width (1.7), round caps/joins and 24px viewBox are supplied by Icon styles. No runtime icon package is used.
 
 | Glyph | Source / decision |
 | --- | --- |
