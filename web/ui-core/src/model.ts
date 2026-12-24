@@ -55,7 +55,7 @@ import { type PendingAdapter } from "./pending";
 import { HumanInbox } from "../../data/src";
 import { formatRoute, type Route, type ViewName } from "./route";
 import { threadControls, type RecoveryProjection, type RecoveryRunTarget, type ThreadControls } from "./status"
-import { projectThread, type ThreadPresentation } from "./threads"
+import { projectThread, rowsOf, type ThreadPresentation } from "./threads"
 import { contextFacts, needsConnectionSetup, recoveryFacts, isRefusal, type ContextFacts, type RecoveryFacts } from "./usage";
 
 import { countFromCut, lastAcceptedPage, type CountEvidence } from "./accepted-page";
@@ -247,8 +247,6 @@ export class AppModel {
   readonly coarseNow: Signal<number>;
   /** Use the keyed row, or the accepted occurrence if only its sidebar lease retained it. */
   readonly sidebarRow: (accepted: ThreadSummary) => ThreadPresentation;
-  /** Accepted Thread rows by ID, from whichever read owns them; never a list order (Studio issue 587). */
-  readonly rowById: ReadonlySignal<ReadonlyMap<string, ThreadPresentation>>;
   readonly t: ReadonlySignal<Translate>;
 
   /** Retained awaiting-you questions; inexact while Core has more than the loaded pages. */
@@ -510,12 +508,6 @@ export class AppModel {
     this.receivedAsks = new RetainedMap(this.source.retainedBudget, undefined, true);
     this.apps = new AppsModel(this.ops, this.source);
 
-    // An unchanged row keeps its presentation, so a reader of one row is not notified of another's commit (Studio issue 593).
-    let projected: ReadonlyMap<string, ThreadPresentation> = new Map();
-    this.rowById = computed(() => projected = new Map([...this.source.threadRows.value].map(([id, summary]) => {
-      const prior = projected.get(id);
-      return [id, prior?.summary === summary ? prior : projectThread(summary)];
-    })));
     this.sidebarRow = projectThread;
     this.pendingCount = computed(() => countFromCut({ loaded: this.pending.loaded?.value, complete: this.pending.complete?.value }, this.pending.items.value.length));
     this.connection = this.source.availability;
@@ -534,19 +526,20 @@ export class AppModel {
       });
     }));
     this.details = computed(() => this.handle.value?.detail.value.value);
+    // The selected Thread's row by its ID: a commit of another Thread notifies neither it nor the work (Studio issue 612).
+    const selectedRows = rowsOf(this.source, () => { const id = this.selectedId.value; return id === undefined ? [] : [id]; });
+    this.selectedRow = computed(() => {
+      const id = this.selectedId.value;
+      return id === undefined ? undefined : selectedRows.value.get(id);
+    });
     this.work = computed(() => {
       const handle = this.handle.value;
       const connected = this.source.owner.value.state === "connected" && this.connection.value === "connected";
-      const id = this.selectedId.value;
       // The model step is placed by the Thread's row; the connection blocks actions, not rows (#603).
-      const modelStep = id !== undefined && this.rowById.value.get(id)?.summary.activity === "awaiting_model"
+      const modelStep = this.selectedRow.value?.summary.activity === "awaiting_model"
         ? { model: handle?.detail.value.value?.model ?? undefined } : undefined;
       return threadWork({ read: handle?.work.value, shells: handle?.panelReads.shellRows.value ?? new Map(), shellSummary: this.t.value("output.shellSummary"),
         savedMessageIds: handle && this.acceptedSavedMessageIds(handle.context), messageBodies: handle?.workBodies.value, connected, modelStep });
-    });
-    this.selectedRow = computed(() => {
-      const id = this.selectedId.value;
-      return id === undefined ? undefined : this.rowById.value.get(id);
     });
     this.selectedTitle = computed(() => this.selectedRow.value?.summary.title ?? this.details.value?.title);
     this.conversation = computed(() => {
@@ -625,14 +618,16 @@ export class AppModel {
         this.pendingOwnMessage.value = undefined; this.ownSendCapacityReason.value = false; this.sendState.value = {kind:"idle"};
       }
     }));
-    let senderOwner: unknown;
+    // A new owner snapshot starts a sender scope; the window it finds open is not read again until it changes.
     let senderOwnerGeneration = 0;
-    let senderOldWindow: unknown;
-    let senderOldWindowVersion = 0;
-    this.disposers.push(effect(() => {
+    const senderOwner = computed(() => {
       const owner = this.source.owner.value;
-      const rows = this.source.threadRows.value;
-      if (senderOwner !== owner) { senderOwner = owner; senderOwnerGeneration++; senderOldWindow = this.longReader.peek(); senderOldWindowVersion = this.longReader.peek()?.version.peek() ?? 0; }
+      const win = this.longReader.peek();
+      return { owner, generation: ++senderOwnerGeneration, oldWindow: win as unknown, oldVersion: win?.version.peek() ?? 0 };
+    });
+    // The sender IDs the page names. Rows are not read here, so a commit of a Thread walks no window (Studio issue 612).
+    const senderNames = computed(() => {
+      const { owner, generation, oldWindow, oldVersion } = senderOwner.value;
       const h = this.handle.value;
       const route = this.route.value;
       const connected = this.source.connection.value === "open" && owner.state === "connected" && typeof owner.info.instance_id === "string" && owner.info.instance_id !== "";
@@ -642,13 +637,19 @@ export class AppModel {
         .filter((id): id is string => typeof id === "string") : [];
       const win = this.longReader.value;
       if (win) win.version.value;
-      const items = win ? (win === senderOldWindow && win.version.peek() === senderOldWindowVersion ? [] : win.rangeItems()) : [];
+      const items = win ? (win === oldWindow && win.version.peek() === oldVersion ? [] : win.rangeItems()) : [];
       const ids: string[] = [];
       for (const item of items) { const fact = senderFact(item.provenance?.sender); if (fact.kind === "model") ids.push(fact.threadId); }
       for (const row of this.replyPages.owed_by.value.items) if (row.sender.kind === "model" && row.sender.thread_id) ids.push(row.sender.thread_id);
-      const scope = connected && h && route.view === "conversation" ? JSON.stringify([senderOwnerGeneration, owner.info.instance_id, route.view, h.threadId, page]) : undefined;
-      // Titles come from the by-ID row cache (Studio issue 587); another data directory clears it, the same one keeps its rows.
-      untracked(() => this.senderTitles.update(scope, ids, [...rows.values()], detailIds));
+      const scope = connected && h && route.view === "conversation" ? JSON.stringify([generation, owner.info.instance_id, route.view, h.threadId, page]) : undefined;
+      return { scope, ids, detailIds };
+    });
+    // Titles come from the named rows only (Studio issues 587, 612); another data directory clears them, the same one keeps its rows.
+    const senderRows = rowsOf(this.source, () => { const { ids, detailIds } = senderNames.value; return [...ids, ...detailIds]; });
+    this.disposers.push(effect(() => {
+      const { scope, ids, detailIds } = senderNames.value;
+      const rows = senderRows.value;
+      untracked(() => this.senderTitles.update(scope, ids, [...rows.values()].map(row => row.summary), detailIds));
     }));
     this.disposers.push(effect(() => {
       if (!this.longReader.value) this.retainToolState(this.conversation.value);

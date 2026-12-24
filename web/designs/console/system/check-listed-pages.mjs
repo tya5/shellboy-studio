@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The sidebar's listed pages (All, Archive, Pinned) place sidebar rows and are not a store of Threads
 // (Studio issue 587). A child Thread is not on them, so any other reader takes rows from the read that owns them:
-// `threadRows`/`rowById`, a child page, or its own read. Two owners read the pages; nothing else may.
+// `threadRows`, a child page, or its own read. Two owners read the pages; nothing else may.
 // A screen or component reads rows only through `rowsOf` (or `useThreadRows`), by the IDs it shows (Studio issue 612).
 // Run with `npm run check` (or directly: node designs/console/system/check-listed-pages.mjs).
 import { readdirSync, readFileSync } from "node:fs";
@@ -20,7 +20,7 @@ const PROVIDER = "data/src/store.ts";
 /** A listed row's content is read only by the sidebar row node, through `ShellboyData.listedRow` (Studio issue 593). */
 const ROW_NODE = "designs/console/screens/App.tsx";
 /** The by-ID row cache is not a list either: outside its owners a lookup by ID is the only use. */
-const CACHE = new Set(["threadRows", "rowById"]);
+const CACHE = new Set(["threadRows"]);
 const CACHE_OWNERS = new Set([PROVIDER, "ui-core/src/model.ts"]);
 
 /** Reads of a listed page: property or element access and destructuring. A call is the owner RPC `threadList(...)`. */

@@ -34,21 +34,21 @@ describe("AppModel over the fake transport", () => {
       };
     } });
     try {
-      expect([...model.rowById.value.keys()]).toContain("cold");
-      expect(model.rowById.value.get("cold")?.summary.activity).toBe("tools");
+      expect(data.threadRows.value.has("cold")).toBe(true);
+      expect(data.threadRows.value.get("cold")?.activity).toBe("tools");
       const inboxRead = data.holdThreadRows(["inbox"]);
       await settle(t, db); await inboxRead;
-      expect([...model.rowById.value.keys()]).toContain("inbox");
+      expect(data.threadRows.value.has("inbox")).toBe(true);
       db.threads.changed = summary("changed", { activity: "awaiting_model" });
       t.push({ t: "changed", thread_ids: ["changed"], list: true, config_changed: false });
       await settle(t, db);
-      expect([...model.rowById.value.keys()]).toContain("changed");
+      expect(data.threadRows.value.has("changed")).toBe(true);
       expect(data.activeThreadIds.value).toContain("changed");
       db.threads.waiting = summary("waiting", { activity: "waiting" });
       t.push({ t: "changed", thread_ids: ["waiting"], list: true, config_changed: false });
       await settle(t, db);
       expect(data.activeThreadIds.value).toContain("waiting");
-      expect(model.rowById.value.get("waiting")?.status).toBe("waiting");
+      expect(data.threadRows.value.get("waiting")?.activity).toBe("waiting");
       db.threads.changed = summary("changed", { activity: "idle" });
       t.push({ t: "changed", thread_ids: ["changed"], list: true, config_changed: false });
       await settle(t, db);
@@ -56,7 +56,7 @@ describe("AppModel over the fake transport", () => {
       expect(data.activeThreadIds.value).not.toContain("completed");
       expect(data.activeThreadIds.value).not.toContain("stopped");
       t.push({ t: "resync" }); await settle(t, db);
-      expect([...model.rowById.value.keys()]).toContain("inbox");
+      expect(data.threadRows.value.has("inbox")).toBe(true);
     } finally { model.dispose(); }
   });
   it("reuses an accepted newest body and reads a different tail candidate", async () => {

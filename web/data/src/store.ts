@@ -1010,8 +1010,12 @@ export class ShellboyData {
     }, () => Promise.resolve(undefined));
   }
 
+  /** A row read that changed no child page publishes nothing, so a reader of the pages is not notified (Studio issue 612). */
   private publishChildLists(): void {
-    this.childCuts.value = new Map([...this.childPages].map(([key, pages]) => [key, { parent: pages.parent, cut: pages.state.peek() }]));
+    const prior = this.childCuts.peek();
+    const next = new Map([...this.childPages].map(([key, pages]) => [key, { parent: pages.parent, cut: pages.state.peek() }]));
+    if (next.size === prior.size && [...next].every(([key, { parent, cut }]) => prior.get(key)?.parent === parent && prior.get(key)?.cut === cut)) return;
+    this.childCuts.value = next;
   }
 
   private invalidateChildReads(): void {
