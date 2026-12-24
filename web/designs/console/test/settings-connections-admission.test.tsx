@@ -27,7 +27,7 @@ async function mount(lang: "en" | "ja" = "en", command?: string) {
   t.ok(initial.id, facts("A", "stored", command));
   await accepted.promise;
   const host = document.body.appendChild(document.createElement("div"));
-  act(() => render(<App context={{ model, designs: DESIGNS, prefs: signal<Prefs>({ design: "console", theme: "console", lang, weights: { cached: 0.1, output: 5 } }), setPrefs: () => {}, submitToken: async () => true }} />, host));
+  act(() => render(<App context={{ model, designs: DESIGNS, prefs: signal<Prefs>({ design: "console", theme: "console", lang, weights: { cached: 0.1, output: 5 } }), updatePrefs: () => {}, submitToken: async () => true }} />, host));
   openConnection(host, "shared");
   expectSectionAnatomy(host.querySelector(".subview-main")!, command ? 1 : 2);
   const tr = model.t.value;

@@ -25,7 +25,7 @@ it('actual shared classifier consumer: classifies internal node kinds before tex
   const base=db.answer.bind(db);db.answer=call=>call.command==='history.window'?{ok:true,result:JSON.parse(JSON.stringify({thread_id:'t',revision:9,total:nodes.length,items:nodes}))}:base(call);
  }});
  const host=document.createElement('div');document.body.append(host);
- const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
+ const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  try{
   await act(async()=>{render(<App context={context}/>,host);await settle(f.t,f.db);});
   expect(f.model.longReader.peek()!.acceptedView.peek().rows).toEqual(nodes);
@@ -77,7 +77,7 @@ it('Core302 notification descriptors reach actual App through the issued Work bu
   const base=db.answer.bind(db);db.answer=call=>call.command==='history.window'?{ok:true,result:JSON.parse(JSON.stringify({thread_id:'t',revision:12,total:input.length,items:input}))}:base(call);
  }});
  const host=document.createElement('div');document.body.append(host);
- const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
+ const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  const geometry = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({top:0,bottom:40,height:40}) as DOMRect);
  const viewport = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(1200);
  try{
@@ -134,7 +134,7 @@ it('counts only the disclosed notice at an older cut edge', async () => {
       : answer(call);
   } });
   const host = document.createElement('div'); document.body.append(host);
-  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
+  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), updatePrefs: () => {}, designs: [], submitToken: async () => false };
   const findDisclosure = () => host.querySelector<HTMLDetailsElement>('details[data-work-group]');
   const label = f.model.t.value('work.summary.notification', { n: '1+' });
   const heading = domPublication(host, () => {

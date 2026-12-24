@@ -58,8 +58,8 @@ function draw(model: AppModel, prefs: Partial<Prefs> = {}, teamSession?: DesignC
     prefs: value,
     ...(teamSession ? { teamSession } : {}),
     ...(owners ? { owners } : {}),
-    setPrefs(change) {
-      value.value = { ...value.value, ...change };
+    updatePrefs(change) {
+      value.value = { ...value.value, ...change(value.value) };
       model.lang.value = value.value.lang;
     },
     submitToken: async () => true,
@@ -1557,7 +1557,7 @@ describe("Analytics", () => {
     const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
     const context: DesignContext = {
       model, designs: DESIGNS, prefs,
-      setPrefs(change) { prefs.value = { ...prefs.value, ...change }; },
+      updatePrefs(change) { prefs.value = { ...prefs.value, ...change(prefs.value) }; },
       submitToken: async () => true,
     };
     host = document.createElement("div"); document.body.append(host);

@@ -23,7 +23,7 @@ export interface SectionNavItem {
   searchRows?: readonly { id: string; label: string; terms: readonly string[] }[];
 }
 
-type SectionLayout = Pick<DesignContext, "prefs" | "setPrefs"> & { narrow: boolean; t: DesignContext["model"]["t"]["value"] };
+type SectionLayout = Pick<DesignContext, "prefs" | "updatePrefs"> & { narrow: boolean; t: DesignContext["model"]["t"]["value"] };
 export const SectionLayoutContext = createContext<SectionLayout | null>(null);
 
 export const PhoneSectionOpener = createContext<ComponentChildren>(null);
@@ -31,7 +31,7 @@ export const PhoneSectionOpener = createContext<ComponentChildren>(null);
 export function SectionNav({ view, title, items, grouped = false, searchLabel, onResult, errorLabel, active = true, children }: { view: ViewName; title: string; items: SectionNavItem[]; grouped?: boolean; searchLabel?: string; onResult?: (label: string | undefined) => void; errorLabel?: string | undefined; active?: boolean; children(slots: { sidebar: ComponentChildren; phoneOpener: ComponentChildren }): ComponentChildren }) {
   const layout = useContext(SectionLayoutContext);
   if (!layout) throw new Error("SectionNav requires SectionLayoutContext");
-  const { narrow, prefs, setPrefs, t } = layout;
+  const { narrow, prefs, updatePrefs, t } = layout;
   const [sheet, setSheet] = useState(false);
   const desktopOpener = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -70,7 +70,7 @@ export function SectionNav({ view, title, items, grouped = false, searchLabel, o
   const expanded = narrow ? sheet : prefs.value.sectionNavCollapsed?.[view] !== true;
   const toggleLabel = t(expanded ? "sections.collapse" : "sections.expand");
   const toggle = <ShellToggle panel={false} expanded={expanded} label={!expanded && errorLabel ? `${toggleLabel}: ${errorLabel}` : toggleLabel}
-    errorLabel={!expanded ? errorLabel : undefined} buttonRef={narrow ? opener : desktopOpener} dialog={narrow} placement={narrow ? "phone-header" : undefined} onClick={() => narrow ? setSheet(!sheet) : setPrefs({ sectionNavCollapsed: { ...prefs.peek().sectionNavCollapsed, [view]: expanded } })} />;
+    errorLabel={!expanded ? errorLabel : undefined} buttonRef={narrow ? opener : desktopOpener} dialog={narrow} placement={narrow ? "phone-header" : undefined} onClick={() => narrow ? setSheet(!sheet) : updatePrefs(value => ({ sectionNavCollapsed: { ...value.sectionNavCollapsed, [view]: expanded } }))} />;
   return <>
     {children({ sidebar: active && !narrow ? <div class="subview-nav"><div class="secnav-disclosure" data-section-layout={expanded ? "expanded" : "collapsed"}>{toggle}{expanded ? nav : null}</div></div> : null,
       phoneOpener: active && narrow ? toggle : null })}

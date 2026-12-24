@@ -225,7 +225,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   useLayoutEffect(() => model.bindPanelPreference({
     visible: () => panelPlacement === "dock",
     collapsed: () => context.prefs.peek().panelCollapsed === true,
-    write: panelCollapsed => context.setPrefs({ panelCollapsed }),
+    write: panelCollapsed => context.updatePrefs(() => ({ panelCollapsed })),
   }), [model, context, panelPlacement]);
   useEffect(() => {
     if (!activityThread || activityThread !== openThread) return;
@@ -259,7 +259,8 @@ function AppSurface({ context }: { context: DesignContext }) {
         || (target instanceof HTMLElement && target.isContentEditable)) return;
       if (navShortcut(e) && (document.querySelector(".app")?.clientWidth ?? 0) >= 900) {
         e.preventDefault();
-        context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed });
+        const navCollapsed = !context.prefs.value.navCollapsed;
+        context.updatePrefs(() => ({ navCollapsed }));
         return;
       }
       if (panelShortcut(e) && model.route.peek().view === "conversation" && model.handle.peek()) {
@@ -353,14 +354,14 @@ function AppSurface({ context }: { context: DesignContext }) {
     if (!bands.length && !ancestors.length) return;
     bands.forEach(key => applied.bands.add(key));
     ancestors.forEach(key => applied.parents.add(key));
-    const prefs = context.prefs.peek();
-    const closed = prefs.sidebarClosedBands ?? DEFAULT_CLOSED_SIDEBAR_BANDS;
-    const parents = prefs.sidebarOpenParents ?? [];
-    const nextClosed = closed.filter(key => !bands.some(band => band === key));
-    const additions = ancestors.filter(key => !parents.includes(key));
-    if (nextClosed.length !== closed.length || additions.length) {
-      context.setPrefs({ sidebarClosedBands: nextClosed, sidebarOpenParents: [...parents, ...additions].slice(-1000) });
-    }
+    context.updatePrefs(prefs => {
+      const closed = prefs.sidebarClosedBands ?? DEFAULT_CLOSED_SIDEBAR_BANDS;
+      const parents = prefs.sidebarOpenParents ?? [];
+      const nextClosed = closed.filter(key => !bands.some(band => band === key));
+      const additions = ancestors.filter(key => !parents.includes(key));
+      return nextClosed.length !== closed.length || additions.length
+        ? { sidebarClosedBands: nextClosed, sidebarOpenParents: [...parents, ...additions].slice(-1000) } : {};
+    });
   }, [context, model.data, instance, sidebarSelected, revealBands, revealParents]);
   useLayoutEffect(() => {
     const links = sidebarLinks();
@@ -373,8 +374,10 @@ function AppSurface({ context }: { context: DesignContext }) {
   const setFold = (field: "sidebarClosedBands" | "sidebarOpenParents", id: string, add: boolean) => {
     // A manual choice also wins over ancestry evidence that arrives later for this selection.
     revealed.current?.[field === "sidebarClosedBands" ? "bands" : "parents"].add(id);
-    const keys = (context.prefs.peek()[field] ?? (field === "sidebarClosedBands" ? DEFAULT_CLOSED_SIDEBAR_BANDS : [])).filter(key => key !== id);
-    context.setPrefs({ [field]: add ? [...keys, id].slice(-1000) : keys });
+    context.updatePrefs(prefs => {
+      const keys = (prefs[field] ?? (field === "sidebarClosedBands" ? DEFAULT_CLOSED_SIDEBAR_BANDS : [])).filter(key => key !== id);
+      return { [field]: add ? [...keys, id].slice(-1000) : keys };
+    });
   };
   const editThreadTags = (id: string, opener: HTMLElement | null) => {
     actions.openTagsFor(id, opener);
@@ -569,9 +572,9 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         appsHidden={!narrow && !!context.prefs.value.navCollapsed}
         separator={<LayoutSeparator side="left" label={t("threads.resizeSidebar")} controls="thread-sidebar"
         width={widths.sidebar.width} min={widths.sidebar.min} max={widths.sidebar.max}
-        disabled={context.prefs.value.navCollapsed} onWidth={sidebarWidth => context.setPrefs({ sidebarWidth })} />}
+        disabled={context.prefs.value.navCollapsed} onWidth={sidebarWidth => context.updatePrefs(() => ({ sidebarWidth }))} />}
         apps={sidebarAppSlots(layout, context)}
-        footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>}>
+        footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => { const navCollapsed = !context.prefs.value.navCollapsed; context.updatePrefs(() => ({ navCollapsed })); }} /></ShellFooter>}>
         <ConsoleRegion name="leftSidebar" layout={layout} selection={remote ? undefined : <SidebarSelectionStart selection={threadSelection} />} slots={{ "thread-tools": () => <AppThreadTools sidebar={sidebar} />, "thread-list": () => <AppThreadList sidebar={sidebar} /> }} context={context} close={closeDrawer} />
       </AppSidebar>
       <main class="main">
@@ -593,12 +596,12 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
             : route.view === "conversation" && "opener" in panelView && panelView.opener.slot === "band" ? <PanelToggle t={t} opener={panelView.opener} /> : null} />}>
         {remote ? <section class="view" aria-label={remote.title.value ?? t("view.conversation")}><RemoteConversation context={context} owners={remote} /></section> : <section class="view" aria-label={title}>
           {/* Until a token is accepted the prompt is the view's content (Studio 552). */}
-          {conn === "authNeeded" ? <div class="auth-view"><AuthPrompt context={context} /></div> : <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, setPrefs: patch => context.setPrefs(patch), t }}>
+          {conn === "authNeeded" ? <div class="auth-view"><AuthPrompt context={context} /></div> : <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, updatePrefs: change => context.updatePrefs(change), t }}>
           <AppsHost context={context} />
-          {route.view === "apps" ? null : route.view === "conversation" ? <Conversation ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.setPrefs({ panelCollapsed: false })} phoneLayout={narrow} onRenameThread={() => {
+          {route.view === "apps" ? null : route.view === "conversation" ? <Conversation ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.updatePrefs(() => ({ panelCollapsed: false }))} phoneLayout={narrow} onRenameThread={() => {
             const handle = model.handle.peek();
             renameThread.current?.(() => handle === model.handle.peek() ? handle?.captureSavedSettings() : undefined);
-          }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanel={widths.right} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} owners={context.owners} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
+          }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanel={widths.right} onPanelWidth={rightPanelWidth => context.updatePrefs(() => ({ rightPanelWidth }))} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} owners={context.owners} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
           </SectionLayoutContext.Provider>}
         </section>}
         </ConsoleRegion>
@@ -621,7 +624,7 @@ function appBandNotice(context: DesignContext, model: AppModel, actions: AppMode
   if (!fact) return {};
   switch (fact.kind) {
     case "error": return { fact, dismiss: fact.source === "thread" ? () => actions.dismissFeedback() : () => { model.actionError.value = undefined; } };
-    case "release": return { fact, dismiss: () => context.setPrefs({ dismissedRelease: fact.version }) };
+    case "release": return { fact, dismiss: () => context.updatePrefs(() => ({ dismissedRelease: fact.version })) };
     case "setup": return { fact, details: <SetupWarning t={t} warning={fact.text} dataDir={model.data.dataDir.value} log={launcher?.studio_log} /> };
     case "diagnostic": return { fact, details: <SetupWarning t={t} title={t("desktop.failure.diagnostic")} warning={fact.text} dataDir={model.data.dataDir.value} log={launcher?.studio_log} /> };
   }

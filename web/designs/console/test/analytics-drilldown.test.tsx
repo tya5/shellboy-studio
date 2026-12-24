@@ -26,7 +26,7 @@ describe('Analytics selected-bucket screen path', () => {
     try {
       model.insights.setRollingPeriod();
       await act(async () => { await settle(t, db); });
-      await act(async () => { render(<RollingOverview context={{ model, designs: [], prefs: signal({ design: 'console', theme: 'light', lang: 'en', weights: { cached: 0.1, output: 5 } }), setPrefs() {}, submitToken: async () => false }} />, host); });
+      await act(async () => { render(<RollingOverview context={{ model, designs: [], prefs: signal({ design: 'console', theme: 'light', lang: 'en', weights: { cached: 0.1, output: 5 } }), updatePrefs() {}, submitToken: async () => false }} />, host); });
       expect(model.insights.bucketDrilldown.peek()).toBeUndefined();
       expect(t.calls('usage.get').some(call => (call.args as {group_by?: string}).group_by === 'thread')).toBe(false);
       expect(host.textContent).toContain('All data for this Core');

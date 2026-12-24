@@ -43,9 +43,9 @@ it("shows a saved width that no longer fits clamped and keeps the saved value", 
   const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) { return this.classList.contains("app") ? 1300 : 0; });
   const saved = { sidebarWidth: 700, rightPanelWidth: 900 };
   const prefs = signal(loadPrefs({ read: () => JSON.stringify({ theme: "console", ...saved }), write() {} }, DESIGNS));
-  const setPrefs = (patch: Partial<typeof prefs.value>) => { prefs.value = { ...prefs.value, ...patch }; };
-  const layoutFiles = createLayoutFiles(undefined, layoutFile => setPrefs({ layoutFile }), admitConsoleLayout);
-  const context = { model: fixture.model, prefs, designs: DESIGNS, setPrefs, layoutFiles, submitToken: async () => false };
+  const updatePrefs = (patch: import("../../../ui-core/src/prefs").PrefChange) => { prefs.value = { ...prefs.value, ...patch(prefs.value) }; };
+  const layoutFiles = createLayoutFiles(undefined, layoutFile => updatePrefs(() => ({ layoutFile })), admitConsoleLayout);
+  const context = { model: fixture.model, prefs, designs: DESIGNS, updatePrefs, layoutFiles, submitToken: async () => false };
   try {
     await act(async () => render(<App context={context} />, host));
     const shell = host.querySelector<HTMLElement>(".shell")!;

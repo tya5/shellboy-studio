@@ -26,7 +26,7 @@ it.each(['responses','chat_completions','anthropic_messages'])('shows unset and 
  const m=await fixtureModel({route:'settings',section:'connections',capabilities:['config.edit'],configure(db){const before=db.answer.bind(db);db.answer=c=>c.command==='config.get'?{ok:true,result:{loaded:{values},file:{present:true,valid:true,content_hash:'synthetic',values},differs:false}}:before(c);}});
  const root=document.createElement('div');document.body.append(root);const prefs=signal<Prefs>({design:'console',theme:'console',lang:'en',weights:{cached:0.1,output:5}});
  // Mount the same presentation as the application, with a controlled transport only.
- const unmount=mount(root,{model:m.model,designs:DESIGNS,prefs,setPrefs:()=>{},submitToken:async()=>true});dispose=()=>{unmount();m.model.dispose();};
+ const unmount=mount(root,{model:m.model,designs:DESIGNS,prefs,updatePrefs:()=>{},submitToken:async()=>true});dispose=()=>{unmount();m.model.dispose();};
  await act(async()=>settle(m.t,m.db));
  const input = () => root.querySelector<HTMLInputElement>('[data-setting-id="connections.blank.max_tokens"] input, [data-setting-id="connections.configured.max_tokens"] input');
  expect(input()).toBeNull();
@@ -43,7 +43,7 @@ it('focuses a pending connection setting request after SettingsView mounts its t
  const values={connections:{proxy:{api:'responses',base_url:'https://example.invalid/v1',max_tokens:4096}}};
  const m=await fixtureModel({route:'settings',section:'general',operationEpoch:'settings-epoch',capabilities:['config.edit'],configure(db){const before=db.answer.bind(db);db.answer=c=>c.command==='config.get'?{ok:true,result:{loaded:{values},file:{present:true,valid:true,content_hash:'synthetic',values}}}:before(c);}});
  const root=document.createElement('div');document.body.append(root);const prefs=signal<Prefs>({design:'console',theme:'console',lang:'en',weights:{cached:0.1,output:5}});
- const unmount=mount(root,{model:m.model,designs:DESIGNS,prefs,setPrefs:()=>{},submitToken:async()=>true});dispose=()=>{unmount();m.model.dispose();};
+ const unmount=mount(root,{model:m.model,designs:DESIGNS,prefs,updatePrefs:()=>{},submitToken:async()=>true});dispose=()=>{unmount();m.model.dispose();};
  await act(async()=>settle(m.t,m.db));
  await act(async()=>m.model.navigateToSettingFocus({view:'settings',section:'connections'},'connections.proxy.max_tokens'));
  const target=root.querySelector<HTMLInputElement>('[data-setting-id="connections.proxy.max_tokens"] input');
@@ -62,7 +62,7 @@ it.each(['read-only', 'temporarily disabled'] as const)('consumes the reveal whe
  } });
  const root = document.createElement('div'); document.body.append(root);
  const prefs = signal<Prefs>({ design: 'console', theme: 'console', lang: 'en', weights: { cached: 0.1, output: 5 } });
- const unmount = mount(root, { model: m.model, designs: DESIGNS, prefs, setPrefs: () => {}, submitToken: async () => true });
+ const unmount = mount(root, { model: m.model, designs: DESIGNS, prefs, updatePrefs: () => {}, submitToken: async () => true });
  dispose = () => { unmount(); m.model.dispose(); };
  await act(async () => settle(m.t, m.db));
  let save: Promise<void> | undefined;
@@ -131,8 +131,8 @@ it.each([null, 'thread_override'] as const)('uses only the saved source (%s) for
   db.history.lead=[{node_id:'saved-output-limit',kind:'assistant_response',selection:{ordinal:0},provenance:{attempt_id:'00000000-0000-4000-8000-000000000741',kind:'assistant_response',created_at:'2026-11-23T00:00:00Z',source_revision:1,output_limit:{stop:true,sent_max_tokens:4096,source,connection:'mock'}},items:[]}];
  }});
  const host=document.createElement('div');document.body.append(host);
- const context:DesignContext={model:r.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:DESIGNS,submitToken:async()=>true};
- const unmount=mount(host,{model:r.model,designs:DESIGNS,prefs:context.prefs,setPrefs:()=>{},submitToken:async()=>true});
+ const context:DesignContext={model:r.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:DESIGNS,submitToken:async()=>true};
+ const unmount=mount(host,{model:r.model,designs:DESIGNS,prefs:context.prefs,updatePrefs:()=>{},submitToken:async()=>true});
  dispose=()=>{unmount();r.model.dispose();r.data.stop();};
  await act(async()=>settle(r.t,r.db));
  const action=[...host.querySelectorAll('button')].find(button=>button.textContent==='Open output limit setting');

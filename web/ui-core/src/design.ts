@@ -1,7 +1,7 @@
 // The contract between the entry point and a design. A design receives this and draws.
 import type { OwnerSwitch } from "./owner-switch";
 import type { AppModel } from "./model";
-import type { Prefs } from "./prefs";
+import type { PrefChange, Prefs } from "./prefs";
 import type { ReadonlySignal } from "@preact/signals-core";
 
 export interface ThemeManifest {
@@ -72,8 +72,8 @@ export interface DesignContext {
   prefs: ReadonlySignal<Prefs>;
   customThemes?: CustomThemes;
   layoutFiles?: LayoutFiles;
-  /** Stored per browser. A theme switch needs no reload. */
-  setPrefs(change: Partial<Prefs>): void;
+  /** The one write of the per-browser preferences (Studio issue 611). A theme switch needs no reload. */
+  updatePrefs(change: PrefChange): void;
   /** Change the bridge-owned instruction preference, not browser settings. */
   /** Present only for designs mounted with the browser team front. */
   teamSession?: { confirmed: ReadonlySignal<boolean>; signOut(): Promise<boolean> };

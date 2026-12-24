@@ -18,7 +18,7 @@ const hint = { t: 'changed', list: false, thread_ids: [], config_changed: true }
 async function mountRegistry(options?: Parameters<typeof fixtureModel>[0]) {
   const f = await fixtureModel(options);
   const host = document.body.appendChild(document.createElement('div'));
-  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
+  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), updatePrefs: () => {}, designs: [], submitToken: async () => false };
   const list = (owner: string) => f.t.request('docs.source.list', call =>
     call.selected_instance === owner && Object.keys(call.args as object).length === 0);
   const ids = (command = 'docs.source.list') => new Set(f.t.calls(command).map(call => call.id));

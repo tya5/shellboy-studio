@@ -14,7 +14,7 @@ import { connected, summary, details, settle } from '../../../data/test/harness'
 import { signalArrival } from '../../../test-support/signal-arrival';
 it('retains the production footer across disconnect, loading, and reconnect parent changes',async()=>{
  const f=await fixtureModel({capabilities:['history.window'], ownerResponds: () => true}),host=document.createElement('div');document.body.append(host);
- const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
+ const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  const published = signalArrival(() => f.model.selectedRow.value?.summary.thread_id === 'lead' ? true : undefined);
  try{
   await act(async () => { render(<App context={context}/>, host); await published.promise; });
@@ -82,7 +82,7 @@ it.each(['connected', 'disconnected-retained', 'partial', 'failed'] as const)('s
   db.work.lead = [...held, ...turns];
  } });
  const host = document.createElement('div'); document.body.append(host);
- const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), updatePrefs: () => {}, designs: [], submitToken: async () => false };
  const t = f.model.t.value;
  try {
   Object.defineProperty(host, 'clientWidth', { configurable: true, value: 1280 });
@@ -121,7 +121,7 @@ it('lists held messages oldest first in Work and shows the newest in the held ro
   for (const n of [1, 2, 3]) db.bodies[`held-${n}`] = `Held message ${n}`;
  } });
  const host = document.createElement('div'); document.body.append(host);
- const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), updatePrefs: () => {}, designs: [], submitToken: async () => false };
  try {
   Object.defineProperty(host, 'clientWidth', { configurable: true, value: 1280 });
   await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });

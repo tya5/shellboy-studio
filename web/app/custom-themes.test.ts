@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { signal } from "@preact/signals-core";
 import { afterEach, expect, it, vi } from "vitest";
-import { loadPrefs, type Prefs } from "../ui-core/src";
+import { loadPrefs, type PrefChange, type Prefs } from "../ui-core/src";
 import { customThemes } from "./custom-themes";
 
 const ready = { marine: { status: "ready", revision: "a".repeat(64) } };
@@ -10,7 +10,7 @@ const confirmed = { status: "confirmed", revision: ready.marine.revision, tokens
 function fixture(saved: Partial<Prefs> = {}) {
   const prefs = signal(loadPrefs({ read: () => JSON.stringify({ theme: "light", ...saved }), write: () => {} }, [{ name: "console", themes: [{ name: "console" }, { name: "light" }] }]));
   const root = document.createElement("div");
-  const set = (change: Partial<Prefs>) => { prefs.value = { ...prefs.value, ...change }; };
+  const set = (change: PrefChange) => { prefs.value = { ...prefs.value, ...change(prefs.value) }; };
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
   const themes = customThemes(root, prefs, set);

@@ -27,9 +27,9 @@ it.each(Object.keys(cases) as (keyof typeof cases)[])("keeps an App leaf at the 
   const fixture = await fixtureConversation({ nodes: [{ node_id: "one", kind: "user", excerpt: "Only one route" }], ownerResponds: call => !call.command.startsWith("apps.") });
   const host = document.body.appendChild(document.createElement("div"));
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const setPrefs = (patch: Partial<typeof prefs.value>) => { prefs.value = { ...prefs.value, ...patch }; };
-  const layoutFiles = createLayoutFiles(undefined, layoutFile => setPrefs({ layoutFile }), admitConsoleLayout);
-  const context = { model: fixture.model, prefs, designs: DESIGNS, setPrefs, layoutFiles, submitToken: async () => false };
+  const updatePrefs = (patch: import("../../../ui-core/src/prefs").PrefChange) => { prefs.value = { ...prefs.value, ...patch(prefs.value) }; };
+  const layoutFiles = createLayoutFiles(undefined, layoutFile => updatePrefs(() => ({ layoutFile })), admitConsoleLayout);
+  const context = { model: fixture.model, prefs, designs: DESIGNS, updatePrefs, layoutFiles, submitToken: async () => false };
   const revision = "c".repeat(64);
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ version: 1, regions: { ...defaultLayout.regions, leftSidebar: cases[position] } }), { headers: { etag: `"${revision}"` } })));
   try {
@@ -77,9 +77,9 @@ it("gives each tab page that holds Threads parts its own heading, with the id on
   const fixture = await fixtureConversation({ nodes: [{ node_id: "one", kind: "user", excerpt: "Only one route" }], ownerResponds: call => !call.command.startsWith("apps.") });
   const host = document.body.appendChild(document.createElement("div"));
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const setPrefs = (patch: Partial<typeof prefs.value>) => { prefs.value = { ...prefs.value, ...patch }; };
-  const layoutFiles = createLayoutFiles(undefined, layoutFile => setPrefs({ layoutFile }), admitConsoleLayout);
-  const context = { model: fixture.model, prefs, designs: DESIGNS, setPrefs, layoutFiles, submitToken: async () => false };
+  const updatePrefs = (patch: import("../../../ui-core/src/prefs").PrefChange) => { prefs.value = { ...prefs.value, ...patch(prefs.value) }; };
+  const layoutFiles = createLayoutFiles(undefined, layoutFile => updatePrefs(() => ({ layoutFile })), admitConsoleLayout);
+  const context = { model: fixture.model, prefs, designs: DESIGNS, updatePrefs, layoutFiles, submitToken: async () => false };
   const revision = "d".repeat(64);
   const leftSidebar = [{ container: "tabs", children: [{ part: "awaiting" }, { part: "thread-tools" }, { part: "thread-list" }, { part: "remote-thread-list" }, app] }];
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ version: 1, regions: { ...defaultLayout.regions, leftSidebar } }), { headers: { etag: `"${revision}"` } })));

@@ -30,7 +30,7 @@ it.each<ViewName>(["conversation", "inbox", "analytics", "settings", "branches",
   const { model, data } = await fixtureModel({ route, threadId: route === "conversation" ? "lead" : undefined, lang: "en" });
   try {
     const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
-    const context: DesignContext = { model, designs: DESIGNS, prefs, setPrefs: change => { prefs.value = { ...prefs.value, ...change }; }, submitToken: async () => true };
+    const context: DesignContext = { model, designs: DESIGNS, prefs, updatePrefs: change => { prefs.value = { ...prefs.value, ...change(prefs.value) }; }, submitToken: async () => true };
     const el = mount(<App context={context} />);
     const main = el.querySelectorAll("main");
     expect(main).toHaveLength(1);

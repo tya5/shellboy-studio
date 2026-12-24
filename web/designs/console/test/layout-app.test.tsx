@@ -16,7 +16,7 @@ const url = `/a/${"a".repeat(32)}/index.html`;
 it.each(["lead", "other"])("mounts only the accepted App in its exact Thread (%s)", async returnedThread => {
   const {model, data, t} = await fixtureModel();
   const prefs = signal<Prefs>({design: "console", theme: "console", lang: "en", weights: {cached: 0.1, output: 5}});
-  const context: DesignContext = {model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false};
+  const context: DesignContext = {model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => false};
   const host = document.body.appendChild(document.createElement("div"));
   const request = t.request("apps.open", call => (call.args as {embedded_thread?: string}).embedded_thread === spec.threadId);
   try {
@@ -48,7 +48,7 @@ it.each(["lead", "other"])("mounts only the accepted App in its exact Thread (%s
 it("retires exactly the removed slot, including its late replacement, while another frame stays usable", async () => {
   const {model, data, t} = await fixtureModel({ownerResponds: call => !call.command.startsWith("apps.")});
   const prefs = signal<Prefs>({design: "console", theme: "console", lang: "en", weights: {cached: 0.1, output: 5}});
-  const context: DesignContext = {model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false};
+  const context: DesignContext = {model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => false};
   const other = {...spec, name: "other-app"};
   const replacement = {...spec, name: "late-app"};
   const host = document.body.appendChild(document.createElement("div"));

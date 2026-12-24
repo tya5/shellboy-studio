@@ -39,7 +39,7 @@ it('shows a delegated Turn live: no read error, no Accepted, tools grow in place
         ...(owner.live ? { live: owner.live } : {}), ...(asked && saved ? { terminal: { reply_id: asked, state: 'saved', position: saved } } : {}) } } };
     };
   } });
-  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), setPrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
+  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), updatePrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
   const user: HistoryItem = { node_id: ask, kind: 'user', provenance: { sender: { kind: 'human' } },
     items: [{ kind: 'text', item_identity: 'ask', text: 'Do the task with tools.', text_complete: true }] };
   const tool = (node: string, call: string): HistoryItem[] => [

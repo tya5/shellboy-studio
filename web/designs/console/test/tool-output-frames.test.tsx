@@ -52,7 +52,7 @@ async function toolFixture(state?: string, abbreviated = false, phone = false, c
   const host = document.createElement('div'); document.body.append(host);
   cleanup = () => { render(null, host); host.remove(); r.model.dispose(); r.data.stop(); };
   const prefs = signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS));
-  const context: DesignContext = { model: r.model, prefs, setPrefs: update => { prefs.value = { ...prefs.value, ...update }; }, designs: DESIGNS, submitToken: async () => false };
+  const context: DesignContext = { model: r.model, prefs, updatePrefs: update => { prefs.value = { ...prefs.value, ...update(prefs.value) }; }, designs: DESIGNS, submitToken: async () => false };
   if (phone) {
     const frame = document.head.appendChild(document.createElement("style"));
     frame.textContent = "[data-tool-test-phone] .shell { --thread-sidebar-mode: drawer; } [data-tool-test-phone] .convo[data-conversation-panel=sheet-closed] ~ .details { display: none; }";

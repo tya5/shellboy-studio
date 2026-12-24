@@ -53,10 +53,10 @@ globalThis.fetch = (async (input: any, init?: any) => {
   return realFetch(input, init);
 }) as any;
 const prefs = signal({ ...loadPrefs({ read: () => null, write: () => {} }, DESIGNS), lang: 'en', ...(q.get('mode') ? { theme: q.get('mode') } : {}) });
-const setPrefs = (change: any) => { prefs.value = { ...prefs.value, ...change }; };
-const layoutFiles = createLayoutFiles(undefined, (layoutFile: any) => setPrefs({ layoutFile }), admitConsoleLayout);
+const updatePrefs = (change: import("../../../../ui-core/src/prefs").PrefChange) => { prefs.value = { ...prefs.value, ...change(prefs.value as import("../../../../ui-core/src/prefs").Prefs) }; };
+const layoutFiles = createLayoutFiles(undefined, (layoutFile: any) => updatePrefs(() => ({ layoutFile })), admitConsoleLayout);
 (window as any).witness = {
   ready() { return !!document.querySelector('.status'); },
   async setup() { await layoutFiles.select('witness', REV); await sleep(1500); return `layout=${layoutFiles.selected.peek() ?? 'default'}`; },
 };
-mount(document.querySelector('#app')!, { model, owners, designs: DESIGNS, prefs, setPrefs, layoutFiles, submitToken: async () => false } as any);
+mount(document.querySelector('#app')!, { model, owners, designs: DESIGNS, prefs, updatePrefs, layoutFiles, submitToken: async () => false } as any);

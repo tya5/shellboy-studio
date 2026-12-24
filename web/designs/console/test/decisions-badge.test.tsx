@@ -40,7 +40,7 @@ describe("For you over the Thread's children", () => {
       } });
     const host = document.createElement("div"); document.body.append(host);
     const context: DesignContext = { model: f.model, prefs: signal<Prefs>(loadPrefs({ read: () => null, write: () => {} }, [{ name: "console", themes: [{ name: "light" }] }])),
-      setPrefs: () => {}, designs: [], submitToken: async () => false };
+      updatePrefs: () => {}, designs: [], submitToken: async () => false };
     Object.defineProperty(host, "clientWidth", { configurable: true, value: 1280 });
     await act(async () => { renderMounted(<App context={context} />, host); });
     Object.defineProperty(host.querySelector(".app"), "clientWidth", { configurable: true, value: 1280 });

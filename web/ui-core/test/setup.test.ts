@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { settle } from "../../data/test/harness";
-import { formatRoute, loadPrefs, nameProblem, parseRoute, savePrefs, type PrefStore } from "../src";
+import { formatRoute, nameProblem, parseRoute, Preferences, type PrefStore } from "../src";
 import { fixtureModel } from "./fixture";
 
 const KEY = "sk-test-SECRET-0123456789";
@@ -456,7 +456,7 @@ describe("the key stays out of sight", () => {
 
     let stored = "";
     const store: PrefStore = { read: () => (stored === "" ? null : stored), write: (v) => (stored = v) };
-    savePrefs(store, loadPrefs(store, [{ name: "console", themes: [{ name: "console" }] }]));
+    new Preferences(store, [{ name: "console", themes: [{ name: "console" }] }]).update(() => ({ lang: "en" }));
     expect(stored).not.toContain(KEY);
     expect(JSON.stringify(logs)).not.toContain(KEY);
     for (const sig of [s.probe, s.service, s.baseUrl, s.api, s.keyDraft, s.keyHeld, s.env, s.test, s.model, s.saveState, m.model.actionError, m.model.config.read])

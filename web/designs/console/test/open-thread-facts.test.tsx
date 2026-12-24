@@ -22,7 +22,7 @@ afterEach(() => {
 
 function draw(model: AppModel) {
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: model.lang.value, weights: { cached: 0.1, output: 5 } });
-  const context: DesignContext = { model, designs: DESIGNS, prefs, setPrefs(change) { prefs.value = { ...prefs.value, ...change }; }, submitToken: async () => true };
+  const context: DesignContext = { model, designs: DESIGNS, prefs, updatePrefs(change) { prefs.value = { ...prefs.value, ...change(prefs.value) }; }, submitToken: async () => true };
   host = document.createElement("div");
   document.body.append(host);
   act(() => render(<App context={context} />, host!));

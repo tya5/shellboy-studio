@@ -1,5 +1,5 @@
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals-core";
-import { catalogueFiles, isCustomThemeId, type CustomThemes, type Prefs, type ThemeCatalogue, type ThemeFile } from "../ui-core/src";
+import { catalogueFiles, isCustomThemeId, type CustomThemes, type PrefChange, type Prefs, type ThemeCatalogue, type ThemeFile } from "../ui-core/src";
 
 type Applied = { id: string; tokens: Readonly<Record<string, string>> };
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -28,7 +28,7 @@ function compiledTokens(value: unknown): Record<string, string> {
   return tokens;
 }
 
-export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, setPrefs: (change: Partial<Prefs>) => void): CustomThemes & { restore(): Promise<void> } {
+export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, updatePrefs: (change: PrefChange) => void): CustomThemes & { restore(): Promise<void> } {
   const catalogue = signal<ThemeCatalogue>({ status: "loading" });
   const attempt = signal<{ pending: boolean; rejection?: { id: string; reason: string } }>({ pending: false });
   const verifying = computed(() => attempt.value.pending);
@@ -80,7 +80,7 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
       if (answer.row) {
         batch(() => {
           applied.value = answer.row;
-          if (revision !== undefined) setPrefs({ customTheme: id });
+          if (revision !== undefined) updatePrefs(() => ({ customTheme: id }));
           attempt.value = { pending: false };
         });
       } else {
@@ -125,7 +125,7 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
       batch(() => {
         attempt.value = { pending: false };
         applied.value = undefined;
-        setPrefs({ theme, customTheme: undefined });
+        updatePrefs(() => ({ theme, customTheme: undefined }));
       });
     },
   };

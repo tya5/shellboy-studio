@@ -13,7 +13,7 @@ import { App } from '../screens/App';
 it.each([true,false])('shows inherited output in Thread Settings with capability=%s',async capable=>{
  const r=await fixtureModel({capabilities:capable?['thread.settings']:[],configure(db){db.details.lead!.max_tokens=null;db.details.lead!.effective_max_tokens=8192;}});
  const host=document.createElement('div');document.body.append(host);
- const context:DesignContext={model:r.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
+ const context:DesignContext={model:r.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  try{
   await act(async()=>{render(<App context={context}/>,host);r.model.setPanelTab('thread');await settle(r.t,r.db);});
   const row=host.querySelector('[data-setting-id="thread.max_tokens"]')!;
@@ -37,7 +37,7 @@ it('routes readback to the existing editor and sends an explicit title reset onl
   Object.assign(db.details.lead!, { title:'Saved title', connection:'proxy', model:'fixture-model', effort:'high' });
  }});
  const host = document.createElement('div'); document.body.append(host);
- const context: DesignContext = {model:r.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
+ const context: DesignContext = {model:r.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  const row = (field: string) => host.querySelector(`[data-setting-id="thread.${field}"]`)!;
  const copy = r.model.t.value;
  const titleWrites = () => r.t.calls('thread.set').filter(({args}) => {
@@ -97,7 +97,7 @@ it.each([
   },
  });
  const host = document.body.appendChild(document.createElement('div'));
- const context: DesignContext = { model:r.model, prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])), setPrefs:()=>{}, designs:[], submitToken:async()=>false };
+ const context: DesignContext = { model:r.model, prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])), updatePrefs:()=>{}, designs:[], submitToken:async()=>false };
  const chip = () => host.querySelector<HTMLButtonElement>('.composer-root .model-picker-anchor > button')!;
  const choice = () => [...host.querySelectorAll<HTMLButtonElement>('.model-picker-list button')].find(button => button.getAttribute('aria-label') === 'proxy / mock-small');
  const trigger = () => entry === 'composer' ? chip() : host.querySelector<HTMLButtonElement>('[data-setting-id="thread.model"] button')!;
@@ -163,7 +163,7 @@ it('retains the accepted Settings values without a support notice while the refr
   },
  });
  const host = document.body.appendChild(document.createElement('div'));
- const context: DesignContext = { model:r.model, prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])), setPrefs:()=>{}, designs:[], submitToken:async()=>false };
+ const context: DesignContext = { model:r.model, prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])), updatePrefs:()=>{}, designs:[], submitToken:async()=>false };
  const row = (field: string) => host.querySelector(`[data-setting-id="thread.${field}"]`);
  const title = () => row('title')?.textContent;
  const t = r.model.t.value;
