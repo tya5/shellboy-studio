@@ -184,6 +184,9 @@ pub(crate) struct ExecutionDemand {
 
 struct Session {
     named: Option<crate::envelope::NamedWatch>,
+    /// The fence this tab gave up (`lose_named_fence`). Offered again unchanged, it does not join the
+    /// shared wait; a new fence (a new baseline) does (Studio #604).
+    lost_fence: Option<shellboy_protocol::command_args::NamedRequestFence>,
     watch: HashSet<String>,
     list: bool,
     pending: Pending,
@@ -382,6 +385,7 @@ impl Hub {
             id,
             Session {
                 named: None,
+                lost_fence: None,
                 watch: HashSet::new(),
                 list: false,
                 pending: Pending::default(),
@@ -474,6 +478,15 @@ impl Hub {
         let mut inner = self.lock();
         let Inner { sessions, live, .. } = &mut *inner;
         if let Some(session) = sessions.get_mut(&guard.id) {
+            let mut named = named;
+            match named.as_mut() {
+                Some(watch) if watch.fence.is_some() && watch.fence == session.lost_fence => {
+                    watch.fence = None;
+                }
+                Some(watch) if watch.fence.is_some() => session.lost_fence = None,
+                Some(_) => {}
+                None => session.lost_fence = None,
+            }
             let changed = session.named.is_some() != named.is_some()
                 || session
                     .named
@@ -587,6 +600,7 @@ impl Hub {
             && watch.fence.as_ref() == Some(fence)
         {
             watch.fence = None;
+            session.lost_fence = Some(fence.clone());
             session.pending.named = Some(crate::envelope::NamedOffer {
                 request: None,
                 fence: None,
