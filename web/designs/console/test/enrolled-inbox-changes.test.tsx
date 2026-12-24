@@ -14,6 +14,9 @@ import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { EnrolledInbox } from "../screens/EnrolledInbox";
 
+/** The state mark in the group heading, by its name (Studio 608). */
+const ownerMark = (host: HTMLElement) => host.querySelector(".owner-state [role=img]")?.getAttribute("aria-label") ?? undefined;
+
 it("updates only the enrolled Inbox after a retention-only reconcile, allows picking during a reread, and stops on denial", async () => {
   const endpoint = "https://remote.example";
   const reserve = () => {
@@ -51,7 +54,7 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
   const published = signalArrival(() => answers.state.value?.items.some(row => row.message_id === "question") ? true : undefined);
   try {
     const t = translator("en");
-    await act(async () => { render(<EnrolledInbox answers={answers} lang="en" t={t} />, host); });
+    await act(async () => { render(<EnrolledInbox answers={answers} owners={owners} lang="en" t={t} />, host); });
     const label = `Inbox on ${new URL(endpoint).host}`;
     // The band is named by its visible text; aria-expanded carries the state (Studio 559).
     const toggle = () => [...host.querySelectorAll("button")].find(button => {
@@ -117,7 +120,7 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
     await act(async () => { toggle().click(); });
     expect((await failure.arrival).signal?.aborted).toBe(false);
     expect(host.textContent).toContain(retained.excerpt);
-    expect(host.textContent).not.toContain("Unavailable");
+    expect(ownerMark(host)).not.toBe("Unavailable");
     const warmedQuestion = { ...retained, message_id: "warm-question", excerpt: "Accepted after reopening" };
     const warmedButton = () => [...host.querySelectorAll("button")].find(button =>
       buttonAccessibleName(button).replace(/^remote\.example\s*/, "") === warmedQuestion.excerpt);
@@ -127,17 +130,17 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
       await warmed.promise;
       expect(host.textContent).not.toContain(retained.excerpt);
     } finally { warmed.dispose(); }
-    const unavailable = domPublication(host, () => host.textContent?.includes("Unavailable") === true);
+    const unavailable = domPublication(host, () => ownerMark(host) === "Unavailable");
     try {
       await act(async () => { (await failure.arrival).release(undefined); });
       await unavailable.promise;
-      expect(host.textContent).not.toContain("Sign-in needed");
+      expect(ownerMark(host)).not.toBe("Sign-in needed");
       expect(host.textContent).toContain(warmedQuestion.excerpt);
-      expect(warmedButton()?.disabled).toBe(true);
+      expect(warmedButton()?.getAttribute("aria-disabled")).toBe("true");
     } finally { unavailable.dispose(); }
     changes.set(undefined, denial);
     questions = recoveryQuestions;
-    const recovered = domPublication(host, () => warmedButton()?.disabled === false);
+    const recovered = domPublication(host, () => !!warmedButton() && !warmedButton()!.hasAttribute("aria-disabled"));
     try {
       await act(async () => {
         const refresh = namedButton("Refresh")!;
@@ -149,12 +152,12 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
       });
       await recovered.promise;
     } finally { recovered.dispose(); }
-    expect(host.textContent).not.toContain("Unavailable");
-    const signIn = domPublication(host, () => host.textContent?.includes("Sign-in needed") === true);
+    expect(ownerMark(host)).not.toBe("Unavailable");
+    const signIn = domPublication(host, () => ownerMark(host) === "Sign-in needed");
     try {
       await act(async () => { (await denial.arrival).release({ owner: endpoint, state: "sign_in_needed" }); });
       await signIn.promise;
-      expect(host.textContent).not.toContain("Unavailable");
+      expect(ownerMark(host)).not.toBe("Unavailable");
       expect(host.textContent).not.toContain(warmedQuestion.excerpt);
     } finally { signIn.dispose(); }
   } finally {
@@ -203,7 +206,7 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
     return `${label}, ${t("org.bandCountMinimum", { value: questions })}`;
   };
   try {
-    await act(async () => { render(<EnrolledInbox answers={answers} lang="en" t={t} />, host); });
+    await act(async () => { render(<EnrolledInbox answers={answers} owners={owners} lang="en" t={t} />, host); });
     const ownerName = new URL(endpoint).host;
     for (const [cursor, page] of pages) {
       const trigger = button(cursor === undefined ? label : "Show more");
@@ -258,7 +261,7 @@ it("withdraws the retained Inbox count when the enrolled owner changes while fol
   const count = t("sidebar.ownQuestions", { n: "1" });
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === name);
   try {
-    await act(async () => { render(<EnrolledInbox answers={answers} lang="en" t={t} />, host); });
+    await act(async () => { render(<EnrolledInbox answers={answers} owners={owners} lang="en" t={t} />, host); });
     const publication = domPublication(host, () => button(`${collapse}, ${count}`)?.getAttribute("aria-expanded") === "true");
     try {
       await act(async () => { button(expand(endpoint))!.click(); });
@@ -332,7 +335,7 @@ async function namedEnrolledOwner(seed: readonly Record<string, unknown>[], budg
   const named = (extra: object) => ({ grant, instance, epoch, gap: false, facts: [], ...extra });
   /** Open the section, accept the first page and join it on the named wait. */
   const open = async () => {
-    await act(async () => { render(<EnrolledInbox answers={answers} lang="en" t={t} />, host); });
+    await act(async () => { render(<EnrolledInbox answers={answers} owners={owners} lang="en" t={t} />, host); });
     const visible = signalArrival(() => answers.state.value?.items.length ? true : undefined);
     try {
       await act(async () => { button(label)!.click(); });
@@ -448,7 +451,7 @@ it("keeps the committed ask when an overlapping enrolled refresh fails", async (
     const ask = { ...namedQuestion(1), excerpt: "Committed during refresh" };
     await act(async () => { wait.resolve(owner.ready("after", owner.named({ unit_cursor: "unit", facts: [{ disposition: "pending", message_id: ask.message_id, row: ask }] }))); });
     await owner.nextWait(wait => wait.body.cursor === "after");
-    const failed = domPublication(owner.host, () => !!owner.host.textContent?.includes("Unavailable"));
+    const failed = domPublication(owner.host, () => ownerMark(owner.host) === "Unavailable");
     try {
       await act(async () => { fail({ owner: "https://remote.example", state: "unavailable" }); });
       await failed.promise;

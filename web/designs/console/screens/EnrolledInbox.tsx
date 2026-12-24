@@ -1,37 +1,41 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useId, useState } from "preact/hooks";
 import type { EnrolledAnswers } from "../../../data/src/enrolled-answers";
 import { Button } from "../system/components/Button";
 import { QuestionCard } from "../system/components/QuestionCard";
 import { Notice } from "../system/components/Notice";
 import { QuestionItem } from "../system/components/QuestionItem";
 import { ThreadGroup } from "../system/components/ThreadGroup";
+import { ownerStateView } from "../system/components/StatusMark";
+import { enrolledState, type OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { countFact } from "../system/components/StableValue";
 import type { AppModel } from "../../../ui-core/src/model";
 import { panelPageState } from "../../../ui-core/src/accepted-page";
 
 type Translate = AppModel["t"]["value"];
 
-export function EnrolledInbox({ answers, lang, t }: { answers: EnrolledAnswers; lang: string; t: Translate }) {
+/** The enrolled Studio's group. Its state is the mark in the heading; nothing is inserted above the rows (Studio issue 608). */
+export function EnrolledInbox({ answers, owners, lang, t }: { answers: EnrolledAnswers; owners: OwnerSwitch; lang: string; t: Translate }) {
   const endpoint = answers.owner.value;
   const [open, setOpen] = useState(false);
+  const stateId = useId();
   if (!endpoint) return null;
   const owner = new URL(endpoint).host;
   const label = lang === "ja" ? `${owner} の受信箱` : `Inbox on ${owner}`;
   const page = answers.state.value;
   const loading = open && !page?.loaded && !!page?.loading;
   const fact = answers.count.value;
-  return <ThreadGroup label={label} verbatim locale={lang} count={fact && countFact(fact.value, fact.exact)}
+  return <ThreadGroup label={label} ownerState={ownerStateView(enrolledState(owners, answers), t, stateId)} verbatim locale={lang} count={fact && countFact(fact.value, fact.exact)}
     countCaption={n => t("sidebar.ownQuestions", { n })} lowerBoundLabel={value => t("org.bandCountMinimum", { value })}
     countLoading={loading} refresh={{ label: lang === "ja" ? "更新" : "Refresh", busy: page?.refreshing,
       disabled: answers.busy.value || page?.loading || page?.refreshing, run: () => answers.refresh() }} fold={{ open,
     show: t("sidebar.expand"), hide: t("sidebar.collapse"),
     onToggle: () => setOpen(!open),
   }}>
-    {open && <EnrolledQuestions answers={answers} owner={owner} ja={lang === "ja"} />}
+    {open && <EnrolledQuestions answers={answers} owner={owner} ja={lang === "ja"} stateId={stateId} />}
   </ThreadGroup>;
 }
 
-function EnrolledQuestions({ answers, owner, ja }: { answers: EnrolledAnswers; owner: string; ja: boolean }) {
+function EnrolledQuestions({ answers, owner, ja, stateId }: { answers: EnrolledAnswers; owner: string; ja: boolean; stateId: string }) {
   useEffect(() => answers.observe(), [answers]);
   const page = answers.state.value, permission = answers.permission.value, current = answers.current.value;
   const busy = answers.busy.value, held = answers.focusedHeld.value;
@@ -49,13 +53,11 @@ function EnrolledQuestions({ answers, owner, ja }: { answers: EnrolledAnswers; o
   const retiredOwner = retired && new URL(retired).host;
   return <section aria-label={ja ? `${owner} の質問と回答` : `Questions and answers on ${owner}`}>
     {permission === "read_only" && <Notice icon="status.readOnly" title={ja ? "読み取り専用" : "Read only"} />}
-    {permission === "sign_in_needed" && <Notice title={ja ? "サインインが必要" : "Sign-in needed"} />}
-    {!permission && page?.unavailable && <Notice title={ja ? "利用できません" : "Unavailable"} />}
     {!permission && panelPageState(page, false) === "empty" && <p role="status">{ja ? "待機中の質問はありません" : "No questions awaiting an answer"}</p>}
     {!permission && page?.items.map(row =>
       <QuestionItem key={row.message_id} title={owner} question={reference(row.excerpt)}
-        current={row.message_id === current?.message_id} disabled={page.unavailable} onClick={() => answers.pick(row.message_id)} />)}
-    {!permission && page?.cursor && <Button variant="list-action" disabled={busy || page.loadingMore || page.refreshing || page.unavailable} onClick={() => answers.more()}>{ja ? "さらに表示" : "Show more"}</Button>}
+        current={row.message_id === current?.message_id} blockedBy={page.unavailable ? stateId : undefined} onClick={() => answers.pick(row.message_id)} />)}
+    {!permission && page?.cursor && <Button variant="list-action" disabled={busy || page.loadingMore || page.refreshing} aria-disabled={page.unavailable || undefined} blockedBy={page.unavailable ? stateId : undefined} onClick={() => answers.more()}>{ja ? "さらに表示" : "Show more"}</Button>}
     {answers.outcomes.value.map(action => {
       const question = reference(action.question);
       const pending = action.result === "sending" || action.result === "checking" || action.result === "unconfirmed";

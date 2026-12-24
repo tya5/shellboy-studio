@@ -24,3 +24,5 @@ Use `idleWord` alongside the usual status words in summaries where idle has its 
 A visible status word follows [Icon alignment](../Icon/README.md); mark-only displays have no label to align.
 
 Beside a larger title the mark is centred on the title's capital height and the word shares the title baseline when the container is a `data-cap-lane` (ConversationHeader); see [Icon alignment](../Icon/README.md).
+
+`OwnerStateMark` is an owner's state in the fixed slot of its own heading (#608: the enrolled Inbox band and the enrolled Studio's sidebar row). The slot is one icon wide whether or not it holds a mark. Unreachable is the feedback `recovery` mark, the status bar's lost connection; sign-in needed is the `awaiting` needs-action mark. Both are mark-only: the word (`owners.unavailable` / `owners.signIn`) is the name and tooltip. `markId` lets a blocked action name the mark as its blocker.

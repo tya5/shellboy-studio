@@ -7,6 +7,7 @@ import { signal } from "@preact/signals-core";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { flush } from "../../../data/test/harness";
+import { signalArrival } from "../../../test-support/signal-arrival";
 import type { DesignContext } from "../../../ui-core/src";
 import { followEnrolledOwner, OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { loadPrefs } from "../../../ui-core/src/prefs";
@@ -64,10 +65,25 @@ it.each([
     expect(levels().map(level => level.getAttribute("aria-expanded"))).toEqual(enrolled ? ["true", "false"] : []);
     expect(rows()).toEqual(shownRows);
     if (enrolled) {
+      // The enrolled Studio's row keeps an empty state slot until one of its reads finds it unreachable (Studio 608).
+      const slot = () => shownLevels[1]!.querySelector<HTMLElement>(".owner-state");
+      const mark = () => slot()?.querySelector("[role=img]")?.getAttribute("aria-label") ?? undefined;
+      expect([slot()?.dataset.ownerState, mark()]).toEqual(["", undefined]);
+      expect(shownLevels[0]!.querySelector(".owner-state")).toBeNull();
+      const name = shownLevels[1]!.querySelector(".owner-level-name");
       // Opening the enrolled Studio shows its own state inside; the levels stay where they were.
       await act(async () => { shownLevels[1]!.click(); await flush(); });
       expect(levels()).toEqual(shownLevels);
       expect(shownLevels[1]!.getAttribute("aria-expanded")).toBe("true");
+      expect(shownLevels[1]!.querySelector(".owner-level-name")).toBe(name);
+      if (list === "offline") {
+        // The enrolled Studio's list read is refused: its row shows the unreachable mark, the name does not move.
+        const refused = signalArrival(() => owners.session.value?.data.threadList.value.error ? true : undefined);
+        try { await refused.promise; } finally { refused.dispose(); }
+        await act(async () => { await flush(); });
+      }
+      expect(mark()).toBe(list === "offline" ? t("owners.unavailable") : undefined);
+      expect(shownLevels[1]!.textContent).not.toContain(t("owners.unavailable"));
     }
   } finally {
     stop();

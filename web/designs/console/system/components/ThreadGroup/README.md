@@ -34,6 +34,8 @@ Sidebar band counts use the body font family at caption size, not the code font.
 The fold control's accessible name starts with its visible text: the band name, then the full localized count, including lower-bound wording (Studio 559, WCAG 2.5.3 Label in Name). `aria-expanded` carries the state; the action word (`show` / `hide`) and the partial-coverage note (`countPartial`) are its `aria-describedby` description, never part of the name. The count tooltip retains the full localized caption.
 
 Use the same band for enrolled Inbox and the sidebar Awaiting you entry (#478).
+
+An owner's own band (the enrolled Inbox) passes `ownerState`: a fixed slot one `size-icon-small` wide between the name and the count, reserved while it is empty (`null`), so the name never moves when the state changes (#608). It holds StatusMark's `OwnerStateMark`: unreachable is the status bar's lost-connection mark, sign-in needed the needs-action mark. The word is the mark's name and tooltip, and follows the name in the fold control's accessible name; it is not written on the band at any width. The state replaces the notice that stood above the rows: the rows stay where they are, blocked, and name the mark as their blocker.
 Place the Inbox band in the question list column rather than beside the page
 layout. Its count describes the accepted owner question cut, not a Thread total.
 The Awaiting you entry groups owner Sections and does not aggregate counts.

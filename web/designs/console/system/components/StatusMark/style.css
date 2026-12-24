@@ -2,3 +2,5 @@
 .status-shape[data-running-arc] svg>circle{stroke-width:2.4}
 @media(prefers-reduced-motion:no-preference){.status-shape[data-running-arc]{will-change:transform;animation:status-arc-spin var(--motion-spin) linear infinite}}
 @keyframes status-arc-spin{to{transform:rotate(360deg)}}
+/* The owner state slot (Studio issue 608): one icon wide whether or not it holds a mark. */
+.owner-state{display:inline-grid;place-items:center;flex:none;inline-size:var(--size-icon-small)}

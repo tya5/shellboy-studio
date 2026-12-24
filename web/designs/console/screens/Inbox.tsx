@@ -1,5 +1,7 @@
 import { countFact } from "../system/components/StableValue";
 import { EnrolledInbox } from "./EnrolledInbox";
+import type { EnrolledAnswers } from "../../../data/src/enrolled-answers";
+import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { useEffect, useId, useLayoutEffect, useMemo } from "preact/hooks";
 import { CONNECTION_STATUS_ID } from "./AppConnection";
 import { errorMessage, statusLabel, type AppModel } from "../../../ui-core/src";
@@ -69,7 +71,7 @@ export function runInboxAction(
   return run();
 }
 
-export function Inbox({ model }: { model: AppModel }) {
+export function Inbox({ model, owners }: { model: AppModel; owners: OwnerSwitch | undefined }) {
   const inbox = useMemo(() => model.createNamedInbox(), [model]);
   useEffect(() => inbox.observe(), [inbox]);
   const local = useSignal<InboxState>({});
@@ -118,7 +120,7 @@ export function Inbox({ model }: { model: AppModel }) {
     }
   };
   return <InboxView view={{ ...facts, local: current, ages, rows }} onIntent={action => void intent(action)}
-    enrolledAnswers={model.enrolledAnswers} locale={model.lang.value} />;
+    enrolled={owners && model.enrolledAnswers && { answers: model.enrolledAnswers, owners }} locale={model.lang.value} />;
 }
 
 const exactZero = (count: CountEvidence) => count?.exact === true && count.count === 0;
@@ -135,7 +137,7 @@ export function inboxEmptiness(human: CountEvidence, directory: CountCut & { rea
     && groups.every(({ state, items }) => exactZero(countFromCut(state, items.length))) };
 }
 
-export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: InboxViewState; onIntent(action: InboxIntent): void; enrolledAnswers?: AppModel["enrolledAnswers"]; locale?: string }) {
+export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxViewState; onIntent(action: InboxIntent): void; enrolled?: { answers: EnrolledAnswers; owners: OwnerSwitch } | undefined; locale?: string }) {
   const { t, directory, human: pending, groups, held, rows, local, ages } = view;
   const failureId = useId();
   const visible = [...pending.items, ...groups.flatMap(group => group.items)];
@@ -187,7 +189,7 @@ export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: I
           {state?.cursor !== undefined ? <Button variant="ghost" disabled={state.loadingMore} reasonSlot disabledReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreGroup", name: row.name })}>{t("inbox.more")}</Button> : null}
         </div>) : null}
         {directory.cursor !== undefined ? <Button variant="ghost" disabled={directory.loadingMore} reasonSlot disabledReason={t("inbox.loadingRecipients")} onClick={() => onIntent({ type: "moreRecipients" })}>{t("inbox.moreRecipients")}</Button> : null}
-        {enrolledAnswers && <EnrolledInbox answers={enrolledAnswers} lang={locale ?? "en"} t={t} />}
+        {enrolled && <EnrolledInbox answers={enrolled.answers} owners={enrolled.owners} lang={locale ?? "en"} t={t} />}
       </div>
       <div class="qdetail">
         {local.targetStatus ? <p role="status" class="caption muted">{t(({
