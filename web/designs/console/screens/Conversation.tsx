@@ -414,7 +414,7 @@ export function ConversationStatus({ model, openWork }: { model: AppModel; openW
 
 function ConversationHeld({ model, openWork }: { model: AppModel; openWork: () => void }) {
   return <ConversationHeldView t={model.t.value} lang={model.lang.value} work={model.work.value} open={openWork}
-    send={ownSendRow(model.sendState.value)} unconfirmedActions={<UnconfirmedSendActions model={model} />} />;
+    send={ownSendRow(model.pendingOwnMessage.value, model.selectedId.value)} unconfirmedActions={<UnconfirmedSendActions model={model} />} />;
 }
 
 type RunStopTarget = { runId: string; opener: HTMLElement };

@@ -546,12 +546,11 @@ describe("AppModel over the fake transport", () => {
     db.answered.add(first.id);
     t.drop();
     expect(await sent).toBe(false);
-    expect(model.sendState.value).toMatchObject({ kind: "unconfirmed", text: "hello" });
+    expect(model.pendingOwnMessage.value).toMatchObject({ phase: "unconfirmed", text: "hello" });
     t.open();
     t.push({t:"hello",enrolled_owner:null,bridge_version:"0.0.1",data_dir:"/temp/owner-a",owner:connected});
     await settle(t,db);
-    expect(model.pendingOwnMessage.peek()).toBeDefined();
-    expect(model.sendState.peek().kind).toBe("unconfirmed");
+    expect(model.pendingOwnMessage.peek()?.phase).toBe("unconfirmed");
     expect(await model.send("must not replace uncertain text")).toBe(false);
 
   });

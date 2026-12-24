@@ -9,7 +9,7 @@ import { AppRescue, AppRescueConversation, AppRescuePlacement, RescueHeldRow } f
 import { fixtureDb, fixtureModel } from "../../../ui-core/test/fixture";
 import { FakeTransport, settle } from "../../../data/test/harness";
 import { ownSendRow } from "../../../ui-core/src/own-send-presentation";
-import { OWN_SEND_STATES, heldRowOwnSend, shownOwnSend } from "./fixtures/own-send";
+import { OWN_SEND_STATES, OWN_SEND_THREAD, heldRowOwnSend, shownOwnSend } from "./fixtures/own-send";
 import { transitionRescueChat as step, type RescueChatState, type RescueIntent } from "../screens/rescue-chat-state";
 
 const t = translator("en");
@@ -142,7 +142,7 @@ it("shows the Rescue conversation in the main app's language and follows a chang
 });
 
 it("keeps one always-present held row in Rescue that changes in place, with no notice and no explanatory sentence (#553)", async () => {
-  const main = await fixtureModel({ lang: "en" });
+  const main = await fixtureModel({ lang: "en", route: "conversation", threadId: "lead" });
   host = document.body.appendChild(document.createElement("div"));
   const root = host;
   const model = main.model;
@@ -154,7 +154,7 @@ it("keeps one always-present held row in Rescue that changes in place, with no n
   expect(lead.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(t("rescue.pendingNone"));
   expect(row.querySelector("[data-state-word]")?.textContent).toBe(t("rescue.pendingNone"));
   expect(row.querySelector("button")).toBeNull();
-  act(() => { model.sendState.value = { kind: "unconfirmed", operationId: "op", text: "My question" }; });
+  act(() => { model.pendingOwnMessage.value = { threadId: "lead", scope: "history", operationId: "op", text: "My question", phase: "unconfirmed", clientOrdinal: 1 }; });
   expect(root.querySelector('[data-conversation-row="held"]')).toBe(row);
   expect(row.firstElementChild).toBe(lead);
   expect(lead.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(t("composer.pending.unconfirmed"));
@@ -163,7 +163,7 @@ it("keeps one always-present held row in Rescue that changes in place, with no n
   expect(button(row, t("composer.discard"))).toBeDefined();
   expect(row.querySelector(".conversation-line-open")).toBeNull();
   expect(root.querySelector(".notice")).toBeNull();
-  act(() => { model.sendState.value = { kind: "idle" }; });
+  act(() => { model.pendingOwnMessage.value = undefined; });
   expect(root.querySelector('[data-conversation-row="held"]')).toBe(row);
   expect(row.querySelector("[data-state-word]")?.textContent).toBe(t("rescue.pendingNone"));
   expect(translator("ja")("rescue.pendingNone")).toBe("送信待ちなし");
@@ -175,13 +175,13 @@ it("keeps one always-present held row in Rescue that changes in place, with no n
 });
 
 it("maps every send state through the one own-send projection, as the Conversation footer's held row does (#558 test 12)", async () => {
-  const main = await fixtureModel({ lang: "en" });
+  const main = await fixtureModel({ lang: "en", route: "conversation", threadId: "lead" });
   host = document.body.appendChild(document.createElement("div"));
   const root = host;
   act(() => render(<RescueHeldRow model={main.model} />, root));
   for (const state of OWN_SEND_STATES) {
-    act(() => { main.model.sendState.value = state; });
-    expect(heldRowOwnSend(root.querySelector('[data-conversation-row="held"]')!, t("composer.pending.unconfirmed"))).toEqual(shownOwnSend(ownSendRow(state)));
+    act(() => { main.model.pendingOwnMessage.value = state; });
+    expect(heldRowOwnSend(root.querySelector('[data-conversation-row="held"]')!, t("composer.pending.unconfirmed"))).toEqual(shownOwnSend(ownSendRow(state, OWN_SEND_THREAD)));
   }
   render(null, root);
   main.model.dispose(); main.data.stop();
