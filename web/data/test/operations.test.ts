@@ -1,7 +1,7 @@
 import { fixtureSource, fixtureReadSession, fixtureThread } from "./read-session";
 import { describe, expect, it } from "vitest";
 import { Link } from "../src/link";
-import { Cancel, memoryReadIssue, Operations, type ArchiveResult } from "../src/operations";
+import { Cancel, memoryReadIssue, Operations, type ArchiveResult, type ListQuery } from "../src/operations";
 import { details, FakeTransport, FakeOwnerDb, flush, summary } from "./harness";
 
 function setup() {
@@ -175,6 +175,24 @@ describe("Operations", () => {
     expect(t.calls()[0]!.operation_id).toBeUndefined();
     t.ok(t.calls()[0]!.id, { items: [summary("a")], next_cursor: "c1" });
     expect(await p).toEqual({ ok: true, source: fixtureSource, ownerOperationId: "op", value: { items: [summary("a")], limit: 5, filters: {}, next_cursor: "c1" } });
+  });
+
+  it("thread list: each form Studio sends accepts the filters Core echoes for it", async () => {
+    // Echoes as Core 3b7af25 (protocol 133) answers them; the exact-IDs read reflects only its IDs.
+    const forms: [ListQuery, Record<string, unknown>][] = [
+      [{ roots: true, order: "created", limit: 50 }, { archived: "exclude", order: "created", roots: true }],
+      [{ roots: true, archived: "only", order: "created", limit: 50 }, { archived: "only", order: "created", roots: true }],
+      [{ thread_ids: ["a"] }, { thread_ids: ["a"] }],
+      [{ query: "q", order: "created", limit: 50 }, { archived: "exclude", order: "created", query_omitted: true }],
+      [{ awaiting: "human", archived: "include", order: "created", limit: 50 }, { archived: "include", awaiting_omitted: true, order: "created" }],
+      [{ tags: ["t"], cwd: "/tmp", order: "created", limit: 50 }, { archived: "exclude", cwd_omitted: true, order: "created", tags_omitted: true }],
+    ];
+    for (const [args, filters] of forms) {
+      const { t, ops } = setup();
+      const p = ops.threadList(args);
+      t.okRaw(t.calls()[0]!.id, { items: [summary("a")], limit: 50, filters, read_sequence: 3 });
+      expect(await p).toMatchObject({ ok: true, value: { items: [summary("a")], limit: 50, filters } });
+    }
   });
 
   it("public history capture contains toJSON and getter failures as Outcomes", async () => {
