@@ -29,6 +29,12 @@
 .section-heading-label{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .section-heading .sect-count{font:var(--type-caption);color:var(--muted);font-variant-numeric:tabular-nums}
 .section-status{margin:0;font:var(--type-caption);color:var(--muted)}
+/* Retry keeps its column at the status line's trailing end; its box is centred on the first line and overflows it by
+   equal halves, so the line keeps the height of its text and its label shares the first line's capital-height centre
+   and baseline (Studio issue 603). */
+.section-status-line{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:start;gap:var(--space-8)}
+.section-status-line > .section-status-retry{--retry-size:var(--size-row-action);min-block-size:var(--retry-size);margin-block:calc((1lh - var(--retry-size)) / 2);padding-block:0;font:var(--type-caption)}
+@container app (max-width:899px){.section-status-line > .section-status-retry{--retry-size:var(--size-touch)}}
 .section-value-row[data-highlighted]{background:var(--hover)}
 .section-value-row > dd:has(.section-property-editor){white-space:normal;overflow:visible}
 .section-property-editor{display:grid;gap:var(--space-8)}

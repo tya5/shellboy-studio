@@ -35,7 +35,7 @@ import type { OutputState } from "../../../ui-core/src/shell-activity";
 import { useClockText } from "./clock-display";
 import { Section as TypedSection } from "../system/section/Section";
 import type { ContinuationSpec, ListRowSpec, MetricRowSpec, PropertyRowSpec, PropertyValue, SectionState } from "../system/section/spec";
-import { panelPageState, panelReadStatus, subjectState } from "./panel-read";
+import { panelPageState, panelReadStatus, sectionRetry, subjectState } from "./panel-read";
 import { DefinitionListOverlay, SchedulePanel, useDefinitionList } from "./SchedulePanel";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { ConnectionStatus, LOST_CONNECTION, blocked, controlBlock } from "../system/connection-status";
@@ -836,7 +836,7 @@ function usePossessionSections({ model, platform, attachments, artifacts, live, 
   const t = model.t.value;
   const { instance, thread, pending } = removal ?? {};
   const artifactsSection = publication?.artifacts ? artifactListSection({ view: { t, page: publication.artifacts.page,
-    disconnected: model.connection.value !== "connected", language: model.lang.value }, rows: artifactRows, onMore: () => void artifacts.list.more() }) : undefined;
+    disconnected: model.connection.value !== "connected", language: model.lang.value }, rows: artifactRows, onMore: () => void artifacts.list.more(), onRetry: () => void artifacts.list.refresh() }) : undefined;
   const rows = state.items.map((row): ListRowSpec => {
     const name = row.path.split(/[\\/]/).filter(Boolean).at(-1) ?? row.path;
     return { family: "list", id: row.attachment_id, title: name, mark: { kind: "icon", icon: "panel.attachment" }, line2: { left: { kind: "path", path: row.path } },
@@ -848,7 +848,7 @@ function usePossessionSections({ model, platform, attachments, artifacts, live, 
     };
   });
   return [artifactsSection, publication?.attachments ? attachmentListSection({ t, state, rows,
-    disconnected: model.connection.value !== "connected", headingRef: attachmentHeading, onMore: () => attachments.more() }) : undefined]
+    disconnected: model.connection.value !== "connected", headingRef: attachmentHeading, onMore: () => attachments.more(), onRetry: () => attachments.refresh() }) : undefined]
     .filter((section): section is InspectorSection => section !== undefined);
 }
 
@@ -856,14 +856,14 @@ export function AttachmentListView(props: Parameters<typeof attachmentListSectio
   return <TypedSection {...attachmentListSection(props)} />;
 }
 
-function attachmentListSection({ t, state, disconnected, headingRef, rows = [], onMore }: {
+function attachmentListSection({ t, state, disconnected, headingRef, rows = [], onMore, onRetry }: {
   t: AppModel["t"]["value"]; state: AppModel["attachmentSection"]["state"]["value"]; disconnected: boolean;
-  headingRef?: Ref<HTMLHeadingElement>; rows?: readonly ListRowSpec[]; onMore?(): void;
+  headingRef?: Ref<HTMLHeadingElement>; rows?: readonly ListRowSpec[]; onMore?(): void; onRetry?(): void;
 }): InspectorSection {
   const display = panelPageState(state, disconnected);
   const more: ContinuationSpec | undefined = state.cursor !== undefined && onMore ? { hidden: "unknown", blocked: pageContinuationBlock(state), pending: state.loadingMore, open: onMore } : undefined;
   return { t, subject: "attachments", spec: { title: t("panel.attachments"), count: countFact(countFromCut(state, state.items.length)),
-    state: display, rows, headingRef, more } };
+    state: display, retry: sectionRetry(onRetry, disconnected), rows, headingRef, more } };
 }
 
 function panelCancel(model: AppModel, id: string, target: "pending" | "reply" = "pending") {
@@ -901,19 +901,19 @@ function contextCommandsSection({ model, pages = model.contextCommands, live = t
     target: live ? { kind: "open", open: opener => model.openInPanel({ kind: "context-command", id: row.name }, panelFocusReturn(opener), true) } : { kind: "none" },
   }));
   const more = state.cursor === undefined ? undefined : { hidden: "unknown" as const, blocked: pageContinuationBlock(state), pending: state.loadingMore, open: () => pages.more() };
-  return contextCommandsViewSection({ t, state, disconnected, rows, more });
+  return contextCommandsViewSection({ t, state, disconnected, rows, more, retry: live ? () => void pages.refresh() : undefined });
 }
 
 export function ContextCommandsView(props: Parameters<typeof contextCommandsViewSection>[0]) {
   return <TypedSection {...contextCommandsViewSection(props)} />;
 }
 
-function contextCommandsViewSection({ t, state, disconnected, rows = [], more }: {
+function contextCommandsViewSection({ t, state, disconnected, rows = [], more, retry }: {
   t: AppModel["t"]["value"]; state: AppModel["contextCommands"]["state"]["value"]; disconnected: boolean;
-  rows?: readonly ListRowSpec[]; more?: ContinuationSpec;
+  rows?: readonly ListRowSpec[]; more?: ContinuationSpec; retry?: () => void;
 }): InspectorSection {
   const sectionState = panelPageState(state, disconnected, state.loading || !state.loaded && !state.error);
-  return { t, subject: "context-commands", spec: { title: t("contextCommands.heading"), state: sectionState, rows, more,
+  return { t, subject: "context-commands", spec: { title: t("contextCommands.heading"), state: sectionState, retry: sectionRetry(retry, disconnected), rows, more,
     count: countFact(countFromCut(state, state.items.length)) } };
 }
 
@@ -950,7 +950,7 @@ function replySection({ model, side, decisions, pages, context, live, details }:
       menu: items.length ? { label: t("panel.rowActions"), items } : undefined, feedback: failure ? { kind: "error", message: failure } : undefined,
     };
   });
-  return { state, rows, count, more, title: t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply") };
+  return { state, rows, count, more, retry: sectionRetry(pages ? () => pages.refresh(side) : undefined, model.connection.value !== "connected"), title: t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply") };
 }
 
 function useThreadAnalytics(model: AppModel | undefined, context: ThreadContext, demanded: boolean) {
@@ -971,7 +971,7 @@ function useThreadAnalytics(model: AppModel | undefined, context: ThreadContext,
   const disconnected = model.connection.value !== "connected";
   return { t, subject: "usage", language: model.lang.value, spec: { title: t("panel.usage"), rows,
     state: subjectState({ loaded: !!usage, firstLoading: !status || status.loading, error: status?.usageFailed ? "usage-read-failed" : undefined,
-      readiness: disconnected ? "unavailable" : "ready" }) } } as const;
+      readiness: disconnected ? "unavailable" : "ready" }), retry: sectionRetry(observation?.retry, disconnected) } } as const;
 }
 
 
@@ -1512,6 +1512,7 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
   const stopBlocked = model.connection.value !== "connected";
   return { t, subject: "work", language: model.lang.value, clock: runtime.visible ? model.now : undefined, spec: {
     title: t("panel.liveWork"), count: card?.count, rows, state: card?.state ?? "loading",
+    retry: sectionRetry(live && runtime.panelHandle ? () => runtime.panelHandle?.retryRead("work") : undefined, model.connection.value !== "connected"),
     headingAction: live && runId ? { kind: "menu", label: t("activity.runningActions"), items: [{ id: "stop-run", label: t("action.stopEverythingConfirm"), icon: "action.stop", destructive: true,
       ...blocked(stopBlocked ? LOST_CONNECTION : undefined, t),
       run: (opener: HTMLElement | null) => { if (opener && !stopBlocked) runtime.requestRunStop?.({ runId, opener }); } }] } : undefined,

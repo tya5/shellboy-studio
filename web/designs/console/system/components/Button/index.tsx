@@ -3,7 +3,7 @@ import { Icon, type IconRole } from "../Icon";
 import { Tooltip } from "../Tooltip";
 import type { ComponentChildren, JSX, Ref } from "preact";
 
-type Variant = "outline" | "primary" | "ghost" | "list-action" | "warn" | "stop" | "stop-confirm" | "picker-value";
+type Variant = "outline" | "primary" | "ghost" | "list-action" | "retry" | "warn" | "stop" | "stop-confirm" | "picker-value";
 
 type SharedProps = {
   /** Icon only: `label` becomes the accessible name. */
@@ -44,7 +44,7 @@ type LinkProps = SharedProps & Omit<JSX.AnchorHTMLAttributes<HTMLAnchorElement>,
 };
 
 function buttonClass(variant: Variant, icon: boolean | undefined, panelLink: boolean | undefined, customClass: JSX.ButtonHTMLAttributes<HTMLButtonElement>["class"], compactIcon = false) {
-  return ["btn", variant !== "outline" ? `btn-${variant}` : "", variant === "picker-value" ? "btn-ghost" : "", icon ? "btn-icon" : "", icon && compactIcon ? "btn-icon-compact" : "", panelLink ? "btn-panel-link" : "", customClass].filter(Boolean).join(" ");
+  return ["btn", variant !== "outline" ? `btn-${variant}` : "", variant === "picker-value" || variant === "retry" ? "btn-ghost" : "", icon ? "btn-icon" : "", icon && compactIcon ? "btn-icon-compact" : "", panelLink ? "btn-panel-link" : "", customClass].filter(Boolean).join(" ");
 }
 
 export function Button(props: ActionProps | LinkProps) {
@@ -68,7 +68,8 @@ export function Button(props: ActionProps | LinkProps) {
       event.preventDefault();
       event.stopPropagation();
     } : onClick} aria-describedby={[describedBy, ownerDescription || ((reason || tooltipDescription) && reasonId)].filter(Boolean).join(" ") || undefined} {...rest}>
-      {treatment === "picker-value" ? <><span class="btn-picker-value-text">{children}</span><span class="btn-picker-value-cue" aria-hidden="true"><Icon role="settings.picker" size="small" /></span></> : children}
+      {treatment === "picker-value" ? <><span class="btn-picker-value-text">{children}</span><span class="btn-picker-value-cue" aria-hidden="true"><Icon role="settings.picker" size="small" /></span></>
+        : treatment === "retry" ? <><Icon role="action.retry" size="small" /><span data-icon-label>{children}</span></> : children}
     </button>
   );
   if (showTooltip) return <Tooltip label={ownerDescription ? undefined : reason ?? actionTooltip} descriptionId={!ownerDescription && (reason || tooltipDescription) ? reasonId : undefined}>{action}</Tooltip>;
