@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cacheScans, listedPageReads, listedRowReads } from "./check-listed-pages.mjs";
+import { cacheReads, cacheScans, listedPageReads, listedRowReads } from "./check-listed-pages.mjs";
 
 test("every way to read a listed page is found, and the owner RPC of the same name is not", () => {
   assert.deepEqual(listedPageReads("x.ts", `
@@ -23,6 +23,16 @@ test("the by-ID cache may only be looked up by ID", () => {
     const rows = model.data.threadRows.value;
     const { rowById } = model;
   `), ["x.ts:4 rowById", "x.ts:5 threadRows", "x.ts:6 rowById"]);
+});
+
+test("a screen's every use of the row map is found, a lookup by ID too", () => {
+  assert.deepEqual(cacheReads("x.tsx", `
+    const a = model.rowById.value.get(id);
+    const b = model.data.threadRows.value.get(id);
+    const { threadRows } = model.data;
+    const rows = useThreadRows(model.data, [id]);
+    const data: Pick<ShellboyData, "threadRows"> = model.data;
+  `), ["x.tsx:2 rowById", "x.tsx:3 threadRows", "x.tsx:4 threadRows"]);
 });
 
 test("a listed row's content is read through listedRow, which is found wherever it is used", () => {

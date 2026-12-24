@@ -1,6 +1,7 @@
 import { isImeKeydown } from "../../../../../ui-core/src";
 import type { ThreadActions } from "../../../../../ui-core/src/branching";
-import { useState } from "preact/hooks";
+import { useMemo, useState } from "preact/hooks";
+import { rowsOf } from "../../../../../ui-core/src/threads";
 import type { AppModel, TagInvalid } from "../../../../../ui-core/src";
 import { Button } from "../Button";
 import { ButtonGroup } from "../ButtonGroup";
@@ -10,7 +11,9 @@ import { WorkSheet } from "../WorkSheet";
 
 /** Edits one Thread's tags from its existing row menu. */
 export function ThreadTagEditor({ model, actions: org, threadId, opener, fallback }: { model: AppModel; actions: ThreadActions; threadId: string; opener: () => HTMLElement | null; fallback: () => HTMLElement | null }) {
-  const row = model.data.threadRows.value.get(threadId);
+  // The edited Thread's row by ID (Studio issue 612).
+  const own = useMemo(() => rowsOf(model.data, () => [threadId]), [model.data, threadId]);
+  const row = own.value.get(threadId)?.summary;
   if (!row) return null;
   const t = model.t.value;
   const draft = org.tagDraft.value;

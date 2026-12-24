@@ -79,9 +79,9 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
   const accepted = details("lead", { title: "Lead" });
   const unexpected = () => { throw new Error("panel navigation must not use I/O"); };
   const model: Parameters<typeof ThreadSettingsPanel>[0]["model"] = {
-    t: signal(t), lang: signal("en"), details: signal(accepted), handle: { peek: () => ({ threadId: "lead" }) }, connection: signal("connected"), rowById: signal(new Map()), config: { connectionKind: () => "http" },
+    t: signal(t), lang: signal("en"), details: signal(accepted), handle: { peek: () => ({ threadId: "lead" }) }, connection: signal("connected"), config: { connectionKind: () => "http" },
     data: screenData({ owner: signal({ state: "connected", info: { instance_id: "selected", protocol_version: 95, capabilities: [] } }),
-      capabilities: signal([]), pathBrowse: signal("available"), availability: signal("connected"), connection: signal("open") }),
+      capabilities: signal([]), pathBrowse: signal("available"), availability: signal("connected"), connection: signal("open"), threadRows: signal(new Map()) }),
     guideSources: { value: { rows: undefined, error: undefined }, watchPicker: unexpected }, ops: { browsePath: unexpected, setThreadSetting: unexpected },
   };
   function AdmittedConversation({ instance }: { instance: string }) {

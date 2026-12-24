@@ -1,5 +1,6 @@
 // Facts of one saved Thread row. No visual assumptions (row counts, colours).
-import type { ThreadSummary } from "../../data/src";
+import { computed, type ReadonlySignal } from "@preact/signals-core";
+import type { ShellboyData, ThreadSummary } from "../../data/src";
 import { activityStatus, type ActivityStatus } from "../../data/src";
 import type { CountEvidence } from "./accepted-page";
 import type { StatusKey } from "./status";
@@ -30,4 +31,29 @@ export interface ThreadPresentation extends ThreadAttention {
 
 export function projectThread(summary: ThreadSummary): ThreadPresentation {
   return { summary, ...threadAttention(summary) };
+}
+
+/** The presentations of the Threads a reader names, by ID (Studio issue 612). */
+export type ShownRows = ReadonlyMap<string, ThreadPresentation>;
+
+/**
+ * The rows of the named Threads, read from the one row store. A row counts as the same while its summary is the
+ * same object, so a change of any field reaches the reader. The map is published again only when a named row
+ * changes, arrives or leaves the store; another Thread's commit costs O(named) and notifies no reader.
+ */
+export function rowsOf(data: Pick<ShellboyData, "threadRows">, ids: () => Iterable<string>): ReadonlySignal<ShownRows> {
+  let shown: ShownRows = new Map();
+  return computed(() => {
+    const next = new Map<string, ThreadPresentation>();
+    let same = true;
+    for (const id of ids()) {
+      const summary = data.threadRows.value.get(id);
+      if (!summary || next.has(id)) continue;
+      const prior = shown.get(id);
+      const row = prior?.summary === summary ? prior : projectThread(summary);
+      next.set(id, row);
+      same &&= row === prior;
+    }
+    return same && next.size === shown.size ? shown : shown = next;
+  });
 }
