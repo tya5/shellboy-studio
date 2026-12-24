@@ -184,6 +184,8 @@ export function IndexPane({ model }: { model: AppModel }) {
   const i = model.insights;
   const index = i.index.value;
   const facts = index.value;
+  // An absent count is unknown, never 0 (Core 136).
+  const counted = (n: number | undefined) => n ?? t("common.notReported");
   return <>
     <Head model={model} title={t("res.index")} sub={t("ana.sub.index")} loading={index.loading} readAt={index.readAt} retry={index.error && (() => i.refreshRead("index"))} />
     <Section t={t} subject="resource-index" language={model.lang.value} spec={{ title: t("res.spaces"),
@@ -201,7 +203,7 @@ export function IndexPane({ model }: { model: AppModel }) {
     {index.error && <Notice tone="bad"><ReadDiagnostic t={t} error={index.error} ownerOperationId={index.ownerOperationId} log /></Notice>}
     {facts?.paused && <Notice tone="wait">{t("res.indexPaused")}</Notice>}
     {facts?.reason && <p class="muted">{facts.reason}</p>}
-    {facts && <p class="muted caption">{t("res.indexCounts", { pending: facts.pending ?? 0, running: facts.running ?? 0, done: facts.done ?? 0, failed: facts.failed ?? 0, held: facts.held ?? 0 })}</p>}
+    {facts && <p class="muted caption">{t("res.indexCounts", { pending: counted(facts.pending), running: counted(facts.running), done: counted(facts.done), failed: counted(facts.failed), held: counted(facts.held) })}</p>}
     {facts?.truncated && <p class="muted caption">{t("res.spacesTruncated", { n: facts.spaces.length, total: facts.spacesTotal })}</p>}
     <div role="region" aria-label={t("res.indexTitle")} class="muted"><h3>{t("res.indexTitle")}</h3><Rich text={t("res.indexBody")} /></div>
   </>;

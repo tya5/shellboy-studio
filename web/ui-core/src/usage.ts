@@ -77,10 +77,18 @@ function agentStopReason(reason: unknown): AgentStopReason | undefined {
   return AGENT_STOP_REASONS.find(known => known === stop);
 }
 
+/** A typed reason is its name or an object keyed by it, e.g. `{"selection_refused": {field}}` (Core 135). */
+function reasonName(reason: unknown): string | undefined {
+  if (typeof reason === "string") return reason;
+  const keys = Object.keys(obj(reason) ?? {});
+  return keys.length === 1 ? keys[0] : undefined;
+}
+
 /** Both refusal forms read as the agent's refusal; a typed reason without a text keeps Core's message. */
 function agentFailureReason(reason: unknown, stop: AgentStopReason | undefined) {
   if (stop === "refusal") return "refused";
-  return AGENT_FAILURE_KEYS.find(known => known === reason);
+  const name = reasonName(reason);
+  return AGENT_FAILURE_KEYS.find(known => known === name);
 }
 
 export interface RecoveryFacts {

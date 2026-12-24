@@ -576,7 +576,7 @@ export class Insights {
 
   indexChanged(): void {
     this.indexDemand++;
-    this.invalidateDemanded(this.index, "index", this.shown === "storage" || this.shown === "index" || this.shown === "settings:index", false);
+    this.invalidateDemanded(this.index, "index", this.shown === "storage" || this.shown === "index", false);
   }
 
   retentionChanged(): void {
@@ -792,14 +792,13 @@ export class Insights {
   ensureSettings(section: SettingsSection, context: ThreadContext | undefined): void {
     const opened = this.showing(`settings:${section}`);
     switch (section) {
-      case "index":
-        this.ensureRead("index");
-        return;
       case "storage":
         this.ensureRead("storage", opened);
         this.ensureRead("memory");
         this.ensureRead("receipts");
         return;
+      // The Index settings show only configuration: no index.status count is read for them (Core 136).
+      case "index":
       case "general":
         return;
       default:

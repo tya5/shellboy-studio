@@ -42,9 +42,10 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core main 3b7af25 (IPC 133): thread.list `roots` (Core #732), for Studio #587.
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "3b7af250a219d97c5150637daab32f8340adff3c" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "3b7af250a219d97c5150637daab32f8340adff3c" }
+# Core main f24d576 (IPC 136): index.status `inventory`, agent context occupancy (Core #743, #745).
+# Services main 2a26be5 (tools/services-pin.toml) is built against this Core (CLI contract 2); move them together.
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "f24d576290d211b1d14ee184f32ac78f326eae03" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "f24d576290d211b1d14ee184f32ac78f326eae03" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }

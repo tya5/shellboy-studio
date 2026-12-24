@@ -89,7 +89,7 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
   const section: ComponentProps<typeof Section> = { t, language: model.lang.value, subject: "thread-settings", blockedActions: { reason: t("activity.actionPending") }, spec: {
     title: t("threadSettings.tab"), headingRef: heading, state: "ready",
     rows: [routed(title), directory.spec, routed(connection), routed(chosenModel), routed(effort), tokens.spec,
-      ...coreSummaryApplies(model.config.connectionKind(details.connection)) ? [threshold.spec, percent.spec] : [], summary.spec, spillover.spec],
+      ...coreSummaryApplies(model.config.connectionKind(details.connection)) ? [threshold.spec, percent.spec, summary.spec] : [], spillover.spec],
   } };
   return { section, picker: directory.picker };
 }
