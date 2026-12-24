@@ -576,6 +576,8 @@ export class ShellboyData {
   }>();
   private listFactGeneration = 0;
   private indexOwnerEpoch = 0;
+  /** The read epoch of the last move to another data directory: a cut read before it is no reread's base. */
+  private directoryEpoch = 0;
   private readonly heldThreadIdsSig = signal<readonly string[]>([]);
   private readonly filterSig = signal<ListFilter>({});
   private listRefs = 0;
@@ -1682,6 +1684,7 @@ export class ShellboyData {
     // Leased list rows and child totals stay on screen. The new epoch
     // disqualifies old receipts and requires fresh counts.
     if (moved) {
+      this.directoryEpoch = this.readQualificationEpoch;
       // Another data directory: no row is this one's. The IDs screens hold stay as demand, and the resync
       // after this reads their rows; clearing drops the holds, so select them again.
       this.retainedRows.clear();
@@ -2462,48 +2465,7 @@ export class ShellboyData {
   }
 
   private async readPinned(onSent: () => void): Promise<void> {
-    const filter = this.bandFilter();
-    if (!filter || !this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) return;
-    // The pin set is one read over its pages; a change during it does not replace it, one read follows (Studio issue 587).
-    const prior = this.pinnedPages.machine.state.cut?.value.filter;
-    await this.pinnedPages.machine.request("hint", (cancel, accepted) => this.loadPinned(onSent, filter, cancel, accepted),
-      { replace: !sameListFilter(prior, filter), newScope: this.pinnedPages.machine.state.mode.attachment === "retired", available: true });
-  }
-
-  private async loadPinned(onSent: () => void, filter: Readonly<ListFilter>, cancel: Cancel,
-    accepted?: Accepted<IndexValue>): Promise<ReadResult<IndexValue>> {
-    const pages: IndexPage[] = [];
-    const off = cancel.add(() => { for (const { lease } of pages) lease.close(); });
-    const args = this.pinnedPages.args(filter);
-    const epoch = this.readQualificationEpoch, generation = this.listFactGeneration;
-    const receipt = { epoch, filter, hint: this.pinnedPages.hint.peek() };
-    const pending = this.beginIndexCut(epoch, generation, cancel);
-    let cursor: string | undefined, depth = 0, transferred = false;
-    const seen = new Set<string>();
-    try {
-      do {
-        if (cursor !== undefined) seen.add(cursor);
-        const lease = new ReadLease(true);
-        const contribution = { rows: [] as readonly ThreadSummary[], lease };
-        pages.push(contribution);
-        const out = await this.operations.threadList({ ...args, ...(cursor ? { cursor } : {}) }, { onSent, cancel, retain: { scope: LIST_READ_SCOPE, lease } });
-        const page = nextListPage(receipt, { epoch: this.readQualificationEpoch,
-          hint: this.pinnedPages.hint.peek(), filter: this.bandFilter(), leased: !cancel.cancelled }, seen, out, true);
-        if (page.kind !== "page") return page.kind === "refused" ? { kind: "failed", error: page.error } : { kind: "cancelled" };
-        cursor = page.cursor;
-        depth++;
-        contribution.rows = page.rows;
-        this.collectIndexPage(pending.cut, page.rows);
-      } while (cursor !== undefined);
-      const qualified = !pending.cut.disqualified && qualifiedRows(pending.cut.members);
-      if (!qualified) return { kind: "failed", error: INDEX_RETENTION_REFUSAL };
-      const latest = this.pinnedPages.machine.state.cut;
-      const cut = settleCut(latest?.value ?? accepted?.value ?? { items: [] }, receipt, this.qualifiedPages(pages, qualified.rows), "replace", undefined, qualified.exactRows);
-      transferred = true;
-      return { kind: "accepted", value: cut.state, depth, complete: true, leases: pages.map(page => page.lease), replace: cut.release,
-        ...this.indexAcceptance(latest, cut.state, pending, qualified, generation),
-        afterNotify: () => this.qualifySummaryBaseline(this.pinnedPages, cut.state, qualified.rows.keys(), epoch, generation) };
-    } finally { off(); if (!transferred) { pending.close(); for (const { lease } of pages) lease.close(); } }
+    if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) await this.readList(this.pinnedPages, onSent);
   }
 
   private makeListPages(state: Signal<ThreadListState>, args: ListPages["args"], parent?: ThreadContext): ListPages {
@@ -2569,8 +2531,8 @@ export class ShellboyData {
     const life = target.machine.state, prior = life.cut;
     const sameScope = sameListFilter(prior?.value.filter, filter);
     const intent = action === "more" ? "extend" : action ? "reconcile" : "hint";
-    // A roots list's read of the same filter is not replaced by a change: it finishes, then one read follows (Studio issue 587).
-    const keeps = !!target.args(filter).roots && sameScope;
+    // A roots list's or the pin set's read of the same filter is not replaced by a change: it finishes, then one read follows (Studio issue 587).
+    const keeps = (!!target.args(filter).roots || target === this.pinnedPages) && sameScope;
     return target.machine.request(intent, (cancel, cut, replanning) => {
       const plan = startList(cut, filter, replanning ? "replan" : intent === "extend" ? "more" : "prefix");
       return this.loadList(target, onSent, filter, applied, plan, cancel, cut, intent === "extend");
@@ -2594,34 +2556,39 @@ export class ShellboyData {
     let cursor = append, depth = 0;
     const seen = new Set<string>();
     // A roots list (Studio issue 587): Core examines a window of Threads per request, so a reply may be short or
-    // empty and still carry a cursor. One read goes on until it has a page of rows (first read, Show more) or has
-    // reached the last row shown before (a reread), or the cursor ends, and is accepted in one step.
-    const roots = !!target.args(filter).roots;
-    const end = roots && sameScope && !append ? previous.end : undefined;
-    const shown = end ? previous.items.length : 0;
+    // empty and still carry a cursor. One read goes on until it has a page of rows (first read, Show more), and is
+    // accepted in one step. A reread of a list that had a cursor goes on until it has reached the last row shown
+    // before; a reread of a complete list, and the pin set, go on until the cursor ends. After a move to another data
+    // directory the old cut says nothing about the new data, so the read is a first read.
+    const roots = !!target.args(filter).roots, pins = target === this.pinnedPages;
+    const reread = roots && sameScope && !append && !!accepted && (previous.ownerEpoch ?? 0) >= this.directoryEpoch;
+    const toEnd = pins || reread && accepted.complete;
+    const end = reread && !accepted.complete ? previous.end : undefined;
+    // Missing rows are counted by ID: the shown rows this read has not had yet.
+    const missing = new Set(end ? previous.items : []);
     let rows = 0, reached = false;
     try {
-      for (; roots ? !reached : depth < limit; depth++) {
+      for (; roots || pins ? !reached : depth < limit; depth++) {
         if (cursor !== undefined) seen.add(cursor);
         const lease = new ReadLease(true);
         const contribution = { rows: [] as readonly ThreadSummary[], lease };
         pages.push(contribution);
-        // A reread asks for as many rows as shown rows are still missing, so it does not lengthen the list each time.
-        const want = roots ? Math.min(PAGE_LIMIT, Math.max(1, (end ? shown : PAGE_LIMIT) - rows)) : undefined;
+        const want = !roots ? undefined : toEnd ? PAGE_LIMIT : Math.min(PAGE_LIMIT, Math.max(1, end ? missing.size : PAGE_LIMIT - rows));
         const args = { ...target.args(filter), ...(want !== undefined && { limit: want }), ...(cursor ? { cursor } : {}) };
         const read = { onSent, cancel, retain: { scope: LIST_READ_SCOPE, lease } };
         const out = await (target.parent ? this.operations.childList(target.parent, args, read) : this.operations.threadList(args, read));
 
         const attached = !target.parent || this.childPages.get(target.key!) === target;
         const page = nextListPage(receipt, { epoch: this.readQualificationEpoch,
-          hint: target.hint.peek(), filter: applied(), leased: this.listRefs > 0 && attached && !cancel.cancelled }, seen, out, roots);
+          hint: target.hint.peek(), filter: applied(), leased: this.listRefs > 0 && attached && !cancel.cancelled }, seen, out, roots || pins);
         if (page.kind === "superseded" && extending) return { kind: "replan" };
         if (page.kind !== "page") return page.kind === "refused" ? { kind: "failed", error: page.error } : { kind: "cancelled" };
         cursor = page.cursor;
         contribution.rows = page.rows;
         this.collectIndexPage(observation.cut, page.rows);
         rows += page.rows.length;
-        reached = end ? page.rows.some(row => row.thread_id === end.thread_id || sortsBefore(end, row)) : rows >= PAGE_LIMIT;
+        for (const row of page.rows) missing.delete(row.thread_id);
+        reached = end ? page.rows.some(row => row.thread_id === end.thread_id || sortsBefore(end, row)) : !toEnd && rows >= PAGE_LIMIT;
         if (cursor === undefined) { depth++; break; }
       }
       const qualified = !observation.cut.disqualified && qualifiedRows(observation.cut.members);

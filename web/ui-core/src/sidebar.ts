@@ -57,7 +57,7 @@ export function sidebarBands({ pins, pinIds, pinSet, listed, archived }: {
  * - no answer while the pin set of the current filter is neither accepted nor failed (an owner without
  *   `thread.tags` has an accepted, empty one);
  * - then All, once accepted; if it failed before it was accepted, no answer until a read of it succeeds;
- * - Archive only when All is complete and has no row, once Archive is accepted.
+ * - Archive only when All is complete and has no row, pinned rows included, once Archive is accepted.
  */
 export function firstSidebarThread(data: Pick<ShellboyData, "listMembership" | "archiveMembership" | "pinnedMembership" | "pinnedThreadIds" | "pinSetAccepted" | "pinnedError">,
   deleted?: ReadonlySet<string>): string | null | undefined {
@@ -71,7 +71,9 @@ export function firstSidebarThread(data: Pick<ShellboyData, "listMembership" | "
   if (!list.members) return undefined;
   const listed = first(bands.all);
   if (listed !== undefined) return listed;
-  if (!list.complete || !archive.members) return undefined;
+  // Archive answers only for an All with no row but deleted ones, before pins are taken out: rows that are all
+  // pinned, while the pin read failed, give no answer until the pin line's Retry (Studio issue 587).
+  if (first(list.members) !== undefined || !list.complete || !archive.members) return undefined;
   return first(bands.archive) ?? null;
 }
 
@@ -119,18 +121,23 @@ export function sidebarTree({ pages, totals, awaiting, ancestry, pins, pinIds, p
   // The same rule as threadAttention: a Thread awaits a human while its named count is positive.
   const isAwaiting = (row: ListedMember) => (row.awaiting_named_count ?? 0) > 0;
   // An awaiting Thread marks every ancestor whose link is known: its parent, then up through the rows a read
-  // holds (`threadAncestry`); an unknown link ends the walk (Studio issue 587).
-  const urgency = (rows: readonly ListedMember[]) => {
+  // holds; an unknown link ends the walk, and so does a link this band does not show under its parent (archived
+  // differently, or pinned): a parent marks only what opening it can show (Studio issue 587).
+  const urgency = (rows: readonly ListedMember[], shownUnderParent: (link: ListedMember) => boolean) => {
     const byAncestor = new Map<string, ListedMember[]>();
     const known = new Map([...owned, ...ancestors, ...awaiting.map(row => [row.thread_id, row] as const)]);
     if (!flat) for (const row of rows) {
-      const parent = row.parent_thread_id;
-      if (parent === undefined || !isAwaiting(row)) continue;
-      const chain = [parent, ...threadAncestry(parent, id => known.get(id)).flatMap(link => link.parent_thread_id ?? [])];
-      for (const ancestor of new Set(chain)) {
-        if (ancestor === row.thread_id) break;
+      if (!isAwaiting(row)) continue;
+      const seen = new Set([row.thread_id]);
+      for (let link = known.get(row.thread_id) ?? row; link.parent_thread_id !== undefined && shownUnderParent(link);) {
+        const ancestor = link.parent_thread_id;
+        if (seen.has(ancestor)) break;
+        seen.add(ancestor);
         const marks = byAncestor.get(ancestor);
         if (marks) marks.push(row); else byAncestor.set(ancestor, [row]);
+        const next = known.get(ancestor);
+        if (!next) break;
+        link = next;
       }
     }
     return byAncestor;
@@ -152,7 +159,7 @@ export function sidebarTree({ pages, totals, awaiting, ancestry, pins, pinIds, p
   function band(key: SidebarBand, rows: readonly ListedMember[], partial: boolean) {
     const enabled = visible && !closed.includes(key);
     const isChildOccurrence = (row: ListedMember) => key === "archive" || !bands.isPinned(row);
-    const urgencyByParent = urgency(awaiting.filter(row => !!row.archived_at === (key === "archive")));
+    const urgencyByParent = urgency(awaiting, link => !!link.archived_at === (key === "archive") && isChildOccurrence(link));
     const awaitingIds = new Map<SidebarOccurrence, ReadonlySet<string>>();
     const archiveMode = key === "archive" ? "only" : "exclude";
     const childAvailable = (row: ListedMember, count: number | undefined) => !flat && row.has_children === true && count !== 0;

@@ -20,17 +20,21 @@ While a filter or search is active the list is flat and reads no roots.
 
 A roots read may take several requests: Core examines at most 200 Threads per
 request, so a page may be short or empty and still carry a cursor. A first read
-or Show more goes on until it has a page of rows or the cursor ends; a reread goes
-on until it reaches the last row shown before (or the cursor ends), each request
-asking only for the shown rows still missing, so a new child never pushes a shown
-row out and a reread never lengthens the list by itself. The read is accepted in
+or Show more goes on until it has a page of rows or the cursor ends. A reread of
+a band that had a cursor goes on until it reaches the last row shown before (or
+the cursor ends), each request asking for the shown rows it has not had yet, by
+ID, so a new child never pushes a shown row out and a reread never lengthens the
+list by itself. A reread of a complete band goes on until the cursor ends, so a
+Thread archived or unarchived older than every row still arrives and the band
+stays complete. After a move to another data directory the read is a first read.
+The read is accepted in
 one step. A change during it neither discards nor replaces it: it is accepted, then
 one read follows for all that came meanwhile. A failed request accepts nothing of
 the read; the shown rows stay and the band shows Retry. A row change that moves no
 Thread (every changed row held current, with the parent and archive state it had)
 replaces the rows where they are and reads nothing; any other change rereads the
-band. The pin set is read the same way, and a failed pin read shows its error line
-with Retry (#587).
+band. The pin set is read the same way, always to its end, and a failed pin read
+shows its error line with Retry (#587).
 
 All is Core's default list (`archived: exclude`), so it shows no archived Thread;
 the sidebar has no Include archived filter. Archive (#126) is the last band,
@@ -59,13 +63,16 @@ Archive has a list continuation; the pin read walks to its end, so Pinned is exa
 the owner marks it inexact (`awaiting_named_count_exact: false`). Never show a
 lower bound as an exact number. A folded parent's awaiting mark counts a question
 of any descendant whose chain of parents is known from the sidebar's rows, the
-open Thread's ancestry and the awaiting rows; an unknown link ends the walk, and
-Awaiting you lists the Thread in any case (#587).
+open Thread's ancestry and the awaiting rows. An unknown link ends the walk, and so
+does a link the band does not show under its parent (archived differently, or
+pinned): a parent marks only what opening it can show. Awaiting you lists the
+Thread in any case (#587).
 
 A Conversation route without a Thread opens the sidebar's first Thread once the
 bands can answer: the pin set of the current filter is accepted or failed (an
 owner without `thread.tags` has an accepted, empty one) and All is accepted; Archive
-counts only when All is complete and has no row. Until then the main area shows
+counts only when All is complete and has no row, pinned rows included: rows that
+are all pinned while the pin read failed give no answer until its Retry. Until then the main area shows
 the History's loading blocks, not the empty state, and a later answer never
 replaces the Thread that is open (#587).
 

@@ -28,7 +28,7 @@ async function start(capabilities: string[], threads: (db: FakeOwnerDb) => void)
     db.threads = {};
     threads(db);
   } });
-  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
+  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, submitToken: async () => false, updatePrefs() {} };
   const host = document.body.appendChild(document.createElement("div"));
   await act(async () => { render(<App context={context} />, host); await flush(); });
   const t = f.model.t.value;

@@ -1708,7 +1708,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
   });
 
   // Studio issue 587: a change during Show more neither discards nor replans it; it is accepted with its older
-  // hint, then exactly one read follows, up to the last row shown.
+  // hint, then exactly one read follows, to the end of the now complete list.
   it.each(["main", "archive"] as const)("finishes %s Show more across a list-only hint, then reads once more", async band => {
     const { data, t, db } = await setup();
     respondAsOwner(t, db);
@@ -1737,8 +1737,8 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       const rest = reserveIndex(t, band, "next");
       t.ok(again.id, { items: page, next_cursor: "next" });
       const last = await rest;
-      // As many rows as shown rows are still missing: one.
-      expect((last.args as { limit?: number }).limit).toBe(1);
+      // Show more reached the end, so the list was complete: the reread goes on until the cursor ends.
+      expect((last.args as { limit?: number }).limit).toBe(PAGE_LIMIT);
       t.ok(last.id, { items: [tail] });
       const settled = signalArrival(() => !view.value.loading && !view.value.loadingMore && ids.value.length === PAGE_LIMIT + 1 ? true : undefined);
       try { await settled.promise; } finally { settled.dispose(); }
@@ -1747,8 +1747,9 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     } finally { first.dispose(); sidebar.close(); data.stop(); }
   });
 
+  // A flat list: a roots list's first read goes on to a page of rows, and a complete one has no Show more.
   it("uses the reconciled cursor rather than the old boundary when the head changes", async () => {
-    const { data, t, db } = await setup();
+    const { data, t, db } = await setup({ flat: true });
     respondAsOwner(t, db);
     const initial = reserveIndex(t, "main");
     const bootstrap = reserveIndex(t, "archive");
@@ -3076,8 +3077,8 @@ describe("summary chain (Studio issue 593)", () => {
         const from = f.t.calls().filter(rootsRead).length;
         await f.push([{ id: "N", row: summary("N", { created_at: createdAt(-1), parent_thread_id: "A" }) }]);
         expect(f.ids().main).toEqual(["A", "R"]);
-        // The reread goes on until it reached R, asking only for the rows still missing.
-        expect(sentArgs(f, from)).toEqual([{ cursor: undefined, limit: 2 }, { cursor: "roots:200", limit: 1 }]);
+        // The list was complete: the reread goes on until the cursor ends.
+        expect(sentArgs(f, from)).toEqual([{ cursor: undefined, limit: PAGE_LIMIT }, { cursor: "roots:200", limit: PAGE_LIMIT }]);
         expect(view.seen.every(ids => ids.includes("R"))).toBe(true);
       } finally { view.stop(); f.close(); }
     });
@@ -3118,10 +3119,10 @@ describe("summary chain (Studio issue 593)", () => {
         if (answer.ok) f.t.ok(second.id, answer.result);
         await settle(f.t, f.db);
         expect(f.ids().main).toEqual(["n2", "r"]);
-        // The held read, then one read for what came meanwhile: one row is asked for, through to the last shown row.
+        // The held read, then one read for what came meanwhile, each to the end of the complete list.
         expect(sentArgs(f, from)).toEqual([
-          { cursor: undefined, limit: 1 }, { cursor: "roots:200", limit: 1 },
-          { cursor: undefined, limit: 1 }, { cursor: "roots:1", limit: 1 }, { cursor: "roots:201", limit: 1 },
+          { cursor: undefined, limit: PAGE_LIMIT }, { cursor: "roots:200", limit: PAGE_LIMIT },
+          { cursor: undefined, limit: PAGE_LIMIT }, { cursor: "roots:200", limit: PAGE_LIMIT },
         ]);
       } finally { f.close(); }
     });
@@ -3158,6 +3159,77 @@ describe("summary chain (Studio issue 593)", () => {
       } finally { f.close(); }
     });
 
+    /** Roots p and lead, archived arch, and the oldest Thread `old`, archived when `archived`. */
+    const banded = (archived: boolean) => (db: FakeOwnerDb) => {
+      db.threads = {};
+      (["p", "arch", "lead", "old"] as const).forEach((id, i) => {
+        db.threads[id] = summary(id, { created_at: createdAt(i), ...((id === "arch" || id === "old" && archived) && { archived_at: createdAt(i) }) });
+      });
+    };
+    const archivedIds = (data: ShellboyData) => data.archivedList.value.items.map(row => row.thread_id);
+
+    it("shows a Thread archived older than every archived one in Archive", async () => {
+      const f = await sidebar({ roots: true, build: banded(false) });
+      try {
+        expect([f.ids().main, archivedIds(f.data)]).toEqual([["p", "lead", "old"], ["arch"]]);
+        await f.push([{ id: "old", row: { ...f.db.threads.old!, archived_at: "2026-02-01T00:00:00Z" } }]);
+        expect([f.ids().main, archivedIds(f.data)]).toEqual([["p", "lead"], ["arch", "old"]]);
+      } finally { f.close(); }
+    });
+
+    it("shows a Thread unarchived older than every root in All", async () => {
+      const f = await sidebar({ roots: true, build: banded(true) });
+      try {
+        expect([f.ids().main, archivedIds(f.data)]).toEqual([["p", "lead"], ["arch", "old"]]);
+        const { archived_at: _, ...old } = f.db.threads.old!;
+        await f.push([{ id: "old", row: old }]);
+        expect([f.ids().main, archivedIds(f.data)]).toEqual([["p", "lead", "old"], ["arch"]]);
+      } finally { f.close(); }
+    });
+
+    it("keeps a complete All with older children complete after a reread", async () => {
+      // 201 Threads: r1, r2 and r1's 199 children; the last child is past the first window.
+      const f = await sidebar({ roots: true, build: build([["r1"], ["r2"], ...children("r1", 199)]) });
+      try {
+        expect(f.data.threadList.value).toMatchObject({ complete: true, nextCursor: undefined });
+        await f.push([{ id: "n", row: summary("n", { created_at: createdAt(-1) }) }]);
+        expect(f.ids().main).toEqual(["n", "r1", "r2"]);
+        expect(f.data.threadList.value).toMatchObject({ complete: true, nextCursor: undefined });
+      } finally { f.close(); }
+    });
+
+    it("rereads a list with a cursor in two requests when 30 new roots arrive", async () => {
+      const roots = Array.from({ length: 60 }, (_, i) => [`r${i}`] as const);
+      const f = await sidebar({ roots: true, build: build(roots) });
+      try {
+        expect(f.ids().main).toHaveLength(PAGE_LIMIT);
+        expect(f.data.threadList.value.nextCursor).toBe("roots:50");
+        const from = f.t.calls().filter(rootsRead).length;
+        await f.push(Array.from({ length: 30 }, (_, i) => ({ id: `n${i}`, row: summary(`n${i}`, { created_at: createdAt(-1 - i) }) })));
+        // The first request has 30 new rows and 20 shown ones; the second asks for the 30 shown rows still missing.
+        expect(sentArgs(f, from)).toEqual([{ cursor: undefined, limit: PAGE_LIMIT }, { cursor: "roots:50", limit: 30 }]);
+        expect(f.ids().main).toHaveLength(80);
+        expect(f.ids().main.at(-1)).toBe("r49");
+      } finally { f.close(); }
+    });
+
+    it("reads another data directory's list as a first read", async () => {
+      const f = await sidebar({ roots: true, build: build([["r"]]) });
+      try {
+        expect(f.data.threadList.value.complete).toBe(true);
+        const from = f.t.calls().filter(rootsRead).length;
+        build(Array.from({ length: 60 }, (_, i) => [`o${i}`] as const))(f.db);
+        f.t.drop(); f.t.open();
+        f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.1.0", data_dir: "/other",
+          owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["events.thread_summary", "thread.tags"] } } });
+        await settle(f.t, f.db);
+        // The old complete cut says nothing about the new data: one page, and Show more for the rest.
+        expect(sentArgs(f, from)).toEqual([{ cursor: undefined, limit: PAGE_LIMIT }]);
+        expect(f.ids().main).toHaveLength(PAGE_LIMIT);
+        expect(f.data.threadList.value.nextCursor).toBe("roots:50");
+      } finally { f.close(); }
+    });
+
     it("never places a child row from a summary page in All; a new root leaves old + 1", async () => {
       const f = await sidebar({ roots: true });
       const view = shown(f.data);
@@ -3171,7 +3243,7 @@ describe("summary chain (Studio issue 593)", () => {
         expect(f.t.calls().filter(rootsRead).length).toBe(from + 2);
         await f.push([{ id: "new", row: summary("new", { created_at: f.at(7) }) }]);
         expect(f.ids().main).toEqual(["new", "p", "pin1"]);
-        expect(sentArgs(f, from + 2)).toEqual([{ cursor: undefined, limit: 2 }, { cursor: "roots:3", limit: 1 }]);
+        expect(sentArgs(f, from + 2)).toEqual([{ cursor: undefined, limit: PAGE_LIMIT }]);
       } finally { view.stop(); f.close(); }
     });
   });
