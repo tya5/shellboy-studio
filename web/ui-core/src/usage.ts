@@ -8,9 +8,11 @@ const obj = (v: unknown): Record<string, unknown> | undefined =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
-export type ContextRingState = "unknown" | "normal" | "threshold" | "disabled" | "summarizing";
+export type ContextRingState = "unknown" | "normal" | "threshold" | "disabled" | "summarizing" | "agent" | "agentUnknown";
 export interface ContextFacts {
+  /** Core's measured input, or on an agent Thread the agent's own `used`. */
   inputTokens: number | undefined;
+  /** What the fill is drawn against: Core's effective summary threshold, or on an agent Thread the agent's `size`. */
   threshold: number | undefined;
   state: ContextRingState;
   fill: number | undefined;
@@ -22,8 +24,21 @@ export interface ContextFacts {
  */
 export const coreSummaryApplies = (kind: ConnectionKind | undefined) => kind === "http";
 
+/**
+ * The one decider of the composer's ring. On an `http` connection: Core's measured input against its summary threshold.
+ * On an agent connection: the agent's own occupancy after its last Turn (`agent_context`, Core #745), with no threshold
+ * or summary state; without a pair, or with a zero size, the track stays with an unknown state (#626). While the kind
+ * is not known: no ring. Nothing is estimated.
+ */
 export function contextFacts(d: ThreadDetails | undefined, kind: ConnectionKind | undefined): ContextFacts | undefined {
-  if (!d || !coreSummaryApplies(kind)) return;
+  if (!d) return;
+  if (kind === "agent") {
+    const pair = obj(d.agent_context), used = num(pair?.used), size = num(pair?.size);
+    return used !== undefined && used >= 0 && size !== undefined && size > 0
+      ? { inputTokens: used, threshold: size, state: "agent", fill: Math.min(100, used * 100 / size) }
+      : { inputTokens: undefined, threshold: undefined, state: "agentUnknown", fill: undefined };
+  }
+  if (!coreSummaryApplies(kind)) return;
   const input = num(obj(obj(d?.context_usage)?.last_successful_attempt)?.input_tokens);
   const limit = num(d?.effective_auto_compact_at);
   const inputTokens = input !== undefined && input >= 0 ? input : undefined;

@@ -500,6 +500,8 @@ export interface ThreadDetails {
   effective_auto_compact_target_percent?: number;
   summary_max_chars?: number | null;
   effective_summary_max_chars?: number;
+  /** On an agent connection, the agent's own context occupancy in tokens as reported at the end of its last Turn (Core #745). */
+  agent_context?: { used: number; size: number };
   spill?: boolean | null;
   effective_spill?: boolean;
   effort?: string;
