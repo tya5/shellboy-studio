@@ -1,4 +1,5 @@
 import { Component, type ComponentChildren, type JSX } from "preact";
+import { useId } from "preact/hooks";
 import { RowMenu, RowMenuTrigger, useRowMenu } from "../useRowMenu";
 import type { MenuEntry, MenuItem } from "../Menu";
 import { ExecutionLine, type ExecutionLineProps } from "../WorkElementRow";
@@ -14,9 +15,9 @@ export type RowTarget =
 
 /** The row's own selection checkbox: native checkbox semantics, labelled by the row's item. */
 export type RowCheckboxProps = { label: string; checked: boolean; disabled?: boolean; disabledDescriptionId?: string; onToggle: () => void };
-export function RowCheckbox({ label, checked, disabled, disabledDescriptionId, onToggle }: RowCheckboxProps) {
+export function RowCheckbox({ label, checked, disabled, disabledDescriptionId, onToggle, id }: RowCheckboxProps & { id?: string }) {
   const description = disabled ? disabledDescriptionId : undefined;
-  return <label class="tcheck"><input type="checkbox" aria-label={label} checked={checked} disabled={disabled && !description}
+  return <label class="tcheck"><input id={id} type="checkbox" aria-label={label} checked={checked} disabled={disabled && !description}
     aria-disabled={description ? true : undefined} aria-describedby={description}
     onClick={description ? event => event.preventDefault() : undefined} onChange={disabled ? undefined : onToggle} /></label>;
 }
@@ -95,6 +96,9 @@ function Row({ check, description, target, execution, trailingValue, leading, me
   const options = entries?.length ? { label: menuLabel ?? `Actions for ${title}`, entries } : undefined;
   const menu = useRowMenu(options);
   const tip = useTooltip({ measure: truncatedText });
+  const checkId = useId();
+  // A checked row without its own target selects from its whole main part: that part is the checkbox's native label.
+  const selects = !!check && target.kind === "read-only";
   const marked = leading !== undefined;
   const choice = target.kind === "choice";
   const pendingInput = titleLane === "pending-input";
@@ -122,13 +126,14 @@ function Row({ check, description, target, execution, trailingValue, leading, me
     data-panel-row-navigation={navigation || undefined} data-card-row={card || undefined} data-panel-row-stacked={!!stacked || undefined}
     data-waiting={waiting || undefined} data-row-selected={selected || undefined} data-menu-open={menu.open || undefined}
     aria-current={selected && !choice ? "true" : undefined} {...menu.rowHandlers}>
-    {check ? <span class="panel-list-check"><RowCheckbox {...check} /></span> : null}
+    {check ? <span class="panel-list-check"><RowCheckbox {...check} id={selects ? checkId : undefined} /></span> : null}
     {target.kind === "link" ? <a {...trigger} href={target.href} onClick={event => {
       if (!target.onNavigate || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault(); target.onNavigate();
     }}>{primary}</a> : target.kind === "button" ? <button {...trigger} ref={target.triggerRef} type="button" disabled={target.disabled}
       onClick={event => target.onSelect(event.currentTarget)}>{primary}</button> : target.kind === "choice" ? <button {...trigger} type="button" disabled={target.disabled}
-      aria-pressed={!!selected} onClick={target.onSelect}>{primary}</button> : <div class="panel-list-main" {...tip.handlers}>{primary}</div>}
+      aria-pressed={!!selected} onClick={target.onSelect}>{primary}</button> : selects ? <label class="panel-list-main" for={checkId} data-row-check-label="" {...tip.handlers}>{primary}</label>
+      : <div class="panel-list-main" {...tip.handlers}>{primary}</div>}
     <TooltipBubble {...tip.bubble} />
     {options ? <span class="list-row-action" data-row-action=""><RowMenuTrigger menu={menu} /></span> : null}
     {afterActions ? <ActionSlot>{afterActions}</ActionSlot> : null}<RowMenu menu={menu} />
