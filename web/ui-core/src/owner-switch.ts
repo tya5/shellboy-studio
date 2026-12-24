@@ -51,7 +51,8 @@ export class OwnerSwitch {
       const reply = await request(path, body, signal);
       // Aborted by us, or sent to an earlier endpoint: the value is unchanged.
       if (signal?.aborted || !endpoint || this.remote.peek()?.endpoint !== endpoint) return reply;
-      this.answer(answerState(reply, endpoint));
+      const next = answerState(path, reply, endpoint);
+      if (next !== "unchanged") this.answer(next);
       return reply;
     };
     if (request.watchDenial) answered.watchDenial = request.watchDenial;
@@ -61,8 +62,9 @@ export class OwnerSwitch {
   private answer(next: EnrolledState): void {
     const back = this.state.peek() === "unavailable" && next === undefined;
     this.state.value = next;
-    // Back after an outage: a shown page whose read failed reads once more, so its rows are not left blocked.
-    if (back) this.session.peek()?.data.retryFailedReads();
+    // Back after an outage: the outage ended the watch and closed the link; re-entry brings every page back.
+    // A page that failed while the link stayed open is read again by its ordinary ways, never by this answer.
+    if (back) this.session.peek()?.data.reenterEnrolledReads();
   }
 
   /** Follow the hello's enrolled Studio. The same value changes nothing; another value (a bridge restarted with another flag) retires the old one. */
@@ -182,10 +184,16 @@ export function followEnrolledOwner(data: ShellboyData, owners: OwnerSwitch): ()
 /** What the enrolled Studio's own headings mark (Studio issue 608): sign-in needed or unreachable, else nothing. */
 export type EnrolledState = "sign_in_needed" | "unavailable" | undefined;
 
-/** One answer of the enrolled Studio: `ready` (or a read-only Inbox) is none; anything but an answer is unreachable. */
-function answerState(reply: unknown, endpoint: string): EnrolledState {
+/** What an answer to the current endpoint writes: a state, or `"unchanged"` when it says nothing about reachability. */
+function answerState(path: string, reply: unknown, endpoint: string): EnrolledState | "unchanged" {
   const answer = reply as { owner?: unknown; state?: unknown } | undefined;
-  if (answer?.owner !== endpoint) return "unavailable";
-  if (answer.state === "ready" || answer.state === "read_only") return undefined;
-  return answer.state === "sign_in_needed" ? "sign_in_needed" : "unavailable";
+  if (answer?.owner !== endpoint) {
+    // A History refusal by the enrolled Core (a deleted Thread) looks the same as no answer; the watch reports a real outage.
+    return path === "history" ? "unchanged" : "unavailable";
+  }
+  if (answer.state === "ready") return undefined;
+  if (answer.state === "sign_in_needed") return "sign_in_needed";
+  // The local bridge can say both without asking the enrolled Studio.
+  if (answer.state === "read_only" || answer.state === "grant_changed") return "unchanged";
+  return "unavailable";
 }

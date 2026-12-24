@@ -26,7 +26,12 @@ it.each([
 ] as const)("keeps one form from the first hello on, with %s", async (_, enrolled, list) => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true, unopened: true });
   // An offline enrolled Studio answers no read; a pending one never answers.
-  const owners = new OwnerSwitch(f.data.retainedBudget, async path => path === "changes" || list === "pending" ? new Promise(() => {}) : undefined);
+  const sent: string[] = [], watches: ((reply: unknown) => void)[] = [];
+  const owners = new OwnerSwitch(f.data.retainedBudget, async path => {
+    sent.push(path);
+    if (path === "changes") return new Promise(resolve => watches.push(resolve));
+    return list === "pending" ? new Promise(() => {}) : undefined;
+  });
   const stop = followEnrolledOwner(f.data, owners);
   const context: DesignContext = { model: f.model, owners, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
   const host = document.body.appendChild(document.createElement("div"));
@@ -84,6 +89,22 @@ it.each([
       }
       expect(mark()).toBe(list === "offline" ? t("owners.unavailable") : undefined);
       expect(shownLevels[1]!.textContent).not.toContain(t("owners.unavailable"));
+      if (list === "offline") {
+        // The watch answers while the list's read stays failed (Studio 608, decision 8025204529): the level's mark is
+        // the Studio's last answer and goes; the list keeps its own note, and nothing reads the list again by itself.
+        // The first answer is the watch's baseline, which reads the list once by its ordinary way (it fails again).
+        const changes = (cursor: string) => ({ owner: endpoint, state: "ready", page: { cursor, reset: false, reconcile: false, thread_ids: [] } });
+        const listText = () => shownLevels[1]!.parentElement!.textContent!.replace(shownLevels[1]!.textContent!, "");
+        await act(async () => { watches[0]!(changes("c1")); await flush(); });
+        const reads = sent.filter(path => path === "thread-list").length, note = listText();
+        expect(note).not.toBe("");
+        for (const [answer, cursor] of [[1, "c2"], [2, "c3"]] as const) {
+          await act(async () => { watches[answer]!(changes(cursor)); await flush(); });
+          expect(mark()).toBeUndefined();
+          expect(listText()).toBe(note);
+        }
+        expect(sent.filter(path => path === "thread-list").length).toBe(reads);
+      }
     }
   } finally {
     stop();

@@ -5,6 +5,7 @@ import "@preact/signals";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { EnrolledAnswers } from "../../../data/src/enrolled-answers";
+import { flush } from "../../../data/test/harness";
 import type { EnrolledRequest } from "../../../data/src/enrolled-transport";
 import { RetainedBudget } from "../../../data/src/retained-budget";
 import { render } from "../../../test/mounted-render";
@@ -99,13 +100,19 @@ it("marks unreachable, back and sign-in needed in the heading's slot and moves n
   }
 });
 
-it("unblocks the open group when another read finds the Studio back, without a press", async () => {
+// One fixture for the two cases below: the watch is answered by the test, the Inbox page by the mode.
+function watchedInbox() {
   let mode: "ok" | "down" = "ok";
+  const sent: string[] = [], watches: ((reply: unknown) => void)[] = [];
   const request: EnrolledRequest = async (path, _body, signal) => {
-    if (path === "changes") return new Promise(resolve => signal?.addEventListener("abort", () => resolve(undefined), { once: true }));
+    sent.push(path);
+    if (path === "changes") return new Promise(resolve => {
+      watches.push(resolve);
+      signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+    });
     if (mode === "down") return undefined;
     if (path === "questions") return { owner: endpoint, state: "ready", result: { grant: "a".repeat(64), instance: "remote-1", epoch: "remote-1.1", items: rows, next_cursor: null } };
-    return { owner: endpoint, state: "ready", page: { limit: 50, filters: {}, items: [] } };
+    return { owner: endpoint, state: "ready", result: {} };
   };
   const owners = new OwnerSwitch(new RetainedBudget(), request);
   owners.follow(endpoint);
@@ -121,24 +128,72 @@ it("unblocks the open group when another read finds the Studio back, without a p
     try { await arrival.promise; } finally { arrival.dispose(); }
     await act(async () => {});
   };
-  try {
+  const changes = (cursor: string) => ({ owner: endpoint, state: "ready", page: { cursor, reset: false, reconcile: false, thread_ids: [] } });
+  const open = async () => {
     await act(async () => { render(<EnrolledInbox answers={answers} owners={owners} lang="en" t={t} />, host); });
     const loaded = until(() => !!answers.state.value?.loaded);
     await act(async () => { host.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click(); });
     await loaded;
-    mode = "down";
-    const failed = until(() => answers.state.value?.unavailable === true);
-    await act(async () => { button("Refresh")!.click(); });
-    await failed;
-    expect([mark(), button(rows[0]!.excerpt)!.getAttribute("aria-disabled")]).toEqual([t("owners.unavailable"), "true"]);
-    // Another read (here the Studio's list) is answered: the mark goes and the failed group reads once more by itself.
-    mode = "ok";
-    const unblocked = until(() => answers.state.value?.unavailable === false && !!answers.state.value.loaded);
-    await act(async () => { await owners.request("thread-list", {}); });
-    await unblocked;
-    expect([mark(), button(rows[0]!.excerpt)!.getAttribute("aria-disabled")]).toEqual([undefined, null]);
-  } finally {
+  };
+  const close = async () => {
     await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); });
     host.remove();
+  };
+  return { owners, answers, t, sent, watches, button, mark, until, changes, open, close, host, down: (next: boolean) => { mode = next ? "down" : "ok"; } };
+}
+
+it("marks the group whose page failed while the watch answers, and reads nothing again by itself", async () => {
+  const f = watchedInbox();
+  try {
+    await f.open();
+    // The watch's baseline answer reads the page once by its ordinary way.
+    await act(async () => { f.watches[0]!(f.changes("c1")); await flush(); });
+    f.down(true);
+    const failed = f.until(() => f.answers.state.value?.unavailable === true);
+    await act(async () => { f.button("Refresh")!.click(); });
+    await failed;
+    expect([f.mark(), f.button(rows[0]!.excerpt)!.getAttribute("aria-disabled")]).toEqual([f.t("owners.unavailable"), "true"]);
+    // Every change of the mark from here on is recorded: it must not blink while the watch keeps answering.
+    const seen: (string | undefined)[] = [];
+    const observer = new MutationObserver(() => seen.push(f.mark()));
+    observer.observe(f.host, { subtree: true, childList: true, attributes: true });
+    const reads = f.sent.filter(path => path === "questions").length;
+    for (const [answer, cursor] of [[1, "c2"], [2, "c3"]] as const) {
+      await act(async () => { f.watches[answer]!(f.changes(cursor)); await flush(); });
+      expect(f.watches.length).toBe(answer + 2);
+      // The Studio answered: its last answer is none (the sidebar level's mark), the group keeps its own.
+      expect(f.owners.state.value).toBeUndefined();
+      expect([f.mark(), f.button(rows[0]!.excerpt)!.getAttribute("aria-disabled")]).toEqual([f.t("owners.unavailable"), "true"]);
+    }
+    await act(async () => {});
+    observer.disconnect();
+    expect(seen.filter(value => value !== f.t("owners.unavailable"))).toEqual([]);
+    expect(f.sent.filter(path => path === "questions").length).toBe(reads);
+  } finally {
+    await f.close();
+  }
+});
+
+it("works again after an outage once one request is answered, without a press of its own", async () => {
+  const f = watchedInbox();
+  try {
+    await f.open();
+    // The outage ends the watch, which closes the link: the open group is marked and its page has nothing to act on.
+    f.down(true);
+    const failed = f.until(() => f.answers.state.value?.unavailable === true);
+    await act(async () => { f.watches[0]!(undefined); });
+    await failed;
+    expect([f.mark(), f.button(rows[0]!.excerpt)]).toEqual([f.t("owners.unavailable"), undefined]);
+    const presses = f.sent.length;
+    // One request (an answer check) is answered: re-entry brings every page back, and the group works again.
+    f.down(false);
+    const back = f.until(() => f.answers.state.value?.unavailable === false && !!f.answers.state.value.loaded);
+    await act(async () => { await f.owners.request("check-answer", {}); });
+    await back;
+    expect([f.mark(), f.button(rows[0]!.excerpt)!.getAttribute("aria-disabled")]).toEqual([undefined, null]);
+    // Nothing but that one request and the re-entered reads (the page and its watch) was sent.
+    expect(f.sent.slice(presses).filter(path => path !== "questions" && path !== "changes")).toEqual(["check-answer"]);
+  } finally {
+    await f.close();
   }
 });
