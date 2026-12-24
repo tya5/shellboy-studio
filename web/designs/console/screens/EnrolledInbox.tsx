@@ -24,7 +24,9 @@ export function EnrolledInbox({ answers, owners, lang, t }: { answers: EnrolledA
   const page = answers.state.value;
   const loading = open && !page?.loaded && !!page?.loading;
   const fact = answers.count.value;
-  return <ThreadGroup label={label} ownerState={ownerStateView(owners.state.value, t, stateId)} verbatim locale={lang} count={fact && countFact(fact.value, fact.exact)}
+  // The Studio's last answer, or unreachable when this group's own page failed: its Refresh stands beside the mark.
+  const state = owners.state.value ?? (page?.unavailable ? "unavailable" : undefined);
+  return <ThreadGroup label={label} ownerState={ownerStateView(state, t, stateId)} verbatim locale={lang} count={fact && countFact(fact.value, fact.exact)}
     countCaption={n => t("sidebar.ownQuestions", { n })} lowerBoundLabel={value => t("org.bandCountMinimum", { value })}
     countLoading={loading} refresh={{ label: lang === "ja" ? "更新" : "Refresh", busy: page?.refreshing,
       disabled: answers.busy.value || page?.loading || page?.refreshing, run: () => answers.refresh() }} fold={{ open,

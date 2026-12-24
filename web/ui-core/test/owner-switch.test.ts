@@ -287,3 +287,27 @@ test("the enrolled state is the Studio's last answer, whichever read gave it", a
   earlier.reply(undefined); await earlier.read;
   expect(owners.state.value).toBeUndefined();
 });
+
+// Studio issue 608, decision 8025204529: what each answer to the current endpoint writes.
+const ENDPOINT = "https://remote.example";
+test.each([
+  ["questions", { owner: ENDPOINT, state: "ready", result: {} }, undefined],
+  ["thread-list", { owner: ENDPOINT, state: "sign_in_needed" }, "sign_in_needed"],
+  ["thread-list", undefined, "unavailable"],
+  ["changes", { owner: "https://other.example", state: "ready", page: {} }, "unavailable"],
+  ["answer", { owner: ENDPOINT, state: "unavailable" }, "unavailable"],
+  ["answer", { owner: ENDPOINT, state: "not_sent" }, "unavailable"],
+  ["check-answer", { owner: ENDPOINT, state: "unconfirmed" }, "unavailable"],
+  ["history", undefined, "unchanged"],
+  ["answer", { owner: ENDPOINT, state: "read_only" }, "unchanged"],
+  ["answer", { owner: ENDPOINT, state: "grant_changed" }, "unchanged"],
+] as const)("a %s reply %j writes %s", async (path, reply, expected) => {
+  const prior = expected === "sign_in_needed" ? "unavailable" : "sign_in_needed";
+  const answers: unknown[] = [{ owner: ENDPOINT, state: prior }, reply];
+  const owners = new OwnerSwitch(new RetainedBudget(), async () => answers.shift());
+  owners.follow(ENDPOINT);
+  await owners.request("questions", {});
+  expect(owners.state.value).toBe(prior);
+  await owners.request(path, {});
+  expect(owners.state.value).toBe(expected === "unchanged" ? prior : expected);
+});
