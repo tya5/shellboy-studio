@@ -148,6 +148,9 @@ pub enum ServerFrame {
         core_management: bool,
         path_browse: PathBrowse,
         local_reveal: bool,
+        /// The enrolled Studio's origin for this browser session, or null (Studio #600). A launch fact: it changes
+        /// only when the bridge restarts, and every Thread read waits for this frame.
+        enrolled_owner: Option<String>,
     },
     LauncherState {
         state: crate::launcher::State,

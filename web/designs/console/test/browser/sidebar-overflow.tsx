@@ -38,11 +38,10 @@ const endpoint = 'https://enrolled.example';
 const ready = (page: object) => ({ owner: endpoint, state: 'ready', page });
 const owners = new OwnerSwitch(f.data.retainedBudget, async (path: string, args: any) => {
   if (path === 'changes') return new Promise(() => {});
-  if (path === 'owner') return { owner: endpoint };
   if (path === 'thread-list') return ready({ limit: 50, filters: {}, items: [{ thread_id: 'remote-1', title: 'Enrolled Thread', state: 'active', has_children: false, awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true }] });
   if (path === 'history') return ready({ thread_id: args.thread_id, revision: 1, total: 0, items: [] });
 });
-await owners.discover();
+owners.follow(endpoint);
 owners.enableAwaiting(owners.remote.peek()!);
 owners.session.peek()!.data.trackThreadList();
 const REV = 'f'.repeat(64);

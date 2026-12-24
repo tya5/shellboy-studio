@@ -16,7 +16,6 @@ async function fixture() {
   let failHistory = false, revoked = false, revision = 1;
   const model = new OwnerSwitch(budget, async (path, args) => {
     if (path === "changes") return new Promise(() => {});
-    if (path === "owner") return { owner: owner.endpoint };
     if (revoked && path === "history" && "thread_id" in args && args.thread_id === "first")
       return { owner: owner.endpoint, state: "sign_in_needed" };
     if (path === "thread-list") return "cursor" in args && args.cursor === "next" ? page("second") : page("first", "next");
@@ -29,7 +28,7 @@ async function fixture() {
 }
 
 async function openSection(model: OwnerSwitch) {
-  await model.discover();
+  model.follow(owner.endpoint);
   const enrolled = model.remote.peek()!;
   model.enableAwaiting(enrolled);
   const session = model.session.peek()!;
@@ -115,7 +114,7 @@ test.each([{ total: 0, empty: true }, { total: 3, empty: false }])(
   "zero returned rows with Core total $total publish Empty=$empty", async ({ total, empty }) => {
     let deliver!: (reply: unknown) => void;
     const held = new Promise(resolve => { deliver = resolve; });
-    const model = new OwnerSwitch(new RetainedBudget(), async path => path === "changes" ? new Promise(() => {}) : path === "owner" ? { owner: owner.endpoint } : path === "thread-list" ? page("first") : held);
+    const model = new OwnerSwitch(new RetainedBudget(), async path => path === "changes" ? new Promise(() => {}) : path === "thread-list" ? page("first") : held);
     const { session: { data, historyView }, demand } = await openSection(model);
     const listed = signalArrival(() => data.threadList.value.items.find(row => row.thread_id === "first"));
     const accepted = signalArrival(() => historyView.value.loaded ? historyView.value : undefined);
@@ -134,7 +133,6 @@ test("awaiting observers share one enrolled cut, and only that cut authorizes it
   let unavailable = false, revalidated = false, resumedOld = false, openingLater = false;
   const model = new OwnerSwitch(new RetainedBudget(), async (path, args) => {
     if (path === "changes") return new Promise(() => {});
-    if (path === "owner") return { owner: owner.endpoint };
     if (path === "history" && "thread_id" in args) {
       if (openingLater && args.thread_id === "ordinary") resumedOld = true;
       return history(String(args.thread_id));
@@ -144,7 +142,7 @@ test("awaiting observers share one enrolled cut, and only that cut authorizes it
     if (unavailable) return;
     return "cursor" in args && args.cursor === "awaiting-next" ? page(revalidated ? "revalidated-later-duty" : "later-duty") : page("first-duty", "awaiting-next");
   });
-  await model.discover();
+  model.follow(owner.endpoint);
   model.enableAwaiting(model.remote.peek()!);
   const { data, historyView: reader } = model.session.peek()!;
   const first = data.trackAwaitingHuman(), second = data.trackAwaitingHuman(), section = data.trackThreadList();
@@ -189,13 +187,12 @@ test("awaiting observers share one enrolled cut, and only that cut authorizes it
 test("the exact target title follows the list that admitted navigation", async () => {
   const model = new OwnerSwitch(new RetainedBudget(), async (path, args) => {
     if (path === "changes") return new Promise(() => {});
-    if (path === "owner") return { owner: owner.endpoint };
     if (path === "history") return history("shared");
     if (path === "thread-list") return reply({ limit: 50, filters: {}, items: [
       { ...row("shared"), title: "awaiting_human" in args ? "Awaiting title" : "Renamed ordinary title" },
     ] });
   });
-  await model.discover();
+  model.follow(owner.endpoint);
   model.enableAwaiting(model.remote.peek()!);
   const { data } = model.session.peek()!;
   const handle = data.trackAwaitingHuman();
@@ -216,9 +213,8 @@ test("the exact target title follows the list that admitted navigation", async (
 
 
 test("an admitted list Thread selects its exact owner and History together", async () => {
-  const model = new OwnerSwitch(new RetainedBudget(), async path => path === "changes" ? new Promise(() => {}) : path === "owner" ? { owner: owner.endpoint }
-    : path === "thread-list" ? page("first") : history("first"));
-  await model.discover();
+  const model = new OwnerSwitch(new RetainedBudget(), async path => path === "changes" ? new Promise(() => {}) : path === "thread-list" ? page("first") : history("first"));
+  model.follow(owner.endpoint);
   model.enableAwaiting(model.remote.peek()!);
   const session = model.session.peek()!;
   const demand = session.data.trackThreadList();
@@ -236,4 +232,17 @@ test("an admitted list Thread selects its exact owner and History together", asy
   } finally {
     listed.dispose(); presented.dispose(); demand.close(); model.selectLocal(); session.data.retireReadOwner();
   }
+});
+
+// Studio issue 600: the enrolled Studio follows the bridge's hello; the same value keeps the owner and its reads.
+test("follows the hello's enrolled Studio: the same value changes nothing, another one retires the old reads", async () => {
+  const { model, enrolled, session } = await fixture();
+  model.follow(owner.endpoint);
+  expect(model.remote.peek()).toBe(enrolled);
+  expect(model.session.peek()).toBe(session);
+  model.follow("https://other.example");
+  expect(model.remote.peek()).toEqual({ endpoint: "https://other.example" });
+  expect(model.session.peek()).toBeUndefined();
+  model.follow(null);
+  expect(model.remote.peek()).toBeNull();
 });

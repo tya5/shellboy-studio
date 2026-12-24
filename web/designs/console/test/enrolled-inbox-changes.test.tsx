@@ -33,14 +33,13 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
   let questions = firstQuestions;
   const denials = new Set<(owner: string) => void>();
   const request: EnrolledRequest = async (path, body, signal) => {
-    if (path === "owner") return { owner: endpoint };
     const { cursor } = body as { cursor?: string };
     if (path === "changes") return changes.get(cursor)?.admit(signal);
     if (path === "questions" && cursor === undefined) return questions.admit(signal);
   };
   request.watchDenial = notify => { denials.add(notify); return () => { denials.delete(notify); }; };
   const owners = new OwnerSwitch(new RetainedBudget(), request);
-  await owners.discover();
+  owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
     () => owners.enableAwaiting(remote), request, owner => { for (const notify of denials) notify(owner); }, () => "");
@@ -183,7 +182,6 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
     return [cursor, { admitted, admit, response, release: () => release(reply), witness: items[items.length - 1]!.excerpt }] as const;
   }));
   const request: EnrolledRequest = async (path, body, signal) => {
-    if (path === "owner") return { owner: endpoint };
     if (path === "changes") return new Promise(resolve => signal?.addEventListener("abort", () => resolve(undefined), { once: true }));
     if (path !== "questions") return;
     const page = pages.get((body as { cursor?: string }).cursor);
@@ -192,7 +190,7 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
     return page.response;
   };
   const owners = new OwnerSwitch(new RetainedBudget(), request);
-  await owners.discover();
+  owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
     () => owners.enableAwaiting(remote), request, () => {}, () => "");
@@ -243,14 +241,13 @@ it("withdraws the retained Inbox count when the enrolled owner changes while fol
   let release!: (value: typeof reply) => void;
   const response = new Promise<typeof reply>(resolve => { release = resolve; });
   const request: EnrolledRequest = async (path, body, signal) => {
-    if (path === "owner") return { owner: endpoint };
     if (path === "changes") return new Promise(resolve => signal?.addEventListener("abort", () => resolve(undefined), { once: true }));
     if (path !== "questions" || (body as { cursor?: string }).cursor !== undefined) throw new Error("Unexpected enrolled read");
     admit();
     return response;
   };
   const owners = new OwnerSwitch(new RetainedBudget(), request);
-  await owners.discover();
+  owners.follow(endpoint);
   const answers = new EnrolledAnswers(() => owners.remote.value?.endpoint, () => owners.session.value?.data,
     () => { const owner = owners.remote.peek(); if (owner) owners.enableAwaiting(owner); }, request, () => {}, () => "");
   const host = document.body.appendChild(document.createElement("div"));
@@ -296,7 +293,6 @@ async function namedEnrolledOwner(seed: readonly Record<string, unknown>[], budg
   const nextQuestionsRead = () => new Promise<void>(resolve => { publishedRead = resolve; });
   const request: EnrolledRequest = async (path, raw) => {
     const body = raw as Wait["body"];
-    if (path === "owner") return { owner: endpoint };
     if (path === "questions") {
       const offset = body.cursor === undefined ? 0 : Number(body.cursor.slice("page-".length)) * HUMAN_PAGE_LIMIT;
       reads++;
@@ -325,7 +321,7 @@ async function namedEnrolledOwner(seed: readonly Record<string, unknown>[], budg
   });
   const ready = (cursor: string, named?: object) => ({ owner: endpoint, state: "ready", page: { cursor, reset: false, reconcile: false, thread_ids: [], named } });
   const owners = new OwnerSwitch(budget, request);
-  await owners.discover();
+  owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
     () => owners.enableAwaiting(remote), request, () => {}, () => "");

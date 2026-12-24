@@ -97,6 +97,7 @@ pub async fn session<O: Owner>(
     owner_state: OwnerState,
     has_origin: bool,
     local_reveal: bool,
+    enrolled_owner: Option<String>,
 ) {
     let mut embedded_scope = crate::apps::EmbeddedScope::new();
     let instance_of = |owner: &OwnerState| match owner {
@@ -114,6 +115,7 @@ pub async fn session<O: Owner>(
         core_management: true,
         path_browse: path_browse(&state),
         local_reveal,
+        enrolled_owner,
     };
     if !send(&mut socket, &hello).await {
         return;

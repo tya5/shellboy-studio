@@ -103,7 +103,8 @@ async function main(): Promise<void> {
     () => owners.session.value?.data, () => { const owner = owners.remote.peek(); if (owner) owners.enableAwaiting(owner); },
     enrolledRequest, endpoint => { for (const deny of denials) deny(endpoint); },
     () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""));
-  effect(() => { if (data.connection.value === "open") { void showAuthMode(); void owners?.discover(); } });
+  effect(() => { if (data.connection.value === "open") void showAuthMode(); });
+  effect(() => { const endpoint = data.enrolledOwner.value; if (owners && endpoint !== undefined) owners.follow(endpoint); });
   const model = new AppModel({
     scheduler,
     data,

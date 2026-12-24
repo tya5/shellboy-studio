@@ -38,11 +38,10 @@ it.each(Object.keys(layouts) as (keyof typeof layouts)[])("keeps every region pa
   const ready = (page: object) => ({ owner: endpoint, state: "ready", page });
   const owners = new OwnerSwitch(fixture.data.retainedBudget, async (path, args) => {
     if (path === "changes") return new Promise(() => {});
-    if (path === "owner") return { owner: endpoint };
     if (path === "thread-list") return ready({ limit: 50, filters: {}, items: [{ thread_id: listedId, title: "Enrolled Thread", state: "active", has_children: false, awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true }] });
     if (path === "history" && "thread_id" in args && args.thread_id === listedId) return ready({ thread_id: listedId, revision: 1, total: 1, items: [{ node_id: "saved", kind: "user", excerpt: "Only the enrolled route", selection: { ordinal: 0 } }] });
   });
-  await owners.discover();
+  owners.follow(endpoint);
   owners.enableAwaiting(owners.remote.peek()!);
   const session = owners.session.peek()!;
   const demand = session.data.trackThreadList();

@@ -21,7 +21,7 @@ function enrolledHistory(data: ShellboyData) {
 
 /** The window selects a store; list and History cuts belong to the shared read owners. */
 export class OwnerSwitch {
-  /** The enrolled Studio from the bridge's enrolment list: `undefined` until the list has answered, `null` when none is enrolled (Studio issue 600). */
+  /** The enrolled Studio named by the bridge's hello: `undefined` before the first hello, `null` when none is enrolled (Studio issue 600). */
   readonly remote = signal<OwnerContext | null | undefined>(undefined);
   readonly selected = signal<OwnerContext | undefined>(undefined);
   private readonly target = signal<{ thread: ThreadContext; admittedBy: "list" | "awaiting" } | undefined>(undefined);
@@ -37,10 +37,14 @@ export class OwnerSwitch {
 
   constructor(private readonly budget: RetainedBudget, private readonly request: EnrolledRequest) {}
 
-  async discover() {
-    const result = await this.request("owner", {}) as { owner?: unknown } | undefined;
-    if (this.remote.peek()) return;
-    this.remote.value = typeof result?.owner === "string" ? Object.freeze({ endpoint: result.owner }) : null;
+  /** Follow the hello's enrolled Studio. The same value changes nothing; another value (a bridge restarted with another flag) retires the old one. */
+  follow(endpoint: string | null) {
+    const current = this.remote.peek();
+    if (current !== undefined && (current?.endpoint ?? null) === endpoint) return;
+    batch(() => {
+      if (current) { this.selectLocal(); this.deny(); this.signInNeeded.value = false; }
+      this.remote.value = endpoint === null ? null : Object.freeze({ endpoint });
+    });
   }
 
   selectLocal() {

@@ -1836,6 +1836,32 @@ async fn no_auth_ws_accepts_loopback_and_proxy_but_never_bad_host_or_origin() {
     }
 }
 
+// Studio #600: the enrolled Studio is a launch fact in `hello`, given only to a live session, so no Thread
+// row waits for a separate request.
+#[tokio::test]
+async fn hello_names_the_enrolled_studio_to_a_live_session() {
+    use shellboy_studio::server::serve;
+    let (owner, _tx) = mock(list_handler);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mut state = app_state(owner, false, addr);
+    std::sync::Arc::get_mut(&mut state)
+        .unwrap()
+        .configure_enrolled_read(false, Some("https://studio-b.example:8443"))
+        .unwrap();
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let task = tokio::spawn(serve(listener, state.clone(), fast_poll(), cancel.clone()));
+    let cookie = login(addr, &state).await;
+    let mut socket = connect(addr, Some(&cookie), Some(&format!("http://{addr}")))
+        .await
+        .unwrap();
+    let hello = next_t(&mut socket, "hello").await;
+    assert_eq!(hello["enrolled_owner"], "https://studio-b.example:8443");
+    socket.close(None).await.unwrap();
+    cancel.cancel();
+    task.await.unwrap().unwrap();
+}
+
 #[tokio::test]
 async fn no_auth_hello_advertises_browsing_with_local_ipc() {
     use shellboy_studio::{
@@ -1869,6 +1895,8 @@ async fn no_auth_hello_advertises_browsing_with_local_ipc() {
     assert_eq!(hello["t"], "hello");
     assert_eq!(hello["path_browse"], "available");
     assert_eq!(hello["core_management"], true);
+    // Studio #600: no enrolled Studio is a fact of the frame, never an absent field.
+    assert_eq!(hello.get("enrolled_owner"), Some(&Value::Null));
     socket.close(None).await.unwrap();
     cancel.cancel();
     task.await.unwrap().unwrap();

@@ -8,6 +8,7 @@ import { AwaitingPlacement } from "../screens/Awaiting";
 import { ThreadsHeading } from "../screens/AppFrame";
 import { RemoteThreadList } from "../screens/OwnerSwitch";
 import { OwnerLevel } from "../system/components/OwnerLevel";
+import { LoadingRows } from "../system/components/LoadingRows";
 import { OwnerThreadSelection } from "./owner-thread-selection";
 
 import { Region, layoutApp, layoutAppsAvailable } from "./region";
@@ -33,11 +34,13 @@ function OwnerSection({ owner, context, children }: { owner: OwnerContext; conte
   const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), onToggle: () => setOpen(!open) };
   const note = unavailable && !hasShownRows ? <div class="side-note" role="status">{t(availability === "authNeeded" ? "owners.signIn" : "owners.unavailable")}</div> : null;
   const rows = !unavailable || hasShownRows ? children : null;
-  // The owner level comes only from the enrolment list, never from loading or connection state (Studio issue 600).
-  // With one owner there is no level and this Studio's list is always open; until the list answers, the rows wait so their first paint is final.
+  // The owner level comes only from the bridge's hello, never from loading or connection state (Studio issue 600).
+  // With one owner there is no level and this Studio's list is always open. Before the hello no Thread row can be read:
+  // the list's Loading status stands in its place, and the bands and any owner level arrive together with the hello.
   const enrolled = context.owners ? context.owners.remote.value : null;
+  if (enrolled === undefined) return <div class="sidebar-owner-section"><LoadingRows label={t("common.loading")} rows={2} /></div>;
   return enrolled ? <OwnerLevel name={name} fold={fold}>{note}{rows}</OwnerLevel>
-    : <div class="sidebar-owner-section">{note}{enrolled === null ? rows : null}</div>;
+    : <div class="sidebar-owner-section">{note}{rows}</div>;
 }
 
 type SidebarProps = PartProps & { slots: SidebarSlots; selection: ComponentChildren };

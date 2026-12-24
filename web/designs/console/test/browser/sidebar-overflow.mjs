@@ -57,9 +57,9 @@ try {
     await evaluate('document.fonts.ready.then(() => 1)');
     const found = await evaluate(`(() => {
       const side = document.querySelector('#thread-sidebar');
-      const kinds = { 'App': side.querySelector('section.compact-app'), 'thread-tools': side.querySelector('.side-search'), 'thread-list': side.querySelector('.sidebar-owner-section .side-list'),
+      const kinds = { 'App': side.querySelector('section.compact-app'), 'thread-tools': side.querySelector('.side-search'), 'thread-list': side.querySelector('.owner-level .side-list'),
         'awaiting': [...side.querySelectorAll('*')].find(e => e.children.length === 0 && /^Awaiting you/.test(e.textContent.trim())) ?? null,
-        'remote-thread-list': [...side.querySelectorAll('.sidebar-owner-section')].find(e => /enrolled\\.example/.test(e.textContent)) ?? null };
+        'remote-thread-list': [...side.querySelectorAll('.owner-level')].find(e => /enrolled\\.example/.test(e.textContent)) ?? null };
       const body = side.querySelector('.side-middle');
       const scrollers = [side, ...side.querySelectorAll('*')].filter(e => ['auto', 'scroll'].includes(getComputedStyle(e).overflowX) || ['auto', 'scroll'].includes(getComputedStyle(e).overflowY));
       return { missing: Object.entries(kinds).filter(([, e]) => !e).map(([k]) => k),

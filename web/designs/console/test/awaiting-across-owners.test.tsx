@@ -21,12 +21,11 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
   let wait = held();
   const owners = new OwnerSwitch(new RetainedBudget(), async (path, body) => {
     if (path === "changes") return new Promise(resolve => wait.arrive(resolve));
-    if (path === "owner") return { owner: endpoint };
     const { awaiting_human, cursor } = body as { awaiting_human?: boolean; cursor?: string };
     if (path !== "thread-list" || awaiting_human !== true || (cursor !== undefined && cursor !== "next-duty")) return;
     return new Promise(resolve => reads.get(cursor as "next-duty" | undefined)?.arrive(resolve));
   });
-  await owners.discover();
+  owners.follow(endpoint);
   const owner = owners.remote.peek()!;
   owners.enableAwaiting(owner);
   const data = owners.session.peek()!.data;
@@ -110,11 +109,10 @@ it("keeps Refresh as it was while a hint re-reads the accepted list (#530)", asy
   const changes = queue(), reads = queue();
   const owners = new OwnerSwitch(new RetainedBudget(), async (path, body) => {
     if (path === "changes") return changes.take();
-    if (path === "owner") return { owner: endpoint };
     if (path !== "thread-list" || (body as { awaiting_human?: boolean }).awaiting_human !== true) return;
     return reads.take();
   });
-  await owners.discover();
+  owners.follow(endpoint);
   const owner = owners.remote.peek()!;
   owners.enableAwaiting(owner);
   const data = owners.session.peek()!.data;

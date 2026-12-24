@@ -3217,11 +3217,10 @@ it("keeps the cold-start Inbox badge live and reads a new baseline only when it 
   const endpoint = "https://enrolled.example";
   const remoteId = "remote-thread";
   const owners = new OwnerSwitch(model.data.retainedBudget, async path => {
-    if (path === "owner") return { owner: endpoint };
     if (path === "changes") return new Promise(() => {});
     if (path === "thread-list") return { owner: endpoint, state: "ready", page: { limit: 50, filters: {}, items: [{ thread_id: remoteId, title: "Remote Thread", state: "active", has_children: false, awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true }] } };
   });
-  await owners.discover();
+  owners.follow(endpoint);
   owners.enableAwaiting(owners.remote.peek()!);
   const session = owners.session.peek()!;
   const list = session.data.trackThreadList();

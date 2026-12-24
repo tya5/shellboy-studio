@@ -17,6 +17,8 @@ describe("parseServerFrame", () => {
     for (const f of [
       { t: "hello", bridge_version: "0.1.0", owner },
       { t: "hello", bridge_version: "0.1.0", owner: { state: "unreachable" } },
+      { t: "hello", bridge_version: "0.1.0", owner, enrolled_owner: "https://enrolled.example" },
+      { t: "hello", bridge_version: "0.1.0", owner, enrolled_owner: null },
       { t: "result", id: 1, response: { protocol_version: 5, operation_id: "a", ok: true, result: {} } },
       { t: "result", id: 1, error: { code: "busy", message: "m" } },
       { t: "changed", config_changed: false, thread_ids: ["a"], list: false },
@@ -48,6 +50,7 @@ describe("parseServerFrame", () => {
       j([]),
       j({}),
       j({ t: "mystery" }),
+      j({ t: "hello", bridge_version: "0.1.0", owner: { state: "unreachable" }, enrolled_owner: 1 }),
       j({ t: "changed", config_changed: false, thread_ids: "a", list: true }),
       j({ t: "changed", config_changed: false, thread_ids: ["a"], list: false, history_unchanged: ["b"] }),
       j({ t: "live", thread_id: "a", attempt_id: "x", reply_id: "r", position: { revision: 5, ordinal: 5 }, position_superseded: true, gap: false, deltas: [] }),
