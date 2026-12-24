@@ -101,17 +101,19 @@ it("marks unreachable, back and sign-in needed in the heading's slot and moves n
 });
 
 // One fixture for the two cases below: the watch is answered by the test, the Inbox page by the mode.
-function watchedInbox() {
-  let mode: "ok" | "down" = "ok";
-  const sent: string[] = [], watches: ((reply: unknown) => void)[] = [];
+// `hold`: a `questions` request waits until the test answers it (`held`).
+function watchedInbox(nextCursor: string | null = null) {
+  let mode: "ok" | "down" | "hold" = "ok";
+  const sent: string[] = [], watches: ((reply: unknown) => void)[] = [], held: ((reply: unknown) => void)[] = [];
   const request: EnrolledRequest = async (path, _body, signal) => {
     sent.push(path);
     if (path === "changes") return new Promise(resolve => {
       watches.push(resolve);
       signal?.addEventListener("abort", () => resolve(undefined), { once: true });
     });
-    if (mode === "down") return undefined;
-    if (path === "questions") return { owner: endpoint, state: "ready", result: { grant: "a".repeat(64), instance: "remote-1", epoch: "remote-1.1", items: rows, next_cursor: null } };
+    if (mode === "hold" && path === "questions") return new Promise(resolve => { held.push(resolve); });
+    if (mode !== "ok") return undefined;
+    if (path === "questions") return { owner: endpoint, state: "ready", result: { grant: "a".repeat(64), instance: "remote-1", epoch: "remote-1.1", items: rows, next_cursor: nextCursor } };
     return { owner: endpoint, state: "ready", result: {} };
   };
   const owners = new OwnerSwitch(new RetainedBudget(), request);
@@ -139,7 +141,8 @@ function watchedInbox() {
     await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); });
     host.remove();
   };
-  return { owners, answers, t, sent, watches, button, mark, until, changes, open, close, host, down: (next: boolean) => { mode = next ? "down" : "ok"; } };
+  return { owners, answers, t, sent, watches, held, button, mark, until, changes, open, close, host,
+    down: (next: boolean) => { mode = next ? "down" : "ok"; }, hold: () => { mode = "hold"; } };
 }
 
 it("marks the group whose page failed while the watch answers, and reads nothing again by itself", async () => {
@@ -194,6 +197,66 @@ it("works again after an outage once one request is answered, without a press of
     expect([f.mark(), f.button(rows[0]!.excerpt), shown!.getAttribute("aria-disabled")]).toEqual([undefined, shown, null]);
     // Nothing but that one request and the re-entered reads (the page and its watch) was sent.
     expect(f.sent.slice(presses).filter(path => path !== "questions" && path !== "changes")).toEqual(["check-answer"]);
+  } finally {
+    await f.close();
+  }
+});
+
+// Decision 8026042150: one state of the group, read by the mark, the rows and Show more.
+it("keeps the same rows and Show more blocked in every step of a Refresh while the Studio is still down", async () => {
+  const f = watchedInbox("next");
+  try {
+    await f.open();
+    const shown = rows.map(row => f.button(row.excerpt)!), more = f.button("Show more")!;
+    expect(more).toBeDefined();
+    f.down(true);
+    const failed = f.until(() => f.answers.state.value?.unavailable === true);
+    await act(async () => { f.watches[0]!(undefined); });
+    await failed;
+    // Every step from here on is recorded: the same elements, in order, all blocked under the unreachable mark.
+    const step = () => ({ mark: f.mark(), rows: rows.map(row => f.button(row.excerpt)), more: f.button("Show more"),
+      blocked: [...shown, more].map(node => node.getAttribute("aria-disabled")) });
+    const steady = { mark: f.t("owners.unavailable"), rows: shown, more, blocked: ["true", "true", "true"] };
+    const steps = [step()];
+    const observer = new MutationObserver(() => steps.push(step()));
+    observer.observe(f.host, { subtree: true, childList: true, attributes: true });
+    f.hold();
+    await act(async () => { f.button("Refresh")!.click(); await flush(); });
+    expect(f.held).toHaveLength(1);
+    // The page is read again, its reply still open: nothing can be pressed.
+    await act(async () => { shown[0]!.click(); more.click(); });
+    expect(f.answers.current.value).toBeUndefined();
+    await act(async () => { f.held[0]!(undefined); await flush(); });
+    observer.disconnect();
+    expect(steps.filter(seen => JSON.stringify(seen) !== JSON.stringify(steady) || seen.rows.some((node, i) => node !== shown[i]) || seen.more !== more)).toEqual([]);
+    expect(f.answers.state.value?.unavailable).toBe(true);
+    // Back: one read is answered, the page is read again, and the same elements are free.
+    f.down(false);
+    const back = f.until(() => f.answers.state.value?.unavailable === false && !!f.answers.state.value.loaded);
+    await act(async () => { f.button("Refresh")!.click(); });
+    await back;
+    expect(step()).toEqual({ mark: undefined, rows: shown, more, blocked: [null, null, null] });
+  } finally {
+    await f.close();
+  }
+});
+
+it("marks a folded group only by the Studio's last answer, not by a page failure of an earlier opening", async () => {
+  const f = watchedInbox();
+  try {
+    await f.open();
+    f.down(true);
+    const failed = f.until(() => f.answers.state.value?.unavailable === true);
+    await act(async () => { f.button("Refresh")!.click(); });
+    await failed;
+    expect(f.mark()).toBe(f.t("owners.unavailable"));
+    await act(async () => { f.host.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click(); });
+    // Folded: the Studio's last answer is still unreachable.
+    expect(f.mark()).toBe(f.t("owners.unavailable"));
+    // The Studio answers elsewhere: the folded group's page failure marks nothing.
+    f.down(false);
+    await act(async () => { await f.owners.request("check-answer", {}); });
+    expect([f.owners.state.value, f.answers.state.value?.unavailable, f.mark()]).toEqual([undefined, true, undefined]);
   } finally {
     await f.close();
   }

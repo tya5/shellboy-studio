@@ -79,7 +79,7 @@ async function readsByRow(f: Awaited<ReturnType<typeof mounted>>, component: str
 }
 
 it("the Inbox renders on a commit of an asking Thread it shows, not of another Thread", async () => {
-  const f = await mounted({ view: "inbox" }, context => <Inbox model={context.model} />,
+  const f = await mounted({ view: "inbox" }, context => <Inbox model={context.model} owners={undefined} />,
     db => { db.replies.push(pendingReply("question", "shown", { kind: "name", name: "human" }, "Which plan?")); });
   try { await readsByRow(f, "InboxView", () => f.host.querySelector(".inbox")?.textContent); } finally { f.done(); }
 });
