@@ -1596,16 +1596,34 @@ export class ShellboyData {
   private publishThreadFacts(changed: ReadonlyMap<string, ThreadSummary | undefined>): void {
     let next: Map<string, ThreadSummary> | undefined;
     const current = this.threadRowsSig.peek();
+    const entered: ThreadSummary[] = [];
     for (const [id, row] of changed) {
       if (this.retainedRows.peek(id)?.row !== row) continue;
       const entry = this.entries.get(id);
       if (entry) entry.publishDetail(entry.observation.peek(), this.readQualificationEpoch, this.savedSettingsRevision(id));
-      if (sameRow(row, current.get(id))) continue;
+      const prior = current.get(id);
+      if (sameRow(row, prior)) continue;
       next ??= new Map(current);
       if (row) next.set(id, row);
       else next.delete(id);
+      if (row && !prior) entered.push(row);
     }
     if (next) this.threadRowsSig.value = next;
+    if (entered.length) for (const notify of [...this.enteredRowListeners]) notify(entered);
+  }
+
+  private readonly enteredRowListeners = new Set<(rows: readonly ThreadSummary[]) => void>();
+
+  /**
+   * Rows the store accepts while it holds no row for their Thread, first the rows it holds now (Studio issue
+   * 610). The held row is the first-seen state, charged to the retained budget with it: a row the budget or
+   * an owner change dropped is new again when a read brings it back.
+   */
+  observeEnteredRows(notify: (rows: readonly ThreadSummary[]) => void): () => void {
+    this.enteredRowListeners.add(notify);
+    const held = [...this.threadRowsSig.peek().values()];
+    if (held.length) notify(held);
+    return () => { this.enteredRowListeners.delete(notify); };
   }
 
   private savedSettingsRevision(id: string): number | undefined {

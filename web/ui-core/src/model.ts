@@ -391,19 +391,13 @@ export class AppModel {
   private trackSidebarRead(): void {
     const prefs = this.unreadPreferences;
     if (!prefs) return;
-    // Each Thread seeds once, when any read first brings its row (Studio issue 587). A rescan of the cache
-    // would put back markers the bounded store dropped and push out manual ones.
-    const entered = new Set<string>();
-    this.disposers.push(effect(() => {
-      const rows = [...this.source.threadRows.value.values()].filter(row => !entered.has(row.thread_id));
-      if (!rows.length) return;
-      for (const row of rows) entered.add(row.thread_id);
-      untracked(() => {
-        const old = prefs.read();
-        const next = seedUnreadMarkers(old, rows);
-        if (next !== old) prefs.write(next);
-      });
-    }));
+    // The row store seeds a Thread's marker when it accepts the Thread's row (Studio issues 587, 610); a later
+    // read of a held row seeds nothing.
+    this.disposers.push(this.source.observeEnteredRows(rows => untracked(() => {
+      const old = prefs.read();
+      const next = seedUnreadMarkers(old, rows);
+      if (next !== old) prefs.write(next);
+    })));
     let cursor: ReturnType<typeof observeSelectionRead>["cursor"] = {};
     this.disposers.push(effect(() => {
       const id = this.route.value.view === "conversation" ? this.selectedId.value : undefined;
