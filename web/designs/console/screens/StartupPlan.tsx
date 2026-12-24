@@ -10,6 +10,7 @@ import type { Translate } from "../../../ui-core/src/i18n";
 import { StatusMark } from "../system/components/StatusMark";
 import { CopyDetails, startupMessage } from "./StartupTroubleshooting";
 import type { QuitView } from "./app-connection-state";
+import { UNAVAILABLE } from "../system/connection-status";
 
 const seconds = (ms: number) => Math.floor(ms / 1000);
 const interruptionCopy: Readonly<Record<string, Parameters<Translate>[0]>> = {
@@ -25,7 +26,7 @@ export function StartupProgress({ stage, record, t, onQuit, quit }: { stage: Sta
     <PageHeader title={t("core.starting")} />
     <div key="progress" class={record ? "startup-plan-content" : undefined}>{record ? <StartupPlan record={record} t={t} /> : <div role="status"><StatusMark status="running" label={startupMessage(stage, t)} /></div>}</div>
     <div key="quit">
-      <Button variant="ghost" disabled={quit.quitting} onClick={onQuit}>{t("launcher.exit")}</Button>
+      <Button variant="ghost" state={quit.quitting ? UNAVAILABLE : undefined} onClick={onQuit}>{t("launcher.exit")}</Button>
       {quit.problem ? <Notice tone="bad">{"key" in quit.problem ? t(quit.problem.key) : quit.problem.reason}</Notice> : null}
     </div>
   </main>;

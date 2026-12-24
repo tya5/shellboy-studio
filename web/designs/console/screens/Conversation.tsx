@@ -38,7 +38,7 @@ import type { ContinuationSpec, ListRowSpec, MetricRowSpec, PropertyRowSpec, Pro
 import { panelPageState, panelReadStatus, sectionRetry, subjectState } from "./panel-read";
 import { DefinitionListOverlay, SchedulePanel, useDefinitionList } from "./SchedulePanel";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
-import { ConnectionStatus, LOST_CONNECTION, blocked, controlBlock } from "../system/connection-status";
+import { ACTION_PENDING, blocked, ConnectionStatus, control, LOST_CONNECTION, menuEntryBlock, running } from "../system/connection-status";
 import { ReplyAnnouncement } from "./ReplyAnnouncement";
 import { External, FIRST_SETUP_GUIDE } from "./SetupParts";
 import { ArtifactDetail, artifactListSection, useArtifactListRows, useArtifactReveal } from "./ArtifactPanel";
@@ -375,7 +375,7 @@ function OwnSendContent({model,snapshot,plan,trailing,openThreadSettings}: {mode
   const renderLocal=(message:import("../../../ui-core/src/model").PendingOwnMessage | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow,{kind:"live"}>)=> { if ("kind" in message) { const fact = outputLimitNoticeFacts(message.outputLimit); return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null; } return <aside data-pending-own-message={message.operationId} data-pending-phase={message.phase} data-canonical-queued={message.messageId} tabIndex={-1}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.phase === "sending" || message.phase === "accepted" ? "composer.pending.waiting" : `composer.pending.${message.phase}`)} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
     {message.heldAtAcceptance ? <div class="caption muted"><OwnerDiagnostic t={model.t.value} code="held" message={model.t.value("diagnostic.heldAtAcceptance")} hint={message.heldAtAcceptance.hint} operationId={message.heldAtAcceptance.operationId} /></div> : null}
     <QueuedCancel model={model} id={message.messageId} />
-    {message.phase==="failed"?<><Button variant="retry" disabled={!model.canResend(message)} reasonSlot disabledReason={model.t.value("composer.retryUnavailable")} onClick={()=>void model.resend(message)}>{model.t.value("action.retry")}</Button></>:null}</aside>; };
+    {message.phase==="failed"?<><Button variant="retry" reason={!model.canResend(message) ? model.t.value("composer.retryUnavailable") : undefined} reasonSlot onClick={()=>void model.resend(message)}>{model.t.value("action.retry")}</Button></>:null}</aside>; };
   return <SavedConversationItems model={model} displayPlan={plan} nodes={snapshot.rows} snapshot={snapshot}
     localRegion={plan.localRegion.tailRows.length?{kind:"unqualified",tailRows:plan.localRegion.tailRows,renderRow:renderLocal}:undefined}
     trailing={trailing} openThreadSettings={openThreadSettings}/>;
@@ -429,7 +429,7 @@ function RunStopConfirmation({ model, target, close, confirm }: { model: AppMode
   const t = model.t.value;
   const description = useId();
   // Blocked while the connection is lost, as the schedule removal sheet (#603).
-  const block = controlBlock(blocked(model.connection.value === "connected" ? undefined : LOST_CONNECTION, t), useContext(ConnectionStatus));
+  const block = control(blocked(model.connection.value === "connected" ? undefined : LOST_CONNECTION, t), useContext(ConnectionStatus));
   return <WorkSheet open role="alertdialog" dismissOnOutside={false}
     footerActions={<Button variant="stop-confirm" reasonSlot {...block} onClick={() => { close(); confirm(target.runId); }}>{t("action.stopEverything")}</Button>}
     title={t("action.stopEverything")} close={{ label: t("thread.deleteCancel"), placement: "footer", focus: "initial" }} describedBy={description} onClose={close} getReturnFocusTarget={() => target.opener}>
@@ -454,7 +454,7 @@ function RecoveryActions({ model }: { model: AppModel }) {
   const { retry, stop, changeModel } = recovery;
   return <>
     {"target" in retry ? <Button variant="retry" onClick={() => void model.retryRecovery(retry.target)}>{t("action.retry")}</Button>
-      : <Tooltip label={t(retry.reason)} descriptionId={reason}><Button variant="retry" aria-disabled aria-describedby={reason}>{t("action.retry")}</Button></Tooltip>}
+      : <Tooltip label={t(retry.reason)} descriptionId={reason}><Button variant="retry" state={{ kind: "unavailable", by: reason }}>{t("action.retry")}</Button></Tooltip>}
     {stop ? <RecoveryStop key={JSON.stringify([stop.ownerId, stop.runId])} model={model} action={stop} /> : null}
     {changeModel ? <Button variant="ghost" onClick={() => model.changeRecoveryModel(changeModel)}>{t("recovery.changeModel")}</Button> : null}
   </>;
@@ -525,7 +525,7 @@ function OutputActions({ model, text, available, wrap, setWrap, raw, setRaw, lin
   const t = model.t.value;
   return <div class={`output-actions${title || onDetails ? " output-header" : ""}`}>
     {title ? <span class="output-heading">{title}</span> : null}
-    <IconButton glyph="output.wrap" label={t("output.wrapLines")} tooltip={t(wrap ? "output.wrapOn" : "output.wrapOff")} aria-pressed={wrap} disabled={!available} disabledReason={t("output.noActionText")} onClick={() => setWrap(value => !value)} />
+    <IconButton glyph="output.wrap" label={t("output.wrapLines")} tooltip={t(wrap ? "output.wrapOn" : "output.wrapOff")} aria-pressed={wrap} reason={!available ? t("output.noActionText") : undefined} onClick={() => setWrap(value => !value)} />
     <CopyButton text={available ? text : ""} label={t("output.copyOutput")} emptyReason={t("output.noActionText")} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} />
     {available && lines ? <IconButton glyph="output.format" label={t("output.formatted")} tooltip={t(raw ? "output.formattedOff" : "output.formattedOn")} aria-pressed={!raw} onClick={() => setRaw(value => !value)} /> : null}
     {onDetails ? <IconButton glyph="output.openDetails" label={t("output.openDetails")} onClick={event => onDetails(event.currentTarget)} /> : null}
@@ -824,7 +824,7 @@ function AttachmentRemovalOverlay({ model, live, refusal, thread, instance, targ
           if (committedRemoval.current !== target.id && target.opener.isConnected) return target.opener;
           return attachmentHeading.current?.closest("section")?.querySelector<HTMLElement>(`[data-panel-row-id="${CSS.escape(target.id)}"] [data-panel-row-trigger]`) ?? attachmentHeading.current;
         }}
-        footerActions={<Button variant="stop-confirm" disabled={pending} onClick={() => void remove()}>{t("attachment.remove")}</Button>}>
+        footerActions={<Button variant="stop-confirm" state={pending ? running(t(ACTION_PENDING)) : undefined} onClick={() => void remove()}>{t("attachment.remove")}</Button>}>
         <p id={description}>{t(target.image ? "attachment.removeImage" : "attachment.removeFile")}{!target.managed && <> {t("attachment.pathKept")}</>}</p>
       </WorkSheet>}
   </>;
@@ -847,7 +847,7 @@ function usePossessionSections({ model, platform, attachments, artifacts, live, 
     return { family: "list", id: row.attachment_id, title: name, mark: { kind: "icon", icon: "panel.attachment" }, line2: { left: { kind: "path", path: row.path } },
       selected: model.panelOpener.value.outputs?.id === row.attachment_id,
       control: removal && row.selected && thread && row.thread_id === thread ? { kind: "icon", icon: "action.delete", label: t("attachment.removeNamed", { name }),
-        ...(removal.lost ? blocked(LOST_CONNECTION, t) : { disabled: pending }),
+        block: removal.lost ? blocked(LOST_CONNECTION, t) : pending ? { kind: "running", words: t(ACTION_PENDING) } : undefined,
         run: opener => { if (!opener || !instance || removal.lost) return; removal.request({ id: row.attachment_id, name, image: row.kind === "image", managed: row.managed, thread, instance, opener }); } } : undefined,
       target: live ? { kind: "open", open: opener => model.openInPanel({ kind: "attachment", id: row.attachment_id }, panelFocusReturn(opener), true) } : { kind: "none" },
     };
@@ -875,14 +875,14 @@ function panelCancel(model: AppModel, id: string, target: "pending" | "reply" = 
   const action = { kind: "cancel", target } as const;
   const decision = model.panelAction(id, action);
   const reason = "reason" in decision ? decision.reason : undefined;
-  return { key: "cancel", icon: "action.cancel" as const, label: model.t.value("work.cancel"), ...blocked(reason, model.t.value),
+  return { key: "cancel", icon: "action.cancel" as const, label: model.t.value("work.cancel"), blockedKey: reason, block: blocked(reason, model.t.value),
     run: () => { void model.runPanelOperation(id, action); },
   };
 }
 
 /** A panel action's button; a menu entry takes the same action with its words (#603). */
 function PanelActionButton({ action }: { action: ReturnType<typeof panelCancel> }) {
-  return <Button variant="ghost" reasonSlot {...controlBlock(action, useContext(ConnectionStatus))} onClick={action.run}>{action.label}</Button>;
+  return <Button variant="ghost" reasonSlot {...control(action.block, useContext(ConnectionStatus))} onClick={action.run}>{action.label}</Button>;
 }
 
 type PanelOperation = NonNullable<ReturnType<AppModel["panelOperations"]["value"]["get"]>>;
@@ -943,7 +943,7 @@ function replySection({ model, side, decisions, pages, context, live, details, p
     const cancel = live && side === "asked_by" ? panelCancel(model, reply.message_id, "reply") : undefined;
     const items: NonNullable<ListRowSpec["menu"]>["items"] = [
       ...(peer && peer !== context.threadId ? [{ id: "open", icon: "nav.conversation" as const, label: t("panel.openThread"), href: formatRoute({ view: "conversation", threadId: peer }) }] : []),
-      ...(cancel ? [{ ...cancel, id: cancel.key }] : []),
+      ...(cancel ? [{ id: cancel.key, icon: cancel.icon, label: cancel.label, ...menuEntryBlock(cancel.blockedKey, t), run: cancel.run }] : []),
     ];
     const waiting = side === "asked_by" && reply.recipient.kind === "name" && reply.recipient.name === "human";
     return { family: "list", id: reply.message_id, title: reply.excerpt || t("work.textUnavailable"), mark: waiting ? { kind: "thread-status", state: "awaiting" } : { kind: "icon", icon: "panel.reply_needed" }, waiting,
@@ -1019,7 +1019,7 @@ export function UsageSummarySection({ t, summary, language, refreshFailed }: {
 function shellActionEntries(model: AppModel, executionId: string, command: string, requestStop: (target: { executionId: string; command: string }) => void) {
   const t=model.t.value;
   // Entries inside an open menu keep their words while blocked (Menu README, #603).
-  const block=blocked(model.canActOnShell(executionId)?undefined:LOST_CONNECTION,t);
+  const block=menuEntryBlock(model.canActOnShell(executionId)?undefined:LOST_CONNECTION,t);
   return [
     {key:"background",label:t("action.shellBackground"),icon:"action.shellBackground" as const,...block,run:()=>void model.backgroundShell(executionId)},
     {key:"stop",label:t("action.shellStop"),icon:"action.stop" as const,destructive:true,...block,run:()=>requestStop({executionId,command})},
@@ -1160,9 +1160,9 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const replyCancel = reply && side === "asked_by" ? panelCancel(model, reply.message_id, "reply") : undefined;
   const answer = reply ? model.panelAction(reply.message_id, { kind: "answer", side }) : undefined;
   const answerBlock = answer && "reason" in answer ? answer.reason : undefined;
-  const answerControl = controlBlock(blocked(answerBlock, t), connectionStatus);
+  const answerControl = control(blocked(answerBlock, t), connectionStatus);
   return <div class="panel-detail" data-panel-detail="" role="region" aria-label={t("panel.requestDetail")}><div class="panel-detail-head">{back}</div>
-    {reply && answer && answer.kind !== "absent" ? <QuestionCard key={reply.message_id} id={`panel-${reply.message_id}`} typed={reply.answer_schema ? { schema: reply.answer_schema, t, field: operation && operation.disposition !== "pending" ? operation.field?.pointer : undefined } : undefined} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} busy={!!answerBlock} running={answerControl.busy} disabledReason={answerControl.disabledReason || undefined} blockedBy={answerControl.blockedBy} reasonSlot emptyReason={t("inbox.answerEmpty")} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
+    {reply && answer && answer.kind !== "absent" ? <QuestionCard key={reply.message_id} id={`panel-${reply.message_id}`} typed={reply.answer_schema ? { schema: reply.answer_schema, t, field: operation && operation.disposition !== "pending" ? operation.field?.pointer : undefined } : undefined} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} state={answerControl.state} reason={answerControl.reason} reasonSlot emptyReason={t("inbox.answerEmpty")} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
       : <>{parties}<p>{body?.text ?? reply?.excerpt ?? t("work.textUnavailable")}</p>{error ? <p role="alert">{error}</p> : null}</>}
     {side === "asked_by" && reply?.recipient.kind === "name" && reply.recipient.name === "human" ?
       <Button variant="ghost" onClick={() => model.openSentQuestionInInbox(reply.message_id)}>{t("panel.openInbox")}</Button> : null}
@@ -1529,7 +1529,7 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
     title: t("panel.liveWork"), count: card?.count, rows, state: card?.state ?? "loading",
     retry: sectionRetry(live && runtime.panelHandle ? () => runtime.panelHandle?.retryRead("work") : undefined, model.connection.value !== "connected"),
     headingAction: live && runId ? { kind: "menu", label: t("activity.runningActions"), items: [{ id: "stop-run", label: t("action.stopEverythingConfirm"), icon: "action.stop", destructive: true,
-      ...blocked(stopBlocked ? LOST_CONNECTION : undefined, t),
+      ...menuEntryBlock(stopBlocked ? LOST_CONNECTION : undefined, t),
       run: (opener: HTMLElement | null) => { if (opener && !stopBlocked) runtime.requestRunStop?.({ runId, opener }); } }] } : undefined,
   } } as const;
 }

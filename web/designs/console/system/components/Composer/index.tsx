@@ -5,8 +5,9 @@ import { composerAction } from "../../../../../ui-core/src";
 import { Icon } from "../Icon";
 import { Button } from "../Button";
 import { TooltipBubble, useTooltip } from "../Tooltip";
+import { type Control, type ControlState, READY, UNAVAILABLE } from "../../connection-status";
 
-export function Composer(props: { label: string; placeholder: string; feedback?: string; feedbackDetail?: string; feedbackActions?: ComponentChildren; shortcutHint?: string; sendLabel: string; sendBlockReason?: string; sendBlockedBy?: string; emptyReason?: string; busyReason?: string; canSend: boolean; busy: boolean; hasContent?: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; disabledInput?: boolean; onSend?: (text: string, onReserved?: () => void) => Promise<boolean> }) {
+export function Composer(props: { label: string; placeholder: string; feedback?: string; feedbackDetail?: string; feedbackActions?: ComponentChildren; shortcutHint?: string; sendLabel: string; /** Send as its owner decides it: running, unavailable (the connection named) or a reason (Studio issues 603, 624). */ send: Control; emptyReason?: string; hasContent?: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; disabledInput?: boolean; onSend?: (text: string, onReserved?: () => void) => Promise<boolean> }) {
   const [, renderDraft] = useState(0);
   const drafts = useRef(new Map<string | undefined, string>());
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -30,12 +31,11 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
   const detailId = useId();
   const hint = useTooltip({ label: detail, descriptionId: detailId });
 
-  const decideSend = (text: string, draft = props.draftStatus?.(text)) => !props.canSend
-    ? { reason: props.sendBlockReason, by: props.sendBlockedBy } : props.busy ? { reason: props.busyReason }
-      : draft?.blocked ? { reason: draft.feedback } : !text.trim() && !props.hasContent ? { reason: props.emptyReason } : undefined;
+  // The owner's Send first; then the draft's own state: no room for it, or nothing to send.
+  const words = (reason: string | undefined): Control => reason ? { state: READY, reason } : { state: UNAVAILABLE };
+  const decideSend = (text: string, draft = props.draftStatus?.(text)): Control | undefined => props.send.state.kind !== "ready" || props.send.reason ? props.send
+    : draft?.blocked ? words(draft.feedback) : !text.trim() && !props.hasContent ? words(props.emptyReason) : undefined;
   const blocked = decideSend(text, status);
-  // Its own send running only dims Send; the pending text is its description, not its tooltip (Studio issue 624).
-  const running = props.canSend && props.busy ? props.busyReason : undefined;
   const submitting = useRef(false);
   const submit = async () => {
     const submittedScope = props.draftScope;
@@ -62,7 +62,7 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
     finally { notifying = false; submitting.current = false; }
   };
   const send = <Button tooltipSlot icon label={props.sendLabel} actionTooltip={props.shortcutHint ?? props.sendLabel} describeActionTooltip={!!props.shortcutHint}
-    busy={running} disabledReason={running === undefined ? blocked?.reason : undefined} blockedBy={blocked && "by" in blocked ? blocked.by : undefined} variant="primary" disabled={!!blocked} onClick={() => void submit()}>
+    {...blocked} variant="primary" onClick={() => void submit()}>
     <Icon role="composer.send" />
   </Button>;
   return (
@@ -70,7 +70,7 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
       {props.attachments}
       <textarea
         disabled={props.disabledInput}
-        readOnly={props.controlledDraft && (props.busy || props.controlledDraft.readonly)}
+        readOnly={props.controlledDraft && (props.send.state.kind === "running" || props.controlledDraft.readonly)}
         ref={textarea}
         id="composer"
         aria-label={props.label}
@@ -93,7 +93,7 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
         {props.feedbackActions}
         <div class="right">
           {props.context}
-          <Button tooltipSlot icon label={props.stop.label} actionTooltip={props.stop.label} variant="stop" disabled={!props.stop.run} disabledReason={props.stop.disabledReason} onClick={props.stop.run}>
+          <Button tooltipSlot icon label={props.stop.label} actionTooltip={props.stop.label} variant="stop" reason={!props.stop.run ? props.stop.disabledReason : undefined} onClick={props.stop.run}>
             <Icon role="action.stop" size="small" />
           </Button>
           {send}
@@ -103,13 +103,13 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
   );
 }
 
-export function ComposerAttachmentPicker({ label, disabled, disabledReason, blockedBy, buttonRef, onPick, source }: {
-  label: string; disabled: boolean; disabledReason: string; blockedBy?: string; buttonRef: import("preact").Ref<HTMLButtonElement>; onPick: (files: readonly File[]) => void; source?: (openDevice: () => void) => ComponentChildren;
+export function ComposerAttachmentPicker({ label, state, reason, buttonRef, onPick, source }: {
+  label: string; state: ControlState; reason?: string | undefined; buttonRef: import("preact").Ref<HTMLButtonElement>; onPick: (files: readonly File[]) => void; source?: (openDevice: () => void) => ComponentChildren;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return <><input ref={input} hidden type="file" multiple onChange={event => {
     onPick(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = "";
-  }} />{source ? source(() => input.current?.click()) : <Button tooltipSlot icon buttonRef={buttonRef} label={label} actionTooltip={label} variant="ghost" disabled={disabled} disabledReason={disabledReason} blockedBy={blockedBy} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button>}</>;
+  }} />{source ? source(() => input.current?.click()) : <Button tooltipSlot icon buttonRef={buttonRef} label={label} actionTooltip={label} variant="ghost" state={state} reason={reason} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button>}</>;
 }
 
 export function ImageThumbnail({ src, file, name, status, detail, remove, onError, onLoad }: {

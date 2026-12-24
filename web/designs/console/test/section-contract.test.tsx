@@ -10,8 +10,10 @@ import { activityStatusLabel } from "../../../ui-core/src";
 import { translator } from "../../../ui-core/src/i18n";
 import { SectionPages } from "../system/section/navigation";
 import { Section } from "../system/section/Section";
+import { running } from "../system/connection-status";
 import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import type { ListRowSpec, SectionState } from "../system/section/spec";
+import { buttonAccessibleName } from "./fixtures/accessible-name";
 
 const t = translator("en");
 
@@ -149,11 +151,11 @@ it("describes named settings actions with their own blocker and refuses activati
     act(() => render(<Section t={t} subject="connection-settings" blockedActions={{ reason }} spec={{
       title: "Connection settings", state: "ready", rows: [{ family: "property", id: "flag", label: "Connection option",
         value: { kind: "scope", name: "Inherited" }, sharedBlocker: { edit: true, undo: true },
-        editor: { kind: "config-boolean", disabled: true, reason, change, inherit },
-        feedback: { kind: "status", message: t("config.applyNow"), undo: { disabled: true, reason, run: undo } },
+        editor: { kind: "config-boolean", control: { state: running(reason) }, change, inherit },
+        feedback: { kind: "status", message: t("config.applyNow"), undo: { control: { state: running(reason) }, run: undo } },
       }],
     }} />, host));
-    const named = (label: string) => [...host.querySelectorAll("button")].find(button => button.textContent === label)!;
+    const named = (label: string) => [...host.querySelectorAll("button")].find(button => buttonAccessibleName(button) === label)!;
     const description = (button: HTMLElement) => (button.getAttribute("aria-describedby") ?? "").split(/\s+/)
       .map(id => document.getElementById(id)?.textContent).filter(Boolean).join(" ");
     for (const label of [t("config.on"), t("config.undo")]) {
@@ -162,7 +164,7 @@ it("describes named settings actions with their own blocker and refuses activati
       button.click();
     }
     const inherited = named(t("config.inherit"));
-    expect(description(inherited)).toBe(t("config.alreadyInherited"));
+    expect(description(inherited)).toBe(`${t("config.alreadyInherited")} ${reason}`);
     inherited.click();
     expect(change).not.toHaveBeenCalled();
     expect(inherit).not.toHaveBeenCalled();

@@ -10,6 +10,7 @@ import { coreSummaryApplies } from "../../../ui-core/src/usage";
 import { Section } from "../system/section/Section";
 import type { PropertyRowSpec, PropertyValue } from "../system/section/spec";
 import { ownerInfo, peekOwnerScope, pathBrowseOwner, pathBrowseUnavailable } from "../../../ui-core/src/owner-connection";
+import { ACTION_PENDING, type Control, READY, running, UNAVAILABLE } from "../system/connection-status";
 
 export type RoutedThreadSetting = "title" | "connection" | "model" | "effort";
 type InlineField = Parameters<AppModel["ops"]["setThreadSetting"]>[1];
@@ -84,7 +85,7 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
   const routed = (row: Row<RoutedThreadSetting>): PropertyRowSpec => ({
     family: "property", id: row.field, label: t(row.label), settingId: settingId(row.field), highlighted: highlight === row.field, sharedBlocker: lost,
     value: { kind: "scope", name: (typeof row.own === "string" && row.own) || t(row.field === "title" ? "threadSettings.automatic" : "config.notSet") },
-    editor: { kind: "update", label: t("threadSettings.changeNamed", { field: t(row.label) }), disabled: !enabled || !onChangeOwner, open: () => { if (enabled) onChangeOwner?.(row.field); } },
+    editor: { kind: "update", label: t("threadSettings.changeNamed", { field: t(row.label) }), control: { state: enabled && onChangeOwner ? READY : UNAVAILABLE }, open: () => { if (enabled) onChangeOwner?.(row.field); } },
   });
   const section: ComponentProps<typeof Section> = { t, language: model.lang.value, subject: "thread-settings", blockedActions: { reason: t("activity.actionPending") }, spec: {
     title: t("threadSettings.tab"), headingRef: heading, state: "ready",
@@ -172,7 +173,7 @@ function useThreadSetting({ model, row, details, saved, action, enabled, unavail
     : shown === undefined || shown === "" ? t("config.notSet") : String(shown);
   const undoReceipt = undo && Object.is(undo.expected, row.own) ? undo : undefined;
   const undoValue = undoReceipt && undoReceipt.previous !== unreadable && !Object.is(undoReceipt.expected, undoReceipt.previous) ? undoReceipt : undefined;
-  const disabledReason = busy ? t("activity.actionPending") : unavailable;
+  const own: Control = busy ? { state: running(t(ACTION_PENDING)) } : enabled ? { state: READY } : unavailable ? { state: READY, reason: unavailable } : { state: UNAVAILABLE };
   const value: PropertyValue = row.field === "max_tokens" && typeof shown === "number" ? { kind: "tokens", known: shown, lowerBound: false }
     : pathField && typeof shown === "string" && shown ? { kind: "path", path: shown }
     : { kind: "scope", name: displayed };
@@ -180,9 +181,9 @@ function useThreadSetting({ model, row, details, saved, action, enabled, unavail
     sharedBlocker: busy ? { edit: !cwdReadOnly, undo: !!undoValue } : connected ? undefined : { edit: !cwdReadOnly, undo: !!undoValue, by: "connection" },
     help: cwdReadOnly ? { id: `${settingId(row.field)}-help`, text: t("agentConnection.cwdUnsupported") } : undefined,
     feedback: busy || error || saved ? { kind: error ? "error" : "status", message: busy ? t("common.loading") : error ?? t("config.applyNow"),
-      undo: undoValue ? { disabled: !enabled || busy, reason: disabledReason, run: () => void save(wireValue(undoValue.previous)) } : undefined } : undefined,
+      undo: undoValue ? { control: own, run: () => void save(wireValue(undoValue.previous)) } : undefined } : undefined,
     editor: cwdReadOnly ? undefined : { kind: "update", label: t("threadSettings.changeNamed", { field: label }), trigger: change,
-      disabled: !enabled || busy, reason: disabledReason, open: () => { if (!busy) { setError(undefined); setEdit(wireValue(shown)); } },
+      control: own, open: () => { if (!busy) { setError(undefined); setEdit(wireValue(shown)); } },
       draft: edit === undefined ? undefined : { value: edit, change: setEdit, cancel: close, save: () => void save(edit),
         reset: row.defaultable && !inherited ? () => void save("") : undefined,
         choices: row.field === "spill" ? [{ value: "on", label: t("config.on") }, { value: "off", label: t("config.off") }] : undefined,

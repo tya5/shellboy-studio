@@ -17,7 +17,7 @@ import { SettingsShareBinding, SettingsShareView } from "../screens/SettingsShar
 import { coreWorkState, transitionCoreSettings, type CoreSettingsFacts } from "../screens/core-settings-state";
 import { initShare, projectShare, transitionShare, type ShareFacts } from "../screens/settings-share-state";
 import { OverlayHost } from "../system/components/OverlayHost";
-import { buttonAccessibleName } from "./fixtures/accessible-name";
+import { accessibleDescription, buttonAccessibleName } from "./fixtures/accessible-name";
 
 const t = translator("en");
 const button = (root: ParentNode, label: string) => [...root.querySelectorAll("button")].find(node => buttonAccessibleName(node) === label)!;
@@ -124,8 +124,8 @@ it("returns the focus to the chooser's trigger after a choice, also while the sa
   await act(async () => {});
   click(button(host, "first / next"));
   expect(host.querySelector(".model-picker-list")).toBeNull();
-  const trigger = button(host, `first / saved: ${t("activity.actionPending")}`);
-  expect(trigger.getAttribute("aria-disabled")).toBe("true");
+  const trigger = button(host, "first / saved");
+  expect([trigger.getAttribute("aria-disabled"), trigger.getAttribute("aria-busy"), accessibleDescription(trigger)]).toEqual(["true", "true", t("activity.actionPending")]);
   expect(document.activeElement).toBe(trigger);
 }));
 
@@ -134,10 +134,12 @@ it("names the blocked Settings chooser without adding a trigger caption", () => 
   const browse = modelLists(signal(catalogOwner), modelList);
   const chooser = (saving: boolean, connections: string[]) => <ConnectionModelBinding readConnections={() => connections}
     browse={browse} readChoice={() => current} t={t} label="Default model" saving={saving} onSave={nothing} />;
-  for (const [saving, reason] of [[true, t("activity.actionPending")], [false, t("model.empty")]] as const) {
+  // No connection is the standing reason, also while a save runs (Studio issue 624).
+  const reason = t("model.empty");
+  for (const saving of [true, false]) {
     draw(chooser(saving, []));
     const trigger = button(host, `first / saved: ${reason}`);
-    expect(trigger.getAttribute("aria-disabled")).toBe("true");
+    expect([trigger.getAttribute("aria-disabled"), trigger.getAttribute("aria-busy")]).toEqual(["true", saving ? "true" : null]);
     act(() => trigger.focus());
     expect(document.activeElement).toBe(trigger);
     expect([...host.querySelectorAll('[role="status"]')].some(status => status.textContent === reason)).toBe(true);

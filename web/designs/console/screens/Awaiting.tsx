@@ -29,7 +29,7 @@ export function AwaitingSection({ binding, t }: { binding: AwaitingBinding; t: T
   const unavailable = page?.unavailable ?? false;
   const block = page ? pageContinuationBlock(page) : undefined;
   return <Section t={t} subject={owner.endpoint} spec={{ title: label, state: ownerPageState(page, !!signInNeeded),
-    headingAction: refresh ? { kind: "icon", icon: "action.refresh", compact: true, label: t("owners.refreshNamed", { owner: label }), disabled: !!(page?.refreshing || page?.loadingMore || page?.loading && !page.loaded), busy: page?.refreshing, run: refresh } : undefined,
+    headingAction: refresh ? { kind: "icon", icon: "action.refresh", compact: true, label: t("owners.refreshNamed", { owner: label }), block: page?.refreshing ? { kind: "running", words: t("common.loadingRows") } : page?.loadingMore || page?.loading && !page.loaded ? { kind: "reading" } : undefined, run: refresh } : undefined,
     rows: (page?.items ?? []).map(row => ({ family: "list", id: row.thread_id, title: row.title || row.thread_id,
       mark: { kind: "icon", icon: "nav.conversation" }, line2: { left: { kind: "scope", name: label } },
       target: unavailable ? { kind: "none" } : { kind: "open", open: () => { if (data) binding.open(data.threadContext(row.thread_id)); } },

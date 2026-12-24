@@ -4,6 +4,7 @@ import { Button } from '../Button';
 import { Icon, type IconRole } from '../Icon';
 import { WorkSheet } from '../WorkSheet';
 import './style.css';
+import { UNAVAILABLE } from "../../connection-status";
 
 const keepTableFocusVisible: JSX.FocusEventHandler<HTMLDivElement> = event => {
   const target = event.target;
@@ -27,7 +28,7 @@ export function Picker({ title, cancelLabel, chooseLabel, places, navigation, in
 }) {
   return <WorkSheet title={title} open pickerLayout onKeyDown={onKeyDown} keyShortcuts={keyShortcuts} previewLayout={!!preview} committedReturn={committedReturn} close={{ label: cancelLabel, placement: 'compact-footer', focus: preview ? { transition: 'preview' } : undefined }} onClose={onClose}
     getReturnFocusTarget={returnFocus} footerNote={preview ? undefined : choice}
-    footerActions={preview ? preview.actions : <Button variant="primary" disabled={chooseDisabled} onClick={onChoose}>{chooseLabel}</Button>}>
+    footerActions={preview ? preview.actions : <Button variant="primary" state={chooseDisabled ? UNAVAILABLE : undefined} onClick={onChoose}>{chooseLabel}</Button>}>
     {preview ? preview.body : <>{navigation}{input}<div data-picker-layout={places ? 'with-places' : ''}>{places}{table ? <div data-picker-table-column><div data-picker-table-controls>{table.controls}</div>
       <div data-picker-table-scroll onKeyDown={table.onKeyDown} onFocusIn={keepTableFocusVisible}>{results}</div></div> : <div>{results}</div>}</div></>}
   </WorkSheet>;

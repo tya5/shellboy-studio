@@ -4,14 +4,15 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import type { AppRequestSettlement } from "../../../ui-core/src/app-request";
 import { AppRequest } from "../system/components/AppRequest";
+import { READY } from "../system/connection-status";
 
 function mount(defaultCwd = "/work") {
   const host = document.body.appendChild(document.createElement("div"));
   let settle!: (result: AppRequestSettlement) => void;
   const send = vi.fn(() => new Promise<AppRequestSettlement>(done => { settle = done; }));
   const show = () => act(() => render(<AppRequest title="Create" requestLabel="Request" cwdLabel="Folder" reviewLabel="Review"
-    previewLabel="Preview" sendLabel="Send" prompt="Instructions" busy={false} disabled={false}
-    blockedReason="Unavailable" requestReason="Enter request" folderReason="Choose folder"
+    previewLabel="Preview" sendLabel="Send" prompt="Instructions" control={{ state: READY }}
+    requestReason="Enter request" folderReason="Choose folder"
     formatAccepted={thread => `Accepted in ${thread}`} folderField={(cwd, change) => <input aria-label="Folder" value={cwd} onInput={event => change(event.currentTarget.value)} />} defaultCwd={defaultCwd}
     templates={[]} templatesLabel="Templates"
     initialDraft="Make a board" onSend={send} />, host));

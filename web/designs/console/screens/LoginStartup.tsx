@@ -28,7 +28,8 @@ async function readOS(signal: AbortSignal, enabled?: boolean): Promise<Readback>
 
 export function LoginStartup({ t }: { t: Translate }) {
   const [result, show] = useState<Readback>();
-  const [busy, pending] = useState(true);
+  // What runs: the read of the system setting (on focus) or the person's own change of it.
+  const [busy, pending] = useState<false | "read" | "change">("read");
   const current = useRef<AbortController>();
   const statusId = useId();
 
@@ -36,7 +37,7 @@ export function LoginStartup({ t }: { t: Translate }) {
     if (current.current) return;
     const request = new AbortController();
     current.current = request;
-    pending(true);
+    pending(enabled === undefined ? "read" : "change");
     const next = await readOS(request.signal, enabled);
     if (request.signal.aborted) return;
     current.current = undefined;
@@ -66,6 +67,6 @@ export function LoginStartup({ t }: { t: Translate }) {
     value: known ? { kind: "boolean", on: state === "on" } : { kind: "missing" },
     help: { id: `${statusId}-hint`, text: t("studio.startup.hint") }, feedback: { id: statusId, kind: "status", message: message ?? "" },
     editor: known ? { kind: "switch", label, on: state === "on", describedBy: statusId,
-      disabled: busy || state === "approval", change: enabled => void refresh(enabled) } : undefined,
+      block: busy === "change" ? { kind: "running", words: t("studio.startup.checking") } : busy === "read" ? { kind: "reading" } : state === "approval" ? { kind: "unavailable" } : undefined, change: enabled => void refresh(enabled) } : undefined,
   }] }} />;
 }

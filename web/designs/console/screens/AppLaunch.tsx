@@ -4,6 +4,7 @@ import { Button } from "../system/components/Button";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
 import { WorkSheet } from "../system/components/WorkSheet";
+import { running } from "../system/connection-status";
 
 export function AppLaunch({ model, folderField, returnFocus, onClose = () => model.navigate({ view: "apps" }) }: { model: AppModel;
   onClose?(): void;
@@ -38,7 +39,7 @@ export function AppLaunch({ model, folderField, returnFocus, onClose = () => mod
         }
         return <Field key={param.name} label={label} required={param.required} value={value} error={detail} disabled={busy} onInput={event => change(event.currentTarget.value)} />;
       })}
-      <div class="fieldrow"><Button type="submit" variant="primary" busy={busy ? t("activity.actionPending") : undefined} disabled={!!missing} reasonSlot disabledReason={t("apps.requiredMissing")}>{t("apps.open")}</Button></div>
+      <div class="fieldrow"><Button type="submit" variant="primary" state={busy ? running(t("activity.actionPending")) : undefined} reasonSlot reason={missing ? t("apps.requiredMissing") : undefined}>{t("apps.open")}</Button></div>
     </form>}
   </WorkSheet>;
 }

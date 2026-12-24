@@ -591,7 +591,7 @@ describe("Branches screen", () => {
     expect(row("rel|n|r8")).not.toBeNull();
   });
 
-  it("keeps an initially Busy fork's request for explicit Send again", async () => {
+  it("keeps an initially Busy fork's request for an explicit Retry", async () => {
     const { el, point, button, flush, t, db } = await open();
     await act(async () => { point("Retries drop the chunks")!.click(); });
     const editor = () => el.querySelector<HTMLInputElement>(".lanes-actions input")!;
@@ -612,7 +612,7 @@ describe("Branches screen", () => {
     expect(editor().value).toBe("");
     expect(el.textContent).toContain("Branch not sent");
     expect(t.calls("message.send")).toHaveLength(0);
-    await act(async () => { button("Send again")!.click(); });
+    await act(async () => { button("Retry")!.click(); });
     await flush();
     await act(async () => { button("Send")!.click(); });
     await flush();
@@ -646,7 +646,7 @@ describe("Branches screen", () => {
     expect(editor().value).toBe("");
     expect(el.textContent).toContain("Keep this request");
     t.onCall = prior;
-    await act(async () => { button("Send again")!.click(); });
+    await act(async () => { button("Retry")!.click(); });
     await flush();
     await act(async () => { button("Send")!.click(); });
     await flush();
@@ -785,7 +785,7 @@ describe("Branches screen", () => {
       if (result === "refused") {
         expect(el.textContent).toContain("Branch not sent");
         expect(el.textContent).toContain(request);
-        expect(button("Send again")?.disabled).toBe(false);
+        expect(button("Retry")?.disabled).toBe(false);
       }
       if (result === "applied") expect(button("Send")?.disabled).toBe(false);
       if (result === "inconclusive") expect(button("Check outcome")?.disabled).toBe(false);

@@ -29,7 +29,7 @@ export function ConversationImageViewer({ model, children }: { model: ViewerMode
         title: (n, total) => t("viewer.title", { n, total }), close: t("viewer.close"), image: t("viewer.image"),
         previous: t("viewer.previous"), next: t("viewer.next"), zoomIn: t("viewer.zoomIn"), zoomOut: t("viewer.zoomOut"), fit: zoom => t("viewer.fit", { zoom }),
         markArea: t("viewer.markArea"), noteWhole: t("viewer.noteWhole"), noteLabel: t("viewer.noteLabel"),
-        addNote: t("viewer.addNote"), cancelNote: t("viewer.cancelNote"),
+        addNote: t("viewer.addNote"), cancelNote: t("viewer.cancelNote"), pending: t("activity.actionPending"),
       }} /> : null}
   </ImageViewerHost.Provider>;
 }

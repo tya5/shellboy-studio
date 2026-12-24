@@ -6,6 +6,7 @@ import { Button } from "../Button";
 import { Notice } from "../Notice";
 import { ConnectionModelList, ModelChooser, modelLabel, type ConnectionModel } from "./ConnectionModelList";
 import { projectModelList } from "../../../../../ui-core/src/model-list";
+import { ACTION_PENDING, running } from "../../connection-status";
 
 export function ConnectionModelBinding({ readConnections, browse, t, label, saving, readChoice, onSave }: {
   readConnections(): readonly string[]; browse: AppModel["browseModels"]; t: Translate; label: string; saving: boolean;
@@ -15,15 +16,16 @@ export function ConnectionModelBinding({ readConnections, browse, t, label, savi
   const choice = readChoice();
   const hasConnections = readConnections().length > 0;
   const close = () => { open.value = false; };
-  const blocked = saving || !hasConnections;
-  const reason = blocked ? t(saving ? "activity.actionPending" : "model.empty") : undefined;
+  // Its own save runs: only dimmed. No connection to choose from is the standing reason it names, also while saving.
+  const state = saving ? running(t(ACTION_PENDING)) : undefined;
+  const reason = hasConnections ? undefined : t("model.empty");
   return <><ModelChooser label={label} trigger={choice.connection && choice.model ? modelLabel(choice) : t("model.change")}
-    open={open.value} disabled={blocked} disabledReason={reason}
+    open={open.value} state={state} reason={reason}
     onToggle={() => { open.value = !open.value; }} onClose={close}>
     {open.value && <ModelCatalog readConnections={readConnections} browse={browse} readChoice={readChoice}
       t={t} onSelect={next => { close(); onSave(next); }} />}
     <Button variant="ghost" onClick={close}>{t("model.close")}</Button>
-  </ModelChooser>{reason && <Notice tone={saving ? "wait" : "advisory"}>{reason}</Notice>}</>;
+  </ModelChooser>{reason && <Notice tone="advisory">{reason}</Notice>}</>;
 }
 
 function ModelCatalog({ readConnections, browse, readChoice, t, onSelect }: {

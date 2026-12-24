@@ -10,6 +10,7 @@ import type { PropertyRowSpec } from "../system/section/spec";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
 import type { Translate } from "../../../ui-core/src/i18n";
+import { UNAVAILABLE, running } from "../system/connection-status";
 
 const templates = {
   claude: ["Claude Code (ACP)", "shellboy-acp-client -- claude-agent-acp"],
@@ -99,12 +100,12 @@ export function AgentConnectionCheck({ t, state, reply, checkFeedback, replyFeed
   return <>
     <div class="stack" role="region" aria-label={t("config.connectionCheck")}>
       <div class="band"><div><strong>{t("config.connectionCheck")}</strong><p class="muted caption">{t("agentConnection.checkHelp")}</p></div>
-        <Button variant="primary" disabled={disabled || busy} onClick={onCheck}>{checkLabel}</Button></div>
+        <Button variant="primary" state={busy ? running(t("activity.actionPending")) : disabled ? UNAVAILABLE : undefined} onClick={onCheck}>{checkLabel}</Button></div>
       {checkFeedback ?? feedback}
     </div>
     {(launch?.kind === "ready" || reply || replyFeedback) && onTryReply && <div class="stack" role="region" aria-label={t("agentConnection.replyTest")}>
       <div class="band"><div><strong>{t("agentConnection.replyTest")}</strong><p class="muted caption">{t("agentConnection.quota")}</p></div>
-        {launch?.kind === "ready" && <Button variant="ghost" disabled={disabled || busy} onClick={onTryReply}>{t("agentConnection.tryReply")}</Button>}</div>
+        {launch?.kind === "ready" && <Button variant="ghost" state={busy ? running(t("activity.actionPending")) : disabled ? UNAVAILABLE : undefined} onClick={onTryReply}>{t("agentConnection.tryReply")}</Button>}</div>
       {replyFeedback ?? (reply === "pending" ? <span role="status">{t("agentConnection.reply.pending")}</span>
         : reply ? <div role="status"><Section t={t} subject="agent-check" spec={{ title: t("agentConnection.replyTest"), state: SUBJECT_READY, rows: [
           { family: "property", id: "reply", label: t("agentConnection.reply.fact"), value: { kind: "agent-reply", outcome: reply } },
@@ -140,7 +141,7 @@ export function AgentCommandEditor({ model, name, accepted, hash, feedback }: {
   const field = fieldOf(["connections", target, "handler", "command"]);
   const error = adding ? config.fieldError.value : undefined;
   if (expired) return <div class="stack"><Notice tone="wait">{t("agentConnection.commandChanged")}</Notice>
-    <Button variant="ghost" disabled={!writable} onClick={() => { if (config.reopenCommandDraft(target)) setTemplate(""); }}>{t("agentConnection.reopenCommand")}</Button>
+    <Button variant="ghost" state={!writable ? UNAVAILABLE : undefined} onClick={() => { if (config.reopenCommandDraft(target)) setTemplate(""); }}>{t("agentConnection.reopenCommand")}</Button>
   </div>;
   const occupied = adding && model.config.agentNameOccupied(target);
   if (current === undefined) return <Field label={t("agentConnection.command")} value="" readOnly help={t("agentConnection.editInConfig")} />;
@@ -165,7 +166,7 @@ export function AgentCommandEditor({ model, name, accepted, hash, feedback }: {
     {feedback}
     {occupied && <Notice tone="bad">{t("agentConnection.nameOccupied")}</Notice>}
     {error?.field === field && <Notice tone="bad">{error.reason}</Notice>}
-    <div class="setup-actions"><Button variant="primary" disabled={!writable || busy || occupied || !argv || (!adding && raw === current) || !/^[A-Za-z0-9_-]+$/.test(target)}
+    <div class="setup-actions"><Button variant="primary" state={busy ? running(t("activity.actionPending")) : !writable || occupied || !argv || (!adding && raw === current) || !/^[A-Za-z0-9_-]+$/.test(target) ? UNAVAILABLE : undefined}
       onClick={() => void save()}>{t("agentConnection.save")}</Button></div>
   </div>;
 }

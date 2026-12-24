@@ -25,7 +25,7 @@ export function coreWorkState(facts: CoreSettingsFacts, state: CoreSettingsState
   const refused = state.refusal?.owner === facts.owner ? state.refusal : undefined;
   const available = !error && !!current && (current.complete || current.rows.length > 0);
   const changed = !!state.restartStamp && (!!error || !current || state.restartStamp !== workStamp(current));
-  const pageBlock = busy ? "core.actionPending" : available ? undefined : error ? "core.restartWorkUnavailable" : !current ? "core.reading" : "core.partial";
+  const pageBlock = busy ? "core.actionPending" : available ? undefined : error ? "core.restartWorkUnavailable" : !current ? "reading" : "core.partial";
   const confirmationBlock = changed ? "core.changed" : !facts.canStop || !facts.managed ? "core.restartOwnerChanged" : busy ? "core.actionPending" : undefined;
   return { busy, refused, available, pageBlock, confirmationBlock } as const;
 }

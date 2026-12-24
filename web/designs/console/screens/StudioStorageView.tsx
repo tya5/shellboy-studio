@@ -11,6 +11,7 @@ import { Section } from "../system/section/Section";
 import type { ListRowSpec } from "../system/section/spec";
 import { countFact } from "../system/components/StableValue";
 import { WorkSheet } from "../system/components/WorkSheet";
+import { ACTION_PENDING, running } from "../system/connection-status";
 export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
   view: { state: StudioStorageState; totals?: StudioStorageTotals | null; t: Translate };
   heading?: Ref<HTMLHeadingElement>;
@@ -29,7 +30,7 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
     return { family: "list", id: group, title, mark: { kind: "icon", icon: "artifact.unknown" }, target: { kind: "none" },
       storageTotal: total && !total.reason ? { count: countFact(total.count), bytes: total.bytes } : { unavailable: total?.reason ?? t("studioStorage.unavailable") },
       control: group === "guides" ? undefined : { kind: "icon", icon: "action.delete", label: t("studioStorage.deleteGroup", { group: title }),
-        disabled: action.kind !== "ready", disabledReason: action.kind === "empty" ? t("studioStorage.empty") : action.kind === "unavailable" ? t("studioStorage.deleteUnavailable") : undefined,
+        block: action.kind === "empty" ? { kind: "reason", words: t("studioStorage.empty") } : action.kind === "unavailable" ? { kind: "reason", words: t("studioStorage.deleteUnavailable") } : undefined,
         run: opener => { if (action.kind === "ready" && opener) onIntent({ type: "select", group }, opener); } },
     };
   });
@@ -40,7 +41,9 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
     title={failure ? t(failure.title) : t("studioStorage.confirm", { group: t(`studioStorage.${selection.group}`) })}
     close={{ label: t(failure ? "common.close" : "core.cancel"), placement: "compact-footer", focus: { transition: failure ? "failure" : "confirm" } }}
     onClose={() => onIntent({ type: "close" })} getReturnFocusTarget={() => returnFocus(selection.group)}
-    footerActions={<Button variant={failure ? "retry" : "stop-confirm"} disabled={pending} blockedBy={deleteNotice} onClick={() => onIntent({ type: "delete" })}>{t(failure ? "studioStorage.retry" : "studioStorage.delete")}</Button>}
+    footerActions={failure
+      ? <Button variant="retry" state={pending ? running(t(ACTION_PENDING)) : undefined} onClick={() => onIntent({ type: "delete" })}>{t("studioStorage.retry")}</Button>
+      : <Button variant="stop-confirm" state={pending ? running(t(ACTION_PENDING)) : undefined} onClick={() => onIntent({ type: "delete" })}>{t("studioStorage.delete")}</Button>}
     afterFooterActions={<BlockedActionNotice id={deleteNotice} reason={pending ? t("activity.actionPending") : undefined} />}>
     {failure ? <Notice tone="bad">{failure.reason}</Notice> : <p>{t("studioStorage.confirmBody", { amount: amount(selection.total) })}</p>}
   </WorkSheet>}</>;

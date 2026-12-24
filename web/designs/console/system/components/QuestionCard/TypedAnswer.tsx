@@ -5,6 +5,7 @@ import { Button } from "../Button";
 import { Check } from "../Check";
 import { ChoiceList } from "../ChoiceList";
 import { Field } from "../Field";
+import type { ControlState } from "../../connection-status";
 
 const fieldPointer = (key: string) => `/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`;
 
@@ -65,8 +66,8 @@ const dateTimeField = {
   },
 };
 
-export function TypedAnswer({ schema, error, pointer, busy, running, disabledReason, blockedBy, labels, onReply, extra, draft: held, onDraft, refusal }: {
-  schema: AnswerSchema; error?: string | undefined; pointer?: string | undefined; busy?: boolean | undefined; running?: string | undefined; disabledReason?: string | undefined; blockedBy?: string | undefined;
+export function TypedAnswer({ schema, error, pointer, state, reason, labels, onReply, extra, draft: held, onDraft, refusal }: {
+  schema: AnswerSchema; error?: string | undefined; pointer?: string | undefined; state?: ControlState | undefined; reason?: string | undefined;
   /** The question's draft, held by the caller so it outlives this form (Studio issue 602); without it the form keeps its own. */
   draft?: ReadonlyMap<string, unknown> | undefined; onDraft?: ((fields: ReadonlyMap<string, unknown>) => boolean) | undefined;
   /** The line of a refused edit, shown above the actions. */
@@ -91,11 +92,11 @@ export function TypedAnswer({ schema, error, pointer, busy, running, disabledRea
   };
   const keys = Object.keys(schema.properties);
   const matches = (key: string) => pointer === fieldPointer(key) || pointer?.startsWith(`${fieldPointer(key)}/`);
-  // Native controls project the constraints; Core supplies the authoritative verdict. `busy` blocks Submit and Decline
+  // Native controls project the constraints; Core supplies the authoritative verdict. The state blocks Submit and Decline
   // only: the fields stay editable, as the free-text box does, so a disconnect never takes the focus away (Studio issue 602).
   return <form class="question-answer-form" noValidate onSubmit={event => {
     event.preventDefault();
-    if (busy) return;
+    if (state && state.kind !== "ready") return;
     const answer: [string, AnswerValue][] = [];
     for (const [key, property] of Object.entries(schema.properties)) {
       const value = draft.get(key);
@@ -179,7 +180,7 @@ export function TypedAnswer({ schema, error, pointer, busy, running, disabledRea
     })}
     {refusal}
     {error && !keys.some(matches) ? <div role="alert">{error}</div> : null}
-    <div class="acts">{extra}<Button variant="ghost" aria-disabled={busy || undefined} busy={running} disabledReason={disabledReason} blockedBy={blockedBy} reasonSlot onClick={() => onReply({ action: "decline" })}>{labels.decline}</Button>
-      <Button type="submit" variant="primary" aria-disabled={busy || undefined} busy={running} disabledReason={disabledReason} blockedBy={blockedBy} reasonSlot>{labels.submit}</Button></div>
+    <div class="acts">{extra}<Button variant="ghost" state={state} reason={reason} reasonSlot onClick={() => onReply({ action: "decline" })}>{labels.decline}</Button>
+      <Button type="submit" variant="primary" state={state} reason={reason} reasonSlot>{labels.submit}</Button></div>
   </form>;
 }

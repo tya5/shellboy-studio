@@ -1,7 +1,7 @@
 import { CONNECTION_STATUS_ID } from '../screens/AppConnection';
 import { Section } from "../system/section/Section";
 import { domPublication } from "../../../test-support/dom-publication";
-import { buttonAccessibleName } from "./fixtures/accessible-name";
+import { accessibleDescription, buttonAccessibleName, visibleText } from "./fixtures/accessible-name";
 import { ConversationUsageSection, UsageSummarySection, PendingDetail } from "../screens/Conversation";
 import { useRef } from "preact/hooks";
 import { panelFocusReturn, SidePanelBack, SidePanelBinding } from "../screens/SidePanelBinding";
@@ -1824,11 +1824,11 @@ describe('right panel purpose',()=>{
    const call = await request;
    const form = panel.querySelector('form')!;
    const buttons = [form.querySelector<HTMLButtonElement>('button[type=submit]')!,
-    [...form.querySelectorAll('button')].find(button => button.textContent === f.model.t.value('inbox.decline'))!];
+    [...form.querySelectorAll('button')].find(button => buttonAccessibleName(button) === f.model.t.value('inbox.decline'))!];
    for (const button of buttons) {
     expect(button.disabled).toBe(false);
-    expect([button.getAttribute('aria-disabled'), button.getAttribute('aria-busy'), button.getAttribute('aria-description')]).toEqual(['true', 'true', f.model.t.value('activity.actionPending')]);
-    expect(form.textContent).not.toContain(f.model.t.value('activity.actionPending'));
+    expect([button.getAttribute('aria-disabled'), button.getAttribute('aria-busy'), accessibleDescription(button)]).toEqual(['true', 'true', f.model.t.value('activity.actionPending')]);
+    expect(visibleText(form)).not.toContain(f.model.t.value('activity.actionPending'));
     button.focus();
     expect(document.activeElement).toBe(button);
     await act(async () => button.click());

@@ -4,6 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it } from "vitest";
 import { Button } from "../system/components/Button";
+import { UNAVAILABLE } from "../system/connection-status";
 import { ButtonGroup } from "../system/components/ButtonGroup";
 import { EmptyState } from "../system/components/EmptyState";
 import { Field } from "../system/components/Field";
@@ -78,7 +79,7 @@ it("stands in for an unread count without a number", () => {
 
 it("gives a page one title and makes a labelled toolbar one Tab stop with arrow keys", () => {
   const root = mount(<PageHeader title="Monitor" description="Threads that run or wait for you" actions={<Button variant="ghost">Refresh</Button>} toolbarLabel="Filter Threads" metadata={{ kind: "status", value: "46 of 46" }}
-    toolbar={<><Field ariaLabel="Search" /><Button>All</Button><Button>Pinned</Button><Button disabled>Off</Button></>} />);
+    toolbar={<><Field ariaLabel="Search" /><Button>All</Button><Button>Pinned</Button><Button state={UNAVAILABLE}>Off</Button></>} />);
   // One title heading; the page's h1 belongs to the shell (Studio 559).
   expect(root.querySelectorAll("h2")).toHaveLength(1);
   expect(root.querySelector("h1")).toBeNull();

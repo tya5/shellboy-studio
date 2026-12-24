@@ -14,6 +14,7 @@ import { Rich } from "./Rich";
 import { StorageCommands, StorageConsult, StorageIndexReview, StorageCollectionReview, StorageReview } from "./StorageActions";
 import { StudioStorage } from "./StudioStorage";
 import { useClockText } from "./clock-display";
+import { running } from "../system/connection-status";
 
 const cacheName = (t: Translate, name: string): string => ["body", "layout", "attachment", "replay"].includes(name) ? t(`res.cache.${name}` as "res.cache.body") : name;
 const metricName = (t: Translate, name: string): string => (["footprint", "rss", "pss", "working_set", "private_bytes"].includes(name) ? t(`res.metric.${name}` as "res.metric.rss") : name);
@@ -24,7 +25,7 @@ function Head({ model, title, sub, loading, readAt, retry }: { model: AppModel; 
   const description = time ? `${sub} ${t("analytics.asOf", { time })}` : sub;
   return <PageHeader title={title} description={description} actions={loading && !time
     ? <span class="muted caption" role="status">{t("common.loading")}</span>
-    : retry && <Button variant="retry" busy={loading ? t("common.loadingRows") : undefined} onClick={retry}>{t("convo.retryLoad")}</Button>} />;
+    : retry && <Button variant="retry" state={loading ? running(t("common.loadingRows")) : undefined} onClick={retry}>{t("convo.retryLoad")}</Button>} />;
 }
 
 /**

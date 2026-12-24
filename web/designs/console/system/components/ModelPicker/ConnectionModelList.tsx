@@ -12,6 +12,7 @@ import { MenuRow } from "../Menu";
 import { MonitorPopover } from "../MonitorPopover";
 import { Notice } from "../Notice";
 import { countFact } from "../StableValue";
+import { type ControlState } from "../../connection-status";
 
 export type ConnectionModel = { connection: string; model: string };
 export const modelLabel = ({ connection, model }: ConnectionModel) => model ? `${connection} / ${model}` : connection;
@@ -115,10 +116,10 @@ export function ConnectionModelList({ t, list: input, canCommit = true, disabled
   </>;
 }
 
-export function ModelChooser({ label, trigger, open, disabled, disabledReason, onToggle, onClose, children }: {
-  label: string; trigger: string; open: boolean; disabled?: boolean; disabledReason?: string | undefined; onToggle: () => void; onClose: () => void; children: ComponentChildren;
+export function ModelChooser({ label, trigger, open, state, reason, onToggle, onClose, children }: {
+  label: string; trigger: string; open: boolean; state?: ControlState | undefined; reason?: string | undefined; onToggle: () => void; onClose: () => void; children: ComponentChildren;
 }) {
-  return <MonitorPopover label={trigger} className="model-picker-anchor" triggerVariant="picker-value" {...(disabled && disabledReason ? { blockedTriggerName: `${trigger}: ${disabledReason}` } : { disabled })}
+  return <MonitorPopover label={trigger} className="model-picker-anchor" triggerVariant="picker-value" blockedTriggerName={reason ? `${trigger}: ${reason}` : undefined} state={state}
     open={open} onToggle={onToggle} onClose={onClose} panelClass="model-picker" panelLabel={label}>
     {children}
   </MonitorPopover>;

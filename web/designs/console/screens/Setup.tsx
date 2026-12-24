@@ -12,6 +12,7 @@ import { Rich } from "./Rich";
 import { SetupEmbedding } from "./SetupEmbedding";
 import { External, FIRST_SETUP_GUIDE, RestartAfterSetup, TestResult, Unavailable } from "./SetupParts";
 import { SettingsShare } from "./SettingsShare";
+import { blocked, control } from "../system/connection-status";
 
 /** Longest model list drawn at once; the filter narrows the rest. */
 const MODELS_SHOWN = 50;
@@ -144,7 +145,7 @@ export function Setup({ context }: { context: DesignContext }) {
           </> : null}
           <p class="muted caption">{t("setup.test.sub")}</p>
         </> : null}
-        <div class="setup-actions"><Button variant="primary" disabled={!!testBlock} reasonSlot disabledReason={testBlock ? t(testBlock) : ""} onClick={() => void s.runTest()}>{test.kind === "testing" ? t("setup.test.running") : t("setup.test.run")}</Button>{model.setup.needed.value && !saving ? <a class="nav-link" href={formatRoute({ view: "conversation" })}>{t("setup.later")}</a> : null}</div>
+        <div class="setup-actions"><Button variant="primary" {...control(blocked(testBlock, t), undefined)} reasonSlot onClick={() => void s.runTest()}>{t("setup.test.run")}</Button>{model.setup.needed.value && !saving ? <a class="nav-link" href={formatRoute({ view: "conversation" })}>{t("setup.later")}</a> : null}</div>
         {service ? <>
           {manualModel ? <Notice tone="wait">{t("setup.model.catalogMissing", { status: test.kind === "failed" ? test.status ?? "" : "" })}</Notice> : <TestResult t={t} state={test} />}
           {service.listSkipsKey && test.kind === "ok" ? <div class="muted caption">{t("setup.test.listSkipsKey")}</div> : null}
@@ -162,7 +163,7 @@ export function Setup({ context }: { context: DesignContext }) {
             {s.nameProblem.value ? <Notice tone="bad"><Rich text={t(`setup.name.${s.nameProblem.value}` as MessageKey)} /></Notice> : null}
             {s.replaces.value && !s.nameProblem.value ? <Notice tone="wait"><Rich text={t("setup.name.replaces", { name: s.connectionName.value })} /><Check checked={s.confirmReplace.value} onChange={(on) => s.setConfirmReplace(on)}>{t("setup.name.confirm", { name: s.connectionName.value })}</Check></Notice> : null}
             {save.kind === "failed" ? <Notice tone="bad">{t("setup.save.failed", { message: save.message })}</Notice> : null}
-            <div class="setup-actions"><Button variant="primary" disabled={!!saveBlock} reasonSlot disabledReason={saveBlock ? t(saveBlock) : ""} onClick={() => void s.save()}>{save.kind === "saving" ? t("setup.save.saving") : t("setup.save.run")}</Button></div>
+            <div class="setup-actions"><Button variant="primary" {...control(blocked(saveBlock, t), undefined)} reasonSlot onClick={() => void s.save()}>{t("setup.save.run")}</Button></div>
           </> : null}
         </> : null}
         </>}

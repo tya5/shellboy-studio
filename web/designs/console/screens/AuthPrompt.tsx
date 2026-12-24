@@ -17,8 +17,8 @@ export function AuthPrompt({ context }: { context: DesignContext }) {
           <Field ariaLabel={t("auth.label")} placeholder={t("auth.label")} type="password" autoComplete="off" value={token} onInput={(e) => setToken(e.currentTarget.value)} />
           <Button
             variant="primary"
-            disabled={token.trim() === ""}
-            reasonSlot disabledReason={t("auth.enterToken")}
+ reason={token.trim() === "" ? t("auth.enterToken") : undefined}
+            reasonSlot 
             onClick={() => {
               void context.submitToken(token).then((ok) => {
                 setRejected(!ok);

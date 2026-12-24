@@ -13,22 +13,19 @@ import type { Ref } from "preact";
 import type { ShellStatusKey, StatusKey } from "../../../../ui-core/src/status";
 import type { IconRole } from "../components/Icon";
 import type { SubjectState } from "../../../../ui-core/src/accepted-page";
+import type { Block, Control } from "../connection-status";
 
 export type Count = { readonly kind: "exact" | "lower-bound"; readonly n: number };
 /** One state vocabulary for every subject; the owner is ui-core (Studio issue 558). */
 export type SectionState = SubjectState;
 export type ContinuationSpec = { readonly hidden: ExactCountFact | "unknown"; readonly owner?: string; readonly open: () => void; readonly pending?: boolean; readonly retry?: boolean; readonly blocked?: "busy" | "unavailable" };
 type Invoke = { readonly run: (opener: HTMLElement | null) => void; readonly href?: never } | { readonly run?: never; readonly href: string };
-/**
- * `blockedBy: "connection"`: blocked only because the connection is lost; the control keeps its place and names the
- * status bar's connection status instead of a reason (Studio issue 603).
- */
-/** Set by `blocked()`: only the lost connection blocks it, or its own action runs (Studio issues 603, 624). */
-type ConnectionBlock = { readonly blockedBy?: "connection"; readonly pending?: true };
-export type IconActionSpec = ConnectionBlock & { readonly kind: "icon"; readonly icon: IconRole; readonly label: string; readonly disabled?: boolean; readonly disabledReason?: string; readonly run: (opener?: HTMLButtonElement) => void };
-type SwitchSpec = ConnectionBlock & { readonly kind: "switch"; readonly on: boolean; readonly label: string; readonly describedBy?: string; readonly disabled?: boolean; readonly disabledReason?: string; readonly change: (on: boolean) => void };
+/** Why the control cannot act now, as its operation owner decides it; Section projects it with `control()` (Studio issues 603, 624). */
+type Blockable = { readonly block?: Block | undefined };
+export type IconActionSpec = Blockable & { readonly kind: "icon"; readonly icon: IconRole; readonly label: string; readonly run: (opener?: HTMLButtonElement) => void };
+type SwitchSpec = Blockable & { readonly kind: "switch"; readonly on: boolean; readonly label: string; readonly describedBy?: string; readonly change: (on: boolean) => void };
 type MenuEntrySpec = { readonly id: string; readonly label: string; readonly icon: IconRole; readonly destructive?: boolean; readonly modalHandoff?: boolean; readonly disabled?: boolean; readonly disabledReason?: string } & Invoke;
-type HeadingAction = (IconActionSpec & { readonly compact?: boolean; readonly busy?: boolean }) | { readonly kind: "menu"; readonly label: string; readonly items: readonly MenuEntrySpec[] } | (ConnectionBlock & { readonly kind: "action"; readonly label: string; readonly busy?: boolean; readonly disabled?: boolean; readonly disabledReason?: string; readonly buttonRef?: Ref<HTMLButtonElement> } & Invoke);
+type HeadingAction = (IconActionSpec & { readonly compact?: boolean }) | { readonly kind: "menu"; readonly label: string; readonly items: readonly MenuEntrySpec[] } | (Blockable & { readonly kind: "action"; readonly label: string; readonly buttonRef?: Ref<HTMLButtonElement> } & Invoke);
 
 type Code = { readonly kind: "command"; readonly command: string };
 type Path = { readonly kind: "path"; readonly path: string; readonly home?: string };
@@ -107,8 +104,8 @@ type PropertyUpdate = {
   readonly kind: "update";
   readonly label: string;
   readonly trigger?: Ref<HTMLButtonElement>;
-  readonly disabled: boolean;
-  readonly reason?: string;
+  /** The trigger's and the draft's actions' state and standing reason (Studio issue 624). */
+  readonly control: Control;
   readonly open: () => void;
   readonly draft?: {
     readonly value: string;
@@ -150,14 +147,12 @@ type PropertyEditorSpec = SwitchSpec | PropertyUpdate | { readonly kind: "copy";
   readonly kind: "config-choice";
   readonly current?: string;
   readonly choices: readonly string[];
-  readonly disabled: boolean;
-  readonly reason?: string;
+  readonly control: Control;
   readonly change: (value: string) => void;
 } | {
   readonly kind: "config-boolean";
   readonly current?: boolean;
-  readonly disabled: boolean;
-  readonly reason?: string;
+  readonly control: Control;
   readonly inherit?: () => void;
   readonly change: (on: boolean) => void;
 } | {
@@ -183,7 +178,7 @@ type PropertyEditorSpec = SwitchSpec | PropertyUpdate | { readonly kind: "copy";
   readonly commit: (draft: string) => void;
   readonly discard: () => void;
 } | { readonly kind: "decimal"; readonly draft: string; readonly min: number; readonly step: number; readonly input: (draft: string) => void } | { readonly kind: "choose"; readonly choices: readonly { readonly id: string; readonly label: string }[]; readonly select: (id: string) => void } | { readonly kind: "text-entry"; readonly initial: string; readonly apply: (value: string) => void };
-type Feedback = { readonly id?: string; readonly kind: "error" | "status"; readonly message: string; readonly undo?: { readonly run: () => void; readonly disabled: boolean; readonly reason?: string } };
+type Feedback = { readonly id?: string; readonly kind: "error" | "status"; readonly message: string; readonly undo?: { readonly run: () => void; readonly control: Control } };
 export type PropertyRowSpec = { readonly family: "property"; readonly sharedBlocker?: { readonly edit?: boolean; readonly undo?: boolean; readonly by?: "connection" }; readonly id: string; readonly label: string; readonly compositionKey?: CompositionPart | "overhead"; readonly value: PropertyValue; readonly settingId?: string; readonly highlighted?: boolean; readonly help?: { readonly id: string; readonly text: string; readonly link?: { readonly href: string; readonly label: string } }; readonly editor?: PropertyEditorSpec; readonly feedback?: Feedback };
 export type MetricRowSpec = { readonly family: "metric"; readonly id: string; readonly label: string; readonly value: NumberValue };
 

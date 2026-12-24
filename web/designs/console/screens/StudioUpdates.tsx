@@ -1,7 +1,7 @@
 import type { DesignContext } from "../../../ui-core/src/design";
 import type { Translate } from "../../../ui-core/src/i18n";
 import { Section } from "../system/section/Section";
-import { ACTION_PENDING, blocked } from "../system/connection-status";
+import { ACTION_PENDING } from "../system/connection-status";
 
 /** The newer release the person has not dismissed; the bottom band slot shows it (Studio 552). */
 export function pendingRelease(context: DesignContext): string | undefined {
@@ -20,6 +20,6 @@ export function StudioUpdates({ context, t }: { context: DesignContext; t: Trans
     value: { kind: "boolean", on: state.enabled }, help: { id: "studio-updates-help", text: t("studio.updates.hint") },
     feedback: updates.failed.value ? { kind: "status", message: t("studio.updates.failed") } : undefined,
     editor: { kind: "switch", label, describedBy: "studio-updates-help", on: state.enabled,
-      ...blocked(updates.busy.value ? ACTION_PENDING : undefined, t), change: enabled => void updates.setEnabled(enabled) },
+      block: updates.busy.value ? { kind: "running", words: t(ACTION_PENDING) } : undefined, change: enabled => void updates.setEnabled(enabled) },
   }] }} />;
 }

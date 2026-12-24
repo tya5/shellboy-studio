@@ -24,6 +24,7 @@ import { connectionSettings, ConnectionDetail, ConnectionActionSurface, ConfigPa
 
 import { settingSearch, type SettingSearch } from "./setting-search";
 import { ownerInfo } from "../../../ui-core/src/owner-connection";
+import { ACTION_PENDING, READY, running } from "../system/connection-status";
 
 const ICONS: Record<SettingsSection, IconRole> = { general: "settings.general", connections: "settings.connections", appearance: "settings.appearance", storage: "settings.storage", index: "settings.index", instructions: "settings.agent", docs: "settings.agent", studio: "settings.studio", core: "settings.core" };
 
@@ -170,7 +171,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         const coreLanguage: PropertyRowSpec = { ...languageRow,
           help: { ...languageRow.help!, link: { href: formatRoute({ view: "settings", section: "appearance" }), label: t("set.section.appearance") } },
           editor: editable ? { kind: "config-choice", current: typeof languageValue === "string" ? languageValue : undefined,
-            choices: ["en", "ja"], disabled: config.fieldSaving.value,
+            choices: ["en", "ja"], control: { state: config.fieldSaving.value ? running(t(ACTION_PENDING)) : READY },
             change: next => void config.saveField(languagePath, next, "choice"),
           } : undefined,
           sharedBlocker: fieldBlocker ? { undo: true } : undefined, feedback: editable ? settingFeedbackSpec({ model, paths: [languagePath] }) : undefined,
@@ -344,7 +345,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
             : { kind: "scope", name: t(facts ? "config.notSet" : "common.notReadable") };
           return { family: "property", id, ...search(id, labelKey), value,
             editor: !editable ? undefined : key === "auto_history"
-              ? { kind: "config-boolean", current: typeof automatic === "boolean" ? automatic : undefined, disabled: config.fieldSaving.value,
+              ? { kind: "config-boolean", current: typeof automatic === "boolean" ? automatic : undefined, control: { state: config.fieldSaving.value ? running(t(ACTION_PENDING)) : READY },
                 change: on => void config.saveField(path, String(on), "bool") }
               : { kind: "config-index-content", selected, disabled: config.fieldSaving.value,
                 change: next => void config.saveField(path, next.join(","), "kinds") },

@@ -943,7 +943,7 @@ it('settles the mounted tag session while hidden and ignores late results after 
   const host = document.createElement('div'); document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const panel = () => host.querySelector<HTMLElement>('dialog[open]:has(input[aria-label="Tag to add"])');
-  const button = (label: string) => [...panel()!.querySelectorAll<HTMLButtonElement>('button')].find(el => (el.getAttribute('aria-label') ?? el.textContent) === label)!;
+  const button = (label: string) => [...panel()!.querySelectorAll<HTMLButtonElement>('button')].find(el => buttonAccessibleName(el) === label)!;
   const field = () => panel()!.querySelector<HTMLInputElement>('input[aria-label="Tag to add"]')!;
   const input = (value: string) => { field().value = value; field().dispatchEvent(new Event('input', { bubbles: true })); };
   const stage = async (value: string) => { await act(async () => input(value)); await act(async () => button('Add to list').click()); };

@@ -154,7 +154,8 @@ it("renders a busy band and skeletons from initial Index loading facts", () => {
       <AppSidebarListStatus loading empty={false} filtered={false} t={t} />
     </div>, host));
     const toggle = host.querySelector(".tgroup .tgroup-toggle")!;
-    expect(toggle.getAttribute("aria-busy")).toBe("true");
+    // The group's count is being read: the group region is busy, not its toggle, which stays an ordinary disclosure.
+    expect([host.querySelector(".tgroup")!.getAttribute("aria-busy"), toggle.hasAttribute("aria-busy")]).toEqual(["true", false]);
     expect(toggle.querySelector(".tgroup-name .i,.tgroup-toggle > .i")).toBeNull();
     expect(host.querySelector(".side-list .loadrows")).not.toBeNull();
   } finally { act(() => render(null, host)); }

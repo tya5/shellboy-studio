@@ -66,7 +66,7 @@ it("keeps the verified setting until mutation readback, and rereads on returning
   const write = request("POST");
   act(() => toggle()?.click());
   expect(toggle()?.getAttribute("aria-checked")).toBe("false");
-  expect(toggle()?.disabled).toBe(true);
+  expect([toggle()?.getAttribute("aria-disabled"), toggle()?.getAttribute("aria-busy")]).toEqual(["true", "true"]);
   expect(await write.arrived).toMatchObject({ method: "POST", body: '{"enabled":true}' });
   await write.answer("on");
   expect(toggle()?.getAttribute("aria-checked")).toBe("true");

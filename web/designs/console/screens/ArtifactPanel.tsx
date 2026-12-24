@@ -7,7 +7,7 @@ import { formatRoute, type AppModel } from "../../../ui-core/src";
 import { countFromCut } from "../../../ui-core/src/accepted-page";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "../system/components/Button";
-import { ACTION_PENDING, blocked } from "../system/connection-status";
+import { ACTION_PENDING, blocked, running } from "../system/connection-status";
 import { CopyButton } from "../system/components/CopyButton";
 import { Section } from "../system/section/Section";
 import type { ListRowSpec, PropertyRowSpec } from "../system/section/spec";
@@ -90,7 +90,7 @@ function useRevealAction(files: ArtifactFiles, owner: OwnerScope, target: Artifa
 function artifactRevealView(t: AppModel["t"]["value"], platform: ArtifactRevealPlatform | undefined, status: RevealStatus | undefined, reveal: () => void) {
   if (!platform) return {};
   const label = t(`artifact.reveal.${platform}`);
-  const action = <IconButton glyph="artifact.reveal" label={label} busy={status === "busy_request" ? t("activity.actionPending") : undefined} onClick={reveal} />;
+  const action = <IconButton glyph="artifact.reveal" label={label} state={status === "busy_request" ? running(t("activity.actionPending")) : undefined} onClick={reveal} />;
   const feedback = <><span role="status" data-artifact-reveal-status="" class={status === "revealed" ? "artifact-reveal-message" : undefined}>{status === "revealed" ? t("artifact.reveal.revealed") : null}</span>
     {status && status !== "busy_request" && status !== "revealed" ? <span role="alert" class="artifact-reveal-message">{t(`artifact.reveal.${status}`)}</span> : null}</>;
   return { action, feedback };
@@ -145,7 +145,7 @@ export function useArtifactListRows(model: AppModel | undefined, platform: Artif
     return { family: "list", id: row.artifact_id, title: row.latest.title, mark: { kind: "icon", icon: artifactIcon(row.latest.mime) },
       line2: { left: row.latest.version > 1 ? { kind: "revision", version: row.latest.version } : undefined, right: { kind: "compact-date", iso: row.updated_at } },
       selected: !!onSelect && selected?.kind === "artifact" && selected.id === row.artifact_id,
-      control: local ? { kind: "icon", icon: "artifact.reveal", label: t(`artifact.reveal.${local}`), ...blocked(status === "busy_request" ? ACTION_PENDING : undefined, t), run: () => void reveal(row) } : undefined,
+      control: local ? { kind: "icon", icon: "artifact.reveal", label: t(`artifact.reveal.${local}`), block: status === "busy_request" ? { kind: "running", words: t(ACTION_PENDING) } : undefined, run: () => void reveal(row) } : undefined,
       artifactReveal: local ? { status } : undefined,
       target: onSelect ? { kind: "open", open: opener => onSelect(row.artifact_id, opener) } : { kind: "none" },
     };
