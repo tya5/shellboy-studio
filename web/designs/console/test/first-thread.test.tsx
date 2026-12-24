@@ -88,7 +88,10 @@ it("waits for the pin set when All and Archive answer first, then opens the pin;
     // A newer pin would be the first answer now; the open Thread stays.
     f.db.threads.root = { ...f.db.threads.root!, tags: ["pin"] };
     await act(async () => { f.t.push({ t: "changed", list: true, config_changed: false, thread_ids: ["root"] }); await flush(); });
+    // The change rereads every band; the pin moves when the last of them answers (Studio issue 614).
     await f.answer("pinned");
+    await f.answer("main");
+    await f.answer("archive");
     expect(f.data.pinnedThreadIds.value).toEqual(["root", "pinned"]);
     expect(f.main().selected).toBe("pinned");
   } finally { await f.close(); }

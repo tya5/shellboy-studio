@@ -3247,4 +3247,165 @@ describe("summary chain (Studio issue 593)", () => {
       } finally { view.stop(); f.close(); }
     });
   });
+
+  // Studio issue 614 (decision 8027325852): one change can move a Thread in several bands. While the round of reads
+  // it owes runs, every band keeps the places it shows; when the last read ends, every accepted place moves at once.
+  describe("one step for one change", () => {
+    type Sidebar = Awaited<ReturnType<typeof sidebar>>;
+    /** Root Threads in Core's created order, newest first. */
+    const build = (rows: readonly string[]) => (db: FakeOwnerDb) => {
+      db.threads = {};
+      rows.forEach((id, i) => { db.threads[id] = summary(id, { created_at: createdAt(i) }); });
+    };
+    const ids = (members?: readonly { thread_id: string }[]) => members?.map(member => member.thread_id).join(",") ?? "-";
+    /** Every distinct set of places the bands published, in order. */
+    const places = (data: ShellboyData, parent = "p") => {
+      const seen: string[] = [];
+      const stop = effect(() => {
+        const view = `main=${ids(data.listMembership.value.members)} archive=${ids(data.archiveMembership.value.members)} `
+          + `pinned=${ids(data.pinnedMembership.value)} ${parent}=${ids(data.childMembership.value.get(childPageKey(parent, "exclude"))?.rows)}`;
+        if (seen.at(-1) !== view) seen.push(view);
+      });
+      return { seen, stop, last: () => seen.at(-1)! };
+    };
+    const rootsBand = (band: "main" | "archive") => (call: ReturnType<FakeTransport["calls"]>[number]) =>
+      listRead(call) && indexBand(band)(call) && (call.args as { roots?: boolean }).roots === true;
+    const hold = (f: Sidebar, band: "main" | "archive") => f.t.request("thread.list", rootsBand(band));
+    const reply = (f: Sidebar, call: Awaited<ReturnType<typeof hold>>) => {
+      f.db.answered.add(call.id);
+      const out = f.db.answer(call);
+      if (out.ok) f.t.ok(call.id, out.result);
+      else f.t.ownerError(call.id, out.code);
+    };
+    /** Send one change with All and Archive held; the replies come in `order`, and the places move once. */
+    const moveInOneStep = async (f: Sidebar, view: ReturnType<typeof places>, change: Parameters<Sidebar["send"]>[0], order: readonly ("main" | "archive")[]) => {
+      const before = view.last(), from = view.seen.length;
+      const held = { main: hold(f, "main"), archive: hold(f, "archive") };
+      f.send(change);
+      const calls = { main: await held.main, archive: await held.archive };
+      await flush();
+      expect(view.last()).toBe(before);
+      reply(f, calls[order[0]!]);
+      await flush();
+      expect(view.last()).toBe(before);
+      reply(f, calls[order[1]!]);
+      await settle(f.t, f.db);
+      expect(view.seen.length).toBe(from + 1);
+      return view.last();
+    };
+
+    for (const order of [["main", "archive"], ["archive", "main"]] as const) {
+      it(`moves a Thread under an open parent and out again in one step each, ${order.join(" then ")} answering first`, async () => {
+        const f = await sidebar({ roots: true });
+        const view = places(f.data);
+        try {
+          respondAsOwner(f.t, f.db);
+          expect(view.last()).toBe("main=p,pin1,lead archive=arch pinned=pin1 p=c");
+          expect(await moveInOneStep(f, view, [{ id: "lead", row: { ...f.db.threads.lead!, parent_thread_id: "p" } }], order))
+            .toBe("main=p,pin1 archive=arch pinned=pin1 p=c,lead");
+          const { parent_thread_id: _, ...root } = f.db.threads.lead!;
+          expect(await moveInOneStep(f, view, [{ id: "lead", row: root }], order)).toBe("main=p,pin1,lead archive=arch pinned=pin1 p=c");
+        } finally { view.stop(); f.close(); }
+      });
+
+      it(`moves an archived pinned parent and its child in one step, ${order.join(" then ")} answering first`, async () => {
+        const f = await sidebar({ roots: true });
+        try {
+          respondAsOwner(f.t, f.db);
+          await f.push([{ id: "p", row: { ...f.db.threads.p!, tags: ["pin"] } }]);
+          const view = places(f.data);
+          try {
+            expect(view.last()).toBe("main=p,pin1,lead archive=arch pinned=p,pin1 p=c");
+            // Pinned drops the parent by the image; All takes its child as a root, Archive takes the parent: one step.
+            expect(await moveInOneStep(f, view, [{ id: "p", row: { ...f.db.threads.p!, archived_at: f.at(8) } }], order))
+              .toBe("main=c,pin1,lead archive=p,arch pinned=pin1 p=c");
+          } finally { view.stop(); }
+        } finally { f.close(); }
+      });
+    }
+
+    it("keeps titles and states live while the places are held", async () => {
+      const f = await sidebar({ roots: true });
+      const view = places(f.data);
+      try {
+        respondAsOwner(f.t, f.db);
+        const before = view.last();
+        const main = hold(f, "main");
+        f.send([{ id: "lead", row: { ...f.db.threads.lead!, parent_thread_id: "p" } }]);
+        await main;
+        f.send([{ id: "pin1", row: { ...f.db.threads.pin1!, title: "pin renamed" } }, { id: "p", row: { ...f.db.threads.p!, activity: "running" } }]);
+        await flush();
+        expect(view.last()).toBe(before);
+        expect(f.data.listedRow("pinned", "pin1")?.title).toBe("pin renamed");
+        expect(f.data.listedRow("main", "p")?.activity).toBe("running");
+      } finally { view.stop(); f.close(); }
+    });
+
+    it("moves the bands that answered when one read fails; the failed band keeps its rows and offers Retry", async () => {
+      const f = await sidebar({ roots: true });
+      const view = places(f.data);
+      try {
+        respondAsOwner(f.t, f.db);
+        const held = { main: hold(f, "main"), archive: hold(f, "archive") };
+        f.send([{ id: "lead", row: { ...f.db.threads.lead!, archived_at: f.at(8) } }]);
+        const calls = { main: await held.main, archive: await held.archive };
+        f.db.answered.add(calls.archive.id);
+        f.t.ownerError(calls.archive.id, "io_failed");
+        await flush();
+        expect(view.last()).toBe("main=p,pin1,lead archive=arch pinned=pin1 p=c");
+        reply(f, calls.main);
+        await settle(f.t, f.db);
+        expect(view.last()).toBe("main=p,pin1 archive=arch pinned=pin1 p=c");
+        expect(f.data.archiveMembership.value).toMatchObject({ error: { kind: "owner", code: "io_failed" }, action: "retry" });
+      } finally { view.stop(); f.close(); }
+    });
+
+    it("ends the hold at once when the person asks for more, and the round's places follow", async () => {
+      const roots = Array.from({ length: PAGE_LIMIT + 5 }, (_, i) => `r${i}`);
+      const f = await sidebar({ roots: true, build: build(roots) });
+      const children = f.data.trackParentChildren(f.data.threadContext("r1"), "exclude");
+      const view = places(f.data, "r1");
+      try {
+        await settle(f.t, f.db);
+        respondAsOwner(f.t, f.db);
+        const before = view.last();
+        const main = hold(f, "main");
+        f.send([{ id: "r0", row: { ...f.db.threads.r0!, parent_thread_id: "r1" } }]);
+        const call = await main;
+        await flush();
+        expect(view.last()).toBe(before);
+        // The child page took r0 from the image; the act shows it at once, with All as accepted so far.
+        const more = f.data.loadMoreThreads();
+        expect(view.last()).toContain(" r1=r0");
+        expect(view.last()).toContain("main=r0,");
+        reply(f, call);
+        await settle(f.t, f.db);
+        await more;
+        expect(view.last()).not.toContain("main=r0,");
+        expect(view.last()).toContain(" r1=r0");
+      } finally { view.stop(); children.close(); f.close(); }
+    });
+
+    it("ends the hold when the connection is lost; the round after the reconnect moves the places", async () => {
+      const f = await sidebar({ roots: true });
+      const view = places(f.data);
+      try {
+        respondAsOwner(f.t, f.db);
+        const main = hold(f, "main");
+        f.send([{ id: "lead", row: { ...f.db.threads.lead!, parent_thread_id: "p" } }]);
+        await main;
+        await flush();
+        expect(view.last()).toBe("main=p,pin1,lead archive=arch pinned=pin1 p=c");
+        f.t.drop();
+        await flush();
+        // No hold without a connection: the child page shows the image it took.
+        expect(view.last()).toBe("main=p,pin1,lead archive=arch pinned=pin1 p=c,lead");
+        f.t.open();
+        f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.1.0",
+          owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: ["events.thread_summary", "thread.tags"] } } });
+        await settle(f.t, f.db);
+        expect(view.last()).toBe("main=p,pin1 archive=arch pinned=pin1 p=c,lead");
+      } finally { view.stop(); f.close(); }
+    });
+  });
 });

@@ -109,6 +109,40 @@ function stableComputed<T>(compute: () => T, same: (a: T, b: T) => boolean): Rea
   });
 }
 
+/**
+ * A membership projection that keeps the places it shows while a round of list reads runs (Studio issue 614):
+ * `keep` puts the shown placement together with the live content. Outside a round it is the live value.
+ */
+function heldPlaces<T>(compute: () => T, same: (a: T, b: T) => boolean, held: () => boolean, keep: (shown: T, next: T) => T): ReadonlySignal<T> {
+  let last: { value: T } | undefined;
+  return computed(() => {
+    let next = compute();
+    if (last && held()) next = keep(last.value, next);
+    if (last && same(last.value, next)) return last.value;
+    last = { value: next };
+    return next;
+  });
+}
+
+/** The shown members, with the awaiting count of the ones still listed: the count is content, not a place. */
+function liveMarks(shown: readonly ListedMember[], next: readonly ListedMember[] | undefined): readonly ListedMember[] {
+  const live = new Map(next?.map(member => [member.thread_id, member]));
+  let same = true;
+  const marked = shown.map(member => {
+    const now = live.get(member.thread_id);
+    if (!now || now.awaiting_named_count === member.awaiting_named_count) return member;
+    same = false;
+    return { ...member, awaiting_named_count: now.awaiting_named_count };
+  });
+  return same ? shown : marked;
+}
+
+/** A band's places held over a round: members, next cursor and completeness, for the filter it showed. */
+function keepListPlaces(shown: ListMembership, next: ListMembership): ListMembership {
+  if (!shown.loaded || !shown.members || !sameListFilter(shown.filter, next.filter)) return next;
+  return { ...next, loaded: true, members: liveMarks(shown.members, next.members), nextCursor: shown.nextCursor, complete: shown.complete };
+}
+
 function sameTotals(a: ReadonlyMap<string, { count?: number; running?: number }>, b: ReadonlyMap<string, { count?: number; running?: number }>): boolean {
   return a.size === b.size && [...a].every(([key, left]) => { const right = b.get(key); return !!right && left.count === right.count && left.running === right.running; });
 }
@@ -314,7 +348,10 @@ export class ShellboyData {
 
   /** The row a list accepted for this Thread: what a sidebar row node reads by key (Studio issue 593). */
   listedRow(source: ListSource, id: string): ThreadSummary | undefined {
-    return this.listedRows.value.get(source)?.get(id);
+    // While places are held, a row shows the row the store holds: the newest content, also for a held place whose
+    // row already left its list, or whose list's read is still on the wire (Studio issue 614).
+    const listed = this.listedRows.value.get(source)?.get(id);
+    return this.holdsPlaces() ? this.threadRows.value.get(id) ?? listed : listed;
   }
   readonly link: Link;
   /** The named bridge actions screens take; the same link, without its generic call. */
@@ -442,6 +479,16 @@ export class ShellboyData {
     }
   }
   private readonly listSig = signal<ThreadListState>(emptyPaged());
+  /**
+   * A round of list reads runs (Studio issue 614): the bands keep the places they show, and every accepted place
+   * moves in one step when the round ends. The person's own act, or a lost connection, ends the hold at once.
+   */
+  private readonly placesHeld = signal(false);
+  private readonly holdsPlaces = () => this.placesHeld.value && this.owner.value.state === "connected";
+  /** The lists the next round reads. */
+  private readonly owedLists = new Set<ListPages>();
+  /** The lists of the round that runs; the hold ends when the last of them ends its read. */
+  private round?: { targets: readonly ListPages[]; settled: () => void };
   private readonly childTotalDemand = new Map<string, { parent: ThreadContext; archiveMode: "only" | "exclude"; cancel: Cancel }>();
   private readonly childTotalCuts = signal<ReadonlyMap<string, ChildTotalCut>>(new Map());
   /** Per tracked total, how often a committed row could have changed it (Studio issue 593). */
@@ -531,9 +578,12 @@ export class ShellboyData {
       const pages = this.childLists.value;
       const next = new Map<string, ChildMembership>();
       let same = pages.size === last.size;
+      const held = last.size > 0 && this.holdsPlaces();
       for (const [key, { rows, items: _items, ...state }] of pages) {
-        const view: ChildMembership = { ...state, rows: rows.map(listedMember) };
+        let view: ChildMembership = { ...state, rows: rows.map(listedMember) };
         const prior = last.get(key);
+        // A page that showed its rows keeps their places over a round (Studio issue 614).
+        if (held && prior?.loaded) view = { ...view, loaded: true, rows: liveMarks(prior.rows, view.rows), nextCursor: prior.nextCursor };
         const kept = prior && sameView(prior, view) ? prior : view;
         same &&= kept === prior;
         next.set(key, kept);
@@ -721,8 +771,8 @@ export class ShellboyData {
     this.archivedThreadIds = computed(() => this.archivePages.state.value.items);
     const membership = ({ acceptedRows, nextCursor, loaded, loading, emptyAllowed, action, actionBusy, error, filter, complete }: ShellboyData["threadList"]["value"]): ListMembership =>
       ({ members: acceptedRows?.map(listedMember), nextCursor, loaded, loading, emptyAllowed, action, actionBusy, error, filter, complete });
-    this.listMembership = stableComputed(() => membership(this.threadList.value), sameView);
-    this.archiveMembership = stableComputed(() => membership(this.archivedList.value), sameView);
+    this.listMembership = heldPlaces(() => membership(this.threadList.value), sameView, this.holdsPlaces, keepListPlaces);
+    this.archiveMembership = heldPlaces(() => membership(this.archivedList.value), sameView, this.holdsPlaces, keepListPlaces);
     this.threadRows = this.threadRowsSig;
     this.pinnedThreads = computed(() => {
       const { items, shape, leasedRows, exactRows } = this.pinnedCut.value;
@@ -730,7 +780,11 @@ export class ShellboyData {
     });
     this.listThreadIds = computed(() => this.listSig.value.items);
     this.threadListMeta = computed(() => { const { items: _ids, exactRows: _exactRows, pages: _pages, continuation, ...meta } = this.listSig.value; return { ...meta, nextCursor: continuation?.cursor }; });
-    this.pinnedMembership = stableComputed(() => this.pinnedThreads.value.map(listedMember), sameMembers);
+    // The pin set's places, held over a round like the other bands' (Studio issue 614).
+    const pins = heldPlaces(() => ({ loaded: this.pinnedCut.value.loaded === true, filter: this.pinnedCut.value.filter, members: this.pinnedThreads.value.map(listedMember) as readonly ListedMember[] }),
+      (a, b) => a.loaded === b.loaded && sameListFilter(a.filter, b.filter) && sameMembers(a.members, b.members), this.holdsPlaces,
+      (shown, next) => shown.loaded && sameListFilter(shown.filter, next.filter) ? { ...next, loaded: true, members: liveMarks(shown.members, next.members) } : next);
+    this.pinnedMembership = stableComputed(() => pins.value.members, sameMembers);
     this.pinnedThreadIds = computed(() => this.pinnedMembership.value.map(row => row.thread_id));
     this.listedRows = computed(() => {
       const index = new Map<ListSource, ReadonlyMap<string, ThreadSummary>>();
@@ -960,6 +1014,7 @@ export class ShellboyData {
         if (closed) return;
         closed = true;
         if (--this.listRefs === 0) {
+          this.releasePlaces();
           this.retireActive();
           this.activeThreadIdsSig.value = [];
           this.activePartial.value = false;
@@ -984,6 +1039,8 @@ export class ShellboyData {
     if (pages) pages.refs++;
     else {
       pages = { ...this.makeListPages(signal({ ...emptyPaged(), filter: {} }), () => ({ archived: archiveMode, limit: PAGE_LIMIT }), parent), key, parent, refs: 1 };
+      // The person opened a parent: the bands show their places now (Studio issue 614).
+      this.releasePlaces();
       this.childPages.set(key, pages);
       this.publishChildLists();
       if (this.listRefs > 0 && this.canRead()) void this.refresher.requestFresh(`children:${key}`);
@@ -994,6 +1051,7 @@ export class ShellboyData {
       if (closed) return;
       closed = true;
       if (this.childPages.get(key) !== tracked || --tracked.refs > 0) return;
+      this.releasePlaces();
       this.childPages.delete(key);
       this.retireList(tracked);
       this.publishChildLists();
@@ -1005,6 +1063,7 @@ export class ShellboyData {
     return this.binding.thread(parent, thread => {
       const pages = this.childPages.get(childPageKey(thread.threadId, archiveMode));
       if (!pages) return Promise.resolve(undefined);
+      this.releasePlaces();
       const prior = new Set(pages.machine.state.cut?.value.items ?? []);
       return this.readList(pages, () => {}, action).then(result => result?.items.filter(id => !prior.has(id)));
     }, () => Promise.resolve(undefined));
@@ -1039,6 +1098,7 @@ export class ShellboyData {
     const previous = this.filterSig.peek();
     if (sameListFilter(previous, filter)) return;
     batch(() => {
+      this.releasePlaces();
       this.filterSig.value = { ...filter };
       // Both band queries override the main archive selector; all other query facts carry through.
       if (!sameListFilter({ ...previous, archived: "only" }, { ...filter, archived: "only" })) this.retireBands();
@@ -1049,6 +1109,7 @@ export class ShellboyData {
   }
 
   refreshThreadList(): Promise<void> {
+    this.releasePlaces();
     this.reads.invalidate(LIST_READ_SCOPE);
     for (const pages of this.childPages.values()) void this.refresher.requestFresh(`children:${pages.key}`);
     this.refreshBands();
@@ -1093,6 +1154,8 @@ export class ShellboyData {
   readThreadListAction(band: "main" | "archive", action: "more" | "retry" | "refresh"): Promise<void>;
   readThreadListAction(band: "pinned", action: "retry"): Promise<void>;
   readThreadListAction(band: "main" | "archive" | "pinned", action: "more" | "retry" | "refresh"): Promise<void> {
+    // The person's act: the bands show their places now, and the act runs as it does outside a round (Studio issue 614).
+    this.releasePlaces();
     if (band === "pinned") return this.readPinned(() => {});
     return this.readList(band === "main" ? this.listPages : this.archivePages, () => {}, action).then(() => {});
   }
@@ -1327,11 +1390,11 @@ export class ShellboyData {
     const jobs: Promise<void>[] = [];
     if (this.listRefs > 0) {
       this.refreshChildTotals("all");
-      for (const pages of this.childPages.values()) jobs.push(this.refresher.requestFresh(`children:${pages.key}`));
-      jobs.push(this.refresher.request("list"));
-      jobs.push(this.refresher.request("archive"));
+      const round = this.oweLists(this.indexEntries(), target => target.parent ? this.refresher.requestFresh(this.indexKey(target))
+        : target === this.pinnedPages ? this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS) ? this.refresher.request("pinned") : undefined
+        : this.refresher.request(this.indexKey(target)));
+      if (round) jobs.push(round);
       if (!this.authorizeEachRead) jobs.push(this.refresher.request("active"));
-      if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) jobs.push(this.refresher.request("pinned"));
     }
     for (const id of this.entries.keys()) jobs.push(this.requestThread(id));
     // An open Thread's row is its own fact, read by ID whether or not a list page holds it.
@@ -1467,6 +1530,10 @@ export class ShellboyData {
         const envelope = instance && imageOffered ? summaryImages(f.summaries, f.thread_ids, instance) : undefined;
         const globalMembership = f.index_changed === true || f.retention_changed === true;
         const keyed = f.thread_ids.length > 0;
+        // The change's images and the hold of the round they may owe are one step (Studio issue 614): the bands
+        // hold their places before an image places a row, and show it at once if the change owes no round.
+        const holding = !!envelope && this.listRefs > 0 && !this.placesHeld.peek() && this.indexEntries().some(target => target.machine.state.cut);
+        if (holding) this.placesHeld.value = true;
         // The summary chain takes every page, empty ones included (Studio issue 593).
         const summary = envelope && instance ? this.applySummaryPage(envelope, f.thread_ids, instance, !f.config_changed && !globalMembership) : undefined;
         const images = typeof summary === "object" ? summary : undefined;
@@ -1538,6 +1605,7 @@ export class ShellboyData {
         }
         if (listOnly || f.thread_ids.length) this.trimChange.value = listOnly ? {} : { ids: f.thread_ids };
         if (instance && (imageOffered || keyed)) this.observeActive(envelope, instance);
+        if (holding && !this.refresher.inFlight("lists")) this.releasePlaces();
         break;
       }
       case "live":
@@ -1881,6 +1949,7 @@ export class ShellboyData {
       this.openRowsOwed = ids.length > 0 && !await this.refreshExactRows(ids, this.readQualificationEpoch);
       return;
     }
+    if (key === "lists") { await this.readRound(onSent); return; }
     if (key === "pinned") return this.readPinned(onSent);
     if (key === "active") return this.readActive(onSent);
     if (key === "archive") { await this.readList(this.archivePages, onSent); return; }
@@ -2170,17 +2239,71 @@ export class ShellboyData {
       && this.capabilities.peek().includes(SUMMARY_IMAGE_CAPABILITY);
   }
 
-  /** Read these lists again, and the child totals named. */
+  /** Read these lists again in the next round, and the child totals named. */
   private rereadLists(targets: readonly ListPages[], totals: ReadonlySet<string> | "all"): void {
     for (const target of targets) target.hint.value++;
     if (!this.listRefs) { this.markListsStale(); return; }
-    for (const target of targets) {
+    void this.oweLists(targets, target => {
       if (target === this.archivePages) this.ensureBandDemand("archive");
       else if (target === this.pinnedPages) {
         if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) this.ensureBandDemand("pinned");
       } else this.requestHintedIndex(this.indexKey(target));
-    }
+    });
     this.refreshChildTotals(totals);
+  }
+
+  /**
+   * One round (Studio issue 614): one Refresher job reads every list with accepted places owed at its start, and a
+   * list owed meanwhile goes to the one round that follows. While a round runs, the bands keep the places they show;
+   * the change that owes the lists starts that hold in the same step. A list without accepted places (a first read)
+   * is read as before, by `first`, and holds nothing.
+   */
+  private oweLists(targets: Iterable<ListPages>, first: (target: ListPages) => Promise<void> | void): Promise<void> | undefined {
+    if (!this.listRefs || !this.canRead()) return;
+    const jobs: Promise<void>[] = [];
+    for (const target of targets) {
+      if (target.machine.state.cut) this.owedLists.add(target);
+      else { const job = first(target); if (job) jobs.push(job); }
+    }
+    if (this.owedLists.size) {
+      this.placesHeld.value = true;
+      jobs.push(this.refresher.requestFresh("lists"));
+    }
+    return Promise.all(jobs).then(() => undefined);
+  }
+
+  private readRound(onSent: () => void): Promise<void> {
+    const targets = [...this.owedLists];
+    this.owedLists.clear();
+    if (targets.length) this.placesHeld.value = true;
+    const epoch = this.readQualificationEpoch;
+    // The round ends when the last of its reads ends, in the same step as that read's publication.
+    const ended = new Promise<void>(settled => { this.round = { targets, settled }; });
+    // A read that ends without a publication (it never started) is checked when its call returns.
+    const settle = () => this.settleRound();
+    for (const target of targets) void (target === this.pinnedPages ? this.readPinned(onSent) : this.readList(target, onSent)).then(settle, settle);
+    this.settleRound();
+    return ended.then(() => {
+      // A round an owner change or resync revoked is owed again: the job reads it once more.
+      if (shouldRequalifyRead(this.session.peek(), epoch, this.link.connection.peek() === "open")) for (const target of targets) this.owedLists.add(target);
+    });
+  }
+
+  /** The last read of the round ended (reply, failure or cancel): its places move in the same step. */
+  private settleRound(): void {
+    const round = this.round;
+    if (!round || round.targets.some(target => target.machine.state.current || target.machine.state.queued)) return;
+    this.round = undefined;
+    this.releasePlaces();
+    round.settled();
+  }
+
+  /** The round ended, or the person acted: every band shows its accepted places now (Studio issue 614). */
+  private releasePlaces(): void {
+    if (!this.placesHeld.peek()) return;
+    this.placesHeld.value = false;
+    // The projections take these places now, so a round that follows holds them, not the ones before.
+    this.listMembership.peek(); this.archiveMembership.peek(); this.pinnedMembership.peek(); this.childMembership.peek();
   }
 
   /**
@@ -2479,6 +2602,7 @@ export class ShellboyData {
         loading: activity.loading && !activity.loadingMore, loadingMore: activity.loadingMore,
         stale: !!cut && (life.mode.readiness !== "ready" || !!life.error || !!life.invalidated), error: life.error };
       if (parent) this.publishChildLists();
+      if (this.round?.targets.some(target => target.machine === machine)) this.settleRound();
     });
     const hint = signal(0);
     const action = computed(() => {
