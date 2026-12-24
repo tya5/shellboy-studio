@@ -17,7 +17,7 @@ type Story = StoryObj;
 const t = translator('en');
 const models = [{ connection: 'Local', model: 'Small' }, { connection: 'Local', model: 'A longer model identifier for workspace reasoning' }, { connection: 'Agent', model: 'Thread specialist' }] as const;
 const listed: readonly ConnectionCatalogue[] = [{ connection: 'Local', kind: 'http', state: 'listed', models: ['Small', 'A longer model identifier for workspace reasoning'] }, { connection: 'Agent', kind: 'agent', state: 'listed', models: ['Thread specialist'] }];
-const kinds = new Map([['Local', 'http'], ['Agent', 'agent']] as const);
+const kinds: ReadonlyMap<string, 'http' | 'agent'> = new Map([['Local', 'http'], ['Agent', 'agent']]);
 const noop = () => {};
 
 function ComposerPicker({ state }: { state: 'ready' | 'closed' | 'loading' | 'failed' | 'empty' | 'refused' | 'blocked' | 'unavailable' }) {

@@ -5,7 +5,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.ui.json",
     "test": "vitest run",
-    "check": "npm run -s typecheck && node designs/console/system/section/check-boundary.mjs && node designs/console/system/check-count-slots.mjs && node designs/console/system/check-raw-px.mjs && node designs/console/system/check-viewport-writer.mjs && node designs/console/system/check-render-lifetime.mjs && node designs/console/system/check-listed-pages.mjs && node --test designs/console/system/check-listed-pages.test.mjs designs/console/system/check-count-slots.test.mjs designs/console/system/section/check-boundary.test.mjs designs/console/system/check-raw-px.test.mjs designs/console/system/check-render-lifetime.test.mjs test-support/check-timing.test.mjs && node test-support/check-timing.mjs && vitest run",
+    "check": "npm run -s typecheck && node designs/console/system/section/check-boundary.mjs && node designs/console/system/check-count-slots.mjs && node designs/console/system/check-raw-px.mjs && node designs/console/system/check-viewport-writer.mjs && node designs/console/system/check-render-lifetime.mjs && node designs/console/system/check-listed-pages.mjs && node --test designs/console/system/check-listed-pages.test.mjs designs/console/system/check-count-slots.test.mjs designs/console/system/section/check-boundary.test.mjs designs/console/system/check-raw-px.test.mjs designs/console/system/check-render-lifetime.test.mjs test-support/check-timing.test.mjs && node test-support/check-timing.mjs && node storybook/check-story-imports.mjs && vitest run",
     "tokens": "node designs/console/system/gen-tokens.mjs",
     "build": "vite build",
     "dev": "vite",
