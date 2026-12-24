@@ -29,7 +29,7 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "ui-core/src/panel-decisions.ts": [1, "For you coverage (threadDecisions, #558 A5): humanPendingCut keeps the human list's read only before its first accepted page (#530)"],
   "ui-core/src/shell-activity.ts": [4, "shell output body reads and placement scheduling, not page refresh"],
   "ui-core/src/window.ts": [1, "message body read completeness"],
-  "designs/console/screens/App.tsx": [3, "first load (`!loaded`); `labels.loading` is the continuation label text (the footer follows the last accepted cut, #532)"],
+  "designs/console/screens/App.tsx": [4, "first load (`!loaded`); `labels.loading` is the continuation label text and its running words (the footer follows the last accepted cut, #532)"],
   "designs/console/screens/AppFrame.tsx": [2, "props that receive first-load flags only (`!loaded && loading`)"],
   "designs/console/screens/Apps.tsx": [1, "first load (`!loaded`)"],
   "designs/console/screens/Awaiting.tsx": [1, "Refresh waits only for first load, an explicit Refresh or More"],

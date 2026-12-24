@@ -15,8 +15,10 @@ import type { MenuEntry } from "../Menu";
 const visualDepth = (depth: number) => ({ "--thread-visual-depth": Math.min(depth, 3) });
 
 type ContinuationProps = Omit<Extract<ComponentProps<typeof Button>, { href?: never }>, "class" | "role" | "variant">;
-export function ThreadItemContinuation(props: ContinuationProps) {
-  return <Button {...props} variant="list-action" role="treeitem" class="thread-tree-continuation" />;
+/** A child list's continuation: Show more in the list-action form, Retry after a failed read in the retry form (Studio issue 624). */
+export function ThreadItemContinuation({ retry, ...props }: ContinuationProps & { retry: boolean }) {
+  return retry ? <Button {...props} variant="retry" role="treeitem" class="thread-tree-continuation" />
+    : <Button {...props} variant="list-action" role="treeitem" class="thread-tree-continuation" />;
 }
 
 export function ThreadItemLoadingRows({ rows }: { rows: number }) {

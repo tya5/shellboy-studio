@@ -15,7 +15,7 @@ import { useComputed, useSignal } from "@preact/signals";
 import { type ComponentChildren, type ComponentProps, type ComponentType, type RefObject } from "preact";
 import { visibleFocusTarget } from "../system/focus";
 import { AppConnectionFooter, AppQuit, AppStartupChrome, CONNECTION_STATUS_ID, type BandNoticeView } from "./AppConnection";
-import { ConnectionStatus, type ControlState, running } from "../system/connection-status";
+import { ConnectionStatus, type ControlState, HELD, running } from "../system/connection-status";
 import { bandNotice, isDatabaseStage, projectAppConnection, runQuit, transitionAppConnection, type AppConnectionState } from "./app-connection-state";
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { sidebarAge, useClockPane } from "./clock-display";
@@ -97,8 +97,10 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
   const disabled = (action !== "retry" && action !== "more") || handoff.kind !== "idle";
   const firstLoading = node.expanded && !!node.page?.firstLoading && action !== "offline";
   const placeholderRows = firstLoading && node.totals?.count !== undefined ? Math.min(node.totals.count, PAGE_LIMIT) : 0;
-  const continuationLabel = firstLoading ? labels.retry
-    : node.busy || handoff.kind === "pending" || !node.footer ? labels.loading : node.page?.error ? labels.retry : labels.more;
+  const retrying = firstLoading || (!!node.footer && !!node.page?.error);
+  const continuationLabel = retrying ? labels.retry : !node.footer ? labels.loading : labels.more;
+  // Its own page read keeps its label and only dims; otherwise it holds its focus without words (Studio issue 624).
+  const continuationState = node.busy || handoff.kind === "pending" ? running(labels.loading) : disabled ? HELD : undefined;
   const hadPending = useRef(false);
   const [announcement, announce] = useState("");
   useEffect(() => {
@@ -112,9 +114,9 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
     {action === "offline" || (node.page?.error && !node.busy) ? <div role="status">
       {node.page?.error ? labels.failure : null}{node.page?.error && action === "offline" ? " " : null}{action === "offline" ? labels.offline : null}
     </div> : null}
-    {node.footer || handoff.kind !== "idle" || focused ? <ThreadItemContinuation key="continuation" id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`}
+    {node.footer || handoff.kind !== "idle" || focused ? <ThreadItemContinuation key="continuation" retry={retrying} id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`}
       buttonRef={opener} aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={node.children.length + 1} tabIndex={-1}
-      aria-disabled={disabled || undefined} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); revoke(); }} onClick={() => {
+      state={continuationState} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); revoke(); }} onClick={() => {
         if (disabled || claim.peek().kind !== "idle") return;
         const token = document.activeElement === opener.current ? {} : undefined;
         if (token) claim.value = { kind: "pending", token };

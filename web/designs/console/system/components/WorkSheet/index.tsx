@@ -3,6 +3,7 @@ import { createContext, type ComponentChildren, type JSX } from "preact";
 import { ModalOverlaySlot, ModalSurface, useOverlayOwner } from "../OverlayHost";
 import { Button, IconButton } from "../Button";
 import { useContext, useId, useLayoutEffect, useRef } from "preact/hooks";
+import { type ControlState, HELD } from "../../connection-status";
 
 export function useWorkSheetDialog({ open, onClose, getReturnFocusTarget, focusOnOpen, dismissOnOutside = true, committedReturn = false }: { committedReturn?: boolean; open: boolean; onClose: () => void; getReturnFocusTarget: () => HTMLElement | null; focusOnOpen?: () => void; dismissOnOutside?: boolean }) {
   const owner = useOverlayOwner();
@@ -45,7 +46,8 @@ type CloseControl = {
   focus?: "initial" | { transition: string } | undefined;
 };
 
-type Confirmation = { label: string; visible: boolean; pending: boolean; activate: () => void };
+/** `state`: the confirmation's own control state (Button README); ready when absent. */
+type Confirmation = { label: string; visible: boolean; state?: ControlState | undefined; activate: () => void };
 
 type SheetBase = { committedReturn?: boolean; open: boolean; title: string; onClose: () => void; children: ComponentChildren; role?: "dialog" | "alertdialog"; dismissOnOutside?: boolean; describedBy?: string; onKeyDown?: JSX.KeyboardEventHandler<HTMLDialogElement>; keyShortcuts?: string; getReturnFocusTarget: () => HTMLElement | null };
 type FooterClose = CloseControl & { placement: "footer" | "compact-footer" };
@@ -99,8 +101,8 @@ function WorkSheetDialog({ open, title, close, onClose, children, role = "dialog
     button.hidden = !showConfirmation;
   }, [showConfirmation]);
   const confirmationAction = confirmation ? <Button buttonRef={confirmButton} class="work-sheet-confirmation" variant="stop-confirm"
-    aria-disabled={confirmation.pending || !showConfirmation || undefined}
-    onClick={() => { if (showConfirmation && !confirmation.pending) confirmation.activate(); }}>{confirmation.label}</Button> : null;
+    state={showConfirmation ? confirmation.state : HELD}
+    onClick={() => confirmation.activate()}>{confirmation.label}</Button> : null;
   const props = { buttonRef: closeButton, onClick: onClose };
   const inFooter = placement !== "header";
   const closeAction = inFooter || role === "alertdialog" ? <Button {...props} variant="ghost">{label}</Button>

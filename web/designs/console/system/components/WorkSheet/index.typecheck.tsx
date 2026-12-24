@@ -16,5 +16,5 @@ export const refused = [
   // @ts-expect-error footerActions need a footer placement
   <WorkSheet {...common} close={{ label: "Cancel", placement: "header" }} footerActions={action}>body</WorkSheet>,
   // @ts-expect-error confirmation needs a footer placement
-  <WorkSheet {...common} close={{ label: "Cancel" }} confirmation={{ label: "Go", visible: true, pending: false, activate() {} }}>body</WorkSheet>,
+  <WorkSheet {...common} close={{ label: "Cancel" }} confirmation={{ label: "Go", visible: true, activate() {} }}>body</WorkSheet>,
 ];
