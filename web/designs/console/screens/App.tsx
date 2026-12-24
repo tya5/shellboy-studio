@@ -22,10 +22,11 @@ import { sidebarAge, useClockPane } from "./clock-display";
 import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
 import { CoreStatusLink } from "./CoreSettings";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
-import { PAGE_LIMIT, sameRow, type ListFilter, type ListSource, type Handle, type ShellboyData } from "../../../data/src/store";
+import { flatList, PAGE_LIMIT, sameRow, type ListFilter, type ListSource, type Handle, type ShellboyData } from "../../../data/src/store";
 import type { ThreadSummary } from "../../../data/src/protocol";
 import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
+import { useThreadRows } from "./thread-rows";
 import { threadMenuEntries } from "../system/components/thread-menu";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type MutableRef } from "preact/hooks";
 import { isImeKeydown, CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, viewShortcut, navShortcut, panelShortcut, type AppModel, type DesignContext, type ThreadPresentation, type ViewName } from "../../../ui-core/src";
@@ -297,8 +298,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const list = model.data.listMembership.value;
   const sidebarSelected = route.view === "conversation" ? model.selectedId.value : undefined;
   const appliedFilter = list.filter;
-  const flat = !!(appliedFilter?.query || appliedFilter?.cwd || appliedFilter?.tags?.length
-    || appliedFilter?.awaiting || (appliedFilter?.archived && appliedFilter.archived !== "exclude"));
+  const flat = flatList(appliedFilter);
   const pinned = model.data.pinnedMembership.value;
   const pinnedIds = model.data.pinnedThreadIds.value;
   const archive = model.data.archiveMembership.value;
@@ -314,10 +314,14 @@ function AppSurface({ context }: { context: DesignContext }) {
     return () => demand.close();
   }, [model.data]);
   const awaiting = model.data.awaitingMembership.value;
-  const { groups, demand: childDemand, totalDemand, revealBands, revealParents } = useMemo(() => sidebarTree({ pages: childPages, totals: childTotals, awaiting, pins: pinned, pinIds: pinnedIds,
-    listed: listed ?? [], archived: archived ?? [], flat, selected: sidebarSelected, visible: sidebarVisible, closed: closedBands, open: openParents ?? [],
+  const pinSet = model.data.pinSetAccepted.value;
+  const ancestry = model.selectedAncestry.value;
+  const { groups, demand: childDemand, totalDemand, revealBands, revealParents, revealRead } = useMemo(() => sidebarTree({ pages: childPages, totals: childTotals, awaiting, ancestry,
+    pins: pinned, pinIds: pinnedIds, pinSet, listed: listed ?? [], archived: archived ?? [], flat, selected: sidebarSelected, visible: sidebarVisible, closed: closedBands, open: openParents ?? [],
     allMore: list.nextCursor !== undefined, archiveMore: archive.nextCursor !== undefined }),
-    [awaiting, pinned, pinnedIds, listed, list.nextCursor, archived, archive.nextCursor, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages, childTotals]);
+    [awaiting, ancestry, pinned, pinnedIds, pinSet, listed, list.nextCursor, archived, archive.nextCursor, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages, childTotals]);
+  // The opened Thread's ancestors that no sidebar read holds, read by ID to reveal it (Studio issue 587).
+  useThreadRows(model.data, revealRead);
   const childHandles = useRef<{ owner: typeof model.data; handles: Map<string, Handle> }>({ owner: model.data, handles: new Map() });
   useLayoutEffect(() => {
     const current = childHandles.current;
@@ -505,7 +509,8 @@ function AppThreadList({ sidebar }: { sidebar: AppSidebarFacts }) {
       const next = event.relatedTarget;
       if (!(next instanceof Node) || !sidebarListRef.current?.contains(next)) lastSidebarFocus.current = undefined;
     }}>
-      {model.data.pinnedError.value ? <div class="side-search"><Notice tone="bad">{t("common.readError", { message: model.data.pinnedError.value.message })}</Notice></div> : null}
+      {model.data.pinnedError.value ? <div class="side-search"><Notice tone="bad" actions={<Button variant="ghost" onClick={() => void model.data.readThreadListAction("pinned", "retry")}>{t("action.retry")}</Button>}>
+        {t("common.readError", { message: model.data.pinnedError.value.message })}</Notice></div> : null}
       <div class="tree">
         {groups.map(group => {
           const label = t(group.key === "pins" ? "sidebar.pinned" : group.key === "archive" ? "sidebar.archive" : "sidebar.all");

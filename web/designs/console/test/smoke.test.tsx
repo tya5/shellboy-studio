@@ -605,7 +605,9 @@ describe("Conversation live text", () => {
 
   it("updates the footer and sidebar together from fresh page-two activity and reply facts", async () => {
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", configure(db) {
-      const list = [...Array.from({ length: 50 }, (_, i) => summary(`first-${i}`)), { ...db.threads.lead!, activity: "completed" }];
+      // In Core's created order: the 50 newer Threads, then lead.
+      const created = (i: number) => new Date(Date.UTC(2026, 0, 1) - i * 60_000).toISOString();
+      const list = [...Array.from({ length: 50 }, (_, i) => summary(`first-${i}`, { created_at: created(i) })), { ...db.threads.lead!, activity: "completed", created_at: created(50) }];
       const base = db.answer.bind(db);
       db.answer = call => call.command === "thread.list"
         ? ((call.args as { thread_ids?: string[]; cursor?: string }).thread_ids
@@ -771,7 +773,16 @@ describe("Conversation live text", () => {
 
 describe("publication by row (Studio issue 593)", () => {
   it("a content commit of the selected Thread renders its row and the conversation, not the page surface", async () => {
-    const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window", "events.thread_summary"] });
+    // Reads by ID carry the change position, as Core's do, so the shown rows are held current: a content change of
+    // a root then replaces its row where it is, without reading All again (Studio issue 587).
+    const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window", "events.thread_summary"], configure(db) {
+      const answer = db.answer.bind(db);
+      db.answer = call => {
+        const out = answer(call);
+        return out.ok && call.command === "thread.list" && (call.args as { thread_ids?: string[] }).thread_ids
+          ? { ...out, result: { ...(out.result as object), change_cursor: activeCursor(0) } } : out;
+      };
+    } });
     draw(f.model);
     await act(async () => { await settle(f.t, f.db); });
     const renders = { surface: 0, row: 0, conversation: 0 };
@@ -784,11 +795,12 @@ describe("publication by row (Studio issue 593)", () => {
       previous?.(vnode);
     };
     try {
-      // The title stays; the row's content and the Thread's details change.
+      // The title stays; the row's content and the Thread's details change. The image carries Core's
+      // `has_children`, as the read did (lead has children): no membership fact changes.
       f.db.threads.lead = { ...f.db.threads.lead!, excerpt: "A newer excerpt", updated_at: "2026-11-08T10:00:00.000Z" };
       f.db.details.lead = { ...f.db.details.lead!, detail_revision: 2, context_usage: { last_successful_attempt: { input_tokens: 52000, cached_tokens: 48000 } } };
       act(() => f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: ["lead"],
-        summaries: { from: activeCursor(0), to: activeCursor(1), changes: [{ thread_id: "lead", seq: 1, summary: { ...f.db.threads.lead!, active: true } }] } }));
+        summaries: { from: activeCursor(0), to: activeCursor(1), changes: [{ thread_id: "lead", seq: 1, summary: { ...f.db.threads.lead!, has_children: true, active: true } }] } }));
       await act(async () => { await settle(f.t, f.db); });
     } finally { options.diffed = previous; }
     expect(renders.row).toBeGreaterThan(0);

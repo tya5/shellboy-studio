@@ -33,6 +33,8 @@ function recordFixture(call: CallFrame | undefined, result: unknown): unknown {
 
 /** A transport double: tests push server frames and inspect what the client sent. */
 export class FakeTransport implements Transport {
+  /** A transport whose lists are flat, as the enrolled one: no `roots` read (Studio issue 587). */
+  flatThreadList?: true;
   handlers: TransportHandlers | undefined;
   isOpen = false;
   sent: ClientFrame[] = [];
@@ -162,6 +164,23 @@ export const activeBaseline = (items: ThreadSummary[] = [], seq = 0, instance = 
 });
 
 /** Saved facts held by a fake owner; reads return the current content. */
+/** Core examines at most this many Threads for one `roots` request (Core #732, protocol 133). */
+export const ROOTS_WINDOW = 200;
+
+/**
+ * Core's `roots` page: it examines at most ROOTS_WINDOW Threads from the cursor and returns the roots among them,
+ * up to `limit`; the reply may be short or empty and still carry a cursor (Studio issue 587).
+ */
+function rootsPage(rows: readonly ThreadSummary[], root: (row: ThreadSummary) => boolean, shape: (row: ThreadSummary) => ThreadSummary,
+  limit: number, cursor?: string) {
+  let at = cursor ? Number(cursor.slice("roots:".length)) : 0;
+  const items: ThreadSummary[] = [];
+  for (let examined = 0; at < rows.length && examined < ROOTS_WINDOW && items.length < limit; at++, examined++) {
+    if (root(rows[at]!)) items.push(shape(rows[at]!));
+  }
+  return { ok: true as const, result: { items, ...(at < rows.length ? { next_cursor: `roots:${at}` } : {}) } };
+}
+
 export class FakeOwnerDb {
   threads: Record<string, ReturnType<typeof summary>> = {};
 
@@ -221,7 +240,7 @@ export class FakeOwnerDb {
         return { ok: true, result: active.length <= 200 ? activeBaseline(active.map(enrich), 0, c.selected_instance) : { coverage: "incomplete" } };
       }
       case "thread.list": {
-        const f = c.args as { count_only?: boolean; thread_ids?: string[]; parent?: string; tags?: string[]; cwd?: string; limit?: number; cursor?: string; state?: string; archived?: "exclude" | "include" | "only" };
+        const f = c.args as { count_only?: boolean; thread_ids?: string[]; parent?: string; roots?: boolean; tags?: string[]; cwd?: string; limit?: number; cursor?: string; state?: string; archived?: "exclude" | "include" | "only" };
         const rows = Object.values(this.threads);
         // The fake owner builds a parent index once per request, not once per row.
         const archived = f.thread_ids !== undefined ? "include" : f.archived ?? "exclude";
@@ -231,6 +250,10 @@ export class FakeOwnerDb {
         const withChildren = this.withChildFlags(scopedRows);
         if (f.thread_ids !== undefined) return { ok: true, result: { items: f.thread_ids.flatMap(id => this.threads[id] ? [withChildren(this.threads[id])] : []) } };
         if (f.parent !== undefined) return this.page(scopedRows.filter(row => row.parent_thread_id === f.parent).map(withChildren), f.limit, f.cursor);
+        // Core #732: a root's parent is absent, deleted, or outside this read's archive selection.
+        const inSelection = new Set(scopedRows.map(row => row.thread_id));
+        const root = (row: ThreadSummary) => row.parent_thread_id === undefined || !inSelection.has(row.parent_thread_id);
+        if (f.roots) return rootsPage(scopedRows, root, withChildren, f.limit ?? 50, f.cursor);
         const scoped = scopedRows.map(withChildren);
         if (f.state !== undefined) return this.page(scoped.filter(row => row.state === f.state), f.limit, f.cursor);
         if (f.tags === undefined && f.cwd === undefined) return this.page(scoped, f.limit, f.cursor);
