@@ -25,7 +25,7 @@ Run from `web/`:
 npm ci
 cd storybook
 npm ci
-npm run storybook:types               # also a Checks step in CI
+npm run storybook:types               # also a step of the landing batch's Storybook job
 npm run storybook                     # local browser catalogue
 npm run storybook:build               # optional static catalogue
 PLAYWRIGHT_BROWSERS_PATH="$PWD/node_modules/.cache/studio-storybook-browsers" \
