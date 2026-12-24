@@ -4,7 +4,7 @@ import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
 import { expect, it, vi } from 'vitest';
 import { fixtureModel } from '../../../ui-core/test/fixture';
-import { flush, pendingReply, settle } from '../../../data/test/harness';
+import { flush, pendingReply, respondAsOwner, settle } from '../../../data/test/harness';
 import { Inbox } from '../screens/Inbox';
 
 it('submits native typed fields to the fixture owner and locates the returned field error', async () => {
@@ -178,5 +178,59 @@ it('reads live date-time bad input at Submit without replacing a default or an i
     const call = t.calls('message.reply').at(-1)!;
     expect(call.args).toMatchObject({ message_id: question.message_id, action: 'accept', answer: { untouched: original } });
     expect(call.args).not.toHaveProperty('answer.cleared');
+  } finally { render(null, host); host.remove(); model.dispose(); data.stop(); }
+});
+
+// Studio issue 590 (review of 830cb84): the typed question blocked by a lost connection or by the new owner's
+// outstanding first page keeps the focus, and neither Submit, Decline nor a form submit sends anything.
+it('keeps the focus and sends nothing from a blocked typed question over a Core restart', async () => {
+  const question = pendingReply('typed', 'lead', { kind: 'name', name: 'human' }, 'Pick a size');
+  question.answer_schema = { type: 'object', properties: { size: { type: 'string', title: 'Size', default: 'small' } } };
+  const { model, t, db, data } = await fixtureModel({ route: 'inbox', realPending: true, configure: db => { db.replies = [question]; } });
+  const host = document.createElement('div'); document.body.append(host);
+  const human = (call: { args?: unknown }) => (call.args as { to?: string } | undefined)?.to === 'human';
+  const replies = () => t.calls('message.reply').filter(call => (call.args as { message_id?: string }).message_id === question.message_id);
+  try {
+    await act(async () => { render(<Inbox model={model} />, host); await settle(t, db); });
+    const form = host.querySelector('form')!;
+    const submit = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    const decline = [...form.querySelectorAll('button')].find(button => button.textContent === model.t.value('inbox.decline'))!;
+    const blocked = () => [submit, decline].every(button => !button.disabled && button.getAttribute('aria-disabled') === 'true');
+    const tryAll = async () => {
+      await act(async () => {
+        submit.click();
+        decline.click();
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+      });
+    };
+    // Blocked actions are declined where they are pressed: the Inbox never asks the pager to answer.
+    const asked = vi.spyOn(model.pending, 'answer');
+    submit.focus();
+    act(() => { t.drop(); });
+    expect(host.querySelector('form')).toBe(form);
+    expect(blocked()).toBe(true);
+    await tryAll();
+    expect(asked).not.toHaveBeenCalled();
+    expect(replies()).toHaveLength(0);
+    expect(document.activeElement).toBe(submit);
+    // The restarted Core's first page is outstanding: still blocked the same way.
+    respondAsOwner(t, db, call => !human(call));
+    const firstPage = t.request('message.list', human);
+    act(() => { t.open(); t.push({ t: 'hello', bridge_version: '0.0.1', data_dir: '/temp/owner-a', owner: { state: 'connected', info: { protocol_version: 5, instance_id: 'i2', capabilities: ['history.window'] } } }); });
+    const page = await firstPage;
+    await act(async () => {});
+    expect(blocked()).toBe(true);
+    await tryAll();
+    expect(asked).not.toHaveBeenCalled();
+    expect(replies()).toHaveLength(0);
+    expect(document.activeElement).toBe(submit);
+    db.answered.add(page.id);
+    await act(async () => { const out = db.answer(page); if (out.ok) t.ok(page.id, out.result); await settle(t, db); });
+    expect([submit, decline].every(button => !button.disabled && !button.hasAttribute('aria-disabled'))).toBe(true);
+    expect(document.activeElement).toBe(submit);
+    await act(async () => { submit.click(); await flush(); });
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(replies()).toHaveLength(1);
   } finally { render(null, host); host.remove(); model.dispose(); data.stop(); }
 });
