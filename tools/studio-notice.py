@@ -1,6 +1,6 @@
-"""Render Studio's release notice from reviewed Rust and all locked npm packages."""
+"""Render Studio's release notice and package list from reviewed Rust and the npm packages the web bundle ships."""
 from base64 import b64encode
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256, sha512
 from html import escape
@@ -13,6 +13,7 @@ import tomllib
 from urllib.request import urlopen
 
 from rust_notice import collect, reviewed_text
+import notice_packages
 import notice_payload
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,33 +64,93 @@ def npm_evidence(path, expected, reviewed, accepted, sources_dir, templates):
     return license, text, identity
 
 
+def lock_key(locked, path):
+    """The lock entry a bundled path belongs to: the innermost `node_modules/<name>` holding it."""
+    head, sep, rest = path.rpartition('node_modules/')
+    parts = rest.split('/')
+    key = head + sep + '/'.join(parts[:2] if parts[0].startswith('@') else parts[:1])
+    if key not in locked:
+        raise ValueError(f'Bundled module outside the npm lock: {path}')
+    return key
+
+
+def shipped_web_packages(web, locked):
+    """Lock entries of every module and asset source the release build put in `dist` (Studio #622).
+
+    `web/shipped-modules.json` is the bundler's own list, written by the same `vite build` that made the shipped
+    `dist`. A tool's virtual helper module (`\\0vite/...`) is that tool's package, so it counts as shipped.
+    Any other path must be a file of Studio's own web source."""
+    shipped = json.loads((web / 'shipped-modules.json').read_bytes())
+    keys = set()
+    for entry in shipped['modules'] + shipped['assets']:
+        path = entry.split('?', 1)[0]
+        if path.startswith('\0'):
+            name = path[1:].split('/')
+            keys.add(lock_key(locked, 'node_modules/' + '/'.join(name[:2] if name[0].startswith('@') else name[:1])))
+        elif 'node_modules/' in path:
+            keys.add(lock_key(locked, path))
+        elif path.startswith(('/', '../')) or '/../' in path or not (web / path).is_file():
+            raise ValueError(f'Bundled module is neither a locked package nor Studio source: {entry}')
+    if not keys:
+        raise ValueError('The web bundle names no npm package')
+    return sorted(keys)
+
+
 def web_sections(web, reviewed, accepted, sources_dir, templates):
     locked = json.loads((web / 'package-lock.json').read_bytes())['packages']
+    shipped = shipped_web_packages(web, locked)
+    names = {f"{path.rsplit('node_modules/', 1)[1]} {locked[path]['version']}" for path in shipped}
+    if set(reviewed) - names:
+        raise ValueError(f'Reviewed web notice sources for packages the bundle does not ship: {sorted(set(reviewed) - names)}')
     grouped = defaultdict(set)
     with ThreadPoolExecutor(max_workers=4) as workers:
-        results = workers.map(lambda entry: npm_evidence(*entry, reviewed, accepted, sources_dir, templates),
-                              ((path, expected) for path, expected in sorted(locked.items()) if path))
+        results = workers.map(lambda path: npm_evidence(path, locked[path], reviewed, accepted, sources_dir, templates), shipped)
         for license, text, identity in results:
-            grouped[license, text].add(identity)
-    return [(f'npm: {license}', tuple(sorted(names)), text) for (license, text), names in grouped.items()]
+            grouped[license, text].add((identity, license))
+    return [(license, tuple(sorted(names)), text) for (license, text), names in grouped.items()]
+
+
+def packages(sections, part):
+    """One package list row per package, from the same sections the notice prints."""
+    licenses, texts = defaultdict(set), defaultdict(list)
+    for _, used_by, text in sections:
+        for identity, license in used_by:
+            licenses[identity].add(license)
+            if text not in texts[identity]:
+                texts[identity].append(text)
+    return [notice_packages.row(*identity.rsplit(' ', 1), licenses[identity], texts[identity], part)
+            for identity in sorted(licenses)]
 
 
 def render(rust_report, locked_rust, output, sources_dir=SOURCES, web_root=ROOT / 'web'):
     sources = json.loads((sources_dir / 'sources.json').read_bytes())
     reviewed_web = json.loads((sources_dir / 'web.json').read_bytes())
     accepted = tomllib.loads((ROOT / 'about.toml').read_text())['accepted']
-    sections = collect(json.loads(rust_report.read_bytes()), sources, json.loads(locked_rust.read_bytes()))
-    sections.extend(web_sections(web_root, reviewed_web, accepted, sources_dir, sources['templates']))
+    rust = collect(json.loads(rust_report.read_bytes()), sources, json.loads(locked_rust.read_bytes()))
+    web = web_sections(web_root, reviewed_web, accepted, sources_dir, sources['templates'])
+    # A crate and an npm package of the same name and version stay two rows.
+    rows = packages(rust, 'Studio') + packages(web, 'Studio')
+    kinds = Counter(license for item in rows for license in item['license'].split(' AND '))
     html = ['<!doctype html>', '<html lang="en">', '<meta charset="utf-8">',
             '<title>Shellboy Studio third-party notices</title>', '<h1>Shellboy Studio third-party notices</h1>',
+            '<table><thead><tr><th>License</th><th>Packages</th></tr></thead><tbody>',
+            *(f'<tr><td>{escape(kind)}</td><td>{count}</td></tr>' for kind, count in sorted(kinds.items())),
+            f'</tbody><tfoot><tr><td>All packages</td><td>{len(rows)}</td></tr></tfoot></table>',
+            f'<p>Every package with its version, license, copyright and part: <a href="{notice_packages.FILE}">'
+            f'{notice_packages.FILE}</a>.</p>',
             f'<p>Bundled binaries: <a href="{notice_payload.CORE}">Core notices</a> and '
             f'<a href="{notice_payload.SERVICES}">Services notices</a>.</p>',
             '<p>The SQLite engine bundled by libsqlite3-sys is in the public domain.</p>']
-    for heading, packages, text in sorted(sections):
-        html.extend((f'<section><h2>{escape(heading)}</h2><ul>',
-                     *(f'<li>{escape(package)}</li>' for package in packages),
-                     f'</ul><pre>{escape(text)}</pre></section>'))
+    by_kind = defaultdict(list)
+    for kind, used_by, text in rust + web:
+        by_kind[kind].append((tuple(sorted({identity for identity, _ in used_by})), text))
+    for kind in sorted(by_kind):
+        html.append(f'<section><h2>{escape(kind)}</h2>')
+        for names, text in sorted(by_kind[kind]):
+            html.extend(('<ul>', *(f'<li>{escape(name)}</li>' for name in names), f'</ul><pre>{escape(text)}</pre>'))
+        html.append('</section>')
     output.write_bytes(('\n'.join(html + ['</html>', ''])).encode())
+    output.with_name(notice_packages.FILE).write_bytes(notice_packages.render(rows))
 
 
 if __name__ == '__main__':

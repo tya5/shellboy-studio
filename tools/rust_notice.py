@@ -40,6 +40,8 @@ def supplement(pkg, identity, source, templates):
 
 
 def collect(report, sources, locked):
+    """Sections `(kind, ((package, license), ...), text)`: `kind` is the SPDX identifier of the text, or
+    `Upstream notice` for a reviewed source; `license` is the requirement the text answers for that package."""
     templates = sources['templates']
     packages = {row['package']['id']: row['package'] for row in report['crates']}
     third_party = {key for key, pkg in packages.items() if pkg['source'] is not None}
@@ -67,11 +69,11 @@ def collect(report, sources, locked):
             if item['path'] is None:
                 missing[key].add(requirement)
             coverage.add((key, requirement))
-            used_by.add(names[key])
+            used_by.add((names[key], requirement))
         if used_by:
             if not row['text'].strip():
                 raise ValueError(f"Empty license text: {row['id']}")
-            sections.append((row['name'], tuple(sorted(used_by)), row['text']))
+            sections.append((row['id'], tuple(sorted(used_by)), row['text']))
     if expected != coverage:
         raise ValueError(f'Scanner associations differ from selected requirements: {sorted(expected ^ coverage)}')
 
@@ -88,5 +90,5 @@ def collect(report, sources, locked):
                 or not needed <= set(source['licenses'])):
             raise ValueError(f"No reviewed notice source for {identity}: {sorted(needed)}")
         text = supplement(pkg, identity, source, templates)
-        sections.append(('Upstream notice', (identity,), text))
+        sections.append(('Upstream notice', tuple((identity, license) for license in sorted(source['licenses'])), text))
     return sections

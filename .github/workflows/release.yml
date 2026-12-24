@@ -84,7 +84,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: third-party-notices
-          path: release-notices/*.html
+          path: |
+            release-notices/*.html
+            release-notices/THIRD-PARTY-PACKAGES.csv
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
@@ -279,6 +281,13 @@ jobs:
           pattern: release-*
           path: dist
           merge-multiple: true
+      # The package list over Studio, Core and Services is also a release asset (Studio #622).
+      - uses: actions/download-artifact@v4
+        with:
+          name: third-party-notices
+          path: release-notices
+      - name: Add the package list
+        run: test -s release-notices/THIRD-PARTY-PACKAGES.csv && cp release-notices/THIRD-PARTY-PACKAGES.csv dist/
       - name: Checksums
         run: |
           targets=$(jq -er --arg tag "$RELEASE_TAG" '.include[] |
@@ -286,6 +295,7 @@ jobs:
             elif .archive == "desktop-zip" then "shellboy-studio-desktop-\($tag)-\(.target).zip"
             else "shellboy-studio-\($tag)-\(.target).\(.archive)" end' release-tag/.github/studio-release-targets.json)
           mapfile -t assets <<< "$targets"
+          assets+=(THIRD-PARTY-PACKAGES.csv)
           cd dist
           files=(*)
           test "${#files[@]}" -eq "${#assets[@]}"

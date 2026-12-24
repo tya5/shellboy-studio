@@ -17,21 +17,54 @@ explicitly approved crates that declare MIT and ship no license text can
 use the standard MIT template with a missing-copyright disclosure; the
 template supplies no holder.
 
-The web notice covers every package entry in `web/package-lock.json`,
-including development dependencies and optional packages for other platforms.
-It verifies each published tarball against locked integrity, its package
-identity, and the digest of each reviewed notice source. License exceptions
-are exact-version approvals, not additions to the allow-list. The approved
-Rolldown binding versions lacking shipped MIT text use the reviewed standard
-MIT grant and disclose that the package did not provide a copyright notice.
-Normal Linux Checks run the same generator.
+The web notice covers the npm packages the shipped bundle contains, not the
+build and test tools (Studio #622). `vite build` writes the bundler's own list,
+`web/shipped-modules.json` (beside `dist`, not embedded): every module of every
+chunk and the source files of every asset. The release `notices` job builds `dist`
+once and uploads that exact `dist` to every build and desktop job, so the list
+describes the shipped bytes. A path under `node_modules/` belongs to its innermost
+lock entry; a tool's injected helper (`\0vite/preload-helper.js`,
+`\0rolldown/runtime.js`) belongs to that tool's package and counts as shipped; any
+other path must be a file of Studio's own web source. Anything else fails, and so
+does a reviewed entry in `tools/notice-sources/web.json` for a package the bundle
+does not ship. Each listed package's published tarball is verified against locked
+integrity, its package identity, and the digest of each reviewed notice source.
+License exceptions are exact-version approvals, not additions to the allow-list.
+Normal Linux Checks run the same generator after `npm run build`.
+
+The Rust selection is unchanged: cargo-about lists build-only and proc-macro
+crates, and they stay. A proc-macro's expansion is code in the binary, and some
+host-only crates write code or resources that are linked (`pest_generator`,
+`phf_codegen`, `winresource`). Proving the rest absent would need a hand-kept
+review list or each target's build-script output, neither of which exists.
+
+The notice opens with a table of license kind and package count. Below it, one
+section per license kind holds each distinct license text, unchanged, under the
+packages that use it.
+
+## Package list for registration
+
+The generator also writes `THIRD-PARTY-PACKAGES.csv` beside the notice, from the
+same sections: one row per package, `package,version,license,copyright,parts`,
+UTF-8, RFC 4180 with CRLF, sorted by package then version. `license` is the SPDX
+requirements the notice carries a text for, sorted and joined with ` AND `.
+`copyright` is the lines of those texts that start with `Copyright`, `(c)`, `(C)`
+or `©` (case-sensitive) and hold no year placeholder such as `[yyyy]`, trimmed,
+without duplicates, joined with a newline. `parts` is `Studio`, `Core` and
+`Services`, in that order, joined with `; `. Core and Services write the same
+columns (Core #751). In a release, `tools/published-notices.py` takes their lists
+from beside their notices in the same checksum-verified archives, requires byte
+equality across those archives, and merges the three into one row per package and
+version; a package whose license or copyright differs between parts fails the
+release, and so does a pin without a list. The merged list ships beside the
+notices in every archive and bundle and is a release asset.
 
 The release workflow also obtains the original, unmodified Core and Services
 notice bytes from checksum-verified assets of their exact published pins. It checks each target archive matching
 a desktop recipe and requires byte equality across all of each producer's
 notices before using them as a shared release-wide input.
 The Studio notice links to these files. All CLI archives and desktop bundles
-carry the same three files. The macOS bundle places them in `Contents/Resources`;
+carry the same three notices and the package list. The macOS bundle places them in `Contents/Resources`;
 Windows and Linux place them at the extracted package root. Each package job
 verifies the extracted bytes before artifact upload. If either upstream pin
 lacks a published notice, release assembly fails; there is no fallback. The

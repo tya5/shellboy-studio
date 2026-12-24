@@ -1,7 +1,7 @@
 """Retrieve original notices from the exact published upstream release assets."""
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import stat
 import subprocess
@@ -12,6 +12,7 @@ import tomllib
 import zipfile
 
 import desktop_services
+import notice_packages
 import notice_payload
 
 CORE_REPO = 'tya5/shellboy'
@@ -65,6 +66,12 @@ def matching_notice(assets, members, digests):
     return first
 
 
+def published_files(assets, members, digests):
+    """The notice and the package list beside it (Studio #622), each equal over the target archives."""
+    packages = {name: str(PurePosixPath(member).with_name(notice_packages.FILE)) for name, member in members.items()}
+    return matching_notice(assets, members, digests), matching_notice(assets, packages, digests)
+
+
 def download(repo, tag, assets, members):
     args = ['gh', 'release', 'download', tag, '--repo', repo, '--dir', str(assets),
             '--pattern', 'SHA256SUMS']
@@ -93,7 +100,7 @@ def core_notice(root, assets, targets):
     for name in members:
         digest, = [digest for digest, asset in map(str.split, checksums) if asset == name]
         digests[name] = digest
-    return matching_notice(assets, members, digests)
+    return published_files(assets, members, digests)
 
 
 def services_notice(root, assets, targets):
@@ -103,7 +110,7 @@ def services_notice(root, assets, targets):
     pinned = desktop_services.checksums(root / 'tools/services-SHA256SUMS')
     if desktop_services.checksums(assets / 'SHA256SUMS') != pinned:
         raise ValueError('Published Services checksums differ from the Studio pin')
-    return matching_notice(assets, members, pinned)
+    return published_files(assets, members, pinned)
 
 
 def main(root, destination):
@@ -113,10 +120,16 @@ def main(root, destination):
         core, services = Path(tmp) / 'core', Path(tmp) / 'services'
         core.mkdir()
         services.mkdir()
-        notices = {notice_payload.CORE: core_notice(root, core, targets),
-                   notice_payload.SERVICES: services_notice(root, services, targets)}
-        for name, notice in notices.items():
-            (destination / name).write_bytes(notice)
+        core_html, core_packages = core_notice(root, core, targets)
+        services_html, services_packages = services_notice(root, services, targets)
+    # The generator wrote Studio's own rows; the release list adds Core's and Services' (Studio #622).
+    packages = destination / notice_packages.FILE
+    rows = notice_packages.merge(notice_packages.parse(packages.read_bytes(), 'Studio'),
+                                 notice_packages.parse(core_packages, 'Core'),
+                                 notice_packages.parse(services_packages, 'Services'))
+    (destination / notice_payload.CORE).write_bytes(core_html)
+    (destination / notice_payload.SERVICES).write_bytes(services_html)
+    packages.write_bytes(notice_packages.render(rows))
 
 
 if __name__ == '__main__':
