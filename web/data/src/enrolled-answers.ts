@@ -1,5 +1,5 @@
 import { applyNamedUnit, decodeNamedWait, isNamedCursor, isNamedOrder, NamedPageJoin, type NamedRow } from "./named-request-cut";
-import { batch, computed, effect, signal } from "@preact/signals-core";
+import { batch, computed, effect, signal, untracked } from "@preact/signals-core";
 import type { EnrolledRequest } from "./enrolled-transport";
 import type { Outcome } from "./errors";
 import { PageRun } from "./page-run";
@@ -118,82 +118,86 @@ export class EnrolledAnswers {
     const stop = effect(() => {
       this.readGeneration.value;
       const data = this.store();
-      const old = this.binding.peek();
-      if (!data) {
-        if (old) this.retire("sign_in_needed");
-        this.binding.value = undefined;
-        return;
-      }
-      if (old?.data === data && old.pages.resume()) return;
-      if (old && old.data !== data) this.retireScope();
-      old?.pages.close();
-      let startJoin: ((header: QuestionHeader) => void) | undefined;
-      const pages = new PageRun<Question, QuestionHeader>(data, row => row.message_id, "Invalid enrolled Inbox continuation", (cut, firstPage) => {
-        const header = cut.header;
-        if (!header) return;
-        if (firstPage) startJoin?.(header);
-        const owner = data.ownerContext.endpoint, scope = this.scope.peek();
-        batch(() => {
-          if (!scope || scope.data !== data || !sameScope(scope, header)) {
-            this.retireScope();
-            this.scope.value = { owner, data, grant: header.grant, instance: header.instance };
-          }
-          const visible = (id: string) => cut.items.some(row => key(row) === id);
-          const focus = this.focus.peek();
-          if (focus && cut.coverage === "complete" && !visible(focus)) this.clearEditor();
+      // Only the store and the read generation bind the page: what building it reads (the transport, the
+      // watch) is not a reason to build it again, which would drop the shown rows (Studio issue 608).
+      untracked(() => {
+        const old = this.binding.peek();
+        if (!data) {
+          if (old) this.retire("sign_in_needed");
+          this.binding.value = undefined;
+          return;
+        }
+        if (old?.data === data && old.pages.resume()) return;
+        if (old && old.data !== data) this.retireScope();
+        old?.pages.close();
+        let startJoin: ((header: QuestionHeader) => void) | undefined;
+        const pages = new PageRun<Question, QuestionHeader>(data, row => row.message_id, "Invalid enrolled Inbox continuation", (cut, firstPage) => {
+          const header = cut.header;
+          if (!header) return;
+          if (firstPage) startJoin?.(header);
+          const owner = data.ownerContext.endpoint, scope = this.scope.peek();
+          batch(() => {
+            if (!scope || scope.data !== data || !sameScope(scope, header)) {
+              this.retireScope();
+              this.scope.value = { owner, data, grant: header.grant, instance: header.instance };
+            }
+            const visible = (id: string) => cut.items.some(row => key(row) === id);
+            const focus = this.focus.peek();
+            if (focus && cut.coverage === "complete" && !visible(focus)) this.clearEditor();
+          });
+        }, undefined, {});
+        const binding = { data, pages };
+        this.binding.value = binding;
+        pages.observeOwner(notify => {
+          type Exact = Question & NamedRow;
+          let identity: QuestionHeader | undefined;
+          let watch: ReturnType<ShellboyData["observeNamedRequests"]> | undefined;
+          const legacy = data.watchEnrolledQuestions(() => { if (!this.access.peek() && !identity?.fence) notify(); });
+          const join = new NamedPageJoin<Exact>(fence => {
+            if (identity) watch?.replace({ grant: identity.grant, fence });
+          }, units => {
+            const applied = pages.applyExact(items => {
+              let rows = items as readonly Exact[];
+              for (const unit of units) rows = applyNamedUnit(rows, unit.facts);
+              return rows;
+            });
+            const focus = this.focus.peek();
+            if (applied && focus && !pages.state.peek().items.some(row => key(row) === focus)) this.clearEditor();
+          }, () => pages.reread(), unit => pages.holdCrossing(unit));
+          startJoin = header => {
+            if (!header.fence) return;
+            identity = header;
+            watch ??= data.observeNamedRequests({ grant: header.grant }, (raw, demand, reset) => {
+              const scope = identity;
+              if (!scope || demand?.grant !== scope.grant && !reset) return;
+              const result = object(raw);
+              if (result && (!sameScope(scope, result as Identity) || result.epoch !== scope.epoch)) { join.receive(undefined, undefined); return; }
+              join.receive(reset ? { reset: true } : decodeNamedWait(raw, true, value => {
+                const row = question(value, scope.epoch);
+                return row?.order_key ? { ...row, order_key: row.order_key } : undefined;
+              }), demand?.fence);
+            });
+            join.baseline(header.fence);
+          };
+          return { close: () => { startJoin = undefined; watch?.close(); join.close(); legacy.close(); } };
+        }, async (cursor, cancel) => {
+          const next = cursor === undefined ? undefined : JSON.parse(cursor) as Cursor;
+          const controller = new AbortController();
+          const off = cancel.add(() => controller.abort());
+          try {
+            const reply = object(await this.request("questions", { cursor: next?.cursor }, controller.signal));
+            if (cancel.cancelled || this.binding.peek() !== binding) return unavailable("cancelled");
+            if (reply?.owner !== data.ownerContext.endpoint) return unavailable();
+            if (reply.state === "sign_in_needed" || reply.state === "read_only") {
+              batch(() => { this.retire(reply.state as "sign_in_needed" | "read_only"); if (reply.state === "sign_in_needed") this.denyOwner(data.ownerContext.endpoint); });
+              return unavailable("cancelled");
+            }
+            const loaded = reply.state === "ready" ? decode(reply.result, next) : undefined;
+            if (!loaded) return unavailable();
+            this.access.value = undefined;
+            return { ok: true, value: loaded };
+          } finally { off(); }
         });
-      }, undefined, {});
-      const binding = { data, pages };
-      this.binding.value = binding;
-      pages.observeOwner(notify => {
-        type Exact = Question & NamedRow;
-        let identity: QuestionHeader | undefined;
-        let watch: ReturnType<ShellboyData["observeNamedRequests"]> | undefined;
-        const legacy = data.watchEnrolledQuestions(() => { if (!this.access.peek() && !identity?.fence) notify(); });
-        const join = new NamedPageJoin<Exact>(fence => {
-          if (identity) watch?.replace({ grant: identity.grant, fence });
-        }, units => {
-          const applied = pages.applyExact(items => {
-            let rows = items as readonly Exact[];
-            for (const unit of units) rows = applyNamedUnit(rows, unit.facts);
-            return rows;
-          });
-          const focus = this.focus.peek();
-          if (applied && focus && !pages.state.peek().items.some(row => key(row) === focus)) this.clearEditor();
-        }, () => pages.reread(), unit => pages.holdCrossing(unit));
-        startJoin = header => {
-          if (!header.fence) return;
-          identity = header;
-          watch ??= data.observeNamedRequests({ grant: header.grant }, (raw, demand, reset) => {
-            const scope = identity;
-            if (!scope || demand?.grant !== scope.grant && !reset) return;
-            const result = object(raw);
-            if (result && (!sameScope(scope, result as Identity) || result.epoch !== scope.epoch)) { join.receive(undefined, undefined); return; }
-            join.receive(reset ? { reset: true } : decodeNamedWait(raw, true, value => {
-              const row = question(value, scope.epoch);
-              return row?.order_key ? { ...row, order_key: row.order_key } : undefined;
-            }), demand?.fence);
-          });
-          join.baseline(header.fence);
-        };
-        return { close: () => { startJoin = undefined; watch?.close(); join.close(); legacy.close(); } };
-      }, async (cursor, cancel) => {
-        const next = cursor === undefined ? undefined : JSON.parse(cursor) as Cursor;
-        const controller = new AbortController();
-        const off = cancel.add(() => controller.abort());
-        try {
-          const reply = object(await this.request("questions", { cursor: next?.cursor }, controller.signal));
-          if (cancel.cancelled || this.binding.peek() !== binding) return unavailable("cancelled");
-          if (reply?.owner !== data.ownerContext.endpoint) return unavailable();
-          if (reply.state === "sign_in_needed" || reply.state === "read_only") {
-            batch(() => { this.retire(reply.state as "sign_in_needed" | "read_only"); if (reply.state === "sign_in_needed") this.denyOwner(data.ownerContext.endpoint); });
-            return unavailable("cancelled");
-          }
-          const loaded = reply.state === "ready" ? decode(reply.result, next) : undefined;
-          if (!loaded) return unavailable();
-          this.access.value = undefined;
-          return { ok: true, value: loaded };
-        } finally { off(); }
       });
     });
     return () => {
