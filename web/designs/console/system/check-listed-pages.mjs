@@ -2,6 +2,7 @@
 // The sidebar's listed pages (All, Archive, Pinned) place sidebar rows and are not a store of Threads
 // (Studio issue 587). A child Thread is not on them, so any other reader takes rows from the read that owns them:
 // `threadRows`/`rowById`, a child page, or its own read. Two owners read the pages; nothing else may.
+// A screen or component reads rows only through `rowsOf` (or `useThreadRows`), by the IDs it shows (Studio issue 612).
 // Run with `npm run check` (or directly: node designs/console/system/check-listed-pages.mjs).
 import { readdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -34,6 +35,22 @@ export function listedPageReads(file, text) {
     if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
       const name = node.propertyName ?? node.name;
       if (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) add(name, name.text);
+    }
+    ts.forEachChild(node, visit);
+  })(source);
+  return found;
+}
+
+/** Any use of the by-ID cache: in `designs/` rows are read through `rowsOf`, never the store's map (Studio issue 612). */
+export function cacheReads(file, text) {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const found = [];
+  const add = (node, name) => found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1} ${name}`);
+  (function visit(node) {
+    if (ts.isPropertyAccessExpression(node) && CACHE.has(node.name.text)) add(node.name, node.name.text);
+    if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+      const name = node.propertyName ?? node.name;
+      if ((ts.isIdentifier(name) || ts.isStringLiteralLike(name)) && CACHE.has(name.text)) add(name, name.text);
     }
     ts.forEachChild(node, visit);
   })(source);
@@ -93,8 +110,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     .filter(file => !owned.has(file)).flatMap(file => listedPageReads(file, readFileSync(new URL(file, web), "utf8")));
   const files = ["data/src", "ui-core/src", "designs", "app"].flatMap(dir => [...sources(web, dir)]);
   stray.push(...files.filter(file => file !== PROVIDER && file !== ROW_NODE).flatMap(file => listedRowReads(file, readFileSync(new URL(file, web), "utf8"))));
-  const scans = files.filter(file => !CACHE_OWNERS.has(file)).flatMap(file => cacheScans(file, readFileSync(new URL(file, web), "utf8")));
+  const scans = files.filter(file => !CACHE_OWNERS.has(file) && !file.startsWith("designs/")).flatMap(file => cacheScans(file, readFileSync(new URL(file, web), "utf8")));
+  const reads = files.filter(file => file.startsWith("designs/")).flatMap(file => cacheReads(file, readFileSync(new URL(file, web), "utf8")));
   if (stray.length) console.error(`Only the sidebar and the remote Thread list may read the listed pages (Studio issue 587):\n${stray.join("\n")}`);
   if (scans.length) console.error(`Outside the store and model.ts, the by-ID row cache is only looked up by ID (Studio issue 587):\n${scans.join("\n")}`);
-  if (stray.length || scans.length) process.exit(1);
+  if (reads.length) console.error(`A screen reads rows by the IDs it shows, through rowsOf or useThreadRows (Studio issue 612):\n${reads.join("\n")}`);
+  if (stray.length || scans.length || reads.length) process.exit(1);
 }

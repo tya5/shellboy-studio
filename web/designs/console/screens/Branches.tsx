@@ -23,6 +23,7 @@ import { LoadingRows } from "../system/components/LoadingRows";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { StatusMark } from "../system/components/StatusMark";
+import { useThreadRows } from "./thread-rows";
 
 const markOf = (l: Lane): LaneMark => ({ column: l.column, tone: l.tone });
 const conversation = (threadId: string) => formatRoute({ view: "conversation", threadId });
@@ -181,7 +182,6 @@ export function Branches({ model }: { model: AppModel }) {
   const comparePane = useClockPane();
   const now = linesPane.visible ? model.coarseNow : undefined;
   const supported = model.data.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW);
-  const rowOf = (id: string) => model.rowById.value.get(id);
   const [phoneView, setPhoneView] = useState<"family" | "compare">("family");
   const scroller = useRef<HTMLDivElement>(null);
   const savedScroll = useRef(0);
@@ -190,7 +190,10 @@ export function Branches({ model }: { model: AppModel }) {
   const picked = useRef<string | undefined>(undefined);
 
   const graph = b.graph.value;
-  const name = (i: BranchItem) => rowOf(i.threadId)?.summary.title ?? i.title ?? branchTitle(i);
+  // The family's own read names its Threads; a row another screen holds has the newer title (Studio issue 612).
+  const shown = useThreadRows(model.data, [...new Set([...(family?.items ?? []), ...(graph?.lanes ?? []).map(lane => lane.item)]
+    .map(item => item.threadId).concat(threadId ?? []))], false);
+  const name = (i: BranchItem) => shown.get(i.threadId)?.summary.title ?? i.title ?? branchTitle(i);
 
   const needOf = (row: LaneRow): LaneNeed | undefined => {
     const lane = graph?.byId.get(row.lane);
@@ -269,7 +272,7 @@ export function Branches({ model }: { model: AppModel }) {
     return <div class="branches"><div class="branches-main">{heldActions}<EmptyState role="empty.branches" title={t("branches.noThread")} body={t("branches.noThreadBody")} /></div></div>;
 
   const current = family?.items.find((i) => i.threadId === family.threadId);
-  const title = current ? name(current) : (rowOf(threadId)?.summary.title ?? threadId.slice(0, 8));
+  const title = current ? name(current) : (shown.get(threadId)?.summary.title ?? threadId.slice(0, 8));
   const lanes = graph?.lanes ?? [];
   const nameOf = (id: string) => { const i = graph?.byId.get(id)?.item; return i ? name(i) : id.slice(0, 8); };
 

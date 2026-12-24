@@ -71,6 +71,7 @@ import { collectExecutionSteps, delegatedToolStep, threadAttention, toolLabel, a
 import { SettingPathPicker, useThreadSettingsPanel, type RoutedThreadSetting, type SettingsDestination } from "./ThreadSettingsPanel";
 import { WindowedScroll } from "./WindowedScroll";
 import { useThreadRows } from "./thread-rows";
+import { rowsOf, type ShownRows } from "../../../ui-core/src/threads";
 import { BranchMark } from "../system/components/BranchMark";
 import { Button, IconButton } from "../system/components/Button";
 import { CopyButton } from "../system/components/CopyButton";
@@ -925,7 +926,7 @@ function QueuedCancel({ model, id }: { model: AppModel; id: string | undefined }
   return <>{action ? <PanelActionButton variant="ghost" action={action} /> : null}{error ? <p role="alert">{error}</p> : null}</>;
 }
 
-function replySection({ model, side, decisions, pages, context, live, details }: { model: AppModel; pages: ReplyPages | undefined; context: ThreadContext; live: boolean; details: ThreadHandle["detail"]["value"]["value"]; side: "owed_by" | "asked_by"; decisions: ReturnType<typeof projectInspectorDecisions> }) {
+function replySection({ model, side, decisions, pages, context, live, details, peers }: { model: AppModel; pages: ReplyPages | undefined; context: ThreadContext; live: boolean; details: ThreadHandle["detail"]["value"]["value"]; side: "owed_by" | "asked_by"; decisions: ReturnType<typeof projectInspectorDecisions>; peers: ShownRows }) {
   const t = model.t.value;
   const { page, count, state } = decisions.cards[side];
   const more: ContinuationSpec | undefined = page?.cursor && pages ? { hidden: "unknown", blocked: pageContinuationBlock(page), pending: page.loadingMore, open: () => pages.more(side) } : undefined;
@@ -933,7 +934,7 @@ function replySection({ model, side, decisions, pages, context, live, details }:
   const rows = decisions.cards[side].rows.map((reply): ListRowSpec => {
     const peer = side === "owed_by" ? reply.sender.thread_id : reply.recipient.kind === "thread" ? reply.recipient.thread_id : undefined;
     const sender = speakerOf({ kind: "message", provenance: { sender: reply.sender } });
-    const recipient = peer ? model.rowById.value.get(peer)?.summary.title || peer : reply.recipient.kind === "name" ? reply.recipient.name === "human" ? t("convo.you") : reply.recipient.name : undefined;
+    const recipient = peer ? peers.get(peer)?.summary.title || peer : reply.recipient.kind === "name" ? reply.recipient.name === "human" ? t("convo.you") : reply.recipient.name : undefined;
     const failure = live ? panelOperationError(model, reply.message_id) : undefined;
     const cancel = live && side === "asked_by" ? panelCancel(model, reply.message_id, "reply") : undefined;
     const items: NonNullable<ListRowSpec["menu"]>["items"] = [
@@ -1060,6 +1061,10 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   useEffect(() => stepId ? model.watchOutput(stepId) : undefined, [model, stepId]);
   const bodyId = detail?.kind === "message" || detail?.kind === "reply" ? detail.id : undefined;
   const detailBody = useExactBody(model, bodyId);
+  const shownReply = detail?.kind === "reply" ? model.selectedReply.value : undefined;
+  // The reply's Threads are read by ID; `senderTitles` reads the ones no screen holds (Studio issue 612).
+  const replyRows = useThreadRows(model.data, shownReply ? [shownReply.sender.thread_id, shownReply.recipient.kind === "thread" ? shownReply.recipient.thread_id : undefined]
+    .filter((id): id is string => typeof id === "string") : [], false);
   const back = <SidePanelBack t={t} tabLabel={tabLabel} onBack={onBack} />;
   if (!detail) return null;
   if (detail.kind === "context-command") {
@@ -1132,7 +1137,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
     : [senderSpeaker?.label, senderSpeaker?.claim].filter(Boolean).join(", ");
   const threadTitle = (id: string) => {
     const resolved = model.senderTitles.values.value.get(id);
-    return model.rowById.value.get(id)?.summary.title
+    return replyRows.get(id)?.summary.title
       || (resolved?.state === "ready" ? resolved.title : undefined);
   };
   const threadParty = (id: string): RequestParty | undefined => {
@@ -1297,11 +1302,14 @@ function useInspectorPublication(model: AppModel, context: ThreadContext | undef
     if (!context || model.data.ownerContext !== context.owner) return;
     // One children projection per Thread: the child read demand, Direct children and Decisions all read it.
     const ownerReady = computed(() => model.connection.value === "connected");
-    const children = computed(() => inspectorChildren(model, context, ownerReady.value));
+    // The inspector reads its own row and the asking Threads' rows by ID (Studio issue 612); Inbox holds the latter.
+    const own = rowsOf(model.data, () => [context.threadId]);
+    const asking = rowsOf(model.data, () => model.pending.items.value.map(item => item.threadId));
+    const children = computed(() => inspectorChildren(model, context, own.value, ownerReady.value));
     return {
       children,
-      decisions: computed(() => projectInspectorDecisions(model, context, ownerReady.value, children.value, handle?.panelReads.replies)),
-      activity: computed(() => projectInspectorActivity(model, context, ownerReady.value, handle)),
+      decisions: computed(() => projectInspectorDecisions(model, context, ownerReady.value, children.value, asking.value, handle?.panelReads.replies)),
+      activity: computed(() => projectInspectorActivity(model, context, ownerReady.value, own.value, handle)),
       thread: computed(() => projectInspectorThread(model, handle)),
     };
   }, [model, context, handle]);
@@ -1309,9 +1317,9 @@ function useInspectorPublication(model: AppModel, context: ThreadContext | undef
 }
 
 /** The Thread's one children projection (Studio 558 #8), from its own row and its accepted child page. */
-function inspectorChildren(model: AppModel, context: ThreadContext, connected: boolean) {
+function inspectorChildren(model: AppModel, context: ThreadContext, own: ShownRows, connected: boolean) {
   const childPage = model.data.childLists.value.get(childPageKey(context.threadId, "exclude"));
-  return threadChildren({ threadId: context.threadId, summary: model.rowById.value.get(context.threadId)?.summary,
+  return threadChildren({ threadId: context.threadId, summary: own.get(context.threadId)?.summary,
     page: childPage?.parent.owner === context.owner ? childPage : undefined, connected });
 }
 
@@ -1320,10 +1328,10 @@ function admitsInspectorPage<T extends { context?: ThreadContext }>(page: T, con
 }
 
 /** Every Decisions subject is published in every read state; rows and counts come only from accepted cuts (#546). */
-function projectInspectorDecisions(model: AppModel, context: ThreadContext, connected: boolean, children: ThreadChildren, pages?: ReplyPages) {
+function projectInspectorDecisions(model: AppModel, context: ThreadContext, connected: boolean, children: ThreadChildren, asking: ShownRows, pages?: ReplyPages) {
   const decisions = threadDecisions({ context, owner: model.data.ownerContext, connected, children,
     // An archived child that asks is not on the child page; its row is the asking Thread's own, which Inbox holds.
-    archivedChildren: model.pending.items.value.flatMap(item => model.rowById.value.get(item.threadId)?.summary ?? [])
+    archivedChildren: model.pending.items.value.flatMap(item => asking.get(item.threadId)?.summary ?? [])
       .filter(row => row.archived_at && row.parent_thread_id === context.threadId),
     human: humanPendingCut(model.pending),
     owed: pages && admitsInspectorPage(pages.owed_by.value, context) ? pages.owed_by.value : undefined,
@@ -1336,7 +1344,7 @@ function projectInspectorDecisions(model: AppModel, context: ThreadContext, conn
   } } as const;
 }
 
-function projectInspectorActivity(model: AppModel, context: ThreadContext, ownerReady: boolean, handle?: InspectorHandle) {
+function projectInspectorActivity(model: AppModel, context: ThreadContext, ownerReady: boolean, own: ShownRows, handle?: InspectorHandle) {
   const selected = context.threadId === model.selectedId.value;
   // Stop everything is the selected Thread's action: it reads the one projection the status row and sidebar menu read.
   const stopRun = selected ? model.controls.value?.stopRun : undefined;
@@ -1346,7 +1354,7 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, owner
   const detail = handle?.detail.value.value;
   const work = selected ? model.work.value : threadWork({ read: handle?.work.value, shells, shellSummary: model.t.value("output.shellSummary"),
     savedMessageIds: model.acceptedSavedMessageIds(context), messageBodies: handle?.workBodies.value, connected: ownerReady,
-    modelStep: model.rowById.value.get(context.threadId)?.summary.activity === "awaiting_model" ? { model: detail?.model ?? undefined } : undefined });
+    modelStep: own.get(context.threadId)?.summary.activity === "awaiting_model" ? { model: detail?.model ?? undefined } : undefined });
   const modelStep = work.modelStep;
   const count = countFact(work.count);
   const state: SectionState = work.state;
@@ -1453,12 +1461,15 @@ function useInspectorThreadRequests(context: ThreadContext) {
   const pages = handle?.panelReads.replies;
   useEffect(() => pages?.observe(context), [pages, context]);
   const decisions = runtime?.publication?.decisions;
-  useThreadRows(runtime?.model.data, [...new Set(decisions?.cards.asked_by.rows.flatMap(({ recipient }) => recipient.kind === "thread" ? recipient.thread_id ?? [] : []))]);
+  // Recipients are held, as before; the owed senders are read when another owner holds them (Studio issue 612).
+  const recipients = useThreadRows(runtime?.model.data, [...new Set(decisions?.cards.asked_by.rows.flatMap(({ recipient }) => recipient.kind === "thread" ? recipient.thread_id ?? [] : []))]);
+  const senders = useThreadRows(runtime?.model.data, [...new Set(decisions?.cards.owed_by.rows.flatMap(({ sender }) => sender.thread_id ?? []))], false);
   if (!runtime || !decisions) return null;
   const { model } = runtime;
   const props = { model, context, live: runtime.actions === context, visible: runtime.visible, pages, details: handle?.detail.value.value, decisions };
+  const peers = { owed_by: senders, asked_by: recipients };
   return (["owed_by", "asked_by"] as const).map(side => ({ t: model.t.value, subject: side, language: model.lang.value,
-    clock: runtime.visible ? model.now : undefined, spec: replySection({ ...props, side }) }));
+    clock: runtime.visible ? model.now : undefined, spec: replySection({ ...props, side, peers: peers[side] }) }));
 }
 
 function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {

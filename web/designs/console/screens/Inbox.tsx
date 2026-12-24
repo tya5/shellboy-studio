@@ -15,6 +15,8 @@ import { ListDivider } from "../system/components/ListDivider";
 import { QuestionItem } from "../system/components/QuestionItem";
 
 import { computed, useSignal } from "@preact/signals";
+import type { ShownRows } from "../../../ui-core/src/threads";
+import { useThreadRows } from "./thread-rows";
 import { dispatchInboxAction, inboxAges, transitionInbox, type InboxIntent, type InboxState } from "./inbox-state";
 import { ownerScope, peekOwnerScope } from "../../../ui-core/src/owner-connection";
 
@@ -24,7 +26,7 @@ function inboxFacts(model: AppModel, inbox: NamedInbox) {
   const exact = pending.exact?.value;
   const target = exact && "item" in exact ? { ...exact.item, recipient: "human", sender: undefined } : undefined;
   return {
-    exact, target, t: model.t.value, rowOf: (id: string) => model.rowById.value.get(id), directory,
+    exact, target, t: model.t.value, directory,
     human: {
       items: pending.items.value.map(item => ({ ...item, recipient: "human", sender: undefined })),
       loaded: pending.loaded?.value, loading: pending.loading?.value, error: pending.error?.value, canAct: pending.canAct.value,
@@ -43,7 +45,8 @@ function inboxFacts(model: AppModel, inbox: NamedInbox) {
   };
 }
 
-export type InboxViewState = Omit<ReturnType<typeof inboxFacts>, "exact" | "target"> & { target?: ReturnType<typeof inboxFacts>["target"] } & { local: InboxState; ages: ReadonlyMap<string, string> };
+export type InboxViewState = Omit<ReturnType<typeof inboxFacts>, "exact" | "target"> & { target?: ReturnType<typeof inboxFacts>["target"] }
+  & { local: InboxState; ages: ReadonlyMap<string, string>; rows: ShownRows };
 
 export function runInboxAction(
   action: Parameters<typeof dispatchInboxAction>[1],
@@ -78,6 +81,8 @@ export function Inbox({ model }: { model: AppModel }) {
   const requested = route.view === "inbox" ? route.messageId : undefined;
   const facts = inboxFacts(model, inbox);
   const visible = [...facts.human.items, ...facts.groups.flatMap(group => group.items)];
+  // HumanInbox and NamedInbox hold the asking Threads' rows; the Inbox reads the ones it shows (Studio issue 612).
+  const rows = useThreadRows(model.data, [...new Set([...visible, ...(facts.target ? [facts.target] : [])].flatMap(item => item.threadId ?? []))], false);
   const { human, exact } = facts;
   const target = requested === undefined ? undefined : {
     id: requested,
@@ -112,7 +117,7 @@ export function Inbox({ model }: { model: AppModel }) {
       default: return runInboxAction(action, pending, () => local.peek(), next => { local.value = next; }, scope);
     }
   };
-  return <InboxView view={{ ...facts, local: current, ages }} onIntent={action => void intent(action)}
+  return <InboxView view={{ ...facts, local: current, ages, rows }} onIntent={action => void intent(action)}
     enrolledAnswers={model.enrolledAnswers} locale={model.lang.value} />;
 }
 
@@ -131,7 +136,7 @@ export function inboxEmptiness(human: CountEvidence, directory: CountCut & { rea
 }
 
 export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: InboxViewState; onIntent(action: InboxIntent): void; enrolledAnswers?: AppModel["enrolledAnswers"]; locale?: string }) {
-  const { t, directory, human: pending, groups, held, rowOf, local, ages } = view;
+  const { t, directory, human: pending, groups, held, rows, local, ages } = view;
   const failureId = useId();
   const visible = [...pending.items, ...groups.flatMap(group => group.items)];
   const current = local.current === undefined ? undefined : visible.find(item => item.id === local.current) ?? (view.target?.id === local.current ? view.target : undefined);
@@ -146,10 +151,10 @@ export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: I
   const reading = !busy && !pending.canAct && pending.connected && !pending.error;
   const blockedBy = busy || pending.canAct ? undefined : !pending.connected ? CONNECTION_STATUS_ID : pending.error ? failureId : undefined;
   const failure = local.failure && { ...local.failure, message: t(local.failure.kind, { message: errorMessage(local.failure.error) }) };
-  const threadTitle = (id: string | null, sender?: string) => id ? rowOf(id)?.summary.title : sender || t("inbox.unknownSender");
+  const threadTitle = (id: string | null, sender?: string) => id ? rows.get(id)?.summary.title : sender || t("inbox.unknownSender");
   const recovery = held.find(item => item.id === current?.id);
   const renderRow = (p: typeof visible[number]) => {
-    const row = p.threadId && p.recipient === "human" ? rowOf(p.threadId) : undefined;
+    const row = p.threadId && p.recipient === "human" ? rows.get(p.threadId) : undefined;
     const title = threadTitle(p.threadId, p.sender) || t("inbox.titleUnavailable");
     const pendingCount = countFact(row?.awaiting);
     return <QuestionItem locale={locale} key={p.id} title={title} count={pendingCount} age={ages.get(p.id)} question={p.question} current={p.id === current?.id} onClick={() => onIntent({ type: "pick", id: p.id })} />;

@@ -1,5 +1,6 @@
 import type { ThreadActions } from "../../../../../ui-core/src/branching";
-import { useLayoutEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { rowsOf } from "../../../../../ui-core/src/threads";
 import { errorMessage, type AppModel } from "../../../../../ui-core/src";
 import { ParentCandidates } from "../../../../../ui-core/src/parent-candidates";
 import { pageContinuationBlock } from "../../../../../data/src/page-run";
@@ -17,9 +18,12 @@ export function ThreadMovePicker({ model, actions: org, opener, fallback }: { mo
   const [choice, setChoice] = useState<{ id: string; title: string }>();
   const [candidates] = useState(() => new ParentCandidates(model.data));
   useLayoutEffect(() => candidates.observe(), [candidates]);
+  // The moved Thread and its new parent, by ID (Studio issue 612).
+  const named = move.kind === "idle" ? [] : [move.threadId, ...("parent" in move && move.parent ? [move.parent] : [])], key = JSON.stringify(named);
+  const rows = useMemo(() => rowsOf(model.data, () => named), [model.data, key]);
   if (move.kind === "idle") return null;
   const page = candidates.state.value;
-  const titleOf = (id: string) => (choice?.id === id ? choice.title : model.data.threadRows.value.get(id)?.title) ?? id.slice(0, 8);
+  const titleOf = (id: string) => (choice?.id === id ? choice.title : rows.value.get(id)?.summary.title) ?? id.slice(0, 8);
   const title = move.kind === "picking" ? move.title ?? titleOf(move.threadId) : titleOf(move.threadId);
   const noParent = t("org.noParent");
   const parent = choice?.id;
