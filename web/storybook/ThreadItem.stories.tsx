@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/preact-vite';
 import type { ComponentChildren, ComponentProps } from 'preact';
 import { OverlayHost } from '../designs/console/system/components/OverlayHost';
 import { useState } from 'preact/hooks';
-import { RowCheckbox } from '../designs/console/system/components/SelectRow';
+import { RowCheckbox } from '../designs/console/system/components/ListRow';
 import { countFact } from '../designs/console/system/components/StableValue';
 import { ThreadItem, ThreadItemContinuation, ThreadItemLoadingRows } from '../designs/console/system/components/ThreadItem';
 
