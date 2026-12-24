@@ -2464,9 +2464,9 @@ describe("summary chain (Studio issue 593)", () => {
       expect(f.reads()).toEqual({ ...before, totals: before.totals + 2 });
       await f.push([{ id: "lead", row: { ...f.db.threads.lead!, archived_at: f.at(7) } }]);
       expect(f.ids()).toMatchObject({ main: ["new", "p", "c", "pin1"], archive: ["arch", "lead"] });
-      // Archive's has_children is relative to its archived filter: a row entering it reads it again, and one
-      // read by ID positions the rows of the new cut.
-      const archived = { ...before, lists: before.lists + 1, exact: before.exact + 1 };
+      // Archive's has_children is relative to its archived filter: a row entering it reads it again. Its rows
+      // equal the held rows, which keep their positions, so no read by ID follows.
+      const archived = { ...before, lists: before.lists + 1 };
       expect(f.reads()).toEqual({ ...archived, totals: before.totals + 2 });
       await f.push([{ id: "c", row: { ...f.db.threads.c!, parent_thread_id: undefined } }]);
       expect(f.ids()).toMatchObject({ main: ["new", "p", "c", "pin1"], child: [] });
@@ -2769,6 +2769,125 @@ describe("summary chain (Studio issue 593)", () => {
       await f.push([], 10);
       expect(f.data.threadRows.value.get("lone")?.title).toBe("after");
       if (open.ok) open.value.close();
+    } finally { f.close(); }
+  });
+
+  // REVISE #3 rule 1: a key always goes to every list, with the newer of the image and the held row.
+  it.each([
+    ["leaves All when it is archived", "lead", (row: ThreadSummary) => ({ ...row, archived_at: "2026-01-07T00:00:00Z" }), false],
+    ["enters All when it is restored", "arch", (row: ThreadSummary) => ({ ...row, archived_at: undefined }), true],
+  ])("a Thread %s while a list read is in flight and a read by ID passed the commit", async (_, id, change, member) => {
+    const f = await sidebar();
+    const mainRead = (call: ReturnType<FakeTransport["calls"]>[number]) => {
+      const args = call.args as { thread_ids?: string[]; count_only?: boolean; parent?: string; tags?: string[]; archived?: string; awaiting?: string };
+      return call.command === "thread.list" && !args.thread_ids && !args.count_only && !args.parent && !args.tags && args.archived !== "only" && !args.awaiting;
+    };
+    try {
+      await f.push([]);
+      // A gap reads every list again; the main list's read takes its snapshot now and stays in flight.
+      f.tick(6);
+      f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: [], summaries: { from: activeCursor(5), to: activeCursor(6), changes: [] } });
+      await flush();
+      const read = f.t.calls().find(call => mainRead(call) && !f.db.answered.has(call.id))!;
+      f.db.answered.add(read.id);
+      const snapshot = (f.db.answer(read) as { result: unknown }).result;
+      await settle(f.t, f.db);
+      // Commit 7 changes the Thread's membership; a read by ID passes it before the main list's read returns.
+      const next = change(f.db.threads[id]!);
+      f.db.threads[id] = next;
+      f.tick(7);
+      void f.data.holdThreadRows([id]);
+      await settle(f.t, f.db);
+      f.t.ok(read.id, snapshot);
+      await settle(f.t, f.db);
+      await f.push([{ id, row: next }], 6, 7);
+      expect(f.ids().main.includes(id)).toBe(member);
+    } finally { f.close(); }
+  });
+
+  // REVISE #3 rule 3: a read this unit asks for is owed until its answer is accepted.
+  it.each(["total", "awaiting", "open row"] as const)("asks again for a failed %s on the next keyed page, and for nothing once it succeeded", async kind => {
+    const f = await sidebar();
+    const awaiting = f.data.trackAwaitingHuman();
+    const awaitingRead = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.list" && (call.args as { awaiting?: string }).awaiting === "human";
+    const lone = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.list" && !!(call.args as { thread_ids?: string[] }).thread_ids?.includes("lone");
+    const asked = { total: totalRead, awaiting: awaitingRead, "open row": lone }[kind];
+    const count = () => f.t.calls().filter(asked).length;
+    const answer = f.db.answer;
+    let failing = false;
+    f.db.answer = call => {
+      if (failing && asked(call)) return { ok: false, code: "busy", message: "busy" };
+      const out = answer(call);
+      // lone is held by no list (as beyond a partial page).
+      if (call.command !== "thread.list" || (call.args as { thread_ids?: string[] }).thread_ids || !out.ok) return out;
+      const result = out.result as { items: ThreadSummary[] };
+      return { ...out, result: { ...result, items: result.items.filter(row => row.thread_id !== "lone") } };
+    };
+    f.db.threads.lone = summary("lone", { archived_at: f.at(1), title: "before" });
+    const open = kind === "open row" ? f.data.observeThread(f.data.threadContext("lone")) : undefined;
+    const key = childPageKey("p", "exclude");
+    const shown = () => kind === "total" ? f.data.childTotals.value.get(key)?.running
+      : kind === "awaiting" ? f.data.awaitingHuman.state.value.items.find(row => row.thread_id === "c")?.awaiting_named_count
+        : f.data.threadRows.value.get("lone")?.title;
+    try {
+      await settle(f.t, f.db);
+      await f.push([]);
+      const before = shown();
+      failing = true;
+      if (kind === "total") await f.push([{ id: "c", row: { ...f.db.threads.c!, state: "running", activity: "running" } }]);
+      else if (kind === "awaiting") await f.push([{ id: "c", row: { ...f.db.threads.c!, awaiting_named_count: 1 } }]);
+      else {
+        f.db.threads.lone = { ...f.db.threads.lone!, title: "after" };
+        await f.push([], 10);
+      }
+      const failed = count();
+      expect(failed).toBeGreaterThan(0);
+      expect(shown()).toEqual(before);
+      failing = false;
+      await f.push([{ id: "lead", row: { ...f.db.threads.lead!, title: "another Thread" } }]);
+      expect(count()).toBeGreaterThan(failed);
+      expect(shown()).not.toEqual(before);
+      const settled = count();
+      await f.push([{ id: "lead", row: { ...f.db.threads.lead!, title: "once more" } }]);
+      expect(count()).toBe(settled);
+    } finally {
+      if (open?.ok) open.value.close();
+      awaiting.close(); f.close();
+    }
+  });
+
+  // REVISE #3 code point 1: an equal page row keeps the held row's receipt.
+  it("reads nothing by ID for a list read whose rows equal the held rows", async () => {
+    const f = await sidebar();
+    try {
+      await f.push([]);
+      const before = f.reads();
+      // Archive is read again when a row enters it; arch and lead are both held current.
+      await f.push([{ id: "lead", row: { ...f.db.threads.lead!, archived_at: f.at(7) } }]);
+      expect(f.ids().archive).toEqual(["arch", "lead"]);
+      expect(f.reads()).toMatchObject({ lists: before.lists + 1, exact: before.exact });
+    } finally { f.close(); }
+  });
+
+  // REVISE #3 code point 2: a row the Active read moved has no position of its own, so its count effect is unknown.
+  it("reads the parent's total for a merged page after the Active read moved the row", async () => {
+    const f = await sidebar();
+    try {
+      await f.push([]);
+      const running = { ...f.db.threads.c!, state: "running" as const, activity: "running" };
+      const answer = f.db.answer;
+      f.db.answer = call => call.command === "thread.active" ? { ok: true, result: activeBaseline([running], 3) } : answer(call);
+      // A page whose change has no active fact cannot extend Active: the Active read follows and brings c running.
+      f.db.threads.c = running;
+      f.db.threads.lead = { ...f.db.threads.lead!, title: "lead renamed" };
+      f.tick(3);
+      f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: ["lead"], summaries: { from: activeCursor(2), to: activeCursor(3),
+        changes: [{ thread_id: "lead", seq: 3, summary: f.db.threads.lead }] } });
+      await settle(f.t, f.db);
+      expect(f.data.threadRows.value.get("c")?.state).toBe("running");
+      const before = f.reads();
+      await f.push([{ id: "c", row: { ...running, title: "merged" } }], 3, 5);
+      expect(f.reads().totals).toBe(before.totals + 2);
     } finally { f.close(); }
   });
 

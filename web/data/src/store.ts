@@ -463,7 +463,7 @@ export class ShellboyData {
       const receipt = { epoch, hint, lease: demand };
       if (!admitsChildTotals(receipt, current(key))) continue;
       const cut = this.childTotalCuts.peek().get(key);
-      if (cut?.epoch === epoch && cut.hint === hint) continue;
+      if (cut?.epoch === epoch && cut.hint === hint && !cut.owed) continue;
       const read = { selectedInstance: owner.info.instance_id, onSent, cancel: demand.cancel };
       const count = await this.operations.childCount(demand.parent, demand.archiveMode, undefined, read);
       if (!admitsChildTotals(receipt, current(key))) continue;
@@ -509,6 +509,8 @@ export class ShellboyData {
   private heldIdCharge?: RetainedReservation;
   /** Held IDs whose row no accepted read has brought since they were added or since a resync. */
   private readonly heldUnread = new Set<string>();
+  /** The last read of the open Threads' rows was not accepted: rule 3 of Studio issue 593 asks for it again. */
+  private openRowsOwed = false;
   /** Accepted owner identity for tree focus and reveal, unchanged by transport gaps. */
   readonly sidebarOwner = computed(() => this.session.value.sidebarOwner);
   private readonly threadActionScopeSig = signal(new ThreadActionScope(false));
@@ -1380,6 +1382,7 @@ export class ShellboyData {
         // without a page ends the chain; its keys are read by ID, and the next page starts a new chain.
         const requalify = summary === "broken";
         if (requalify) this.requalifyHeldRows();
+        if (keyed) this.askOwed();
         if (keyed && !envelope) this.summaryChain = undefined;
         const listOnly = globalMembership && !keyed;
         if (listOnly) {
@@ -1626,7 +1629,8 @@ export class ShellboyData {
     const same = row ? sameRow(prior?.row, row) : !prior?.row;
     if (prior && same && prior.proof === proof) return;
     const accepted = same && prior?.row ? prior.row : row;
-    const value: RetainedThreadRow = { row: accepted, exact: prior?.exact, proof: proof && { ...proof, ownerEpoch: this.readQualificationEpoch } };
+    // A held row and its position are written together: a row taken without a receipt has no position.
+    const value: RetainedThreadRow = { row: accepted, exact: same ? prior?.exact : undefined, proof: proof && { ...proof, ownerEpoch: this.readQualificationEpoch } };
     return { value, bytes: 32 + (accepted ? rowBytes(accepted) : retainedStringBytes(id)) };
   }
 
@@ -1686,9 +1690,10 @@ export class ShellboyData {
   private advanceSummaryJoins(facts: Iterable<readonly [string, ThreadSummary | undefined]>, exact: ExactReceipt) {
     let complete = true;
     const joined = new Set<string>();
-    for (const [id] of facts) {
+    for (const [id, row] of facts) {
       const prior = this.retainedRows.peek(id);
-      if (!this.receiptAdmits(prior?.exact, exact)) continue;
+      // The position moves only with the row it belongs to.
+      if (!sameRow(prior?.row, row) || !this.receiptAdmits(prior?.exact, exact)) continue;
       if (!this.retainedRows.set(id, { ...prior, exact }, 32 + (prior?.row ? rowBytes(prior.row) : retainedStringBytes(id)))) {
         complete = false;
         continue;
@@ -1773,7 +1778,11 @@ export class ShellboyData {
     if (key === "child-totals") return this.readChildTotals(onSent);
     if (key === "core-work") return this.readCoreWork(onSent);
     if (key === "held-rows") return this.readHeldRows();
-    if (key === "open-rows") { await this.refreshExactRows([...this.entries.keys()], this.readQualificationEpoch); return; }
+    if (key === "open-rows") {
+      const ids = [...this.entries.keys()];
+      this.openRowsOwed = ids.length > 0 && !await this.refreshExactRows(ids, this.readQualificationEpoch);
+      return;
+    }
     if (key === "pinned") return this.readPinned(onSent);
     if (key === "active") return this.readActive(onSent);
     if (key === "archive") { await this.readList(this.archivePages, onSent); return; }
@@ -2039,7 +2048,9 @@ export class ShellboyData {
     const hold = row ? usesPage ? undefined : this.retainCutCharge(rowBytes(row), oldHold) : !prior?.row
       ? this.retainCutCharge(64 + retainedStringBytes(id), oldHold) : undefined;
     if (!row && !prior?.row && !hold) { this.disqualifyIndexCut(cut); return; }
-    const observation = row ? usesPage ? { kind: "page" } as const : hold ? { kind: "present", fact: { receipt, row } } as const : { kind: "refused" } as const
+    // An equal page row keeps the held receipt with the page's own copy: no second charge, no read by ID.
+    const observation = row ? usesPage ? { kind: "present", fact: { receipt, row: prior!.row! } } as const
+      : hold ? { kind: "present", fact: { receipt, row } } as const : { kind: "refused" } as const
       : { kind: "absent" } as const;
     // A refusal for an unseen ID still needs a charged receipt, or we cannot settle this cut.
     if (observation.kind === "refused" && !prior?.row && !oldHold) { this.disqualifyIndexCut(cut); return; }
@@ -2082,6 +2093,18 @@ export class ShellboyData {
     const chain = this.summaryChain;
     if (chain) this.summaryChain = { ...chain, from: chain.at };
     this.requalifyAfterGap();
+  }
+
+  /**
+   * Rule 3 of Studio issue 593: a read this unit asks for is owed until its answer is accepted. A failed one
+   * keeps the shown value; every page that names a key asks for what is still owed and still demanded.
+   */
+  private askOwed(): void {
+    const totals = this.childTotalCuts.peek();
+    if (this.listRefs && [...this.childTotalDemand.keys()].some(key => totals.get(key)?.owed)) void this.refresher.requestFresh("child-totals");
+    if (this.awaitingHumanRefs && this.awaitingHuman.state.peek().error) this.notifyAwaiting();
+    if (this.openRowsOwed && this.entries.size) void this.refresher.requestFresh("open-rows");
+    if (this.heldUnread.size) void this.refresher.requestFresh("held-rows");
   }
 
   /** After a gap: every accepted list, the child totals, the awaiting read and the rows open Threads and screens hold. */
@@ -2179,6 +2202,8 @@ export class ShellboyData {
     const generation = this.listFactGeneration;
     const receipt: ExactReceipt = { generation, sequence: ++this.exactReadSequence, fence: { epoch, cursor: page.to } };
     const facts = new Map<string, ThreadSummary>();
+    // Rule 1: every key with an image goes to every list, with the newer of the image and the held row (or absence).
+    const rows = new Map<string, CutExact | undefined>();
     const applied = new Set<string>();
     let totals: Set<string> | "all" = new Set();
     let awaiting = false;
@@ -2186,6 +2211,8 @@ export class ShellboyData {
       const image = page.rows!.get(id);
       const prior = this.retainedRows.peek(id);
       const held = this.heldPosition(prior?.exact, instance);
+      // Rule 3: the held row's position is its own (rule 1 writes them together), so two rows compare only
+      // when that position is current and at or before the page's start.
       if (image && held?.current && held.at <= page.since) {
         totals = touchedTotals(totals, prior?.row, image.row);
         awaiting ||= touchesAwaiting(prior?.row, image.row);
@@ -2195,19 +2222,23 @@ export class ShellboyData {
       }
       if (!image || prior !== undefined && !held?.current) continue;
       applied.add(id);
-      if (held && image.proof.seq <= held.at) continue;
+      if (held && image.proof.seq <= held.at) {
+        rows.set(id, prior?.row && { receipt: prior.exact!, row: prior.row });
+        continue;
+      }
       facts.set(id, image.row);
+      rows.set(id, { receipt, row: image.row });
     }
     return batch(() => {
       const covered = new Set<ListPages>();
       const pins = ids.map(id => this.retainedRows.pin(id));
       try {
-        const rows = new Map([...facts].map(([id, row]) => [id, { receipt, row }]));
         for (const target of this.indexEntries()) {
-          const outcome = this.applyCommittedRows(target, rows, epoch);
-          if (!outcome) continue;
+          const outcome = this.editCut(target, rows, "image");
+          if (!outcome || outcome === "reread") continue;
           covered.add(target);
-          // A row this list holds without a position is read by ID, which positions and applies it.
+          // A row this list holds without a position is read by ID, which positions and applies it; the key
+          // counts as applied only when every list has taken it.
           for (const id of outcome.deferred) applied.delete(id);
         }
         this.admitThreadFacts([...facts].map(([id, row]) => [id, row, page.rows!.get(id)?.proof] as const), { generation, sequence: receipt.sequence });
@@ -2220,35 +2251,54 @@ export class ShellboyData {
   }
 
   /**
-   * Apply committed rows to one accepted list by its own predicate. Undefined when the list must be read
-   * again; otherwise the keys it deferred to a read by ID.
+   * The one edit of an accepted list by committed rows (Studio issue 593): the list's own predicate places
+   * each row, the cut's charges are taken or rolled back together, and the edit is published. "image": the
+   * rows of a summary page, only on a cut with no read in flight, deferring a copy the list holds without a
+   * position; "read": rows read by ID, which position such a copy. Answers the keys that need a read by ID,
+   * "reread" when the list cannot place a row or take its charge, undefined for a list one row cannot decide.
    */
-  private applyCommittedRows(target: ListPages, facts: ReadonlyMap<string, CutExact | undefined>, epoch: number): { deferred: string[] } | undefined {
+  private editCut(target: ListPages, facts: ReadonlyMap<string, CutExact | undefined>, source: "image" | "read"): { deferred: string[] } | "reread" | undefined {
     const filter = this.indexFilter(target.state, target.parent);
-    if (!filter || !this.rowDecided(target, filter) || !target.machine.imageReady) return;
-    if (!facts.size) return { deferred: [] };
+    if (!this.canUseSummaryImages() || !filter || !this.rowDecided(target, filter)) return;
+    const epoch = this.readQualificationEpoch;
     const args = target.args(filter);
-    let result: { deferred: string[] } | undefined, edit = false;
-    const edited = target.machine.summaryImage(cut => {
-      if (!sameListFilter(cut.filter, filter) || cut.boundary && (cut.boundary.epoch !== epoch || cut.boundary.hint !== target.hint.peek())) return;
-      const next = commitRows(cut, args, target.parent?.threadId, facts, false);
+    let answer: { deferred: string[] } | "reread" = "reread";
+    const prepare = (cut: IndexValue) => {
+      if (!sameListFilter(cut.filter, filter) || (cut.ownerEpoch ?? 0) < this.indexOwnerEpoch
+        || source === "image" && cut.boundary && (cut.boundary.epoch !== epoch || cut.boundary.hint !== target.hint.peek())) return;
+      const next = commitRows(cut, args, target.parent?.threadId, facts, source === "read");
       if (next.kind === "reread") return;
-      if (!next.value) { result = { deferred: next.deferred }; return; }
+      answer = { deferred: next.deferred };
+      if (!next.value) return;
       const edits = new Map<string, ReadCharge | undefined>();
       for (const id of next.held) {
         const hold = this.retainCutCharge(rowBytes(next.value.exactRows!.get(id)!.row));
         if (!hold) {
           for (const charge of edits.values()) charge?.close();
+          answer = "reread";
           return;
         }
         edits.set(id, hold);
       }
       for (const id of next.released) edits.set(id, undefined);
-      result = { deferred: next.deferred };
-      edit = true;
       return { edits, value: next.value };
-    });
-    return edit && !edited ? undefined : result;
+    };
+    if (source === "image") {
+      if (!facts.size) return target.machine.imageReady ? { deferred: [] } : "reread";
+      let prepared = false;
+      const edited = target.machine.summaryImage(cut => {
+        const edit = prepare(cut);
+        prepared = !!edit;
+        return edit;
+      });
+      return prepared && !edited ? "reread" : answer;
+    }
+    const cut = target.machine.state.cut;
+    if (target.machine.state.mode.attachment !== "active" || !cut) return;
+    const prior = cut.value;
+    const edit = prepare(prior);
+    if (edit) target.machine.dispatch({ type: "revise", revise: current => current === prior ? edit.value : current, edits: edit.edits });
+    return answer;
   }
 
   private applyExactToCuts(facts: readonly (readonly [string, ThreadSummary | undefined])[], receipt: ExactReceipt, epoch: number) {
@@ -2262,7 +2312,9 @@ export class ShellboyData {
     for (const target of this.indexEntries()) {
       const { machine } = target;
       if (machine.state.mode.attachment !== "active") continue;
-      if (this.commitExactRows(target, facts, receipt)) continue;
+      const outcome = this.editCut(target, new Map(facts.map(([id, row]) => [id, row && { receipt, row }])), "read");
+      if (outcome === "reread") this.rereadLists([target], new Set());
+      if (outcome) continue;
       for (const [id, row] of facts) {
         const cut = machine.state.cut, prior = cut?.value;
         if (!prior?.items.includes(id) || (prior.ownerEpoch ?? 0) < this.indexOwnerEpoch) continue;
@@ -2280,39 +2332,6 @@ export class ShellboyData {
       }
     }
     this.publishChildLists();
-  }
-
-  /**
-   * A row read by ID goes to a list whose membership one row decides by that list's predicate, as an image
-   * does (Studio issue 593): replaced, inserted or removed. False for any other list.
-   */
-  private commitExactRows(target: ListPages, facts: readonly (readonly [string, ThreadSummary | undefined])[], receipt: ExactReceipt): boolean {
-    const filter = this.indexFilter(target.state, target.parent);
-    const cut = target.machine.state.cut, prior = cut?.value;
-    if (!this.canUseSummaryImages() || !filter || !this.rowDecided(target, filter) || !prior || !sameListFilter(prior.filter, filter)
-      || (prior.ownerEpoch ?? 0) < this.indexOwnerEpoch) return false;
-    const next = commitRows(prior, target.args(filter), target.parent?.threadId,
-      new Map(facts.map(([id, row]) => [id, row && { receipt, row }])), true);
-    if (next.kind === "reread") {
-      this.rereadLists([target], new Set());
-      return true;
-    }
-    const value = next.value;
-    if (!value) return true;
-    const edits = new Map<string, ReadCharge | undefined>();
-    for (const id of next.held) {
-      const hold = this.retainCutCharge(rowBytes(value.exactRows!.get(id)!.row));
-      if (!hold) {
-        for (const charge of edits.values()) charge?.close();
-        target.machine.dispatch({ type: "qualification-failed", error: INDEX_RETENTION_REFUSAL });
-        if (this.listRefs) this.requestHintedIndex(this.indexKey(target));
-        return true;
-      }
-      edits.set(id, hold);
-    }
-    for (const id of next.released) edits.set(id, undefined);
-    target.machine.dispatch({ type: "revise", revise: current => current === prior ? value : current, edits });
-    return true;
   }
 
   private async readPinned(onSent: () => void): Promise<void> {
