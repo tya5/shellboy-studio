@@ -1,6 +1,7 @@
 import type { Outcome } from "../../data/src";
 import type { CompactListResult } from "../../data/src/protocol";
 import { readCompactionEvent, type CompactionEvent } from "./analytics";
+import { readFailed } from "./accepted-page";
 
 export type CompactionRead = {
   cut?: { rows: readonly CompactionEvent[]; complete: boolean };
@@ -8,7 +9,8 @@ export type CompactionRead = {
 };
 
 export function settleCompactions(previous: CompactionRead, result: Outcome<CompactListResult>): CompactionRead {
-  if (!result.ok) return { ...previous, failed: true };
+  // A read the lost connection ended leaves the accepted cut as it was (#603).
+  if (!result.ok) return readFailed(result.error) ? { ...previous, failed: true } : previous;
   const { items, coverage, more } = result.value;
   const rows = items.map(readCompactionEvent);
   if (!rows.every(row => row !== undefined)) return { ...previous, failed: true };

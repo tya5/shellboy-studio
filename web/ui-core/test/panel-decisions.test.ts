@@ -28,9 +28,24 @@ describe("threadChildren", () => {
     expect(of(true, page({ partial: true, loadingMore: true }))).toMatchObject({ complete: false, coverageReason: "panel.partial", state: "ready" });
     expect(of(true, page({ rows: [], items: [], partial: true, loadingMore: true }))).toMatchObject({ coverageReason: "panel.partial" });
     expect(of(true, page({ rows: [], items: [], partial: true, firstLoading: true, loaded: false }))).toMatchObject({ coverageReason: "common.loading", state: "loading", count: undefined });
-    expect(of(true, page({ rows: [], error: { kind: "not_connected", message: "read failed" } }))).toMatchObject({ state: "failed", coverageReason: "sidebar.childReadFailed" });
-    // The accepted complete cut keeps its exact count when the connection is lost (#558 step 10 decision 1).
-    expect(of(true, page(), false)).toMatchObject({ state: "stale", coverageReason: "common.notReadable", count: { count: 1, exact: true } });
+    expect(of(true, page({ rows: [], error: { kind: "owner", code: "internal", message: "read failed" } }))).toMatchObject({ state: "failed", coverageReason: "sidebar.childReadFailed" });
+    // A lost connection is the status bar's fact (#603): the accepted cut keeps its state and its exact count (#558 step 10).
+    expect(of(true, page(), false)).toMatchObject({ state: "ready", count: { count: 1, exact: true } });
+    expect(of(true, page(), false).coverageReason).toBeUndefined();
+    expect(of(true, page({ error: { kind: "connection_lost", message: "lost" } }), false)).toMatchObject({ state: "ready", complete: true });
+  });
+  // #603: the connection never turns failed into unavailable, and the continuation stays in place, blocked.
+  it("keeps its state and its continuation over a lost connection", () => {
+    const failure = { kind: "owner", code: "internal", message: "read failed" } as const;
+    const facts = ({ state, coverageReason, continuation }: ReturnType<typeof of>) => ({ state, coverageReason, continuation });
+    for (const [name, connected, lost] of [
+      ["failed first read", page({ rows: [], items: [], loaded: false, error: failure, action: "retry" }), page({ rows: [], items: [], loaded: false, error: failure, action: "offline" })],
+      ["failed refresh", page({ error: failure, action: "retry" }), page({ error: failure, action: "offline" })],
+      ["more pages", page({ partial: true, nextCursor: "c2", action: "more" }), page({ partial: true, nextCursor: "c2", action: "offline" })],
+    ] as const) {
+      const before = facts(of(true, connected));
+      expect(facts(of(true, lost, false)), name).toEqual({ ...before, continuation: { ...before.continuation, blocked: true } });
+    }
   });
   // #558 step 10: an unread list has no count; an accepted partial empty cut is the lower bound 0+.
   it("has no count until the child page has an accepted cut", () => {
@@ -81,6 +96,17 @@ describe("threadDecisions", () => {
       expect(requests(connected, { complete: true, error }).owed_by.count).toEqual({ count: 0, exact: true });
       expect(requests(connected, { complete: true, error }).asked_by.count).toEqual({ count: 0, exact: true });
       expect(requests(connected, { complete: false, error }).owed_by.count).toEqual({ count: 0, exact: false });
+    }
+  });
+  // #603: a first read that failed while connected stays failed, with its Retry, when the connection is lost afterwards.
+  it("keeps a failed first read failed over a lost connection", () => {
+    const failure = { kind: "owner", code: "internal", message: "read failed" };
+    const cards = (connected: boolean) => threadDecisions({ context: { owner, threadId: "lead" }, owner, connected,
+      children: children(false), archivedChildren: [], human: { items: [], loaded: false, error: failure },
+      owed: { items: [], loaded: false, loading: false, loadingMore: false, error: failure } as never,
+      sent: { items: [], loaded: false, loading: false, loadingMore: false, error: failure } as never }).cards;
+    for (const card of ["forYou", "owed_by", "asked_by"] as const) {
+      expect(cards(false)[card], card).toMatchObject({ state: cards(true)[card].state, coverageReason: "activity.listReadFailed" });
     }
   });
   // #558 step 10 decision 2: For you is the composite of the human cut and the children cut.

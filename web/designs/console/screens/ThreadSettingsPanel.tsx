@@ -67,11 +67,13 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
   const connected = model.connection.value === "connected";
   const offered = model.data.capabilities.value.includes("thread.settings");
   const enabled = !readOnly && connected && offered;
-  const unavailable = connected ? offered ? undefined : t("threadSettings.unavailable") : t("activity.actionDisconnected");
+  // A lost connection is named once by the status bar: rows keep their values and boxes, blocked by it (#603).
+  const unavailable = connected && !offered ? t("threadSettings.unavailable") : undefined;
+  const lost = connected ? undefined : { edit: true, by: "connection" } as const;
   // The title is a summary fact: read it from the canonical row, as the header does, when the row is present.
   const summaryTitle = model.rowById.value.get(details.thread_id)?.summary.title;
   const [title, cwd, connection, chosenModel, effort, maxTokens, compactAt, compactPercent, maxChars, spill] = rows(details, saved, summaryTitle ?? saved.title);
-  const options = { model, details, saved, action, enabled, unavailable, highlight };
+  const options = { model, details, saved, action, enabled, unavailable, connected, highlight };
   const directory = useThreadSetting({ ...options, row: cwd, cwdSupported });
   const tokens = useThreadSetting({ ...options, row: maxTokens });
   const threshold = useThreadSetting({ ...options, row: compactAt });
@@ -79,7 +81,7 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
   const summary = useThreadSetting({ ...options, row: maxChars });
   const spillover = useThreadSetting({ ...options, row: spill });
   const routed = (row: Row<RoutedThreadSetting>): PropertyRowSpec => ({
-    family: "property", id: row.field, label: t(row.label), settingId: settingId(row.field), highlighted: highlight === row.field,
+    family: "property", id: row.field, label: t(row.label), settingId: settingId(row.field), highlighted: highlight === row.field, sharedBlocker: lost,
     value: { kind: "scope", name: (typeof row.own === "string" && row.own) || t(row.field === "title" ? "threadSettings.automatic" : "config.notSet") },
     editor: { kind: "update", label: t("threadSettings.changeNamed", { field: t(row.label) }), disabled: !enabled || !onChangeOwner, open: () => { if (enabled) onChangeOwner?.(row.field); } },
   });
@@ -96,7 +98,7 @@ export function ThreadSettingsPanel(props: Parameters<typeof useThreadSettingsPa
   return <><Section {...section} /><SettingPathPicker picker={picker} /></>;
 }
 
-function useThreadSetting({ model, row, details, saved, action, enabled, unavailable, cwdSupported, highlight }: { model: ThreadSettingsModel; row: Row<InlineField>; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; enabled: boolean; unavailable?: string; cwdSupported?: boolean; highlight?: FieldName | "instructions" }): { spec: PropertyRowSpec; picker?: SettingPathPick } {
+function useThreadSetting({ model, row, details, saved, action, enabled, unavailable, connected, cwdSupported, highlight }: { model: ThreadSettingsModel; row: Row<InlineField>; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; enabled: boolean; unavailable?: string; connected: boolean; cwdSupported?: boolean; highlight?: FieldName | "instructions" }): { spec: PropertyRowSpec; picker?: SettingPathPick } {
   const thread = details.thread_id;
   const t = model.t.value;
   const label = t(row.label);
@@ -174,7 +176,7 @@ function useThreadSetting({ model, row, details, saved, action, enabled, unavail
     : pathField && typeof shown === "string" && shown ? { kind: "path", path: shown }
     : { kind: "scope", name: displayed };
   const spec: PropertyRowSpec = { family: "property", id: row.field, label, settingId: settingId(row.field), highlighted: highlight === row.field, value,
-    sharedBlocker: busy ? { edit: !cwdReadOnly, undo: !!undoValue } : undefined,
+    sharedBlocker: busy ? { edit: !cwdReadOnly, undo: !!undoValue } : connected ? undefined : { edit: !cwdReadOnly, undo: !!undoValue, by: "connection" },
     help: cwdReadOnly ? { id: `${settingId(row.field)}-help`, text: t("agentConnection.cwdUnsupported") } : undefined,
     feedback: busy || error || saved ? { kind: error ? "error" : "status", message: busy ? t("common.loading") : error ?? t("config.applyNow"),
       undo: undoValue ? { disabled: !enabled || busy, reason: disabledReason, run: () => void save(wireValue(undoValue.previous)) } : undefined } : undefined,

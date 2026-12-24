@@ -292,11 +292,12 @@ describe("on-the-spot config settings", () => {
 it("gives the config Settings sections one state for every read: no cut is never ready or empty (#558 step 11)", () => {
   const facts = {} as NonNullable<Parameters<typeof configSubjectState>[0]["value"]>;
   const error = { kind: "owner", code: "internal", message: "read failed" } as NonNullable<Parameters<typeof configSubjectState>[0]["error"]>;
-  // [canEdit, loading, cut, error] -> state. Without the capability nothing reads config; a read that ended with no cut is failed.
+  // [canEdit, loading, cut, error] -> state. Without the capability nothing reads config; a read that ended with no cut is
+  // failed, and stays failed when the connection (and with it the capability) is lost afterwards (#603).
   const table: [boolean, boolean, boolean, boolean, string][] = [
     [true, true, false, false, "loading"], [true, true, false, true, "failed"], [true, false, false, false, "failed"], [true, false, false, true, "failed"],
     [true, true, true, false, "ready"], [true, false, true, false, "ready"], [true, true, true, true, "stale"], [true, false, true, true, "stale"],
-    [false, true, false, false, "unavailable"], [false, false, false, false, "unavailable"], [false, true, false, true, "unavailable"], [false, false, false, true, "unavailable"],
+    [false, true, false, false, "unavailable"], [false, false, false, false, "unavailable"], [false, true, false, true, "failed"], [false, false, false, true, "failed"],
     [false, false, true, false, "ready"], [false, true, true, false, "ready"], [false, false, true, true, "stale"], [false, true, true, true, "stale"],
   ];
   for (const [canEdit, loading, cut, failed, state] of table)
