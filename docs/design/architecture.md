@@ -825,25 +825,36 @@ exact only when the last read reached the end of Core's list within the bound
 (`complete`); otherwise it is shown as `N+`. Core has no cross-Thread total of
 human duties, so no larger number is claimed.
 
-A Decisions handoff keeps one exact request for the lifetime of its Inbox route.
+A Decisions handoff keeps one exact request while it is on the Inbox screen.
 HumanInbox projects the accepted human question from its page or the asking
 Thread's accepted sent-request row. If the Inbox prefix does not contain it,
 an exact `message.get` must confirm the same asking Thread and request ID,
 the saved `human` recipient, and a pending reply before the editor can open.
 This does not append a row, change coverage, or advance a cursor. A bare route
 carries no handoff and can only resolve against the ordinary accepted page.
-Changing route or moving to another data directory retires the handoff and
-cancels its outstanding read. A disconnect or a new owner instance of the same
-data directory only cancels the read: the question and its half-written answer
-stay, and no action on that question is allowed (`questionActable`: the list's
-`canAct` and the question's own confirmation) until the new owner's exact read
-confirms it again (Studio issue 602). Only a definite answer removes a question
-already shown: answered, withdrawn or not found. Any other failure of that read
-keeps the question, its text and the blocked state, and shows the failure with
-Retry after that question's card; it blocks only that question, and the card is
-`aria-busy` only while its read runs. Retry or the next list hint reads it
-again; there is no timer and no own retry. The question's Thread is held with
-the rows of the loaded pages, so its name stays.
+One exact read per question, owned by the question, not by the screen (Studio
+issue 602, decisions 8028744707 and 8028885890): HumanInbox holds a question's
+item and its running read by ID while it is on screen, being sent, or waiting
+after a reply, and one function starts the read. It runs when the question is
+not closed, no accepted row lists it, and it waits or is on screen without the
+current owner's confirmation; a running read is kept. Retry, coming back, a
+list hint, an owner change and a reply's partial page all call it. Pending: its
+item is current and its wait ends, keeping the failure of the last press. Any
+other definite answer, or not found: the question closes with its draft, and on
+screen says it is unavailable. Any other failure keeps item, draft and wait; on
+screen with that failure and Retry after its card, blocked; off screen the next
+accepted page, reconnect or coming back asks again. A late result (another
+scope, or a read the reply, a close or a listing cancelled) is dropped, so a
+pending answer after the owner's terminal fact reopens nothing. Leaving the
+screen stops showing the question and cancels its read only when it is not
+being sent and does not wait; any Inbox route with its ID (link, Back) shows a
+held question again. The first opening shows Reading; once shown, or after its
+first read failed, a question keeps its item on screen. A disconnect or a new
+owner instance of the same data directory cancels the reads and marks the shown
+question unconfirmed (`questionActable`: the list's `canAct` and the question's
+own confirmation) until the new owner confirms it again; another data directory
+retires everything. There is no timer and no own retry. The question's Thread
+is held with the rows of the loaded pages, so its name stays.
 An answer is the draft of its question (Studio issue 602, decisions 8019942866
 and 8027030980). Core saves a reply and delivers it in one transaction, so
 pressing Answer again can never deliver twice; withdraw is the same. A refusal
@@ -862,14 +873,20 @@ flight; after its reply, whatever came back, the question waits: blocked with
 its draft kept and editable, and the failure of that press on its card (none if
 accepted). The reply starts a read with the page run's `replace` (the
 depth-keeping `rereadKept`), which cancels any read that began before it, so
-the next accepted read began after the reply, and it decides. A page that lists
-the question frees it, keeping the failure; a complete page without it, the
-question's own exact read proving it gone, or the owner's terminal named fact
-closes it with its draft. A partial page without it proves nothing: its exact
-read decides. Show more proves only the rows it brings, and a pending fact frees
-nothing. A failed read, a lost connection, a restart, or leaving the list and
-coming back leave the question waiting; coming back reads again if a question
-waits. There is no counter, no timer and no late-result rule.
+the next accepted read began after the reply, and it decides. A read proves
+only the rows it brought (`AcceptedRead.brought`): one that brings the question
+frees it, keeping the failure; only an accepted complete first page closes a
+question by absence, and the question's own exact read proving it gone or the
+owner's terminal named fact closes it with its draft, also while it is being
+sent (the reply then finds nothing to wait for). Absence says nothing about a
+question being sent. A partial first page without it proves nothing: its exact
+read decides. A pending fact frees nothing. While the list's read has failed,
+Show more is blocked and names that failure, so neither its old rows nor its
+success can stand in for Retry. A failed read, a lost connection, a restart, or
+leaving the list and coming back leave the question waiting; coming back reads
+again if a question waits. The card names "current action" only while the
+press or the read that decides runs; otherwise the connection status, the
+list's failure, or the question's own failure. There is no counter and no timer.
 The enrolled Inbox follows the same rule, because the remote Core accepts one
 reply per question too: one draft per question, kept while the remote is
 unreachable (the question stays on the screen, blocked; a failed remote wait
@@ -877,9 +894,12 @@ does not rebuild its page run) and when the remote Core restarts under the same
 grant; it goes when the remote's page says the question is closed (a complete
 page no longer holds it, or a terminal named fact), or with another enrollment.
 A reply belongs to the owner and grant it was sent under. Whatever the bridge
-answers (`answered`, `stale`, `refused`, `not_sent`, `unconfirmed`), the
-question waits for the next read, as above; a partial page without it keeps
-its draft off screen until a page lists it or a complete page lacks it.
+answers (`answered`, `refused`, `not_sent`, `unconfirmed`; its `stale` means the
+press was not delivered and shows as `not_sent`), the question waits for the
+next read, as above; a partial page without it keeps its draft off screen until
+a read brings it or a complete first page lacks it. Text over the remote's size
+is kept; Send is blocked with `inbox.answerTooLong`. A blocked card points
+at the group's state mark in its heading (#608).
 A newer accepted complete human list that excludes the request also retires
 it; pending, failed, or partial list reads cannot establish absence.
 

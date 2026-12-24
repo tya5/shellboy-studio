@@ -107,10 +107,10 @@ it("blocks the list Retry on a lost connection", () => {
 
 // Studio issue 602: the answer is the question's draft. A send, and the wait for the read after its reply, block the
 // actions, never the editing; a failure shows under the same draft; there is no held answer, no Try again and no Discard.
-it.each([["sending", { sending: "answer" as const }], ["waiting", { waiting: true as const }]] as const)(
-  "shows the question's draft, blocks only its actions while %s, and shows a failure under the same draft", (_, blocking) => {
+it.each([["sending", { sending: "answer" as const }, false], ["waiting for the read that decides it", { waiting: true as const }, true]] as const)(
+  "shows the question's draft, blocks only its actions while %s, and shows a failure under the same draft", (_, blocking, reading) => {
   const onIntent = vi.fn(), editDraft = vi.fn(() => true);
-  const view = { ...empty, human: humanPage([question]), local: visible({}, question.id), editDraft, drafts: new Map([[question.id, { text: "kept draft" }]]) };
+  const view = { ...empty, human: { ...humanPage([question]), loading: reading }, local: visible({}, question.id), editDraft, drafts: new Map([[question.id, { text: "kept draft" }]]) };
   const root = draw({ ...view, actions: new Map([[question.id, blocking]]) }, onIntent);
   const box = root.querySelector("textarea")!;
   expect([box.value, box.disabled]).toEqual(["kept draft", false]);
@@ -129,6 +129,29 @@ it.each([["sending", { sending: "answer" as const }], ["waiting", { waiting: tru
   expect(root.querySelector('.q [role="alert"]')?.textContent).toBe(t("inbox.answerFailed", { message: failed.message }));
   expect(button(root, t("inbox.answerResume"))!.hasAttribute("aria-disabled")).toBe(false);
   for (const gone of [t("branches.tryAgain"), t("composer.discard"), t("composer.checkReceipt")]) expect(button(root, gone)).toBeUndefined();
+});
+
+// Studio issue 602, decision 8028744707 point 4: a waiting question whose deciding read is not running gives the true
+// reason, never "current action": the lost connection, then the list's failure.
+it("names the connection or the list's failure, not the current action, on a waiting question with no read running", () => {
+  const view = { ...empty, local: visible({}, question.id), actions: new Map([[question.id, { waiting: true as const }]]),
+    editDraft: () => true, drafts: new Map([[question.id, { text: "kept draft" }]]) };
+  const failed = draw({ ...view, human: { ...humanPage([question]), error } });
+  const answer = () => button(failed, t("inbox.answerResume"))!;
+  expect(answer().getAttribute("aria-disabled")).toBe("true");
+  expect(failed.textContent).not.toContain(t("activity.actionPending"));
+  expect(failed.querySelector(`[id="${answer().getAttribute("aria-describedby")}"]`)?.textContent).toContain(t("inbox.refreshFailed"));
+  draw({ ...view, human: { ...humanPage([question]), connected: false } });
+  expect(answer().getAttribute("aria-describedby")).toBe(CONNECTION_STATUS_ID);
+  expect(failed.textContent).not.toContain(t("activity.actionPending"));
+});
+
+// Show more after a failed read waits for the list's Retry, named by that failure (decision 8028885890 point 2).
+it("blocks Show more by the list's failure", () => {
+  const root = draw({ ...empty, human: { ...humanPage([question], false), error, hasMore: true, moreBlocked: "failed" } });
+  const more = button(root, t("inbox.more"))!;
+  expect(more.getAttribute("aria-disabled")).toBe("true");
+  expect(root.querySelector(`[id="${more.getAttribute("aria-describedby")}"]`)?.textContent).toContain(t("inbox.refreshFailed"));
 });
 
 // Decision bdb68b95: an edit refused at the drafts' bound leaves the box as it was, with the line on that card until an

@@ -36,7 +36,7 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "designs/console/screens/Branches.tsx": [1, "first load of the family"],
   "designs/console/screens/Conversation.tsx": [15, "body/output reads (incl. destructured shell output `loading`, and a delegated tool's saved-result body read, Studio #571); first load through panelReadStatus"],
   "designs/console/screens/EnrolledInbox.tsx": [2, "first load (`!loaded`)"],
-  "designs/console/screens/Inbox.tsx": [4, "first load (`!loaded`)"],
+  "designs/console/screens/Inbox.tsx": [5, "first load (`!loaded`); a waiting question names the current action only while the read that decides it runs (Studio #602)"],
   "designs/console/screens/LargeThreads.tsx": [3, "own `stale`: the list changed since a manual cut; destructured `loading` is the explicit manual page read (hints only set `stale`)"],
   "designs/console/screens/OwnerSwitch.tsx": [1, "approved RemoteThreadList Reload blocker; the list's state comes from panelPageState"],
   "designs/console/screens/Resources.tsx": [8, "first load (no read time) and Retry after a failure; Head destructures that `loading`"],
