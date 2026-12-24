@@ -1,11 +1,11 @@
 import type { ThreadActions } from "../../../../../ui-core/src/branching";
-import { useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { useContext, useLayoutEffect, useMemo, useState } from "preact/hooks";
 import { rowsOf } from "../../../../../ui-core/src/threads";
 import { errorMessage, type AppModel } from "../../../../../ui-core/src";
 import { ParentCandidates } from "../../../../../ui-core/src/parent-candidates";
 import { pageContinuationBlock } from "../../../../../data/src/page-run";
 import { Button } from "../Button";
-import { continuationControl } from "../../connection-status";
+import { ConnectionStatus, control, pageBlock, running } from "../../connection-status";
 import { Field } from "../Field";
 import { LoadingRows } from "../LoadingRows";
 import { Notice } from "../Notice";
@@ -14,6 +14,7 @@ import { Picker, PickerOption } from "../Picker";
 /** Shared Thread parent picker for the conversation header and sidebar row menus. */
 export function ThreadMovePicker({ model, actions: org, opener, fallback }: { model: AppModel; actions: ThreadActions; opener: () => HTMLElement | null; fallback: () => HTMLElement | null }) {
   const t = model.t.value;
+  const connectionStatus = useContext(ConnectionStatus);
   const move = org.move.value;
   const [filter, setFilter] = useState("");
   const [choice, setChoice] = useState<{ id: string; title: string }>();
@@ -34,7 +35,7 @@ export function ThreadMovePicker({ model, actions: org, opener, fallback }: { mo
       <p class="muted caption">{t("org.previewNote")}</p>
       {move.kind === "refused" ? <Notice tone="bad">{t("org.moveRefused", { message: move.message })}</Notice> : null}
     </>,
-    actions: move.kind === "moved" || move.kind === "refused" ? undefined : <Button variant="primary" busy={move.kind === "moving" ? t("activity.actionPending") : undefined} onClick={() => void org.confirmMove(move)}>{t("org.confirmMove")}</Button>,
+    actions: move.kind === "moved" || move.kind === "refused" ? undefined : <Button variant="primary" state={move.kind === "moving" ? running(t("activity.actionPending")) : undefined} onClick={() => void org.confirmMove(move)}>{t("org.confirmMove")}</Button>,
   };
   return <Picker title={t("org.moveTitle", { title })} cancelLabel={t(move.kind === "moved" ? "common.close" : "thread.deleteCancel")}
     chooseLabel={t("picker.choose")} chooseDisabled={parent === undefined || (move.kind === "picking" && parent !== "" && parent === move.parentId)}
@@ -46,5 +47,5 @@ export function ThreadMovePicker({ model, actions: org, opener, fallback }: { mo
       {page.items.map(row => row.thread_id === move.threadId ? null : <PickerOption key={row.thread_id} title={row.title} result disabled={move.kind === "picking" && move.parentId === row.thread_id} selected={parent === row.thread_id} onSelect={() => setChoice({ id: row.thread_id, title: row.title })} />)}
       {page.loading && !page.loaded ? <LoadingRows label={t("common.loadingRows")} /> : null}
       {page.error ? <Notice tone="bad" actions={<Button variant="retry" onClick={() => candidates.retry()}>{t("action.retry")}</Button>}>{t("common.readError", { message: errorMessage(page.error) })}</Notice>
-        : page.cursor !== undefined ? <Button variant="list-action" {...continuationControl(pageContinuationBlock(page), t("common.loadingRows"), undefined)} onClick={() => candidates.more()}>{t("threads.more")}</Button> : null}</>} />;
+        : page.cursor !== undefined ? <Button variant="list-action" {...control(pageBlock(pageContinuationBlock(page), t("common.loadingRows")), connectionStatus)} onClick={() => candidates.more()}>{t("threads.more")}</Button> : null}</>} />;
 }

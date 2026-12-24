@@ -1,6 +1,7 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { Button } from "../Button";
+import { type Control } from "../../connection-status";
 
 /** A lane's drawing column and its colour slot (one of the three chart tokens). */
 export interface LaneMark { column: number; tone: number }
@@ -26,7 +27,7 @@ export interface LaneRowView {
   /** Below the point: which lanes split off here. */
   note?: ComponentChildren;
   /** A collapsed run: its words, and "Show more" when it can open. */
-  run?: { text: ComponentChildren; action?: ComponentChildren; onOpen?: () => void; /** The pending words while its rows are read (Button `busy`). */ busy?: string; disabled?: boolean; disabledReason?: string; label?: string };
+  run?: { text: ComponentChildren; action?: ComponentChildren; onOpen?: () => void; /** Running while its rows are read; a reason while it cannot open (Studio issue 624). */ control: Control; label?: string };
   /** A rewind preview would take this row off its lane. */
   leaving?: boolean;
   leavingNote?: ComponentChildren;
@@ -103,7 +104,7 @@ export function BranchLanes({ label, columns, rows, selected, onSelect, actions,
           {row.leaving && row.leavingNote ? <span class="lanes-leaves caption">{row.leavingNote}</span> : null}
           {row.run
             ? row.run.onOpen
-              ? <Button variant="list-action" class="lanes-run" busy={row.run.busy} aria-label={row.run.label} disabled={row.run.disabled} reasonSlot disabledReason={row.run.disabledReason} onClick={row.run.onOpen}><span class="lanes-run-text">{row.run.text}</span>{row.run.action ? <span class="lanes-run-action">{row.run.action}</span> : null}</Button>
+              ? <Button variant="list-action" class="lanes-run" {...row.run.control} aria-label={row.run.label} reasonSlot onClick={row.run.onOpen}><span class="lanes-run-text">{row.run.text}</span>{row.run.action ? <span class="lanes-run-action">{row.run.action}</span> : null}</Button>
               : <span class="lanes-run"><span class="lanes-run-text">{row.run.text}</span>{row.run.action ? <span class="lanes-run-action">{row.run.action}</span> : null}</span>
             : <button type="button" class="lanes-point" aria-expanded={isSelected} onClick={() => onSelect(row.key)}>
               <span class="lanes-text">{row.pending ? <span class="lanes-pending" aria-hidden="true" /> : <>{row.who ? <b class="lanes-who">{row.who}</b> : null}{row.who ? " " : null}{row.text}</>}</span>

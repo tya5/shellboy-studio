@@ -4,6 +4,7 @@ import { isImeKeydown } from "../../../../../ui-core/src";
 import { Button, IconButton } from "../Button";
 import { MultilineField } from "../Field";
 import { WorkSheet } from "../WorkSheet";
+import { running, UNAVAILABLE } from "../../connection-status";
 
 /** One image the viewer can show. `path` names a local file; only such images take area notes. */
 export type ViewerImage = { src: string; alt: string; path?: string };
@@ -60,6 +61,7 @@ export function ImageViewerOpener({ label, fill, onOpen, children }: { label: st
 export type ImageViewerLabels = {
   title: (n: number, total: number) => string; close: string; image: string; previous: string; next: string;
   zoomIn: string; zoomOut: string; fit: (zoom: number) => string; markArea: string; noteWhole: string; noteLabel: string; addNote: string; cancelNote: string;
+  /** The pending words while the note is added (Studio issue 624). */ pending: string;
 };
 
 type Drag = { pointer: number; anchor: Point };
@@ -165,24 +167,24 @@ export function ImageViewer({ images, index, onIndex, onClose, getReturnFocusTar
         <MultilineField label={labels.noteLabel} rows={2} value={note} onInput={event => setNote(event.currentTarget.value)} />
         <div class="image-viewer-note-actions">
           <Button variant="ghost" onClick={cancelNote}>{labels.cancelNote}</Button>
-          <Button variant="primary" type="submit" disabled={!note.trim() || saving}>{labels.addNote}</Button>
+          <Button variant="primary" type="submit" state={saving ? running(labels.pending) : !note.trim() ? UNAVAILABLE : undefined}>{labels.addNote}</Button>
         </div>
       </form> : null}
       <div class="image-viewer-tools">
         <div class="image-viewer-group">
-          <IconButton buttonRef={previous} glyph="viewer.previous" label={labels.previous} disabled={current === 0} onClick={() => go(current - 1)} />
-          <IconButton buttonRef={next} glyph="viewer.next" label={labels.next} disabled={current >= count - 1} onClick={() => go(current + 1)} />
+          <IconButton buttonRef={previous} glyph="viewer.previous" label={labels.previous} state={current === 0 ? UNAVAILABLE : undefined} onClick={() => go(current - 1)} />
+          <IconButton buttonRef={next} glyph="viewer.next" label={labels.next} state={current >= count - 1 ? UNAVAILABLE : undefined} onClick={() => go(current + 1)} />
         </div>
         <div class="image-viewer-group">
-          <IconButton glyph="viewer.zoomOut" label={labels.zoomOut} disabled={zoom <= 1 || marking} onClick={() => setZoom(Math.max(1, zoom - ZOOM_STEP))} />
-          <Button variant="plain" aria-label={labels.fit(Math.round(zoom * 100))} disabled={marking} onClick={() => setZoom(1)}><span class="image-viewer-zoom">{Math.round(zoom * 100)}%</span></Button>
-          <IconButton glyph="viewer.zoomIn" label={labels.zoomIn} disabled={zoom >= ZOOM_MAX || marking} onClick={() => setZoom(Math.min(ZOOM_MAX, zoom + ZOOM_STEP))} />
+          <IconButton glyph="viewer.zoomOut" label={labels.zoomOut} state={zoom <= 1 || marking ? UNAVAILABLE : undefined} onClick={() => setZoom(Math.max(1, zoom - ZOOM_STEP))} />
+          <Button variant="plain" aria-label={labels.fit(Math.round(zoom * 100))} state={marking ? UNAVAILABLE : undefined} onClick={() => setZoom(1)}><span class="image-viewer-zoom">{Math.round(zoom * 100)}%</span></Button>
+          <IconButton glyph="viewer.zoomIn" label={labels.zoomIn} state={zoom >= ZOOM_MAX || marking ? UNAVAILABLE : undefined} onClick={() => setZoom(Math.min(ZOOM_MAX, zoom + ZOOM_STEP))} />
         </div>
         <div class="image-viewer-group">
-          <Button variant="plain" buttonRef={markButton} aria-pressed={marking} disabled={!markable} onClick={() => {
+          <Button variant="plain" buttonRef={markButton} aria-pressed={marking} state={!markable ? UNAVAILABLE : undefined} onClick={() => {
             setMarking(!marking); setBox(undefined); setNote(""); setZoom(1);
           }}>{labels.markArea}</Button>
-          <Button variant="ghost" disabled={!markable} onClick={() => { setMarking(false); setZoom(1); setNote(""); setBox(WHOLE_IMAGE); }}>{labels.noteWhole}</Button>
+          <Button variant="ghost" state={!markable ? UNAVAILABLE : undefined} onClick={() => { setMarking(false); setZoom(1); setNote(""); setBox(WHOLE_IMAGE); }}>{labels.noteWhole}</Button>
         </div>
       </div>
     </div> : null}

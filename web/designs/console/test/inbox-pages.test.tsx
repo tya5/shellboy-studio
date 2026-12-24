@@ -11,7 +11,7 @@ import { pendingReply, respondAsOwner, settle, summary } from "../../../data/tes
 import type { DesignContext, Prefs, AppModel } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
-import { accessibleDescription } from "./fixtures/accessible-name";
+import { accessibleDescription, buttonAccessibleName } from "./fixtures/accessible-name";
 
 let host: HTMLElement | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; });
@@ -27,7 +27,7 @@ const questions = (n: number, thread = "lead") => Array.from({ length: n }, (_, 
 const buttons = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>("button")];
 const rows = (el: HTMLElement) => recipients(el).flatMap(group => buttons(group).filter(b => /Question \d+|Far question/.test(b.textContent ?? "")));
 const badge = (el: HTMLElement) => el.querySelector("a[href='#/inbox'] [data-count-badge]");
-const moreButton = (el: HTMLElement, model: AppModel) => [...el.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === model.t.value("inbox.more"));
+const moreButton = (el: HTMLElement, model: AppModel) => [...el.querySelectorAll<HTMLButtonElement>("button")].find(b => buttonAccessibleName(b) === model.t.value("inbox.more"));
 const humanReads = (calls: { command: string; args?: unknown }[]) => calls.filter(c => c.command === "message.list" && (c.args as { to?: string }).to === "human");
 
 // Test 2 (Studio issue 558 design §4): the nav badge and the "You" divider show one fact, the human page cut (#308),
@@ -323,7 +323,7 @@ describe("the Inbox over a disconnect and a Core restart", () => {
   it.each(["i1", "i2"])("keeps the draft and its failure over a Core restart as %s, blocks Answer until the first page confirms the question, then sends once per press (Studio issue 602)", async instance => {
     const { model, t, db, el, box } = await open();
     try {
-      const answer = () => buttons(el).find(b => b.textContent?.trim() === model.t.value("inbox.answerResume"))!;
+      const answer = () => buttons(el).find(b => buttonAccessibleName(b) === model.t.value("inbox.answerResume"))!;
       const replies = () => t.calls("message.reply").length;
       // The answer goes out, Core announces it, and the connection drops before the outcome: the question keeps its draft.
       act(() => { answer().click(); });

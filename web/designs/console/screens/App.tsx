@@ -15,7 +15,7 @@ import { useComputed, useSignal } from "@preact/signals";
 import { type ComponentChildren, type ComponentProps, type ComponentType, type RefObject } from "preact";
 import { visibleFocusTarget } from "../system/focus";
 import { AppConnectionFooter, AppQuit, AppStartupChrome, CONNECTION_STATUS_ID, type BandNoticeView } from "./AppConnection";
-import { ConnectionStatus } from "../system/connection-status";
+import { ConnectionStatus, type ControlState, running } from "../system/connection-status";
 import { bandNotice, isDatabaseStage, projectAppConnection, runQuit, transitionAppConnection, type AppConnectionState } from "./app-connection-state";
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { sidebarAge, useClockPane } from "./clock-display";
@@ -61,6 +61,7 @@ import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { layoutWidthStyle, shellWidths, type ShellFacts } from "../system/layout";
 import { ownerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
 import { panelPageState } from "../../../ui-core/src/accepted-page";
+import type { Translate } from "../../../ui-core/src/i18n";
 
 const SEARCH_DEBOUNCE_MS = 200;
 // Every sidebar scope reserves one tag filter for the Pinned band.
@@ -533,10 +534,10 @@ function AppThreadList({ sidebar }: { sidebar: AppSidebarFacts }) {
             onFold={add => setFold("sidebarClosedBands", group.key, add)}
             rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={model.sidebarRow} scope={model.data} instance={instance} requestPage={({ parent, archiveMode }, action) => model.data.loadMoreParentChildren(model.data.threadContext(parent), archiveMode, action)} node={node} renderRow={renderRow} labels={{ loaded: t("sidebar.childrenLoaded"), loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
             continuation={open && group.key !== "pins" && (pages.action === "more" || pages.action === "refresh" || pages.action === "retry") ? <div class="side-note">
-              <Button variant={pages.action === "more" ? "list-action" : pages.action === "retry" ? "retry" : "ghost"} busy={pages.actionBusy ? t("common.loadingRows") : undefined} onClick={() => {
+              {continuation(pages.action, pages.actionBusy ? running(t("common.loadingRows")) : undefined, () => {
                 const action = pages.action;
                 if (action === "more" || action === "refresh" || action === "retry") void model.data.readThreadListAction(group.key === "archive" ? "archive" : "main", action);
-              }}>{t(pages.action === "more" ? "threads.more" : pages.action === "retry" ? "action.retry" : "common.refresh")}</Button></div> : null} />;
+              }, t)}</div> : null} />;
         })}
       </div>
       <AppSidebarListStatus loading={!list.loaded && list.loading} empty={panelPageState(list, false) === "empty"} filtered={!!(query || activeFilters.length)} t={t} />
@@ -632,5 +633,14 @@ function appBandNotice(context: DesignContext, model: AppModel, actions: AppMode
     case "release": return { fact, dismiss: () => context.updatePrefs(() => ({ dismissedRelease: fact.version })) };
     case "setup": return { fact, details: <SetupWarning t={t} warning={fact.text} dataDir={model.data.dataDir.value} log={launcher?.studio_log} /> };
     case "diagnostic": return { fact, details: <SetupWarning t={t} title={t("desktop.failure.diagnostic")} warning={fact.text} dataDir={model.data.dataDir.value} log={launcher?.studio_log} /> };
+  }
+}
+
+/** The sidebar list's next read: each action is one decision of its form and its label (Studio issue 624). */
+function continuation(action: "more" | "refresh" | "retry", state: ControlState | undefined, run: () => void, t: Translate) {
+  switch (action) {
+    case "more": return <Button variant="list-action" state={state} onClick={run}>{t("threads.more")}</Button>;
+    case "retry": return <Button variant="retry" state={state} onClick={run}>{t("action.retry")}</Button>;
+    case "refresh": return <Button variant="ghost" state={state} onClick={run}>{t("common.refresh")}</Button>;
   }
 }

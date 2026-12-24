@@ -13,6 +13,7 @@ import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { Notice } from "../system/components/Notice";
 import { canConfirm, indexPreview, matchesEvidence, StorageReviewSession, type Attempt, type PreviewRequest, type ReviewAction } from "./storage-review-state";
 import { ownerScope, peekOwnerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
+import { ACTION_PENDING, running, UNAVAILABLE } from "../system/connection-status";
 
 function amount(t: Translate, n: unknown): string {
   return typeof n === "number" && Number.isFinite(n) && n >= 0 ? formatBytes(n) : t("storage.cleanupUnknown");
@@ -198,9 +199,9 @@ export function StorageIndexReviewView({ port, catalogue }: { port: ReviewPort; 
     {catalogue.error && <Notice tone="bad">{catalogue.error.message}</Notice>}
     {facts && <>
       {facts.truncated || facts.spaces.length < facts.spacesTotal ? <p>{t("storage.cleanupIndexPartial")}</p> : spaces.length === 0 && <p>{t("storage.cleanupNoIndexes")}</p>}
-      {spaces.map(space => <Button key={space.id} variant="plain" aria-pressed={current?.request.action.kind === "remove" && current.request.action.space === space.id} disabled={!!attempt} onClick={() => select({ kind: "remove", space: space.id })}>{space.model ? `${space.model} (${space.id})` : space.id}</Button>)}
-      <Button variant="ghost" disabled={!!attempt} onClick={() => select({ kind: "run" })}>{t("storage.cleanupIndexShrink")}</Button>
-      <Button variant="ghost" disabled={!!attempt} onClick={() => select({ kind: "revert" })}>{t("storage.cleanupIndexRevert")}</Button>
+      {spaces.map(space => <Button key={space.id} variant="plain" aria-pressed={current?.request.action.kind === "remove" && current.request.action.space === space.id} state={attempt ? running(t(ACTION_PENDING)) : undefined} onClick={() => select({ kind: "remove", space: space.id })}>{space.model ? `${space.model} (${space.id})` : space.id}</Button>)}
+      <Button variant="ghost" state={attempt ? running(t(ACTION_PENDING)) : undefined} onClick={() => select({ kind: "run" })}>{t("storage.cleanupIndexShrink")}</Button>
+      <Button variant="ghost" state={attempt ? running(t(ACTION_PENDING)) : undefined} onClick={() => select({ kind: "revert" })}>{t("storage.cleanupIndexRevert")}</Button>
     </>}
     {review && !current && <Notice tone="wait">{t("storage.cleanupPreviewExpired")}</Notice>}
     {current && !preview && <p role="status">{t("common.loading")}</p>}
@@ -215,7 +216,7 @@ export function StorageIndexReviewView({ port, catalogue }: { port: ReviewPort; 
             <p>{t(v.requeue ? `storage.cleanupRequeue.${v.requeue}` : "storage.cleanupRequeueUnknown")}</p>
           </>}
         </>}
-      <Button {...focus} variant="stop-confirm" disabled={!allowed} onClick={() => submit(port, current.request, catalogue, "apply")}>{t(v.kind === "remove" ? "storage.cleanupIndexConfirm" : v.kind === "revert" ? "storage.cleanupIndexConfirmRevert" : "storage.cleanupIndexConfirmShrink")}</Button>
+      <Button {...focus} variant="stop-confirm" state={!allowed ? UNAVAILABLE : undefined} onClick={() => submit(port, current.request, catalogue, "apply")}>{t(v.kind === "remove" ? "storage.cleanupIndexConfirm" : v.kind === "revert" ? "storage.cleanupIndexConfirmRevert" : "storage.cleanupIndexConfirmShrink")}</Button>
       {cancelAllowed && <Button {...focus} variant="stop-confirm" onClick={() => submit(port, current.request, catalogue, "cancel")}>{t("storage.cleanupIndexCancel")}</Button>}
     </>}
     {receipt && (receipt.ok ? <p role="status">{t(receipt.value.kind === "remove" ? "storage.cleanupIndexQueued" : receipt.value.kind === "cancel" ? "storage.cleanupIndexCancelled" : "storage.cleanupIndexAccepted")}</p> : <Notice tone="bad">{receipt.error.message}</Notice>)}
@@ -262,7 +263,7 @@ export function StorageConsultForm({ t, enabled, scope, submit }: {
     void submit(goal).then(text => { if (text) setError({ scope, text }); });
   }}>
     <Field label={t("storage.cleanupGoal")} value={goal} maxLength={1000} onInput={event => setGoal(event.currentTarget.value)} />
-    <Button type="submit" variant="ghost" disabled={!enabled}>{t("storage.cleanupConsult")}</Button>
+    <Button type="submit" variant="ghost" state={!enabled ? UNAVAILABLE : undefined}>{t("storage.cleanupConsult")}</Button>
     {error?.scope === scope && <Notice tone="bad">{error.text}</Notice>}
   </form>;
 }

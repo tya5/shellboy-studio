@@ -2,8 +2,9 @@ import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import type { AppRequestSettlement } from "../../../../../ui-core/src/app-request";
 import { Button } from "../Button";
+import type { Control } from "../../connection-status";
 
-export function AppRequest({ title, requestLabel, cwdLabel, reviewLabel, previewLabel, sendLabel, prompt, busy, disabled, blockedReason, requestReason, folderReason, formatAccepted, folderField, defaultCwd, templates, templatesLabel, initialDraft, onSend }: { title: string; requestLabel: string; cwdLabel: string; reviewLabel: string; previewLabel: string; sendLabel: string; prompt: string; busy: boolean; disabled: boolean; blockedReason: string; requestReason: string; folderReason: string; formatAccepted: (thread: string) => string; folderField: (cwd: string, onChange: (cwd: string) => void) => ComponentChildren; defaultCwd: string; templates: readonly { id: string; title: string; draft: string }[]; templatesLabel: string; initialDraft: string; onSend: (text: string, cwd: string) => Promise<AppRequestSettlement> }) {
+export function AppRequest({ title, requestLabel, cwdLabel, reviewLabel, previewLabel, sendLabel, prompt, control, requestReason, folderReason, formatAccepted, folderField, defaultCwd, templates, templatesLabel, initialDraft, onSend }: { title: string; requestLabel: string; cwdLabel: string; reviewLabel: string; previewLabel: string; sendLabel: string; prompt: string; /** Send and Preview: the request runs, or the connection or an unconfirmed send blocks it (Studio issue 624). */ control: Control; requestReason: string; folderReason: string; formatAccepted: (thread: string) => string; folderField: (cwd: string, onChange: (cwd: string) => void) => ComponentChildren; defaultCwd: string; templates: readonly { id: string; title: string; draft: string }[]; templatesLabel: string; initialDraft: string; onSend: (text: string, cwd: string) => Promise<AppRequestSettlement> }) {
   const [draft, setDraft] = useState({ request: initialDraft, cwd: defaultCwd, review: false, revision: 0 });
   const [receipt, setReceipt] = useState<{ revision: number; result: AppRequestSettlement }>();
   const { request, cwd, review, revision } = draft;
@@ -19,15 +20,15 @@ export function AppRequest({ title, requestLabel, cwdLabel, reviewLabel, preview
   };
   const result = receipt?.result;
   const partial = result?.kind === "partial" && receipt?.revision === revision;
-  const blocked = disabled || busy || partial;
-  const blockedMessage = partial ? result.message : blockedReason;
+  // A partial result stands as the reason until the draft changes.
+  const standing = partial ? result.message : control.reason;
   return <section class="sect app-request"><h3>{title}</h3>
     <label>{requestLabel}<textarea rows={4} value={request} onInput={(e) => { edit({ request: e.currentTarget.value }); }} /></label>
     <div>{templatesLabel}<div class="app-templates">{templates.map((item) => <Button key={item.id} variant="ghost" onClick={() => { edit({ request: item.draft }); }}>{item.title}</Button>)}</div></div>
     <fieldset><legend>{cwdLabel}</legend>
       {folderField(cwd, value => edit({ cwd: value }))}
     </fieldset>
-    {review ? <><label>{previewLabel}<textarea rows={4} readOnly value={full} /></label><Button variant="primary" disabled={blocked} reasonSlot disabledReason={blockedMessage} onClick={() => void send()}>{sendLabel}</Button></> : <Button variant="primary" disabled={blocked || !request.trim() || !cwd.trim()} reasonSlot disabledReason={blocked ? blockedMessage : !request.trim() ? requestReason : folderReason} onClick={() => setDraft(current => ({ ...current, review: true }))}>{reviewLabel}</Button>}
+    {review ? <><label>{previewLabel}<textarea rows={4} readOnly value={full} /></label><Button variant="primary" state={control.state} reasonSlot reason={standing} onClick={() => void send()}>{sendLabel}</Button></> : <Button variant="primary" state={control.state} reasonSlot reason={standing ?? (!request.trim() ? requestReason : !cwd.trim() ? folderReason : undefined)} onClick={() => setDraft(current => ({ ...current, review: true }))}>{reviewLabel}</Button>}
     {result?.kind === "accepted" ? <div role="status">{formatAccepted(result.thread)}</div> : null}
     {result && "message" in result ? <div role="alert">{result.message}</div> : null}
   </section>;

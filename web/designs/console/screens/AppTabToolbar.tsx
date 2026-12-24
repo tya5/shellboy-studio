@@ -3,6 +3,7 @@ import type { AppModel, OpenApp } from "../../../ui-core/src";
 import { standalonePath } from "../../../ui-core/src/app-launch-route";
 import { Button, IconButton } from "../system/components/Button";
 import { PhoneSectionOpener } from "../system/components/SectionNav";
+import { running } from "../system/connection-status";
 
 export function AppTabToolbar({ model, tab }: { model: AppModel; tab: OpenApp }) {
   const t = model.t.value;
@@ -37,7 +38,7 @@ export function AppTabToolbar({ model, tab }: { model: AppModel; tab: OpenApp })
     {phoneOpener && <span class="secnav-leading" ref={leading}>{phoneOpener}</span>}<strong ref={title}>{text}</strong>
     {compact && <IconButton buttonRef={trigger} glyph="nav.more" label={t("apps.tabActions")} aria-expanded={open} onClick={() => setOpen(!open)} />}
     <div ref={actions} class={`apps-tab-actions${compact && !open ? " apps-tab-actions-closed" : ""}`}>
-      <Button variant="ghost" busy={tab.reloading ? t("activity.actionPending") : undefined} onClick={() => { if (compact) trigger.current?.focus(); setOpen(false); void model.apps.reload(tab.id); }}>{t("apps.reloadTab")}</Button>
+      <Button variant="ghost" state={tab.reloading ? running(t("activity.actionPending")) : undefined} onClick={() => { if (compact) trigger.current?.focus(); setOpen(false); void model.apps.reload(tab.id); }}>{t("apps.reloadTab")}</Button>
       {!tab.launchRefusal && <Button variant="ghost" href={standalonePath(tab)} target="_blank" rel="noopener" onClick={() => { if (compact) trigger.current?.focus(); setOpen(false); }}>{t("apps.openStandalone")}</Button>}
     </div>
   </div>;

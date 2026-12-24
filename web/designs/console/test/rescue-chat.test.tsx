@@ -11,13 +11,14 @@ import { FakeTransport, settle } from "../../../data/test/harness";
 import { ownSendRow } from "../../../ui-core/src/own-send-presentation";
 import { OWN_SEND_STATES, OWN_SEND_THREAD, heldRowOwnSend, shownOwnSend } from "./fixtures/own-send";
 import { transitionRescueChat as step, type RescueChatState, type RescueIntent } from "../screens/rescue-chat-state";
+import { buttonAccessibleName } from "./fixtures/accessible-name";
 
 const t = translator("en");
 const idle: RescueState = { starting: false, closing: false, session: null, thread: null, problem: null, totals: null, seed_problem: null };
 const active = { ...idle, session: "session-one", thread: "thread-one" };
 const refusing: CallReply = { ok: false, error: { kind: "bridge", code: "busy", message: "Rescue action refused" } };
 const intent = (state: RescueChatState, rescue: RescueState, intent: RescueIntent) => step(state, { type: "intent", rescue, intent });
-const button = (root: ParentNode, name: string) => [...root.querySelectorAll("button")].find(node => node.textContent === name);
+const button = (root: ParentNode, name: string) => [...root.querySelectorAll("button")].find(node => buttonAccessibleName(node) === name);
 let host: HTMLElement | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; });
 function draw(state: RescueState, options: Partial<RescueChatView> = {}, onIntent = vi.fn()) {

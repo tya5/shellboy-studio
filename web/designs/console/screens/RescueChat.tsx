@@ -5,6 +5,7 @@ import { Button } from "../system/components/Button";
 import { HelpChat, HelpChatArea } from "../system/components";
 import { Notice } from "../system/components/Notice";
 import { rescueChatOpen, type RescueChatState, type RescueIntent } from "./rescue-chat-state";
+import { running } from "../system/connection-status";
 
 export type RescueChatView = { t: AppModel["t"]["value"]; state: RescueState; mainReady: boolean; local: RescueChatState };
 
@@ -18,7 +19,7 @@ export function RescueChat({ view, onIntent, children }: { view: RescueChatView;
       {state.starting && <p role="status">{t("rescue.starting")}</p>}
       {state.seed_problem && <p role="status">{t(`rescue.seed.${state.seed_problem.kind}`, { reason: state.seed_problem.reason })}</p>}
       {children}
-      {state.session && <div><Button variant="ghost" busy={pending ? t("activity.actionPending") : undefined} onClick={() => onIntent("close")}>{t("rescue.close")}</Button></div>}
+      {state.session && <div><Button variant="ghost" state={pending ? running(t("activity.actionPending")) : undefined} onClick={() => onIntent("close")}>{t("rescue.close")}</Button></div>}
     </HelpChat>}
     {state.closing && <p role="status">{t("rescue.exporting")}</p>}
     {state.problem && state.problem !== local.dismissed && <Notice tone="bad" actions={

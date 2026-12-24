@@ -4,7 +4,6 @@ import { ByteSizeValue, ClockTimeValue, CountPhrase, CountValue, countFact, hidd
 import { AnalyticsTable } from "./analytics-table";
 import { displayPath, Elapsed, formatProperty, instructionState, valueNote } from "./values";
 import { renderSpeakerFacts } from "./speaker";
-import { Notice } from "../components/Notice";
 import { EffortControl } from "../components/ModelPicker/EffortControl";
 import { ConnectionModelBinding } from "../components/ModelPicker/ConnectionModelBinding";
 import { PairingQr } from "../components/PairingQr";
@@ -29,7 +28,7 @@ import { CopyButton } from "../components/CopyButton";
 import { LocationPath } from "../components/LocationPath";
 import { CompactionTable } from "./compaction-table";
 import { SectionLanguage } from "./language";
-import { ConnectionStatus, continuationControl, controlBlock } from "../connection-status";
+import { ACTION_PENDING, ConnectionStatus, type Control, control as controlOf, pageBlock, READY, running } from "../connection-status";
 import { SectionPage } from "./navigation";
 import { INDEX_CONTENT } from "./spec";
 import { StatusMark } from "../components/StatusMark";
@@ -119,9 +118,9 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     </>,
     // The action's name is its visible label, then the row's title (WCAG 2.5.3: the label comes first).
     afterActions: action ? <span data-row-text-action=""><Button variant="ghost" label={`${action.label} ${row.title}`} onClick={event => action.run(event.currentTarget)}>{action.label}</Button></span> : control && <span data-row-control={control.kind}>{control.kind === "switch"
-      ? <Switch hideStateLabel label={control.label} stateLabel={t(control.on ? "schedule.on" : "schedule.off")} checked={control.on} {...controlBlock(control, connectionStatus)} onChange={control.change} />
+      ? <Switch hideStateLabel label={control.label} stateLabel={t(control.on ? "schedule.on" : "schedule.off")} checked={control.on} {...controlOf(control.block, connectionStatus)} onChange={control.change} />
       : <Button tooltipSlot variant="ghost" icon actionTooltip={control.label} label={control.label}
-        {...controlBlock(control, connectionStatus)} onClick={event => control.run(event.currentTarget)}><Icon role={control.icon} size="small" /></Button>}</span>,
+        {...controlOf(control.block, connectionStatus)} onClick={event => control.run(event.currentTarget)}><Icon role={control.icon} size="small" /></Button>}</span>,
   };
 }
 
@@ -151,35 +150,46 @@ function ConnectionInput({ editor, label, t }: { editor: Extract<NonNullable<Pro
   </div>;
 }
 
+/**
+ * A control under the region's shared wait Notice `by` (Studio issue 590): unavailable, named by that Notice, unless its own
+ * action runs (running wins). The Notice says what a reason would say, so no reason is shown with it.
+ */
+function shared(own: Control, by: string | undefined): Control {
+  return by === undefined || own.state.kind === "running" ? own : { state: { kind: "unavailable", by } };
+}
+
 function PropertyEditor({ editor, label, value, t, blockedBy }: { blockedBy?: string; label: string; value: ComponentChildren; editor: NonNullable<PropertyRowSpec["editor"]>; t: Translate }) {
   const connectionStatus = useContext(ConnectionStatus);
   if (editor.kind === "copy") return <>{value}<CopyButton text={editor.text} label={editor.label} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></>;
   if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} browse={editor.browse} t={t} label={editor.chooserLabel} saving={editor.disabled} readChoice={editor.readChoice} onSave={editor.change} />;
   if (editor.kind === "config-effort") {
-    const reason = t("activity.actionPending");
-    return <div class="stack">{editor.disabled && <Notice tone="wait">{reason}</Notice>}<EffortControl label={label} value={editor.current} reset={editor.rejection}
+    // Its own save runs: only dimmed, the words are the description (Studio issue 624).
+    return <div class="stack"><EffortControl label={label} value={editor.current} reset={editor.rejection}
       labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }}
-      disabled={editor.disabled} disabledReason={reason} onSelect={editor.change} onCommit={editor.change} /></div>;
+      state={editor.disabled ? running(t(ACTION_PENDING)) : undefined} onSelect={editor.change} onCommit={editor.change} /></div>;
   }
   if (editor.kind === "connection-input") return <ConnectionInput editor={editor} label={label} t={t} />;
-  // A choice blocked with no reason of its own and no owning Notice is blocked by its own save (Studio issue 624).
-  const running = (editor.kind === "config-choice" || editor.kind === "config-boolean") && editor.disabled && !editor.reason && !blockedBy ? t("activity.actionPending") : undefined;
-  if (editor.kind === "config-choice") return <ButtonGroup label={label}>
-    {editor.choices.map(choice => <Button key={choice} disabled={editor.disabled} busy={running} blockedBy={blockedBy} reasonSlot disabledReason={editor.reason}
-      aria-pressed={editor.current === choice} onClick={() => editor.change(choice)}>{choice}</Button>)}
-  </ButtonGroup>;
-  if (editor.kind === "config-boolean") return <ButtonGroup label={label}>
-    {([true, false] as const).map(on => <Button key={String(on)} disabled={editor.disabled} busy={running} blockedBy={blockedBy} reasonSlot disabledReason={editor.reason}
-      aria-pressed={editor.current === on} onClick={() => editor.change(on)}>{t(on ? "config.on" : "config.off")}</Button>)}
-    {editor.inherit && <Button busy={running} blockedBy={editor.current !== undefined ? blockedBy : undefined} reasonSlot disabled={editor.disabled || editor.current === undefined} disabledReason={blockedBy && editor.current === undefined ? t("config.alreadyInherited") : editor.disabled ? editor.reason : t("config.alreadyInherited")}
-      aria-pressed={editor.current === undefined} onClick={editor.inherit}>{t("config.inherit")}</Button>}
-  </ButtonGroup>;
+  if (editor.kind === "config-choice") {
+    const own = shared(editor.control, blockedBy);
+    return <ButtonGroup label={label}>
+      {editor.choices.map(choice => <Button key={choice} {...own} reasonSlot aria-pressed={editor.current === choice} onClick={() => editor.change(choice)}>{choice}</Button>)}
+    </ButtonGroup>;
+  }
+  if (editor.kind === "config-boolean") {
+    const own = shared(editor.control, blockedBy);
+    // Inherit keeps its own reason while already inherited, whatever else runs (Studio issue 624).
+    const inherit = editor.current === undefined ? { state: own.state.kind === "running" ? own.state : READY, reason: t("config.alreadyInherited") } : own;
+    return <ButtonGroup label={label}>
+      {([true, false] as const).map(on => <Button key={String(on)} {...own} reasonSlot aria-pressed={editor.current === on} onClick={() => editor.change(on)}>{t(on ? "config.on" : "config.off")}</Button>)}
+      {editor.inherit && <Button {...inherit} reasonSlot aria-pressed={editor.current === undefined} onClick={editor.inherit}>{t("config.inherit")}</Button>}
+    </ButtonGroup>;
+  }
   if (editor.kind === "config-index-content") return <fieldset class="settings-checks" disabled={editor.disabled}><legend>{label}</legend>
     {INDEX_CONTENT.map(kind => <Check key={kind} checked={editor.selected.includes(kind)} onChange={on => editor.change(on ? [...editor.selected, kind] : editor.selected.filter(value => value !== kind))}>{t(`set.kind.${kind}`)}</Check>)}
   </fieldset>;
   if (editor.kind === "config-integer") return <ConfigInteger editor={editor} label={label} t={t} />;
   if (editor.kind === "update") return <PropertyUpdate blockedBy={blockedBy} editor={editor} label={label} value={value} t={t} />;
-  if (editor.kind === "switch") return <Switch label={editor.label} stateLabel={t(editor.on ? "schedule.on" : "schedule.off")} checked={editor.on} describedBy={editor.describedBy} {...controlBlock(editor, connectionStatus)} onChange={editor.change} />;
+  if (editor.kind === "switch") return <Switch label={editor.label} stateLabel={t(editor.on ? "schedule.on" : "schedule.off")} checked={editor.on} describedBy={editor.describedBy} {...controlOf(editor.block, connectionStatus)} onChange={editor.change} />;
   if (editor.kind === "location") return <LocationPath key={editor.path} path={editor.path}>
     <CopyButton treatment="text" text={editor.path} canCopy={editor.current} label={t("set.locationsCopy")}
       copiedLabel={t("set.locationsCopied")} failedLabel={t("output.copyFailed")} />
@@ -203,21 +213,22 @@ function PropertyUpdate({ editor, label, value, t, blockedBy }: { blockedBy?: st
   const draft = editor.draft;
   const editing = draft !== undefined;
   useLayoutEffect(() => { if (editing) root.current?.querySelector<HTMLElement>("input,select")?.focus(); }, [editing]);
-  if (!draft) return <Button variant="plain" class="section-property-trigger" buttonRef={editor.trigger} aria-label={editor.label} disabled={editor.disabled}
-    blockedBy={blockedBy} disabledReason={editor.reason} onClick={editor.open}><span class="section-property-text">{value}</span><Icon role="settings.picker" size="small" /></Button>;
+  const own = shared(editor.control, blockedBy);
+  const closed = own.state.kind !== "ready" || !!own.reason;
+  if (!draft) return <Button variant="plain" class="section-property-trigger" buttonRef={editor.trigger} aria-label={editor.label} {...own} onClick={editor.open}><span class="section-property-text">{value}</span><Icon role="settings.picker" size="small" /></Button>;
   return <div class="section-property-editor" ref={root} onKeyDown={event => {
-    if (isImeKeydown(event) || editor.disabled || draft.pickerOpen) return;
+    if (isImeKeydown(event) || closed || draft.pickerOpen) return;
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); draft.cancel(); }
     if (event.key === "Enter" && (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)) { event.preventDefault(); draft.save(); }
   }}>
-    {draft.choices ? <Field ariaLabel={label} as="select" value={draft.value} disabled={editor.disabled} options={draft.choices} onSelectChange={draft.change} />
-      : <Field ariaLabel={label} value={draft.value} disabled={editor.disabled} onInput={event => draft.change(event.currentTarget.value)} />}
-    {draft.browse ? <Button variant="ghost" buttonRef={draft.browse.trigger} disabled={editor.disabled} blockedBy={blockedBy} disabledReason={editor.reason} onClick={draft.browse.open}>{t("picker.browse")}</Button>
+    {draft.choices ? <Field ariaLabel={label} as="select" value={draft.value} disabled={closed} options={draft.choices} onSelectChange={draft.change} />
+      : <Field ariaLabel={label} value={draft.value} disabled={closed} onInput={event => draft.change(event.currentTarget.value)} />}
+    {draft.browse ? <Button variant="ghost" buttonRef={draft.browse.trigger} {...own} onClick={draft.browse.open}>{t("picker.browse")}</Button>
       : draft.browseUnavailable && <span class="muted caption">{draft.browseUnavailable}</span>}
     <div class="band end">
-      {draft.reset && <Button variant="ghost" disabled={editor.disabled} blockedBy={blockedBy} disabledReason={editor.reason} onClick={draft.reset}>{t("threadSettings.reset")}</Button>}
-      <Button variant="ghost" disabled={editor.disabled} blockedBy={blockedBy} disabledReason={editor.reason} onClick={draft.cancel}>{t("threadSettings.cancel")}</Button>
-      <Button variant="primary" disabled={editor.disabled} blockedBy={blockedBy} disabledReason={editor.reason} onClick={draft.save}>{t("threadSettings.save")}</Button>
+      {draft.reset && <Button variant="ghost" {...own} onClick={draft.reset}>{t("threadSettings.reset")}</Button>}
+      <Button variant="ghost" {...own} onClick={draft.cancel}>{t("threadSettings.cancel")}</Button>
+      <Button variant="primary" {...own} onClick={draft.save}>{t("threadSettings.save")}</Button>
     </div>
   </div>;
 }
@@ -299,10 +310,9 @@ export function Section({ spec, labelOnly, t, subject, clock, blockedActions, co
   // Retry sits at the trailing end of its status line, in its own column, so nothing below moves when a read fails or
   // recovers (Studio issue 603). The status text and its reading order stay as they are.
   const retry = spec.retry && (state === "stale" || state === "failed") ? <Button variant="retry" class="section-status-retry" data-section-slot="retry"
-    aria-disabled={spec.retry.blockedBy === "connection" || undefined} blockedBy={spec.retry.blockedBy === "connection" ? connectionStatus : undefined}
-    onClick={spec.retry.run}>{t("action.retry")}</Button> : undefined;
+    {...controlOf(spec.retry.blockedBy === "connection" ? { kind: "connection" } : undefined, connectionStatus)} onClick={spec.retry.run}>{t("action.retry")}</Button> : undefined;
   const continuationProps = { "data-section-slot": "continuation", onClick: more?.open,
-    ...continuationControl(more?.pending ? "busy" : more?.blocked, t("common.loadingRows"), connectionStatus) };
+    ...controlOf(pageBlock(more?.pending ? "busy" : more?.blocked, t("common.loadingRows")), connectionStatus) };
   // A continuation that failed reads again, so it is a Retry; it stays the same button in the same lane (Studio issue 624).
   const continuation = more && (state === "ready" || state === "stale") ? <div data-section-slot="continuation-lane">{more.retry
     ? <Button variant="retry" {...continuationProps}>{t("action.retry")}</Button>
@@ -311,12 +321,11 @@ export function Section({ spec, labelOnly, t, subject, clock, blockedActions, co
     entries: headingAction.items.map(item => ({ key: item.id, label: item.label, icon: item.icon, destructive: item.destructive,
       disabled: item.disabled, disabledReason: item.disabledReason, onSelect: item.run, href: item.href })) } : undefined);
   const compactHeading = headingAction?.kind === "icon" && headingAction.compact;
-  const headingBlock = controlBlock(headingAction?.kind === "action" ? headingAction : undefined, connectionStatus);
+  const headingControl = headingAction?.kind === "action" ? controlOf(headingAction.block, connectionStatus) : undefined;
   const action = headingAction?.kind === "icon" ? <IconButton glyph={headingAction.icon} label={headingAction.label}
-    compactIcon={headingAction.compact} aria-busy={headingAction.busy || undefined}
-    {...controlBlock(headingAction, connectionStatus)} onClick={event => headingAction.run(event.currentTarget)} /> : headingAction?.kind === "action"
+    compactIcon={headingAction.compact} {...controlOf(headingAction.block, connectionStatus)} onClick={event => headingAction.run(event.currentTarget)} /> : headingAction?.kind === "action"
     ? headingAction.href === undefined
-      ? <Button {...headingBlock} blockedBy={headingBlock.blockedBy ?? (blockedActions?.heading ? blockedBy : undefined)} variant="ghost" buttonRef={headingAction.buttonRef} aria-busy={headingAction.busy || undefined} onClick={event => headingAction.run(event.currentTarget)}>{headingAction.label}</Button>
+      ? <Button {...shared(headingControl!, blockedActions?.heading ? blockedBy : undefined)} variant="ghost" buttonRef={headingAction.buttonRef} onClick={event => headingAction.run(event.currentTarget)}>{headingAction.label}</Button>
       : <Button variant="ghost" href={headingAction.href}>{headingAction.label}</Button>
     : headingAction?.kind === "menu" ? <span data-row-menu-owner=""><RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></span> : undefined;
   if (page?.active && !full) return null;
@@ -333,7 +342,7 @@ export function Section({ spec, labelOnly, t, subject, clock, blockedActions, co
         <dt>{row.family === "property" && row.compositionKey ? <CompositionKey part={row.compositionKey} label={row.label} /> : row.label}</dt><dd data-tone={row.value.kind === "agent-reply" && row.value.outcome !== "received" ? "bad" : undefined}>{row.family === "property" && row.editor ? <PropertyEditor blockedBy={row.sharedBlocker?.edit ? rowBlocker(row) : undefined} editor={row.editor} label={row.label} value={formatProperty(row.value, t, language, clock)} t={t} /> : formatProperty(row.value, t, language, clock)}</dd>
         {valueNote(row.value, t) && <dd class="section-value-note">{valueNote(row.value, t)}</dd>}
         {row.family === "property" && row.help && <dd class="section-value-help" id={row.help.id}>{row.help.text}{row.help.link && <> <a class="nav-link" href={row.help.link.href}>{row.help.link.label}</a></>}</dd>}
-        {row.family === "property" && row.feedback && <dd id={row.feedback.id} role={row.feedback.kind === "error" ? "alert" : "status"}>{row.feedback.message}{row.feedback.undo && <Button blockedBy={row.sharedBlocker?.undo ? rowBlocker(row) : undefined} variant="ghost" onClick={row.feedback.undo.run} disabled={row.feedback.undo.disabled} disabledReason={row.feedback.undo.reason}>{t("config.undo")}</Button>}</dd>}
+        {row.family === "property" && row.feedback && <dd id={row.feedback.id} role={row.feedback.kind === "error" ? "alert" : "status"}>{row.feedback.message}{row.feedback.undo && <Button {...shared(row.feedback.undo.control, row.sharedBlocker?.undo ? rowBlocker(row) : undefined)} variant="ghost" onClick={row.feedback.undo.run}>{t("config.undo")}</Button>}</dd>}
       </dl>)}
       {active && spec.view ? <div data-embedded-view={spec.view.kind}><EmbeddedView view={spec.view} title={spec.title} t={t} language={language} /></div> : null}
       {active && capped && <div data-section-slot="continuation-lane"><Button variant="list-action" buttonRef={opener} data-section-slot="show-all" onClick={() => page?.open({ id: subject })}>

@@ -33,7 +33,7 @@ Uploading shows on the thumbnail and on the busy Send. A refused or lost
 image's reason opens in the shared Tooltip of its thumbnail status; the
 lost-upload guidance stays in Send's disabled reason.
 
-Place a disabled Send or image-picker reason in the shared icon Button tooltip; it replaces the enabled shortcut or action hint and keeps the trigger focusable. Over a lost connection Send and the image picker keep their place with no reason: `sendBlockedBy` and the picker's `blockedBy` name the status bar's connection status (Studio #603). Use the current draft or admission blocker, not this tooltip for message delivery errors or recovery guidance.
+Place a disabled Send or image-picker reason in the shared icon Button tooltip; it replaces the enabled shortcut or action hint and keeps the trigger focusable. Send takes one `send` control (state and reason, [Button](../Button/README.md)). Over a lost connection Send and the image picker keep their place with no reason: they are `unavailable` by the status bar's connection status (Studio #603); the connection wins over any other reason. Use the current draft or admission blocker, not this tooltip for message delivery errors or recovery guidance.
 
 ### Browser draft files (#293)
 

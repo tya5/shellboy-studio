@@ -114,7 +114,7 @@ it("projects configured, read-only, editable, pending, and owner-refused Guide s
   draw(pending, [company], "Registry read failed");
   expect(host.textContent).toContain(company.path);
   expect(host.textContent).toContain("Registry read failed");
-  expect(button(dialog(host), t("threadSettings.save"))?.disabled).toBe(true);
+  expect([button(dialog(host), t("threadSettings.save"))?.getAttribute("aria-disabled"), button(dialog(host), t("threadSettings.save"))?.getAttribute("aria-busy")]).toEqual(["true", "true"]);
   const refused = transitionGuideSources(pending, core, { type: "result", request: pending.request!,
     result: { ok: false, error: { kind: "owner", code: "target_unavailable", message: "Docs folder is unavailable" } } });
   draw(refused);

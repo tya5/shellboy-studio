@@ -2,7 +2,7 @@ import { CorePathPicker } from "./CorePathPicker";
 import { Icon } from "../system/components/Icon";
 import { Menu, isMenuOpenKey } from "../system/components/Menu";
 import { useContext, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { ConnectionStatus, LOST_CONNECTION, blocked, controlBlock } from "../system/connection-status";
+import { ACTION_PENDING, ConnectionStatus, LOST_CONNECTION, blocked, control } from "../system/connection-status";
 import type { ComponentChildren, ComponentProps } from "preact";
 import { draftControls, draftHasContent, draftMessageText, isComposerImage } from "../../../ui-core/src/page-drafts";
 import { formatBytes, type AppModel } from "../../../ui-core/src";
@@ -86,8 +86,10 @@ export function ConversationComposerView({ t, connectionStatus, turn, allowStop,
     : lost ? "composer.images.lost" : enabled && !hasTarget ? "composer.chooseThread" : enabled && !controls.canSend ? "activity.actionPending" : undefined;
   const pickerBlock = disconnected ? LOST_CONNECTION : !hasTarget ? "composer.chooseThread"
     : !controls.editable ? "activity.actionPending" : lost ? "composer.images.lost" : undefined;
-  const pickerControl = controlBlock(blocked(pickerBlock, t), connectionStatus);
-  const sendControl = controlBlock(blocked(sendBlock, t), connectionStatus);
+  const pickerControl = control(blocked(pickerBlock, t), connectionStatus);
+  // Send's own reason or the connection first; then its own send while it runs (Studio issues 603, 624).
+  const sending = send.kind === "sending" || !!draft.preparingImages;
+  const sendControl = control(sendBlock !== undefined ? blocked(sendBlock, t) : sending ? { kind: "running", words: t(ACTION_PENDING) } : undefined, connectionStatus);
   const corePickerBlock = pickerBlock ?? (!local ? (coreBrowseReason ?? "picker.unavailable") : draft.pathAttachment ? "picker.pathAlreadyStaged" : undefined);
   const toggleSources = (method: "pointer" | "keyboard") => {
     if (pickerBlock) return;
@@ -120,7 +122,7 @@ export function ConversationComposerView({ t, connectionStatus, turn, allowStop,
             { key: "core", icon: "thread.directory", label: t("picker.browse"), disabled: !!corePickerBlock, disabledReason: corePickerBlock ? t(corePickerBlock) : undefined, onSelect: () => setPicking(true) },
           ]} />
         </>} />}{start}</>} context={context} stop={stop} sendLabel={t("composer.send")}
-        canSend={!sendControl.disabled} sendBlockReason={sendControl.disabledReason || undefined} sendBlockedBy={sendControl.blockedBy} emptyReason={t("composer.enterMessage")} busyReason={t("activity.actionPending")} busy={send.kind === "sending" || !!draft.preparingImages}
+        send={sendControl} emptyReason={t("composer.enterMessage")}
         draftScope={scope}
         controlledDraft={enabled ? { readonly: !hasTarget || !controls.editable, text: draft.text, read, update } : undefined}
         hasContent={enabled && hasTarget && draftHasContent(draft)}
@@ -166,7 +168,7 @@ export function UnconfirmedSendActions({ model }: { model: AppModel }) {
     : model.canResend(pending) ? () => model.resend(pending) : undefined;
   return <>
     {receipt && <Button variant="warn" onClick={() => void receipt()}>{t("composer.checkReceipt")}</Button>}
-    {(!receipt || retry) && <Button variant="warn" disabled={!retry} reasonSlot disabledReason={t("composer.retryUnavailable")} onClick={() => void retry?.()}>{t("composer.retry")}</Button>}
+    {(!receipt || retry) && <Button variant="warn" reason={!retry ? t("composer.retryUnavailable") : undefined} reasonSlot onClick={() => void retry?.()}>{t("composer.retry")}</Button>}
     <Button variant="ghost" onClick={() => model.discardUnconfirmed()}>{t("composer.discard")}</Button>
   </>;
 }

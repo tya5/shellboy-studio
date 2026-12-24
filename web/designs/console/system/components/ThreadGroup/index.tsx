@@ -6,9 +6,10 @@ import { useEffect, useId, useRef } from "preact/hooks";
 import { Icon } from "../Icon";
 import { Button, IconButton } from "../Button";
 import { OwnerStateMark, type OwnerStateView } from "../StatusMark";
+import { type ControlState } from "../../connection-status";
 
 /** A heading over rows that belong together, with one checkbox for all of them. */
-export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerBoundLabel, locale, countLoading, countPartial, all, some, selectLabel, onSelect, fold, refresh, ownerState, children }: { label: string; mono?: boolean; verbatim?: boolean; count?: CountFact; countCaption?: (numeral: string) => string; lowerBoundLabel?: (caption: string) => string; locale?: string; countLoading?: boolean; countPartial?: string; all?: boolean; some?: boolean; selectLabel?: string; onSelect?: ((on: boolean) => void) | undefined; fold?: { open: boolean; show: string; hide: string; onToggle: () => void } | undefined; refresh?: { label: string; disabled?: boolean; busy?: boolean; run(): void }; /** An owner's group: the reserved state slot before the count, `null` while no state is shown (Studio 608). */ ownerState?: OwnerStateView | null; children?: ComponentChildren }) {
+export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerBoundLabel, locale, countLoading, countPartial, all, some, selectLabel, onSelect, fold, refresh, ownerState, children }: { label: string; mono?: boolean; verbatim?: boolean; count?: CountFact; countCaption?: (numeral: string) => string; lowerBoundLabel?: (caption: string) => string; locale?: string; countLoading?: boolean; countPartial?: string; all?: boolean; some?: boolean; selectLabel?: string; onSelect?: ((on: boolean) => void) | undefined; fold?: { open: boolean; show: string; hide: string; onToggle: () => void } | undefined; refresh?: { label: string; state?: ControlState | undefined; run(): void }; /** An owner's group: the reserved state slot before the count, `null` while no state is shown (Studio 608). */ ownerState?: OwnerStateView | null; children?: ComponentChildren }) {
   const box = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (box.current) box.current.indeterminate = !!some && !all;
@@ -32,7 +33,7 @@ export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerB
     </>
   );
   return (
-    <section class="tgroup" aria-label={label} data-group-heading={fold ? "section" : undefined}>
+    <section class="tgroup" aria-label={label} aria-busy={countLoading || undefined} data-group-heading={fold ? "section" : undefined}>
       <header class={headerRefresh ? "tgroup-header-refresh" : undefined}>
         {onSelect ? (
           <label class="tcheck">
@@ -40,10 +41,10 @@ export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerB
           </label>
         ) : null}
         {fold ? (
-          <Button class="tgroup-toggle" aria-busy={countLoading || undefined} aria-expanded={fold.open} label={foldName} aria-describedby={factsId} onClick={fold.onToggle}>{content}</Button>
+          <Button class="tgroup-toggle" aria-expanded={fold.open} label={foldName} aria-describedby={factsId} onClick={fold.onToggle}>{content}</Button>
         ) : content}
         {headerRefresh && <span class="tgroup-refresh">
-          <IconButton glyph="action.refresh" compactIcon label={headerRefresh.label} disabled={headerRefresh.disabled} aria-busy={headerRefresh.busy || undefined} onClick={headerRefresh.run} />
+          <IconButton glyph="action.refresh" compactIcon label={headerRefresh.label} state={headerRefresh.state} onClick={headerRefresh.run} />
         </span>}
       </header>
       {children}

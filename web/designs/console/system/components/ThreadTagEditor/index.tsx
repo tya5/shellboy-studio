@@ -8,6 +8,7 @@ import { ButtonGroup } from "../ButtonGroup";
 import { Field } from "../Field";
 import { Notice } from "../Notice";
 import { WorkSheet } from "../WorkSheet";
+import { running } from "../../connection-status";
 
 /** Edits one Thread's tags from its existing row menu. */
 export function ThreadTagEditor({ model, actions: org, threadId, opener, fallback }: { model: AppModel; actions: ThreadActions; threadId: string; opener: () => HTMLElement | null; fallback: () => HTMLElement | null }) {
@@ -34,12 +35,12 @@ export function ThreadTagEditor({ model, actions: org, threadId, opener, fallbac
     <p class="muted caption">{t("org.tag.sub")}</p>
     <div class="band">
       <Field autoFocus ariaLabel={t("org.tag.add")} placeholder={t("org.tag.add")} value={text} disabled={applying} onInput={e => setText(e.currentTarget.value)} onKeyDown={e => { if (!isImeKeydown(e) && e.key === "Enter") add(text); }} />
-      <Button variant="ghost" busy={applying ? t("activity.actionPending") : undefined} onClick={() => add(text)}>{t("org.tag.addButton")}</Button>
+      <Button variant="ghost" state={applying ? running(t("activity.actionPending")) : undefined} onClick={() => add(text)}>{t("org.tag.addButton")}</Button>
     </div>
     {problem ? <Notice tone="bad">{t(`org.tag.invalid.${problem}`)}</Notice> : null}
-    {draft.add.length ? <ButtonGroup label={t("org.tag.toAdd")}>{draft.add.map(tag => <Button key={tag} busy={applying ? t("activity.actionPending") : undefined} aria-pressed onClick={() => org.unaddTag(tag, draft.id)}>{tag}</Button>)}</ButtonGroup> : null}
-    {present.length ? <ButtonGroup label={t("org.tag.toRemove")}>{present.map(tag => <Button key={tag} busy={applying ? t("activity.actionPending") : undefined} aria-pressed={draft.remove.has(tag)} onClick={() => org.toggleRemoveTag(tag, draft.id)}>{tag}</Button>)}</ButtonGroup> : <div class="muted caption">{t("org.tag.noneToRemove")}</div>}
-    <div class="band"><Button variant="primary" busy={applying ? t("activity.actionPending") : undefined} disabled={!draft.add.length && !draft.remove.size} reasonSlot disabledReason={t("org.noTagChanges")} onClick={() => void org.applyTags(draft.id)}>{t("org.tag.apply", { n: 1 })}</Button></div>
+    {draft.add.length ? <ButtonGroup label={t("org.tag.toAdd")}>{draft.add.map(tag => <Button key={tag} state={applying ? running(t("activity.actionPending")) : undefined} aria-pressed onClick={() => org.unaddTag(tag, draft.id)}>{tag}</Button>)}</ButtonGroup> : null}
+    {present.length ? <ButtonGroup label={t("org.tag.toRemove")}>{present.map(tag => <Button key={tag} state={applying ? running(t("activity.actionPending")) : undefined} aria-pressed={draft.remove.has(tag)} onClick={() => org.toggleRemoveTag(tag, draft.id)}>{tag}</Button>)}</ButtonGroup> : <div class="muted caption">{t("org.tag.noneToRemove")}</div>}
+    <div class="band"><Button variant="primary" state={applying ? running(t("activity.actionPending")) : undefined} reasonSlot reason={!draft.add.length && !draft.remove.size ? t("org.noTagChanges") : undefined} onClick={() => void org.applyTags(draft.id)}>{t("org.tag.apply", { n: 1 })}</Button></div>
     {applying ? <p role="status">{t("org.tag.applying")}</p> : null}
     {action.kind === "failed" ? <Notice tone="bad">{t(action.limit ? "org.tag.limit" : "org.tag.failed", { message: action.message })}</Notice> : null}
     {action.kind === "missing" ? <Notice tone="wait">{t("org.tag.missing", { targets: action.targets.join(", ") })}</Notice> : null}

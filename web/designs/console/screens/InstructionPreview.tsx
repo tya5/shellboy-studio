@@ -9,6 +9,7 @@ import { Markdown } from '../system/components/Message';
 import { WorkSheet } from '../system/components/WorkSheet';
 import { closedInstructionPreview, transitionInstructionPreview, type InstructionPreviewState, type InstructionRead } from './instruction-preview-state';
 import { ownerScope, peekOwnerScope, scopeInfo, type OwnerSource } from "../../../ui-core/src/owner-connection";
+import { UNAVAILABLE } from "../system/connection-status";
 
 type Model = { t: AppModel['t']; data: OwnerSource; ops: Pick<AppModel['ops'], 'threadContext' | 'instructionPage'> };
 
@@ -60,7 +61,7 @@ export function InstructionPreviewView({ path, t, enabled, state, description, b
   button?: Ref<HTMLButtonElement>; returnFocus(): HTMLElement | null; onOpen(): void; onClose(): void;
 }) {
   return <>
-    <Button panelLink class="mono" buttonRef={button} disabled={!enabled} onClick={onOpen}>{path}</Button>
+    <Button panelLink class="mono" buttonRef={button} state={!enabled ? UNAVAILABLE : undefined} onClick={onOpen}>{path}</Button>
     <InstructionPreviewSheet {...{ path, t, state, description, returnFocus, onClose }} />
   </>;
 }

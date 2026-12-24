@@ -8,6 +8,7 @@ import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { Rich } from "./Rich";
 import { RestartAfterSetup, TestResult } from "./SetupParts";
+import { running } from "../system/connection-status";
 
 /** Longest model list drawn at once; the filter narrows the rest. */
 const MODELS_SHOWN = 50;
@@ -106,7 +107,7 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
               </Notice>
               {save.kind === "failed" ? <Notice tone="bad">{t("setup.embed.failed", { message: save.message })}</Notice> : null}
               <div class="setup-actions">
-                <Button variant="primary" disabled={!e.canSave.value} blockedBy={saveBlock ? saveNotice : undefined} onClick={() => void e.save()}>{save.kind === "saving" ? t("setup.embed.saving") : t("setup.embed.on")}</Button>
+                <Button variant="primary" state={save.kind === "saving" ? running(t("setup.embed.saving")) : saveBlock ? { kind: "unavailable", by: saveNotice } : undefined} onClick={() => void e.save()}>{t("setup.embed.on")}</Button>
                 <a class="nav-link" href={formatRoute({ view: "conversation" })}>{t("setup.embed.skip")}</a>
               </div>
               <BlockedActionNotice id={saveNotice} reason={saveBlock ? renderReason(saveBlock) : undefined} />
@@ -117,7 +118,7 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
                 <h3>{t("setup.embed.off")}</h3>
                 <p class="muted">{<Rich text={t("setup.embed.offNote")} />}</p>
                 <div class="setup-actions">
-                  <Button variant="ghost" busy={save.kind === "saving" ? t("activity.actionPending") : undefined} onClick={() => void e.turnOff()}>{t("setup.embed.off")}</Button>
+                  <Button variant="ghost" state={save.kind === "saving" ? running(t("activity.actionPending")) : undefined} onClick={() => void e.turnOff()}>{t("setup.embed.off")}</Button>
                 </div>
               </div>
             ) : null}

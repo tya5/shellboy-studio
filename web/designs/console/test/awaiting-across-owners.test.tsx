@@ -9,6 +9,7 @@ import { domPublication } from "../../../test-support/dom-publication";
 import { translator } from "../../../ui-core/src/i18n";
 import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { AwaitingSection } from "../screens/Awaiting";
+import { buttonAccessibleName } from "./fixtures/accessible-name";
 
 it("announces first-load only and keeps the accepted row during scoped Refresh and More", async () => {
   const endpoint = "https://studio.example";
@@ -31,7 +32,7 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
   const data = owners.session.peek()!.data;
   const t = translator("en");
   const host = document.body.appendChild(document.createElement("div"));
-  const button = (label: string) => [...host.querySelectorAll("button")].find(node => node.getAttribute("aria-label") === label || node.textContent?.endsWith(label))!;
+  const button = (label: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node).endsWith(label))!;
   const rowButton = (title: string) => [...host.querySelectorAll("button")].find(node => node.querySelector("[data-row-title]")?.textContent === title);
   const reply = async (cursor: "next-duty" | undefined, id: string, title: string, next_cursor?: string) => {
     const release = await reads.get(cursor)!.arrival;

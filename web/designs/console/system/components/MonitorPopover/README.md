@@ -8,9 +8,7 @@ The model chooser's trigger Button and the shared [Popover](../Popover/README.md
 
 Popover owns placement, dismissal and focus: focus enters the first control (the search field), and a close by Escape or a choice returns it to the trigger, also while the trigger is blocked. Escape during IME composition does not dismiss the popover or move focus. The caller owns whether it is open.
 
-For a retained disabled trigger, pass `disabledReason` to show an in-flow caption below its Button. The trigger stays focusable but cannot activate the popover. Do not use the reason for popover content or owner read feedback.
-
-When the owner already shows the reason in its own notice, pass `blockedTriggerName` with the full accessible name (including the reason). This keeps the trigger focusable and blocked without adding a caption. Do not combine it with `disabledReason`.
+Pass the trigger's `state` ([Button](../Button/README.md)) while an action it belongs to runs or it is unavailable. When the trigger cannot open for a reason the person can act on, pass `blockedTriggerName` with the full accessible name (including the reason): the trigger stays focusable and blocked without a caption. A running state still shows while a reason names the trigger. Do not use either for popover content or owner read feedback.
 
 `triggerVariant` forwards one Button treatment. Omit it for the default Button, use `plain` for the existing Composer trigger with its own contents, and use `picker-value` when a current editable Settings value opens a picker. Button owns the frame-free styling and decorative chevron. It does not add a cue to read-only facts or to separate Change actions.
 

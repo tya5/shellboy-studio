@@ -9,6 +9,7 @@ import { useId, useEffect } from "preact/hooks";
 import { Composer } from "../system/components/Composer";
 import { Section } from "../system/section/Section";
 import { Message } from "../system/components/Message";
+import { running, UNAVAILABLE } from "../system/connection-status";
 type RemoteProps = { context: DesignContext; owners: OwnerSwitch };
 
 function statusLabel(t: DesignContext["model"]["t"]["value"], state: "loading" | "unavailable" | "sign_in_needed") {
@@ -31,7 +32,7 @@ export function RemoteThreadList({ context, owners, owner, close }: RemoteProps 
   const refreshing = list?.loading || list?.loadingMore || list?.actionBusy;
   const loading = !!(refreshing && list?.loaded && !denied && !unavailable);
   return <div class="side-list" data-remote-list="">
-    <Button variant="ghost" busy={refreshing ? t("common.loadingRows") : undefined} onClick={() => void owners.refreshSection(owner)}>{t("owners.reload")}</Button>
+    <Button variant="ghost" state={refreshing ? running(t("common.loadingRows")) : undefined} onClick={() => void owners.refreshSection(owner)}>{t("owners.reload")}</Button>
     {denied || unavailable ? <div class="side-note" role="status">{t(denied ? "owners.signIn" : list?.error === INDEX_RETENTION_REFUSAL ? "owners.bounded" : "owners.unavailable")}</div> :
       <Section continuationBlocker={list?.loaded && !unavailable ? noticeId : undefined} t={t} subject="remote-threads" spec={{ title: t("threads.title"),
         state: panelPageState(list, false),
@@ -58,7 +59,7 @@ export function RemoteConversation({ context, owners }: RemoteProps) {
           {history.transportReady === false || history.error ? <p role="status">{statusLabel(t, "unavailable")}</p> : !history.loaded && <p role="status">{statusLabel(t, "loading")}</p>}
         </>}
       </div>
-      <div class="dock"><Composer label={t("composer.label")} placeholder={t("owners.readOnly")} sendLabel={t("composer.send")} canSend={false} busy={false}
+      <div class="dock"><Composer label={t("composer.label")} placeholder={t("owners.readOnly")} sendLabel={t("composer.send")} send={{ state: UNAVAILABLE }}
         disabledInput context={<span class="caption muted" data-composer-owner="">{label}</span>}
         stop={{ label: t("composer.stop"), disabledReason: t("owners.readOnly") }} /></div>
     </div>;

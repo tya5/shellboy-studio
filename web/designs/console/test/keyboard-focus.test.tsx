@@ -6,6 +6,7 @@ const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node 
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { Composer } from "../system/components/Composer";
+import { READY } from "../system/connection-status";
 import { ListRow, rowButton } from "../system/components/ListRow";
 import { PanelPage } from "../system/components/PanelTabs/PanelPage";
 import { StepRow } from "../system/components/StepRow";
@@ -63,7 +64,7 @@ it("keeps the base outline for a focused collapsed Work row", () => {
 
 it("keeps focus on Stop when the Turn ends without admitting another Stop", () => {
   let calls = 0;
-  const draw = (running: boolean) => show(<Composer label="Draft" placeholder="" sendLabel="Send" canSend busy={false}
+  const draw = (running: boolean) => show(<Composer label="Draft" placeholder="" sendLabel="Send" send={{ state: READY }}
     stop={{ label: "Stop", disabledReason: "Nothing is running.", run: running ? () => { calls++; } : undefined }}
     onSend={async () => false} />);
   draw(true);

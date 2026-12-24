@@ -54,10 +54,11 @@ it.each(["en", "ja"] as const)("waits for the exact same-name replacement before
     const opening = field();
     act(() => { opening.focus(); opening.value = "https://stale.invalid"; });
     const held = await replace();
-    expect(host.textContent).toContain(tr("common.loading"));
+    // While the replacement's settings are read the field holds without words: a background read is never a reason (Studio issue 624).
+    expect([field().disabled, host.textContent!.includes(tr("common.loading"))]).toEqual([true, false]);
     act(() => { opening.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     expect(t.calls("config.set")).toHaveLength(0);
-    const ready = domPublication(host, () => field() && !field().disabled && !host.textContent!.includes(tr("common.loading")));
+    const ready = domPublication(host, () => field() && !field().disabled);
     t.ok(held.id, facts("B", "env"));
     await ready.promise;
     expect(t.calls("config.set")).toHaveLength(0);
@@ -149,7 +150,8 @@ it("keeps an expired Clear confirmation until its own Close, even when the repla
     click(button(tr("config.clearKey")));
     expect(button(tr("config.confirmClear"))).toBeDefined();
     const held = await replace();
-    const expired = domPublication(host, () => host.textContent!.includes(tr("config.targetExpired")) && !host.textContent!.includes(tr("common.loading")));
+    const baseUrl = () => host.querySelector<HTMLInputElement>(`input[aria-label="${tr("config.conn.base_url")}"]`);
+    const expired = domPublication(host, () => host.textContent!.includes(tr("config.targetExpired")) && !!baseUrl() && !baseUrl()!.disabled);
     t.ok(held.id, facts("B"));
     await expired.promise;
     click(menu());

@@ -10,6 +10,7 @@ import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { countFact } from "../system/components/StableValue";
 import type { AppModel } from "../../../ui-core/src/model";
 import { panelPageState } from "../../../ui-core/src/accepted-page";
+import { HELD } from "../system/connection-status";
 
 type Translate = AppModel["t"]["value"];
 
@@ -29,8 +30,8 @@ export function EnrolledInbox({ answers, owners, lang, t }: { answers: EnrolledA
   const state = owners.state.value ?? (open && page?.unavailable ? "unavailable" : undefined);
   return <ThreadGroup label={label} ownerState={ownerStateView(state, t, stateId)} verbatim locale={lang} count={fact && countFact(fact.value, fact.exact)}
     countCaption={n => t("sidebar.ownQuestions", { n })} lowerBoundLabel={value => t("org.bandCountMinimum", { value })}
-    countLoading={loading} refresh={{ label: lang === "ja" ? "更新" : "Refresh", busy: page?.refreshing,
-      disabled: page?.loading || page?.refreshing, run: () => answers.refresh() }} fold={{ open,
+    countLoading={loading} refresh={{ label: lang === "ja" ? "更新" : "Refresh",
+      state: page?.refreshing ? { kind: "running", words: t("common.loadingRows") } : page?.loading ? HELD : undefined, run: () => answers.refresh() }} fold={{ open,
     show: t("sidebar.expand"), hide: t("sidebar.collapse"),
     onToggle: () => setOpen(!open),
   }}>
@@ -59,7 +60,7 @@ function EnrolledQuestions({ answers, owner, ja, t, blockedBy }: { answers: Enro
     {!permission && page?.items.map(row =>
       <QuestionItem key={row.message_id} title={owner} question={reference(row.excerpt)}
         current={row.message_id === current?.message_id} blockedBy={blockedBy} onClick={() => answers.pick(row.message_id)} />)}
-    {!permission && page?.cursor && <Button variant="list-action" disabled={page.loadingMore || page.refreshing} aria-disabled={!!blockedBy || undefined} blockedBy={blockedBy} onClick={() => answers.more()}>{ja ? "さらに表示" : "Show more"}</Button>}
+    {!permission && page?.cursor && <Button variant="list-action" state={page.loadingMore ? { kind: "running", words: t("inbox.loadingQuestions") } : blockedBy ? { kind: "unavailable", by: blockedBy } : page.refreshing ? HELD : undefined} onClick={() => answers.more()}>{ja ? "さらに表示" : "Show more"}</Button>}
     {answered && <section key={answered.id} aria-label={ja ? `回答の結果: ${reference(answered.question)}` : `Answer outcome: ${reference(answered.question)}`}>
       <Notice><div>{`${captions.answered}: ${reference(answered.question)}`}</div></Notice>
     </section>}
@@ -67,6 +68,6 @@ function EnrolledQuestions({ answers, owner, ja, t, blockedBy }: { answers: Enro
       label={owner} answerLabel={ja ? `${owner} への回答` : `Answer to ${owner}`} submitLabel={ja ? "回答を送信" : "Send answer"}
       readOnlyNote={current.text_answer ? undefined : ja ? `${owner} で回答してください` : `Answer this question on ${owner}.`}
       draft={{ value: draft ? { text: draft } : undefined, edit: next => answers.edit(next && "text" in next ? next.text : ""), refused: t("inbox.draftCapacity") }}
-      error={failure && captions[failure]} busy={!answers.canSend.value} running={running ? t("activity.actionPending") : undefined} disabledReason={reason} blockedBy={running ? undefined : blockedBy} onAnswer={() => void answers.send()} />}
+      error={failure && captions[failure]} state={running ? { kind: "running", words: t("activity.actionPending") } : blockedBy ? { kind: "unavailable", by: blockedBy } : !answers.canSend.value && !reason ? HELD : undefined} reason={reason} onAnswer={() => void answers.send()} />}
   </section>;
 }

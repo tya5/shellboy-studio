@@ -8,6 +8,7 @@ import { WorkSheet } from "../system/components/WorkSheet";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
 import { Section } from "../system/section/Section";
+import { ACTION_PENDING, running, UNAVAILABLE } from "../system/connection-status";
 
 /** The Guide sources section over its one read: the rows, or the read's error message (an empty message is no error). */
 export function guideSourcesState(rows: readonly unknown[] | undefined, readError: string | undefined) {
@@ -27,7 +28,7 @@ export function GuideSourcesView({ view, add, browseButton, returnFocus, picker,
     <div data-setting-id="guide.sources">
       <Section t={t} subject="guide-sources" spec={{ title: t("guide.sources"),
         state: guideSourcesState(rows, readError),
-        headingAction: { kind: "action", label: t("guide.addSource"), buttonRef: add, disabled: !rows,
+        headingAction: { kind: "action", label: t("guide.addSource"), buttonRef: add, block: rows ? undefined : { kind: "unavailable" },
           run: opener => { if (opener instanceof HTMLButtonElement) onIntent({ type: "open", editor: { kind: "add" } }, opener); } },
         rows: (rows ?? []).map(source => ({ family: "list", id: source.name, title: source.name,
           mark: { kind: "icon", icon: "thread.directory" }, target: { kind: "none" },
@@ -43,10 +44,10 @@ export function GuideSourcesView({ view, add, browseButton, returnFocus, picker,
       close={{ placement: "footer", label: t("threadSettings.cancel") }} onClose={() => onIntent({ type: "close" })} role={editor.kind === "remove" ? "alertdialog" : "dialog"} dismissOnOutside={!pending}
       getReturnFocusTarget={returnFocus} committedReturn
       footerActions={<Button variant={editor.kind === "remove" ? "stop-confirm" : "primary"}
-        disabled={!guideCanSave(state)} onClick={() => onIntent({ type: "save" })}>{t(editor.kind === "add" ? "threadSettings.save" : "guide.removeSource")}</Button>}>
+        state={pending ? running(t(ACTION_PENDING)) : !guideCanSave(state) ? UNAVAILABLE : undefined} onClick={() => onIntent({ type: "save" })}>{t(editor.kind === "add" ? "threadSettings.save" : "guide.removeSource")}</Button>}>
       {editor.kind === "add" ? <>
         <Field label={t("guide.sourcePath")} value={path} disabled={pending} onInput={event => onIntent({ type: "path", value: event.currentTarget.value })} />
-        {canBrowse ? <Button variant="ghost" buttonRef={browseButton} disabled={pending} onClick={() => onIntent({ type: "browse", open: true })}>{t("picker.browse")}</Button>
+        {canBrowse ? <Button variant="ghost" buttonRef={browseButton} state={pending ? running(t(ACTION_PENDING)) : undefined} onClick={() => onIntent({ type: "browse", open: true })}>{t("picker.browse")}</Button>
           : <p class="muted caption">{t("guide.manualPath")}</p>}
         <Field label={t("guide.sourceName")} value={name} disabled={pending} onInput={event => onIntent({ type: "name", value: event.currentTarget.value })} />
       </> : <p>{editor.source.name}: <code>{editor.source.path}</code></p>}

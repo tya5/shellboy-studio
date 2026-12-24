@@ -10,6 +10,7 @@ import { translator } from "../../../ui-core/src/i18n";
 import { InboxView, type InboxViewState } from "../screens/Inbox";
 import { dispatchInboxAction, inboxAges, transitionInbox as transition, type InboxState } from "../screens/inbox-state";
 import { CONNECTION_STATUS_ID } from "../screens/AppConnection";
+import { accessibleDescription, buttonAccessibleName, visibleText } from "./fixtures/accessible-name";
 
 const owner = scopeOf({ state: "unknown" });
 const step = (state: InboxState, event: Parameters<typeof transition>[3]) => transition(state, owner, "/owner-a", event);
@@ -30,7 +31,7 @@ const draw = (view: InboxViewState, onIntent = vi.fn()) => {
   return host;
 };
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; });
-const button = (root: ParentNode, text: string) => [...root.querySelectorAll("button")].find(node => node.textContent === text);
+const button = (root: ParentNode, text: string) => [...root.querySelectorAll("button")].find(node => buttonAccessibleName(node) === text);
 const visible = (state: InboxState, ...ids: string[]) => step(state, { type: "visible", ids });
 
 it("does not confirm empty during unresolved or failed startup, and keeps published empty beside a refresh error", () => {
@@ -58,8 +59,8 @@ it("renders human facts without a directory row, keeps a draft on refresh, and e
   const more = button(root, t("inbox.more"))!;
   expect(root.querySelector("textarea")?.value).toBe("half-written");
   // Its own page read only dims it: busy, described by the pending words, nothing shown (Studio issue 624).
-  expect([more.getAttribute("aria-disabled"), more.getAttribute("aria-busy"), more.getAttribute("aria-description")]).toEqual(["true", "true", t("inbox.loadingQuestions")]);
-  expect(root.textContent).not.toContain(t("inbox.loadingQuestions"));
+  expect([more.getAttribute("aria-disabled"), more.getAttribute("aria-busy"), accessibleDescription(more)]).toEqual(["true", "true", t("inbox.loadingQuestions")]);
+  expect(visibleText(root)).not.toContain(t("inbox.loadingQuestions"));
   act(() => more.click());
   expect(onIntent).toHaveBeenCalledTimes(2);
   // A reread the person did not ask for blocks Show more with no caption, so nothing below it moves (Studio issue 602).
@@ -118,10 +119,10 @@ it.each([["sending", { sending: "answer" as const }, false], ["waiting for the r
   act(() => { box.value = "kept draft, changed"; box.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(editDraft.mock.calls).toEqual([[question.id, { text: "kept draft, changed" }]]);
   // The running action only dims the card's buttons: no caption under each, nothing moves (Studio issue 624).
-  expect(root.textContent).not.toContain(t("activity.actionPending"));
+  expect(visibleText(root)).not.toContain(t("activity.actionPending"));
   for (const label of [t("inbox.answerResume"), t("work.cancel")]) {
     const action = button(root, label)!;
-    expect([action.getAttribute("aria-disabled"), action.getAttribute("aria-busy"), action.getAttribute("aria-description")]).toEqual(["true", "true", t("activity.actionPending")]);
+    expect([action.getAttribute("aria-disabled"), action.getAttribute("aria-busy"), accessibleDescription(action)]).toEqual(["true", "true", t("activity.actionPending")]);
     act(() => action.click());
   }
   expect(onIntent).not.toHaveBeenCalled();

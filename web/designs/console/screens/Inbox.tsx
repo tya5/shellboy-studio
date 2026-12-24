@@ -4,6 +4,7 @@ import type { EnrolledAnswers } from "../../../data/src/enrolled-answers";
 import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { useEffect, useId, useLayoutEffect, useMemo } from "preact/hooks";
 import { CONNECTION_STATUS_ID } from "./AppConnection";
+import { ACTION_PENDING, HELD, READY, type ControlState } from "../system/connection-status";
 import { errorMessage, statusLabel, type AppModel } from "../../../ui-core/src";
 import { countFromCut, type CountCut, type CountEvidence } from "../../../ui-core/src/accepted-page";
 import { Button } from "../system/components/Button";
@@ -30,12 +31,11 @@ import { openFailureKey } from "../../../ui-core/src/reply-failure";
 // that failure. Its caption shows only while the person's own Show more runs; a reread blocks it with no caption, so
 // nothing below moves (Studio issue 602).
 function MoreButton({ block, more, busyReason, failureId, onClick, children }: { block: "unavailable" | "busy" | "failed" | undefined; more: boolean | undefined; busyReason: string; failureId?: string; onClick(): void; children: string }) {
-  const held = block === "busy" && !more || block === "failed";
-  // Its own page read only dims it; the words are its description (Studio issue 624).
-  const running = block === "busy" && more;
-  return <Button variant="list-action" disabled={block !== undefined && !held && !running} aria-disabled={held || undefined} reasonSlot
-    busy={running ? busyReason : undefined}
-    blockedBy={block === "unavailable" ? CONNECTION_STATUS_ID : block === "failed" ? failureId : undefined} onClick={onClick}>{children}</Button>;
+  // Its own page read runs: only dimmed, the words its description. A background reread keeps it focusable and says
+  // nothing; a failed list or a lost connection names where that is shown (Studio issues 602, 624).
+  const state: ControlState = block === "busy" ? more ? { kind: "running", words: busyReason } : HELD
+    : block === "failed" ? { kind: "unavailable", by: failureId } : block === "unavailable" ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : READY;
+  return <Button variant="list-action" reasonSlot state={state} onClick={onClick}>{children}</Button>;
 }
 
 function inboxFacts(model: AppModel, inbox: NamedInbox) {
@@ -157,10 +157,11 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
   const blockerOf = (id: string) => running || actable(id) && !action?.waiting ? undefined : !pending.connected ? CONNECTION_STATUS_ID
     : pending.error ? failureId : !pending.canAct ? undefined : exact?.error ? handoffFailureId : undefined;
   const blocked = running || !!action?.waiting || !current || !actable(current.id);
-  // The running action only dims the card's buttons; its words are their description (Studio issue 624).
-  const runningText = running ? t("activity.actionPending") : undefined;
-  const reading = !running && !pending.canAct && pending.connected && !pending.error;
   const blockedBy = current ? blockerOf(current.id) : undefined;
+  // The running action only dims the card's buttons; its words are their description (Studio issue 624). Waiting for the
+  // read that decides the question keeps them focusable with nothing to say.
+  const cardState: ControlState = running ? { kind: "running", words: t(ACTION_PENDING) } : blockedBy ? { kind: "unavailable", by: blockedBy } : blocked ? HELD : READY;
+  const reading = !running && !pending.canAct && pending.connected && !pending.error;
   // The failure of the last press shows once its wait ends with the question open; a typed answer's field error stays at its
   // field with Core's words (Studio issue 625).
   const failed = action?.failure && !action.waiting ? action.failure : undefined;
@@ -190,8 +191,8 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
 
           {pending.hasMore ? <MoreButton block={pending.moreBlocked} more={pending.loadingMore} busyReason={t("inbox.loadingQuestions")} failureId={failureId} onClick={() => onIntent({ type: "moreHuman" })}>{t("inbox.more")}</MoreButton> : null}
         </div> : null}
-        {pending.error ? <Notice tone="bad" actions={pending.canRetry ? <Button variant="retry" aria-disabled={!pending.connected || undefined}
-          blockedBy={pending.connected ? undefined : CONNECTION_STATUS_ID} onClick={() => onIntent({ type: "retryHuman" })}>{t("action.retry")}</Button> : undefined}>
+        {pending.error ? <Notice tone="bad" actions={pending.canRetry ? <Button variant="retry"
+          state={pending.connected ? undefined : { kind: "unavailable", by: CONNECTION_STATUS_ID }} onClick={() => onIntent({ type: "retryHuman" })}>{t("action.retry")}</Button> : undefined}>
           <span id={failureId}>{t(pending.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")} {!pending.loaded ? errorMessage(pending.error) : null}</span>
         </Notice> : null}
         {!showEmpty ? groups.map(({ row, state, items }) => <div class="stack" key={row.name} role="region" aria-label={row.name}>
@@ -222,13 +223,13 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
             submitLabel={t("inbox.answerResume")}
             error={failure?.message}
             draft={view.editDraft && !readOnly ? { value: view.drafts.get(current.id), edit: next => view.editDraft!(current.id, next), refused: t("inbox.draftCapacity") } : undefined}
-            busy={blocked} running={runningText} blockedBy={blockedBy} reasonSlot emptyReason={t("inbox.answerEmpty")} aria-busy={handoff?.reading}
+            state={cardState} reasonSlot emptyReason={t("inbox.answerEmpty")} aria-busy={handoff?.reading}
             onAnswer={(text) => onIntent({ type: "answer", id: current.id, input: text })}
-            extra={!readOnly && view.canCancel ? <Button variant="ghost" aria-disabled={blocked || undefined} busy={runningText} reasonSlot blockedBy={blockedBy} onClick={() => onIntent({ type: "cancel", id: current.id })}>{t("work.cancel")}</Button> : undefined}
+            extra={!readOnly && view.canCancel ? <Button variant="ghost" state={cardState} reasonSlot onClick={() => onIntent({ type: "cancel", id: current.id })}>{t("work.cancel")}</Button> : undefined}
           />
         ) : null}
-        {handoff?.error ? <Notice tone="bad" actions={view.canRetryHandoff ? <Button variant="retry" aria-disabled={!pending.connected || undefined}
-          blockedBy={pending.connected ? undefined : CONNECTION_STATUS_ID} onClick={() => onIntent({ type: "retryHandoff" })}>{t("action.retry")}</Button> : undefined}>
+        {handoff?.error ? <Notice tone="bad" actions={view.canRetryHandoff ? <Button variant="retry"
+          state={pending.connected ? undefined : { kind: "unavailable", by: CONNECTION_STATUS_ID }} onClick={() => onIntent({ type: "retryHandoff" })}>{t("action.retry")}</Button> : undefined}>
           <span id={handoffFailureId}>{t("inbox.refreshFailed")}</span>
         </Notice> : null}
       </div>

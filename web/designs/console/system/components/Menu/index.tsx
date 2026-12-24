@@ -4,6 +4,7 @@ import type { ComponentChildren } from "preact";
 import { Popover } from "../Popover";
 import { Button } from "../Button";
 import { Icon, type IconRole } from "../Icon";
+import { HELD, UNAVAILABLE } from "../../connection-status";
 
 type Item = { key: string; label: string; onSelect?: (focusReturn: HTMLElement | null, placementAnchor: HTMLElement | null) => void; destructive?: boolean; establish?: (opener: HTMLElement | null) => boolean; focusAfterSelect?: (opener: HTMLElement | null) => void; modalHandoff?: boolean; disabled?: boolean; disabledReason?: string; keepOpen?: boolean };
 export type ActionMenuItem = Item & { icon: IconRole; checked?: never; href?: string };
@@ -15,7 +16,7 @@ export type MenuEntry = MenuItem | { key: string; separator: true };
  * `checked` marks the saved choice in the trailing slot, `active` the row the arrow keys reached. Otherwise it is an action.
  */
 export function MenuRow({ label, name, icon, option, blocked, reason, onClick }: { label: string; name?: string; icon?: IconRole; option?: { id: string; checked: boolean; active: boolean }; blocked?: boolean; reason?: string | undefined; onClick: () => void }) {
-  return <Button variant="plain" class={`menu-item menu-row${option?.active ? " menu-row-active" : ""}`} {...(option ? { id: option.id, role: "option", tabIndex: -1, "aria-selected": option.checked } : {})} aria-disabled={blocked || undefined} label={blocked && reason ? `${name ?? label}: ${reason}` : name} onClick={blocked ? undefined : onClick}>
+  return <Button variant="plain" class={`menu-item menu-row${option?.active ? " menu-row-active" : ""}`} {...(option ? { id: option.id, role: "option", tabIndex: -1, "aria-selected": option.checked } : {})} state={blocked ? HELD : undefined} label={blocked && reason ? `${name ?? label}: ${reason}` : name} onClick={onClick}>
     {icon && <span class="menu-item-icon"><Icon role={icon} size="menu" /></span>}
     <span class="menu-row-label" data-icon-label="">{label}</span>
     {option && <span class="menu-item-icon">{option.checked && <Icon role="menu.checked" size="menu" />}</span>}
@@ -96,7 +97,7 @@ export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, i
             else close();
           }
         };
-        return <Button key={entry.key} variant="plain" role={role} aria-checked={entry.checked} tabIndex={-1} label={entry.label} class={className} disabled={entry.disabled} reasonSlot disabledReason={entry.disabledReason ?? ""} onClick={select}>{content}</Button>;
+        return <Button key={entry.key} variant="plain" role={role} aria-checked={entry.checked} tabIndex={-1} label={entry.label} class={className} state={entry.disabled && !entry.disabledReason ? UNAVAILABLE : undefined} reason={entry.disabled ? entry.disabledReason : undefined} reasonSlot onClick={select}>{content}</Button>;
       })}
     </div>
   </Popover>;

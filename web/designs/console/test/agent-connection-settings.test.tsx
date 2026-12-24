@@ -6,12 +6,13 @@ import { afterEach, expect, it, vi } from "vitest";
 import { render } from "../../../test/mounted-render";
 import { translator, type Translate } from "../../../ui-core/src/i18n";
 import { AgentConnectionCheck, AgentConnectionFields, agentLaunchExplanation, type AgentConnectionCheckState } from "../screens/AgentConnectionSettings";
+import { buttonAccessibleName } from "./fixtures/accessible-name";
 
 const host = document.createElement("div");
 afterEach(() => { act(() => { render(null, host); }); });
 
 function button(label: string) {
-  const match = [...host.querySelectorAll("button")].find((el) => el.textContent === label);
+  const match = [...host.querySelectorAll("button")].find((el) => buttonAccessibleName(el) === label);
   if (!match) throw new Error(`Missing button: ${label}`);
   return match;
 }
@@ -54,7 +55,7 @@ it.each(["en", "ja"] as const)("renders the distinct quota outcome after handsha
   act(() => { checkButton.click(); });
   expect(check).toHaveBeenCalledOnce();
   act(() => { state.value = { kind: "checking" }; });
-  expect(checkButton.disabled).toBe(true);
+  expect([checkButton.getAttribute("aria-disabled"), checkButton.getAttribute("aria-busy")]).toEqual(["true", "true"]);
   act(() => { state.value = { kind: "result", launch: { kind: "ready", login: "unknown", canResume: true } }; });
   expect(host.textContent).toContain(t("agentConnection.login.unknown"));
   expect(host.textContent).toContain(t("agentConnection.resume"));

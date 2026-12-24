@@ -3,11 +3,13 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { Button, IconButton } from "../system/components/Button";
+import { HELD, running, UNAVAILABLE, type ControlState } from "../system/connection-status";
+import { accessibleDescription as description, visibleText } from "./fixtures/accessible-name";
 
 it("keeps the same icon trigger and gates activation while its reason is present", () => {
   const host = document.body.appendChild(document.createElement("div"));
   const activate = vi.fn();
-  const draw = (reason?: string) => act(() => render(<IconButton glyph="action.retry" label="Refresh" disabled={reason !== undefined} disabledReason={reason} onClick={activate} />, host));
+  const draw = (reason?: string) => act(() => render(<IconButton glyph="action.retry" label="Refresh" reason={reason} onClick={activate} />, host));
   try {
     draw();
     const trigger = host.querySelector("button")!;
@@ -40,7 +42,7 @@ it("keeps focus and describes a blocked text action without activating it", () =
   const activate = vi.fn();
   const button = () => host.querySelector<HTMLButtonElement>("button")!;
   const draw = (reason?: string) => act(() => render(
-    <Button reasonSlot disabled={reason !== undefined} disabledReason={reason} onClick={activate}>Refresh</Button>, host,
+    <Button reasonSlot reason={reason} onClick={activate}>Refresh</Button>, host,
   ));
   try {
     draw();
@@ -62,7 +64,7 @@ it("keeps focus and describes a blocked text action without activating it", () =
 it("does not turn a raw icon action's accessible name into an enabled hint", () => {
   const host = document.body.appendChild(document.createElement("div"));
   const draw = (reason?: string) => act(() => render(
-    <Button icon tooltipSlot label="Stop" disabled={reason !== undefined} disabledReason={reason}><svg aria-hidden="true" /></Button>, host,
+    <Button icon tooltipSlot label="Stop" reason={reason}><svg aria-hidden="true" /></Button>, host,
   ));
   try {
     draw();
@@ -74,52 +76,71 @@ it("does not turn a raw icon action's accessible name into an enabled hint", () 
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
-// Studio issue 590: a blocker described by its region (an Inbox read in flight is the list's aria-busy) keeps the focus.
-it("keeps focus and declines activation while aria-disabled without a reason", () => {
+// Studio issues 590, 624: a background read holds a control without words; it keeps the focus and declines activation.
+it("keeps focus and declines activation while held by a background read, then can be pressed", () => {
   const host = document.body.appendChild(document.createElement("div"));
   const activate = vi.fn();
-  const draw = (blocked: boolean) => act(() => render(<Button aria-disabled={blocked || undefined} onClick={activate}>Answer</Button>, host));
+  const draw = (state?: ControlState) => act(() => render(<Button state={state} onClick={activate}>Answer</Button>, host));
   try {
-    draw(false);
+    draw();
     const button = host.querySelector("button")!;
     button.focus();
-    draw(true);
+    draw(HELD);
     expect(host.querySelector("button")).toBe(button);
-    expect(button.disabled).toBe(false);
+    expect([button.disabled, button.getAttribute("aria-disabled"), description(button)]).toEqual([false, "true", ""]);
     expect(document.activeElement).toBe(button);
     act(() => { button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 })); });
     expect(activate).not.toHaveBeenCalled();
-    draw(false);
+    draw();
     act(() => button.click());
     expect(activate).toHaveBeenCalledTimes(1);
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
-// Studio issue 624: while its own action runs a Button only dims. It keeps its element, focus, place and label, declines
-// activation, is aria-busy, and its pending words are only its description; a reason the person can act on stays shown.
-it("dims a running action without a caption and keeps an actionable reason visible", () => {
+it("names a status shown elsewhere, and is natively disabled with nothing to say", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const draw = (state: ControlState) => act(() => render(<><span id="connection">Disconnected</span><Button state={state}>Send</Button></>, host));
+  try {
+    draw({ kind: "unavailable", by: "connection" });
+    const button = host.querySelector("button")!;
+    expect([button.disabled, button.getAttribute("aria-disabled"), description(button)]).toEqual([false, "true", "Disconnected"]);
+    draw(UNAVAILABLE);
+    expect(host.querySelector("button")).toBe(button);
+    expect([button.disabled, button.hasAttribute("aria-disabled"), description(button)]).toEqual([true, false, ""]);
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
+// Studio issue 624: while an action of its card runs a Button only dims. It keeps its element, focus, place and label,
+// declines activation, is aria-busy, and the running words join its computed description after the caller's own; a
+// standing reason the person can act on stays shown. After settlement the same button can be pressed again.
+it("composes the running words into the description without a visible line and keeps a standing reason", () => {
   const host = document.body.appendChild(document.createElement("div"));
   const activate = vi.fn();
-  const draw = (busy?: string) => act(() => render(<div class="acts"><Button variant="primary" busy={busy} disabled={!busy && false} reasonSlot onClick={activate}>Send answer</Button>
-    <Button variant="ghost" busy={busy} disabled reasonSlot disabledReason="Enter an answer first" onClick={activate}>Decline</Button></div>, host));
+  const draw = (state?: ControlState) => act(() => render(<div class="acts"><span id="help">Sends to the agent</span>
+    <Button variant="primary" state={state} aria-describedby="help" reasonSlot onClick={activate}>Send answer</Button>
+    <Button variant="ghost" state={state} reasonSlot reason="Enter an answer first" onClick={activate}>Decline</Button></div>, host));
   try {
     draw();
     const [send, decline] = [...host.querySelectorAll("button")] as [HTMLButtonElement, HTMLButtonElement];
-    const before = host.innerHTML;
-    expect(host.textContent).toBe("Send answerDeclineEnter an answer first");
+    const shown = "Sends to the agentSend answerDeclineEnter an answer first";
+    expect(host.textContent).toBe(shown);
+    expect([description(send), description(decline)]).toEqual(["Sends to the agent", "Enter an answer first"]);
     send.focus();
-    draw("Waiting for the current action to finish.");
+    draw(running("Waiting for the current action to finish."));
     expect([...host.querySelectorAll("button")]).toEqual([send, decline]);
     expect(document.activeElement).toBe(send);
+    expect([description(send), description(decline)]).toEqual(["Sends to the agent Waiting for the current action to finish.", "Enter an answer first Waiting for the current action to finish."]);
     for (const button of [send, decline]) {
-      expect([button.disabled, button.getAttribute("aria-disabled"), button.getAttribute("aria-busy"), button.getAttribute("aria-description")])
-        .toEqual([false, "true", "true", "Waiting for the current action to finish."]);
+      expect([button.disabled, button.getAttribute("aria-disabled"), button.getAttribute("aria-busy"), button.hasAttribute("aria-description")]).toEqual([false, "true", "true", false]);
       act(() => button.click());
     }
     expect(activate).not.toHaveBeenCalled();
-    expect(host.textContent).toBe("Send answerDeclineEnter an answer first");
+    // No visible line: the running words are only in a hidden node, so the shown text does not change.
+    expect(visibleText(host)).toBe(shown);
     draw();
-    expect(host.innerHTML).toBe(before);
+    expect([...host.querySelectorAll("button")]).toEqual([send, decline]);
+    expect(document.activeElement).toBe(send);
+    expect([description(send), send.hasAttribute("aria-busy"), send.hasAttribute("aria-disabled")]).toEqual(["Sends to the agent", false, false]);
     act(() => send.click());
     expect(activate).toHaveBeenCalledTimes(1);
   } finally { act(() => render(null, host)); host.remove(); }

@@ -24,6 +24,7 @@ import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { StatusMark } from "../system/components/StatusMark";
 import { useThreadRows } from "./thread-rows";
+import { READY, running } from "../system/connection-status";
 
 const markOf = (l: Lane): LaneMark => ({ column: l.column, tone: l.tone });
 const conversation = (threadId: string) => formatRoute({ view: "conversation", threadId });
@@ -92,16 +93,16 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
       {rewind.kind === "failed" ? <Notice tone="bad">{t("branches.rewindFailed", { message: rewind.error.message })}</Notice> : null}
       {rewindPrompt && <Field label={t("branches.forkRequest")} value={rewindPrompt} onInput={e => b.setRequestDraft("rewind", target, e.currentTarget.value)} />}
       <div class="branch-buttons">
-        <Button variant="warn" busy={rewind.kind === "rewinding" ? t("activity.actionPending") : undefined} onClick={() => void b.confirmRewind()}>{t("branches.rewindConfirm", { lane })}</Button>
-        <Button variant="ghost" busy={rewind.kind === "rewinding" ? t("activity.actionPending") : undefined} onClick={() => b.clearActions()}>{t("branches.cancel")}</Button>
+        <Button variant="warn" state={rewind.kind === "rewinding" ? running(t("activity.actionPending")) : undefined} onClick={() => void b.confirmRewind()}>{t("branches.rewindConfirm", { lane })}</Button>
+        <Button variant="ghost" state={rewind.kind === "rewinding" ? running(t("activity.actionPending")) : undefined} onClick={() => b.clearActions()}>{t("branches.cancel")}</Button>
       </div>
     </>;
   }
   return <>
     {fork.kind !== "forking" && <Field label={t("branches.forkRequest")} value={prompt} onInput={(e) => b.setRequestDraft("fork", target, e.currentTarget.value)} />}
     <div class="branch-buttons">
-      <Button variant="primary" busy={fork.kind === "forking" ? t("activity.actionPending") : undefined} onClick={() => void b.forkAt(target)}><Icon role="branch.mark" size="small" /><span data-icon-label="">{t("branches.forkHere")}</span></Button>
-      <Button variant="ghost" busy={rewind.kind === "previewing" ? t("common.loadingRows") : undefined} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
+      <Button variant="primary" state={fork.kind === "forking" ? running(t("activity.actionPending")) : undefined} onClick={() => void b.forkAt(target)}><Icon role="branch.mark" size="small" /><span data-icon-label="">{t("branches.forkHere")}</span></Button>
+      <Button variant="ghost" state={rewind.kind === "previewing" ? running(t("common.loadingRows")) : undefined} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
     </div>
     <p class="caption muted">{t("branches.forkNote", { n: ordinal !== undefined ? ordinal + 1 : "?", lane })}</p>
     {fork.kind === "failed" ? <Notice tone="bad">{t("branches.forkFailed", { message: fork.error.message })}</Notice> : null}
@@ -132,7 +133,7 @@ function CompareSideView({ t, language, side, lane, name, now, onMore }: { t: Tr
       <span class="caption muted mono">#{(row.selection?.ordinal ?? 0) + 1}</span>
       <span><b>{who(t, row.kind)}</b> {plainExcerpt(row.excerpt) ?? t("branches.unread")}</span>
     </li>)}</ol>
-    {side.next !== undefined && side.pages.length < 4 ? <Button variant="list-action" busy={side.busy ? t("common.loading") : undefined} onClick={onMore}>{t("branches.compareMore")}</Button> : null}
+    {side.next !== undefined && side.pages.length < 4 ? <Button variant="list-action" state={side.busy ? running(t("common.loading")) : undefined} onClick={onMore}>{t("branches.compareMore")}</Button> : null}
     <a class="nav-link branch-open" href={conversation(side.item.threadId)}><span data-icon-label="">{t("branches.openConversation")}</span><Icon role="app.open" size="small" /></a>
   </LaneTinted>;
 }
@@ -257,12 +258,15 @@ export function Branches({ model }: { model: AppModel }) {
     const address = action.destinationTitle ? `${action.destinationTitle} (${destination})` : destination;
     const context = action.kind === "fork" && !action.destination
       ? t("branches.pendingDestination", { thread: address, node: action.target.nodeId }) : t("branches.destination", { thread: address });
-    const label = action.choice === "check" ? t("composer.checkReceipt") : action.choice === "send" ? t("composer.send")
-      : action.followUp || action.notSent ? t("composer.retry") : t("branches.tryAgain");
-    // Sending again after a definite refusal (not sent) is a Retry; after an unknown outcome it stays warn (Studio issue 624).
-    const variant = action.choice !== "check" && action.choice !== "send" && action.notSent ? "retry" : "warn";
+    // One decision of form and label: sending again after a definite refusal (not sent) is a safe repeat, a Retry; after an
+    // unknown outcome it is "Send again" or a new attempt in warn (Studio issue 624).
+    const retry = action.choice !== "check" && action.choice !== "send" && !!action.notSent;
+    const label = retry ? t("action.retry") : action.choice === "check" ? t("composer.checkReceipt") : action.choice === "send" ? t("composer.send")
+      : action.followUp ? t("composer.retry") : t("branches.tryAgain");
     return <Notice key={action.id} tone="wait" actions={<>
-      {action.choice && !action.running ? <Button variant={variant} aria-label={`${label}: ${context}`} onClick={() => void b.recover(action.id)}>{label}</Button> : null}
+      {action.choice && !action.running ? retry
+        ? <Button variant="retry" aria-label={`${label}: ${context}`} onClick={() => void b.recover(action.id)}>{t("action.retry")}</Button>
+        : <Button variant="warn" aria-label={`${label}: ${context}`} onClick={() => void b.recover(action.id)}>{label}</Button> : null}
       {!action.running && <Button variant="ghost" aria-label={`${t("composer.discard")}: ${context}`} onClick={() => b.recover(action.id, true)}>{t("composer.discard")}</Button>}
     </>}>
       {action.notSent ? <div>{t("branches.notSent")}</div> : null}
@@ -299,9 +303,7 @@ export function Branches({ model }: { model: AppModel }) {
       return { ...base, run: {
         text: from === to ? t("branches.runOne", { n: from + 1 }) : <CountPhrase locale={model.lang.value} pattern={t("branches.run", { from: from + 1, to: to + 1 })} facts={{ n: countFact(to - from + 1) }} />,
         action: admission === "unavailable" ? undefined : admission === "limit" ? t("branches.openedMax") : openFailed.has(row.key) ? t("branches.showFailed") : t("branches.showMore"),
-        busy: busy ? t("common.loadingRows") : undefined,
-        disabled: admission === "blocked",
-        disabledReason: t("branches.expansionBlocked"),
+        control: busy ? { state: running(t("common.loadingRows")) } : admission === "blocked" ? { state: READY, reason: t("branches.expansionBlocked") } : { state: READY },
         label: t("branches.showMoreAria", { from: from + 1, to: to + 1 }),
         ...(button ? { onOpen: () => void b.open(row.key) } : {}),
       }, leavingNote: targetOrdinal !== undefined ? t("branches.leavingNote", { lane: laneName, n: targetOrdinal + 1 }) : undefined };
@@ -379,7 +381,7 @@ export function Branches({ model }: { model: AppModel }) {
     </div>
     {graph && lanes.length > 1 ? <div class="branches-bar branches-phone-only">
       <span class="caption branches-bar-text" id={compareInstruction}>{canCompare ? <><LaneName mark={markOf(pickedLanes[0]!)} name={name(pickedLanes[0]!.item)} /> {t("branches.and")} <LaneName mark={markOf(pickedLanes[1]!)} name={name(pickedLanes[1]!.item)} /></> : t("branches.compareCount")}</span>
-      <Button variant="primary" aria-disabled={!canCompare || undefined} aria-describedby={canCompare ? undefined : compareInstruction} onClick={openCompare}>{t("branches.compare")}</Button>
+      <Button variant="primary" state={canCompare ? undefined : { kind: "unavailable", by: compareInstruction }} onClick={openCompare}>{t("branches.compare")}</Button>
     </div> : null}
   </div>;
 }
