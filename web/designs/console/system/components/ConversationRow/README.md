@@ -51,7 +51,11 @@ Slots, left to right, each fact in its own slot:
 **Status row.** Text is the first running Work description, or in a recovery
 wait the short recovery reason. Facts are the running count and the Run's
 elapsed time. In a recovery wait the trailing slot holds Retry, Stop and Change
-model (a blocked Retry keeps its reason in the shared Tooltip) and › opens the
+model (a blocked Retry keeps its reason in the shared Tooltip; Stop opens its
+confirmation) as typed `rowActions`. At phone width Retry and Stop stay buttons
+and Change model goes into the row's one overflow, the same phone form as the
+held row below: Stop is the emergency Stop and never goes into an overflow
+([Studio #631](https://github.com/tya5/shellboy-studio/issues/631), form A). › opens the
 right panel's Work tab, whose first card holds the full recovery content:
 diagnosis, the re-billing note and what continues the Thread. When Core reports
 a stop it could not confirm (and no recovery wait is shown), the text slot holds
@@ -66,7 +70,7 @@ unconfirmed, the same held row instance switches to the action variant: the
 error character (state word 「送信受付未確認」), the message text, the actions
 Check receipt / Retry / Discard, then ›. The whole-row button rule yields here
 only; the leading lane stays identical. No notice is mounted for it.
-At phone width (below 900 px) with three actions, the first stays a visible button and
+At phone width (below 900 px) with three actions, the first (and any Stop) stays a visible button and
 the rest go into the row's one overflow (`RowMenuTrigger`/`RowMenu`, the mixed-risk form
 of [row actions](../../patterns/row-actions.md)): Retry, then Discard last after a
 separator in `bad`. The text keeps the rest of the row, ellipsized, and › is never
@@ -74,7 +78,8 @@ clipped. With two actions or fewer every action stays a button. A menu item runs
 its button's action; the menu shows the row's current actions; when the overflow leaves
 while open (the send ended or its actions changed), focus goes to the composer through
 the shared `returnFocusAfterCommit`. Only the visible ⋮ opens the menu, so desktop, which
-shows every button, has no menu. The row takes these actions as typed `rowActions`, not as children
+shows every button, has no menu. A blocked action keeps its place, blocked, and its reason is the shared
+Tooltip's description; a row never shows a caption, at any width. Both rows take their actions as typed `rowActions`, never as children
 ([Studio #618](https://github.com/tya5/shellboy-studio/issues/618), leader decision 8040768774).
 
 **Rescue variant (#553).** The Rescue conversation has one footer row: the held

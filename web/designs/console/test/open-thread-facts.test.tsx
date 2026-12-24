@@ -256,6 +256,9 @@ describe("Open Thread facts (#103)", () => {
       expect(retryButtons(el).map(button => button.getAttribute("aria-disabled"))).toEqual(["true"]);
       const reason = document.getElementById(retryButtons(el)[0]!.getAttribute("aria-describedby")!);
       expect(reason?.textContent).toBe(model.t.value("recovery.retryStopping"));
+      // The reason is the shared Tooltip's description, never a caption in the row (Studio #631).
+      expect(reason?.getAttribute("role")).toBe("tooltip");expect(reason?.classList.contains("tooltip-bubble")).toBe(true);
+      expect(footer(el).querySelector(".btn-with-reason, .caption")).toBeNull();
       const detail = recoveryDetail(el, model.t.value("status.recovery"));
       expect(detail.textContent).toContain("No request sent");
       expect(detail.textContent).toContain(model.t.value("recovery.retryStopping"));
@@ -274,6 +277,25 @@ describe("Open Thread facts (#103)", () => {
         .find(button => button.textContent?.trim() === model.t.value("action.stopEverything"))!;
       await act(async () => { confirm.click(); await settle(t, db); });
       expect(t.calls("run.stop").map(call => call.args)).toEqual([{ run_id: "run-2" }]);
+    } finally { model.dispose(); model.data.stop(); }
+  });
+
+  it("keeps Retry and Stop as buttons and puts only Change model into the recovery row's overflow; its item opens the model picker (#631)", async () => {
+    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "broken" });
+    try {
+      const el = draw(model);
+      await act(async () => { await settle(t, db); });
+      const tr = model.t.value;
+      // Each action keeps its button; style.css hides the ones the overflow holds at phone width.
+      expect([...footer(el).querySelectorAll(".conversation-line-action")].map(node => [node.textContent?.trim(), node.hasAttribute("data-row-overflowed")]))
+        .toEqual([[tr("action.retry"), false], [tr("action.stop"), false], [tr("recovery.changeModel"), true]]);
+      const trigger = footer(el).querySelector<HTMLButtonElement>(`button[aria-label="${tr("nav.more")}"]`)!;
+      act(() => trigger.click());
+      const items = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')];
+      expect(items.map(item => item.textContent)).toEqual([tr("recovery.changeModel")]);
+      await act(async () => { items[0]!.click(); await settle(t, db); });
+      const picker = [...el.querySelectorAll('[role="dialog"]')].find(dialog => dialog.getAttribute("aria-label") === tr("model.change"));
+      expect(picker).toBeDefined();
     } finally { model.dispose(); model.data.stop(); }
   });
 

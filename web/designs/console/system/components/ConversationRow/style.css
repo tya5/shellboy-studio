@@ -30,6 +30,6 @@ button.conversation-line:hover{background:var(--hover)}
 /* Phone width keeps the character alone: the visible state word is desktop-only; the accessible name stays. */
 @container app (max-width:899px){
   .conversation-status-run [data-state-word]{display:none}
-  .conversation-line-actions[data-row-overflow]>.conversation-line-action:not(:first-child){display:none}
+  .conversation-line-actions[data-row-overflow]>.conversation-line-action[data-row-overflowed]{display:none}
   .conversation-line-actions[data-row-overflow]>.row-menu-trigger{display:inline-flex}
 }

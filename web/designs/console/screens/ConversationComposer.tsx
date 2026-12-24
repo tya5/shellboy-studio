@@ -173,7 +173,7 @@ export function unconfirmedSendActions(model: AppModel, record: OwnSend): { list
   const list: RowAction[] = [
     ...(receipt ? [{ key: "receipt", label: t("composer.checkReceipt"), icon: "action.refresh" as const, variant: "warn" as const, run: () => void receipt() }] : []),
     ...(record.kind !== "files" && (!receipt || retry) ? [{ key: "retry", label: t("composer.retry"), icon: "action.retry" as const, variant: "warn" as const,
-      run: () => void retry?.(), ...(!retry && { reason: t("composer.retryUnavailable") }) }] : []),
+      run: () => void retry?.(), ...(!retry && { state: { kind: "unavailable" as const }, reason: t("composer.retryUnavailable") }) }] : []),
     { key: "discard", label: t("composer.discard"), icon: "action.delete", variant: "ghost", destructive: true, run: () => { model.discardSend(record); } },
   ];
   // The composer takes focus when the overflow leaves while open: the send ended or its actions changed (#618).
