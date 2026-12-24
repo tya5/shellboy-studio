@@ -74,13 +74,22 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: |
+            web/package-lock.json
+            web/storybook/package-lock.json
       - name: Install frontend dependencies
         working-directory: web
         run: npm ci
       - name: Check frontend
         working-directory: web
         run: npm run check
+      # The stories' packages live in web/storybook only, so `npm run check` cannot typecheck them (Studio #624).
+      - name: Install catalogue dependencies
+        working-directory: web/storybook
+        run: npm ci
+      - name: Typecheck the stories
+        working-directory: web/storybook
+        run: npm run storybook:types
       - name: Build frontend for embedding
         working-directory: web
         run: npm run build
