@@ -76,14 +76,6 @@ interface ListPages {
 type HintKind = "owner" | "data";
 
 /** A computed of `read` that keeps its last array while the rows are equal. */
-function keepEqualRows<T>(read: () => readonly T[]): ReadonlySignal<readonly T[]> {
-  let kept: readonly T[] = [];
-  return computed(() => {
-    const rows = read();
-    const equal = rows.length === kept.length && rows.every((row, i) => row === kept[i] || JSON.stringify(row) === JSON.stringify(kept[i]));
-    return equal ? kept : (kept = rows);
-  });
-}
 /** `owner-replaced`: a new instance of the same data directory; `owner-moved`: another data directory (Studio issue 590). */
 export type PageTransport = "unavailable" | "available" | "owner-replaced" | "owner-moved";
 export interface HintWatch extends Handle { cool(): void }
@@ -116,6 +108,10 @@ function stableComputed<T>(compute: () => T, same: (a: T, b: T) => boolean): Rea
     last = { value: next };
     return next;
   });
+}
+
+function sameTotals(a: ReadonlyMap<string, { count?: number; running?: number }>, b: ReadonlyMap<string, { count?: number; running?: number }>): boolean {
+  return a.size === b.size && [...a].every(([key, left]) => { const right = b.get(key); return !!right && left.count === right.count && left.running === right.running; });
 }
 
 function sameView<T extends object>(a: T, b: T): boolean {
@@ -452,7 +448,9 @@ export class ShellboyData {
   /** Per tracked total, how often a committed row could have changed it (Studio issue 593). */
   private readonly totalHints = new Map<string, number>();
   // Hints and read epochs qualify replacements, not the already displayed facts.
-  readonly childTotals = computed(() => this.childTotalCuts.value);
+  /** The shown numbers of each tracked total; the same map while no number changes (Studio issue 593). */
+  readonly childTotals: ReadonlySignal<ReadonlyMap<string, { count?: number; running?: number }>> = stableComputed(
+    () => new Map([...this.childTotalCuts.value].map(([key, { count, running }]) => [key, { count, running }])), sameTotals);
 
   trackChildTotals(parent: ThreadContext, archiveMode: "only" | "exclude"): Handle {
     return this.binding.thread(parent, thread => this.trackBoundChildTotals(thread, archiveMode), () => { throw new Error("Child totals require their parent owner"); });
@@ -828,10 +826,11 @@ export class ShellboyData {
 
   readonly awaitingHuman = new PageRun<ThreadSummary>(this, row => row.thread_id, "Invalid human attention continuation");
   /**
-   * The awaiting read's rows, the same array while a new cut brings equal rows: the folded-parent mark
-   * subscribes to this, so a reread that changes nothing redraws nothing (Studio issue 587).
+   * The awaiting read's membership, the same array while a new cut brings the same members: the folded-parent
+   * mark subscribes to this, so neither a reread that changes nothing nor a content commit redraws the page
+   * (Studio issues 587, 593).
    */
-  readonly awaitingRows: ReadonlySignal<readonly ThreadSummary[]> = keepEqualRows(() => this.awaitingHuman.state.value.items);
+  readonly awaitingMembership: ReadonlySignal<readonly ListedMember[]> = stableComputed(() => this.awaitingHuman.state.value.items.map(listedMember), sameMembers);
   private namedReader?: { demand: NamedWatch; receive: (result: unknown, request?: NamedWatch, reset?: boolean) => void };
 
   /** Only the accepted human pager may demand this owner's named extension. */

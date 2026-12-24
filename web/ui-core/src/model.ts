@@ -287,6 +287,8 @@ export class AppModel {
   }
   readonly details: ReadonlySignal<ThreadDetails | undefined>;
   readonly selectedRow: ReadonlySignal<ThreadPresentation | undefined>;
+  /** The selected Thread's title, from its row or else its details: a commit that keeps the title changes nothing here. */
+  readonly selectedTitle: ReadonlySignal<string | undefined>;
   readonly conversation: ReadonlySignal<ConversationRow[]>;
   readonly context: ReadonlySignal<ContextFacts | undefined>;
   /** The connected owner instance an action targets, else undefined. */
@@ -547,6 +549,7 @@ export class AppModel {
       const id = this.selectedId.value;
       return id === undefined ? undefined : this.rowById.value.get(id);
     });
+    this.selectedTitle = computed(() => this.selectedRow.value?.summary.title ?? this.details.value?.title);
     this.conversation = computed(() => {
       const historyWindow = this.longReader.value;
       return historyWindow ? materializeHistoryPresentation(historyWindow.rangeItems(), this.shells.value, historyWindow.acceptedView.peek().revision ?? 0).rows : [];

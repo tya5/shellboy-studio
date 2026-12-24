@@ -23,13 +23,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WindowOwner } from "../../../ui-core/test/window-owner";
 import { fixtureCompaction, fixtureDb, fixtureModel, fixturePendingAdapter, usageItem, usagePage } from "../../../ui-core/test/fixture";
 import { ShellboyData, type ServerFrame } from "../../../data/src";
-import { connected, details, FakeTransport, respondAsOwner, settle, summary } from "../../../data/test/harness";
+import { activeCursor, connected, details, FakeTransport, respondAsOwner, settle, summary } from "../../../data/test/harness";
 import { AppModel, noPending, parseRoute, translator, type AnalyticsSection, type DesignContext, type Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 import { App } from "../screens/App";
 import { CONNECTION_STATUS_ID } from "../screens/AppConnection";
 import { Conversation } from "../screens/Conversation";
+import { AppSidebarOccurrence } from "../screens/AppFrame";
 import { Analytics as AnalyticsScreen } from "../screens/Analytics";
 import { characterAssets } from "../system/character-assets";
 
@@ -765,6 +766,34 @@ describe("Conversation live text", () => {
     }
     expect(el.textContent).toContain("word word word");
     expect(conversation).toBe(0);
+  });
+});
+
+describe("publication by row (Studio issue 593)", () => {
+  it("a content commit of the selected Thread renders its row and the conversation, not the page surface", async () => {
+    const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window", "events.thread_summary"] });
+    draw(f.model);
+    await act(async () => { await settle(f.t, f.db); });
+    const renders = { surface: 0, row: 0, conversation: 0 };
+    const named = (type: unknown, name: string) => typeof type === "function" && type.name === name;
+    const previous = options.diffed;
+    options.diffed = vnode => {
+      if (named(vnode.type, "AppSurface")) renders.surface++;
+      if (vnode.type === AppSidebarOccurrence && (vnode.props as unknown as Parameters<typeof AppSidebarOccurrence>[0]).node.member.thread_id === "lead") renders.row++;
+      if (named(vnode.type, "ConversationContent")) renders.conversation++;
+      previous?.(vnode);
+    };
+    try {
+      // The title stays; the row's content and the Thread's details change.
+      f.db.threads.lead = { ...f.db.threads.lead!, excerpt: "A newer excerpt", updated_at: "2026-11-08T10:00:00.000Z" };
+      f.db.details.lead = { ...f.db.details.lead!, detail_revision: 2, context_usage: { last_successful_attempt: { input_tokens: 52000, cached_tokens: 48000 } } };
+      act(() => f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: ["lead"],
+        summaries: { from: activeCursor(0), to: activeCursor(1), changes: [{ thread_id: "lead", seq: 1, summary: { ...f.db.threads.lead!, active: true } }] } }));
+      await act(async () => { await settle(f.t, f.db); });
+    } finally { options.diffed = previous; }
+    expect(renders.row).toBeGreaterThan(0);
+    expect(renders.conversation).toBeGreaterThan(0);
+    expect(renders.surface).toBe(0);
   });
 });
 
