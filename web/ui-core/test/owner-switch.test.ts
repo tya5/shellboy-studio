@@ -246,3 +246,44 @@ test("follows the hello's enrolled Studio: the same value changes nothing, anoth
   model.follow(null);
   expect(model.remote.peek()).toBeNull();
 });
+
+// Studio issue 608: the enrolled Studio's state is its last answer, written where every enrolled request passes.
+test("the enrolled state is the Studio's last answer, whichever read gave it", async () => {
+  const endpoint = "https://remote.example";
+  type Reply = (value: unknown) => void;
+  const replies: Reply[] = [];
+  const owners = new OwnerSwitch(new RetainedBudget(), (_path, _body, signal) => new Promise(resolve => {
+    replies.push(resolve);
+    signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+  }));
+  owners.follow(endpoint);
+  const ask = (path: string, signal?: AbortSignal) => { const read = owners.request(path, {}, signal); return { read, reply: replies.at(-1)! }; };
+  const ready = { owner: endpoint, state: "ready" };
+  expect(owners.state.value).toBeUndefined();
+  // The list read fails (its level is then folded and not read again); the Inbox later reads fine: no mark stays.
+  const list = ask("thread-list");
+  list.reply(undefined); await list.read;
+  expect(owners.state.value).toBe("unavailable");
+  const inbox = ask("questions");
+  inbox.reply({ ...ready, result: {} }); await inbox.read;
+  expect(owners.state.value).toBeUndefined();
+  // Two reads overlap: the one that ended last decides, in either order.
+  const first = ask("questions"), second = ask("thread-list");
+  second.reply({ owner: endpoint, state: "unavailable" }); await second.read;
+  first.reply({ owner: endpoint, state: "sign_in_needed" }); await first.read;
+  expect(owners.state.value).toBe("sign_in_needed");
+  const third = ask("questions"), fourth = ask("thread-list");
+  third.reply(undefined); await third.read;
+  fourth.reply({ ...ready, page: {} }); await fourth.read;
+  expect(owners.state.value).toBeUndefined();
+  // A read we abort, or one sent to an earlier endpoint, changes nothing.
+  const down = ask("questions"); down.reply(undefined); await down.read;
+  const abort = new AbortController(), aborted = ask("changes", abort.signal);
+  abort.abort(); await aborted.read;
+  expect(owners.state.value).toBe("unavailable");
+  const earlier = ask("questions");
+  owners.follow("https://other.example");
+  expect(owners.state.value).toBeUndefined();
+  earlier.reply(undefined); await earlier.read;
+  expect(owners.state.value).toBeUndefined();
+});

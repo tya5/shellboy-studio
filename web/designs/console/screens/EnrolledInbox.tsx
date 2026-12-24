@@ -6,7 +6,7 @@ import { Notice } from "../system/components/Notice";
 import { QuestionItem } from "../system/components/QuestionItem";
 import { ThreadGroup } from "../system/components/ThreadGroup";
 import { ownerStateView } from "../system/components/StatusMark";
-import { enrolledState, type OwnerSwitch } from "../../../ui-core/src/owner-switch";
+import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { countFact } from "../system/components/StableValue";
 import type { AppModel } from "../../../ui-core/src/model";
 import { panelPageState } from "../../../ui-core/src/accepted-page";
@@ -24,7 +24,7 @@ export function EnrolledInbox({ answers, owners, lang, t }: { answers: EnrolledA
   const page = answers.state.value;
   const loading = open && !page?.loaded && !!page?.loading;
   const fact = answers.count.value;
-  return <ThreadGroup label={label} ownerState={ownerStateView(enrolledState(owners, answers), t, stateId)} verbatim locale={lang} count={fact && countFact(fact.value, fact.exact)}
+  return <ThreadGroup label={label} ownerState={ownerStateView(owners.state.value, t, stateId)} verbatim locale={lang} count={fact && countFact(fact.value, fact.exact)}
     countCaption={n => t("sidebar.ownQuestions", { n })} lowerBoundLabel={value => t("org.bandCountMinimum", { value })}
     countLoading={loading} refresh={{ label: lang === "ja" ? "更新" : "Refresh", busy: page?.refreshing,
       disabled: answers.busy.value || page?.loading || page?.refreshing, run: () => answers.refresh() }} fold={{ open,

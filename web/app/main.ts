@@ -102,7 +102,7 @@ async function main(): Promise<void> {
   const owners = standalone ? undefined : new OwnerSwitch(data.retainedBudget, enrolledRequest);
   const enrolledAnswers = owners && new EnrolledAnswers(() => owners.remote.value?.endpoint,
     () => owners.session.value?.data, () => { const owner = owners.remote.peek(); if (owner) owners.enableAwaiting(owner); },
-    enrolledRequest, endpoint => { for (const deny of denials) deny(endpoint); },
+    owners.request, endpoint => { for (const deny of denials) deny(endpoint); },
     () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""));
   effect(() => { if (bridgeOpen(data)) void showAuthMode(); });
   if (owners) followEnrolledOwner(data, owners);

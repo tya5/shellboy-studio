@@ -6,8 +6,6 @@ import type { RetainedBudget } from "../../data/src/retained-budget";
 import type { OwnerContext, ThreadContext } from "../../data/src";
 import { ShellboyData, type Handle } from "../../data/src/store";
 import type { ScreenData } from "./owner-connection";
-import { INDEX_RETENTION_REFUSAL } from "../../data/src/store-index";
-import type { EnrolledAnswers } from "../../data/src/enrolled-answers";
 
 type HistoryWindow = { readonly items: readonly HistoryItem[]; readonly total: number };
 
@@ -39,7 +37,33 @@ export class OwnerSwitch {
   readonly session = signal<({ data: ScreenData; sidebar?: Handle } & ReturnType<typeof enrolledHistory>) | undefined>(undefined);
   readonly signInNeeded = signal(false);
 
-  constructor(private readonly budget: RetainedBudget, private readonly request: EnrolledRequest) {}
+  /**
+   * The enrolled Studio's last answer (Studio issue 608): one value, written only here, where every enrolled
+   * request passes. `undefined` until the current endpoint answers, and after a `ready` answer.
+   */
+  readonly state = signal<EnrolledState>(undefined);
+  /** Every enrolled request goes through this function; the session's transport and the Inbox both use it. */
+  readonly request: EnrolledRequest;
+
+  constructor(private readonly budget: RetainedBudget, request: EnrolledRequest) {
+    const answered: EnrolledRequest = async (path, body, signal) => {
+      const endpoint = this.remote.peek()?.endpoint;
+      const reply = await request(path, body, signal);
+      // Aborted by us, or sent to an earlier endpoint: the value is unchanged.
+      if (signal?.aborted || !endpoint || this.remote.peek()?.endpoint !== endpoint) return reply;
+      this.answer(answerState(reply, endpoint));
+      return reply;
+    };
+    if (request.watchDenial) answered.watchDenial = request.watchDenial;
+    this.request = answered;
+  }
+
+  private answer(next: EnrolledState): void {
+    const back = this.state.peek() === "unavailable" && next === undefined;
+    this.state.value = next;
+    // Back after an outage: a shown page whose read failed reads once more, so its rows are not left blocked.
+    if (back) this.session.peek()?.data.retryFailedReads();
+  }
 
   /** Follow the hello's enrolled Studio. The same value changes nothing; another value (a bridge restarted with another flag) retires the old one. */
   follow(endpoint: string | null) {
@@ -47,6 +71,7 @@ export class OwnerSwitch {
     if (current !== undefined && (current?.endpoint ?? null) === endpoint) return;
     batch(() => {
       if (current) { this.selectLocal(); this.deny(); this.signInNeeded.value = false; }
+      this.state.value = undefined;
       this.remote.value = endpoint === null ? null : Object.freeze({ endpoint });
     });
   }
@@ -157,17 +182,10 @@ export function followEnrolledOwner(data: ShellboyData, owners: OwnerSwitch): ()
 /** What the enrolled Studio's own headings mark (Studio issue 608): sign-in needed or unreachable, else nothing. */
 export type EnrolledState = "sign_in_needed" | "unavailable" | undefined;
 
-/**
- * The enrolled Studio's state, from the reads that already ran for it: its list, its awaiting read's session and the
- * Inbox's questions. A Studio none of them has read has no known state, and nothing polls for one (Studio issue 608).
- * A read-only Inbox is not a connection state: its own notice stays.
- */
-export function enrolledState(owners: OwnerSwitch, answers: Pick<EnrolledAnswers, "permission" | "state"> | undefined): EnrolledState {
-  if (!owners.remote.value) return undefined;
-  const permission = answers?.permission.value;
-  if (owners.signInNeeded.value || permission === "sign_in_needed") return "sign_in_needed";
-  const data = owners.session.value?.data, listError = data?.threadList.value.error;
-  const listDown = !!listError && listError !== INDEX_RETENTION_REFUSAL;
-  const inboxDown = !permission && !!answers?.state.value?.unavailable;
-  return listDown || inboxDown || data?.availability.value === "ownerDown" ? "unavailable" : undefined;
+/** One answer of the enrolled Studio: `ready` (or a read-only Inbox) is none; anything but an answer is unreachable. */
+function answerState(reply: unknown, endpoint: string): EnrolledState {
+  const answer = reply as { owner?: unknown; state?: unknown } | undefined;
+  if (answer?.owner !== endpoint) return "unavailable";
+  if (answer.state === "ready" || answer.state === "read_only") return undefined;
+  return answer.state === "sign_in_needed" ? "sign_in_needed" : "unavailable";
 }
