@@ -21,7 +21,7 @@ async function setup(opts: { owner?: boolean; capabilities?: string[] } = {}) {
   data.start();
   t.open();
   if (opts.owner !== false) {
-    t.push({ t: "hello", bridge_version: "0.1.0", owner: opts.capabilities ? { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: opts.capabilities } } : connected });
+    t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.1.0", owner: opts.capabilities ? { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: opts.capabilities } } : connected });
     await flush();
   }
   return { t, data, db };
@@ -312,7 +312,7 @@ describe("Activity status publication", () => {
 
   it("retires the Core Work continuation and its page pin on last watcher release", async () => {
     const { t, data } = await setup({ owner: false });
-    t.push({ t: "hello", bridge_version: "fixture", core_management: true, owner: connected });
+    t.push({ t: "hello", enrolled_owner: null, bridge_version: "fixture", core_management: true, owner: connected });
     const firstWatcher = data.watchCoreStatus();
     const lastWatcher = data.watchCoreStatus();
     try {
@@ -478,7 +478,7 @@ it("routes decoded bridge diagnostics and capabilities to the public facts", () 
   const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t });
   data.start();
   t.open();
-  t.push({ t: "hello", bridge_version: "test", listen: "fixture", owner: { state: "connected", info: {
+  t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", listen: "fixture", owner: { state: "connected", info: {
     protocol_version: 5, instance_id: "a", capabilities: ["live_text"],
   } } });
   expect(data.bridgeVersion.value).toBe("test");
@@ -629,7 +629,7 @@ describe("resync, restart and loss", () => {
       expect(page()).toMatchObject({ loaded: false, loading: false, action: "offline", error: undefined });
       const firstHello = first();
       t.open();
-      t.push({ t: "hello", bridge_version: "0.1.0", owner: connected });
+      t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.1.0", owner: connected });
       t.ok(interrupted.id, { items: [summary("obsolete-first")] });
       await accept(firstHello, "prefix", "more-children");
       expect(page()?.parent).toBe(parent);
@@ -657,7 +657,7 @@ describe("resync, restart and loss", () => {
       expect(await data.loadMoreParentChildren(data.threadContext("parent"), "exclude")).toBeUndefined();
       const reconnect = first();
       t.open();
-      t.push({ t: "hello", bridge_version: "0.1.0", owner: connected });
+      t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.1.0", owner: connected });
       const reconnectCall = await reconnect;
       const rejected = signalArrival(() => page()?.action === "retry" ? true : undefined);
       try { t.ownerError(reconnectCall.id, "io_failed"); await rejected.promise; }
@@ -692,7 +692,7 @@ describe("resync, restart and loss", () => {
       else expect(state?.loaded && !state.error || state?.action === "retry" || state?.action === "offline", `${step}: ${JSON.stringify(state)}`).toBe(true);
     };
     const next = () => t.request("thread.list", ({ args }) => (args as { parent?: string; count_only?: boolean }).parent === "parent" && !(args as { count_only?: boolean }).count_only);
-    const reopen = (owner = connected) => { t.open(); socketStart = t.sent.length; t.push({ t: "hello", bridge_version: "0.1.0", owner }); };
+    const reopen = (owner = connected) => { t.open(); socketStart = t.sent.length; t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.1.0", owner }); };
     const list = data.trackThreadList();
     let reserved = next();
     const children = data.trackParentChildren(data.threadContext("parent"), "exclude");
@@ -1059,7 +1059,7 @@ describe("resync, restart and loss", () => {
       expect(data.threadRows.value.get("a")?.title).toBe("Asker");
       answer("Renamed"); await flush();
       expect(data.threadRows.value.get("a")?.title).toBe("Renamed");
-      t.drop(); t.open(); t.push({ t: "hello", bridge_version: "0.1.0", data_dir: "/other", owner: owner("i3") }); await flush();
+      t.drop(); t.open(); t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.1.0", data_dir: "/other", owner: owner("i3") }); await flush();
       // The hold stays as demand; the row of the other directory is read anew.
       expect(data.threadRows.value.has("a")).toBe(false);
       answer("Elsewhere"); await flush();
@@ -1093,7 +1093,7 @@ describe("resync, restart and loss", () => {
     expect(h.detail.value.stale).toBe(true);
     db.reads.length = 0;
     t.open();
-    t.push({ t: "hello", bridge_version: "0.1.0", owner: connected });
+    t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.1.0", owner: connected });
     await settle(t, db);
     expect(db.reads.sort()).toEqual(["thread.get:a", "thread.list"]);
     expect(h.detail.value.stale).toBe(false);
@@ -1120,7 +1120,7 @@ describe("resync, restart and loss", () => {
     await settle(t, db);
     expect(t.calls()).toEqual([]);
     db.details.a = details("a");
-    t.push({ t: "hello", bridge_version: "0.1.0", owner: connected });
+    t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.1.0", owner: connected });
     await settle(t, db);
     expect(h.detail.value.value).toMatchObject({ thread_id: "a" });
   });
@@ -1284,7 +1284,7 @@ describe("paging", () => {
       data.setListFilter(filter);
       data.start();
       t.open();
-      t.push({ t: "hello", bridge_version: "test", owner: connected });
+      t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", owner: connected });
       const list = data.trackThreadList();
       expect(t.calls("thread.list")[0]?.args).toMatchObject({ ...filter, order: "created" });
       list.close();
@@ -1404,7 +1404,7 @@ describe("live text preview", () => {
     const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, newId: () => "op", schedule: f.schedule });
     data.start();
     t.open();
-    t.push({ t: "hello", bridge_version: "0", owner: connected });
+    t.push({ t: "hello", enrolled_owner: null, bridge_version: "0", owner: connected });
     await settle(t, owner);
     const h = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
     await settle(t, owner);
@@ -1601,7 +1601,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     data.trackThreadList();
     data.start();
     t.open();
-    t.push({ t: "hello", bridge_version: "0", owner: connected });
+    t.push({ t: "hello", enrolled_owner: null, bridge_version: "0", owner: connected });
     await settle(t, db);
     return { t, db, data, all };
   }
@@ -1872,7 +1872,7 @@ describe("reads nobody needs are cancelled", () => {
     const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, newId: () => "x" });
     data.start();
     t.open();
-    t.push({ t: "hello", bridge_version: "0", owner: connected });
+    t.push({ t: "hello", enrolled_owner: null, bridge_version: "0", owner: connected });
     await flush();
     const h = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
     await flush();
@@ -1896,7 +1896,7 @@ describe("reads nobody needs are cancelled", () => {
     data.trackThreadList();
     data.start();
     t.open();
-    t.push({ t: "hello", bridge_version: "0", owner: connected });
+    t.push({ t: "hello", enrolled_owner: null, bridge_version: "0", owner: connected });
     await flush();
     const first = t.calls("thread.list")[0]!;
     data.setListFilter({ query: "q" });

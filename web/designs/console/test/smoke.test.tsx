@@ -163,7 +163,7 @@ describe("Desktop navigation", () => {
   it("moves desktop Quit from the status footer to a confirmation in Core settings", async () => {
     const { model, t, data } = await fixtureModel({ route: "inbox" });
     try {
-      t.push({ t: "hello", bridge_version: "0.0.1", desktop: true, data_dir: "/temp/owner-a",
+      t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", desktop: true, data_dir: "/temp/owner-a",
         owner: { state: "connected", info: { protocol_version: 10, instance_id: "i1", capabilities: ["history.window"] } } });
       const el = draw(model);
       const footers = () => el.querySelectorAll("footer.status");
@@ -1925,7 +1925,7 @@ describe("Settings controls previously colocated with Threads", () => {
       const el = draw(model);
       const servicesVersion = "services-build-fixture";
       const fact = (id: string) => el.querySelector(`[data-setting-id="studio.fact.${id}"] dd`)?.textContent;
-      await act(async () => t.push({ t: "hello", desktop: true, bridge_version: "0.9.1", bundled_services_version: servicesVersion,
+      await act(async () => t.push({ t: "hello", enrolled_owner: null, desktop: true, bridge_version: "0.9.1", bundled_services_version: servicesVersion,
         owner: { state: "connected", info: { instance_id: "i1", capabilities: [], protocol_version: 85, owner_version: "0.23.0 test-build" } } }));
       expect(fact("ownerVersion")).toBe("0.23.0 test-build");
       expect(fact("coreProtocol")).toBe("85");
@@ -1968,7 +1968,7 @@ describe("Settings controls previously colocated with Threads", () => {
       const setup = "#/setup";
       const releaseNotes = "https://github.com/tya5/shellboy-studio/releases";
       const launcher = { phase: "failed", instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null } as const;
-      act(() => t.push({ t: "hello", bridge_version: "0.0.1", owner: { state: "unreachable" } }));
+      act(() => t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", owner: { state: "unreachable" } }));
       expect(destination()).toBe(setup);
 
       act(() => t.push({ t: "launcher_diagnostic", message: "Fixture launcher diagnostic" }));
@@ -1993,7 +1993,7 @@ describe("Settings controls previously colocated with Threads", () => {
     try {
       const el = draw(model);
       await act(async () => {
-        t.push({ t: "hello", bridge_version: "0.0.1", core_management: true,
+        t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", core_management: true,
           owner: { state: "protocol_refused", refusal: { message: "Core refused the protocol.", client_protocol_version: 85, owner_protocol_version: 88, owner_version: null, hint: null } } });
         t.push({ t: "launcher_state", state: { phase: "external", instance_id: null, ready_at_ms: null,
           automatic_restart_available: true, restarted_after: null, failure: null } });
@@ -3354,12 +3354,12 @@ it("publishes the decoded startup record through the App owner binding", async (
     } }));
     if (!frame.ok) throw new Error("startup frame rejected");
     act(() => {
-      t.push({ t: "hello", bridge_version: "0.8.0", desktop: true, core_management: true, owner: { state: "unreachable" } });
+      t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.8.0", desktop: true, core_management: true, owner: { state: "unreachable" } });
       t.push({ t: "launcher_state", state: { phase: "starting", instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null } });
       t.push(frame.frame);
     });
     expect(el.querySelector<HTMLProgressElement>(".startup-plan progress")?.value).toBe(.25);
-    act(() => t.push({ t: "hello", bridge_version: "0.8.0", desktop: true, core_management: true, owner: connected }));
+    act(() => t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.8.0", desktop: true, core_management: true, owner: connected }));
     expect(el.querySelector(".startup-progress, .startup-troubleshooting")).toBeNull();
     expect(el.querySelector(".shell")).not.toBeNull();
   } finally { model.dispose(); data.stop(); }
@@ -3378,7 +3378,7 @@ it("shows the same saved first rescue row in two views without either sending it
       db.history.lead = [{ node_id: "seed", kind: "user", excerpt: startupRecord, provenance: { sender: { kind: "human" } } }];
       await act(async () => {
         transport.open();
-        transport.push({ t: "hello", bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: ["history.window", "live.text"] } } });
+        transport.push({ t: "hello", enrolled_owner: null, bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: ["history.window", "live.text"] } } });
         await settle(transport, db);
       });
     }

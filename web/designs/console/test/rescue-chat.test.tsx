@@ -127,7 +127,7 @@ it("shows the Rescue conversation in the main app's language and follows a chang
   act(() => render(<AppRescueConversation main={main.model} session="rescue" thread="lead" transport={transport} />, root));
   await act(async () => {
     transport.open();
-    transport.push({ t: "hello", bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: ["history.window"] } } });
+    transport.push({ t: "hello", enrolled_owner: null, bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: ["history.window"] } } });
     await settle(transport, fixtureDb());
   });
   const ja = translator("ja"), en = translator("en");

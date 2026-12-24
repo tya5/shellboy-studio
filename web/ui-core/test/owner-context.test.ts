@@ -13,7 +13,7 @@ function owner(endpoint: string) {
   } });
   data.start();
   transport.open();
-  const hello = () => transport.push({ t: "hello", bridge_version: "0.0.1", owner: connectedWithHistory });
+  const hello = () => transport.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", owner: connectedWithHistory });
   hello();
   return { data, transport, hello, thread: data.threadContext("same") };
 }

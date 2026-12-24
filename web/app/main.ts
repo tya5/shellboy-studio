@@ -1,6 +1,6 @@
 import { EnrolledAnswers } from "../data/src/enrolled-answers";
 import type { EnrolledRequest } from "../data/src/enrolled-transport";
-import { OwnerSwitch } from "../ui-core/src/owner-switch";
+import { followEnrolledOwner, OwnerSwitch } from "../ui-core/src/owner-switch";
 import { createLayoutFiles } from "./layout-files";
 import { handOffDownload } from "../data/src/file-links";
 import type { PageFileEffects } from "../data/src/thread-export";
@@ -104,7 +104,7 @@ async function main(): Promise<void> {
     enrolledRequest, endpoint => { for (const deny of denials) deny(endpoint); },
     () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""));
   effect(() => { if (data.connection.value === "open") void showAuthMode(); });
-  effect(() => { const endpoint = data.enrolledOwner.value; if (owners && endpoint !== undefined) owners.follow(endpoint); });
+  if (owners) followEnrolledOwner(data, owners);
   const model = new AppModel({
     scheduler,
     data,

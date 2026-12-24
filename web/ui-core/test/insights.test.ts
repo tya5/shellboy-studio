@@ -622,7 +622,7 @@ describe("Insights over the fake transport", () => {
       const before = model.insights.daily.state.value;
       const calls = t.calls("usage.get").length;
       const hint = data.listHint.value;
-      if (frame === "hello") t.push({ t: "hello", bridge_version: "0.0.1", owner: connected });
+      if (frame === "hello") t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", owner: connected });
       else t.push({ t: "owner", event: "restarted", owner: connected });
       expect(data.listHint.value).toBe(hint);
       await settle(t, db);

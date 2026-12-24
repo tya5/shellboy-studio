@@ -37,7 +37,7 @@ it("opens a sandboxed app from accepted launch values, and does not open it agai
     expect(host.querySelector("a, .apps-toolbar, aside")).toBeNull();
     expect(location.pathname + location.hash).toBe("/standalone/board/#?project=North%20Hall");
     expect(document.head.querySelector('link[rel="manifest"]')?.getAttribute("href")).toBe("/standalone/board/manifest.webmanifest");
-    act(() => t.push({ t: "hello", bridge_version: "test", owner: { state: "connected", info: { instance_id: "successor", protocol_version: 5, capabilities: [] } } }));
+    act(() => t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", owner: { state: "connected", info: { instance_id: "successor", protocol_version: 5, capabilities: [] } } }));
     expect(host.querySelector("iframe")).toBeNull();
     expect(host.textContent).toContain(model.t.value("apps.standaloneRetired"));
     expect(t.calls("apps.open").filter(call => (call.args as { name?: string }).name === "board")).toHaveLength(1);

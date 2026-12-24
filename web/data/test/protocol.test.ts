@@ -15,10 +15,9 @@ describe("parseServerFrame", () => {
   it("accepts every frame the bridge defines", () => {
     const owner = { state: "connected", info: { protocol_version: 5, instance_id: null, operation_epoch: null, capabilities: [] } };
     for (const f of [
-      { t: "hello", bridge_version: "0.1.0", owner },
-      { t: "hello", bridge_version: "0.1.0", owner: { state: "unreachable" } },
+      { t: "hello", enrolled_owner: null, bridge_version: "0.1.0", owner },
+      { t: "hello", enrolled_owner: null, bridge_version: "0.1.0", owner: { state: "unreachable" } },
       { t: "hello", bridge_version: "0.1.0", owner, enrolled_owner: "https://enrolled.example" },
-      { t: "hello", bridge_version: "0.1.0", owner, enrolled_owner: null },
       { t: "result", id: 1, response: { protocol_version: 5, operation_id: "a", ok: true, result: {} } },
       { t: "result", id: 1, error: { code: "busy", message: "m" } },
       { t: "changed", config_changed: false, thread_ids: ["a"], list: false },
@@ -51,6 +50,8 @@ describe("parseServerFrame", () => {
       j({}),
       j({ t: "mystery" }),
       j({ t: "hello", bridge_version: "0.1.0", owner: { state: "unreachable" }, enrolled_owner: 1 }),
+      // Studio issue 600: the bridge always says whether a Studio is enrolled; a missing field is refused.
+      j({ t: "hello", bridge_version: "0.1.0", owner: { state: "unreachable" } }),
       j({ t: "changed", config_changed: false, thread_ids: "a", list: true }),
       j({ t: "changed", config_changed: false, thread_ids: ["a"], list: false, history_unchanged: ["b"] }),
       j({ t: "live", thread_id: "a", attempt_id: "x", reply_id: "r", position: { revision: 5, ordinal: 5 }, position_superseded: true, gap: false, deltas: [] }),

@@ -49,7 +49,7 @@ it('shares the registry read between Settings and open Places; only an owner hin
   try {
     const initial = f.list('i1');
     await act(async () => {
-      f.t.push({ t: 'hello', bridge_version: 'test', core_management: true, path_browse: "available",
+      f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: 'test', core_management: true, path_browse: "available",
         owner: { state: 'connected', info: { protocol_version: 85, instance_id: 'i1', capabilities: [] } } });
       render(<App context={context} />, host);
       f.model.navigate({ view: 'settings', section: 'docs' });
@@ -89,7 +89,7 @@ it('settles the same-owner guide registry before a single refresh for a hint bur
   try {
     const initial = f.list('i1');
     await act(async () => {
-      f.t.push({ t: 'hello', bridge_version: 'test', core_management: true,
+      f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: 'test', core_management: true,
         owner: { state: 'connected', info: { protocol_version: 85, instance_id: 'i1', capabilities: [] } } });
       render(<App context={f.context} />, f.host);
       f.model.navigate({ view: 'settings', section: 'docs' });
@@ -119,7 +119,7 @@ it('keeps the prior registry on offscreen retention refusal and reads once on re
   try {
     const initial = f.list('i1');
     await act(async () => {
-      f.t.push({ t: 'hello', bridge_version: 'test', core_management: true,
+      f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: 'test', core_management: true,
         owner: { state: 'connected', info: { protocol_version: 87, instance_id: 'i1', capabilities: [] } } });
       render(<App context={f.context} />, f.host);
       f.model.navigate({ view: 'settings', section: 'docs' });
@@ -172,7 +172,7 @@ it('reopens after an offscreen hint and never renders a retired owner list', asy
   try {
     const initial = f.list('i1');
     await act(async () => {
-      f.t.push({ t: 'hello', bridge_version: 'test', core_management: true, owner: owner('i1') });
+      f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: 'test', core_management: true, owner: owner('i1') });
       render(<App context={f.context} />, f.host);
       f.model.navigate({ view: 'settings', section: 'docs' });
     });
@@ -248,7 +248,7 @@ it('keeps Guide registry refresh and recovery independent of Add acknowledgement
   const shows = (text: string) => section().textContent?.includes(text) === true;
   const beforeMount = f.ids();
   await act(async () => {
-    f.t.push({ t: 'hello', bridge_version: 'test', core_management: true,
+    f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: 'test', core_management: true,
       owner: { state: 'connected', info: { protocol_version: 87, instance_id: 'i1', capabilities: [] } } });
     render(<App context={f.context} />, f.host);
   });

@@ -266,7 +266,7 @@ describe("the Inbox over a disconnect and a Core restart", () => {
       // The same bridge comes back with a restarted Core; its first human page is held.
       respondAsOwner(t, db, call => !human(call));
       const firstPage = t.request("message.list", human);
-      act(() => { t.open(); t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: owner("i2") }); });
+      act(() => { t.open(); t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: owner("i2") }); });
       const page = await firstPage;
       await act(async () => {});
       expect(el.querySelector("textarea")).toBe(box);
@@ -296,7 +296,7 @@ describe("the Inbox over a disconnect and a Core restart", () => {
       act(() => { t.drop(); });
       respondAsOwner(t, db, call => !human(call));
       const failed = t.request("message.list", human);
-      act(() => { t.open(); t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: owner("i2") }); });
+      act(() => { t.open(); t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: owner("i2") }); });
       const first = await failed;
       await act(async () => { db.answered.add(first.id); t.ownerError(first.id, "busy", "Core is busy"); await settle(t, db); });
       const failure = model.t.value("inbox.refreshFailed");
@@ -322,7 +322,7 @@ describe("the Inbox over a disconnect and a Core restart", () => {
   it("clears everything for another data directory, also when the bridge says hello before its Core connects", async () => {
     const { model, t, el } = await open();
     try {
-      act(() => { t.drop(); t.open(); t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-b", owner: { state: "unreachable" } }); });
+      act(() => { t.drop(); t.open(); t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-b", owner: { state: "unreachable" } }); });
       // The other directory's bridge has no owner yet; nothing of it is known.
       act(() => { t.push({ t: "owner", event: "connected", owner: owner("i3") }); });
       expect(rows(el)).toHaveLength(0);

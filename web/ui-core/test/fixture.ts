@@ -347,7 +347,7 @@ function answerConnectionKind(db: FakeOwnerDb, kind: "http" | "agent") {
     file: { ...side, valid: true, error: null }, differs: false, differing_fields: [], restart: { all_fields_require_restart: true } } } : before(c);
 }
 
-export async function fixtureModel(options: { scheduler?: import("../src/design").DesignScheduler; nowMs?: () => number; unreadPreferences?: import("../src/model").AppModelOptions["unreadPreferences"]; realPending?: boolean; pending?: PendingAdapter; route?: ViewName; threadId?: string; section?: Route["section"]; lang?: Lang; usage?: Record<string, unknown>; capabilities?: string[]; initialOwner?: import("../../data/src/protocol").OwnerState; configure?: (db: FakeOwnerDb) => void; configureData?: (data: ShellboyData) => void; schedule?: (publish: () => void) => void; settle?: boolean; ownerResponds?: (call: CallFrame) => boolean; announceMutations?: boolean; desktop?: boolean; pathBrowse?: import("../../data/src/protocol").PathBrowse; operationEpoch?: string; ownerContext?: import("../../data/src").OwnerContext; connectionKind?: "http" | "agent" } = {}) {
+export async function fixtureModel(options: { scheduler?: import("../src/design").DesignScheduler; nowMs?: () => number; unreadPreferences?: import("../src/model").AppModelOptions["unreadPreferences"]; realPending?: boolean; pending?: PendingAdapter; route?: ViewName; threadId?: string; section?: Route["section"]; lang?: Lang; usage?: Record<string, unknown>; capabilities?: string[]; initialOwner?: import("../../data/src/protocol").OwnerState; configure?: (db: FakeOwnerDb) => void; configureData?: (data: ShellboyData) => void; schedule?: (publish: () => void) => void; settle?: boolean; ownerResponds?: (call: CallFrame) => boolean; announceMutations?: boolean; desktop?: boolean; pathBrowse?: import("../../data/src/protocol").PathBrowse; operationEpoch?: string; unopened?: boolean; ownerContext?: import("../../data/src").OwnerContext; connectionKind?: "http" | "agent" } = {}) {
   const t = new FakeTransport();
   const db = fixtureDb();
   answerInsights(db, options.usage);
@@ -372,8 +372,10 @@ export async function fixtureModel(options: { scheduler?: import("../src/design"
   if (options.route === "conversation" && options.threadId) model.applyRoute({ view: "conversation", threadId: options.threadId });
   else if (options.route) model.applyRoute({ view: options.route, ...(options.section && { section: options.section }), ...(options.route === "analytics" && options.threadId ? { threadId: options.threadId } : {}) });
   model.start();
+  // A page whose socket has not opened yet: no hello, nothing read (Studio issue 600).
+  if (options.unopened) return { t, db, model, data };
   t.open();
-  t.push({ t: "hello", bridge_version: "0.0.1", desktop: options.desktop, core_management: options.desktop, path_browse: options.pathBrowse, data_dir: "/temp/owner-a", owner: options.initialOwner ?? { state: "connected", info: { protocol_version: 5, instance_id: "i1", ...(options.operationEpoch && { operation_epoch: options.operationEpoch }), capabilities: [...options.capabilities ?? ["history.window"], ...options.connectionKind ? ["config.edit"] : []] } } });
+  t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", desktop: options.desktop, core_management: options.desktop, path_browse: options.pathBrowse, data_dir: "/temp/owner-a", owner: options.initialOwner ?? { state: "connected", info: { protocol_version: 5, instance_id: "i1", ...(options.operationEpoch && { operation_epoch: options.operationEpoch }), capabilities: [...options.capabilities ?? ["history.window"], ...options.connectionKind ? ["config.edit"] : []] } } });
   // `settle` gives up after 50 rounds; a test that walks further keeps answering itself.
   if (!options.ownerResponds && options.settle !== false) await settle(t, db).catch(() => undefined);
   return { t, db, model, data };

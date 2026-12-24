@@ -1250,7 +1250,7 @@ it("keeps sidebar rows and child totals through an owner replacement", async () 
     const replacement = holdCounts();
     await act(async () => {
       f.t.open();
-      f.t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-b", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities } } });
+      f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-b", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities } } });
       await pins;
       await replacement.total;
     });

@@ -34,7 +34,7 @@ it.each(["lead", "other"])("mounts only the accepted App in its exact Thread (%s
     if (returnedThread === "lead") {
       expect(frame?.getAttribute("src")).toBe(url);
       expect(frame?.getAttribute("sandbox")).not.toContain("allow-same-origin");
-      act(() => t.push({t: "hello", bridge_version: "test", owner: {state: "connected", info: {instance_id: "successor", protocol_version: 5, capabilities: []}}}));
+      act(() => t.push({t: "hello", enrolled_owner: null, bridge_version: "test", owner: {state: "connected", info: {instance_id: "successor", protocol_version: 5, capabilities: []}}}));
       expect(host.querySelector("iframe")).toBeNull();
     } else {
       expect(frame).toBeNull();

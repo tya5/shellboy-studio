@@ -17,7 +17,7 @@ async function fixture() {
   const reads: Cancel[] = []; const messageList = data.operations.namedReplyList.bind(data.operations);
   data.operations.namedReplyList = (args, cursor, read) => { if (read?.cancel) reads.push(read.cancel); return messageList(args, cursor, read); };
   const inbox = new HumanInbox(data); const list = data.trackThreadList(); data.start(); t.open();
-  t.push({ t: "hello", bridge_version: "test", data_dir: "/synthetic", owner: connected });
+  t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/synthetic", owner: connected });
   await flush(); t.ok(t.calls("thread.list").find(c => !(c.args as Record<string, unknown>).awaiting)!.id, { items: [] }); await flush();
   const close = () => { inbox.close(); list.close(); data.stop(); };
   return { t, data, inbox, close, lastRead: () => reads.at(-1)! };
@@ -99,7 +99,7 @@ describe("bounded named reply inbox", () => {
     const f = await fixture(); await fill(f);
     const first = f.inbox.answer("h", "answer");
     f.t.drop(); expect((await first).ok).toBe(false);
-    f.t.open(); f.t.push({ t: "hello", bridge_version: "test", data_dir: "/synthetic", owner: connected });
+    f.t.open(); f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/synthetic", owner: connected });
     await flush(); await fill(f);
     expect(f.inbox.recovery("h")).toBe("restart");
     expect((await f.inbox.answer("h", "different")).ok).toBe(false);
@@ -193,7 +193,7 @@ it.each(["loading","success","error","finally"])("synchronous %s subscriber owne
 });
 it("observes disconnect/unknown then same owner within synchronous subscriber as a new epoch",async()=>{
   const f=await fixture();await fill(f);let once=false;
-  const stop=effect(()=>{if(!once&&f.inbox.loading.value){once=true;f.t.drop();f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/synthetic",owner:connected});}});
+  const stop=effect(()=>{if(!once&&f.inbox.loading.value){once=true;f.t.drop();f.t.open();f.t.push({t:"hello",enrolled_owner:null,bridge_version:"test",data_dir:"/synthetic",owner:connected});}});
   const previous=f.inbox.items.value;
   try{await reread(f);expect(once).toBe(true);expect(f.inbox.items.value).toBe(previous);expect((await f.inbox.answer("h","no")).ok).toBe(false);expect(f.t.calls("message.reply")).toHaveLength(0);}finally{stop();f.close();}
 });
@@ -206,7 +206,7 @@ it.each(["loading","success","error","finally"].flatMap(boundary=>["B","ABA","un
   if(hit||!ready)return;hit=true;shown=items;
   if(transition==="B")f.t.push({ t: "owner", event: "connected", owner: ownerB });
   else if(transition==="ABA"){f.t.push({t:"owner",event:"restarted",owner:ownerB});f.t.push({t:"owner",event:"restarted",owner:connected});}
-  else if(transition==="unknownSame"){f.t.drop();f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/synthetic",owner:connected});}
+  else if(transition==="unknownSame"){f.t.drop();f.t.open();f.t.push({t:"hello",enrolled_owner:null,bridge_version:"test",data_dir:"/synthetic",owner:connected});}
  });
  try{
   const previous=f.inbox.items.value;const page=await reread(f);
@@ -273,8 +273,8 @@ it.each(["B","ABA","unknownSame","moved"])("cancelcallback answer admission is z
  f.lastRead().add(()=>{result=f.inbox.answer("h","old callback");expect(f.t.calls("message.reply")).toHaveLength(0);});
  if(transition==="B")f.t.push({ t: "owner", event: "connected", owner: ownerB });
  else if(transition==="ABA"){f.t.push({t:"owner",event:"restarted",owner:ownerB});f.t.push({t:"owner",event:"restarted",owner:connected});}
- else if(transition==="unknownSame"){f.t.drop();f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/synthetic",owner:connected});}
- else {f.t.drop();f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/other",owner:connected});}
+ else if(transition==="unknownSame"){f.t.drop();f.t.open();f.t.push({t:"hello",enrolled_owner:null,bridge_version:"test",data_dir:"/synthetic",owner:connected});}
+ else {f.t.drop();f.t.open();f.t.push({t:"hello",enrolled_owner:null,bridge_version:"test",data_dir:"/other",owner:connected});}
  await flush();expect(result).toBeDefined();expect((await result!).ok).toBe(false);expect(f.t.calls("message.reply")).toHaveLength(0);f.close();
 });
 it("same-session stale page remains authorized rather than globally disabling replies",async()=>{
@@ -287,8 +287,8 @@ it.each(["B","ABA","unknownSame","moved"])("late answer retains original receipt
  const f=await fixture();await fill(f);const answer=f.inbox.answer("h","original");const reply=f.t.calls("message.reply")[0]!;
  if(transition==="B")f.t.push({ t: "owner", event: "connected", owner: ownerB });
  else if(transition==="ABA"){f.t.push({t:"owner",event:"restarted",owner:ownerB});f.t.push({t:"owner",event:"restarted",owner:connected});}
- else if(transition==="unknownSame"){f.t.drop();f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/synthetic",owner:connected});}
- else {f.t.drop();f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/other",owner:connected});}
+ else if(transition==="unknownSame"){f.t.drop();f.t.open();f.t.push({t:"hello",enrolled_owner:null,bridge_version:"test",data_dir:"/synthetic",owner:connected});}
+ else {f.t.drop();f.t.open();f.t.push({t:"hello",enrolled_owner:null,bridge_version:"test",data_dir:"/other",owner:connected});}
  await flush();const count=humanCalls(f).length;const shown=f.inbox.items.value;
  f.t.ownerError(reply.id,"delivery_unconfirmed");await flush();await answer;
  expect(humanCalls(f)).toHaveLength(count);expect(f.inbox.items.value).toBe(shown);expect(f.t.calls("message.reply")).toHaveLength(1);f.close();
@@ -365,7 +365,7 @@ it.each(["owner","moved"])("page-two completion reset callback %s change cannot 
  const f=await fixture();await flush();f.t.ok(humanCalls(f).at(-1)!.id,{items:[human("h", "a")],next_cursor:"p2"});await flush();
  const more=f.inbox.more();await flush();f.t.ok(humanCalls(f).at(-1)!.id,{items:[human("h", "a")]});await more;
  const answer=f.inbox.answer("h","text");const reply=f.t.calls("message.reply").at(-1)!;
- f.lastRead().add(()=>{if(transition==="owner"){f.t.push({ t: "owner", event: "connected", owner: ownerB });}else {f.t.drop();f.t.open();f.t.push({t:"hello",bridge_version:"test",data_dir:"/other",owner:connected});}});
+ f.lastRead().add(()=>{if(transition==="owner"){f.t.push({ t: "owner", event: "connected", owner: ownerB });}else {f.t.drop();f.t.open();f.t.push({t:"hello",enrolled_owner:null,bridge_version:"test",data_dir:"/other",owner:connected});}});
  const before=humanCalls(f).length;f.t.ok(reply.id,replyResult(reply));await flush();await answer;expect(humanCalls(f)).toHaveLength(before);expect(f.t.calls("message.reply")).toHaveLength(1);f.close();
 });
 it("different owner cannot reuse or remint an unconfirmed original-owner receipt",async()=>{
@@ -439,7 +439,7 @@ describe("Inbox over a Core restart (Studio issue 590)", () => {
       await fill(f);
       f.t.drop(); await flush();
       expect(f.inbox.items.value.map(item => item.id)).toEqual(["h"]);
-      f.t.open(); f.t.push({ t: "hello", bridge_version: "test", data_dir: "/other", owner: ownerB }); await flush();
+      f.t.open(); f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/other", owner: ownerB }); await flush();
       expect(f.inbox.items.value).toEqual([]);
       expect((await f.inbox.answer("h", "other directory")).ok).toBe(false);
       f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("x")] }); await flush();

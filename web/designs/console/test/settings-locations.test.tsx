@@ -23,7 +23,7 @@ it.each(["en", "ja"] as const)("uses exact owner facts and hides native actions 
   const action = (label: string) => [...row().querySelectorAll("button")].find(b => b.textContent === label);
   try {
     act(() => {
-      t.push({ t: "hello", bridge_version: "fixture", owner: first, data_dir: "/studio-not-core", local_reveal: true });
+      t.push({ t: "hello", enrolled_owner: null, bridge_version: "fixture", owner: first, data_dir: "/studio-not-core", local_reveal: true });
       render(<SchedulerContext.Provider value={idleScheduler}><SettingsLocations model={model} config={{ settingId: "location.config", label: text("set.locationsConfig") }}
         data={{ settingId: "location.data", label: text("set.locationsData") }} /></SchedulerContext.Provider>, host);
     });
@@ -39,7 +39,7 @@ it.each(["en", "ja"] as const)("uses exact owner facts and hides native actions 
     expect(fetch).toHaveBeenCalledWith("/location-reveal", expect.objectContaining({
       body: JSON.stringify({ instance: "core-a", epoch: "epoch-a", kind: "configuration" }),
     }));
-    act(() => t.push({ t: "hello", bridge_version: "fixture", owner: first, local_reveal: false }));
+    act(() => t.push({ t: "hello", enrolled_owner: null, bridge_version: "fixture", owner: first, local_reveal: false }));
     expect(action(text("set.locationsReveal"))).toBeUndefined();
     expect(action(text("set.locationsCopy"))).toBeDefined();
     const unavailable = vi.spyOn(navigator, "clipboard", "get").mockReturnValue(undefined as unknown as Clipboard);
@@ -79,7 +79,7 @@ it("admits the replacement's reveal and ignores the retired settlement", async (
   const button = () => [...host.querySelectorAll("button")].find(b => b.textContent === "Show in folder")!;
   try {
     act(() => {
-      t.push({ t: "hello", bridge_version: "fixture", owner: owner("old"), local_reveal: true });
+      t.push({ t: "hello", enrolled_owner: null, bridge_version: "fixture", owner: owner("old"), local_reveal: true });
       render(<SettingsLocations model={model} config={{ settingId: "location.config", label: "Configuration file" }}
         data={{ settingId: "location.data", label: "Data folder" }} />, host);
     });

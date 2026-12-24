@@ -217,7 +217,7 @@ it('keeps the focus and sends nothing from a blocked typed question over a Core 
     // The restarted Core's first page is outstanding: still blocked the same way.
     respondAsOwner(t, db, call => !human(call));
     const firstPage = t.request('message.list', human);
-    act(() => { t.open(); t.push({ t: 'hello', bridge_version: '0.0.1', data_dir: '/temp/owner-a', owner: { state: 'connected', info: { protocol_version: 5, instance_id: 'i2', capabilities: ['history.window'] } } }); });
+    act(() => { t.open(); t.push({ t: 'hello', enrolled_owner: null, bridge_version: '0.0.1', data_dir: '/temp/owner-a', owner: { state: 'connected', info: { protocol_version: 5, instance_id: 'i2', capabilities: ['history.window'] } } }); });
     const page = await firstPage;
     await act(async () => {});
     expect(blocked()).toBe(true);
