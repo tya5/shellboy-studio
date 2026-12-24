@@ -13,10 +13,12 @@ import unittest
 import zipfile
 
 from notice_payload import STUDIO, verify
+import notice_packages
 
 ROOT = Path(__file__).parent
 published = runpy.run_path(str(ROOT / 'published-notices.py'))
 archive_notice = published['archive_notice']
+published_files = published['published_files']
 matching_notice = published['matching_notice']
 
 
@@ -72,6 +74,20 @@ class NoticeFixtures(unittest.TestCase):
         digests[other] = hashlib.sha256((self.root / other).read_bytes()).hexdigest()
         self.assertEqual(matching_notice(self.root, members, digests), filename.encode())
 
+    def test_the_package_list_comes_from_beside_the_notice_in_each_archive(self):
+        member = f'shellboy-v1.0.0-x/{STUDIO}'
+        digests = {}
+        for asset, files in {'a.zip': {member: b'notice', 'shellboy-v1.0.0-x/THIRD-PARTY-PACKAGES.csv': b'list'},
+                             'b.zip': {member: b'notice'}}.items():
+            with zipfile.ZipFile(self.root / asset, 'w') as archive:
+                for name, data in files.items():
+                    archive.writestr(name, data)
+            digests[asset] = hashlib.sha256((self.root / asset).read_bytes()).hexdigest()
+        self.assertEqual(published_files(self.root, {'a.zip': member}, digests), (b'notice', b'list'))
+        # A pin whose archive has no package list fails, as one without a notice does.
+        with self.assertRaises(ValueError):
+            published_files(self.root, {'a.zip': member, 'b.zip': member}, digests)
+
     def test_generator_refuses_missing_coverage_or_changed_grant(self):
         package = {'id': 'fixture-id', 'name': 'fixture', 'version': '1.0.0',
                    'source': 'registry+https://github.com/rust-lang/crates.io-index',
@@ -90,16 +106,28 @@ class NoticeFixtures(unittest.TestCase):
         web_root = self.root / 'web'
         web_root.mkdir()
         web_grants = {
-            'web-runtime': b'Fixture copyright and runtime grant',
+            'web-runtime': b'Copyright (c) 2020 Fixture Runtime\nruntime grant',
+            'web-tool': b'Copyright (c) 2021 Fixture Tool\ntool grant',
             'web-dev': b'Fixture copyright and development grant',
         }
         web_lock, web_sources, web_archives = {}, {}, {}
         for name, web_grant in web_grants.items():
-            flags = {'dev': True} if name == 'web-dev' else {}
+            flags = {'dev': True} if name != 'web-runtime' else {}
             row, source, archive = self.npm_fixture(name, web_grant, **flags)
             web_lock[f'node_modules/{name}'] = row
             web_sources[f'{name} 1.0.0'] = source
             web_archives[name] = archive
+        # The bundle holds Studio's own module, a runtime package, and a tool's injected helper; web-dev is a
+        # build tool only, so it has no review entry and is not in the notice (Studio #622).
+        del web_sources['web-dev 1.0.0']
+        (web_root / 'app').mkdir()
+        (web_root / 'app/main.ts').write_text('')
+        shipped = {'modules': ['\0web-tool/helper.js', 'app/main.ts?raw', 'node_modules/web-runtime/index.js'], 'assets': ['app/main.ts']}
+
+        def bundle(**change):
+            (web_root / 'shipped-modules.json').write_text(json.dumps(shipped | change))
+
+        bundle()
         (web_root / 'package-lock.json').write_text(json.dumps({'packages': web_lock}))
         write('web.json', web_sources)
         locked = write('locked.json', [package['id']])
@@ -119,41 +147,88 @@ class NoticeFixtures(unittest.TestCase):
                 capture_output=True, text=True,
             )
 
+        def refused():
+            self.assertNotEqual(generate(full).returncode, 0)
+            self.assertFalse(output.exists())
+
         result = generate(full)
         self.assertEqual(result.returncode, 0, result.stderr)
         notice = output.read_bytes()
         self.assertIn(grant, notice)
-        for name, web_grant in web_grants.items():
+        for name in ('web-runtime', 'web-tool'):
             self.assertIn(f'{name} 1.0.0'.encode(), notice)
-            self.assertIn(web_grant, notice)
+            self.assertIn(web_grants[name], notice)
+        self.assertNotIn(b'web-dev', notice)
+        # The first screen: license kinds and package counts.
+        self.assertIn(b'<tr><td>MIT</td><td>3</td></tr>', notice)
+        self.assertLess(notice.index(b'<table>'), notice.index(b'<h2>'))
+        self.assertEqual((self.root / 'THIRD-PARTY-PACKAGES.csv').read_bytes(), (
+            'package,version,license,copyright,parts\r\n'
+            'fixture,1.0.0,MIT,,Studio\r\n'
+            'web-runtime,1.0.0,MIT,Copyright (c) 2020 Fixture Runtime,Studio\r\n'
+            'web-tool,1.0.0,MIT,Copyright (c) 2021 Fixture Tool,Studio\r\n').encode())
         output.unlink()
         for report in cases:
             with self.subTest(report=report):
                 self.assertNotEqual(generate(report).returncode, 0)
                 self.assertFalse(output.exists())
-        web_sources['web-dev 1.0.0']['package_files']['LICENSE'] = hashlib.sha256(b'wrong grant').hexdigest()
+        # A bundled module of no locked package, an unknown injected helper, or a path outside Studio's source.
+        for modules in (['node_modules/unlocked/index.js'], ['\0unknown-tool/x.js'], ['../outside.js'], ['app/missing.ts']):
+            with self.subTest(modules=modules):
+                bundle(modules=modules)
+                refused()
+        bundle()
+        # A review entry of a package the bundle does not ship.
+        write('web.json', web_sources | {'web-dev 1.0.0': self.npm_fixture('web-dev', web_grants['web-dev'])[1]})
+        refused()
+        web_sources['web-tool 1.0.0']['package_files']['LICENSE'] = hashlib.sha256(b'wrong grant').hexdigest()
         write('web.json', web_sources)
-        self.assertNotEqual(generate(full).returncode, 0)
-        self.assertFalse(output.exists())
-        web_sources['web-dev 1.0.0']['package_files']['LICENSE'] = hashlib.sha256(web_grants['web-dev']).hexdigest()
+        refused()
+        web_sources['web-tool 1.0.0']['package_files']['LICENSE'] = hashlib.sha256(web_grants['web-tool']).hexdigest()
         write('web.json', web_sources)
-        archive = web_archives['web-dev']
+        archive = web_archives['web-tool']
         original_archive = archive.read_bytes()
         archive.write_bytes(original_archive + b'changed')
-        self.assertNotEqual(generate(full).returncode, 0)
-        self.assertFalse(output.exists())
+        refused()
         archive.write_bytes(original_archive)
-        row, source, _ = self.npm_fixture('web-off-policy', b'Unapproved grant', license='MPL-2.0', dev=True)
+        row, source, _ = self.npm_fixture('web-off-policy', b'Unapproved grant', license='MPL-2.0')
         lock_path = web_root / 'package-lock.json'
         lock_path.write_text(json.dumps({'packages': web_lock | {'node_modules/web-off-policy': row}}))
         write('web.json', web_sources | {'web-off-policy 1.0.0': source})
-        self.assertNotEqual(generate(full).returncode, 0)
-        self.assertFalse(output.exists())
+        bundle(modules=shipped['modules'] + ['node_modules/web-off-policy/index.js'])
+        refused()
         lock_path.write_text(json.dumps({'packages': web_lock}))
         write('web.json', web_sources)
+        bundle()
         (self.root / 'LICENSE').write_bytes(grant + b' changed')
-        self.assertNotEqual(generate(full).returncode, 0)
-        self.assertFalse(output.exists())
+        refused()
+        (self.root / 'LICENSE').write_bytes(grant)
+        self.assertEqual(generate(full).returncode, 0)
+
+
+class PackageList(unittest.TestCase):
+    def test_copyright_lines_name_holders_only(self):
+        text = ('MIT License\n\nCopyright (c) 2020 Holder <h@example.org>\n  (c) 2021 Other\n'
+                'COPYRIGHT AND PERMISSION NOTICE\nCopyright [yyyy] [name of copyright owner]\n'
+                'Copyright (c) <year> <copyright holders>\nCopyright (c) 2020 Holder <h@example.org>\n')
+        self.assertEqual(notice_packages.copyright_lines([text]),
+                         ['Copyright (c) 2020 Holder <h@example.org>', '(c) 2021 Other'])
+
+    def test_merge_unites_parts_and_refuses_a_disagreement(self):
+        def rows(part, *items):
+            return notice_packages.parse(notice_packages.render(
+                [notice_packages.row(name, '1.0.0', [license], [f'Copyright (c) {name}'], part) for name, license in items]), part)
+
+        merged = notice_packages.merge(rows('Studio', ('a', 'MIT'), ('b', 'MIT')), rows('Core', ('b', 'MIT'), ('c', 'ISC')),
+                                       rows('Services', ('a', 'MIT'), ('b', 'MIT')))
+        self.assertEqual({item['package']: item['parts'] for item in merged},
+                         {'a': 'Studio; Services', 'b': 'Studio; Core; Services', 'c': 'Core'})
+        with self.assertRaises(ValueError):
+            notice_packages.merge(rows('Studio', ('a', 'MIT')), rows('Core', ('a', 'Apache-2.0')))
+        with self.assertRaises(ValueError):
+            notice_packages.parse(notice_packages.render([notice_packages.row('a', '1', ['MIT'], [], 'Studio')]), 'Core')
+        with self.assertRaises(ValueError):
+            notice_packages.parse(b'package,version,license\r\na,1,MIT\r\n', 'Core')
 
 
 if __name__ == '__main__':

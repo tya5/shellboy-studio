@@ -24,6 +24,8 @@ The AppImage includes `shellboy-acp`, `shellboy-editor`, `shellboy-mcp`, and Ser
 
 Open `THIRD-PARTY-NOTICES.html` for Studio’s dependency notices and links to the separate Core and Services notices. In Studio packages, these files are at the CLI archive root, in `Shellboy Studio.app/Contents/Resources` on macOS, at the extracted ZIP root on Windows, and at the AppImage’s internal root on Linux.
 
+`THIRD-PARTY-PACKAGES.csv`, in the same place and also attached to each GitHub release, lists every third-party package of Studio, Core and Services once: package, version, license, copyright and the parts that contain it.
+
 ### Use bundled Shellboy in Zed
 
 The desktop bundles include `shellboy-acp` for Zed and `shellboy-editor` for editor commands. Open Studio first so the intended Core is running. In Zed's `settings.json`, merge the `Shellboy` entry into `agent_servers`. Set `command` to the bundled ACP executable and pass the bundled Core executable immediately after `--shellboy`.
@@ -377,6 +379,8 @@ AppImage には `shellboy-acp`、`shellboy-editor`、`shellboy-mcp` と Services
 #### サードパーティのライセンス通知
 
 `THIRD-PARTY-NOTICES.html` には Studio の依存関係の通知と、Core・Services それぞれの通知へのリンクがあります。Studio のパッケージでは、CLI アーカイブの直下、macOS の `Shellboy Studio.app/Contents/Resources`、Windows の ZIP の展開先直下、Linux の AppImage 内のルートに収録されています。
+
+同じ場所にある `THIRD-PARTY-PACKAGES.csv`（GitHub のリリースにも添付）には、Studio・Core・Services の第三者パッケージが重複なく 1 行ずつ、パッケージ名、バージョン、ライセンス、著作権表示、含まれる部分の形で並んでいます。
 
 ### 同梱の Shellboy を Zed で使う
 
