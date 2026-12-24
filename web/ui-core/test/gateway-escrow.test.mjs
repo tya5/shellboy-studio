@@ -79,7 +79,8 @@ it.skipIf(!origin)("keeps the applied write in local escrow when gateway frames 
     await when(() => data.owner.value.state === "connected" && data.connection.value === "open" && replaced);
     const read = await data.operations.threadGet(data.threadContext("t"));
     expect(read.ok).toBe(true);
-    expect(model.sendState.peek()).toMatchObject({ kind: "unconfirmed", text: "This was applied once" });
+    // The open send's record is the one owner of an unconfirmed outcome and its text (Studio #613).
+    expect(model.pendingOwnMessage.peek()).toMatchObject({ phase: "unconfirmed", text: "This was applied once" });
     expect(model.pendingOwnMessage.peek().receiptId).toBeUndefined();
   } finally { model.dispose(); data.stop(); }
 }, 12000);
