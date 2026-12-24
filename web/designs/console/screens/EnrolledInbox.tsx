@@ -43,7 +43,6 @@ function EnrolledQuestions({ answers, owner, ja, t, blockedBy }: { answers: Enro
   const page = answers.state.value, permission = answers.permission.value, current = answers.current.value;
   const captions = {
     answered: ja ? `${owner} で回答済み` : `Answered on ${owner}`,
-    stale: ja ? "この質問にはもう回答できません" : "This question can no longer be answered",
     refused: ja ? "回答は送信されませんでした" : "Answer refused",
     not_sent: ja ? "回答は送信されませんでした" : "Answer not sent",
     unconfirmed: ja ? "回答を確認できません" : "Answer not confirmed",
@@ -52,8 +51,10 @@ function EnrolledQuestions({ answers, owner, ja, t, blockedBy }: { answers: Enro
   const failure = answers.failure.value;
   const draft = answers.draft.value;
   const answered = answers.answered.value;
-  // While its send runs or it waits for the next read, the card gives the same reason as the local card (Studio issue 602).
-  const pending = answers.pending.value;
+  // The true reason of a blocked card, in the local card's order (Studio issue 602): the press or the read that decides it
+  // runs; the group's state (its mark in the heading, Studio issue 608); the text is too long to send.
+  const running = answers.running.value;
+  const reason = running ? t("activity.actionPending") : blockedBy ? undefined : answers.tooLong.value ? t("inbox.answerTooLong") : undefined;
   return <section aria-label={ja ? `${owner} の質問と回答` : `Questions and answers on ${owner}`}>
     {permission === "read_only" && <Notice icon="status.readOnly" title={ja ? "読み取り専用" : "Read only"} />}
     {!permission && panelPageState(page, false) === "empty" && <p role="status">{ja ? "待機中の質問はありません" : "No questions awaiting an answer"}</p>}
@@ -68,6 +69,6 @@ function EnrolledQuestions({ answers, owner, ja, t, blockedBy }: { answers: Enro
       label={owner} answerLabel={ja ? `${owner} への回答` : `Answer to ${owner}`} submitLabel={ja ? "回答を送信" : "Send answer"}
       readOnlyNote={current.text_answer ? undefined : ja ? `${owner} で回答してください` : `Answer this question on ${owner}.`}
       draft={{ value: draft ? { text: draft } : undefined, edit: next => answers.edit(next && "text" in next ? next.text : ""), refused: t("inbox.draftCapacity") }}
-      error={failure && captions[failure]} busy={!answers.canSend.value} disabledReason={pending ? t("activity.actionPending") : undefined} onAnswer={() => void answers.send()} />}
+      error={failure && captions[failure]} busy={!answers.canSend.value} disabledReason={reason} blockedBy={running ? undefined : blockedBy} onAnswer={() => void answers.send()} />}
   </section>;
 }

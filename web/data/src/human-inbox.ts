@@ -6,7 +6,7 @@ import type { AnswerSchema, ReplyInput } from "./typed-answer";
 import { batch, computed, effect, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
 import type { ThreadContext } from "./owner-context";
 import { Cancel, decodeNamedHumanRow, messageCancelFailure, REPLY_PAGE_SIZE } from "./operations";
-import { PageRun, pageContinuationBlock } from "./page-run";
+import { PageRun, pageContinuationBlock, type AcceptedRead } from "./page-run";
 import { REPLY_RETENTION } from "./replies";
 import type { OwnerState, PendingReply } from "./protocol";
 import type { ShellboyData } from "./store";
@@ -51,8 +51,8 @@ export interface PendingAdapter {
    */
   readonly canAct: ReadonlySignal<boolean>;
   readonly hasMore?: ReadonlySignal<boolean>;
-  /** Why Show more cannot read now: the same admission as its request (Studio issue 602). */
-  readonly moreBlocked?: ReadonlySignal<"unavailable" | "busy" | undefined>;
+  /** Why Show more cannot read now: the same admission as its request; "failed" while the list's read has failed (Studio issue 602). */
+  readonly moreBlocked?: ReadonlySignal<"unavailable" | "busy" | "failed" | undefined>;
   /** True only when the last read reached the end of Core's list within the retention bound. */
   readonly complete?: ReadonlySignal<boolean>;
   /** The retention bound stopped Show more. */
@@ -78,11 +78,12 @@ export interface PendingAdapter {
 }
 
 /**
- * The handed-off question as its reader publishes it, in one value (Studio issue 602): its read state, or the shown
- * question. `unconfirmed`: the current owner has not confirmed it yet, so nothing on it may be sent; `reading`: its
- * read runs; `error`: its last read failed without a definite answer.
+ * The handed-off question as its reader publishes it, in one value (Studio issue 602): its first read, closed, or the
+ * shown question. `unconfirmed`: the current owner has not confirmed it, so nothing on it may be sent; `reading`: its
+ * read runs; `error`: its last read failed without a definite answer. Once shown, or after a failed first read, the
+ * question keeps its item.
  */
-type ExactQuestion = ({ id: string; status: "loading" | "failed" | "unavailable" } | { id: string; item: PendingItem })
+type ExactQuestion = ({ id: string; status: "loading" | "unavailable" } | { id: string; item: PendingItem })
   & { unconfirmed?: true; reading?: true; error?: OpError };
 
 /** The question and its confirmation, without its read state. */
@@ -108,6 +109,8 @@ type Connected = Extract<OwnerState, { state: "connected" }>;
 
 type HumanRow = PendingReply & Partial<NamedRow>;
 type ExactRow = PendingReply & NamedRow;
+/** A question held apart from the rows, and its one exact read (Studio issue 602). */
+type Held = { item: PendingItem; read?: Cancel };
 
 export class HumanInbox implements PendingAdapter {
   private readonly pages: PageRun<HumanRow, string>;
@@ -119,7 +122,7 @@ export class HumanInbox implements PendingAdapter {
   readonly items: ReadonlySignal<PendingItem[]>;
   readonly error: ReadonlySignal<OpError | undefined>;
   readonly hasMore: ReadonlySignal<boolean>;
-  readonly moreBlocked: ReadonlySignal<"unavailable" | "busy" | undefined>;
+  readonly moreBlocked: ReadonlySignal<"unavailable" | "busy" | "failed" | undefined>;
   readonly loading: ReadonlySignal<boolean>;
   readonly loadingMore: ReadonlySignal<boolean>;
   readonly loaded: ReadonlySignal<boolean>;
@@ -128,8 +131,8 @@ export class HumanInbox implements PendingAdapter {
   readonly complete: ReadonlySignal<boolean>;
   /** The owner the retained pages belong to; any new owner value is a new scope. */
   private scope: Connected | undefined;
-  private handoffSource?: { item: PendingItem };
-  private handoffRead?: Cancel;
+  /** The handed-off question on screen; its item and read are held with the others. */
+  private shown?: string;
   private readonly exactSig = signal<ExactQuestion | undefined>(undefined);
   readonly exact: ReadonlySignal<ExactQuestion | undefined> = this.exactSig;
   private hint: (() => void) | undefined;
@@ -145,17 +148,18 @@ export class HumanInbox implements PendingAdapter {
   readonly drafts: ReadonlySignal<ReadonlyMap<string, QuestionDraft>> = this.draftsSig;
   private readonly actionsSig = signal<ReadonlyMap<string, QuestionAction>>(new Map());
   readonly actions: ReadonlySignal<ReadonlyMap<string, QuestionAction>> = this.actionsSig;
-  /** Each question that waits after a reply, with its own read when a partial page does not list it (Studio issue 602). */
-  private readonly waits = new Map<string, { item: PendingItem; read?: Cancel }>();
+  /**
+   * The questions held apart from the rows, by ID: on screen by handoff, being sent, or waiting after a reply. Each owns
+   * its one exact read (`readQuestion`); nothing else reads a question (Studio issue 602).
+   */
+  private readonly held = new Map<string, Held>();
   constructor(private readonly data: ShellboyData) {
-    this.pages = new PageRun(data, row => row.message_id, "Invalid human inbox continuation", (cut, firstPage) => {
-      if (firstPage && cut.header) {
+    this.pages = new PageRun(data, row => row.message_id, "Invalid human inbox continuation", (cut, read) => {
+      if (read.firstPage && cut.header) {
         if (this.namedWatch) this.join?.baseline(cut.header);
         else this.join?.close();
       }
-      this.settleWaiting(cut, firstPage);
-      const handoff = this.handoffSource;
-      if (handoff && cut.complete && !cut.items.some(row => row.message_id === handoff.item.id)) this.clearHandoff();
+      this.settle(cut, read);
     }, undefined, { extra: () => this.join?.retainedUnit, evicted: () => this.join?.close() });
     const state = this.pages.state;
     let source: readonly PendingReply[] | undefined; let mapped: PendingItem[] = [];
@@ -167,7 +171,8 @@ export class HumanInbox implements PendingAdapter {
     });
     this.error = computed(() => state.value.error);
     this.hasMore = computed(() => state.value.cursor !== undefined);
-    this.moreBlocked = computed(() => pageContinuationBlock(state.value));
+    // A Show more after a failed read could neither prove a waiting question nor keep the failure's Retry: it waits for it.
+    this.moreBlocked = computed(() => { const s = state.value; return pageContinuationBlock(s) ?? (s.error ? "failed" : undefined); });
     this.loading = computed(() => state.value.loading);
     this.loadingMore = computed(() => state.value.loadingMore === true);
     this.loaded = computed(() => state.value.loaded === true);
@@ -188,12 +193,12 @@ export class HumanInbox implements PendingAdapter {
       if (scope !== this.scope || (event.frame.t === "owner" && event.frame.event === "restarted")) {
         this.scope = scope;
         this.revokeScope();
-        if (scope) { this.rebind(); this.resolveHandoff(this.items.peek()); }
+        if (scope) { this.rebind(); this.readHeld(); }
       }
     });
     // Another data directory is another set of questions: the handoff and every held answer go with the old rows;
     // an answer is never offered to another set of data (Studio issues 590, 602).
-    this.stopMoved = data.observePageTransport(event => { if (event === "owner-moved") { this.clearHandoff(); this.forgetAll(); } });
+    this.stopMoved = data.observePageTransport(event => { if (event === "owner-moved") { this.leave(); this.forget(() => true); } });
     this.scope = this.currentScope();
     this.request();
     let listHint = data.listHint.peek();
@@ -201,7 +206,7 @@ export class HumanInbox implements PendingAdapter {
       const next = data.listHint.value;
       if (next === listHint) return;
       listHint = next;
-      untracked(() => { if (this.listRereads()) this.request(); this.resolveHandoff(this.items.peek()); });
+      untracked(() => { if (this.listRereads()) this.request(); this.readHeld(); });
     });
     // The handed-off question's Thread name is held with the question, as the rows' names are (Studio issues 590, 602).
     const exact = this.exactSig;
@@ -210,20 +215,7 @@ export class HumanInbox implements PendingAdapter {
       const question = exact.value;
       if (question && "item" in question) yield question.item.threadId;
     });
-    this.stopRows = effect(() => {
-      const s = state.value;
-      const items = this.items.value;
-      untracked(() => {
-        this.resolveHandoff(items);
-        // A confirmed complete page without a question says it is closed: its draft and failure go with the row. A question
-        // being sent or waiting after a reply is decided by the next read after the reply (Studio issue 602).
-        if (!s.loaded || s.loading || s.error || s.stale || s.complete !== true) return;
-        const ids = new Set(items.map(i => i.id));
-        if (this.handoffSource) ids.add(this.handoffSource.item.id);
-        const actions = this.actionsSig.peek();
-        this.forget(id => !ids.has(id) && !actions.get(id)?.sending && !this.waits.has(id));
-      });
-    });
+    this.stopRows = effect(() => { const items = this.items.value; untracked(() => this.showListed(items)); });
   }
 
   private currentScope(): Connected | undefined {
@@ -231,76 +223,110 @@ export class HumanInbox implements PendingAdapter {
     return !this.closed && this.data.connection.peek() === "open" && owner.state === "connected" && owner.info.instance_id ? owner : undefined;
   }
   /**
-   * Actions of the old scope end now; they return with the new owner's first accepted page. The handoff's question
-   * and its half-written answer stay; its outstanding read ends, and the new owner confirms it again (Studio issue 602).
+   * Actions of the old scope end now; they return with the new owner's first accepted page. Every held question and its
+   * half-written answer stay; their reads end, and the new owner confirms them again (Studio issue 602).
    */
   private revokeScope(): void {
-    // A waiting question keeps waiting; the new owner's first accepted page decides it.
-    for (const wait of this.waits.values()) { wait.read?.cancel(); wait.read = undefined; }
-    this.handoffRead?.cancel();
-    this.handoffRead = undefined;
-    const shown = this.exactSig.peek();
-    if (this.handoffSource && shown) this.exactSig.value = { ...withoutRead(shown), unconfirmed: true };
+    for (const held of this.held.values()) { held.read?.cancel(); held.read = undefined; }
+    const view = this.exactSig.peek();
+    if (view) this.exactSig.value = { ...withoutRead(view), unconfirmed: true };
   }
   handoff(id: string, source?: { context: ThreadContext; row: PendingReply }): void {
-    this.clearHandoff();
+    if (this.shown !== id) this.leave();
     if (!this.scope || this.scope !== this.currentScope()) return;
-    const items = this.items.peek();
-    const item = items.find(item => item.id === id) ?? (
+    const item = this.items.peek().find(item => item.id === id) ?? this.held.get(id)?.item ?? (
       source?.context.owner === this.data.ownerContext && source.context.threadId === source.row.asked_by && source.row.message_id === id
         ? humanQuestion(source.row) : undefined);
     if (!item) return;
-    this.handoffSource = { item };
-    this.resolveHandoff(items);
+    if (!this.held.has(id)) this.held.set(id, { item });
+    this.show(id);
   }
 
+  /** Any Inbox route with a question's ID shows a held question again, and reads it if no read runs (Studio issue 602). */
   keepHandoff(id: string | undefined): void {
-    if (this.handoffSource?.item.id !== id) this.clearHandoff();
+    if (id === this.shown) return;
+    this.leave();
+    if (id !== undefined && this.held.has(id)) this.show(id);
   }
 
-  private clearHandoff(): void {
-    this.handoffSource = undefined;
-    const read = this.handoffRead;
-    this.handoffRead = undefined;
+  private show(id: string): void {
+    const held = this.held.get(id)!;
+    this.shown = id;
+    // A question shown again keeps its item while it is read; only the first opening shows Reading.
+    if (this.actionsSig.peek().has(id)) this.exactSig.value = { id, item: held.item, unconfirmed: true, ...held.read && { reading: true } };
+    this.showListed(this.items.peek());
+  }
+
+  /** Leaving the screen stops showing the question; its read and item stay only while it is being sent or waits. */
+  private leave(): void {
+    const id = this.shown;
+    if (id === undefined) return;
+    this.shown = undefined;
     this.exactSig.value = undefined;
-    read?.cancel();
+    this.release(id);
   }
 
-  retryHandoff(): void { if (!this.closed) this.resolveHandoff(this.items.peek()); }
+  retryHandoff(): void { if (!this.closed && this.shown !== undefined) this.readQuestion(this.shown); }
 
-  private resolveHandoff(items: readonly PendingItem[]): void {
-    const item = this.handoffSource?.item;
-    const scope = this.scope;
-    if (!item || !scope || scope !== this.currentScope()) return;
-    if (items.some(row => row.id === item.id)) {
-      this.handoffRead?.cancel();
-      this.handoffRead = undefined;
-      this.exactSig.value = undefined;
-      return;
-    }
-    const before = this.exactSig.peek();
-    if (this.handoffRead || (before && !before.unconfirmed)) return;
+  /** The shown question as the rows list it, or by its own read when they do not. */
+  private showListed(items: readonly PendingItem[]): void {
+    const id = this.shown, held = id === undefined ? undefined : this.held.get(id);
+    if (!held) return;
+    const row = items.find(item => item.id === id);
+    if (!row) return this.readQuestion(id!);
+    held.item = row;
+    if (!this.actionsSig.peek().get(id!)?.waiting) this.stopRead(id!);
+    if (!this.pages.state.peek().stale) this.exactSig.value = { id: id!, item: row };
+  }
+
+  private readHeld(): void { for (const id of [...this.held.keys()]) this.readQuestion(id); }
+
+  /**
+   * The one exact read of a question (Studio issue 602). It runs when the question is held (not closed), no row lists it,
+   * and it waits or is on screen without the current owner's confirmation; a running read is kept. Pending: its item is
+   * current and the wait ends, keeping the failure of the last press. Any other definite answer, or not found: closed.
+   * Any other failure: item, draft and wait stay; on screen with the failure and its Retry. A late result (another scope,
+   * or a read the reply, a close or a listing cancelled) is dropped.
+   */
+  private readQuestion(id: string): void {
+    const held = this.held.get(id), scope = this.scope;
+    if (!held || held.read || !scope || scope !== this.currentScope() || this.items.peek().some(row => row.id === id)) return;
+    const view = this.shown === id ? this.exactSig.peek() : undefined;
+    const confirmed = !!view && "item" in view && !view.unconfirmed;
+    if (!this.actionsSig.peek().get(id)?.waiting && (this.shown !== id || confirmed)) return;
     const cancel = new Cancel();
-    this.handoffRead = cancel;
-    // A question already shown stays shown, with its failure, while the new owner is asked about it.
-    this.exactSig.value = before && "item" in before ? { ...before, reading: true } : { id: item.id, status: "loading", reading: true };
-    void this.data.operations.messageReceipt(this.data.threadContext(item.threadId), item.id, { cancel }).then(out => {
-      if (this.handoffRead !== cancel || this.scope !== scope || scope !== this.currentScope()) return;
-      this.handoffRead = undefined;
-      // Only a definite answer (answered, withdrawn, not found) removes a question already shown; any other failure
-      // keeps it, its text and the blocked state with the failure and its Retry on that question only, and the next
-      // list hint or owner change reads it again (Studio issue 602).
-      const definite = out.ok || (out.error.kind === "owner" && out.error.code === "target_unavailable");
-      const shown = this.exactSig.peek();
-      if (!definite && shown && "item" in shown) { this.exactSig.value = { ...withoutRead(shown), error: out.error }; return; }
-      this.exactSig.value = out.ok && out.value.named_recipient === "human" && out.value.receivedAsk?.reply_state === "pending"
-        ? { id: item.id, item } : { id: item.id, status: definite ? "unavailable" : "failed" };
+    held.read = cancel;
+    // The failure stays until the read answers.
+    if (this.shown === id) this.exactSig.value = view && "item" in view ? { ...view, reading: true } : { id, status: "loading", reading: true };
+    void this.data.operations.messageReceipt(this.data.threadContext(held.item.threadId), id, { cancel }).then(out => {
+      if (held.read !== cancel || this.held.get(id) !== held || this.scope !== scope) return;
+      held.read = undefined;
+      const pending = out.ok && out.value.named_recipient === "human" && out.value.receivedAsk?.reply_state === "pending";
+      if (!pending && (out.ok || out.error.kind === "owner" && out.error.code === "target_unavailable")) { this.forget(question => question === id); return; }
+      if (this.shown === id) this.exactSig.value = out.ok ? { id, item: held.item } : { id, item: held.item, unconfirmed: true, error: out.error };
+      if (pending) this.free(id);
     });
   }
 
+  private stopRead(id: string): void {
+    const held = this.held.get(id);
+    if (!held?.read) return;
+    held.read.cancel();
+    held.read = undefined;
+    const view = this.shown === id ? this.exactSig.peek() : undefined;
+    if (view?.reading) this.exactSig.value = withoutRead(view);
+  }
+
+  /** A question no longer on screen, sent or waiting is not held. */
+  private release(id: string): void {
+    const action = this.actionsSig.peek().get(id);
+    if (this.shown === id || action?.sending || action?.waiting) return;
+    this.held.get(id)?.read?.cancel();
+    this.held.delete(id);
+  }
+
   private acceptedItem(id: string): PendingItem | undefined {
-    const exact = this.exactSig.peek();
-    return this.items.peek().find(row => row.id === id) ?? (exact?.id === id && "item" in exact ? exact.item : undefined);
+    return this.items.peek().find(row => row.id === id) ?? this.held.get(id)?.item;
   }
 
   /** A list hint rereads unless the named watch keeps the page current; an unconfirmed page always rereads. */
@@ -314,7 +340,7 @@ export class HumanInbox implements PendingAdapter {
     else this.pages.resume("hint", true);
     this.attachNamed();
     // Coming back reads if any question waits after a reply (Studio issue 602).
-    if (this.waits.size) this.pages.rereadKept();
+    if ([...this.actionsSig.peek().values()].some(action => action.waiting)) this.pages.rereadKept();
     return () => {
       if (!this.observed) return;
       this.observed = false;
@@ -349,15 +375,9 @@ export class HumanInbox implements PendingAdapter {
   /** A terminal fact retires the matching handoff here, inside or outside the accepted prefix. */
   private applyUnits(units: readonly NamedUnit<ExactRow>[]): void {
     batch(() => {
-      // The owner's terminal fact closes a question, waiting or not; a pending fact frees nothing.
+      // The owner's terminal fact closes a question, being sent, waiting or not; a pending fact frees nothing.
       const closed = new Set(units.flatMap(unit => unit.facts.flatMap(fact => fact.disposition !== "pending" ? [fact.message_id] : [])));
       if (closed.size) this.forget(id => closed.has(id));
-      const handoff = this.handoffSource?.item.id;
-      if (handoff && units.some(unit => unit.facts.some(fact => fact.message_id === handoff && fact.disposition !== "pending"))) {
-        this.handoffRead?.cancel();
-        this.handoffRead = undefined;
-        this.exactSig.value = { id: handoff, status: "unavailable" };
-      }
       this.pages.applyExact(items => {
         let rows = items as readonly ExactRow[];
         for (const unit of units) rows = applyNamedUnit(rows, unit.facts);
@@ -396,7 +416,7 @@ export class HumanInbox implements PendingAdapter {
     }, { keep: true, rebinds: true });
   }
   more(): Promise<void> {
-    return this.closed ? Promise.resolve() : this.pages.more();
+    return this.closed || this.moreBlocked.peek() === "failed" ? Promise.resolve() : this.pages.more();
   }
   retry(): void { if (!this.closed) this.hint?.(); }
   answer(id: string, input: ReplyInput): Promise<Outcome<unknown>> { return this.send(id, input); }
@@ -411,19 +431,18 @@ export class HumanInbox implements PendingAdapter {
     return true;
   }
 
-  /** The owner said these questions are closed, or the data directory is another one: drafts, waits and failures go. */
+  /**
+   * The owner said these questions are closed: drafts, sends, waits, failures and held items go, and the shown one says
+   * it is unavailable. A reply in flight then finds nothing to wait for.
+   */
   private forget(gone: (id: string) => boolean): void {
     batch(() => {
       const drafts = this.draftsSig.peek(), actions = this.actionsSig.peek();
       if ([...drafts.keys()].some(gone)) this.draftsSig.value = new Map([...drafts].filter(([id]) => !gone(id)));
-      if ([...actions].some(([id, action]) => gone(id) && !action.sending)) this.actionsSig.value = new Map([...actions].filter(([id, action]) => action.sending || !gone(id)));
+      if ([...actions.keys()].some(gone)) this.actionsSig.value = new Map([...actions].filter(([id]) => !gone(id)));
+      for (const [id, held] of [...this.held]) if (gone(id)) { held.read?.cancel(); this.held.delete(id); }
+      if (this.shown !== undefined && gone(this.shown)) this.exactSig.value = { id: this.shown, status: "unavailable" };
     });
-    for (const [id, wait] of [...this.waits]) if (gone(id)) { wait.read?.cancel(); this.waits.delete(id); }
-  }
-  private forgetAll(): void {
-    batch(() => { this.draftsSig.value = new Map(); this.actionsSig.value = new Map(); });
-    for (const wait of this.waits.values()) wait.read?.cancel();
-    this.waits.clear();
   }
   private setAction(id: string, action: QuestionAction | undefined): void {
     const actions = new Map(this.actionsSig.peek());
@@ -435,7 +454,7 @@ export class HumanInbox implements PendingAdapter {
    * One rule for Answer, Decline and Withdraw (Studio issue 602): Core accepts one reply per question, so pressing again
    * can never deliver twice. No reply closes or frees its question, because a refusal may mean "not now": whatever comes
    * back, the question waits, blocked with its draft kept and editable, and the failure of this press on its card. The
-   * reply starts a read that cancels any read already running; the next accepted read decides (`settleWaiting`).
+   * reply cancels the question's running read and starts the list's read; the next accepted read decides (`settle`).
    */
   private async send(id: string, input: ReplyInput | undefined): Promise<Outcome<unknown>> {
     const fail = (message: string): Outcome<unknown> => ({ ok: false, error: { kind: "bridge", code: "not_available", message } });
@@ -449,71 +468,44 @@ export class HumanInbox implements PendingAdapter {
     }
     const action = input === undefined ? "withdraw" : typeof input === "object" && input.action === "decline" ? "decline" : "answer";
     this.setAction(id, { sending: action });
+    if (!this.held.has(id)) this.held.set(id, { item });
     const out = await (action === "withdraw" ? this.data.operations.messageCancel(id) : this.data.operations.messageReply(id, input!));
     if (this.closed) return out;
     const refusal = out.ok && action === "withdraw" ? messageCancelFailure(out.value, id, "reply") : undefined;
     const accepted = out.ok && refusal === undefined;
-    // Closed meanwhile (a terminal fact, another data directory): nothing waits.
-    if (this.actionsSig.peek().get(id)?.sending !== action) return refusal !== undefined ? fail(refusal) : out;
-    this.waits.set(id, { item });
-    this.setAction(id, { waiting: true, ...!accepted && { failure: { action, error: out.ok ? { kind: "invalid_response", message: refusal! } : out.error } } });
-    this.pages.rereadKept();
+    // Closed meanwhile (the owner's terminal fact, another data directory): nothing waits.
+    if (this.actionsSig.peek().get(id)?.sending === action) {
+      this.stopRead(id);
+      this.setAction(id, { waiting: true, ...!accepted && { failure: { action, error: out.ok ? { kind: "invalid_response", message: refusal! } : out.error } } });
+      this.pages.rereadKept();
+    }
     return refusal !== undefined ? fail(refusal) : out;
   }
 
   /**
-   * The next accepted read after a reply decides each waiting question (Studio issue 602). The reply's read cancelled
-   * any read that began before it, so every accepted read here began after it. Listed: free again, with the failure of
-   * the last press. A complete page without it: closed. A partial page without it proves nothing: its own exact read
-   * decides. Show more proves only the rows it brings.
+   * An accepted read decides what it proves (Studio issue 602). The reply's read cancelled any list read that began
+   * before it, so it proves only the rows it brought: a waiting question among them is free again, with the failure of
+   * its last press. Only an accepted complete first page closes a question by absence; a question being sent is decided
+   * by its reply. A partial first page proves nothing about the others: their own read asks.
    */
-  private settleWaiting(cut: { items: readonly HumanRow[]; complete?: boolean; stale?: boolean }, firstPage: boolean): void {
-    if (!this.waits.size || cut.stale) return;
+  private settle(cut: { items: readonly HumanRow[]; complete?: boolean; stale?: boolean }, read: AcceptedRead): void {
+    if (cut.stale) return;
     const listed = new Set(cut.items.flatMap(row => humanQuestion(row) ? [row.message_id] : []));
     batch(() => {
-      for (const [id, wait] of [...this.waits]) {
-        if (listed.has(id)) this.free(id);
-        else if (!firstPage) continue;
-        else if (cut.complete) this.closeQuestion(id);
-        else this.readWaiting(id, wait);
-      }
+      for (const [id, action] of this.actionsSig.peek()) if (action.waiting && listed.has(id) && read.brought.has(id)) this.free(id);
+      if (!read.firstPage) return;
+      const actions = this.actionsSig.peek();
+      const absent = (id: string) => !listed.has(id) && !actions.get(id)?.sending;
+      if (cut.complete) this.forget(absent);
+      else this.readHeld();
     });
   }
+  /** The wait ends: the question may be answered again, with the failure of its last press. */
   private free(id: string): void {
-    this.waits.get(id)?.read?.cancel();
-    this.waits.delete(id);
     const failure = this.actionsSig.peek().get(id)?.failure;
     this.setAction(id, failure ? { failure } : undefined);
+    this.stopRead(id);
+    this.release(id);
   }
-  private closeQuestion(id: string): void {
-    this.forget(question => question === id);
-    if (this.handoffSource?.item.id !== id) return;
-    this.handoffRead?.cancel();
-    this.handoffRead = undefined;
-    this.exactSig.value = { id, status: "unavailable" };
-  }
-  /** The exact read of a waiting question that a partial page does not list; a failed read leaves it waiting. */
-  private readWaiting(id: string, wait: { item: PendingItem; read?: Cancel }): void {
-    wait.read?.cancel();
-    const cancel = new Cancel(), scope = this.scope;
-    wait.read = cancel;
-    const handoff = this.handoffSource?.item.id === id;
-    if (handoff) {
-      this.handoffRead?.cancel();
-      this.handoffRead = cancel;
-      const shown = this.exactSig.peek();
-      this.exactSig.value = shown && "item" in shown ? { ...withoutRead(shown), reading: true } : { id, status: "loading", reading: true };
-    }
-    void this.data.operations.messageReceipt(this.data.threadContext(wait.item.threadId), id, { cancel }).then(out => {
-      if (wait.read !== cancel || this.waits.get(id) !== wait || this.scope !== scope) return;
-      wait.read = undefined;
-      const own = handoff && this.handoffRead === cancel;
-      if (own) this.handoffRead = undefined;
-      const pending = out.ok && out.value.named_recipient === "human" && out.value.receivedAsk?.reply_state === "pending";
-      if (pending) { if (own) this.exactSig.value = { id, item: wait.item }; this.free(id); }
-      else if (out.ok || (out.error.kind === "owner" && out.error.code === "target_unavailable")) this.closeQuestion(id);
-      else if (own) { const shown = this.exactSig.peek(); if (shown) this.exactSig.value = { ...withoutRead(shown), error: out.error }; }
-    });
-  }
-  close(): void { this.closed = true; this.scope = undefined; this.stop(); this.stopSession(); this.stopMoved(); this.stopRows(); this.stopTitles(); this.clearHandoff(); this.pages.close(); this.forgetAll(); }
+  close(): void { this.closed = true; this.scope = undefined; this.stop(); this.stopSession(); this.stopMoved(); this.stopRows(); this.stopTitles(); this.leave(); this.pages.close(); this.forget(() => true); }
 }

@@ -50,9 +50,10 @@ describe("PageRun continuation", () => {
     expect(pages.state.value.complete).not.toBe(true);
   });
 
-  it("keeps rows admitted by exact edits after the paged rows until a continuation page reaches them", async () => {
+  it("keeps rows admitted by exact edits after the paged rows until a continuation page reaches them; each read names only the rows it brought", async () => {
     const firstPages: boolean[] = [];
-    const pages = new PageRun<number>(readyData(), n => n, "bad cursor", (_, firstPage) => { firstPages.push(firstPage); });
+    const brought: number[][] = [];
+    const pages = new PageRun<number>(readyData(), n => n, "bad cursor", (_, read) => { firstPages.push(read.firstPage); brought.push([...read.brought] as number[]); });
     const pending: ((out: Outcome<{ page: Page<number> }>) => void)[] = [];
     pages.observe(() => ({ close() {} }), () => new Promise(resolve => pending.push(resolve)));
     const accept = async (items: number[], next_cursor?: string) => {
@@ -73,6 +74,8 @@ describe("PageRun continuation", () => {
       await accept([4]);
       expect(pages.state.value).toMatchObject({ items: [1, 2, 3, 4, 9], cursor: "c3", error: { kind: "invalid_response" } });
       expect(firstPages).toEqual([true, false, false]);
+      // A Show more proves only its own page's rows, not the older ones or the exact edit (Studio issue 602).
+      expect(brought).toEqual([[1, 2], [3], [4, 9]]);
     } finally { pages.close(); }
   });
 
