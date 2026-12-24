@@ -59,8 +59,14 @@ function admitSidebar(nodes: readonly LayoutNode[]): ConsoleLayout["leftSidebar"
     if (node === "thread-list") return [node, "remote-thread-list"];
     return [typeof node !== "string" && "container" in node ? Object.freeze({ ...node, children: addRemote(node.children) }) : node];
   }));
+  // An omitted Awaiting section stands right after the Thread tools, so its arrival with the first hello
+  // moves nothing already drawn (Studio issue 609).
+  const addAwaiting = (tree: readonly Node[]): readonly Node[] => Object.freeze(tree.flatMap((node): Node[] => {
+    if (node === "thread-tools") return [node, "awaiting"];
+    return [typeof node !== "string" && "container" in node ? Object.freeze({ ...node, children: addAwaiting(node.children) }) : node];
+  }));
   const placed = contains(sidebar, "remote-thread-list") ? sidebar : addRemote(sidebar);
-  return contains(sidebar, "awaiting") ? placed : Object.freeze(["awaiting", ...placed]);
+  return contains(sidebar, "awaiting") ? placed : addAwaiting(placed);
 }
 
 function bind({ regions }: StudioLayout): ConsoleLayout | undefined {

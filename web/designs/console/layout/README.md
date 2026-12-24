@@ -30,11 +30,13 @@ for the accepted layout boundary.
 
 ## Sidebar catalogue (#441, #442)
 
-The bundled layout places `awaiting`, local `thread-tools` and `thread-list`,
+The bundled layout places local `thread-tools`, `awaiting`, local `thread-list`,
 and `remote-thread-list`, in that order. The remote section appears only for
 the one enrolled owner currently supplied by the bridge. When absent from an
-authored layout, it is placed immediately after the local list; omitted
-`awaiting` stays leading. The retired `owner-picker` placement no longer
+authored layout, it is placed immediately after the local list; an omitted
+`awaiting` is placed immediately after `thread-tools` (#609): the section comes
+with the first hello, so it stands below the tools and nothing drawn before it
+moves. An authored placement is kept as it is. The retired `owner-picker` placement no longer
 renders. Layout files never supply endpoint or action authority.
 
 Each section binds one exact OwnerContext. While a remote owner is enrolled,
