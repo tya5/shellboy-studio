@@ -165,7 +165,7 @@ include parts inside containers.
 | `thread-tools` | `leftSidebar` | Yes | Exactly 1 | Tools for the local Thread list. |
 | `thread-list` | `leftSidebar` | Yes | Exactly 1 | The local Thread list. |
 | `remote-thread-list` | `leftSidebar` | No | 0 or 1 | The enrolled owner's list, when available. Omit to place it after `thread-list`. |
-| `awaiting` | `leftSidebar` | No | 0 or 1 | The Awaiting section. Omit to place it first. |
+| `awaiting` | `leftSidebar` | No | 0 or 1 | The Awaiting section. Omit to place it after `thread-tools`. |
 | `decisions` | `rightSidebar` | Yes | Exactly 1 | Requests for you, received, and sent. |
 | `activity` | `rightSidebar` | Yes | Exactly 1 | Work and direct children. |
 | `outputs` | `rightSidebar` | Yes | Exactly 1 | Artifacts and attachments. Older files without this part fall back to the built-in layout. |
@@ -236,8 +236,8 @@ placeholder IDs with the values from the same registration:
   "version": 1,
   "regions": {
     "leftSidebar": [
-      {"part":"awaiting"},
-      {"part":"thread-tools"}, {"part":"thread-list"}, {"part":"remote-thread-list"}
+      {"part":"thread-tools"}, {"part":"awaiting"},
+      {"part":"thread-list"}, {"part":"remote-thread-list"}
     ],
     "rightSidebar": [{"container":"vertical","children":[
       {"container":"tabs","children":[{"part":"decisions"},{"part":"activity"},{"part":"outputs"},{"part":"thread"}]},
