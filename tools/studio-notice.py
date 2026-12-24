@@ -6,6 +6,7 @@ from hashlib import sha256, sha512
 from html import escape
 from io import BytesIO
 import json
+import re
 from pathlib import Path
 import sys
 import tarfile
@@ -20,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / 'tools/notice-sources'
 
 
-def npm_evidence(path, expected, reviewed, accepted, sources_dir, templates):
+def npm_evidence(path, expected, reviewed, accepted, sources_dir):
     name = path.rsplit('node_modules/', 1)[1]
     version, license = expected['version'], expected['license']
     identity = f'{name} {version}'
@@ -52,10 +53,6 @@ def npm_evidence(path, expected, reviewed, accepted, sources_dir, templates):
                     raise ValueError(f'Npm notice differs from reviewed bytes: {identity}, {file}')
                 texts.append(data.decode('utf-8'))
             text = '\n\n'.join(texts)
-        elif row.get('template') == 'standard-MIT.txt' and license == 'MIT':
-            template = row['template']
-            text = reviewed_text(sources_dir / template, templates[template]['sha256'])
-            text = text.replace('the crate', 'the package')
         else:
             text = reviewed_text(sources_dir / row['upstream_file'], row['sha256'])
             text = f"Source: {row['upstream_url']}\n\n{text}"
@@ -72,6 +69,35 @@ def lock_key(locked, path):
     if key not in locked:
         raise ValueError(f'Bundled module outside the npm lock: {path}')
     return key
+
+
+def shipped_sources(web_root):
+    """Studio's own files the build put in the web bundle, and the Rust sources of the binary."""
+    shipped = json.loads((web_root / 'shipped-modules.json').read_bytes())
+    files = {web_root / entry.split('?', 1)[0] for entry in shipped['modules'] + shipped['assets']
+             if not entry.startswith('\0') and 'node_modules/' not in entry}
+    return sorted(files | set((web_root.parent / 'src').rglob('*.rs')))
+
+
+MARKER = re.compile(r'Third-party material: (\S+) (\S+) \(tools/notice-sources/copied\.json\)')
+
+
+def copied_sections(files, reviewed, sources_dir):
+    """Third-party material copied into Studio's own source (Studio #622): each copy names itself with a marker
+    line beside the copied code, and each marker has a reviewed notice in `copied.json`. A reviewed entry no
+    shipped file names fails, as a marker without one does."""
+    found = defaultdict(list)
+    for path in files:
+        for name, version in MARKER.findall(path.read_text(encoding='utf-8', errors='replace')):
+            found[f'{name} {version}'].append(path)
+    if set(found) != set(reviewed):
+        raise ValueError(f'Copied material and its reviewed notices differ: {sorted(set(found) ^ set(reviewed))}')
+    sections = []
+    for identity, row in sorted(reviewed.items()):
+        text = reviewed_text(sources_dir / row['upstream_file'], row['sha256'])
+        sections.append(('Upstream notice', tuple((identity, license) for license in sorted(row['licenses'])),
+                         f"Source: {row['upstream_url']}\n\n{text}"))
+    return sections
 
 
 def shipped_web_packages(web, locked):
@@ -96,7 +122,7 @@ def shipped_web_packages(web, locked):
     return sorted(keys)
 
 
-def web_sections(web, reviewed, accepted, sources_dir, templates):
+def web_sections(web, reviewed, accepted, sources_dir):
     locked = json.loads((web / 'package-lock.json').read_bytes())['packages']
     shipped = shipped_web_packages(web, locked)
     names = {f"{path.rsplit('node_modules/', 1)[1]} {locked[path]['version']}" for path in shipped}
@@ -104,7 +130,7 @@ def web_sections(web, reviewed, accepted, sources_dir, templates):
         raise ValueError(f'Reviewed web notice sources for packages the bundle does not ship: {sorted(set(reviewed) - names)}')
     grouped = defaultdict(set)
     with ThreadPoolExecutor(max_workers=4) as workers:
-        results = workers.map(lambda path: npm_evidence(path, locked[path], reviewed, accepted, sources_dir, templates), shipped)
+        results = workers.map(lambda path: npm_evidence(path, locked[path], reviewed, accepted, sources_dir), shipped)
         for license, text, identity in results:
             grouped[license, text].add((identity, license))
     return [(license, tuple(sorted(names)), text) for (license, text), names in grouped.items()]
@@ -127,9 +153,10 @@ def render(rust_report, locked_rust, output, sources_dir=SOURCES, web_root=ROOT 
     reviewed_web = json.loads((sources_dir / 'web.json').read_bytes())
     accepted = tomllib.loads((ROOT / 'about.toml').read_text())['accepted']
     rust = collect(json.loads(rust_report.read_bytes()), sources, json.loads(locked_rust.read_bytes()))
-    web = web_sections(web_root, reviewed_web, accepted, sources_dir, sources['templates'])
+    web = web_sections(web_root, reviewed_web, accepted, sources_dir)
+    copied = copied_sections(shipped_sources(web_root), json.loads((sources_dir / 'copied.json').read_bytes()), sources_dir)
     # A crate and an npm package of the same name and version stay two rows.
-    rows = packages(rust, 'Studio') + packages(web, 'Studio')
+    rows = packages(rust, 'Studio') + packages(web, 'Studio') + packages(copied, 'Studio')
     kinds = Counter(license for item in rows for license in item['license'].split(' AND '))
     html = ['<!doctype html>', '<html lang="en">', '<meta charset="utf-8">',
             '<title>Shellboy Studio third-party notices</title>', '<h1>Shellboy Studio third-party notices</h1>',
@@ -142,7 +169,7 @@ def render(rust_report, locked_rust, output, sources_dir=SOURCES, web_root=ROOT 
             f'<a href="{notice_payload.SERVICES}">Services notices</a>.</p>',
             '<p>The SQLite engine bundled by libsqlite3-sys is in the public domain.</p>']
     by_kind = defaultdict(list)
-    for kind, used_by, text in rust + web:
+    for kind, used_by, text in rust + web + copied:
         by_kind[kind].append((tuple(sorted({identity for identity, _ in used_by})), text))
     for kind in sorted(by_kind):
         html.append(f'<section><h2>{escape(kind)}</h2>')
