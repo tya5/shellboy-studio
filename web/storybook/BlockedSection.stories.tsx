@@ -7,6 +7,7 @@ import { InstructionList } from '../designs/console/screens/Instructions';
 import { SetupEmbedding } from '../designs/console/screens/SetupEmbedding';
 import type { EmbeddingBlock } from '../ui-core/src/embedding';
 import { translator } from '../ui-core/src/i18n';
+import { READY, running } from '../designs/console/system/connection-status';
 
 const t = translator('en');
 const noop = () => {};
@@ -17,20 +18,22 @@ type Story = StoryObj;
 type Props<T extends (args: never) => unknown> = Parameters<T>[0];
 const model = { t: signal(t), ops: {} };
 const reason = t('activity.actionPending');
+/** A row's own control while its save runs, as Thread settings draws it (Studio issue 624). */
+const own = (blocked: boolean) => ({ state: blocked ? running(reason) : READY });
 function Settings({ blocked }: { blocked: boolean }) {
   return <>
     <Section t={t} subject="thread-settings" blockedActions={blocked ? { reason } : undefined} spec={{ title: 'Thread settings', state: 'ready', rows: [
       { family: 'property', id: 'directory', label: 'Working directory', value: { kind: 'scope', name: 'review-workspace' },
-        sharedBlocker: { edit: blocked }, editor: { kind: 'update', label: 'Change working directory', open: noop, disabled: blocked, reason,
+        sharedBlocker: { edit: blocked }, editor: { kind: 'update', label: 'Change working directory', open: noop, control: own(blocked),
           draft: { value: '/workspace/review', change: noop, cancel: noop, save: noop, browse: { trigger: { current: null }, open: noop } } } },
     ] }} />
     <Section t={t} subject="core-settings" blockedActions={blocked ? { reason } : undefined} spec={{ title: 'Core settings', state: 'ready', rows: [
       { family: 'property', id: 'threshold', label: 'Data warning threshold', value: { kind: 'scope', name: '512 MiB' },
-        sharedBlocker: { undo: blocked }, feedback: { kind: 'status', message: t('config.applyNow'), undo: { disabled: blocked, reason, run: noop } } },
+        sharedBlocker: { undo: blocked }, feedback: { kind: 'status', message: t('config.applyNow'), undo: { control: own(blocked), run: noop } } },
     ] }} />
     <Section t={t} subject="connection-settings" blockedActions={blocked ? { reason } : undefined} spec={{ title: 'Connection settings', state: 'ready', rows: [
       { family: 'property', id: 'effort', label: 'Default effort', value: { kind: 'scope', name: 'medium' },
-        sharedBlocker: { undo: blocked }, feedback: { kind: 'status', message: t('config.applyNow'), undo: { disabled: blocked, reason, run: noop } } },
+        sharedBlocker: { undo: blocked }, feedback: { kind: 'status', message: t('config.applyNow'), undo: { control: own(blocked), run: noop } } },
     ] }} />
   </>;
 }
