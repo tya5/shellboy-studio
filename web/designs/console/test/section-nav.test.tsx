@@ -8,7 +8,7 @@ import { RetainedBudget } from "../../../data/src/retained-budget";
 
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
-import { AppModel, loadPrefs, noPending, savePrefs, type AnalyticsSection, type DesignContext, type Lang, type Route } from "../../../ui-core/src";
+import { AppModel, noPending, Preferences, type AnalyticsSection, type DesignContext, type Lang, type Route } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { Analytics } from "../screens/Analytics";
@@ -25,16 +25,13 @@ function mount(lang: Lang = "en") {
   const host = document.body.appendChild(document.createElement("div"));
   let saved = JSON.stringify({ sectionNavCollapsed: { apps: true, settings: false, analytics: "true" } });
   const store = { read: () => saved, write: (value: string) => { saved = value; } };
-  const prefs = signal(loadPrefs(store, DESIGNS));
+  let preferences = new Preferences(store, DESIGNS);
   const transport = new WebSocketTransport({ url: "ws://unused.invalid", createSocket() { throw new Error("Section menus must not connect"); } });
   const data = new ShellboyData({ ownerContext: { endpoint: "test" }, connect: () => transport, retainedBudget: new RetainedBudget() });
   const model = new AppModel({ data, pending: noPending, scheduler: idleScheduler });
   model.lang.value = lang;
-  const context: DesignContext = { model, prefs, designs: DESIGNS, submitToken: async () => true,
-    setPrefs: patch => {
-      prefs.value = { ...prefs.peek(), ...patch };
-      savePrefs(store, prefs.peek());
-    } };
+  const context: DesignContext = { model, get prefs() { return preferences.value; }, designs: DESIGNS, submitToken: async () => true,
+    updatePrefs: change => preferences.update(change) };
   const t = model.t.peek();
   const show = (view: MenuView, narrow = false, route: Route = { view }) => {
     const Screen = screens[view];
@@ -55,7 +52,7 @@ function mount(lang: Lang = "en") {
     const label = t(view === "settings" ? "set.title" : `view.${view}`);
     return root.querySelector(`nav[aria-label="${label}"] a[aria-current="page"]`);
   };
-  const restore = () => { act(() => render(null, host)); prefs.value = loadPrefs(store, DESIGNS); };
+  const restore = () => { act(() => render(null, host)); preferences = new Preferences(store, DESIGNS); };
   return { host, model, t, show, button, toggle, link, restore, close: () => { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); } };
 }
 

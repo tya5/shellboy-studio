@@ -23,7 +23,8 @@ import { readThreadSettings } from "./resources";
 import { localDateKey } from "./format";
 import { observeThreadAnalytics } from "./thread-analytics";
 import { bindRouteTools } from "./route-tools";
-import { seedUnreadMarkers, isUnread, markUnread, type UnreadRecord } from "./sidebar-unread";
+import { seedUnreadMarkers, isUnread, markUnread } from "./sidebar-unread";
+import type { UnreadPreferences } from "./prefs";
 import { firstSidebarThread } from "./sidebar";
 import { captureConversationInput, createConversationIdentity, type ConversationSemanticInput } from "./conversation-input";
 import {localSendAdmission} from "./local-send-admission";
@@ -109,12 +110,6 @@ export interface PendingOwnMessage {
 
 const PANEL_OPERATION_LIMIT = 64;
 const COARSE_TICK_MS = 30_000;
-
-interface UnreadPreferences {
-  read(): UnreadRecord[];
-  write(records: UnreadRecord[]): void;
-  visible(): boolean;
-}
 
 export interface AppModelOptions {
   scheduler: DesignScheduler;
@@ -371,7 +366,7 @@ export class AppModel {
 
   private readonly unreadPreferences: UnreadPreferences | undefined;
   private readonly unreadMarkers = computed(() => new Map(
-    (this.unreadPreferences?.read() ?? []).map(record => [record.thread, record]),
+    (this.unreadPreferences?.marks() ?? []).map(record => [record.thread, record]),
   ));
 
   sidebarUnread(row: ThreadSummary): boolean {
@@ -383,11 +378,7 @@ export class AppModel {
   }
 
   private recordSidebarRead(thread: string, end: ThreadSummary["last_end_message"], manual = false): void {
-    const prefs = this.unreadPreferences;
-    if (!prefs) return;
-    const old = prefs.read();
-    const next = markUnread(old, thread, end, manual);
-    if (next !== old) prefs.write(next);
+    this.unreadPreferences?.update(marks => markUnread(marks, thread, end, manual));
   }
 
   private trackSidebarRead(): void {
@@ -395,11 +386,7 @@ export class AppModel {
     if (!prefs) return;
     // The row store seeds a Thread's marker when it accepts the Thread's row (Studio issues 587, 610); a later
     // read of a held row seeds nothing.
-    this.disposers.push(this.source.observeEnteredRows(rows => untracked(() => {
-      const old = prefs.read();
-      const next = seedUnreadMarkers(old, rows);
-      if (next !== old) prefs.write(next);
-    })));
+    this.disposers.push(this.source.observeEnteredRows(rows => untracked(() => prefs.update(marks => seedUnreadMarkers(marks, rows)))));
     let cursor: ReturnType<typeof observeSelectionRead>["cursor"] = {};
     this.disposers.push(effect(() => {
       const id = this.route.value.view === "conversation" ? this.selectedId.value : undefined;

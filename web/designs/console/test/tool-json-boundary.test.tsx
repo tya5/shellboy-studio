@@ -22,7 +22,7 @@ async function rig(order:Scenario){
   }});
   host=document.createElement('div');document.body.append(host);cleanup=()=>r.model.dispose();
   const prefs=signal<Prefs>({design:'console',theme:'console',lang:'en',weights:{cached:.1,output:5}});
-  await act(async()=>{render(<App context={{model:r.model,prefs,designs:DESIGNS,setPrefs(){},submitToken:async()=>true}}/>,host!);await settle(r.t,r.db);});
+  await act(async()=>{render(<App context={{model:r.model,prefs,designs:DESIGNS,updatePrefs(){},submitToken:async()=>true}}/>,host!);await settle(r.t,r.db);});
   const observations:string[]=[];
   const snapshot=()=>observations.push([...host!.querySelectorAll('.msg')].map(e=>e.textContent??'').join('\n'));
   const pump=async(fn:()=>void)=>{await act(async()=>{fn();await settle(r.t,r.db);for(let n=0;n<8;n++)await Promise.resolve();});snapshot();};

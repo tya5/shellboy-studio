@@ -62,12 +62,12 @@ function Weighting({ context }: { context: DesignContext }) {
     setDraft(next);
     const cached = parse(next.n);
     const output = parse(next.m);
-    context.setPrefs({ weights: readWeights({ cached: cached ?? weights.cached, output: output ?? weights.output }) });
+    context.updatePrefs(prefs => ({ weights: readWeights({ cached: cached ?? prefs.weights.cached, output: output ?? prefs.weights.output }) }));
   };
   return <>
     <TypedSection t={t} subject="analytics-weights" spec={{ title: t("weights.title"), state: SUBJECT_READY,
       headingAction: { kind: "action", label: t("weights.reset"), run: () => {
-        setDraft({ n: String(DEFAULT_WEIGHTS.cached), m: String(DEFAULT_WEIGHTS.output) }); context.setPrefs({ weights: DEFAULT_WEIGHTS });
+        setDraft({ n: String(DEFAULT_WEIGHTS.cached), m: String(DEFAULT_WEIGHTS.output) }); context.updatePrefs(() => ({ weights: DEFAULT_WEIGHTS }));
       } }, rows: [
         { family: "property", id: "n", label: t("weights.n"), value: { kind: "missing" }, editor: { kind: "decimal", draft: draft.n, min: 0, step: 0.05, input: n => change({ ...draft, n }) } },
         { family: "property", id: "m", label: t("weights.m"), value: { kind: "missing" }, editor: { kind: "decimal", draft: draft.m, min: 0, step: 0.5, input: m => change({ ...draft, m }) } },

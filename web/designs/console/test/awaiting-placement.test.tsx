@@ -20,7 +20,7 @@ it("keeps the Thread tools and everything above them in place when the first hel
   const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true, unopened: true });
   const owners = new OwnerSwitch(f.data.retainedBudget, async path => path === "changes" ? new Promise(() => {}) : undefined);
   const stop = followEnrolledOwner(f.data, owners);
-  const context: DesignContext = { model: f.model, owners, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
+  const context: DesignContext = { model: f.model, owners, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, submitToken: async () => false, updatePrefs() {} };
   const host = document.body.appendChild(document.createElement("div"));
   const t = f.model.t.value;
   const side = () => host.querySelector("aside")!;

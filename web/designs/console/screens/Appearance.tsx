@@ -22,7 +22,7 @@ export function appearanceSearchRows(context: DesignContext) {
 
 /** Theme is available in full Settings only; design and language also appear in quick settings. */
 export function AppearanceChoices({ context, showLanguage = true, showTheme = true, searchable }: { context: DesignContext; showLanguage?: boolean; showTheme?: boolean; searchable?: boolean }) {
-  const { model, prefs, designs, setPrefs } = context;
+  const { model, prefs, designs, updatePrefs } = context;
   const t = model.t.value;
   const externalImages = prefs.value.externalImages !== false;
   const current = designs.find((d) => d.name === prefs.value.design);
@@ -32,7 +32,7 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
         <h3 class="card-subheading" data-setting-id={searchable ? APPEARANCE.theme.id : undefined}>{t(APPEARANCE.theme.label)}</h3>
         <ButtonGroup label={t(APPEARANCE.theme.label)}>
           {current?.themes.map((theme) => (
-            <Button key={theme.name} aria-pressed={!context.customThemes?.appliedId.value && prefs.value.theme === theme.name} onClick={() => { if (context.customThemes) context.customThemes.selectBuiltin(theme.name); else setPrefs({ theme: theme.name, customTheme: undefined }); }}>
+            <Button key={theme.name} aria-pressed={!context.customThemes?.appliedId.value && prefs.value.theme === theme.name} onClick={() => { if (context.customThemes) context.customThemes.selectBuiltin(theme.name); else updatePrefs(() => ({ theme: theme.name, customTheme: undefined })); }}>
               {theme.name === "auto" ? t("settings.themeAuto") : theme.title}
             </Button>
           ))}
@@ -44,7 +44,7 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
           <h3 class="card-subheading" data-setting-id={searchable ? APPEARANCE.design.id : undefined}>{t(APPEARANCE.design.label)}</h3>
           <ButtonGroup label={t(APPEARANCE.design.label)}>
             {designs.map((d) => (
-              <Button key={d.name} aria-pressed={prefs.value.design === d.name} onClick={() => setPrefs({ design: d.name, theme: d.themes[0]!.name })}>
+              <Button key={d.name} aria-pressed={prefs.value.design === d.name} onClick={() => updatePrefs(() => ({ design: d.name, theme: d.themes[0]!.name }))}>
                 {d.title}
               </Button>
             ))}
@@ -54,7 +54,7 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
       {showLanguage ? <><h3 class="card-subheading" data-setting-id={searchable ? APPEARANCE.language.id : undefined}>{t(APPEARANCE.language.label)}</h3>
       <ButtonGroup label={t(APPEARANCE.language.label)}>
         {LANGS.map((lang) => (
-          <Button key={lang} aria-pressed={prefs.value.lang === lang} onClick={() => setPrefs({ lang })}>
+          <Button key={lang} aria-pressed={prefs.value.lang === lang} onClick={() => updatePrefs(() => ({ lang }))}>
             {t(`lang.${lang}`)}
           </Button>
         ))}
@@ -65,7 +65,7 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
         value: { kind: "boolean", on: externalImages },
         help: { id: "appearance-image-description", text: t("settings.externalImagesNote") },
         editor: { kind: "switch", label: t("settings.externalImages"), describedBy: "appearance-image-description", on: externalImages,
-          change: externalImages => setPrefs({ externalImages }) },
+          change: externalImages => updatePrefs(() => ({ externalImages })) },
       }] }} />}
 
     </>

@@ -31,8 +31,8 @@ it.each(Object.keys(layouts) as (keyof typeof layouts)[])("keeps every region pa
   const fixture = await fixtureConversation({ nodes: [{ node_id: "one", kind: "user", excerpt: "Only one route" }], ownerResponds: call => !call.command.startsWith("apps.") });
   const host = document.body.appendChild(document.createElement("div"));
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const setPrefs = (patch: Partial<typeof prefs.value>) => { prefs.value = { ...prefs.value, ...patch }; };
-  const layoutFiles = createLayoutFiles(undefined, layoutFile => setPrefs({ layoutFile }), admitConsoleLayout);
+  const updatePrefs = (patch: import("../../../ui-core/src/prefs").PrefChange) => { prefs.value = { ...prefs.value, ...patch(prefs.value) }; };
+  const layoutFiles = createLayoutFiles(undefined, layoutFile => updatePrefs(() => ({ layoutFile })), admitConsoleLayout);
   const endpoint = "https://enrolled.example";
   const listedId = "enrolled-thread";
   const ready = (page: object) => ({ owner: endpoint, state: "ready", page });
@@ -46,7 +46,7 @@ it.each(Object.keys(layouts) as (keyof typeof layouts)[])("keeps every region pa
   const session = owners.session.peek()!;
   const demand = session.data.trackThreadList();
   const listed = signalArrival(() => session.data.threadList.value.acceptedRows?.some(row => row.thread_id === listedId) || undefined);
-  const context = { model: fixture.model, owners, prefs, designs: DESIGNS, setPrefs, layoutFiles, submitToken: async () => false };
+  const context = { model: fixture.model, owners, prefs, designs: DESIGNS, updatePrefs, layoutFiles, submitToken: async () => false };
   const revision = "e".repeat(64);
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ version: 1, regions: { ...defaultLayout.regions, leftSidebar: layouts[position] } }), { headers: { etag: `"${revision}"` } })));
   try {
@@ -91,13 +91,13 @@ it.each(Object.keys(layouts) as (keyof typeof layouts)[])("keeps every region pa
     expect(pinned()?.hidden ?? false).toBe(false);
     const before = Object.keys(regionParts()).filter(name => regionParts()[name as keyof ReturnType<typeof regionParts>]);
     // Collapsed: the same parts, in the same containers; the pinned slot is hidden; the rail hides containers (checked on the CSS above).
-    act(() => setPrefs({ navCollapsed: true }));
+    act(() => updatePrefs(() => ({ navCollapsed: true })));
     expect(shell.classList.contains("nav-collapsed")).toBe(true);
     check();
     if (position === "trailing") expect(pinned()?.hidden).toBe(true);
     else expect(pinned()).toBeNull();
     // Expanding restores them unchanged.
-    act(() => setPrefs({ navCollapsed: false }));
+    act(() => updatePrefs(() => ({ navCollapsed: false })));
     expect(shell.classList.contains("nav-collapsed")).toBe(false);
     check();
     expect(pinned()?.hidden ?? false).toBe(false);

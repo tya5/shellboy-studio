@@ -26,7 +26,7 @@ async function mount(f: Fixture) {
   const host = document.createElement('div');
   document.body.append(host);
   const prefs = signal<Prefs>({ ...loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }]), lang: 'en' });
-  const context: DesignContext = { model: f.model, prefs, designs: [], setPrefs: change => { prefs.value = { ...prefs.value, ...change }; }, submitToken: async () => false };
+  const context: DesignContext = { model: f.model, prefs, designs: [], updatePrefs: change => { prefs.value = { ...prefs.value, ...change(prefs.value) }; }, submitToken: async () => false };
   const step = async (work: () => void) => { await act(async () => { work(); await settle(f.t, f.db); }); };
   await step(() => render(<App context={context} />, host));
   cleanup = () => { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); };

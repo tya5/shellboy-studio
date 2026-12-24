@@ -1,4 +1,5 @@
 // Per-browser preferences. The store is injected, so this module has no browser dependency.
+import { signal, type ReadonlySignal, type Signal } from "@preact/signals-core";
 import { decodeReleaseTag } from "../../data/src/protocol";
 import { DEFAULT_WEIGHTS, type Weights } from "./analytics";
 import { readUnreadRecords, type UnreadRecord } from "./sidebar-unread";
@@ -33,9 +34,32 @@ export interface Prefs {
   weights: Weights;
 }
 
+/** Who sees a stored change (Studio issue 611). A shared fact reaches every open page at once; the page's own look
+ * and layout change only by an act in that page. A new field does not compile without its answer here. */
+export const PREF_SCOPE: { readonly [K in keyof Prefs]-?: "shared" | "page" } = {
+  design: "page", theme: "page", customTheme: "page", layoutFile: "page", lang: "page", externalImages: "shared",
+  navCollapsed: "page", panelCollapsed: "page", sectionNavCollapsed: "page", sidebarWidth: "page", rightPanelWidth: "page",
+  sidebarClosedBands: "page", sidebarOpenParents: "page", sidebarUnread: "shared", dismissedRelease: "shared",
+  retainedDataBudgetBytes: "shared", analyticsCompare: "shared", weights: "shared",
+};
+
+/** The store has no value: null. A store that cannot be read throws. */
 export interface PrefStore {
   read(): string | null;
   write(value: string): void;
+}
+
+/** A person's change as an operation (set, toggle, mark): it is applied to this page's value and, separately, to the
+ * stored value, so it is right on both. */
+export type PrefChange = (prefs: Prefs) => Partial<Prefs>;
+
+/** The page's unread marks as the model reads and changes them. */
+export interface UnreadPreferences {
+  /** This page's marks, including the ones the person changed in another page. */
+  marks(): UnreadRecord[];
+  /** The change is an operation on the marks: it applies to this page's marks and to the stored marks. */
+  update(change: (marks: UnreadRecord[]) => UnreadRecord[]): void;
+  visible(): boolean;
 }
 
 export interface DesignChoice {
@@ -87,9 +111,13 @@ export function isCustomThemeId(value: unknown): value is string {
 }
 
 export function loadPrefs(store: PrefStore, designs: readonly DesignChoice[]): Prefs {
+  return parsePrefs(store.read(), designs);
+}
+
+function parsePrefs(raw: string | null, designs: readonly DesignChoice[]): Prefs {
   let saved: Partial<Prefs> = {};
   try {
-    const parsed: unknown = JSON.parse(store.read() ?? "{}");
+    const parsed: unknown = JSON.parse(raw ?? "{}");
     if (typeof parsed === "object" && parsed !== null) saved = parsed as Partial<Prefs>;
   } catch {
     // Unreadable preference: use the defaults.
@@ -103,10 +131,63 @@ export function loadPrefs(store: PrefStore, designs: readonly DesignChoice[]): P
   return { design: design.name, theme: theme.name, ...(isCustomThemeId(saved.layoutFile) ? { layoutFile: saved.layoutFile } : {}), ...(isCustomThemeId(saved.customTheme) ? { customTheme: saved.customTheme } : {}), lang: saved.lang === "ja" ? "ja" : "en", externalImages: saved.externalImages !== false, navCollapsed: saved.navCollapsed === true, panelCollapsed: saved.panelCollapsed === true, sectionNavCollapsed: readSectionNavCollapsed(saved.sectionNavCollapsed), ...(typeof saved.sidebarWidth === "number" && Number.isFinite(saved.sidebarWidth) ? { sidebarWidth: readSidebarWidth(saved.sidebarWidth) } : {}), ...(typeof saved.rightPanelWidth === "number" && Number.isFinite(saved.rightPanelWidth) ? { rightPanelWidth: readRightPanelWidth(saved.rightPanelWidth) } : {}), sidebarClosedBands: sidebarKeys(saved.sidebarClosedBands, DEFAULT_CLOSED_SIDEBAR_BANDS), sidebarOpenParents: sidebarKeys(saved.sidebarOpenParents), sidebarUnread: readUnreadRecords(saved.sidebarUnread), ...(dismissedRelease === undefined ? {} : { dismissedRelease }), analyticsCompare: saved.analyticsCompare === true, ...(validRetainedBytes(saved.retainedDataBudgetBytes) ? { retainedDataBudgetBytes: saved.retainedDataBudgetBytes } : {}), weights: readWeights(saved.weights) };
 }
 
-export function savePrefs(store: PrefStore, prefs: Prefs): void {
-  try {
-    store.write(JSON.stringify(prefs));
-  } catch {
-    // Storage can be blocked; the choice then lasts for this page only.
+const SHARED = (Object.keys(PREF_SCOPE) as (keyof Prefs)[]).filter(key => PREF_SCOPE[key] === "shared");
+
+/** The one owner of the preferences and their one write (Studio issue 611). This page's value comes from the store
+ * only at load and, for the shared fields, when another page wrote; never from a write of this page. */
+export class Preferences {
+  private readonly page: Signal<Prefs>;
+  readonly value: ReadonlySignal<Prefs>;
+
+  constructor(private readonly store: PrefStore, private readonly designs: readonly DesignChoice[]) {
+    this.page = signal(this.stored() ?? parsePrefs(null, designs));
+    this.value = this.page;
+  }
+
+  update(change: PrefChange): void {
+    const shown = change(this.page.peek());
+    if (Object.keys(shown).length) this.page.value = { ...this.page.peek(), ...shown };
+    // A store that cannot be read is never replaced by a default; a failed write keeps the old value. The choice
+    // then lasts for this page, and the person's next change tries again for that change only.
+    const stored = this.stored();
+    if (!stored) return;
+    const written = change(stored);
+    if (!Object.keys(written).length) return;
+    try {
+      this.store.write(JSON.stringify({ ...stored, ...written }));
+    } catch {
+      // Storage can be blocked or full.
+    }
+  }
+
+  unreadMarks(visible: () => boolean): UnreadPreferences {
+    return {
+      marks: () => this.page.value.sidebarUnread ?? [],
+      update: change => this.update(prefs => {
+        const marks = prefs.sidebarUnread ?? [];
+        const next = change(marks);
+        return next === marks ? {} : { sidebarUnread: next };
+      }),
+      visible,
+    };
+  }
+
+  /** Another page wrote the store: its shared facts apply here; this page's own look stays. */
+  received(): void {
+    const stored = this.stored();
+    if (!stored) return;
+    const page = this.page.peek();
+    const arrived = SHARED.filter(key => JSON.stringify(page[key]) !== JSON.stringify(stored[key]));
+    if (arrived.length) this.page.value = { ...page, ...Object.fromEntries(arrived.map(key => [key, stored[key]])) };
+  }
+
+  private stored(): Prefs | undefined {
+    let raw: string | null;
+    try {
+      raw = this.store.read();
+    } catch {
+      return undefined;
+    }
+    return parsePrefs(raw, this.designs);
   }
 }

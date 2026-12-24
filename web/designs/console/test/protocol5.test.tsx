@@ -22,7 +22,7 @@ it('directional pages preserve human and Thread duties while preserving shells a
   const host = document.createElement('div'); document.body.append(host);
   const prefs = signal<Prefs>({design:'console',theme:'console',lang:'en',weights:{cached:.1,output:5}});
   try {
-    await act(async () => { render(<App context={{model:r.model,prefs,designs:DESIGNS,setPrefs(){},submitToken:async()=>true}} />,host); });
+    await act(async () => { render(<App context={{model:r.model,prefs,designs:DESIGNS,updatePrefs(){},submitToken:async()=>true}} />,host); });
     expect(r.data.owner.value).toMatchObject({state:'connected',info:{protocol_version:5}});
     await act(async () => { host.querySelector<HTMLButtonElement>('[data-panel-tab=decisions]')!.click(); });
     expect(host.textContent).toContain('P5_HUMAN'); expect(host.textContent).toContain('P5_THREAD');

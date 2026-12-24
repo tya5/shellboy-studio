@@ -22,7 +22,7 @@ import { activeCursor, summary, details, settle, flush, respondAsOwner, type Fak
 import { formatNumber } from "../../../ui-core/src/format";
 import { translator } from "../../../ui-core/src/i18n";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
-import { loadPrefs, savePrefs } from "../../../ui-core/src/prefs";
+import { loadPrefs, Preferences } from "../../../ui-core/src/prefs";
 import { DESIGNS } from "../../registry";
 import { App, SidebarOccurrenceNode } from "../screens/App";
 import { projectThread } from "../../../ui-core/src";
@@ -56,7 +56,7 @@ it("marks All only after a fenced Active read settles incomplete", async () => {
     await act(async () => {
       f = await create();
       initial = signalArrival(() => f.data.activeThreadIds.value.includes(ready.thread_id) && !f.data.activePartial.value ? true : undefined);
-      render(<App context={{ model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, setPrefs() {} }} />, host);
+      render(<App context={{ model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, updatePrefs() {} }} />, host);
     });
     await act(async () => { await initial.promise; });
     expect(heading()).not.toBeNull();
@@ -105,7 +105,7 @@ it("marks a folded parent from the awaiting read while the Active set is incompl
       return answer(call);
     };
   } });
-  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
+  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, submitToken: async () => false, updatePrefs() {} };
   const marked = signalArrival(() => f.data.awaitingHuman.state.value.items.length ? true : undefined);
   try {
     await act(async () => { render(<App context={context} />, host); });
@@ -138,7 +138,7 @@ it("updates joined header images and keeps the saved value fixed during effectiv
     const answer = db.answer.bind(db);
     db.answer = call => exact(call) ? { ok: true, result: exactCut } : answer(call);
   } });
-  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
+  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, submitToken: async () => false, updatePrefs() {} };
   const mainTitle = (title: string) => [...host.querySelectorAll("header b")].some(node => node.textContent === title);
   const row = signalArrival(() => f.data.activeThreadIds.value.includes("settled") && f.data.threadRows.value.get(before.thread_id)?.title === before.title ? true : undefined);
   try {
@@ -198,7 +198,7 @@ it("keeps theme choices in Appearance, not the header or its quick settings", as
   const f = await fixtureModel({ route: "settings" });
   const host = document.createElement("div");
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
+  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, updatePrefs() {} };
   const theme = `[role="group"][aria-label="${f.model.t.peek()("settings.theme")}"]`;
   try {
     act(() => render(<App context={context} />, host));
@@ -225,9 +225,9 @@ it("resets legacy band preferences once and keeps visible folds on reload", asyn
   let saved = JSON.stringify({ sidebarClosedGroups: ["pins", "all"], sidebarOpenGroups: ["archive"] });
   const store = { read: () => saved, write(value: string) { saved = value; } };
   const mount = () => {
-    const prefs = signal(loadPrefs(store, DESIGNS));
-    const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
-      setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; savePrefs(store, prefs.peek()); } };
+    const preferences = new Preferences(store, DESIGNS);
+    const context: DesignContext = { model: f.model, prefs: preferences.value, designs: DESIGNS, submitToken: async () => false,
+      updatePrefs: change => preferences.update(change) };
     act(() => render(<App context={context} />, host));
   };
   const links = (name: string, id: string) => host.querySelector(`section[aria-label="${name}"] a[href="#/conversation/${id}"]`);
@@ -266,7 +266,7 @@ it("archives selected Threads in one press while Delete retains its preview", as
   } });
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const context = { model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false };
+  const context = { model: f.model, prefs, designs: DESIGNS, updatePrefs: (change: Parameters<DesignContext["updatePrefs"]>[0]) => { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; }, submitToken: async () => false };
   const button = (name: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find(el => el.getAttribute("aria-label") === name || el.textContent?.trim() === name)!;
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
@@ -299,7 +299,7 @@ it("moves keyboard focus from Include descendants to Close when Tab exits its me
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
-    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+    updatePrefs(change) { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; } };
   const namedButton = (root: ParentNode, name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")]
     .find(button => (button.getAttribute("aria-label") ?? button.textContent?.trim()) === name);
   try {
@@ -329,7 +329,7 @@ it("moves keyboard focus from Include descendants back to named Delete on Shift+
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
-    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+    updatePrefs(change) { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; } };
   const namedButton = (root: ParentNode, name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")]
     .find(button => (button.getAttribute("aria-label") ?? button.textContent?.trim()) === name);
   try {
@@ -363,7 +363,7 @@ it("enforces the phone selection limit and restores destinations and focus on Cl
   document.head.append(style);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
-    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+    updatePrefs(change) { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; } };
   const named = (root: ParentNode, name: string) => [...root.querySelectorAll<HTMLElement>("[aria-label]")]
     .find(element => element.getAttribute("aria-label") === name);
   const button = (root: ParentNode, name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")]
@@ -435,7 +435,7 @@ it("reads an older re-parented child only after its visible parent expands", asy
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const link = (id: string) => host.querySelector<HTMLAnchorElement>(`.side-list a[href="#/conversation/${id}"]`);
   try {
-    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, updatePrefs: (change: Parameters<DesignContext["updatePrefs"]>[0]) => { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
     expect(link("old")).toBeNull();
     expect(pageCalls(f.t).some(call => (call.args as { parent?: string }).parent === "parent")).toBe(false);
     const fold = link("parent")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>('button[aria-expanded][aria-label]:not([aria-haspopup])')!;
@@ -458,7 +458,7 @@ it("renders the selected pin once and keeps its accepted child expansion", async
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const copy = (band: string) => host.querySelector<HTMLAnchorElement>(`section[aria-label="${band}"] a[href="#/conversation/parent"]`);
   try {
-    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: change => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, updatePrefs: change => { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
     expect(copy("All")).toBeNull();
     expect(copy("Pinned")?.getAttribute("aria-current")).toBe("true");
     expect(copy("Pinned")).toBeTruthy();
@@ -490,7 +490,7 @@ it("closes nested and later sibling continuations at their own branch boundaries
   const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarOpenParents: [] as string[] });
   const link = (id: string) => host.querySelector<HTMLAnchorElement>(`.side-list a[href="#/conversation/${id}"]`);
   try {
-    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: change => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, updatePrefs: change => { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
     link("parent")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>('button[aria-expanded][aria-label]:not([aria-haspopup])')!.click();
     link("sibling")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>('button[aria-expanded][aria-label]:not([aria-haspopup])')!.click();
     await act(async () => { await settle(f.t, f.db); });
@@ -525,7 +525,7 @@ it("gates child reads behind the hidden phone drawer", async () => {
   const host = document.createElement("div"); document.body.append(host);
   const style = document.createElement("style"); style.textContent = ".shell{--thread-sidebar-mode:drawer}"; document.head.append(style);
   const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarOpenParents: [JSON.stringify(["pins", "parent"])] });
-  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
+  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, updatePrefs() {} };
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
     expect(pageCalls(f.t).filter(call => (call.args as { parent?: string }).parent === "parent")).toHaveLength(0);
@@ -552,7 +552,7 @@ it("projects the final child continuation treeitem and focuses the first newly a
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const link = (id: string) => host.querySelector<HTMLAnchorElement>(`.side-list a[href="#/conversation/${id}"]`);
   try {
-    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: change => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, updatePrefs: change => { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
     const parent = link("parent")!;
     expect(parent).toBeTruthy();
     expect(pageCalls(f.t).some(call => (call.args as { parent?: string }).parent === "parent")).toBe(false);
@@ -593,7 +593,7 @@ it("keeps the child More continuation, its label and its action through a held h
   const link = (id: string) => host.querySelector<HTMLAnchorElement>(`.side-list a[href="#/conversation/${id}"]`);
   const more = () => host.querySelector<HTMLButtonElement>('button[id^="thread-tree-more-"][role="treeitem"]');
   try {
-    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: change => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, updatePrefs: change => { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
     await act(async () => { link("parent")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>('button[aria-expanded][aria-label]:not([aria-haspopup])')!.click(); });
     await act(async () => { await settle(f.t, f.db); });
     const continuation = more()!;
@@ -621,7 +621,7 @@ it("keeps status updates in place, persists child folds, and moves a pinned row 
   const sides = () => [...host.querySelectorAll(".side-list [data-thread-row] a")].map(el => el.id);
   const hint = async () => { f.t.push({ t: "changed", config_changed: false, thread_ids: ["other"], list: true }); await settle(f.t, f.db); };
   try {
-    await act(async () => { render(<App context={{ model: f.model, prefs, designs, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs, updatePrefs: (change: Parameters<DesignContext["updatePrefs"]>[0]) => { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
     const leadLink = link("lead")!;
     const parent = treeItem(leadLink)!;
     const tree = parent.closest('[role="tree"]')!;
@@ -701,7 +701,7 @@ it("keeps the owner's created order on status hints and inserts a new Thread at 
     await settle(f.t, f.db);
   };
   try {
-    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); await flush(); await settle(f.t, f.db); await settle(f.t, f.db); });
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, updatePrefs: (change: Parameters<DesignContext["updatePrefs"]>[0]) => { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); await flush(); await settle(f.t, f.db); await settle(f.t, f.db); });
     expect(order()).toEqual(["other", "lead"]);
     f.db.threads.other = { ...f.db.threads.other!, activity: "tools", updated_at: "2099-01-01T00:00:00Z" };
     await act(() => hint("other"));
@@ -753,7 +753,7 @@ it("combines visible sidebar filters and continues the owner's filtered All page
   } });
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarClosedBands: [] });
-  const context = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
+  const context = { model: f.model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => false };
   const band = (name: string) => host.querySelector<HTMLElement>(`section[aria-label="${name}"]`)!;
   const links = (name: string) => [...band(name).querySelectorAll<HTMLAnchorElement>('a[href^="#/conversation/"]')].map(link => link.hash.split("/").at(-1));
   const choose = async (name: string) => {
@@ -806,7 +806,7 @@ it.each([
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   prefs.value = { ...prefs.peek(), sidebarClosedBands: [] };
-  const context = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
+  const context = { model: f.model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => false };
   const row = (id: string) => host.querySelector(`.side-list a[href="#/conversation/${id}"]`);
   const isReplacement = (args: ThreadListArgs) => !args.thread_ids && !args.state && args.query === undefined
     && (to.tags?.every(tag => args.tags?.includes(tag)) ?? true);
@@ -858,7 +858,7 @@ it("reads owner catalogs only while the filter menu is open, independently of fi
   const menu=()=>document.querySelector('[role="menu"]');
   const hints=async()=>{f.t.push({t:"changed",config_changed:false,thread_ids:[],list:false,index_changed:true});await settle(f.t,f.db);};
   try {
-    await act(async()=>{render(<App context={{model:f.model,prefs,designs:DESIGNS,setPrefs(){},submitToken:async()=>false}}/>,host);await settle(f.t,f.db);});
+    await act(async()=>{render(<App context={{model:f.model,prefs,designs:DESIGNS,updatePrefs(){},submitToken:async()=>false}}/>,host);await settle(f.t,f.db);});
     expect(f.t.calls("thread.cwds")).toHaveLength(0);
     for (const key of ["ArrowDown", "Enter", " "]) {
       trigger().focus();
@@ -958,7 +958,7 @@ it('settles the mounted tag session while hidden and ignores late results after 
     await act(async () => { f.db.answered.add(call.id); f.t.ok(call.id, { changed: ['lead'], unchanged: [], not_found: [], add: [tag], remove: [] }); await flush(); });
   };
   try {
-    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, updatePrefs: (change: Parameters<DesignContext["updatePrefs"]>[0]) => { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
     await open('lead'); await stage('new-tag');
     await act(async () => { apply().click(); await flush(); });
     await close(); await open('lead');
@@ -997,8 +997,8 @@ it("bolds a background completion only after the list hint and clears on open or
   let visible = true;
   const writes: unknown[] = [];
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.tags"], unreadPreferences: {
-    read: () => prefs.value.sidebarUnread ?? [],
-    write: records => { writes.push(records); prefs.value = { ...prefs.peek(), sidebarUnread: records }; },
+    marks: () => prefs.value.sidebarUnread ?? [],
+    update: change => { const old = prefs.peek().sidebarUnread ?? []; const records = change(old); if (records === old) return; writes.push(records); prefs.value = { ...prefs.peek(), sidebarUnread: records }; },
     visible: () => visible,
   }, configure(db) {
     db.threads = { lead: summary("lead", { cwd: "/one" }), other: summary("other", { cwd: "/one", last_end_message: first }) };
@@ -1015,7 +1015,7 @@ it("bolds a background completion only after the list hint and clears on open or
     await act(async () => { item.click(); await settle(f.t, f.db); });
   };
   try {
-    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, updatePrefs: (change: Parameters<DesignContext["updatePrefs"]>[0]) => { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
     expect(unread()).toBe(false);
     expect(prefs.peek().sidebarUnread?.filter(r => r.thread === "other")).toEqual([
       { thread: "other", node: "a", manual: false },
@@ -1111,7 +1111,7 @@ it("shows every pinned Thread older than the loaded page and marks lower-bound a
   const band = (name: string) => host.querySelector<HTMLElement>(`.side-list section[aria-label="${name}"]`)!;
   const row = (id: string) => band("All").querySelector(`a[href="#/conversation/${id}"]`)!;
   try {
-    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, updatePrefs: (change: Parameters<DesignContext["updatePrefs"]>[0]) => { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
     expect(f.data.threadList.peek().items).toHaveLength(50);
     expect(band("Pinned").querySelectorAll("a.tree-link")).toHaveLength(60);
     expect(band("Pinned").querySelector('a[href="#/conversation/old59"]')).not.toBeNull();
@@ -1139,7 +1139,7 @@ it("keeps archived Threads out of All and shows them with their children in a cl
   const links = (name: string) => [...band(name)?.querySelectorAll<HTMLAnchorElement>("a.tree-link") ?? []].map(link => link.getAttribute("href")!.replace("#/conversation/", ""));
   const toggle = (name: string) => band(name)!.querySelector<HTMLButtonElement>(".tgroup-toggle")!;
   try {
-    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, updatePrefs: (change: Parameters<DesignContext["updatePrefs"]>[0]) => { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
     // All is Core's default (archived excluded): no archived Thread and no child chip for the archived child.
     expect(links("All")).toEqual(["live"]);
     expect(band("All")!.querySelector('button[aria-expanded][aria-label^="Children"]')).toBeNull();
@@ -1189,7 +1189,7 @@ it("shows an archived pin only in Archive (#126)", async () => {
   const band = (name: string) => host.querySelector<HTMLElement>(`.side-list section[aria-label="${name}"]`);
   const links = (name: string) => [...band(name)?.querySelectorAll<HTMLAnchorElement>("a.tree-link") ?? []].map(link => link.getAttribute("href")!.replace("#/conversation/", ""));
   try {
-    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
+    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, updatePrefs: (change: Parameters<DesignContext["updatePrefs"]>[0]) => { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
     expect(band("Pinned")).toBeNull();
     expect(links("All")).toEqual(["live"]);
     await act(async () => { band("Archived")!.querySelector<HTMLButtonElement>(".tgroup-toggle")!.click(); });
@@ -1206,7 +1206,7 @@ it("keeps sidebar rows and child totals through an owner replacement", async () 
   } });
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarOpenParents: [JSON.stringify(["pins", "parent"])] });
-  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
+  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => false };
   const parentLink = () => host.querySelector('section[aria-label="Pinned"] a[href="#/conversation/parent"]');
   const parentRow = () => treeItem(parentLink());
   const childLink = () => parentRow()?.querySelector('[role="group"] a[href="#/conversation/child"]');
@@ -1274,7 +1274,7 @@ it("keeps the pinned parent's fold tied to accepted scoped availability and tota
   const f = await fixtureModel({ route: "inbox", capabilities: ["thread.tags"], ownerResponds: () => true, configure(db) { db.threads = { seed: summary("seed") }; } });
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const context = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
+  const context = { model: f.model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => false };
   const parent = () => treeItem(host.querySelector('section[aria-label="Pinned"] a[href="#/conversation/parent"]'));
   const fold = () => parent()?.querySelector<HTMLButtonElement>('button[aria-expanded]:not([aria-haspopup])') ?? null;
   const pinnedRow = () => f.data.pinnedThreads.value.find(row => row.thread_id === "parent");
@@ -1362,7 +1362,7 @@ it("hides an archived child under a pinned parent and restores it on un-archive 
   };
   const hint = () => f.t.push({ t: "changed", config_changed: false, thread_ids: ["child"], list: true });
   try {
-    await show(() => !!fold(), () => render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: change => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host));
+    await show(() => !!fold(), () => render(<App context={{ model: f.model, prefs, designs: DESIGNS, updatePrefs: change => { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; }, submitToken: async () => false }} />, host));
     if (fold()?.getAttribute("aria-expanded") === "false") {
       await show(() => links("Pinned").includes("child"), () => (fold() as HTMLButtonElement).click());
     } else {
@@ -1416,7 +1416,7 @@ it("moves an expanded branch into Archive without showing children from the old 
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarClosedBands: [] as string[] });
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
-    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+    updatePrefs(change) { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; } };
   const link = (band: string, id: string) => host.querySelector<HTMLAnchorElement>(`section[aria-label="${band}"] a[href="#/conversation/${id}"]`);
   const branch = (band: string) => treeItem(link(band, "parent"))?.querySelector(':scope > [role="group"]');
   const reads = () => pageCalls(f.t).filter(call => (call.args as { parent?: string }).parent === "parent");
@@ -1455,7 +1455,7 @@ it("reveals only known ancestry through prefs; a subsequent user fold wins", asy
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarClosedBands: ["all", "archive"] });
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
-    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+    updatePrefs(change) { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; } };
   const all = () => host.querySelector('section[aria-label="All"]')!;
   const link = (id: string) => all().querySelector(`a[href="#/conversation/${id}"]`);
   const toggle = () => all().querySelector<HTMLButtonElement>(".tgroup-toggle")!;
@@ -1495,7 +1495,7 @@ it("holds band totals through folds and nested paging", async () => {
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
-    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+    updatePrefs(change) { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; } };
   const band = (name: string) => host.querySelector(`section[aria-label="${name}"]`)!;
   const count = (name: string) => band(name).querySelector(".tgroup-count")?.textContent;
   const link = (id: string) => band("All").querySelector(`a[href="#/conversation/${id}"]`);
@@ -1530,7 +1530,7 @@ it("P4-P5: keeps the band root while a scoped copy appears through the off-page 
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
-    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+    updatePrefs(change) { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; } };
   const link = (id: string) => host.querySelector(`section[aria-label="All"] a[href="#/conversation/${id}"]`);
   const fold = async (id: string, key: string) => {
     await act(async () => { press(treeItem(link(id))!, key); });
@@ -1575,7 +1575,7 @@ it("P1-P3: shares the accepted row with its menu without changing membership", a
   } });
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, updatePrefs(change) { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; } };
   const link = () => host.querySelector('section[aria-label="All"] a[href="#/conversation/target"]');
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
@@ -1619,7 +1619,7 @@ it("P7-P8: keeps band roots independent of Pins and child demand", async () => {
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarClosedBands: [] as string[] });
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
-    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+    updatePrefs(change) { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; } };
   const link = (band: string, id: string) => host.querySelector(`section[aria-label="${band}"] a[href="#/conversation/${id}"]`);
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
@@ -1658,7 +1658,7 @@ it.each(["owner restart", "event gap"] as const)("releases and reacquires the ex
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarClosedBands: [] as string[] });
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
-    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+    updatePrefs(change) { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; } };
   const key = childPageKey("parent", "only");
   const page = () => f.data.childLists.value.get(key);
   const link = (band: string, id: string) => host.querySelector(`section[aria-label="${band}"] a[href="#/conversation/${id}"]`);
@@ -1809,7 +1809,7 @@ it.each(["Stop", "Retry"] as const)("retires Set parent and blocks held %s and A
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
-    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+    updatePrefs(change) { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; } };
   const click = async (element: HTMLElement) => { expect(element).toBeTruthy(); await act(async () => element.click()); };
   const menuItem = (text: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === text)!;
   const checkbox = () => host.querySelector<HTMLInputElement>('input[aria-label="Select t-lead"]');
@@ -1881,7 +1881,7 @@ it.each(["settings", "drawer"] as const)("preserves header controls on owner rep
   style.textContent = ".shell{--thread-sidebar-mode:drawer}";
   document.head.append(style);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
+  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, updatePrefs() {} };
   const t = f.model.t.value;
   const settings = () => host.querySelector<HTMLButtonElement>("[data-settings-toggle]");
   const drawer = () => host.querySelector<HTMLButtonElement>(`button[aria-label="${t("threads.open")}"]`);
@@ -1915,7 +1915,7 @@ it.each(["rename", "move", "rail", "target", "moved focus"] as const)("keeps the
   if (intent === "move") { style.textContent = ".shell{--thread-sidebar-mode:drawer}"; document.head.append(style); }
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
-    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+    updatePrefs(change) { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; } };
   const t = f.model.t.value;
   const click = async (el: HTMLElement | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { el!.click(); await flush(); }); };
   try {

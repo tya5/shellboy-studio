@@ -388,7 +388,7 @@ function RetainedBudgetSetting({ context, settingId }: { context: DesignContext;
   const commit = (value: string) => {
     const next = parseRetainedBudgetMiB(value);
     if (next === undefined) return;
-    if (next !== bytes) context.setPrefs({ retainedDataBudgetBytes: next });
+    if (next !== bytes) context.updatePrefs(() => ({ retainedDataBudgetBytes: next }));
     setDraft(undefined);
   };
   return <TypedSection t={t} language={context.prefs.value.lang} subject="retained-budget" spec={{ title: label, state: SUBJECT_READY, rows: [

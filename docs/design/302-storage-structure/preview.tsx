@@ -22,6 +22,6 @@ const f = await fixtureModel({ lang, route: 'analytics', section: 'storage', con
   db.answer = call => call.command === 'storage.status' ? { ok: true, result: { ...fixtureStorage, ...storage } } : answer(call);
 }});
 const prefs = signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS));
-const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, updatePrefs(change) { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; } };
 render(<App context={context} />, document.getElementById('root')!);
 await settle(f.t, f.db);

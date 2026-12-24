@@ -18,7 +18,7 @@ afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined
 
 function draw(model: AppModel) {
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
-  const context: DesignContext = { model, designs: DESIGNS, prefs, setPrefs: change => { prefs.value = { ...prefs.value, ...change }; }, submitToken: async () => true };
+  const context: DesignContext = { model, designs: DESIGNS, prefs, updatePrefs: change => { prefs.value = { ...prefs.value, ...change(prefs.value) }; }, submitToken: async () => true };
   host = document.createElement("div"); document.body.append(host);
   act(() => render(<App context={context} />, host!));
   return host;

@@ -41,7 +41,7 @@ async function bodyReadControlCase(partial: boolean) {
    : call.command === "history.window" ? { ok: true, result: { thread_id: "t", revision: 1, total: rows.length, items: rows } } : base(call);
  }});
  const host = document.createElement("div"); document.body.append(host);
- const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: "console", themes: [{ name: "light" }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: "console", themes: [{ name: "light" }] }])), updatePrefs: () => {}, designs: [], submitToken: async () => false };
  try {
   await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
   const automatic = f.t.calls("history.read").map(call => requestedHistoryNode(call));
@@ -123,7 +123,7 @@ it("shows mixed partial prose as unavailable without a dead body action", async 
   const base=db.answer.bind(db);db.answer=call=>call.command==='history.window'?{ok:true,result:{thread_id:'t',revision:1,total:1,items:rows}}:base(call);
  }});
  const host=document.createElement('div');document.body.append(host);
- const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
+ const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  try{await act(async()=>{render(<App context={context}/>,host);await settle(f.t,f.db);});
   const row=host.querySelector('[data-node="mixed-render"]');expect(row).toBeDefined();expect(row!.textContent).toContain('provisional prose');expect(row!.querySelector('[data-body-unavailable]')).not.toBeNull();expect(row!.querySelector('button')).toBeNull();
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
@@ -204,7 +204,7 @@ for(const outcome of ['ack first','late ACK','late error','lost ACK'] as const)i
   const base=db.answer.bind(db);db.answer=call=>call.command==='history.window'?{ok:true,result:{thread_id:'t',revision:1,total:rows.length,items:rows}}:base(call);
  }});
  const host=document.createElement('div');document.body.append(host);
- const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
+ const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  try{
   await act(async()=>{render(<App context={context}/>,host);await settle(f.t,f.db);});
   const composer=host.querySelector<HTMLTextAreaElement>('#composer')!;
@@ -286,7 +286,7 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
  const history = Array.from({length:480}, (_, i) => node(`old-${i}`));
  const f = await fixtureConversation({nodes:history});
  const host=document.createElement('div');document.body.append(host);
- const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
+ const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  const mark = async () => { await act(async () => {
   f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}); await settle(f.t,f.db);
  }); };
@@ -498,7 +498,7 @@ it('does not send when Safari confirms an IME conversion, but sends on the next 
 
 for (const renderMode of ['app','ordered'] as const) it(`actual own cohort differential: ${renderMode}`,async()=>{
  const f=await fixtureModel({capabilities:['history.window'],configure(db){db.threads={t:summary('t')};db.details.t=details('t');db.history.t=[];const base=db.answer.bind(db);db.answer=call=>call.command==='history.window'?{ok:true,result:{thread_id:'t',revision:2,total:db.history.t?.length??0,items:db.history.t??[]}}:base(call);}});
- const host=document.createElement('div');document.body.append(host);const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
+ const host=document.createElement('div');document.body.append(host);const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  const node=(id:string,text?:string,complete?:boolean):HistoryItem=>({node_id:id,kind:'user',selection:{ordinal:id==='a'?0:1},items:text===undefined?[]:[{kind:'text',item_identity:id,text,text_complete:complete??false}],provenance:{sender:{kind:'human'},client_operation_id:receiptId(f.t,f.t.calls('message.send')[id==='a'?0:1]!)}});
  const sendAndAck=async(text:string,id:string)=>{const area=host.querySelector<HTMLTextAreaElement>('textarea');if(renderMode==='app'){area!.value=text;area!.dispatchEvent(new Event('input',{bubbles:true}));area!.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));await flush();}else{const sent=f.model.send(text);await flush();expect(f.model.pendingOwnMessage.peek()?.text).toBe(text);void sent;}const call=f.t.calls('message.send').at(-1)!;f.db.answered.add(call.id);await act(async()=>{f.t.ok(call.id,{message_id:id,thread_id:'t'});await flush(8);});};
  const paint=async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['t'],list:false});await settle(f.t,f.db);await flush(12);};
@@ -545,7 +545,7 @@ for(const withPrefix of [false,true])for(const ids of [['2'],['2','3','4','5']])
  const prefixRows=withPrefix?[{node_id:'prefix',kind:'user' as const,selection:{ordinal:0},items:[{kind:'text' as const,item_identity:'prefix-a',text:'Existing prefix A',text_complete:true},{kind:'text' as const,item_identity:'prefix-b',text:'Existing prefix B',text_complete:true}]}]:[];
  const f=await fixtureModel({capabilities:['history.window'],configure(db){db.threads={t:summary('t')};db.details.t=details('t');db.history.t=prefixRows;const base=db.answer.bind(db);db.answer=call=>call.command==='history.window'?{ok:true,result:{thread_id:'t',revision,total:db.history.t?.length??0,items:db.history.t??[]}}:base(call);}});
  const host=document.createElement('div');document.body.append(host);
- const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
+ const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  try{
   await act(async()=>{render(<App context={context}/>,host);await settle(f.t,f.db);});
   const area=host.querySelector<HTMLTextAreaElement>('textarea')!;
@@ -674,7 +674,7 @@ it('accepted live preview retires after saved >16KiB body loads through the ordi
  expect(new TextEncoder().encode(full).byteLength).toBeGreaterThan(16 * 1024);
  let rows:HistoryItem[]=[];const attempt=canonicalAttemptId(1);
  const f=await fixtureModel({capabilities:['history.window'],route:'conversation',threadId:'t',configure(db){db.threads={t:summary('t')};db.details.t=details('t');db.history.t=rows;const base=db.answer.bind(db);db.answer=call=>{if(call.command==='history.read')return {ok:true,result:{node_id:'saved-assistant',kind:'assistant_response',text:full,provenance:{sender:{kind:'assistant'},attempt_id:attempt}}};return call.command==='history.window'?{ok:true,result:{thread_id:'t',revision:1,total:rows.length,items:rows}}:base(call)}}});
- const host=document.createElement('div');document.body.append(host);const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
+ const host=document.createElement('div');document.body.append(host);const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  try{await act(async()=>{render(<App context={context}/>,host);await settle(f.t,f.db);});
   const handle=f.model.handle.peek()!,accepted=f.model.longReader.peek()!.acceptedView;
   type Tuple={source:'accepted'|'live';generation:number;live:number;canonical:boolean};
@@ -732,7 +732,7 @@ it("retires an ACKed pending row on a four-message Thread and saves the streamed
   };
  }});
  const host = document.createElement("div"); document.body.append(host);
- const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: "console", themes: [{ name: "light" }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: "console", themes: [{ name: "light" }] }])), updatePrefs: () => {}, designs: [], submitToken: async () => false };
  try {
   await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
   await act(async () => { void f.model.send("Third message"); await flush(8); });
@@ -760,12 +760,12 @@ it("auto-loads only the newest typed prose body once", async () => {
   let rows: HistoryItem[] = [{ node_id: "new", kind: "assistant_response", selection: { ordinal: 0 }, items: [{ kind: "text", item_identity: "first", text: "Newest first", text_complete: true }, { kind: "text", item_identity: "second", text: "Newest partial", text_complete: false }] }];
   const f = await fixtureModel({ capabilities: ["history.window"], route: "conversation", threadId: "t", configure(db) { db.threads = { t: summary("t") }; db.details.t = details("t"); db.history.t = rows; const base = db.answer.bind(db); db.answer = call => call.command === "history.read" ? { ok: true, result: { node_id: "new", kind: "assistant_response", text: "Newest first\nNewest full", provenance: { sender: { kind: "assistant" } } } } : call.command === "history.window" ? { ok: true, result: { thread_id: "t", revision: 1, total: rows.length, items: rows } } : base(call); } });
   const host = document.createElement("div"); document.body.append(host);
-  try { await act(async () => { render(<App context={{ model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: "console", themes: [{ name: "light" }] }])), designs: [], setPrefs() {}, submitToken: async () => false }} />, host); await settle(f.t, f.db); await flush(8); }); expect(f.t.calls("history.read").map(call => requestedHistoryNode(call))).toEqual(["new"]); const autoId=f.t.calls("history.read")[0]!.id; expect(host.textContent).toContain("Newest full"); f.t.push({t:"changed", config_changed: false,thread_ids:["t"],list:false}); await settle(f.t,f.db); expect(f.t.calls("history.read")).toHaveLength(1); expect(f.t.calls("history.read")[0]!.id).toBe(autoId); } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+  try { await act(async () => { render(<App context={{ model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: "console", themes: [{ name: "light" }] }])), designs: [], updatePrefs() {}, submitToken: async () => false }} />, host); await settle(f.t, f.db); await flush(8); }); expect(f.t.calls("history.read").map(call => requestedHistoryNode(call))).toEqual(["new"]); const autoId=f.t.calls("history.read")[0]!.id; expect(host.textContent).toContain("Newest full"); f.t.push({t:"changed", config_changed: false,thread_ids:["t"],list:false}); await settle(f.t,f.db); expect(f.t.calls("history.read")).toHaveLength(1); expect(f.t.calls("history.read")[0]!.id).toBe(autoId); } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
 it("mounted stale auto body refuses an old cursor after rev2/rev3 windows", async () => {
  const f=await fixtureModel({capabilities:["history.window"],route:"inbox",threadId:"t",ownerResponds: () => true,configure(db){db.threads={t:summary("t")};db.details.t=details("t");db.history.t=[];db.historyRevisions.t=1;}});
- const host=document.createElement('div');document.body.append(host);const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
+ const host=document.createElement('div');document.body.append(host);const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  const old:HistoryItem={node_id:'old-tail',kind:'assistant_response',selection:{ordinal:0},items:[{kind:'text',item_identity:'answer',text:'old prefix',text_complete:false}]};
  const newer:HistoryItem={node_id:'new-tail',kind:'assistant_response',selection:{ordinal:1},items:[{kind:'text',item_identity:'answer',text:'new complete',text_complete:true}]};
  try{act(()=>render(<App context={context}/>,host));
@@ -816,7 +816,7 @@ it("retries the same newest body on the next accepted tail after abandonment", a
   const node = { node_id: "partial", kind: "assistant_response", items: [{ kind: "text", item_identity: "prose", text: "Partial excerpt", text_complete: false }] };
   const newer = { node_id: "newer", kind: "assistant_response", items: [{ kind: "text", item_identity: "prose", text: "New complete answer", text_complete: true }] };
   const host = document.createElement("div"); document.body.append(host);
-  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
+  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, updatePrefs() {}, submitToken: async () => false };
   const body = () => f.t.request("history.read", call => requestedHistoryNode(call) === node.node_id && (call.args as { cursor?: string }).cursor === undefined);
   const initial = body();
   try {
@@ -874,7 +874,7 @@ it("retries the same newest body on the next accepted tail after abandonment", a
 
 it("mounted click joins the held old cursor read", async () => {
  const f=await fixtureModel({capabilities:["history.window"],route:"inbox",threadId:"t",ownerResponds: () => true,configure(db){db.threads={t:summary("t")};db.details.t=details("t");db.history.t=[];db.historyRevisions.t=1;}});
- const host=document.createElement('div');document.body.append(host);const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
+ const host=document.createElement('div');document.body.append(host);const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  const old:HistoryItem={node_id:'old-tail',kind:'assistant_response',selection:{ordinal:0},items:[{kind:'text',item_identity:'answer',text:'old prefix',text_complete:false}]};
  const newer:HistoryItem={node_id:'new-tail',kind:'assistant_response',selection:{ordinal:1},items:[{kind:'text',item_identity:'answer',text:'new complete',text_complete:true}]};
 
@@ -926,7 +926,7 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
  const history = [saved('H', 0)];
  const f = await fixtureConversation({nodes:history, schedule: fn => scheduled.push(fn), lang:'ja'});
  const host = document.createElement('div'); document.body.append(host);
- const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs() {}, designs: [], submitToken: async () => false };
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), updatePrefs() {}, designs: [], submitToken: async () => false };
  const r0 = canonicalAttemptId(71), r1 = canonicalAttemptId(72);
  const live = (attempt_id: string, text: string) => f.t.push({t:'live', thread_id:'lead', attempt_id, input_through_node_id: attempt_id === r0 ? 'H' : 'P', input_operation_id: attempt_id === r1 ? operationIds.get('P') : undefined, gap:false, deltas:[{offset:0, reasoning:false, text}]});
  const rows = () => [...host.querySelectorAll('.conversation-items > .conversation-row')];
@@ -1026,7 +1026,7 @@ it.each([false, true])('applies a dropped attempt end with the resync history cu
  });
  const f = await fixtureConversation({nodes:[saved('base',0,'base text')]});
  const host = document.createElement('div'); document.body.append(host);
- const context: DesignContext = {model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs(){},designs:[],submitToken:async()=>false};
+ const context: DesignContext = {model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs(){},designs:[],submitToken:async()=>false};
  try {
   await act(async()=>{render(<App context={context}/>,host); await settle(f.t,f.db);});
   await act(async()=>{f.t.push({t:'live',thread_id:'lead',attempt_id:attempt,input_through_node_id:'base',gap:false,deltas:[{offset:0,reasoning:false,text:'old preview'}]});await flush();});
@@ -1060,7 +1060,7 @@ it('places a live row after the preceding emitted item when its input emitted no
   {node_id:'later',kind:'assistant_response',selection:{ordinal:2},items:[{kind:'text',item_identity:'later-text',text:'later answer',text_complete:true}]},
  ]});
  const host=document.createElement('div');document.body.append(host);
- const context: DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs(){},designs:[],submitToken:async()=>false};
+ const context: DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs(){},designs:[],submitToken:async()=>false};
  try {
   await act(async()=>{render(<App context={context}/>,host);await settle(f.t,f.db);});
   await act(async()=>{f.t.push({t:'live',thread_id:'lead',attempt_id:canonicalAttemptId(99),input_through_node_id:'empty-input',gap:false,deltas:[{offset:0,reasoning:false,text:'anchored preview'}]});await flush();});
@@ -1079,7 +1079,7 @@ it.each(["idle", "run-only", "turn-running", "shell-waiting", "both"] as const)(
  const host=document.createElement("div");document.body.append(host);
  try{
   const prefs=signal(loadPrefs({read:()=>null,write:()=>{}},DESIGNS));
-  const context:DesignContext={model:f.model,prefs,setPrefs:()=>{},designs:DESIGNS,submitToken:async()=>false};
+  const context:DesignContext={model:f.model,prefs,updatePrefs:()=>{},designs:DESIGNS,submitToken:async()=>false};
   await act(async()=>{render(<App context={context}/>,host);await settle(f.t,f.db);});
   const dock=host.querySelector<HTMLElement>(".dock")!;
   const stopModel = dock.querySelector<HTMLButtonElement>('button[aria-label="Stop model"]')!;
@@ -1119,7 +1119,7 @@ it("Studio #158: simple composer keeps model delivery while Activity shell contr
   db.shells.lead=[{execution_id:"exec-1",thread_id:"lead",run_id:"run-1",turn_id:"older-turn",state:"running",started_at:"2026-11-07T10:19:00Z",command_excerpt:"sleep 30"},{execution_id:"exec-2",thread_id:"lead",run_id:"run-1",turn_id:"turn-1",state:"running",started_at:"2026-11-07T10:20:00Z",command_excerpt:"python -m http.server"}];
  }});
  const host=document.createElement("div");document.body.append(host);
- const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:"console",themes:[{name:"light"}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
+ const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:"console",themes:[{name:"light"}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  try{
   await act(async()=>{render(<Conversation model={f.model}/>,host);await settle(f.t,f.db);});
   const composer=host.querySelector<HTMLTextAreaElement>("#composer")!;
@@ -1185,7 +1185,7 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
  const scheduled: (() => void)[] = [];
  const f = await fixtureConversation({ nodes: history, schedule: fn => scheduled.push(fn) });
  const host = document.body.appendChild(document.createElement('div'));
- const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs() {}, designs: [], submitToken: async () => false };
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), updatePrefs() {}, designs: [], submitToken: async () => false };
  const attempt = canonicalAttemptId(100);
  const order = () => [...host.querySelectorAll('.message-markdown')].map(message => message.textContent?.trim());
  const rowFor = (text: string) => [...host.querySelectorAll('.conversation-row')].find(row => row.querySelector('.message-markdown')?.textContent?.trim() === text);
@@ -1277,7 +1277,7 @@ it.each(['idle', 'during a Run'] as const)('owner placement shows a send %s only
  const f = await fixtureModel({ capabilities: ['history.window', 'history.window.placement'], route: 'analytics', announceMutations: false, ownerResponds: call => call.command !== 'history.window', configure(db) {
    db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread, state === 'during a Run' ? { run_id: 'active-run', turn_id: 'active-turn' } : {});
  } });
- const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), updatePrefs: () => {}, designs: [], submitToken: async () => false };
  const window = (ids: string[], terminal?: string) => f.t.request('history.window', call => {
    const args = call.args as import('../../../data/src/protocol').HistoryWindowArgs;
    return args.thread_id === thread && args.items === true && args.include_placement === true
@@ -1396,7 +1396,7 @@ it('keeps a detached reading anchor through compaction and ignores the obsolete 
    ownerResponds: call => call.command !== 'history.window', configure(db) {
      db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread);
    } });
- const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), setPrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), updatePrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
  type WindowArgs = import('../../../data/src/protocol').HistoryWindowArgs;
  const read = (terminal: string | undefined, match: (args: WindowArgs) => boolean) => f.t.request('history.window', call => {
    const args = call.args as WindowArgs;
@@ -1495,7 +1495,7 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
        { kind: 'turn', id: 'live-turn', turn_id: 'live-turn', thread_id: thread, state: 'running' }];
    } });
  const host = document.createElement('div'); document.body.append(host);
- const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), setPrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), updatePrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
  type WindowArgs = import('../../../data/src/protocol').HistoryWindowArgs;
  const read = (terminal?: string, anchor?: string) => f.t.request('history.window', call => {
    const args = call.args as WindowArgs;
@@ -1596,7 +1596,7 @@ it('keeps each attempt row in place across commentary, tool work and the reply, 
      db.threads = { [thread]: summary(thread, { state: 'running', activity: 'tools' }) }; db.details[thread] = details(thread);
    } });
  const host = document.createElement('div'); document.body.append(host);
- const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), setPrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), updatePrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
  const active = { kind: 'turn', id: turn, turn_id: turn, thread_id: thread, state: 'running' };
  const input: HistoryItem = { node_id: 'input', kind: 'user', selection: { ordinal: 0 }, items: [{ kind: 'text', item_identity: 'input', text: 'input', text_complete: true }] };
  const savedToolCall: HistoryItem = { node_id: firstReply, kind: 'assistant_response', selection: { ordinal: 1 },
@@ -1712,7 +1712,7 @@ it('shows the first delta after an accepted placement with no further History re
      db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread);
    } });
  const host = document.createElement('div'); document.body.append(host);
- const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), setPrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), updatePrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
  const input: HistoryItem = { node_id: 'input', kind: 'user', selection: { ordinal: 0 }, items: [{ kind: 'text', item_identity: 'input', text: 'input', text_complete: true }] };
  const read = f.t.request('history.window', call => {
    const args = call.args as WindowArgs;
@@ -1748,7 +1748,7 @@ it.each(['newest', 'older'] as const)('keeps a painted reply longer than its sav
      db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread);
    } });
  const host = document.createElement('div'); document.body.append(host);
- const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), setPrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), updatePrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
  const input: HistoryItem = { node_id: 'input', kind: 'user', selection: { ordinal: 0 }, items: [{ kind: 'text', item_identity: 'input', text: 'input', text_complete: true }] };
  const prefix = 'P'.repeat(64), full = `${prefix} LIVE_TAIL`;
  // Answer every History read from the current owner state; the read sequence is the reader's choice.

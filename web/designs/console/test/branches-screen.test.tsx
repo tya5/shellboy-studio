@@ -52,7 +52,7 @@ async function open(options: { capabilities?: string[]; lang?: "en" | "ja"; refu
   models.push(made.model);
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: options.lang ?? "en", weights: { cached: 0.1, output: 5 } });
   if (options.lang) made.model.lang.value = options.lang;
-  const context: DesignContext = { model: made.model, designs: DESIGNS, prefs, setPrefs(change) { prefs.value = { ...prefs.value, ...change }; }, submitToken: async () => true };
+  const context: DesignContext = { model: made.model, designs: DESIGNS, prefs, updatePrefs(change) { prefs.value = { ...prefs.value, ...change(prefs.value) }; }, submitToken: async () => true };
   host = document.createElement("div");
   document.body.append(host);
   await act(async () => { made.model.navigate({ view: "branches", threadId: "rel" }); await settle(made.t, made.db); });

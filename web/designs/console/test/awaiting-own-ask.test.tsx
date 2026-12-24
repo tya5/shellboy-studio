@@ -34,7 +34,7 @@ async function mount(configure: (db: FakeOwnerDb) => void, threadId = 'lead', vi
   const r = await fixtureModel({ route: 'conversation', threadId, configure });
   host = document.createElement('div'); document.body.append(host); cleanup = () => { r.model.dispose(); r.data.stop(); };
   const prefs = signal<Prefs>({ design: 'console', theme: 'console', lang: 'en', weights: { cached: .1, output: 5 } });
-  await act(async () => { render(<App context={{ model: r.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => true }} />, host!); await settle(r.t, r.db); });
+  await act(async () => { render(<App context={{ model: r.model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => true }} />, host!); await settle(r.t, r.db); });
   await act(async () => { await settle(r.t, r.db); });
   return { ...r, host: host! };
 }

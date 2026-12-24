@@ -28,9 +28,9 @@ it.each(["console", "light", "terminal"])("uses one layout binding and keeps the
   const fixture = await publicConversationFixture({nodes:[{node_id:"launch", kind:"user", excerpt:"Review the launch checklist"}]});
   const host = document.body.appendChild(document.createElement("div"));
   const prefs = signal(loadPrefs({ read: () => JSON.stringify({theme}), write() {} }, DESIGNS));
-  const setPrefs = (patch: Partial<typeof prefs.value>) => { prefs.value = {...prefs.value, ...patch}; };
-  const layoutFiles = createLayoutFiles(undefined, layoutFile => setPrefs({layoutFile}), admitConsoleLayout);
-  const settings = { model: fixture.model, prefs, designs: DESIGNS, setPrefs, layoutFiles, submitToken: async () => false };
+  const updatePrefs = (patch: import("../../../ui-core/src/prefs").PrefChange) => { prefs.value = {...prefs.value, ...patch(prefs.value)}; };
+  const layoutFiles = createLayoutFiles(undefined, layoutFile => updatePrefs(() => ({layoutFile})), admitConsoleLayout);
+  const settings = { model: fixture.model, prefs, designs: DESIGNS, updatePrefs, layoutFiles, submitToken: async () => false };
   const revision = "a".repeat(64);
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
@@ -105,7 +105,7 @@ it("keeps Awaiting and owner sections when selecting or restoring a #439 layout"
   const endpoint = "https://enrolled.example";
   const owners = new OwnerSwitch(fixture.data.retainedBudget, async path => path === "changes" ? new Promise(() => {}) : {owner: endpoint, state: "ready", page: {limit: 50, filters: {}, items: []}});
   owners.follow(endpoint);
-  const context = {model: fixture.model, owners, prefs, setPrefs() {}, designs: DESIGNS, layoutFiles: files, submitToken: async () => false};
+  const context = {model: fixture.model, owners, prefs, updatePrefs() {}, designs: DESIGNS, layoutFiles: files, submitToken: async () => false};
   const t = fixture.model.t.value;
   const sidebar = () => host.querySelector(`aside[aria-label="${t("threads.title")}"]`)!;
   const ownerSection = (name: string) => sidebar().querySelector(`[aria-label="${name}"]`)!;
@@ -157,9 +157,9 @@ it("offers the built-in and named layouts as choices and keeps the built-in choi
   const fixture = await publicConversationFixture({nodes: []});
   const host = document.body.appendChild(document.createElement("div"));
   const prefs = signal(loadPrefs({read: () => JSON.stringify({theme: "light"}), write() {}}, DESIGNS));
-  const setPrefs = (patch: Partial<typeof prefs.value>) => { prefs.value = {...prefs.value, ...patch}; };
-  const files = createLayoutFiles(undefined, layoutFile => setPrefs({layoutFile}), admitConsoleLayout);
-  const context = {model: fixture.model, prefs, setPrefs, designs: DESIGNS, layoutFiles: files, submitToken: async () => false};
+  const updatePrefs = (patch: import("../../../ui-core/src/prefs").PrefChange) => { prefs.value = {...prefs.value, ...patch(prefs.value)}; };
+  const files = createLayoutFiles(undefined, layoutFile => updatePrefs(() => ({layoutFile})), admitConsoleLayout);
+  const context = {model: fixture.model, prefs, updatePrefs, designs: DESIGNS, layoutFiles: files, submitToken: async () => false};
   const t = fixture.model.t.value;
   const revision = "c".repeat(64);
   const fetch = vi.fn().mockResolvedValueOnce(Response.json({work: revision}));
@@ -204,8 +204,8 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
   const fixture = await fixtureConversation({nodes: [{node_id: "one", kind: "user", excerpt: "Only one route"}], ownerResponds: call => !call.command.startsWith("apps.")});
   const host = document.body.appendChild(document.createElement("div"));
   const prefs = signal(loadPrefs({read: () => null, write() {}}, DESIGNS));
-  const setPrefs = (patch: Partial<typeof prefs.value>) => { prefs.value = {...prefs.value, ...patch}; };
-  const layoutFiles = createLayoutFiles(undefined, layoutFile => setPrefs({layoutFile}), admitConsoleLayout);
+  const updatePrefs = (patch: import("../../../ui-core/src/prefs").PrefChange) => { prefs.value = {...prefs.value, ...patch(prefs.value)}; };
+  const layoutFiles = createLayoutFiles(undefined, layoutFile => updatePrefs(() => ({layoutFile})), admitConsoleLayout);
   const endpoint = "https://enrolled.example";
   const listedId = "enrolled-thread";
   const ready = (page: object) => ({ owner: endpoint, state: "ready", page });
@@ -221,7 +221,7 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
   const session = owners.session.peek()!;
   const demand = session.data.trackThreadList();
   const listed = signalArrival(() => session.data.threadList.value.acceptedRows?.some(row => row.thread_id === listedId) || undefined);
-  const context = {model: fixture.model, owners, prefs, designs: DESIGNS, setPrefs, layoutFiles, submitToken: async () => false};
+  const context = {model: fixture.model, owners, prefs, designs: DESIGNS, updatePrefs, layoutFiles, submitToken: async () => false};
   const app = (name: string) => ({part: "app", name, threadId: "lead", params: {}, height: "compact"});
   const exactApp = (id: string) => fixture.t.request("apps.availability", call => { const args = call.args as { name: string; thread: string }; return args.name === id && args.thread === "lead"; });
   const installed = exactApp("main-monitor");

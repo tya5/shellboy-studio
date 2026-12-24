@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activityLabel, composerAction, contextFacts, folderName, formatAge, plainExcerpt, formatDuration, formatRoute, formatTokens,
-  LANGS, loadPrefs, MESSAGES, noPending, parseRoute, materializeHistoryPresentation, recoveryFacts, isRefusal, savePrefs, statusOfActivity, statusOfShell,
+  LANGS, loadPrefs, MESSAGES, noPending, parseRoute, materializeHistoryPresentation, recoveryFacts, isRefusal, statusOfActivity, statusOfShell,
   translator, usageFacts, viewShortcut, navShortcut, panelShortcut,
 } from "../src";
 import { details, summary } from "../../data/test/harness";
@@ -222,9 +222,6 @@ describe("routes, prefs, commands, words", () => {
     expect(loadPrefs(store('{"theme":"gone"}'), designs).theme).toBe("console");
     expect(loadPrefs(store('{"navCollapsed":true}'), designs).navCollapsed).toBe(true);
     expect(loadPrefs(store('{"navCollapsed":"true"}'), designs).navCollapsed).toBe(false);
-  });
-  it("a blocked store doesn't throw", () => {
-    expect(() => savePrefs({ read: () => null, write: () => { throw new Error("blocked"); } }, { design: "x", theme: "y", lang: "en", weights: { cached: 0, output: 1 } })).not.toThrow();
   });
   it("Enter sends unless an IME is composing or Shift is held", () => {
     expect(composerAction({ key: "Enter" })).toBe("send");

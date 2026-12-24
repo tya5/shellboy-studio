@@ -16,7 +16,7 @@ import { Conversation } from '../screens/Conversation';
 async function mounted(f: Awaited<ReturnType<typeof fixtureModel>>, view: 'setup' | 'conversation' | 'app', test: (host: HTMLElement, step: (work: () => void) => Promise<void>) => Promise<void>) {
   const host = document.createElement('div');
   document.body.append(host);
-  const context = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), designs: [], setPrefs: () => {}, submitToken: async () => false };
+  const context = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), designs: [], updatePrefs: () => {}, submitToken: async () => false };
   const step = async (work: () => void) => { await act(async () => { work(); await settle(f.t, f.db); }); };
   try {
     await step(() => render(view === 'app' ? <App context={context} /> : view === 'setup' ? <Setup context={context} /> : <Conversation model={f.model} />, host));
@@ -313,7 +313,7 @@ it('keeps mounted History, Pinned and Archived rows until a managed restart repl
   const host = document.createElement('div');
   document.body.append(host);
   const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, [{ name: 'console', themes: [{ name: 'light' }] }]), sidebarClosedBands: [] as string[] });
-  const context = { model: f.model, prefs, designs: [], setPrefs: () => {}, submitToken: async () => false };
+  const context = { model: f.model, prefs, designs: [], updatePrefs: () => {}, submitToken: async () => false };
   const node = () => host.querySelector(`.convo [data-node="${saved.node_id}"]`);
   const band = (label: string, id: string) => host.querySelector(`section[aria-label="${label}"] a[href="#/conversation/${id}"]`);
   const shown = () => !!node() && !!band('Pinned', pinned.thread_id) && !!band('Archived', archived.thread_id);

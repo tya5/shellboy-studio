@@ -19,7 +19,7 @@ async function rig(unavailable = false){
   }});
   host=document.createElement('div');document.body.append(host);cleanup=()=>r.model.dispose();
   const prefs=signal<Prefs>({design:'console',theme:'console',lang:'en',weights:{cached:.1,output:5}});
-  await act(async()=>{render(<App context={{model:r.model,prefs,designs:DESIGNS,setPrefs(){},submitToken:async()=>true}}/>,host!);await settle(r.t,r.db);});
+  await act(async()=>{render(<App context={{model:r.model,prefs,designs:DESIGNS,updatePrefs(){},submitToken:async()=>true}}/>,host!);await settle(r.t,r.db);});
   return {...r,host:host!};
 }
 describe('sender facts in the existing conversation',()=>{
@@ -66,7 +66,7 @@ describe('sender facts in the existing conversation',()=>{
     } });
     host = document.createElement('div'); document.body.append(host); cleanup = () => r.model.dispose();
     const prefs = signal<Prefs>({ design: 'console', theme: 'console', lang: 'en', weights: { cached: .1, output: 5 } });
-    await act(async () => { render(<App context={{ model: r.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => true }} />, host!); await settle(r.t, r.db); });
+    await act(async () => { render(<App context={{ model: r.model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => true }} />, host!); await settle(r.t, r.db); });
     const message = [...host.querySelectorAll('.msg')].find(row => row.textContent?.includes('Overview or Timeline'))!;
     expect(message).toBeDefined();
     expect(message.textContent).not.toContain('Unknown sender');

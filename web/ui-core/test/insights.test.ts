@@ -3,7 +3,7 @@ import { signalArrival } from "../../test-support/signal-arrival";
 import { describe, expect, it } from "vitest";
 import { connected, flush, settle } from "../../data/test/harness";
 import {
-  addSum, ANALYTICS_SECTIONS, analyticsSection, cacheRate, dayFacts, effectiveTokens, formatBytes, formatRoute, loadPrefs, savePrefs, usageChange, MAX_GROUPS, MAX_WINDOWS, meanInput, mergeGroups, niceMax, parseRoute, periodOf, periodTotals,
+  addSum, ANALYTICS_SECTIONS, analyticsSection, cacheRate, dayFacts, effectiveTokens, formatBytes, formatRoute, loadPrefs, Preferences, usageChange, MAX_GROUPS, MAX_WINDOWS, meanInput, mergeGroups, niceMax, parseRoute, periodOf, periodTotals,
   hourlyTotals, rollingPeriod, rollingUsagePeriod, readCompactionEvent, readGroup, readIndex, readStorage, readSum, readThreadSettingsSnapshot, settingsSection, SETTINGS_SECTIONS, splitParts, totalGroups, zoneOf, type Prefs,
 } from "../src";
 import { fixtureCompaction, fixtureIndex, fixtureModel, fixtureStorage, NOW, usageItem, usagePage } from "./fixture";
@@ -1080,9 +1080,10 @@ describe("rolling Overview", () => {
     const store = { read: () => saved, write: (value: string) => { saved = value; } };
     const designs = [{ name: "console", themes: [{ name: "light" }] }];
     expect(loadPrefs(store, designs).analyticsCompare).toBe(false);
-    savePrefs(store, { ...loadPrefs(store, designs), analyticsCompare: true });
+    const preferences = new Preferences(store, designs);
+    preferences.update(() => ({ analyticsCompare: true }));
     expect(loadPrefs(store, designs).analyticsCompare).toBe(true);
-    savePrefs(store, { ...loadPrefs(store, designs), analyticsCompare: false });
+    preferences.update(() => ({ analyticsCompare: false }));
     expect(loadPrefs(store, designs).analyticsCompare).toBe(false);
     expect(usageChange(7, 0)).toEqual({ difference: 7, ratio: undefined });
     expect(usageChange(7, 5)).toEqual({ difference: 2, ratio: 0.4 });

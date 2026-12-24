@@ -27,7 +27,7 @@ import { fixtureModel } from '../../../ui-core/test/fixture';
 import { details, settle, summary, type CallFrame } from '../../../data/test/harness';
 import type { DesignContext, Prefs } from '../../../ui-core/src';
 import { DESIGNS } from '../../registry';
-import { loadPrefs, savePrefs, type PrefStore } from '../../../ui-core/src/prefs';
+import { loadPrefs, Preferences, type PrefStore } from '../../../ui-core/src/prefs';
 import { App } from '../screens/App';
 
 /** layout.css as a browser applies it in a container of `width`; happy-dom does not evaluate container queries. */
@@ -90,8 +90,10 @@ async function setup(capabilities?: string[], configure?: Parameters<typeof fixt
  }});
  const stored:{value:string|null}={value:null};
  const store:PrefStore={read:()=>stored.value,write:value=>{stored.value=value;}};
- const prefs=signal<Prefs>({...loadPrefs(store,DESIGNS),lang:'ja'});
- const context:DesignContext={model:f.model,prefs,setPrefs:change=>{prefs.value={...prefs.value,...change};savePrefs(store,prefs.value);f.model.lang.value=prefs.value.lang;},designs:DESIGNS,submitToken:async()=>false};
+ const preferences=new Preferences(store,DESIGNS);
+ preferences.update(()=>({lang:'ja'}));
+ const prefs=preferences.value;
+ const context:DesignContext={model:f.model,prefs,updatePrefs:change=>{preferences.update(change);f.model.lang.value=prefs.value.lang;},designs:DESIGNS,submitToken:async()=>false};
  host=document.createElement('div');document.body.append(host);
  if (placement !== "dock") {
   host.dataset.panelTestFrame = placement;
@@ -364,12 +366,12 @@ describe('right panel purpose',()=>{
    expect(mutations().length).toBeGreaterThan(0);
    expect(row.textContent).not.toBe(before);
    const visible = row.textContent;
-   await act(() => { f.context.setPrefs({ panelCollapsed: true }); });
+   await act(() => { f.context.updatePrefs(() => ({ panelCollapsed: true })); });
    expect(f.host.querySelector('[data-panel-root]')).toBe(root);
    mutations();
    await act(() => { f.model.now.value = at + 65_000; });
    expect(mutations()).toHaveLength(0);
-   await act(() => { f.context.setPrefs({ panelCollapsed: false }); });
+   await act(() => { f.context.updatePrefs(() => ({ panelCollapsed: false })); });
    const reopened = root.querySelector('#panel-page-work [data-panel-row-id="shell-running"]');
    expect(reopened?.textContent).toBeTruthy();
    expect(reopened?.textContent).not.toBe(visible);
@@ -1887,7 +1889,7 @@ describe('right panel purpose',()=>{
   const toggle=()=>f.host.querySelector<HTMLButtonElement>(width === 390
    ? '[data-conversation-header] .shell-toggle-panel' : '.status .shell-toggle-slot .shell-toggle-panel')!;
   try {
-   await act(async()=>f.context.setPrefs({panelCollapsed:true}));
+   await act(async()=>f.context.updatePrefs(() => ({panelCollapsed:true})));
    const stored=f.stored.value;
    f.db.bodies.queued='Queued fixture message';
    f.db.work.lead!.push({kind:'message',id:'queued',thread_id:'lead',message_id:'queued',state:'held'});
@@ -2059,8 +2061,9 @@ describe('right panel purpose',()=>{
    expect(f.prefs.value.panelCollapsed).toBe(true);
    const saved=f.stored.value;
    render(null,f.host);
-   const prefs=signal<Prefs>(loadPrefs(f.store,DESIGNS));
-   const context:DesignContext={model:f.model,prefs,setPrefs:change=>{prefs.value={...prefs.value,...change};savePrefs(f.store,prefs.value);},designs:DESIGNS,submitToken:async()=>false};
+   const preferences=new Preferences(f.store,DESIGNS);
+   const prefs=preferences.value;
+   const context:DesignContext={model:f.model,prefs,updatePrefs:change=>preferences.update(change),designs:DESIGNS,submitToken:async()=>false};
    await act(async()=>render(<App context={context}/>,f.host!));
    Object.defineProperty(f.host.querySelector(".app"), "clientWidth", { configurable:true, value:1280 });
    expect(prefs.value.panelCollapsed).toBe(true);expect(f.stored.value).toBe(saved);
