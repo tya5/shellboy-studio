@@ -253,6 +253,7 @@ export function applyCommittedRows(cut: IndexValue, args: Omit<ThreadListArgs, "
   let items = cut.items, pages = cut.pages, shape = cut.shape;
   let exactRows = cut.exactRows, leasedRows = cut.leasedRows;
   const held: string[] = [], released: string[] = [], deferred: string[] = [];
+  let positionedOnly = false;
   const rowOf = (id: string) => exactRows?.get(id)?.row ?? leasedRows?.get(id);
   const relative = (args.archived ?? "exclude") !== "exclude";
   for (const [id, fact] of facts) {
@@ -263,9 +264,16 @@ export function applyCommittedRows(cut: IndexValue, args: Omit<ThreadListArgs, "
       const current = rowOf(id)!;
       if (relative && current.parent_thread_id !== fact.row.parent_thread_id) return { kind: "reread" };
       const row = relative ? { ...fact.row, has_children: current.has_children } : fact.row;
-      // A positioned read of an unchanged row still gives the list's copy its position.
-      if (sameRow(current, row) && (!positioned || exactRows?.has(id))) continue;
-      const next = relative ? { ...rowShape(row), has_children: shape?.find(entry => entry.thread_id === id)?.has_children ?? row.has_children } : rowShape(row);
+      const listed = shape?.find(entry => entry.thread_id === id);
+      if (sameRow(current, row)) {
+        if (!positioned || exactRows?.has(id)) continue;
+        // A positioned read of an unchanged row gives the list's own copy its position: the page's row object,
+        // already charged with the page, so no new charge.
+        exactRows = new Map(exactRows).set(id, { ...fact, row: current, shape: listed ?? rowShape(current) });
+        positionedOnly = true;
+        continue;
+      }
+      const next = relative ? { ...rowShape(row), has_children: listed?.has_children ?? row.has_children } : rowShape(row);
       exactRows = new Map(exactRows).set(id, { ...fact, row, shape: next });
       // Content alone keeps the shape array, so the published membership stays the same object.
       if (shape?.some(entry => entry.thread_id === id && !sameShape(entry, next))) shape = shape.map(entry => entry.thread_id === id ? next : entry);
@@ -303,5 +311,5 @@ export function applyCommittedRows(cut: IndexValue, args: Omit<ThreadListArgs, "
       held.push(id);
     }
   }
-  return { kind: "applied", ...(held.length || released.length ? { value: { ...cut, items, pages, shape, exactRows, leasedRows } } : {}), held, released, deferred };
+  return { kind: "applied", ...(held.length || released.length || positionedOnly ? { value: { ...cut, items, pages, shape, exactRows, leasedRows } } : {}), held, released, deferred };
 }
