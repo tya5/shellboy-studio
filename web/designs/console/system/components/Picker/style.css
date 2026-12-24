@@ -58,3 +58,5 @@ dialog[data-picker-sheet][data-picker-preview] {
 @media (width < 37.5625rem) {
   [data-picker-layout='with-places']:has(> [data-picker-table-column]) > details { max-block-size:calc(3 * var(--size-touch)); }
 }
+/* A suggestion is a list entry: it keeps its own look under the Text action rule (Studio issue 624). */
+[data-picker-suggestions] [data-picker-completions] > .btn { color:var(--fg); }

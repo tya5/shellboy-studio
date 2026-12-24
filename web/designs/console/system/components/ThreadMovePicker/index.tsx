@@ -33,17 +33,17 @@ export function ThreadMovePicker({ model, actions: org, opener, fallback }: { mo
       <p class="muted caption">{t("org.previewNote")}</p>
       {move.kind === "refused" ? <Notice tone="bad">{t("org.moveRefused", { message: move.message })}</Notice> : null}
     </>,
-    actions: move.kind === "moved" || move.kind === "refused" ? undefined : <Button variant="primary" disabled={move.kind === "moving"} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => void org.confirmMove(move)}>{t("org.confirmMove")}</Button>,
+    actions: move.kind === "moved" || move.kind === "refused" ? undefined : <Button variant="primary" busy={move.kind === "moving" ? t("activity.actionPending") : undefined} onClick={() => void org.confirmMove(move)}>{t("org.confirmMove")}</Button>,
   };
   return <Picker title={t("org.moveTitle", { title })} cancelLabel={t(move.kind === "moved" ? "common.close" : "thread.deleteCancel")}
     chooseLabel={t("picker.choose")} chooseDisabled={parent === undefined || (move.kind === "picking" && parent !== "" && parent === move.parentId)}
     onClose={() => org.cancelMove(move)} onChoose={() => { if (move.kind === "picking" && parent !== undefined && (parent === "" || parent !== move.parentId)) org.previewMove(move, parent); }}
-    returnFocus={() => opener() ?? fallback()} preview={preview} ghostCancel committedReturn
+    returnFocus={() => opener() ?? fallback()} preview={preview} committedReturn
     choice={choice && <span role="status">{choice.title}</span>}
     input={<Field autoFocus ariaLabel={t("org.moveFilter")} placeholder={t("org.moveFilter")} value={filter} onInput={event => { setFilter(event.currentTarget.value); candidates.search(event.currentTarget.value); }} />}
     results={<><PickerOption title={noParent} result selected={parent === ""} onSelect={() => setChoice({ id: "", title: noParent })} />
       {page.items.map(row => row.thread_id === move.threadId ? null : <PickerOption key={row.thread_id} title={row.title} result disabled={move.kind === "picking" && move.parentId === row.thread_id} selected={parent === row.thread_id} onSelect={() => setChoice({ id: row.thread_id, title: row.title })} />)}
       {page.loading && !page.loaded ? <LoadingRows label={t("common.loadingRows")} /> : null}
-      {page.error ? <Notice tone="bad" actions={<Button variant="ghost" onClick={() => candidates.retry()}>{t("action.retry")}</Button>}>{t("common.readError", { message: errorMessage(page.error) })}</Notice>
+      {page.error ? <Notice tone="bad" actions={<Button variant="retry" onClick={() => candidates.retry()}>{t("action.retry")}</Button>}>{t("common.readError", { message: errorMessage(page.error) })}</Notice>
         : page.cursor !== undefined ? <Button variant="list-action" disabled={pageContinuationBlock(page) !== undefined} reasonSlot disabledReason={t("common.loadingRows")} onClick={() => candidates.more()}>{t("threads.more")}</Button> : null}</>} />;
 }

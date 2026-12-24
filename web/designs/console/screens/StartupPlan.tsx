@@ -25,7 +25,7 @@ export function StartupProgress({ stage, record, t, onQuit, quit }: { stage: Sta
     <PageHeader title={t("core.starting")} />
     <div key="progress" class={record ? "startup-plan-content" : undefined}>{record ? <StartupPlan record={record} t={t} /> : <div role="status"><StatusMark status="running" label={startupMessage(stage, t)} /></div>}</div>
     <div key="quit">
-      <Button disabled={quit.quitting} onClick={onQuit}>{t("launcher.exit")}</Button>
+      <Button variant="ghost" disabled={quit.quitting} onClick={onQuit}>{t("launcher.exit")}</Button>
       {quit.problem ? <Notice tone="bad">{"key" in quit.problem ? t(quit.problem.key) : quit.problem.reason}</Notice> : null}
     </div>
   </main>;

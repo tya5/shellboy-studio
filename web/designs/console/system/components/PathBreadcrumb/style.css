@@ -11,3 +11,5 @@
   .path-breadcrumb li:first-child { flex:none; }
   .path-breadcrumb li > button:not([aria-haspopup]), .path-breadcrumb .path-overflow button { min-block-size:var(--size-touch); min-inline-size:var(--size-touch); }
 }
+/* A segment is a place, not an action: it keeps its own look under the Text action rule (Studio issue 624). */
+.path-breadcrumb li > .btn:not([aria-haspopup]) { color:var(--fg); }

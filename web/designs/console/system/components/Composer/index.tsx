@@ -34,6 +34,8 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
     ? { reason: props.sendBlockReason, by: props.sendBlockedBy } : props.busy ? { reason: props.busyReason }
       : draft?.blocked ? { reason: draft.feedback } : !text.trim() && !props.hasContent ? { reason: props.emptyReason } : undefined;
   const blocked = decideSend(text, status);
+  // Its own send running only dims Send; the pending text is its description, not its tooltip (Studio issue 624).
+  const running = props.canSend && props.busy ? props.busyReason : undefined;
   const submitting = useRef(false);
   const submit = async () => {
     const submittedScope = props.draftScope;
@@ -60,7 +62,7 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
     finally { notifying = false; submitting.current = false; }
   };
   const send = <Button tooltipSlot icon label={props.sendLabel} actionTooltip={props.shortcutHint ?? props.sendLabel} describeActionTooltip={!!props.shortcutHint}
-    disabledReason={blocked?.reason} blockedBy={blocked && "by" in blocked ? blocked.by : undefined} variant="primary" disabled={!!blocked} onClick={() => void submit()}>
+    busy={running} disabledReason={running === undefined ? blocked?.reason : undefined} blockedBy={blocked && "by" in blocked ? blocked.by : undefined} variant="primary" disabled={!!blocked} onClick={() => void submit()}>
     <Icon role="composer.send" />
   </Button>;
   return (

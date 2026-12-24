@@ -57,8 +57,9 @@ it("renders human facts without a directory row, keeps a draft on refresh, and e
   draw({ ...view, human: { ...view.human, loading: true, moreBlocked: "busy", loadingMore: true } }, onIntent);
   const more = button(root, t("inbox.more"))!;
   expect(root.querySelector("textarea")?.value).toBe("half-written");
-  expect(more.getAttribute("aria-disabled")).toBe("true");
-  expect(document.getElementById(more.getAttribute("aria-describedby")!)?.textContent).toBe(t("inbox.loadingQuestions"));
+  // Its own page read only dims it: busy, described by the pending words, nothing shown (Studio issue 624).
+  expect([more.getAttribute("aria-disabled"), more.getAttribute("aria-busy"), more.getAttribute("aria-description")]).toEqual(["true", "true", t("inbox.loadingQuestions")]);
+  expect(root.textContent).not.toContain(t("inbox.loadingQuestions"));
   act(() => more.click());
   expect(onIntent).toHaveBeenCalledTimes(2);
   // A reread the person did not ask for blocks Show more with no caption, so nothing below it moves (Studio issue 602).
@@ -116,10 +117,12 @@ it.each([["sending", { sending: "answer" as const }, false], ["waiting for the r
   expect([box.value, box.disabled]).toEqual(["kept draft", false]);
   act(() => { box.value = "kept draft, changed"; box.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(editDraft.mock.calls).toEqual([[question.id, { text: "kept draft, changed" }]]);
+  // The running action only dims the card's buttons: no caption under each, nothing moves (Studio issue 624).
+  expect(root.textContent).not.toContain(t("activity.actionPending"));
   for (const label of [t("inbox.answerResume"), t("work.cancel")]) {
-    expect(button(root, label)!.getAttribute("aria-disabled")).toBe("true");
-    expect(root.textContent).toContain(t("activity.actionPending"));
-    act(() => button(root, label)!.click());
+    const action = button(root, label)!;
+    expect([action.getAttribute("aria-disabled"), action.getAttribute("aria-busy"), action.getAttribute("aria-description")]).toEqual(["true", "true", t("activity.actionPending")]);
+    act(() => action.click());
   }
   expect(onIntent).not.toHaveBeenCalled();
   const failed = { kind: "unconfirmed", message: "Synthetic unknown outcome" } as const;

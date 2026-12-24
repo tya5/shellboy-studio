@@ -34,7 +34,7 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
     };
   });
   return <>
-  {feedback && <Notice tone="bad" actions={<Button variant="ghost" onClick={() => onIntent({ type: "list" })}>{t("studioStorage.retry")}</Button>}>{feedback}</Notice>}
+  {feedback && <Notice tone="bad" actions={<Button variant="retry" onClick={() => onIntent({ type: "list" })}>{t("studioStorage.retry")}</Button>}>{feedback}</Notice>}
   <Section t={t} subject="studio-storage" spec={{ title: t("studioStorage.title"), headingRef: heading, state: "ready", rows }} />
   {selection && <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false}
     title={failure ? t(failure.title) : t("studioStorage.confirm", { group: t(`studioStorage.${selection.group}`) })}

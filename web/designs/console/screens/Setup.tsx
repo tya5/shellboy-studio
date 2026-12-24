@@ -50,7 +50,7 @@ export function Setup({ context }: { context: DesignContext }) {
         <div class="setup">
           {head}
           {probe.state === "unreadable" ? <Notice tone="bad" actions={<>
-            <Button onClick={() => void s.readFile()}>{t("action.retry")}</Button>
+            <Button variant="retry" onClick={() => void s.readFile()}>{t("action.retry")}</Button>
             <External href={FIRST_SETUP_GUIDE}>{t("setup.guide")}</External>
           </>}>
             {t("setup.fileRepair")}{probe.path ? <div class="mono">{probe.path}</div> : null}

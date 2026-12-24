@@ -38,7 +38,7 @@ export function AppLaunch({ model, folderField, returnFocus, onClose = () => mod
         }
         return <Field key={param.name} label={label} required={param.required} value={value} error={detail} disabled={busy} onInput={event => change(event.currentTarget.value)} />;
       })}
-      <div class="fieldrow"><Button type="submit" variant="primary" disabled={busy || !!missing} reasonSlot disabledReason={t(busy ? "activity.actionPending" : "apps.requiredMissing")}>{t("apps.open")}</Button></div>
+      <div class="fieldrow"><Button type="submit" variant="primary" busy={busy ? t("activity.actionPending") : undefined} disabled={!!missing} reasonSlot disabledReason={t("apps.requiredMissing")}>{t("apps.open")}</Button></div>
     </form>}
   </WorkSheet>;
 }

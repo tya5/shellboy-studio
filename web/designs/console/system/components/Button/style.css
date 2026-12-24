@@ -8,6 +8,9 @@
 .btn-ghost:hover,.btn-ghost:focus-visible,.btn-ghost[aria-haspopup][aria-expanded=true]{background:var(--hover)}
 .btn-ghost:is(:disabled,[aria-disabled="true"]){background:transparent}
 .btn-ghost.btn-icon .i{color:var(--muted)}
+/* A words-only action is accent text at rest and muted while blocked or running (Studio issue 624). */
+.btn-ghost:not(.btn-icon,.btn-picker-value,:has(.i)){color:var(--accent)}
+.btn-ghost:not(.btn-icon,.btn-picker-value,:has(.i)):is(:disabled,[aria-disabled="true"]){color:var(--muted)}
 .btn.btn-retry{gap:var(--space-4);color:var(--accent)}
 .btn.btn-retry:is(:disabled,[aria-disabled="true"]){color:var(--muted)}
 @container app (max-width:899px){
@@ -20,8 +23,9 @@
 
 .btn-stop-confirm{background:var(--bad);color:var(--on-bad);border-color:var(--bad)}
 
-.btn.btn-list-action{justify-content:flex-start;min-block-size:var(--size-touch);min-inline-size:var(--size-touch);padding:var(--space-4) var(--space-row-inset);border:0;background:transparent;color:var(--muted);font:var(--type-caption);text-align:start}
-.btn-list-action:hover:not(:disabled,[aria-disabled="true"]),.btn-list-action:focus-visible{background:var(--hover);color:var(--fg)}
+.btn.btn-list-action{justify-content:flex-start;min-block-size:var(--size-touch);min-inline-size:var(--size-touch);padding:var(--space-4) var(--space-row-inset);border:0;background:transparent;color:var(--accent);font:var(--type-label);text-align:start}
+.btn.btn-list-action:is(:disabled,[aria-disabled="true"]){color:var(--muted)}
+.btn-list-action:hover:not(:disabled,[aria-disabled="true"]),.btn-list-action:focus-visible{background:var(--hover)}
 
 .btn-with-reason {
   display: inline-flex;

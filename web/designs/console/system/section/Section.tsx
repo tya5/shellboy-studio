@@ -161,12 +161,14 @@ function PropertyEditor({ editor, label, value, t, blockedBy }: { blockedBy?: st
       disabled={editor.disabled} disabledReason={reason} onSelect={editor.change} onCommit={editor.change} /></div>;
   }
   if (editor.kind === "connection-input") return <ConnectionInput editor={editor} label={label} t={t} />;
+  // A choice blocked with no reason of its own and no owning Notice is blocked by its own save (Studio issue 624).
+  const running = (editor.kind === "config-choice" || editor.kind === "config-boolean") && editor.disabled && !editor.reason && !blockedBy ? t("activity.actionPending") : undefined;
   if (editor.kind === "config-choice") return <ButtonGroup label={label}>
-    {editor.choices.map(choice => <Button key={choice} disabled={editor.disabled} blockedBy={blockedBy} reasonSlot disabledReason={editor.reason ?? t("activity.actionPending")}
+    {editor.choices.map(choice => <Button key={choice} disabled={editor.disabled} busy={running} blockedBy={blockedBy} reasonSlot disabledReason={editor.reason}
       aria-pressed={editor.current === choice} onClick={() => editor.change(choice)}>{choice}</Button>)}
   </ButtonGroup>;
   if (editor.kind === "config-boolean") return <ButtonGroup label={label}>
-    {([true, false] as const).map(on => <Button key={String(on)} disabled={editor.disabled} blockedBy={blockedBy} reasonSlot disabledReason={editor.reason ?? t("activity.actionPending")}
+    {([true, false] as const).map(on => <Button key={String(on)} disabled={editor.disabled} busy={running} blockedBy={blockedBy} reasonSlot disabledReason={editor.reason}
       aria-pressed={editor.current === on} onClick={() => editor.change(on)}>{t(on ? "config.on" : "config.off")}</Button>)}
     {editor.inherit && <Button blockedBy={editor.current !== undefined ? blockedBy : undefined} reasonSlot disabled={editor.disabled || editor.current === undefined} disabledReason={blockedBy && editor.current === undefined ? t("config.alreadyInherited") : editor.disabled ? editor.reason : t("config.alreadyInherited")}
       aria-pressed={editor.current === undefined} onClick={editor.inherit}>{t("config.inherit")}</Button>}
@@ -213,7 +215,7 @@ function PropertyUpdate({ editor, label, value, t, blockedBy }: { blockedBy?: st
       : draft.browseUnavailable && <span class="muted caption">{draft.browseUnavailable}</span>}
     <div class="band end">
       {draft.reset && <Button variant="ghost" disabled={editor.disabled} blockedBy={blockedBy} disabledReason={editor.reason} onClick={draft.reset}>{t("threadSettings.reset")}</Button>}
-      <Button disabled={editor.disabled} blockedBy={blockedBy} disabledReason={editor.reason} onClick={draft.cancel}>{t("threadSettings.cancel")}</Button>
+      <Button variant="ghost" disabled={editor.disabled} blockedBy={blockedBy} disabledReason={editor.reason} onClick={draft.cancel}>{t("threadSettings.cancel")}</Button>
       <Button variant="primary" disabled={editor.disabled} blockedBy={blockedBy} disabledReason={editor.reason} onClick={draft.save}>{t("threadSettings.save")}</Button>
     </div>
   </div>;
@@ -298,10 +300,12 @@ export function Section({ spec, labelOnly, t, subject, clock, blockedActions, co
   const retry = spec.retry && (state === "stale" || state === "failed") ? <Button variant="retry" class="section-status-retry" data-section-slot="retry"
     aria-disabled={spec.retry.blockedBy === "connection" || undefined} blockedBy={spec.retry.blockedBy === "connection" ? connectionStatus : undefined}
     onClick={spec.retry.run}>{t("action.retry")}</Button> : undefined;
-  const continuation = more && (state === "ready" || state === "stale") ? <div data-section-slot="continuation-lane"><Button variant="list-action" data-section-slot="continuation" aria-busy={more.pending || undefined} disabled={more.pending || more.blocked !== undefined}
-    blockedBy={more.blocked === "unavailable" ? connectionStatus : continuationBlocker} disabledReason={more.blocked === "busy" ? t("common.loadingRows") : undefined} onClick={more.open}>
-    {more.retry ? t("action.retry") : more.hidden === "unknown" ? more.owner ? t("owners.moreNamed", { owner: more.owner }) : t("section.showMore") : showAll(more.hidden)}
-  </Button></div> : undefined;
+  const continuationProps = { "data-section-slot": "continuation", busy: more?.pending ? t("common.loadingRows") : undefined, disabled: more?.blocked !== undefined,
+    blockedBy: more?.blocked === "unavailable" ? connectionStatus : continuationBlocker, disabledReason: more?.blocked === "busy" ? t("common.loadingRows") : undefined, onClick: more?.open };
+  // A continuation that failed reads again, so it is a Retry; it stays the same button in the same lane (Studio issue 624).
+  const continuation = more && (state === "ready" || state === "stale") ? <div data-section-slot="continuation-lane">{more.retry
+    ? <Button variant="retry" {...continuationProps}>{t("action.retry")}</Button>
+    : <Button variant="list-action" {...continuationProps}>{more.hidden === "unknown" ? more.owner ? t("owners.moreNamed", { owner: more.owner }) : t("section.showMore") : showAll(more.hidden)}</Button>}</div> : undefined;
   const menu = useRowMenu(headingAction?.kind === "menu" ? { label: headingAction.label,
     entries: headingAction.items.map(item => ({ key: item.id, label: item.label, icon: item.icon, destructive: item.destructive,
       disabled: item.disabled, disabledReason: item.disabledReason, onSelect: item.run, href: item.href })) } : undefined);

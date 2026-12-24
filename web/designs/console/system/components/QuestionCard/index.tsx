@@ -7,7 +7,7 @@ import { StatusMark } from "../StatusMark";
 import { Button } from "../Button";
 
 
-export function QuestionCard(props: { id: string; label?: string | undefined; waitingWord?: string | undefined; question: string; heading?: preact.ComponentChildren; readOnlyNote?: string | undefined; answerLabel: string; submitLabel: string; draft?: { value: QuestionDraft | undefined; edit: (next: QuestionDraft | undefined) => boolean; refused: string }; error?: string | undefined; busy?: boolean; disabledReason?: string; blockedBy?: string; emptyReason?: string; reasonSlot?: boolean; onAnswer: (input: ReplyInput) => void; typed?: { schema: AnswerSchema; t: Translate; field?: string | undefined } | undefined; extra?: preact.ComponentChildren; "aria-busy"?: boolean | undefined }) {
+export function QuestionCard(props: { id: string; label?: string | undefined; waitingWord?: string | undefined; question: string; heading?: preact.ComponentChildren; readOnlyNote?: string | undefined; answerLabel: string; submitLabel: string; draft?: { value: QuestionDraft | undefined; edit: (next: QuestionDraft | undefined) => boolean; refused: string }; error?: string | undefined; busy?: boolean; running?: string | undefined; disabledReason?: string; blockedBy?: string; emptyReason?: string; reasonSlot?: boolean; onAnswer: (input: ReplyInput) => void; typed?: { schema: AnswerSchema; t: Translate; field?: string | undefined } | undefined; extra?: preact.ComponentChildren; "aria-busy"?: boolean | undefined }) {
   const [text, setText] = useState("");
   // A refused edit (no room for another draft) leaves the editor as it was before it, and its line stays until an edit
   // is accepted. Each refusal is a new value, so the editor renders again from the held draft (Studio issue 602).
@@ -32,7 +32,7 @@ export function QuestionCard(props: { id: string; label?: string | undefined; wa
         {props.label && props.waitingWord ? <span data-icon-label="">{props.label}</span> : props.label}
       </div> : null}
       <div class="question-card-text">{props.question}</div>
-      {props.readOnlyNote ? <p class="muted caption">{props.readOnlyNote}</p> : typed ? <TypedAnswer key={props.id} schema={typed.schema} error={props.error} pointer={typed.field} busy={props.busy} disabledReason={props.disabledReason} blockedBy={props.blockedBy} labels={{
+      {props.readOnlyNote ? <p class="muted caption">{props.readOnlyNote}</p> : typed ? <TypedAnswer key={props.id} schema={typed.schema} error={props.error} pointer={typed.field} busy={props.busy} running={props.running} disabledReason={props.disabledReason} blockedBy={props.blockedBy} labels={{
         submit: props.submitLabel, decline: typed.t("inbox.decline"), number: typed.t("inbox.numberRepresentation"), dateTimeGap: typed.t("inbox.dateTimeGap"),
         dateTimeRepresentation: typed.t("inbox.dateTimeRepresentation"),
         dateTimeOverlap: typed.t("inbox.dateTimeOverlap"),
@@ -46,7 +46,7 @@ export function QuestionCard(props: { id: string; label?: string | undefined; wa
       {props.error ? <div role="alert">{props.error}</div> : null}
       <div class="acts">
         {props.extra}
-        <Button variant="primary" disabled={empty} aria-disabled={props.busy || undefined} reasonSlot={props.reasonSlot} disabledReason={props.disabledReason ?? (empty ? props.emptyReason : undefined)} blockedBy={empty ? undefined : props.blockedBy} onClick={() => props.onAnswer(answer)}>
+        <Button variant="primary" disabled={empty} aria-disabled={props.busy || undefined} busy={props.running} reasonSlot={props.reasonSlot} disabledReason={props.disabledReason ?? (empty ? props.emptyReason : undefined)} blockedBy={empty ? undefined : props.blockedBy} onClick={() => props.onAnswer(answer)}>
           {props.submitLabel}
         </Button>
       </div>
