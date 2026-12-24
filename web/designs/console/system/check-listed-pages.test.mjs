@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cacheScans, listedPageReads } from "./check-listed-pages.mjs";
+import { cacheScans, listedPageReads, listedRowReads } from "./check-listed-pages.mjs";
 
 test("every way to read a listed page is found, and the owner RPC of the same name is not", () => {
   assert.deepEqual(listedPageReads("x.ts", `
@@ -23,4 +23,12 @@ test("the by-ID cache may only be looked up by ID", () => {
     const rows = model.data.threadRows.value;
     const { rowById } = model;
   `), ["x.ts:4 rowById", "x.ts:5 threadRows", "x.ts:6 rowById"]);
+});
+
+test("a listed row's content is read through listedRow, which is found wherever it is used", () => {
+  assert.deepEqual(listedRowReads("x.ts", `
+    const row = model.data.listedRow("list", id);
+    const read = data.listedRow;
+    const scope: Pick<ShellboyData, "listedRow"> = data;
+  `), ["x.ts:2 listedRow", "x.ts:3 listedRow"]);
 });

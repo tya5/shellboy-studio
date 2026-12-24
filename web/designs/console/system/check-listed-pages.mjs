@@ -16,6 +16,8 @@ const OWNERS = {
 };
 /** The data store declares the pages. */
 const PROVIDER = "data/src/store.ts";
+/** A listed row's content is read only by the sidebar row node, through `ShellboyData.listedRow` (Studio issue 593). */
+const ROW_NODE = "designs/console/screens/App.tsx";
 /** The by-ID row cache is not a list either: outside its owners a lookup by ID is the only use. */
 const CACHE = new Set(["threadRows", "rowById"]);
 const CACHE_OWNERS = new Set([PROVIDER, "ui-core/src/model.ts"]);
@@ -33,6 +35,18 @@ export function listedPageReads(file, text) {
       const name = node.propertyName ?? node.name;
       if (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) add(name, name.text);
     }
+    ts.forEachChild(node, visit);
+  })(source);
+  return found;
+}
+
+/** Calls (or any other use) of `listedRow`: a listed page's row content. */
+export function listedRowReads(file, text) {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const found = [];
+  (function visit(node) {
+    if (ts.isPropertyAccessExpression(node) && node.name.text === "listedRow")
+      found.push(`${file}:${source.getLineAndCharacterOfPosition(node.name.getStart(source)).line + 1} listedRow`);
     ts.forEachChild(node, visit);
   })(source);
   return found;
@@ -78,6 +92,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const stray = ["data/src", "ui-core/src", "designs", "app"].flatMap(dir => [...sources(web, dir)])
     .filter(file => !owned.has(file)).flatMap(file => listedPageReads(file, readFileSync(new URL(file, web), "utf8")));
   const files = ["data/src", "ui-core/src", "designs", "app"].flatMap(dir => [...sources(web, dir)]);
+  stray.push(...files.filter(file => file !== PROVIDER && file !== ROW_NODE).flatMap(file => listedRowReads(file, readFileSync(new URL(file, web), "utf8"))));
   const scans = files.filter(file => !CACHE_OWNERS.has(file)).flatMap(file => cacheScans(file, readFileSync(new URL(file, web), "utf8")));
   if (stray.length) console.error(`Only the sidebar and the remote Thread list may read the listed pages (Studio issue 587):\n${stray.join("\n")}`);
   if (scans.length) console.error(`Outside the store and model.ts, the by-ID row cache is only looked up by ID (Studio issue 587):\n${scans.join("\n")}`);
