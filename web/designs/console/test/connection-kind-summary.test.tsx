@@ -13,7 +13,8 @@ import { App } from "../screens/App";
 let host: HTMLElement | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; });
 
-// Core's own summary applies only to an http connection; an agent's or an unknown kind shows neither the ring nor its settings (#601).
+// Core's own summary applies only to an http connection; an agent's or an unknown kind shows neither the ring nor its settings
+// (#601), and Core 136 refuses them for an agent.
 it.each([
   { kind: "http", shown: true },
   { kind: "agent", shown: false },
@@ -27,7 +28,7 @@ it.each([
   act(() => f.model.setPanelTab("thread"));
   const row = (field: string) => host!.querySelector(`[data-setting-id="thread.${field}"]`);
   expect(row("max_tokens")).not.toBeNull();
-  expect(row("summary_max_chars")).not.toBeNull();
+  expect(!!row("summary_max_chars")).toBe(shown);
   expect(!!host.querySelector(".composer-row .context-ring")).toBe(shown);
   expect(!!row("auto_compact_at")).toBe(shown);
   expect(!!row("auto_compact_target_percent")).toBe(shown);
@@ -50,6 +51,7 @@ it.each([
     expect(!!host!.querySelector(".composer-row .context-ring")).toBe(shown);
     expect(!!row("auto_compact_at")).toBe(shown);
     expect(!!row("auto_compact_target_percent")).toBe(shown);
+    expect(!!row("summary_max_chars")).toBe(shown);
     expect(host!.querySelector(".model-picker-anchor .model-picker-effort")).not.toBeNull();
   };
   same();

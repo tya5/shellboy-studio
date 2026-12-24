@@ -162,12 +162,16 @@ describe("Open Thread facts (#103)", () => {
     } finally { model.dispose(); }
   });
 
-  it.each(["not_signed_in", "selection_refused", "agent_exited", "refused", "future_reason", undefined] as const)(
-    "shows the accepted agent Turn failure in the current language (%s)", async reason => {
+  // A Turn saved before Core 135 keeps the plain `selection_refused`; a newer one has the object without `accepted`.
+  it.each([
+    ["not_signed_in", "not_signed_in"], ["selection_refused", "selection_refused"],
+    [{ selection_refused: { field: "model" } }, "selection_refused"], ["agent_exited", "agent_exited"],
+    ["refused", "refused"], ["future_reason", undefined], [undefined, undefined],
+  ] as const)("shows the accepted agent Turn failure in the current language (%j)", async (reason, key) => {
     const generic = "Agent reported an unsuccessful Turn";
     for (const lang of ["en", "ja"] as const) {
-      const known = reason !== undefined && reason !== "future_reason";
-      const expected = known ? translator(lang)(`recovery.agentFailure.${reason}`) : generic;
+      const known = key !== undefined;
+      const expected = known ? translator(lang)(`recovery.agentFailure.${key}`) : generic;
       const { model } = await fixtureModel({ route: "conversation", threadId: "broken", lang, configure(db) {
         db.details.broken!.recovery_reason = JSON.stringify({
           message: generic, details: { agent_failure_reason: reason, stderr: "untrusted agent output" },

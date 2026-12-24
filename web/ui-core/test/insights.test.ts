@@ -669,7 +669,7 @@ describe("Insights over the fake transport", () => {
     expect(t.calls("thread.get")).toHaveLength(0);
     model.applyRoute({ view: "settings", section: "index" });
     await settle(t, db);
-    expect(t.calls("index.status")).toHaveLength(1);
+    expect(t.calls("index.status")).toHaveLength(0);
     expect(t.calls("storage.status")).toHaveLength(0);
     model.applyRoute({ view: "settings", section: "storage" });
     await settle(t, db);
