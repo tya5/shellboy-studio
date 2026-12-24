@@ -45,11 +45,19 @@ type RowTarget = { readonly kind: "none" } | { readonly kind: "open"; readonly o
   /** One option of a single-choice list; the row's `selected` is the chosen option. */
   | { readonly kind: "choose"; readonly choose: () => void; readonly disabled?: boolean };
 
+/** The row's own selection checkbox, before the title. */
+type RowCheckSpec = { readonly label: string; readonly checked: boolean; readonly toggle: () => void };
+/** One text action in its own trailing column, for a row that is not itself the way to its page. */
+type RowActionSpec = { readonly label: string; readonly run: (opener: HTMLButtonElement) => void };
+/** A measured size, or the word for a size that is not known yet. */
+type MeasuredSize = Size | { readonly kind: "measure-state"; readonly state: "unmeasured" | "measuring" | "unreadable" };
+type NoMarkFacts = { readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageTotal?: never; readonly pendingInput?: never };
+type OtherAnatomy = { readonly check?: never; readonly size?: never; readonly archived?: never; readonly description?: never };
+
 export type ListRowSpec = {
   readonly family: "list";
   readonly id: string;
   readonly title: string;
-  readonly control?: SwitchSpec | IconActionSpec;
   readonly menu?: { readonly label: string; readonly items: readonly MenuEntrySpec[] };
   readonly target: RowTarget;
   readonly settingId?: string;
@@ -58,13 +66,20 @@ export type ListRowSpec = {
   readonly artifactReveal?: { readonly status?: ArtifactRevealError | "busy_request" | "revealed" };
   readonly feedback?: Feedback;
 } & (
-  | { readonly mark: { readonly kind: "execution" } & Omit<ExecutionFacts, "title">; readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageTotal?: never; readonly pendingInput?: never }
-  | { readonly mark: StatusKind | KindIcon; readonly value?: ShortValue; readonly valuePlacement?: "secondary"; readonly storageTotal?: never;
+  | { readonly control?: SwitchSpec | IconActionSpec; readonly action?: never }
+  | { readonly action: RowActionSpec; readonly control?: never }
+) & (
+  /** A selectable item: check, title, the archived word in its own column, then its size. */
+  | ({ readonly check: RowCheckSpec; readonly size: MeasuredSize; readonly archived?: boolean; readonly description?: never } & NoMarkFacts)
+  /** A titled choice with wrapped supporting text and no leading mark. */
+  | ({ readonly description: string; readonly check?: never; readonly size?: never; readonly archived?: never } & NoMarkFacts)
+  | ({ readonly mark: { readonly kind: "execution" } & Omit<ExecutionFacts, "title">; readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageTotal?: never; readonly pendingInput?: never } & OtherAnatomy)
+  | ({ readonly mark: StatusKind | KindIcon; readonly value?: ShortValue; readonly valuePlacement?: "secondary"; readonly storageTotal?: never;
   readonly pendingInput?: { readonly holder?: { readonly kind: "shell"; readonly label?: string } | { readonly kind: "run"; readonly label?: string } };
   readonly line2?: { readonly left?: Code | Path | Party | Scope | Excerpt | { readonly kind: "connection"; readonly model?: string; readonly default: boolean; readonly credential: "stored" | "env" | "none" | "unknown" } | { readonly kind: "revision"; readonly version: number } | { readonly kind: "delivery"; readonly state: string }; readonly right?: Time | { readonly kind: "clock-time"; readonly iso: string } | { readonly kind: "compact-date"; readonly iso: string } | Duration | Size | Count; };
-  }
-  | { readonly mark: KindIcon; readonly storageTotal: { readonly count: ExactCountFact; readonly bytes: number; readonly unavailable?: never } | { readonly unavailable: string; readonly count?: never; readonly bytes?: never };
-      readonly line2?: never; readonly value?: never; readonly valuePlacement?: never; readonly pendingInput?: never }
+  } & OtherAnatomy)
+  | ({ readonly mark: KindIcon; readonly storageTotal: { readonly count: ExactCountFact; readonly bytes: number; readonly unavailable?: never } | { readonly unavailable: string; readonly count?: never; readonly bytes?: never };
+      readonly line2?: never; readonly value?: never; readonly valuePlacement?: never; readonly pendingInput?: never } & OtherAnatomy)
 );
 
 type NumberValue = { readonly kind: "count-fact"; readonly fact: CountFact } | Count | Time | Duration | Size
@@ -200,8 +215,6 @@ export type SectionSpec = {
   readonly compactActions?: never;
   readonly disclosure?: never;
   readonly title: string;
-  readonly count?: CountFact;
-  readonly headingAction?: HeadingAction;
   readonly state: SectionState;
   /**
    * Reads the Section's facts again; offered beside the status of a read that failed while connected (`stale`, `failed`).
@@ -210,10 +223,13 @@ export type SectionSpec = {
   readonly retry?: { readonly run: () => void; readonly blockedBy?: "connection" };
   readonly more?: ContinuationSpec;
   readonly settingId?: string;
-  readonly headingRef?: Ref<HTMLHeadingElement>;
+  readonly count?: CountFact; readonly headingAction?: HeadingAction; readonly headingRef?: Ref<HTMLHeadingElement>;
 } & (
   | { readonly rows: readonly ListRowSpec[] | readonly PropertyRowSpec[] | readonly MetricRowSpec[]; readonly view?: never }
   | { readonly view: ViewSpec; readonly rows?: never }
 );
+
+/** The page header already names this list or card: the title is the region's accessible name only, with no visible heading. */
+export type LabelOnlySectionSpec = SectionSpec & { readonly count?: never; readonly headingAction?: never; readonly headingRef?: never };
 
 export type { AnalyticsCell } from "./analytics-table";

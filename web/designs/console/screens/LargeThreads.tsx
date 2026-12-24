@@ -4,12 +4,13 @@ import { formatBytes, type AppModel, type Translate } from "../../../ui-core/src
 import { ThreadActions } from "../../../ui-core/src/branching";
 import { LargeThreadReview, type LargeThreadRow } from "../../../ui-core/src/large-threads";
 import { ThreadExportReview } from "../../../ui-core/src/thread-export-review";
-import { Check } from "../system/components/Check";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
 import { WorkSheet } from "../system/components/WorkSheet";
+import { Section } from "../system/section/Section";
+import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import { StorageConsultForm } from "./StorageActions";
 import { largeThreadsConsultText } from "../../../ui-core/src/large-threads-consult";
 import { CommittedFocusScope, createCommittedFocusReturn, visibleFocusTarget } from "../system/focus";
@@ -143,22 +144,22 @@ export function LargeThreadsView({ t, snapshot, onBack, focusReturn, blocked, ex
   const exportText = exportState && exportState !== "cancelled" ? t(`thread.trimExport.${exportState}`) : undefined;
   if (target) {
     const size = sizes.get(target.thread_id);
-    const reviewAction = (kind: "trim" | NonNullable<typeof action>, label: string, description: string) => <div class="band" role="group" aria-label={label}>
-      <div><strong>{label}</strong><p class="muted caption">{description}</p></div>
-      <Button variant="ghost" onClick={event => {
-        opener.current = event.currentTarget;
+    const reviewAction = (kind: "trim" | NonNullable<typeof action>, title: string, description: string) => ({ family: "list" as const, id: kind, title, description, target: { kind: "none" as const },
+      action: { label: t("largeThreads.review"), run: (button: HTMLButtonElement) => {
+        opener.current = button;
         if (kind === "trim") commands.trim(target.thread_id);
         else if (kind === "delete") deleteReview(); else setAction(kind);
-      }}>{t("largeThreads.review")}</Button>
-    </div>;
+      } } });
     return <CommittedFocusScope.Provider value={focusReturn}><div ref={detail}>
       <PageHeader title={target.title || target.thread_id} metadata={{ kind: "status", value: badge(target) }} description={size ? t("largeThreads.history", { amount: formatBytes(size.history) }) : t("largeThreads.unmeasured")}
         actions={back(() => setTarget(undefined), t("largeThreads.backList"))} />
       {snapshot.error && <Notice tone="bad">{snapshot.error}</Notice>}
-      {reviewAction("trim", t("thread.trim"), t("largeThreads.trimNote"))}
-      {!target.archived && reviewAction("archive", t("action.archive"), t("largeThreads.archiveNote"))}
-      {reviewAction("delete", t("largeThreads.delete"), t("largeThreads.deleteNote"))}
-      {reviewAction("export", t("largeThreads.exportDelete"), t("largeThreads.exportNote"))}
+      <Section t={t} subject="large-thread-review" labelOnly spec={{ title: target.title || target.thread_id, state: SUBJECT_READY, rows: [
+        reviewAction("trim", t("thread.trim"), t("largeThreads.trimNote")),
+        ...target.archived ? [] : [reviewAction("archive", t("action.archive"), t("largeThreads.archiveNote"))],
+        reviewAction("delete", t("largeThreads.delete"), t("largeThreads.deleteNote")),
+        reviewAction("export", t("largeThreads.exportDelete"), t("largeThreads.exportNote")),
+      ] }} />
       {action === "delete" && renderDelete(target, dismiss, returnFocus)}
       {(action === "export" || action === "archive") && <WorkSheet open committedReturn title={t(action === "export" ? "largeThreads.exportDelete" : "action.archive")}
           onClose={dismiss} getReturnFocusTarget={returnFocus} close={{ label: t("thread.deleteCancel"), focus: "initial" }}>
@@ -197,11 +198,14 @@ export function LargeThreadsView({ t, snapshot, onBack, focusReturn, blocked, ex
       {snapshot.listError && <Notice tone="bad">{t("largeThreads.listFailed", { reason: snapshot.listError })}</Notice>}
       {(snapshot.stale || snapshot.listError) && !pending && !loading && back(commands.refresh, t("common.refresh"))}
       {snapshot.error && <Notice tone="bad">{snapshot.error}</Notice>}
-      <div class="stack" role="list">{ranked.map(row => <div class="band" role="listitem" key={row.thread_id}>
-        <div><Check checked={selected.has(row.thread_id)} onChange={checked => commands.select(row.thread_id, checked)}>{row.title || row.thread_id} {badge(row)}</Check>
-          <p class="muted caption">{pending?.threadId === row.thread_id ? t("largeThreads.rowMeasuring") : sizes.has(row.thread_id) ? formatBytes(sizes.get(row.thread_id)!.total) : unreadable.has(row.thread_id) ? t("largeThreads.unreadable") : t("largeThreads.unmeasured")}</p></div>
-        {back(() => setTarget(row.thread_id), t("largeThreads.review"))}
-      </div>)}</div>
+      {ranked.length > 0 && <Section t={t} subject="large-threads" labelOnly spec={{ title: t("largeThreads.title"), state: SUBJECT_READY, rows: ranked.map(row => {
+        const size = sizes.get(row.thread_id);
+        return { family: "list" as const, id: row.thread_id, title: row.title || row.thread_id, target: { kind: "none" as const }, archived: row.archived,
+          check: { label: row.title || row.thread_id, checked: selected.has(row.thread_id), toggle: () => commands.select(row.thread_id, !selected.has(row.thread_id)) },
+          size: pending?.threadId === row.thread_id ? { kind: "measure-state" as const, state: "measuring" as const } : size ? { kind: "size" as const, bytes: size.total }
+            : { kind: "measure-state" as const, state: unreadable.has(row.thread_id) ? "unreadable" as const : "unmeasured" as const },
+          action: { label: t("largeThreads.review"), run: () => setTarget(row.thread_id) } };
+      }) }} />}
       {loading ? <p role="status">{t("common.loading")}</p> : !pending && snapshot.cursor ? back(commands.more,t("threads.more")) : null}
       <p class="muted caption">{t("largeThreads.note")}</p>
       <StorageConsultForm t={t} scope={consultScope} enabled={canConsult} submit={commands.consult} />

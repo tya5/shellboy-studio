@@ -1,7 +1,7 @@
 import { countFact } from "../components/StableValue";
 import type { VNode } from "preact";
 import type { ThreadPart } from "../../screens/inspector-layout";
-import type { ListRowSpec, MetricRowSpec, SectionSpec } from "./spec";
+import type { LabelOnlySectionSpec, ListRowSpec, MetricRowSpec, SectionSpec } from "./spec";
 
 declare const list: ListRowSpec;
 declare const metric: MetricRowSpec;
@@ -72,3 +72,23 @@ accepts({ ...ready, more: { hidden: 3, open() {} } });
 
 // @ts-expect-error A lower bound cannot authorize a numbered continuation.
 accepts({ ...ready, more: { hidden: countFact(3, false), open() {} } });
+
+// Studio issue 605: a selectable row, a described row, one text action, and a Section named only by its region label.
+declare const check: { label: string; checked: boolean; toggle(): void };
+declare const action: { label: string; run(opener: HTMLButtonElement): void };
+row({ family: "list", id: "t", title: "Thread", target: { kind: "none" }, check, size: { kind: "size", bytes: 1 }, archived: true, action });
+row({ family: "list", id: "trim", title: "Trim", target: { kind: "none" }, description: "Keeps the Thread", action });
+// @ts-expect-error A text action and a switch or icon control exclude each other.
+row({ family: "list", id: "t", title: "Thread", target: { kind: "none" }, check, size: { kind: "size", bytes: 1 }, action, control: { kind: "icon", icon: "action.stop", label: "Stop", run() {} } });
+// @ts-expect-error A selectable row has no leading mark.
+row({ ...list, check, size: { kind: "size", bytes: 1 } });
+// @ts-expect-error A selectable row states its size, measured or not.
+row({ family: "list", id: "t", title: "Thread", target: { kind: "none" }, check });
+// @ts-expect-error A described row is not also selectable.
+row({ family: "list", id: "t", title: "Thread", target: { kind: "none" }, description: "Text", check, size: { kind: "size", bytes: 1 } });
+const labelOnly = (_section: LabelOnlySectionSpec) => {};
+labelOnly({ title: "Large Threads", state: "ready", rows: [list] });
+// @ts-expect-error A Section without a visible heading has no heading count.
+labelOnly({ title: "Large Threads", state: "ready", rows: [list], count: countFact(1, true) });
+// @ts-expect-error A Section without a visible heading has no heading action.
+labelOnly({ title: "Large Threads", state: "ready", rows: [list], headingAction: { kind: "action", label: "Add", run() {} } });

@@ -120,3 +120,22 @@ div.panel-list-main { cursor:default; }
   .panel-list-facts > .panel-list-secondary-status{grid-column:2;justify-self:end;color:var(--muted);font:var(--type-caption)}
   .list-row[data-row-family="list"] > [data-row-control="switch"]{align-self:start}
 }
+
+/* Named parts (Studio 605): a leading selection checkbox, one text action, wrapped supporting text. */
+.panel-list-check{display:grid;place-items:center;flex:none;align-self:stretch;margin-inline:calc(-1 * var(--space-4)) var(--space-8)}
+.list-row > [data-row-text-action]{display:flex;flex:none;align-items:center}
+.panel-list-description{color:var(--muted);font:var(--type-caption);white-space:normal;overflow-wrap:anywhere}
+.list-row[data-row-family="list"][data-card-row][data-panel-row-described] > .panel-list-main{display:grid;grid-template-columns:minmax(0,1fr);row-gap:var(--space-4);align-content:center}
+.list-row[data-row-family="list"][data-card-row][data-panel-row-described] > .panel-list-main > *{grid-column:1}
+/* A selectable row: title, the archived word in its own column, the size end-aligned with tabular figures. */
+.list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main{display:grid;grid-template-columns:minmax(0,1fr) var(--size-stable-status) var(--size-stable-status);column-gap:var(--space-8);align-items:center}
+.list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main > .panel-list-title{grid-column:1;grid-row:1;font-weight:500}
+.list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main > .panel-list-subtitle{display:block;grid-column:2;grid-row:1;margin:0;min-inline-size:0;overflow:hidden;text-overflow:ellipsis}
+.list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main > .panel-list-value{grid-column:3;grid-row:1;inline-size:auto;font-variant-numeric:tabular-nums}
+@container app (max-width:899px){
+  /* Every selectable row has two lines: the title over the full width, then the size and the archived word. */
+  .list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main{grid-template-columns:var(--size-stable-status) minmax(0,1fr);row-gap:0}
+  .list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main > .panel-list-title{grid-column:1 / -1}
+  .list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main > .panel-list-value{grid-column:1;grid-row:2;text-align:start}
+  .list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main > .panel-list-subtitle{grid-column:2;grid-row:2}
+}

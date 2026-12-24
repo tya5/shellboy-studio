@@ -62,6 +62,12 @@ Picker Places opt into wrapped titles; Picker results can provide a distinct Ent
 
 Picker result buttons use native click/keyboard for folder navigation and ignore repeated clicks in a multi-click gesture. File results may supply a separate Choose activation.
 
+### Named parts: check, description, text action (#605)
+
+- `check` is the row's own selection checkbox (`RowCheckbox`, native checkbox semantics, labelled by the item). It has its own leading column, a sibling of the row target, so choosing never opens anything. In a card list row it replaces the leading mark. The title, the subtitle (a short word such as Archived, in its own column) and the trailing value (end-aligned, tabular figures) keep fixed columns whether or not the value is known. In a narrow app every such row has two lines: the title over the full width, then the value and the subtitle.
+- `description` is supporting text under the title that wraps instead of truncating, for a row whose explanation must stay readable (the settings row: title, description, trailing action). A described row has no leading mark.
+- A text action passed through Section's `action` sits in its own trailing column (`data-row-text-action`), never in the switch/icon control lane.
+
 ### Choice rows (#557)
 
 Use `rowChoice` when activating the row chooses it among the rows of one list, for example a theme file, a
