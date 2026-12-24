@@ -389,6 +389,19 @@ it("rejects an old analytics settlement while the replacement receipt is pending
   expect(accepted.usage?.attempts).toBe(19);
 });
 
+// Studio issue 603: usage is a fact of its data directory; a restart keeps it, another directory empties it.
+it("keeps usage over a new instance of the same data directory and empties it for another one", () => {
+  const owner = connected("a");
+  const first = transitionThreadAnalytics(initialThreadAnalytics, { type: "owner", owner, dataDir: "/one" });
+  const read = transitionThreadAnalytics(first, { type: "completed", owner, receipt: first.pending!,
+    usage: usageFacts(analyticsTotals(7))!, recent: { ok: true, value: analyticsCompactions("one") } });
+  const lost = transitionThreadAnalytics(read, { type: "owner", owner: undefined, dataDir: "/one" });
+  const restarted = transitionThreadAnalytics(lost, { type: "owner", owner: connected("b"), dataDir: "/one" });
+  expect([lost.usage?.attempts, restarted.usage?.attempts, restarted.compactions.cut?.rows.map(row => row.id)]).toEqual([7, 7, ["one"]]);
+  const moved = transitionThreadAnalytics(lost, { type: "owner", owner: connected("c"), dataDir: "/two" });
+  expect([moved.usage, moved.compactions.cut, moved.status.usageLoaded]).toEqual([undefined, undefined, false]);
+});
+
 it("publishes exact analytics pairs without a lifecycle duplicate and admits one trailing data refresh", async () => {
   const owner = signal<OwnerView>({ state: "unreachable" });
   let notify: ((kind: "owner" | "data") => void) | undefined;
@@ -408,7 +421,7 @@ it("publishes exact analytics pairs without a lifecycle duplicate and admits one
     compactList.mockImplementationOnce((_context, args) => { pair.compactSent.resolve(args); return pair.compact.promise; });
   }
   const context = { owner: { endpoint: "test" }, threadId: "lead" };
-  const result = observeThreadAnalytics({ owner, ownerContext: context.owner, availability: signal("connected"), connection: signal("open"), operations: { usageGet, compactList },
+  const result = observeThreadAnalytics({ owner, ownerContext: context.owner, ownerDataDir: signal("/temp/owner-a"), availability: signal("connected"), connection: signal("open"), operations: { usageGet, compactList },
     watchHints: (id, receive) => { expect(id).toBe("lead"); notify = receive; return { cool() {}, close() {} }; } }, context);
   const accepted = computed(() => ({ count: result.usage.value?.attempts, events: result.compactions.value.cut?.rows.map(row => row.id),
     status: result.status.value }));

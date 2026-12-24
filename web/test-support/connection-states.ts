@@ -40,7 +40,7 @@ export async function acrossRestart<T>(fixture: { t: FakeTransport; db: FakeOwne
   });
   const lost = shape();
   await act(async () => {
-    if (via === "socket") { t.open(); t.push({ t: "hello", bridge_version: "0.0.1", ...hello, data_dir: dataDir, owner: restarted }); }
+    if (via === "socket") { t.open(); t.push({ t: "hello", bridge_version: "0.0.1", ...hello, data_dir: dataDir, enrolled_owner: null, owner: restarted }); }
     else t.push({ t: "owner", event: "restarted", owner: restarted });
   });
   if (t.calls().every(call => db.answered.has(call.id))) throw new Error("The new instance has no read outstanding");

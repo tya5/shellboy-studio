@@ -7,7 +7,7 @@ import { act } from 'preact/test-utils';
 import { expect, it, vi } from 'vitest';
 import { render } from '../../../test/mounted-render';
 import { fixtureModel } from '../../../ui-core/test/fixture';
-import { settle } from '../../../data/test/harness';
+import { settle, summary } from '../../../data/test/harness';
 import { loadPrefs } from '../../../ui-core/src/prefs';
 import type { DesignContext } from '../../../ui-core/src';
 import { App } from '../screens/App';
@@ -20,7 +20,13 @@ const capabilities = ['history.window', 'thread.settings', 'config.edit', 'attac
 const bridgeFacts = { desktop: true, core_management: true };
 const attachment = { attachment_id: 'managed', source_node_id: 'source', thread_id: 'lead', path: '/fixture/photo.png', kind: 'image', delivery_status: 'applied', selected: true, managed: true };
 
+/** The data directory the fixture owner serves: "b" holds other data, so a move shows whether anything of "a" stays (#603). */
+const directory = { value: 'a' as 'a' | 'b' };
+const usageOf = (input: number) => ({ ok: true as const, result: { thread_id: 'lead', coverage: { scope_complete: true }, model_attempts: { completed: { count: input / 1000,
+  input_tokens: { known_sum: input, overflow: false, unknown_count: 0 }, output_tokens: { known_sum: 10, overflow: false, unknown_count: 0 }, cached_tokens: { known_sum: 0, overflow: false, unknown_count: 0 } } } } });
+
 async function mountPanel(failStatus: { value: boolean }, failCommands = { value: false }) {
+  directory.value = 'a';
   const original = ResizeObserver;
   vi.stubGlobal('ResizeObserver', class extends original {
     constructor(private readonly callback: ResizeObserverCallback) { super(callback); }
@@ -28,15 +34,26 @@ async function mountPanel(failStatus: { value: boolean }, failCommands = { value
   });
   const f = await fixtureModel({ route: 'conversation', threadId: 'lead', capabilities, desktop: true,
     configure(db) {
-      (db.work.lead ??= []).push({ kind: 'message', id: 'queued', thread_id: 'lead', message_id: 'queued', state: 'accepted', excerpt: 'Queued' });
+      // A running Run with a running shell, so the shell's menu and "Stop everything" are holders too.
+      db.threads.lead = summary('lead', { ...db.threads.lead, activity: 'tools' });
+      db.details.lead = { ...db.details.lead!, run_id: 'run-1', turn_id: 'turn-1' };
+      (db.work.lead ??= []).push({ kind: 'turn', id: 'turn-1', thread_id: 'lead', run_id: 'run-1', state: 'running' },
+        { kind: 'shell', id: 'inspect', thread_id: 'lead', run_id: 'run-1', execution_id: 'inspect', state: 'running', description: 'Inspect' },
+        { kind: 'message', id: 'queued', thread_id: 'lead', message_id: 'queued', state: 'accepted', excerpt: 'Queued' });
       const answer = db.answer.bind(db);
-      db.answer = call => call.command === 'schedule.list' ? { ok: true, result: { thread_id: 'lead', items: [{ ...definition, schedule_id: 'nightly', command: 'make nightly', cron: '0 2 * * *', at: null, next_at: null }] } }
+      const work = db.work.lead;
+      db.answer = call => call.command === 'status' && failStatus.value ? { ok: false, code: 'internal', message: 'read failed' }
+        : directory.value === 'b' && call.command === 'status' ? (db.work.lead = [], answer(call))
+        : directory.value === 'b' && (call.command === 'schedule.list' || call.command === 'service.list') ? { ok: true, result: { thread_id: 'lead', items: [] } }
+        : directory.value === 'b' && call.command === 'context.list' ? { ok: true, result: { thread_id: 'lead', items: [{ name: 'other-directory', command: 'ls', timeout_ms: 2000 }] } }
+        : call.command === 'usage.get' && !(call.args as { group_by?: string }).group_by ? usageOf(directory.value === 'a' ? 160000 : 7000)
+        : call.command === 'status' ? (db.work.lead = work, answer(call))
+        : call.command === 'schedule.list' ? { ok: true, result: { thread_id: 'lead', items: [{ ...definition, schedule_id: 'nightly', command: 'make nightly', cron: '0 2 * * *', at: null, next_at: null }] } }
         : call.command === 'service.list' ? { ok: true, result: { thread_id: 'lead', items: [{ ...definition, service_id: 'docs', name: 'docs-preview', command: 'npm run docs' }] } }
         : call.command === 'attachment.list' ? { ok: true, result: { items: [attachment] } }
         : call.command === 'context.list' && failCommands.value ? { ok: false, code: 'internal', message: 'read failed' }
         : call.command === 'context.list' ? { ok: true, result: { thread_id: 'lead', items: [{ name: 'git-status', command: 'git status --short', timeout_ms: 2000 }] } }
         : call.command === 'layer.list' ? { ok: true, result: { items: [{ id: 'review', owner: 'user', scope: 'thread', thread_id: 'lead', read_only: false, enabled: true, applied: true, source: { kind: 'text', text: 'Review rules' }, registration_id: 'R1' }] } }
-        : call.command === 'status' && failStatus.value ? { ok: false, code: 'internal', message: 'read failed' }
         : answer(call);
     } });
   const host = document.body.appendChild(document.createElement('div'));
@@ -52,11 +69,16 @@ async function mountPanel(failStatus: { value: boolean }, failCommands = { value
   return { f, host, panel, answered, dispose, t: f.model.t.value };
 }
 
-it.each([['owner', 'thread'], ['socket', 'thread'], ['owner', 'outputs'], ['socket', 'outputs']] as const)('keeps the right panel and the composer in place over a Core restart: connected, lost, reads outstanding, settled (%s, %s tab)', async (via, tab) => {
+it.each([['owner', 'thread'], ['socket', 'thread'], ['owner', 'outputs'], ['socket', 'outputs'], ['owner', 'work'], ['socket', 'work']] as const)('keeps the right panel and the composer in place over a Core restart: connected, lost, reads outstanding, settled (%s, %s tab)', async (via, tab) => {
   const { f, host, panel, dispose, t } = await mountPanel({ value: false });
   try {
     const sections = () => [...panel.querySelectorAll<HTMLElement>('section[data-section]')].map(section => `${section.getAttribute('aria-label')}:${section.dataset.sectionState}`);
-    if (tab === 'outputs') {
+    if (tab === 'work') {
+      act(() => { host.querySelector<HTMLButtonElement>('[data-panel-tab="work"]')!.click(); });
+      // The running shell's menu and "Stop everything" are part of the panel the restart must not move.
+      expect(panel.querySelector(`button[aria-label="${t('action.shellMenu')}"]`)).not.toBeNull();
+      expect(panel.querySelector(`button[aria-label="${t('activity.runningActions')}"]`)).not.toBeNull();
+    } else if (tab === 'outputs') {
       act(() => { host.querySelector<HTMLButtonElement>('[data-panel-tab="outputs"]')!.click(); });
       // A managed attachment's remove button is part of the panel the restart must not move.
       expect(panel.querySelector(`button[aria-label="${t('attachment.removeNamed', { name: 'photo.png' })}"]`)).not.toBeNull();
@@ -137,16 +159,25 @@ it.each(['owner', 'socket'] as const)('keeps a first read that failed while conn
   } finally { dispose(); }
 });
 
-it('sends nothing for a queued message, a service or a schedule that only the earlier instance answered', async () => {
-  const { f, dispose } = await mountPanel({ value: false });
+it('sends nothing for a running shell, its Run, a queued message, a service or a schedule that only the earlier instance answered', async () => {
+  const { f, host, panel, dispose, t } = await mountPanel({ value: false });
   try {
     const mutations = () => f.t.calls().filter(call => call.command === 'message.cancel' || call.command.startsWith('service.') && call.command !== 'service.list'
-      || call.command.startsWith('schedule.') && call.command !== 'schedule.list').length;
+      || call.command.startsWith('schedule.') && call.command !== 'schedule.list' || ['shell.background', 'shell.stop', 'run.stop'].includes(call.command)).length;
+    act(() => { host.querySelector<HTMLButtonElement>('[data-panel-tab="work"]')!.click(); });
     // The new instance connects; its Work and definition reads are not answered yet.
     await act(async () => { f.t.push({ t: 'owner', event: 'restarted', owner: { state: 'connected', info: { protocol_version: 5, instance_id: 'i2', capabilities } } }); });
     const handle = f.model.handle.value!;
     expect([handle.work.value.unconfirmed, handle.definitions.service.value.unconfirmed, handle.definitions.schedule.value.unconfirmed]).toEqual([true, true, true]);
+    // The shell's menu and "Stop everything" keep their place, blocked (#603).
+    expect(f.model.shellRunning('inspect')).toBe(true);
+    expect(f.model.workBlock()).toBe('unconfirmed');
+    expect(panel.querySelector(`button[aria-label="${t('action.shellMenu')}"]`)).not.toBeNull();
+    expect(panel.querySelector(`button[aria-label="${t('activity.runningActions')}"]`)).not.toBeNull();
     await act(async () => {
+      await f.model.backgroundShell('inspect');
+      await f.model.stopShell('inspect');
+      await f.model.stopRun('run-1');
       await f.model.runPanelOperation('queued', { kind: 'cancel', target: 'pending' });
       await f.model.runDefinitionAction('service', 'lead', 'docs', 'stop');
       await f.model.runDefinitionAction('schedule', 'lead', 'nightly', 'disable');
@@ -157,21 +188,46 @@ it('sends nothing for a queued message, a service or a schedule that only the ea
     for (let i = 0; i < 4; i++) await act(async () => { await settle(f.t, f.db); });
     act(() => { f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false }); });
     expect([handle.work.value.unconfirmed, handle.definitions.service.value.unconfirmed, handle.definitions.schedule.value.unconfirmed]).toEqual([undefined, undefined, undefined]);
+    expect(f.model.workBlock()).toBeUndefined();
+    expect(f.model.shellRunning('inspect')).toBe(true);
+    await act(async () => { void f.model.backgroundShell('inspect'); await settle(f.t, f.db); });
+    expect(f.t.calls('shell.background')).toHaveLength(1);
   } finally { dispose(); }
 });
 
-it('empties the Sections for another data directory and reads them there, never staying in loading', async () => {
-  const { f, panel, answered, dispose, t } = await mountPanel({ value: false });
+it('shows nothing of the old data directory in any holder after a move, and reads each one there, never staying in loading', async () => {
+  const { f, host, panel, answered, dispose, t } = await mountPanel({ value: false });
   try {
-    const commands = () => panel.querySelector<HTMLElement>(`section[aria-label="${t('contextCommands.heading')}"]`)!;
-    const reads = f.t.calls('context.list').length;
+    const section = (label: string) => panel.querySelector<HTMLElement>(`section[aria-label="${label}"]`);
+    const handle = f.model.handle.value!;
+    const usage = () => section(t('panel.usage'))?.textContent ?? '';
+    const usageA = usage();
+    // Every holder of directory a's facts, from one list (#603).
+    const holders = () => ({
+      work: handle.work.value.value?.items.map(item => item.id) ?? [],
+      service: [...handle.definitions.service.value.value?.keys() ?? []],
+      schedule: [...handle.definitions.schedule.value.value?.keys() ?? []],
+      commands: section(t('contextCommands.heading'))?.textContent?.includes('git-status') ?? false,
+      usage: usage() === usageA,
+    });
+    expect(holders().work).toEqual(['turn-1', 'inspect', 'queued']);
+    expect(holders().service).toEqual(['docs']);
+    expect(holders().schedule).toEqual(['nightly']);
+    expect(holders().commands).toBe(true);
+    expect(holders()).toEqual({ work: ['turn-1', 'inspect', 'queued'], service: ['docs'], schedule: ['nightly'], commands: true, usage: true });
+    const nothingOfA = { work: [], service: [], schedule: [], commands: false, usage: false };
+    directory.value = 'b';
     await act(async () => {
       f.t.drop(); f.t.open();
-      f.t.push({ t: 'hello', bridge_version: '0.0.1', ...bridgeFacts, data_dir: '/temp/owner-b', owner: { state: 'connected', info: { protocol_version: 5, instance_id: 'i3', capabilities } } });
+      f.t.push({ t: 'hello', bridge_version: '0.0.1', ...bridgeFacts, data_dir: '/temp/owner-b', enrolled_owner: null, owner: { state: 'connected', info: { protocol_version: 5, instance_id: 'i3', capabilities } } });
     });
+    // Before directory b answers, nothing of a is shown or acted on.
+    expect(holders()).toEqual(nothingOfA);
     await answered();
-    expect(f.t.calls('context.list').length).toBeGreaterThan(reads);
-    expect(commands().dataset.sectionState).toBe('ready');
-    expect(commands().textContent).toContain('git-status');
+    expect(holders()).toEqual(nothingOfA);
+    expect(section(t('contextCommands.heading'))?.dataset.sectionState).toBe('ready');
+    expect(section(t('contextCommands.heading'))?.textContent).toContain('other-directory');
+    act(() => { host.querySelector<HTMLButtonElement>('[data-panel-tab="work"]')!.click(); });
+    expect(panel.querySelector(`button[aria-label="${t('action.shellMenu')}"]`)).toBeNull();
   } finally { dispose(); }
 });

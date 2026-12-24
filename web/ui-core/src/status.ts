@@ -36,7 +36,7 @@ export interface ThreadControlInputs {
   /** The Thread's row summary (undefined while unread): its owner activity and state, never the merged attention mark. */
   readonly summary: Pick<ThreadSummary, "thread_id" | "activity" | "state"> | undefined;
   /** The execution image, present only while this tab holds the Thread's execution demand (`model.executionFor`). */
-  readonly execution?: { readonly execution?: ThreadExecution };
+  readonly execution?: { readonly execution?: ThreadExecution; readonly unconfirmed?: true };
   /** The Thread's `thread.get` detail; "reading" while this tab reads it and has none accepted yet. */
   readonly detail?: ThreadDetails | "reading";
   /** The connected owner instance, else undefined. */
@@ -81,10 +81,12 @@ export function threadControls({ threadId, summary, execution, detail, ownerId }
   const stop = ownerId !== undefined && runId ? { ownerId, runId } : undefined;
   const facts = recoveryFacts(current);
   // A policy refusal is never retried blindly; the person continues with a new instruction (#566).
-  const retry: RecoveryProjection["retry"] = isRefusal(facts) ? { reason: "recovery.continue" } : stop && recovering ? { target: stop } : {
+  // An image kept from before a loss or a restart places the Run; it is checked again before Retry acts (#603).
+  const unconfirmed = execution?.unconfirmed === true;
+  const retry: RecoveryProjection["retry"] = isRefusal(facts) ? { reason: "recovery.continue" } : stop && recovering && !unconfirmed ? { target: stop } : {
     reason: summary?.activity === "stopping" ? "recovery.retryStopping"
       : ownerId === undefined ? "recovery.retryDisconnected"
-      : !current ? "recovery.retryChecking" : !runId ? "action.retryNoRun" : "recovery.retryNotReady",
+      : !current || unconfirmed ? "recovery.retryChecking" : !runId ? "action.retryNoRun" : "recovery.retryNotReady",
   };
   const shown = image ? recovering : summary?.state === "recovery_wait" || recovering;
   return {

@@ -646,6 +646,31 @@ describe("AppModel over the fake transport", () => {
     } finally { model.dispose(); model.data.stop(); }
   });
 
+  // Studio issue 603: the Run of the execution image keeps "Stop everything" in place over a loss and a restart of the
+  // same data directory, blocked until the new selection's frame; another data directory drops it.
+  it("keeps the execution image's Run, blocked, over a loss and a restart, and drops it for another data directory", async () => {
+    const capabilities = ["history.window", "events.thread_execution"];
+    const { model, t, db } = await fixtureModel({ capabilities, configure(db) { delete db.details.lead!.run_id; } });
+    try {
+      model.openThread("lead");
+      await settle(t, db);
+      const select = () => t.sent.filter(frame => frame.t === "execution_select").at(-1) as Extract<typeof t.sent[number], { t: "execution_select" }>;
+      t.push({ t: "execution", selection: select().selection, execution: { thread_id: "lead", run_id: "run-2", turn_id: "turn-2", recovering: false } });
+      expect([model.controls.value?.stopRun, model.workBlock()]).toEqual([{ runId: "run-2" }, undefined]);
+      t.drop();
+      expect([model.controls.value?.stopRun, model.workBlock()]).toEqual([{ runId: "run-2" }, "connection"]);
+      t.open();
+      t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-a", enrolled_owner: null, owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities } } });
+      expect([model.controls.value?.stopRun, model.workBlock()]).toEqual([{ runId: "run-2" }, "unconfirmed"]);
+      await settle(t, db);
+      t.push({ t: "execution", selection: select().selection, execution: { thread_id: "lead", run_id: "run-3", turn_id: "turn-3", recovering: false } });
+      expect([model.controls.value?.stopRun, model.workBlock()]).toEqual([{ runId: "run-3" }, undefined]);
+      t.drop(); t.open();
+      t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-b", enrolled_owner: null, owner: { state: "connected", info: { protocol_version: 5, instance_id: "i3", capabilities } } });
+      expect(model.controls.value?.stopRun).not.toEqual({ runId: "run-3" });
+    } finally { model.dispose(); model.data.stop(); }
+  });
+
   it("switching Threads keeps only passive hints for the cold work snapshot", async () => {
     const { model, t, db } = await fixtureModel();
     const workReads = (thread: string) => t.calls("status").filter(call => (call.args as { thread_id?: string }).thread_id === thread).length;

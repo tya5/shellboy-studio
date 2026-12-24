@@ -73,6 +73,20 @@ describe("Thread observation transitions", () => {
     expect(definitionsNeeded(settled.state)).toEqual(["service"]);
   });
 
+  // Studio issue 603: definitions only an earlier instance answered are read again when demanded, even without a hint;
+  // another data directory empties them.
+  it("needs unconfirmed definitions again and empties them for another data directory", () => {
+    const observing = transitionObservation(opened(), "observeDefinitions");
+    const issued = beginDefinition(observing, "service", scope)!;
+    const settled = settleDefinition(issued.state, issued.receipt, scope, { ok: true, value: new Map([["docs", { id: "docs", enabled: true, cwd: "/fixture", command: "npm run docs" }]]) })!.state;
+    const confirmed = { ...settled, definitions: { ...settled.definitions, schedule: settled.definitions.service } };
+    expect(definitionsNeeded(confirmed)).toEqual([]);
+    const replaced = transitionObservation(confirmed, "replaced");
+    expect(definitionsNeeded(replaced)).toEqual(["schedule", "service"]);
+    const moved = transitionObservation(replaced, "moved");
+    expect([moved.definitions.service.value, moved.definitions.schedule.value]).toEqual([undefined, undefined]);
+  });
+
   it("admits a held nonempty definition for display but keeps actions stale until a fresh successor", () => {
     const observing = transitionObservation(opened(), "observeDefinitions");
     const issued = beginDefinition(observing, "service", scope)!;

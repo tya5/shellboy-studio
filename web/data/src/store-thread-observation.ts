@@ -36,7 +36,7 @@ export function initObservation(): ObservationState {
 }
 
 type ObservationEvent = "attach" | "release" | "pause" | "resume" | "observeDefinitions" | "releaseDefinitions"
-  | "invalidateReads" | "invalidateHistory" | "historyNotification" | "changed" | "disconnected" | "initiallyUnavailable" | "replaced";
+  | "invalidateReads" | "invalidateHistory" | "historyNotification" | "changed" | "disconnected" | "initiallyUnavailable" | "replaced" | "moved";
 
 export function transitionObservation(s: ObservationState, event: ObservationEvent): ObservationState {
   switch (event) {
@@ -59,6 +59,8 @@ export function transitionObservation(s: ObservationState, event: ObservationEve
     case "initiallyUnavailable": return { ...s, detail: { ...s.detail, stale: true } };
     // Definitions an earlier instance of the same data directory answered stay, unconfirmed, until this one's read (#603).
     case "replaced": return { ...s, definitions: { schedule: unconfirmedDefinitions(s.definitions.schedule), service: unconfirmedDefinitions(s.definitions.service) } };
+    // Another data directory's definitions are nothing of this one: they are empty until this owner's read (#603).
+    case "moved": return { ...s, definitions: { schedule: empty(true), service: empty(true) } };
   }
 }
 
@@ -143,7 +145,7 @@ export function settleDefinition(s: ObservationState, receipt: DefinitionReceipt
 }
 
 export function definitionsNeeded(s: ObservationState): DefinitionKind[] {
-  return DEFINITION_KINDS.filter(kind => !s.definitions[kind].value || s.definitions[kind].stale);
+  return DEFINITION_KINDS.filter(kind => !s.definitions[kind].value || s.definitions[kind].stale || s.definitions[kind].unconfirmed === true);
 }
 
 export function threadRefresh(s: ObservationState | undefined, history: boolean, work: boolean) {

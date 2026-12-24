@@ -1202,25 +1202,41 @@ export class ShellboyData {
   }
 
   private executionSelection = 0;
+  /**
+   * The selected Thread's execution image. Over a lost connection and a new instance of the same data directory the
+   * image stays, `unconfirmed`, until the selection's next frame replaces it; `subscribed` is false while no live socket
+   * carries the selection. Another data directory drops it (#603).
+   */
   private readonly selectedExecution = signal<{
     threadId: string;
     number: number;
     owned: boolean;
+    subscribed: boolean;
     execution?: import("./protocol").ThreadExecution;
+    unconfirmed?: true;
   } | undefined>();
   readonly execution = computed(() => this.selectedExecution.value);
 
   selectExecution(threadId: string | undefined, reselect = false): void {
     const current = this.selectedExecution.peek();
-    if (this.authorizeEachRead || (current?.threadId === threadId && (!reselect || current?.owned))) return;
+    if (this.authorizeEachRead || (current?.subscribed && current.threadId === threadId && (!reselect || current.owned))) return;
     const number = ++this.executionSelection;
-    this.selectedExecution.value = threadId ? { threadId, number, owned: true } : undefined;
+    // Only this tab's own image of the same Thread stays, unconfirmed, until the new selection's frame.
+    const kept = current && current.owned && current.threadId === threadId && current.execution ? { execution: current.execution, unconfirmed: true as const } : {};
+    this.selectedExecution.value = threadId ? { threadId, number, owned: true, subscribed: true, ...kept } : undefined;
     this.link.selectExecution(number, threadId ?? null);
   }
 
-  private invalidateExecution(): void {
+  /** The socket that carried the selection is gone: the image stays, unconfirmed, until a new selection's frame. */
+  private unsubscribeExecution(): void {
     const current = this.selectedExecution.peek();
-    if (current) this.selectedExecution.value = { ...current, execution: undefined };
+    if (current) this.selectedExecution.value = { ...current, subscribed: false, ...(current.execution && { unconfirmed: true as const }) };
+  }
+
+  /** The owner changed or the bridge resynchronized: the image stays, unconfirmed, until the selection's next frame. */
+  private unconfirmExecution(): void {
+    const current = this.selectedExecution.peek();
+    if (current?.execution) this.selectedExecution.value = { ...current, unconfirmed: true };
   }
 
   // ---- frames ----
@@ -1275,25 +1291,25 @@ export class ShellboyData {
         break;
       case "owner":
         batch(() => {
-          this.invalidateExecution();
+          this.unconfirmExecution();
           this.runLifecycle({ kind: "owner", frame: f });
         });
         break;
       case "resync":
         batch(() => {
-          this.invalidateExecution();
+          this.unconfirmExecution();
           this.runLifecycle({ kind: "resync" });
         });
         break;
       case "execution_selection": {
         const current = this.selectedExecution.peek();
-        if (current?.number === f.selection) this.selectedExecution.value = { threadId: current.threadId, number: current.number, owned: f.owned };
+        if (current?.number === f.selection) this.selectedExecution.value = { ...current, owned: f.owned };
         break;
       }
       case "execution": {
         const current = this.selectedExecution.peek();
         if (current?.number === f.selection && current.owned && (!f.execution || f.execution.thread_id === current.threadId)) {
-          this.selectedExecution.value = { ...current, execution: f.execution ?? undefined };
+          this.selectedExecution.value = { threadId: current.threadId, number: current.number, owned: current.owned, subscribed: current.subscribed, execution: f.execution ?? undefined };
         }
         break;
       }
@@ -1462,7 +1478,7 @@ export class ShellboyData {
         break;
       case "closed":
         batch(() => {
-          this.selectedExecution.value = undefined;
+          this.unsubscribeExecution();
           this.session.value = next.state;
           this.reads.clear();
           this.markSessionStale();
@@ -1489,8 +1505,9 @@ export class ShellboyData {
             this.activeThreadIdsSig.value = [];
             this.activePartial.value = false;
           }
-          if (replaced && !moved) this.markEntriesUnconfirmed();
           if (replaced) {
+            this.announceEntries(moved ? "moved" : "replaced");
+            this.announceExecution(moved);
             this.discardSessionPreviews("owner_restarted");
             this.requalifyOwnerIndex(moved);
           }
@@ -1522,11 +1539,23 @@ export class ShellboyData {
     }
   }
 
-  /** A new instance of the same data directory: the shown Work and definitions wait for its answer (#603). */
-  private markEntriesUnconfirmed(): void {
+  /**
+   * The owner's announcement reaches every Thread entry's holders (Work, services, schedules) as it reaches the page runs:
+   * "replaced" keeps their values, unconfirmed, until the new instance answers; "moved" empties them to be read (#603).
+   */
+  /** A new owner: the execution image stays, unconfirmed, for a new instance and goes for another data directory (#603). */
+  private announceExecution(moved: boolean): void {
+    const current = this.selectedExecution.peek();
+    if (!current?.execution) return;
+    const { execution: _old, unconfirmed: _mark, ...rest } = current;
+    this.selectedExecution.value = moved ? rest : { ...current, unconfirmed: true };
+  }
+
+  private announceEntries(identity: "replaced" | "moved"): void {
     for (const e of this.entries.values()) {
-      e.workState.value = markThreadWork(e.workState.peek(), "replaced");
-      e.observation.value = transitionObservation(e.observation.peek(), "replaced");
+      if (identity === "moved") this.retireWorkLabels(e);
+      e.workState.value = markThreadWork(e.workState.peek(), identity);
+      e.observation.value = transitionObservation(e.observation.peek(), identity);
     }
   }
 

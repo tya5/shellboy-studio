@@ -129,9 +129,9 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
     case "resync":
       return { kind: event.kind, state: { ...state, readEpoch } } as const;
     case "closed": {
-      // What the bridge said in hello (desktop, coreManagement, data directory...) stays as a whole until the next
-      // hello replaces it; a closed socket resets only what the connection itself reported (Studio issue 603).
-      const facts = { owner: { state: "unknown" } as const, locations: undefined, desktopDiagnostic: null, launcher: null,
+      // What the bridge said in hello (desktop, coreManagement, data directory...) and its last launcher state stay
+      // until the bridge says them again; a closed socket resets only what the connection itself reported (Studio issue 603).
+      const facts = { owner: { state: "unknown" } as const, locations: undefined, desktopDiagnostic: null,
         rescue: null, releaseNotice: null, startupStage: null, startupProgress: null };
       return { kind: "closed", state: { ...state, ...facts, readEpoch } } as const;
     }

@@ -1020,9 +1020,11 @@ export function UsageSummarySection({ t, summary, language, refreshFailed }: {
 
 function shellActionEntries(model: AppModel, executionId: string, command: string, requestStop: (target: { executionId: string; command: string }) => void) {
   const t=model.t.value;
+  // The entries keep their place while blocked; the status bar names a lost connection, so they carry no reason (#603).
+  const disabled=!model.canActOnShell(executionId)||undefined;
   return [
-    {key:"background",label:t("action.shellBackground"),icon:"action.shellBackground" as const,run:()=>void model.backgroundShell(executionId)},
-    {key:"stop",label:t("action.shellStop"),icon:"action.stop" as const,destructive:true,run:()=>requestStop({executionId,command})},
+    {key:"background",label:t("action.shellBackground"),icon:"action.shellBackground" as const,disabled,disabledReason:"",run:()=>void model.backgroundShell(executionId)},
+    {key:"stop",label:t("action.shellStop"),icon:"action.stop" as const,destructive:true,disabled,disabledReason:"",run:()=>requestStop({executionId,command})},
   ];
 }
 function ShellActionMenu({ model, executionId, command }: { model: AppModel; executionId: string; command: string }) {
@@ -1101,7 +1103,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
           ...(startedAt ? [property("started", t("details.started"), { kind: "time", iso: startedAt })] : []),
           ...(step?.cwd ? [property("cwd", t("details.directory"), { kind: "path", path: step.cwd })] : []),
         ] }} />
-        {model.canActOnShell(detail.id) ? <ShellActionMenu model={model} executionId={detail.id} command={shellCommand} /> : null}
+        {model.shellRunning(detail.id) ? <ShellActionMenu model={model} executionId={detail.id} command={shellCommand} /> : null}
       </> : null}
       <Output model={model} id={detail.id} command={command ?? ""} complete={step?.status === "completed" || step?.status === "failed" || step?.state === "exited"} boxed />
     </div>;
@@ -1356,7 +1358,7 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, owner
   const detail = handle?.detail.value.value;
   const work = selected ? model.work.value : threadWork({ read: handle?.work.value, shells, shellSummary: model.t.value("output.shellSummary"),
     savedMessageIds: model.acceptedSavedMessageIds(context), messageBodies: handle?.workBodies.value, connected: ownerReady,
-    modelStep: ownerReady && model.rowById.value.get(context.threadId)?.summary.activity === "awaiting_model" ? { model: detail?.model ?? undefined } : undefined });
+    modelStep: model.rowById.value.get(context.threadId)?.summary.activity === "awaiting_model" ? { model: detail?.model ?? undefined } : undefined });
   const modelStep = work.modelStep;
   const count = countFact(work.count);
   const state: SectionState = work.state;
@@ -1498,7 +1500,8 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
   }
   for (const row of card?.work.running ?? []) {
     const foreground = card?.shells.get(row.id)?.foreground;
-    const menu = live && model.canActOnShell(row.id) ? { label: t("action.shellMenu"), items: shellActionEntries(model, row.id, row.command ?? row.label, requestStop).map(({ key, ...entry }) => ({ id: key, ...entry })) } : undefined;
+    // Placed because the running row is shown; blocked by the connection or unconfirmed Work (#603).
+    const menu = live ? { label: t("action.shellMenu"), items: shellActionEntries(model, row.id, row.command ?? row.label, requestStop).map(({ key, ...entry }) => ({ id: key, ...entry })) } : undefined;
     rows.push({ family: "list", id: row.id, title: row.label, menu,
       mark: { kind: "execution", icon: "work.terminal", status: "running", command: row.command?.trim() !== row.label ? row.command : undefined,
         time: row.startedAt ? { kind: "elapsed", start: row.startedAt } : undefined,
@@ -1517,11 +1520,15 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
       control: executionId ? { kind: "icon", icon: "output.openDetails", label: t("panel.openExecution"), run: opener => { if (opener) open(executionId, opener); } } : undefined,
       target: live ? { kind: "open", open: opener => { if (!jumpQueued(row.id)) open(row.id, opener, "message"); } } : { kind: "none" } });
   }
+  // "Stop everything" is placed by its Run, which stays over a loss and a restart; the connection and unconfirmed Work
+  // or Run evidence block it, in the menu and at the send (#603).
+  const stopBlocked = model.workBlock() !== undefined;
   return { t, subject: "work", language: model.lang.value, clock: runtime.visible ? model.now : undefined, spec: {
     title: t("panel.liveWork"), count: card?.count, rows, state: card?.state ?? "loading",
     retry: sectionRetry(live && runtime.panelHandle ? () => runtime.panelHandle?.retryRead("work") : undefined, model.connection.value !== "connected"),
     headingAction: live && runId ? { kind: "menu", label: t("activity.runningActions"), items: [{ id: "stop-run", label: t("action.stopEverythingConfirm"), icon: "action.stop", destructive: true,
-      run: (opener: HTMLElement | null) => { if (opener) runtime.requestRunStop?.({ runId, opener }); } }] } : undefined,
+      ...(stopBlocked && { disabled: true, disabledReason: "" }),
+      run: (opener: HTMLElement | null) => { if (opener && model.workBlock() === undefined) runtime.requestRunStop?.({ runId, opener }); } }] } : undefined,
   } } as const;
 }
 

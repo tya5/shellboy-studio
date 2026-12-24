@@ -531,7 +531,8 @@ export class AppModel {
       const handle = this.handle.value;
       const connected = this.data.owner.value.state === "connected" && this.connection.value === "connected";
       const id = this.selectedId.value;
-      const modelStep = connected && id !== undefined && this.rowById.value.get(id)?.summary.activity === "awaiting_model"
+      // The model step is shown from the Thread's row, as before a loss; the connection blocks actions, not rows (#603).
+      const modelStep = id !== undefined && this.rowById.value.get(id)?.summary.activity === "awaiting_model"
         ? { model: handle?.detail.value.value?.model ?? undefined } : undefined;
       return threadWork({ read: handle?.work.value, shells: handle?.panelReads.shellRows.value ?? new Map(), shellSummary: this.t.value("output.shellSummary"),
         savedMessageIds: handle && this.acceptedSavedMessageIds(handle.context), messageBodies: handle?.workBodies.value, connected, modelStep });
@@ -1708,11 +1709,26 @@ export class AppModel {
   }
 
   async stopRun(runId: string): Promise<void> {
+    if (this.workBlock() !== undefined) return;
     this.report("action.stop", await this.ops.runStop(runId));
   }
 
+  /**
+   * Why the open Thread's running work cannot be acted on now (#603): the lost connection, or Work that only an earlier
+   * instance of the same data directory answered. The actions keep their place; this blocks them and their send.
+   */
+  workBlock(): "connection" | "unconfirmed" | undefined {
+    return this.connection.value !== "connected" ? "connection"
+      : this.handle.value?.work.value.unconfirmed || this.selectedExecution.value?.unconfirmed ? "unconfirmed" : undefined;
+  }
+
+  /** A shell is shown as running, so its menu has its place (#603); `canActOnShell` decides whether it may act. */
+  shellRunning(executionId: string): boolean {
+    return this.shellActivity.shellObservations.value.get(executionId)?.workState === "running";
+  }
+
   canActOnShell(executionId: string): boolean {
-    return this.connection.value === "connected" && this.shellActivity.shellObservations.value.get(executionId)?.workState === "running";
+    return this.workBlock() === undefined && this.shellRunning(executionId);
   }
 
   async backgroundShell(executionId: string): Promise<void> {

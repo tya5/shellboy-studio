@@ -292,7 +292,7 @@ describe("a run over a replaced instance", () => {
       reply({ ok: true, value: { page: { items: [1, 2] } } });
       await flush();
       expect(pages.state.value).toMatchObject({ items: [1, 2], stale: false });
-      t.drop(); t.open(); t.push({ t: "hello", bridge_version: "0.1.0", data_dir: "/other", owner: { state: "connected", info: { protocol_version: 5, instance_id: "elsewhere", capabilities: [] } } });
+      t.drop(); t.open(); t.push({ t: "hello", bridge_version: "0.1.0", data_dir: "/other", enrolled_owner: null, owner: { state: "connected", info: { protocol_version: 5, instance_id: "elsewhere", capabilities: [] } } });
       await flush();
       expect(pages.state.value.items).toEqual([]);
     } finally { release(); data.stop(); }

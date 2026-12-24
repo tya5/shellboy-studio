@@ -148,7 +148,8 @@ export function CoreSettingsView({ view, heading, exitOpener, opener, returnExit
       {feedback ? <Notice tone="bad">{feedback}</Notice> : null}
       {quit?.problem ? <Notice tone="bad">{"key" in quit.problem ? t(quit.problem.key) : quit.problem.reason}</Notice> : null}
       <div>{t("core.rule")}</div>
-      {allowed && !managed && (!lifecycle || lifecycle.phase === "external" || !!instance) && command ? <GuideCopy title={t("core.manualStart")} line={command} note={t("core.external")} copy={t("code.copy")} copied={t("code.copied")} failed={t("guide.copyFailed")} /> : null}
+      {/* Only the launcher's own word says a Core was started outside Studio; an absent launcher fact is unknown (Studio issue 603). */}
+      {allowed && !managed && (lifecycle?.phase === "external" || !!instance && !!lifecycle && ["stopped", "exited", "failed"].includes(lifecycle.phase)) && command ? <GuideCopy title={t("core.manualStart")} line={command} note={t("core.external")} copy={t("code.copy")} copied={t("code.copied")} failed={t("guide.copyFailed")} /> : null}
     {pending.length > 0 && <>
       <Section t={t} subject="core-status" spec={{ title: t("core.pendingShort"), state: SUBJECT_READY, rows:
         pending.map((field): ListRowSpec => ({ family: "list", id: field, title: field, mark: { kind: "icon", icon: "action.retry" }, target: { kind: "none" } })),

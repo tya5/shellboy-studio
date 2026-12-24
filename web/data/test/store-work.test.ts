@@ -24,6 +24,19 @@ describe("Work transitions", () => {
     expect(corePage(selectCoreScope(state, "core"), receipt, true, new Set(), 0, refused)).toEqual({ kind: "obsolete" });
   });
 
+  // Studio issue 603: Work only an earlier instance answered is read again when demanded, even without a hint.
+  it("reads unconfirmed Work when it is demanded, and empties Work for another data directory", () => {
+    const first = workDemand(initThreadWork(), true, true);
+    const begun = beginThreadWork(first.state, scope)!;
+    const settled = settleThreadWork(begun.state, begun.receipt, scope, { ok: true, value: { items: [message("kept")] } });
+    expect(settled.kind).toBe("accepted");
+    const released = workDemand((settled as { state: ReturnType<typeof initThreadWork> }).state, false, true).state;
+    const replaced = markThreadWork(released, "replaced");
+    expect(replaced.status).toMatchObject({ unconfirmed: true, stale: false });
+    expect(workDemand(replaced, true, true).request).toBe(true);
+    expect(markThreadWork(replaced, "moved").status).toMatchObject({ value: undefined, stale: true });
+  });
+
   it("retires held status success and refusal across last release and reattach", () => {
     const demand = workDemand(initThreadWork(), true, true);
     const held = beginThreadWork(demand.state, scope)!;

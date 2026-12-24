@@ -101,3 +101,25 @@ it("reuses an accepted snapshot on reopening until the owner answers", () => mou
     expect(host.textContent).not.toContain("Run Thread");
   } finally { f.t.onCall = undefined; }
 }, work));
+
+// Studio issue 603: the block about a Core started outside Studio neither appears nor goes because of a loss; only the
+// launcher's own word says "external", and an absent launcher fact is unknown.
+it.each([["managed", launcher("running", { instance_id: "i1" }), false], ["external", launcher("external"), true]] as const)(
+  "keeps the separately started Core block as it was over a lost connection and a restart (%s Core)", (_kind, lifecycle, shown) => mount(async (f, host, step) => {
+    const block = () => host.textContent?.includes(f.model.t.value("core.manualStart")) ?? false;
+    const states: boolean[] = [];
+    await step(() => f.t.push({ t: "launcher_state", state: lifecycle }));
+    states.push(block());
+    await step(() => f.t.drop());
+    states.push(block());
+    await step(() => { f.t.open(); f.t.push({ t: "hello", bridge_version: "fixture", owner: connected("i2"), desktop: true, core_management: true, data_dir: "/fixture path", enrolled_owner: null }); });
+    states.push(block());
+    await step(() => f.t.push({ t: "launcher_state", state: lifecycle.phase === "running" ? { ...lifecycle, instance_id: "i2" } : lifecycle }));
+    states.push(block());
+    expect(states).toEqual([shown, shown, shown, shown]);
+  }));
+
+it("never calls a Core started outside Studio before the launcher has said so", () => mount(async (f, host) => {
+  expect(f.data.launcher.value).toBeNull();
+  expect(host.textContent).not.toContain(f.model.t.value("core.manualStart"));
+}));

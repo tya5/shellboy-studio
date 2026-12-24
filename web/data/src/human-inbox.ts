@@ -373,7 +373,7 @@ export class HumanInbox implements PendingAdapter {
       if (page.value.items.some(duty => !duty.asked_by)) return { ok: false, error: { kind: "invalid_response", message: "named reply lacks its asking Thread" } };
       const header = "changeCursor" in page.value && typeof page.value.changeCursor === "string" ? page.value.changeCursor : undefined;
       return { ok: true, value: { page: page.value, header } };
-    }, { keep: true, rebinds: true });
+    }, { rebinds: true });
   }
   more(): Promise<void> {
     return this.closed ? Promise.resolve() : this.pages.more();

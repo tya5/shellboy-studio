@@ -47,11 +47,12 @@ export function workDemand(state: ThreadWorkState, active: boolean, readable: bo
   const retire = !active && refs === 0;
   const status = retire && state.status.loading ? { ...state.status, loading: false, stale: state.status.value !== undefined } : state.status;
   return { state: { ...state, refs, status, generation: state.generation + Number(retire) }, retire,
-    request: active && refs === 1 && readable && (!status.value || status.stale) };
+    request: active && refs === 1 && readable && (!status.value || status.stale || status.unconfirmed === true) };
 }
 
-export function markThreadWork(state: ThreadWorkState, event: "pause" | "hint" | "disconnected" | "replaced" | "close"): ThreadWorkState {
-  if (event === "close") return { ...state, status: emptyWork(true) };
+export function markThreadWork(state: ThreadWorkState, event: "pause" | "hint" | "disconnected" | "replaced" | "moved" | "close"): ThreadWorkState {
+  // Another data directory's Work is nothing of this one: it is empty until this owner's read (#603).
+  if (event === "close" || event === "moved") return { ...state, status: emptyWork(true) };
   // Rows an earlier instance of the same data directory answered stay, unconfirmed, until this one's read (#603).
   if (event === "replaced") return state.status.value === undefined ? state : { ...state, status: { ...state.status, unconfirmed: true } };
   if (event === "disconnected" && !state.status.value) return state;
