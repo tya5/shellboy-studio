@@ -16,7 +16,8 @@ export function ConnectionModelBinding({ readConnections, browse, t, label, savi
   const choice = readChoice();
   const hasConnections = readConnections().length > 0;
   const close = () => { open.value = false; };
-  // Its own save runs: only dimmed. No connection to choose from is the standing reason it names, also while saving.
+  // Its own save runs: the trigger is running. No connection to choose from is the standing reason it names, also while
+  // saving. The shared wait Notice stays until Studio issue 629 decides it.
   const state = saving ? running(t(ACTION_PENDING)) : undefined;
   const reason = hasConnections ? undefined : t("model.empty");
   return <><ModelChooser label={label} trigger={choice.connection && choice.model ? modelLabel(choice) : t("model.change")}
@@ -25,7 +26,7 @@ export function ConnectionModelBinding({ readConnections, browse, t, label, savi
     {open.value && <ModelCatalog readConnections={readConnections} browse={browse} readChoice={readChoice}
       t={t} onSelect={next => { close(); onSave(next); }} />}
     <Button variant="ghost" onClick={close}>{t("model.close")}</Button>
-  </ModelChooser>{reason && <Notice tone="advisory">{reason}</Notice>}</>;
+  </ModelChooser>{(saving || reason) && <Notice tone={saving ? "wait" : "advisory"}>{saving ? t(ACTION_PENDING) : reason}</Notice>}</>;
 }
 
 function ModelCatalog({ readConnections, browse, readChoice, t, onSelect }: {

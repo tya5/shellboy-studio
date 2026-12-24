@@ -1,5 +1,6 @@
 import { Heading } from "../heading-level";
 import { BlockedActionNotice } from "../components/Notice/BlockedActionNotice";
+import { Notice } from "../components/Notice";
 import { ByteSizeValue, ClockTimeValue, CountPhrase, CountValue, countFact, hiddenCount, StableValue, type CountFact } from "../components/StableValue";
 import { AnalyticsTable } from "./analytics-table";
 import { displayPath, Elapsed, formatProperty, instructionState, valueNote } from "./values";
@@ -163,8 +164,8 @@ function PropertyEditor({ editor, label, value, t, blockedBy }: { blockedBy?: st
   if (editor.kind === "copy") return <>{value}<CopyButton text={editor.text} label={editor.label} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></>;
   if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} browse={editor.browse} t={t} label={editor.chooserLabel} saving={editor.disabled} readChoice={editor.readChoice} onSave={editor.change} />;
   if (editor.kind === "config-effort") {
-    // Its own save runs: only dimmed, the words are the description (Studio issue 624).
-    return <div class="stack"><EffortControl label={label} value={editor.current} reset={editor.rejection}
+    // Its own save runs: the segments are running; the shared wait Notice stays until Studio issue 629 decides it.
+    return <div class="stack">{editor.disabled && <Notice tone="wait">{t(ACTION_PENDING)}</Notice>}<EffortControl label={label} value={editor.current} reset={editor.rejection}
       labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }}
       state={editor.disabled ? running(t(ACTION_PENDING)) : undefined} onSelect={editor.change} onCommit={editor.change} /></div>;
   }
