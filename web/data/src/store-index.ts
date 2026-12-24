@@ -66,12 +66,14 @@ export function projectRows(ids: readonly string[], shape: readonly RowShape[] |
  * What a list publishes about one of its rows: the facts that place it in the sidebar tree (Studio issue 593).
  * A row's other content is read by key, so a content-only commit leaves the published membership unchanged.
  */
-export type ListedMember = RowShape & Pick<ThreadSummary, "awaiting_named_count">;
-export function listedMember({ thread_id, has_children, parent_thread_id, archived_at, awaiting_named_count }: ThreadSummary): ListedMember {
-  return { thread_id, has_children, parent_thread_id, archived_at, awaiting_named_count };
+/** `pinTag`: the row's own `pin` tag, which places it before the first pin set of a filter (Studio issue 587). */
+export type ListedMember = RowShape & Pick<ThreadSummary, "awaiting_named_count"> & { pinTag?: true };
+export function listedMember({ thread_id, has_children, parent_thread_id, archived_at, awaiting_named_count, tags }: ThreadSummary): ListedMember {
+  return { thread_id, has_children, parent_thread_id, archived_at, awaiting_named_count, ...(tags?.includes("pin") && { pinTag: true as const }) };
 }
 const sameMember = (a: ListedMember, b: ListedMember) => a.thread_id === b.thread_id && a.has_children === b.has_children
-  && a.parent_thread_id === b.parent_thread_id && a.archived_at === b.archived_at && a.awaiting_named_count === b.awaiting_named_count;
+  && a.parent_thread_id === b.parent_thread_id && a.archived_at === b.archived_at && a.awaiting_named_count === b.awaiting_named_count
+  && a.pinTag === b.pinTag;
 export function sameMembers(a: readonly ListedMember[] | undefined, b: readonly ListedMember[] | undefined): boolean {
   return a === b || !!a && !!b && a.length === b.length && a.every((member, index) => sameMember(member, b[index]!));
 }
@@ -121,9 +123,10 @@ export function startList(cut: Cut<IndexValue> | undefined, filter: Readonly<Lis
   return { sameScope, append, limit: append !== undefined || !sameScope ? 1 : (cut?.depth ?? 1) + Number(intent === "replan") };
 }
 
-export function nextListPage(receipt: CutReceipt, scope: CutScope, seen: ReadonlySet<string>, out: Outcome<Page<ThreadSummary>>) {
+/** `keepsHint`: a change during the read neither discards nor replaces it; it is accepted with its older hint (Studio issue 587). */
+export function nextListPage(receipt: CutReceipt, scope: CutScope, seen: ReadonlySet<string>, out: Outcome<Page<ThreadSummary>>, keepsHint = false) {
   if (!currentCut(receipt, scope)) return { kind: "obsolete" } as const;
-  if (receipt.hint !== scope.hint) return { kind: "superseded" } as const;
+  if (!keepsHint && receipt.hint !== scope.hint) return { kind: "superseded" } as const;
   if (!out.ok) return out.error.kind === "cancelled" ? { kind: "cancelled" } as const : { kind: "refused", error: out.error } as const;
   const cursor = out.value.next_cursor;
   if (cursor !== undefined && seen.has(cursor)) return {
@@ -227,7 +230,8 @@ export const sameRow = (a: ThreadSummary | undefined, b: ThreadSummary | undefin
  * Full text, the awaiting probe and the derived state are not fields of the row, so such a list is read again.
  */
 export function rowDecidesMembership(args: Omit<ThreadListArgs, "parent">): boolean {
-  return !args.query && !args.awaiting && !args.state && !args.thread_ids && (!args.order || args.order === "created");
+  // A roots list: only Core knows who is top-level, so no row is placed in it (Studio issue 587).
+  return !args.query && !args.awaiting && !args.state && !args.thread_ids && !args.roots && (!args.order || args.order === "created");
 }
 
 /** The list's own predicate, from the arguments its request sends; `parent` is a child page's parent. */
@@ -240,7 +244,7 @@ export function listAdmits(args: Omit<ThreadListArgs, "parent">, row: ThreadSumm
 }
 
 /** Core's `order: created`: newest `created_at` first, then the larger ID; rows without `created_at` last. */
-function sortsBefore(a: Pick<ThreadSummary, "thread_id" | "created_at">, b: Pick<ThreadSummary, "thread_id" | "created_at">): boolean {
+export function sortsBefore(a: Pick<ThreadSummary, "thread_id" | "created_at">, b: Pick<ThreadSummary, "thread_id" | "created_at">): boolean {
   const left = a.created_at ?? null, right = b.created_at ?? null;
   if (left !== right) return right === null || (left !== null && left > right);
   return a.thread_id > b.thread_id;

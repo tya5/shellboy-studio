@@ -12,7 +12,7 @@ import { OwnerBinding, type BoundThread, type OwnerAvailability, type OwnerConte
 import { EMPTY_WORK_BODIES, beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, projectCoreWork, retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type CoreWorkState, type WorkReceipt, type WorkScope } from "./store-work";
 export { coreWorkKey } from "./store-work";
 import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, commitSavedSettings, currentDetail, definitionsNeeded, initObservation, qualifyObservedSettings, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope, type ObservationState, type SavedThreadSettings } from "./store-thread-observation";
-import { INDEX_RETENTION_REFUSAL, applyCommittedRows as commitRows, listedMember, sameMembers, type ListedMember, rowDecidesMembership, sameRow, type CutExact, admitsChildTotals, settleChildTotals, admitsRow, admitsDisplayRow, exactFacts, nextListPage, observeCut, projectRows, rowShape, qualifiedRows, qualifiesBoundary, settleDisplayedObservation, sameListFilter, settleCut, startList, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type RowFence, type RowProof, type PagedState, type PendingMember, type ThreadListState, type IndexValue, type IndexPage } from "./store-index";
+import { INDEX_RETENTION_REFUSAL, applyCommittedRows as commitRows, listedMember, sameMembers, type ListedMember, rowDecidesMembership, sameRow, type CutExact, admitsChildTotals, settleChildTotals, admitsRow, admitsDisplayRow, exactFacts, nextListPage, observeCut, projectRows, rowShape, qualifiedRows, qualifiesBoundary, settleDisplayedObservation, sortsBefore, sameListFilter, settleCut, startList, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type RowFence, type RowProof, type PagedState, type PendingMember, type ThreadListState, type IndexValue, type IndexPage } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
 export { MAX_WATCHED_THREADS, type OwnerView } from "./store-session";
@@ -45,8 +45,6 @@ import type { Transport } from "./transport";
 
 /** Default page size for list reads (the owner's own maximum applies). */
 export const PAGE_LIMIT = 50;
-/** Thread list rows held, however many exist; past this, a search finds the rest. */
-export const MAX_LIST_ROWS = 1000;
 /** The owner reads `history.window` (Shellboy #268). With it, history is read by position and never walked. */
 export const CAPABILITY_HISTORY_WINDOW = "history.window";
 export const CAPABILITY_HISTORY_WINDOW_PLACEMENT = "history.window.placement";
@@ -95,6 +93,8 @@ export interface ListMembership extends Pick<PagedState<string>, "nextCursor" | 
   /** The accepted members in list order; undefined until a read is accepted. */
   members?: readonly ListedMember[];
   filter?: Readonly<ListFilter>;
+  /** The read reached the list's end (Studio issue 587: Archive answers the first Thread only after a complete, empty All). */
+  complete?: boolean;
 }
 export interface ChildMembership extends Omit<ChildPageState, "rows" | "items"> { rows: readonly ListedMember[] }
 
@@ -541,16 +541,16 @@ export class ShellboyData {
       return last = same ? last : next;
     });
   })();
-  private readonly listPages: ListPages = this.makeListPages(this.listSig, listArgs);
+  private readonly listPages: ListPages = this.makeListPages(this.listSig, filter => listArgs(filter, this.treeList && !flatList(filter)));
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
-  private readonly archivePages: ListPages = this.makeListPages(signal(emptyPaged()), filter => listArgs({ ...filter, archived: "only" }));
+  private readonly archivePages: ListPages = this.makeListPages(signal(emptyPaged()), filter => listArgs({ ...filter, archived: "only" }, this.treeList && !flatList(filter)));
   private readonly retainedRows: RetainedMap<string, RetainedThreadRow>;
   /** Rows a by-ID read is in flight for: a list baseline shares it (one read positions every list holding the row). */
   private readonly exactReads = new Map<string, { epoch: number; generation: number }>();
   private listCacheWatch?: () => void;
   private readonly threadRowsSig = signal<ReadonlyMap<string, ThreadSummary>>(new Map());
   private readonly pinnedCut = signal<ThreadListState>(emptyPaged());
-  private readonly pinnedPages = this.makeListPages(this.pinnedCut, filter => listArgs({ ...filter, archived: "exclude", tags: [...(filter.tags ?? []), "pin"] }));
+  private readonly pinnedPages = this.makeListPages(this.pinnedCut, filter => listArgs({ ...filter, archived: "exclude", tags: [...(filter.tags ?? []), "pin"] }, false));
   private activeFlight?: { cancel: Cancel; pages: { page: ActivePage; charge: ReadCharge }[]; size: number; through: number; unfenced: boolean };
   private activeAt?: number;
   /** The summary chain (Studio issue 593): every change page from `from` through `at` was seen in this epoch and generation. */
@@ -626,15 +626,20 @@ export class ShellboyData {
   readonly invalidFrames: ReadonlySignal<{ count: number; last: string | undefined }>;
   /** Last `error` frame from the bridge (e.g. an invalid watch). */
   readonly bridgeError: ReadonlySignal<{ code: string; message: string } | undefined>;
-  readonly threadList: ReadonlySignal<PagedState<ThreadSummary> & Pick<ThreadListState, "filter">>;
+  readonly threadList: ReadonlySignal<PagedState<ThreadSummary> & Pick<ThreadListState, "filter" | "complete">>;
   readonly threadRows: ReadonlySignal<ReadonlyMap<string, ThreadSummary>>;
   readonly pinnedThreads: ReadonlySignal<readonly ThreadSummary[]>;
   readonly listThreadIds: ReadonlySignal<readonly string[]>;
   readonly threadListMeta: ReadonlySignal<Omit<ThreadListState, "items" | "continuation"> & Pick<PagedState<string>, "nextCursor">>;
   readonly pinnedThreadIds: ReadonlySignal<readonly string[]>;
+  /**
+   * A pin set for the current filter has been accepted, or the owner has no pins (no `thread.tags`); a filter
+   * change retires it (Studio issue 587).
+   */
+  readonly pinSetAccepted: ReadonlySignal<boolean>;
   readonly pinnedError: ReadonlySignal<OpError | undefined>;
   /** Archived Threads for the sidebar's Archive band (`thread.list` with `archived: "only"`). */
-  readonly archivedList: ReadonlySignal<PagedState<ThreadSummary> & Pick<ThreadListState, "filter">>;
+  readonly archivedList: ReadonlySignal<PagedState<ThreadSummary> & Pick<ThreadListState, "filter" | "complete">>;
   readonly archivedThreadIds: ReadonlySignal<readonly string[]>;
   /** The main list as the sidebar places it: membership and read state, unchanged by row content (Studio issue 593). */
   readonly listMembership: ReadonlySignal<ListMembership>;
@@ -650,6 +655,8 @@ export class ShellboyData {
   readonly retainedBudget: RetainedBudget;
   readonly reads: ReadCache;
   private readonly authorizeEachRead: boolean;
+  /** The sidebar is a tree whose top-level rows are the roots read; a flat-only route reads the plain list. */
+  private readonly treeList: boolean;
 
   constructor(options: DataOptions) {
     this.ownerContext = options.ownerContext;
@@ -660,6 +667,7 @@ export class ShellboyData {
       : this.ownerContext.endpoint.replace(/\/ws$/, `/rescue-ws/${encodeURIComponent(options.rescueSession)}`);
     const transport = options.connect(endpoint);
     this.authorizeEachRead = transport.authorizeEachRead === true;
+    this.treeList = transport.flatThreadList !== true;
     this.retainedBudget = options.retainedBudget;
     this.coreWorkCache = new RetainedMap(this.retainedBudget, undefined, true);
     this.reads = new ReadCache(this.retainedBudget, (scope, invalidate) => {
@@ -709,8 +717,8 @@ export class ShellboyData {
     this.threadList = computed(() => ({ ...rowsOf(this.listSig.value), action: this.listPages.action.value.action, actionBusy: this.listPages.action.value.busy }));
     this.archivedList = computed(() => ({ ...rowsOf(this.archivePages.state.value), action: this.archivePages.action.value.action, actionBusy: this.archivePages.action.value.busy }));
     this.archivedThreadIds = computed(() => this.archivePages.state.value.items);
-    const membership = ({ acceptedRows, nextCursor, loaded, loading, emptyAllowed, action, actionBusy, error, filter }: ShellboyData["threadList"]["value"]): ListMembership =>
-      ({ members: acceptedRows?.map(listedMember), nextCursor, loaded, loading, emptyAllowed, action, actionBusy, error, filter });
+    const membership = ({ acceptedRows, nextCursor, loaded, loading, emptyAllowed, action, actionBusy, error, filter, complete }: ShellboyData["threadList"]["value"]): ListMembership =>
+      ({ members: acceptedRows?.map(listedMember), nextCursor, loaded, loading, emptyAllowed, action, actionBusy, error, filter, complete });
     this.listMembership = stableComputed(() => membership(this.threadList.value), sameView);
     this.archiveMembership = stableComputed(() => membership(this.archivedList.value), sameView);
     this.threadRows = this.threadRowsSig;
@@ -731,6 +739,9 @@ export class ShellboyData {
       for (const [key, page] of this.childLists.value) add(key, page.rows);
       return index;
     });
+    // An owner without `thread.tags` (every enrolled one) has no pins: an accepted, empty set.
+    this.pinSetAccepted = computed(() => this.pinnedCut.value.loaded === true
+      || this.owner.value.state === "connected" && !this.capabilities.value.includes(CAPABILITY_THREAD_TAGS));
     this.pinnedError = computed(() => this.pinnedCut.value.error);
     this.activeThreadIds = this.activeThreadIdsSig;
     this.heldThreadIds = this.heldThreadIdsSig;
@@ -1076,7 +1087,11 @@ export class ShellboyData {
   loadMoreThreads(): Promise<void> { return this.readThreadListAction("main", "more"); }
   loadMoreArchived(): Promise<void> { return this.readThreadListAction("archive", "more"); }
 
-  readThreadListAction(band: "main" | "archive", action: "more" | "retry" | "refresh"): Promise<void> {
+  /** A band's own action; the pin set is one read, so its only action is Retry (Studio issue 587). */
+  readThreadListAction(band: "main" | "archive", action: "more" | "retry" | "refresh"): Promise<void>;
+  readThreadListAction(band: "pinned", action: "retry"): Promise<void>;
+  readThreadListAction(band: "main" | "archive" | "pinned", action: "more" | "retry" | "refresh"): Promise<void> {
+    if (band === "pinned") return this.readPinned(() => {});
     return this.readList(band === "main" ? this.listPages : this.archivePages, () => {}, action).then(() => {});
   }
 
@@ -2211,7 +2226,9 @@ export class ShellboyData {
    * once, which positions them and applies the rows read (Studio issue 593); until then an image defers to such a read.
    */
   private qualifySummaryBaseline(target: ListPages, value: IndexValue, ids: Iterable<string>, epoch: number, generation: number): void {
-    if (!value.filter || !this.rowDecided(target, value.filter) || !this.canUseSummaryImages()) return;
+    // A roots list places no row, but its rows are replaced where they are when no Thread's place changed, which
+    // needs their held rows current (Studio issue 587).
+    if (!value.filter || !(this.rowDecided(target, value.filter) || target.args(value.filter).roots) || !this.canUseSummaryImages()) return;
     const unpositioned = [...ids].filter(id => !this.heldPosition(value.exactRows?.get(id)?.receipt)?.current);
     void this.refreshExactRows(unpositioned, epoch, () => this.listFactGeneration === generation && target.machine.state.cut?.value.filter === value.filter, true);
   }
@@ -2287,6 +2304,9 @@ export class ShellboyData {
     const applied = new Set<string>();
     let totals: Set<string> | "all" = new Set();
     let awaiting = false;
+    // A roots list is not read again when no Thread's place changed (Studio issue 587): every key's held row is
+    // current, at or before the page's start, and has the image's parent and archive state.
+    let placesKept = true;
     for (const id of ids) {
       const image = page.rows!.get(id);
       const prior = this.retainedRows.peek(id);
@@ -2296,9 +2316,11 @@ export class ShellboyData {
       if (image && held?.current && held.at <= page.since) {
         totals = touchedTotals(totals, prior?.row, image.row);
         awaiting ||= touchesAwaiting(prior?.row, image.row);
+        placesKept &&= keepsPlace(prior?.row, image.row);
       } else {
         totals = "all";
         awaiting = true;
+        placesKept = false;
       }
       if (!image || prior !== undefined && !held?.current) continue;
       applied.add(id);
@@ -2314,7 +2336,7 @@ export class ShellboyData {
       const pins = ids.map(id => this.retainedRows.pin(id));
       try {
         for (const target of this.indexEntries()) {
-          const outcome = this.editCut(target, rows, "image");
+          const outcome = this.editCut(target, rows, "image", placesKept);
           if (outcome === "refused") {
             this.refuseListCharge(target);
             refused.add(target);
@@ -2344,11 +2366,15 @@ export class ShellboyData {
    * a list one row cannot decide. Rows read by ID leave a cut of another filter or owner to the read in flight,
    * which takes them by position when it is accepted.
    */
-  private editCut(target: ListPages, facts: ReadonlyMap<string, CutExact | undefined>, source: "image" | "read"): { deferred: string[] } | "reread" | "refused" | undefined {
+  private editCut(target: ListPages, facts: ReadonlyMap<string, CutExact | undefined>, source: "image" | "read", placesKept = false): { deferred: string[] } | "reread" | "refused" | undefined {
     const filter = this.indexFilter(target.state, target.parent);
-    if (!this.canUseSummaryImages() || !filter || !this.rowDecided(target, filter)) return;
-    const epoch = this.readQualificationEpoch;
+    if (!this.canUseSummaryImages() || !filter) return;
     const args = target.args(filter);
+    // A roots list places no row (only Core knows who is top-level); when no key moved, its listed rows are
+    // replaced where they are and the list is not read again (Studio issue 587).
+    const roots = !!args.roots && source === "image" && placesKept;
+    if (!roots && !this.rowDecided(target, filter)) return;
+    const epoch = this.readQualificationEpoch;
     let answer: { deferred: string[] } | "reread" | "refused" | undefined = "reread";
     const prepare = (cut: IndexValue) => {
       if (!sameListFilter(cut.filter, filter) || (cut.ownerEpoch ?? 0) < this.indexOwnerEpoch) {
@@ -2356,7 +2382,9 @@ export class ShellboyData {
         return;
       }
       if (source === "image" && cut.boundary && (cut.boundary.epoch !== epoch || cut.boundary.hint !== target.hint.peek())) return;
-      const next = commitRows(cut, args, target.parent?.threadId, facts, source === "read");
+      // In a roots list no key moved: each listed row is replaced where it is, its place being the one Core gave it.
+      const listed = roots ? new Map([...facts].filter(([id]) => cut.items.includes(id))) : facts;
+      const next = commitRows(cut, args, target.parent?.threadId, listed, source === "read" || roots);
       if (next.kind === "reread") return;
       answer = { deferred: next.deferred };
       if (!next.value) return;
@@ -2436,8 +2464,10 @@ export class ShellboyData {
   private async readPinned(onSent: () => void): Promise<void> {
     const filter = this.bandFilter();
     if (!filter || !this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) return;
+    // The pin set is one read over its pages; a change during it does not replace it, one read follows (Studio issue 587).
+    const prior = this.pinnedPages.machine.state.cut?.value.filter;
     await this.pinnedPages.machine.request("hint", (cancel, accepted) => this.loadPinned(onSent, filter, cancel, accepted),
-      { replace: true, newScope: this.pinnedPages.machine.state.mode.attachment === "retired", available: true });
+      { replace: !sameListFilter(prior, filter), newScope: this.pinnedPages.machine.state.mode.attachment === "retired", available: true });
   }
 
   private async loadPinned(onSent: () => void, filter: Readonly<ListFilter>, cancel: Cancel,
@@ -2458,7 +2488,7 @@ export class ShellboyData {
         pages.push(contribution);
         const out = await this.operations.threadList({ ...args, ...(cursor ? { cursor } : {}) }, { onSent, cancel, retain: { scope: LIST_READ_SCOPE, lease } });
         const page = nextListPage(receipt, { epoch: this.readQualificationEpoch,
-          hint: this.pinnedPages.hint.peek(), filter: this.bandFilter(), leased: !cancel.cancelled }, seen, out);
+          hint: this.pinnedPages.hint.peek(), filter: this.bandFilter(), leased: !cancel.cancelled }, seen, out, true);
         if (page.kind !== "page") return page.kind === "refused" ? { kind: "failed", error: page.error } : { kind: "cancelled" };
         cursor = page.cursor;
         depth++;
@@ -2539,10 +2569,12 @@ export class ShellboyData {
     const life = target.machine.state, prior = life.cut;
     const sameScope = sameListFilter(prior?.value.filter, filter);
     const intent = action === "more" ? "extend" : action ? "reconcile" : "hint";
+    // A roots list's read of the same filter is not replaced by a change: it finishes, then one read follows (Studio issue 587).
+    const keeps = !!target.args(filter).roots && sameScope;
     return target.machine.request(intent, (cancel, cut, replanning) => {
       const plan = startList(cut, filter, replanning ? "replan" : intent === "extend" ? "more" : "prefix");
       return this.loadList(target, onSent, filter, applied, plan, cancel, cut, intent === "extend");
-    }, { replace: !action, newScope: life.mode.attachment === "retired" || !sameScope, available: true, warm: !action,
+    }, { replace: !action && !keeps, newScope: life.mode.attachment === "retired" || !sameScope, available: true, warm: !action,
       action, admits: action ? state => {
         const projected = this.indexAction(state, !!target.parent, applied(), target.hint.peek());
         return !projected.busy && projected.action === action;
@@ -2561,24 +2593,35 @@ export class ShellboyData {
     const observation = this.beginIndexCut(epoch, generation, cancel);
     let cursor = append, depth = 0;
     const seen = new Set<string>();
+    // A roots list (Studio issue 587): Core examines a window of Threads per request, so a reply may be short or
+    // empty and still carry a cursor. One read goes on until it has a page of rows (first read, Show more) or has
+    // reached the last row shown before (a reread), or the cursor ends, and is accepted in one step.
+    const roots = !!target.args(filter).roots;
+    const end = roots && sameScope && !append ? previous.end : undefined;
+    const shown = end ? previous.items.length : 0;
+    let rows = 0, reached = false;
     try {
-      for (; depth < limit; depth++) {
+      for (; roots ? !reached : depth < limit; depth++) {
         if (cursor !== undefined) seen.add(cursor);
         const lease = new ReadLease(true);
         const contribution = { rows: [] as readonly ThreadSummary[], lease };
         pages.push(contribution);
-        const args = { ...target.args(filter), ...(cursor ? { cursor } : {}) };
+        // A reread asks for as many rows as shown rows are still missing, so it does not lengthen the list each time.
+        const want = roots ? Math.min(PAGE_LIMIT, Math.max(1, (end ? shown : PAGE_LIMIT) - rows)) : undefined;
+        const args = { ...target.args(filter), ...(want !== undefined && { limit: want }), ...(cursor ? { cursor } : {}) };
         const read = { onSent, cancel, retain: { scope: LIST_READ_SCOPE, lease } };
         const out = await (target.parent ? this.operations.childList(target.parent, args, read) : this.operations.threadList(args, read));
 
         const attached = !target.parent || this.childPages.get(target.key!) === target;
         const page = nextListPage(receipt, { epoch: this.readQualificationEpoch,
-          hint: target.hint.peek(), filter: applied(), leased: this.listRefs > 0 && attached && !cancel.cancelled }, seen, out);
+          hint: target.hint.peek(), filter: applied(), leased: this.listRefs > 0 && attached && !cancel.cancelled }, seen, out, roots);
         if (page.kind === "superseded" && extending) return { kind: "replan" };
         if (page.kind !== "page") return page.kind === "refused" ? { kind: "failed", error: page.error } : { kind: "cancelled" };
         cursor = page.cursor;
         contribution.rows = page.rows;
         this.collectIndexPage(observation.cut, page.rows);
+        rows += page.rows.length;
+        reached = end ? page.rows.some(row => row.thread_id === end.thread_id || sortsBefore(end, row)) : rows >= PAGE_LIMIT;
         if (cursor === undefined) { depth++; break; }
       }
       const qualified = !observation.cut.disqualified && qualifiedRows(observation.cut.members);
@@ -2764,6 +2807,11 @@ export class ShellboyData {
 
 }
 
+/** A row change that moves no Thread in a roots list: the same parent and archive state (Studio issue 587). */
+function keepsPlace(prior: ThreadSummary | undefined, row: ThreadSummary | undefined): boolean {
+  return !!prior && !!row && prior.parent_thread_id === row.parent_thread_id && !!prior.archived_at === !!row.archived_at;
+}
+
 /** A row change that can change who awaits a human or where the mark sits (Studio issue 593). */
 function touchesAwaiting(prior: ThreadSummary | undefined, row: ThreadSummary | undefined): boolean {
   return !prior || !row || prior.awaiting_named_count !== row.awaiting_named_count
@@ -2788,8 +2836,17 @@ function canLoadMore(pages: ListPages): boolean {
   return cur.continuation !== undefined;
 }
 
-function listArgs(filter: ListFilter): ListQuery {
+/**
+ * A filter or search shows the owner's results flat; otherwise the sidebar is a tree whose top-level
+ * rows are the roots read (Studio issue 587).
+ */
+export function flatList(filter: ListFilter | undefined): boolean {
+  return !!(filter?.query || filter?.cwd || filter?.tags?.length || filter?.awaiting || (filter?.archived && filter.archived !== "exclude"));
+}
+
+function listArgs(filter: ListFilter, roots: boolean): ListQuery {
   return {
+    ...(roots ? { roots: true } : {}),
     ...(filter.query !== undefined ? { query: filter.query } : {}),
     ...(filter.archived !== undefined ? { archived: filter.archived } : {}),
     ...(filter.awaiting !== undefined ? { awaiting: filter.awaiting } : {}),

@@ -50,6 +50,7 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
   const abort = (id: number) => { reads.get(id)?.abort(); reads.delete(id); };
   return {
     authorizeEachRead: true,
+    flatThreadList: true,
     start(handlers) {
       sink = handlers;
       unwatchDenial = request.watchDenial?.(owner => { if (owner === endpoint && sink === handlers) denied(); });

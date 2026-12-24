@@ -86,6 +86,7 @@
   {"command": "thread.fork", "args": {"thread_id": "a", "node_id": "n"}},
   {"command": "thread.get", "args": {"thread_id": "lead"}},
   {"command": "thread.list", "args": {"order": "created", "limit": 50}},
+  {"command": "thread.list", "args": {"roots": true, "order": "created", "limit": 50}},
   {"command": "thread.list", "args": {"parent": "parent", "archived": "exclude", "count_only": true}},
   {"command": "thread.list", "args": {"include_availability": true, "thread_ids": ["missing"]}},
   {"command": "thread.prune", "args": {"thread_id": "trim-target", "preview_marker": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},

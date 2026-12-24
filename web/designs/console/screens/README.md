@@ -111,7 +111,7 @@ Pending detail displays a local Cancel refusal directly; an RPC failure retains 
 Search and filter controls sit above the `.side-list`. Filters include Awaiting you
 and, when supported, directory and tag choices; active filters appear as removable
 chips. Awaiting you flattens the list and hides Pinned and Archived bands while it
-is active. Pinned and All start expanded; Archived starts collapsed. An accepted live pin appears once, in Pinned only, even if a parent page also contains it. All preserves the relative creation order of the remaining rows.
+is active. Pinned and All start expanded; Archived starts collapsed. An accepted live pin appears once, in Pinned only, even if a parent page also contains it. All's top-level rows are the roots read (`roots: true`), so a child shows only under its parent and a child of a pinned parent is never in All (#587). All preserves the relative creation order of the remaining rows.
 
 ### Section read states (#202)
 
@@ -174,7 +174,7 @@ still change the range normally.
 
 ## Thread child paging (#259)
 
-All, Pins, and Archive each build a separate tree from that band's accepted parent-scoped `thread.list` pages. Sidebar expansion demand is derived from the same visible preorder rows used to render; closed bands and descendants hidden by a collapsed ancestor do not own reads. Handles reconcile by `(band, parent)` so unchanged visible branches retain their accepted prefix and leases. Core's `has_children` is scoped by each list's archive mode; it controls an uncounted fold until descendant count evidence arrives.
+All, Pins, and Archive each build a separate tree from that band's accepted top-level read (the roots read for All and Archive, the pin read for Pins) and its accepted parent-scoped `thread.list` pages. Sidebar expansion demand is derived from the same visible preorder rows used to render; closed bands and descendants hidden by a collapsed ancestor do not own reads. Handles reconcile by `(band, parent)` so unchanged visible branches retain their accepted prefix and leases. Core's `has_children` is scoped by each list's archive mode; it controls an uncounted fold until descendant count evidence arrives.
 
 A parent continuation appears after the last visible row in its branch as a `role=treeitem` at the direct-child level. It participates in SidebarTree's roving focus and arrow-key model; it is not a separate tabbable control beneath the tree.
 

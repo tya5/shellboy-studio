@@ -25,7 +25,8 @@ import { observeThreadAnalytics } from "./thread-analytics";
 import { bindRouteTools } from "./route-tools";
 import { seedUnreadMarkers, isUnread, markUnread } from "./sidebar-unread";
 import type { UnreadPreferences } from "./prefs";
-import { firstSidebarThread } from "./sidebar";
+import { firstSidebarThread, threadAncestry } from "./sidebar";
+import { listedMember, sameMembers, type ListedMember } from "../../data/src/store-index";
 import { captureConversationInput, createConversationIdentity, type ConversationSemanticInput } from "./conversation-input";
 import {localSendAdmission} from "./local-send-admission";
 import { ownSendPresentation } from "./own-send-presentation";
@@ -257,10 +258,21 @@ export class AppModel {
 
   /** The Thread the conversation shows: from the route, else the last one, else the sidebar's first. */
   readonly selectedThreadContext = computed(() => {
-    const id = selectedThread(this.selection.value) ?? firstSidebarThread(this.source);
+    const id = selectedThread(this.selection.value) ?? firstSidebarThread(this.source) ?? undefined;
     return id === undefined ? undefined : this.source.threadContext(id);
   });
+  /** No Thread is chosen yet and the sidebar cannot answer its first one yet (Studio issue 587): the main area loads. */
+  readonly firstThreadPending = computed(() => selectedThread(this.selection.value) === undefined && firstSidebarThread(this.source) === undefined);
   readonly selectedId = computed(() => this.selectedThreadContext.value?.threadId);
+  /** The selected Thread's row and its ancestors in the row cache, nearest first: the sidebar's reveal (Studio issue 587). */
+  // Membership only, so a content commit of an ancestor does not publish a new ancestry (Studio issue 593).
+  readonly selectedAncestry: ReadonlySignal<readonly ListedMember[]> = (() => {
+    let last: readonly ListedMember[] = [];
+    return computed(() => {
+      const next = threadAncestry(this.selectedId.value, id => this.data.threadRows.value.get(id)).map(listedMember);
+      return last = sameMembers(last, next) ? last : next;
+    });
+  })();
   executionFor(threadId: string) {
     const selection = this.source.execution.value;
     return selection?.owned && selection.threadId === threadId ? selection : undefined;
@@ -944,7 +956,7 @@ export class AppModel {
       this.sendState.value = { kind: "idle" };
     }
     if (!active || !deleted.has(active)) return;
-    const fallback = untracked(() => firstSidebarThread(this.data, deleted));
+    const fallback = untracked(() => firstSidebarThread(this.data, deleted) ?? undefined);
     const next = deleteSelection(this.selection.peek(), active, deleted, fallback)!;
     this.selection.value = next.state;
     if (next.route) this.navigate(next.route);

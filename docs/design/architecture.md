@@ -361,12 +361,18 @@ Views below are data-layer view models; their layout belongs to presentation.
   lists once. Lists with full text, the awaiting probe or a derived state, and owners
   read without images, reconcile on each change. Pending request rows reconcile
   independently. Each list
-  publishes its membership (ID, parent, children, archive and awaiting facts, plus
+  publishes its membership (ID, parent, children, archive, pin tag and awaiting facts, plus
   read state) as a value that keeps its object while only row content changes; the
   sidebar surface reads membership only, and each row node reads its own row by key
   from the list that placed it, so a content commit renders that row alone.
-  The sidebar pin band uses its own `tags:["pin"]` list, walked up to 1000 rows;
-  its count and the All count carry `+` while Core reports more. open-Thread
+  The sidebar pin band uses its own `tags:["pin"]` list, walked to its end; All
+  and Archive read their top-level rows with `roots: true` (Studio #587), and
+  their counts (top-level rows) carry `+` while Core reports more. No row decides
+  a roots list: one read goes through Core's cursors until it has a page of rows
+  or reaches the last shown row, is accepted in one step and is not replaced by a
+  change (one read follows); a change that moves no Thread (held current rows with
+  the same parent and archive state) replaces its rows in place without a read
+  (`patterns/thread-list.md`). open-Thread
   status, pinned tiles, and Inbox titles/counts use exact owner summaries. Activity
   and state words come from the owner's fields, not recomputed. Resync and owner
   transitions use the existing resync path; there are no timed refreshes.

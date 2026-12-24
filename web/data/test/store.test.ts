@@ -8,15 +8,21 @@ import type { Outcome } from "../src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
 import { describe, expect, it } from "vitest";
 import { type Preview } from "../src/live";
-import { MAX_LIST_ROWS, PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, childPageKey, type ListFilter } from "../src/store";
+import { PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, childPageKey, type ListFilter } from "../src/store";
 import { Cancel } from "../src/operations";
 import { INDEX_RETENTION_REFUSAL } from "../src/store-index";
 import type { ThreadListArgs, ThreadSummary } from "../src/protocol";
 
 import { activeBaseline, activeCursor, connected, details, FakeOwnerDb, FakeTransport, flush, pendingReply, respondAsOwner, settle, summary } from "./harness";
 
-async function setup(opts: { owner?: boolean; capabilities?: string[] } = {}) {
+/** The 1000-row bound the pin and list reads once had. */
+const FORMER_LIST_CAP = 1000;
+/** Core's created order: row i is the i-th newest (Studio issue 587: a reread stops at the last shown row by this order). */
+const createdAt = (i: number) => new Date(Date.UTC(2026, 0, 1) - i * 60_000).toISOString();
+
+async function setup(opts: { owner?: boolean; capabilities?: string[]; flat?: true } = {}) {
   const t = new FakeTransport();
+  if (opts.flat) t.flatThreadList = true;
   const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, newId: () => "id" });
   const db = new FakeOwnerDb();
   data.start();
@@ -955,7 +961,8 @@ describe("resync, restart and loss", () => {
     } finally { member.dispose(); zero.dispose(); list.close(); data.stop(); }
   });
 
-  it("reconciles a held ordinary page without publishing its stale row", async () => {
+  // Studio issue 587: a change during the read does not discard it; it is accepted, then one read reconciles it.
+  it("accepts a held ordinary page, then reconciles it with one read", async () => {
     const { t, data, db } = await setup();
     const running = summary("lead", { title: "Old title", activity: "running" });
     const idle = summary("lead", { title: "Exact title", activity: "idle" });
@@ -977,7 +984,8 @@ describe("resync, restart and loss", () => {
       t.ok(held.id, { items: [running] });
       t.ok((await reconcile).id, { items: [idle] });
       await current.promise;
-      expect(accepted).toEqual(new Set([idle.title]));
+      expect(accepted).toEqual(new Set([running.title, idle.title]));
+      expect(t.calls("thread.list").filter(indexBand("main"))).toHaveLength(2);
       expect(data.activeThreadIds.value).not.toContain("lead");
     } finally { current.dispose(); observe(); list.close(); data.stop(); }
   });
@@ -1348,8 +1356,8 @@ describe("the sidebar Archive band (#126)", () => {
 
   it("keeps every All row in the one row cache past the former cap and Archive adds a page", async () => {
     const { t, data, db } = await setup();
-    const listed: ThreadSummary[] = Array.from({ length: MAX_LIST_ROWS + PAGE_LIMIT }, (_, i) => summary(`t${i}`));
-    const archived: ThreadSummary[] = Array.from({ length: PAGE_LIMIT * 2 }, (_, i) => summary(`z${i}`, archivedAt));
+    const listed: ThreadSummary[] = Array.from({ length: FORMER_LIST_CAP + PAGE_LIMIT }, (_, i) => summary(`t${i}`, { created_at: createdAt(i) }));
+    const archived: ThreadSummary[] = Array.from({ length: PAGE_LIMIT * 2 }, (_, i) => summary(`z${i}`, { ...archivedAt, created_at: createdAt(i) }));
     const answer = db.answer.bind(db);
     db.answer = (c) => {
       const a = (c.args ?? {}) as { archived?: string; cursor?: string; thread_ids?: string[]; state?: string };
@@ -1377,14 +1385,14 @@ describe("the sidebar Archive band (#126)", () => {
     expect(data.threadList.value.items).toHaveLength(listed.length);
   });
 
-  it("pages archived Threads like the list and re-reads the loaded pages when one is archived", async () => {
+  it("pages archived Threads like the list and rereads up to the last shown row when one is archived", async () => {
     const { t, data, db } = await setup();
-    const archived: ThreadSummary[] = Array.from({ length: 120 }, (_, i) => summary(`z${i}`, archivedAt));
+    const archived: ThreadSummary[] = Array.from({ length: 120 }, (_, i) => summary(`z${i}`, { ...archivedAt, created_at: createdAt(i) }));
     const answer = db.answer.bind(db);
     db.answer = (c) => {
-      const a = (c.args ?? {}) as { archived?: string; cursor?: string; thread_ids?: string[] };
+      const a = (c.args ?? {}) as { archived?: string; cursor?: string; thread_ids?: string[]; limit?: number };
       if (c.command !== "thread.list" || a.archived !== "only") return answer(c);
-      const start = a.cursor ? Number(a.cursor) : 0, end = start + PAGE_LIMIT;
+      const start = a.cursor ? Number(a.cursor) : 0, end = start + (a.limit ?? PAGE_LIMIT);
       return { ok: true, result: { items: archived.slice(start, end), ...(end < archived.length ? { next_cursor: String(end) } : {}) } };
     };
     data.trackThreadList();
@@ -1396,16 +1404,18 @@ describe("the sidebar Archive band (#126)", () => {
     await settle(t, db);
     await more;
     expect(data.archivedList.value.items).toHaveLength(100);
-    expect(t.calls("thread.list").at(-1)!.args).toEqual({ archived: "only", order: "created", limit: PAGE_LIMIT, cursor: "50" });
+    expect(t.calls("thread.list").at(-1)!.args).toEqual({ roots: true, archived: "only", order: "created", limit: PAGE_LIMIT, cursor: "50" });
     const before = t.calls("thread.list").filter(call => (call.args as { archived?: string }).archived === "only").length;
-    db.threads.fresh = summary("fresh", archivedAt);
+    db.threads.fresh = summary("fresh", { ...archivedAt, created_at: createdAt(-1) });
     archived.unshift(db.threads.fresh as ThreadSummary);
     t.push({ t: "changed", config_changed: false, thread_ids: ["fresh"], list: true });
     await settle(t, db);
-    // Two loaded pages, re-read from fresh cursors.
-    expect(t.calls("thread.list").filter(call => (call.args as { archived?: string }).archived === "only").length).toBe(before + 2);
+    // Studio issue 587: reread until the last shown row (z99) is reached, asking for the rows still missing: 50, 50, 1.
+    const rereads = t.calls("thread.list").filter(call => (call.args as { archived?: string }).archived === "only").slice(before);
+    expect(rereads.map(call => (call.args as { limit?: number }).limit)).toEqual([PAGE_LIMIT, PAGE_LIMIT, 1]);
     expect(data.archivedList.value.items[0]!.thread_id).toBe("fresh");
-    expect(data.archivedList.value.items).toHaveLength(100);
+    expect(data.archivedList.value.items).toHaveLength(101);
+    expect(data.archivedList.value.items.at(-1)!.thread_id).toBe("z99");
   });
 });
 
@@ -1608,17 +1618,17 @@ describe("the Thread list stays bounded however many Threads exist", () => {
   async function listed(pages: number) {
     const t = new FakeTransport();
     const db = new FakeOwnerDb();
-    const all: ThreadSummary[] = Array.from({ length: pages * PAGE_LIMIT }, (_, i) => summary(`t${i}`));
+    const all: ThreadSummary[] = Array.from({ length: pages * PAGE_LIMIT }, (_, i) => summary(`t${i}`, { created_at: createdAt(i) }));
     const answer = db.answer.bind(db);
     db.answer = (c) => {
       if (c.command === "thread.active") return { ok: true, result: activeBaseline(all.filter(row => row.activity === "tools"), 0, c.selected_instance) };
       if (c.command !== "thread.list") return answer(c);
-      const a = (c.args ?? {}) as { thread_ids?: string[]; cursor?: string; order?: string; state?: string; query?: string; tags?: string[]; cwd?: string; awaiting?: string };
+      const a = (c.args ?? {}) as { thread_ids?: string[]; cursor?: string; order?: string; state?: string; query?: string; tags?: string[]; cwd?: string; awaiting?: string; limit?: number };
       if (a.state) return answer(c);
       if (a.thread_ids) return { ok: true, result: { items: a.thread_ids.flatMap(id => all.filter(row => row.thread_id === id)) } };
       expect(a.order).toBe("created");
       const start = a.cursor ? Number(a.cursor) : 0;
-      const end = start + PAGE_LIMIT;
+      const end = start + (a.limit ?? PAGE_LIMIT);
       return { ok: true, result: { items: all.slice(start, end), ...(end < all.length ? { next_cursor: String(end) } : {}) } };
     };
     const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, newId: () => "x" });
@@ -1657,7 +1667,8 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       await current.promise;
       expect(t.calls("thread.list").filter(main)).toHaveLength(2);
       expect(t.cancels()).not.toContain(held.id);
-      expect(accepted).toEqual(new Set(["fresh"]));
+      // A change during the read neither discards nor replaces it: it is accepted, then one read follows (Studio issue 587).
+      expect(accepted).toEqual(new Set(["obsolete", "fresh"]));
     } finally { current.dispose(); observe(); sidebar.close(); data.stop(); }
   });
   it("delivers a publication-edge hint once per Main, Archive and Pinned slot", async () => {
@@ -1696,41 +1707,44 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     } finally { latest.dispose(); bands.dispose(); observe(); sidebar.close(); data.stop(); }
   });
 
-  it.each(["main", "archive"] as const)("keeps accepted %s Show more across a list-only hint", async band => {
+  // Studio issue 587: a change during Show more neither discards nor replans it; it is accepted with its older
+  // hint, then exactly one read follows, up to the last row shown.
+  it.each(["main", "archive"] as const)("finishes %s Show more across a list-only hint, then reads once more", async band => {
     const { data, t, db } = await setup();
     respondAsOwner(t, db);
     const initial = reserveIndex(t, band);
     const ids = band === "archive" ? data.archivedThreadIds : data.listThreadIds;
     const view = band === "archive" ? data.archivedList : data.threadList;
-    const first = signalArrival(() => ids.value.includes("first") ? true : undefined);
-    const latest = signalArrival(() => ids.value.includes("second") ? true : undefined);
-    const accepted = new Set<string>();
-    const observe = effect(() => { ids.value.forEach(id => accepted.add(id)); });
+    const page = Array.from({ length: PAGE_LIMIT }, (_, i) => summary(`r${i}`, { created_at: createdAt(i) }));
+    const tail = summary("tail", { created_at: createdAt(PAGE_LIMIT) });
+    const first = signalArrival(() => ids.value.includes("r0") ? true : undefined);
     const sidebar = data.trackThreadList();
     try {
-      const page = await initial;
-      t.ok(page.id, { items: [summary("first")], next_cursor: "old-cursor" });
+      t.ok((await initial).id, { items: page, next_cursor: "old-cursor" });
       await first.promise;
       const continuation = reserveIndex(t, band, "old-cursor");
       const more = band === "archive" ? data.loadMoreArchived() : data.loadMoreThreads();
       const held = await continuation;
-      const restart = reserveIndex(t, band);
-      const extension = reserveIndex(t, band, "fresh-cursor");
+      const reread = reserveIndex(t, band);
       t.push({ t: "changed", list: false, index_changed: true, config_changed: false, thread_ids: [] });
-      expect(ids.value).toEqual(["first"]);
       expect(view.value).toMatchObject({ action: "more", actionBusy: true });
       expect(t.cancels()).not.toContain(held.id);
-      t.ok(held.id, { items: [summary("obsolete")] });
-      const rebuilt = await restart;
-      expect(view.value).toMatchObject({ action: "more", actionBusy: true });
-      t.ok(rebuilt.id, { items: [summary("first")], next_cursor: "fresh-cursor" });
-      const tail = await extension;
-      t.ok(tail.id, { items: [summary("second")] });
-      await latest.promise;
+      t.ok(held.id, { items: [tail] });
       await more;
-      expect(ids.value).toEqual(["first", "second"]);
-      expect(accepted).toEqual(new Set(["first", "second"]));
-    } finally { latest.dispose(); first.dispose(); observe(); sidebar.close(); data.stop(); }
+      expect(ids.value).toEqual([...page.map(row => row.thread_id), "tail"]);
+      const again = await reread;
+      expect((again.args as { limit?: number }).limit).toBe(PAGE_LIMIT);
+      const rest = reserveIndex(t, band, "next");
+      t.ok(again.id, { items: page, next_cursor: "next" });
+      const last = await rest;
+      // As many rows as shown rows are still missing: one.
+      expect((last.args as { limit?: number }).limit).toBe(1);
+      t.ok(last.id, { items: [tail] });
+      const settled = signalArrival(() => !view.value.loading && !view.value.loadingMore && ids.value.length === PAGE_LIMIT + 1 ? true : undefined);
+      try { await settled.promise; } finally { settled.dispose(); }
+      expect(t.calls("thread.list").filter(indexBand(band))).toHaveLength(4);
+      expect(ids.value).toEqual([...page.map(row => row.thread_id), "tail"]);
+    } finally { first.dispose(); sidebar.close(); data.stop(); }
   });
 
   it("uses the reconciled cursor rather than the old boundary when the head changes", async () => {
@@ -1765,7 +1779,8 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       expect(data.listThreadIds.value).toEqual(["new-head", "between-boundaries", "old-head"]);
     } finally { archiveReady.dispose(); first.dispose(); reconciled.dispose(); complete.dispose(); sidebar.close(); data.stop(); }
   });
-  it("a hint refreshes the loaded prefix without adding more pages", async () => {
+  // Studio issue 587: a reread goes on until it has reached the last row shown before, so a new row pushes none out.
+  it("a hint rereads up to the last shown row: one new row leaves the list one row longer", async () => {
     const x = await listed(4);
     await more(x);
     await more(x);
@@ -1774,17 +1789,17 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     const refreshed = signalArrival(() => x.data.threadList.value.items[0]?.thread_id === "fresh" ? x.data.threadList.value : undefined);
     try {
       x.all[60] = { ...x.all[60]!, title: "moved up" };
-      x.all.unshift(summary("fresh"));
+      x.all.unshift(summary("fresh", { created_at: createdAt(-1) }));
       x.t.push({ t: "changed", config_changed: false, thread_ids: ["fresh"], list: false });
       const cut = await refreshed.promise;
       const items = cut.items;
-      expect(items).toHaveLength(150);
-      expect(items.at(-1)?.thread_id).toBe("t148");
+      expect(items).toHaveLength(151);
+      expect(items.at(-1)?.thread_id).toBe("t149");
       expect(items.find(row => row.thread_id === "t60")?.title).toBe("moved up");
       expect(new Set(items.map(row => row.thread_id)).size).toBe(items.length);
       await x.data.loadMoreThreads();
       const extended = x.data.threadList.value.items;
-      expect(extended.slice(150).map(row => row.thread_id)).toEqual(x.all.slice(150, 200).map(row => row.thread_id));
+      expect(extended.slice(151).map(row => row.thread_id)).toEqual(x.all.slice(151, 201).map(row => row.thread_id));
     } finally { refreshed.dispose(); x.data.stop(); }
   });
   it("refreshes activity and human reply facts for a changed Thread on page two", async () => {
@@ -1833,7 +1848,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     }).length;
     const before = shapeReads();
     for (const parent of ["t1", undefined, "t1", undefined]) {
-      x.all[3] = summary("t3", { parent_thread_id: parent });
+      x.all[3] = summary("t3", { created_at: createdAt(3), parent_thread_id: parent });
       x.t.push({ t: "changed", config_changed: false, thread_ids: ["t3"], list: true });
       await settle(x.t, x.db);
       expect(x.data.listThreadIds.peek()).toEqual(ids);
@@ -1844,7 +1859,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
 
   it("a hint that changed nothing keeps the rows, the active list and the list as they were (#171)", async () => {
     const x = await listed(1);
-    x.all[3] = summary("t3", { activity: "tools" });
+    x.all[3] = summary("t3", { created_at: createdAt(3), activity: "tools" });
     x.t.push({ t: "changed", config_changed: false, thread_ids: ["t3"], list: true });
     await settle(x.t, x.db);
     expect(x.data.activeThreadIds.value).toContain("t3");
@@ -1859,7 +1874,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     expect(x.data.activeThreadIds.value).toBe(active);
     expect(x.data.threadList.value).toEqual(list);
     // A changed field is still seen, with the same updated_at.
-    x.all[3] = summary("t3", { activity: "idle" });
+    x.all[3] = summary("t3", { created_at: createdAt(3), activity: "idle" });
     x.t.push({ t: "changed", config_changed: false, thread_ids: ["t3"], list: true });
     await settle(x.t, x.db);
     expect(x.data.threadRows.value.get("t3")?.activity).toBe("idle");
@@ -1937,16 +1952,16 @@ describe("reads nobody needs are cancelled", () => {
 describe("pinned set", () => {
   it("walks the pin tag past the old count cap without falsely reporting a partial set", async () => {
     const { t, data, db } = await setup({ capabilities: ["history.window", "thread.tags"] });
-    for (let n = 0; n < MAX_LIST_ROWS + 1; n++) db.threads[`p${n}`] = summary(`p${n}`, { tags: ["pin"] });
+    for (let n = 0; n < FORMER_LIST_CAP + 1; n++) db.threads[`p${n}`] = summary(`p${n}`, { tags: ["pin"] });
     data.trackThreadList();
     const pinReads = t.calls("thread.list").filter(call => (call.args as { tags?: string[] }).tags?.includes("pin"));
     expect(pinReads.every(call => (call.args as { order?: string }).order === "created")).toBe(true);
     for (let round = 0; round < 4; round++) await settle(t, db).catch(() => undefined);
-    expect(data.pinnedThreadIds.value).toHaveLength(MAX_LIST_ROWS + 1);
+    expect(data.pinnedThreadIds.value).toHaveLength(FORMER_LIST_CAP + 1);
     delete db.threads.p0;
     t.push({ t: "changed", config_changed: false, thread_ids: [], list: false, index_changed: true });
     for (let round = 0; round < 4; round++) await settle(t, db).catch(() => undefined);
-    expect(data.pinnedThreadIds.value).toHaveLength(MAX_LIST_ROWS);
+    expect(data.pinnedThreadIds.value).toHaveLength(FORMER_LIST_CAP);
   }, 15000);
 
   it("displays the tagged band even when it exceeds the budget", async () => {
@@ -2117,8 +2132,9 @@ describe("pinned set", () => {
       t.ok(freshArchive.id, { items: [summary("freshArchive", { archived_at: "2026-02-01T00:00:00Z" })] });
       t.ok(freshPin.id, { items: [summary("freshPin", { tags: ["pin"] })] });
       await current.promise;
-      expect(acceptedArchive).toEqual(new Set(["freshArchive"]));
-      expect(acceptedPins).toEqual(new Set(["freshPin"]));
+      // Accepted with its older hint, then one read follows (Studio issue 587).
+      expect(acceptedArchive).toEqual(new Set(["obsolete", "freshArchive"]));
+      expect(acceptedPins).toEqual(new Set(["obsolete", "freshPin"]));
       expect(t.calls("thread.list").filter(indexBand("archive"))).toEqual([heldArchive, freshArchive]);
       expect(t.calls("thread.list").filter(indexBand("pinned"))).toEqual([heldPinned, freshPin]);
     } finally { current.dispose(); observe(); sidebar.close(); data.stop(); }
@@ -2185,22 +2201,24 @@ it("publishes sidebar Empty only for the settled complete accepted cut", async (
   try {
     t.ok((await first).id, { items: [] });
     await empty.promise;
+    // Studio issue 587: an empty reply with a cursor is not a page; the same read goes on, and the shown Empty stays.
     const refresh = reserveIndex(t, "main");
     const revalidating = data.refreshThreadList();
     expect(view()).toMatchObject({ loading: true, loaded: true, complete: true, emptyAllowed: true });
-    t.ok((await refresh).id, { items: [], next_cursor: "empty-prefix" });
-    await revalidating;
-    expect(view()).toMatchObject({ complete: false, emptyAllowed: false, nextCursor: "empty-prefix" });
     const tail = reserveIndex(t, "main", "empty-prefix");
-    const more = data.loadMoreThreads();
-    t.ownerError((await tail).id, "cursor_expired", "Expired");
-    await more;
-    expect(view()).toMatchObject({ loaded: true, complete: false, emptyAllowed: false, nextCursor: undefined });
+    t.ok((await refresh).id, { items: [], next_cursor: "empty-prefix" });
+    const continued = await tail;
+    expect(view()).toMatchObject({ loading: true, complete: true, emptyAllowed: true });
+    // A request of the read fails: nothing of it is accepted, the shown cut stays with the error.
+    t.ownerError(continued.id, "cursor_expired", "Expired");
+    await revalidating;
+    expect(view()).toMatchObject({ loaded: true, complete: true, items: [], nextCursor: undefined });
+    expect(view().error).toBeDefined();
   } finally { empty.dispose(); sidebar.close(); data.stop(); }
 });
 
 it("publishes a joined sidebar image without a list read and reconciles a lost segment", async () => {
-  const { data, t, db } = await setup({ capabilities: ["events.thread_summary"] });
+  const { data, t, db } = await setup({ capabilities: ["events.thread_summary"], flat: true });
   const idle = summary("lead", { activity: "idle" });
   db.threads.lead = idle;
   const exact = (call: ReturnType<FakeTransport["calls"]>[number]) =>
@@ -2258,7 +2276,7 @@ it("publishes a joined sidebar image without a list read and reconciles a lost s
 });
 
 it("reconciles human and named requests even when Main admits the Thread image", async () => {
-  const { data, t, db } = await setup({ capabilities: ["events.thread_summary"] });
+  const { data, t, db } = await setup({ capabilities: ["events.thread_summary"], flat: true });
   const row = summary("lead", { activity: "idle" });
   db.threads.lead = row;
   db.replies = ["human", "reviewer"].map(name => ({
@@ -2394,8 +2412,12 @@ describe("summary chain (Studio issue 593)", () => {
   const exactRead = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.list" && !!(call.args as { thread_ids?: string[] }).thread_ids;
   const totalRead = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.list" && (call.args as { count_only?: boolean }).count_only === true;
 
-  async function sidebar() {
-    const { data, t, db } = await setup({ capabilities: ["events.thread_summary", "thread.tags"] });
+  // Lists one committed row decides: a flat list (filtered, or an enrolled Studio's). All read with `roots` is
+  // decided by Core alone (Studio issue 587); its own cases are under "roots lists".
+  // `roots`: All and Archive read with `roots`, as on this Studio's owner; `build` replaces the Threads, in Core's
+  // created order (newest first), and only All is tracked.
+  async function sidebar(opts: { roots?: true; build?: (db: FakeOwnerDb) => void } = {}) {
+    const { data, t, db } = await setup({ capabilities: ["events.thread_summary", "thread.tags"], ...(!opts.roots && { flat: true }) });
     let clock = 1;
     const answer = db.answer.bind(db);
     db.answer = call => {
@@ -2406,23 +2428,32 @@ describe("summary chain (Studio issue 593)", () => {
       return result;
     };
     const at = (day: number) => `2026-01-0${day}T00:00:00Z`;
-    db.threads.p = summary("p", { created_at: at(5) });
-    db.threads.c = summary("c", { created_at: at(4), parent_thread_id: "p" });
-    db.threads.pin1 = summary("pin1", { created_at: at(3), tags: ["pin"] });
-    db.threads.arch = summary("arch", { created_at: at(2), archived_at: at(2) });
-    db.threads.lead = summary("lead", { created_at: at(1) });
-    const handles = [data.trackThreadList(), data.trackParentChildren(data.threadContext("p"), "exclude"), data.trackChildTotals(data.threadContext("p"), "exclude")];
+    if (opts.build) opts.build(db);
+    else {
+      db.threads.p = summary("p", { created_at: at(5) });
+      db.threads.c = summary("c", { created_at: at(4), parent_thread_id: "p" });
+      db.threads.pin1 = summary("pin1", { created_at: at(3), tags: ["pin"] });
+      db.threads.arch = summary("arch", { created_at: at(2), archived_at: at(2) });
+      db.threads.lead = summary("lead", { created_at: at(1) });
+    }
+    const handles = opts.build ? [data.trackThreadList()]
+      : [data.trackThreadList(), data.trackParentChildren(data.threadContext("p"), "exclude"), data.trackChildTotals(data.threadContext("p"), "exclude")];
     await settle(t, db);
     let seq = 1;
     // `image: false`: the change carries no image (the page names the key only); `config`: the page is not applied.
-    const push = (changes: { id: string; row?: ThreadSummary; image?: false }[], from = seq, to = from + 1, config = false) => {
+    // A row not yet in the owner is placed first, as the newest Thread in Core's created order.
+    const send = (changes: { id: string; row?: ThreadSummary; image?: false }[], from = seq, to = from + 1, config = false) => {
       seq = to;
       clock = to;
-      for (const { id, row } of changes) { if (row) db.threads[id] = row; else delete db.threads[id]; }
+      for (const { id, row } of changes) {
+        if (!row) delete db.threads[id];
+        else if (db.threads[id]) db.threads[id] = row;
+        else db.threads = { [id]: row, ...db.threads };
+      }
       t.push({ t: "changed", list: false, config_changed: config, thread_ids: changes.map(change => change.id),
         summaries: { from: activeCursor(from), to: activeCursor(to), changes: changes.map(({ id, row, image }) => ({ thread_id: id, seq: to, ...(row && image !== false && { summary: { ...row, active: false } }) })) } });
-      return settle(t, db);
     };
+    const push = (...args: Parameters<typeof send>) => { send(...args); return settle(t, db); };
     /** Commits that land in Core without their page yet: reads by ID see this position. */
     const tick = (to: number) => { clock = to; };
     const reads = () => ({ lists: t.calls().filter(listRead).length, exact: t.calls().filter(exactRead).length, totals: t.calls().filter(totalRead).length });
@@ -2432,7 +2463,7 @@ describe("summary chain (Studio issue 593)", () => {
       pinned: data.pinnedThreads.value.map(row => row.thread_id),
       child: data.childLists.value.get(childPageKey("p", "exclude"))?.rows.map(row => row.thread_id),
     });
-    return { data, t, db, at, push, tick, reads, ids, close: () => { for (const handle of handles) handle.close(); data.stop(); } };
+    return { data, t, db, at, send, push, tick, reads, ids, close: () => { for (const handle of handles) handle.close(); data.stop(); } };
   }
 
   it("applies content-only images to every list without a read, empty pages included", async () => {
@@ -2598,7 +2629,7 @@ describe("summary chain (Studio issue 593)", () => {
 
   // REVISE #1 decision 5: archive then restore of a partial list's last row shows it again.
   it("places a restored row at the end of a partial list's read", async () => {
-    const { data, t, db } = await setup({ capabilities: ["events.thread_summary"] });
+    const { data, t, db } = await setup({ capabilities: ["events.thread_summary"] , flat: true});
     const ids = Array.from({ length: PAGE_LIMIT + 5 }, (_, i) => `r${String(i).padStart(2, "0")}`);
     ids.forEach((id, i) => { db.threads[id] = summary(id, { created_at: `2026-01-01T00:${String(59 - i).padStart(2, "0")}:00Z` }); });
     const answer = db.answer.bind(db);
@@ -2730,7 +2761,7 @@ describe("summary chain (Studio issue 593)", () => {
 
   // REVISE #2 rule 1: a list whose copy has no position takes a read at the held row's position.
   it("positions a second list's copy with a read at an equal position, so the next commit costs no read", async () => {
-    const { data, t, db } = await setup({ capabilities: ["events.thread_summary"] });
+    const { data, t, db } = await setup({ capabilities: ["events.thread_summary"] , flat: true});
     db.threads.p = summary("p", { has_children: true, created_at: "2026-01-02T00:00:00Z" });
     db.threads.c = summary("c", { parent_thread_id: "p", created_at: "2026-01-01T00:00:00Z" });
     const answer = db.answer.bind(db);
@@ -2940,7 +2971,7 @@ describe("summary chain (Studio issue 593)", () => {
 
   // Unit 2 rebase, point 1: an equal row read by ID takes the list's own copy as its position, with no new charge.
   it("positions a list's copy with an equal row read by ID while memory is full", async () => {
-    const { data, t, db } = await setup({ capabilities: ["events.thread_summary"] });
+    const { data, t, db } = await setup({ capabilities: ["events.thread_summary"] , flat: true});
     db.threads.p = summary("p", { has_children: true, created_at: "2026-01-02T00:00:00Z" });
     db.threads.c = summary("c", { parent_thread_id: "p", created_at: "2026-01-01T00:00:00Z" });
     const answer = db.answer.bind(db);
@@ -3003,5 +3034,145 @@ describe("summary chain (Studio issue 593)", () => {
       expect(f.reads()).toEqual(requalified);
       expect(f.data.threadList.value.items.find(row => row.thread_id === "p")?.title).toBe("chained again");
     } finally { f.close(); }
+  });
+
+  // Studio issue 587 part B (decisions 8020476014, 8020594345): All and Archive read with `roots`. Only Core knows
+  // who is top-level, and it examines at most 200 Threads per request, so one read may take several requests.
+  describe("roots lists", () => {
+    const rootsRead = (call: ReturnType<FakeTransport["calls"]>[number]) => listRead(call) && indexBand("main")(call) && (call.args as { roots?: boolean }).roots === true;
+    const sentArgs = (f: { t: FakeTransport }, from: number) => f.t.calls().filter(rootsRead).slice(from).map(call => {
+      const { cursor, limit } = call.args as { cursor?: string; limit?: number };
+      return { cursor, limit };
+    });
+    /** Threads in Core's created order: `[id, parent]`, newest first. */
+    const build = (rows: readonly (readonly [string, string?])[]) => (db: FakeOwnerDb) => {
+      db.threads = {};
+      rows.forEach(([id, parent], i) => { db.threads[id] = summary(id, { created_at: createdAt(i), ...(parent && { parent_thread_id: parent }) }); });
+    };
+    const children = (parent: string, n: number, prefix = "c") => Array.from({ length: n }, (_, i) => [`${prefix}${i}`, parent] as const);
+    /** What All showed at each publication, as its row IDs. */
+    const shown = (data: ShellboyData) => {
+      const seen: string[][] = [];
+      const stop = effect(() => { const list = data.threadList.value; if (list.loaded) seen.push(list.items.map(row => row.thread_id)); });
+      return { seen, stop };
+    };
+
+    it("reads past 201 children to the first root, and accepts the read in one step", async () => {
+      // The root is the oldest Thread: Core's first window holds only its children and answers an empty page.
+      const f = await sidebar({ roots: true, build: build([...children("r", 201), ["r"]]) });
+      try {
+        expect(f.ids().main).toEqual(["r"]);
+        expect(sentArgs(f, 0)).toEqual([{ cursor: undefined, limit: PAGE_LIMIT }, { cursor: "roots:200", limit: PAGE_LIMIT }]);
+        expect(f.data.threadList.value.nextCursor).toBeUndefined();
+      } finally { f.close(); }
+    });
+
+    it("keeps a root at the window's edge when a new child pushes it into the next window", async () => {
+      // 200 Threads: A, 198 of its children, R; one window and no cursor. A new child moves R to position 201.
+      const f = await sidebar({ roots: true, build: build([["A"], ...children("A", 198), ["R"]]) });
+      const view = shown(f.data);
+      try {
+        expect(f.ids().main).toEqual(["A", "R"]);
+        const from = f.t.calls().filter(rootsRead).length;
+        await f.push([{ id: "N", row: summary("N", { created_at: createdAt(-1), parent_thread_id: "A" }) }]);
+        expect(f.ids().main).toEqual(["A", "R"]);
+        // The reread goes on until it reached R, asking only for the rows still missing.
+        expect(sentArgs(f, from)).toEqual([{ cursor: undefined, limit: 2 }, { cursor: "roots:200", limit: 1 }]);
+        expect(view.seen.every(ids => ids.includes("R"))).toBe(true);
+      } finally { view.stop(); f.close(); }
+    });
+
+    it("goes on through a run of children for Show more, and accepts the page in one step", async () => {
+      const roots = Array.from({ length: PAGE_LIMIT }, (_, i) => [`r${i}`] as const);
+      const f = await sidebar({ roots: true, build: build([...roots, ...children("r0", 250), ["Z"]]) });
+      const view = shown(f.data);
+      try {
+        expect(f.ids().main).toHaveLength(PAGE_LIMIT);
+        const from = f.t.calls().filter(rootsRead).length, published = view.seen.length;
+        const more = f.data.loadMoreThreads();
+        await settle(f.t, f.db);
+        await more;
+        expect(f.ids().main).toEqual([...roots.map(([id]) => id), "Z"]);
+        expect(sentArgs(f, from)).toEqual([{ cursor: "roots:50", limit: PAGE_LIMIT }, { cursor: "roots:250", limit: PAGE_LIMIT }]);
+        // Nothing between the two requests was shown.
+        expect(view.seen.slice(published).map(ids => ids.length).filter(n => n !== PAGE_LIMIT)).toEqual([PAGE_LIMIT + 1]);
+        expect(f.data.threadList.value.nextCursor).toBeUndefined();
+      } finally { view.stop(); f.close(); }
+    });
+
+    it("accepts a read that a change meets part way, then reads exactly once more; a new root leaves old + 1", async () => {
+      const f = await sidebar({ roots: true, build: build([...children("r", 201), ["r"]]) });
+      try {
+        respondAsOwner(f.t, f.db);
+        const from = f.t.calls().filter(rootsRead).length;
+        const held = f.t.request("thread.list", call => rootsRead(call) && (call.args as { cursor?: string }).cursor === "roots:200");
+        // A new child starts a reread; its second request is held while a new root arrives.
+        f.send([{ id: "n1", row: summary("n1", { created_at: createdAt(-1), parent_thread_id: "r" }) }]);
+        const second = await held;
+        f.send([{ id: "n2", row: summary("n2", { created_at: createdAt(-2) }) }]);
+        await flush();
+        expect(f.t.cancels()).not.toContain(second.id);
+        expect(sentArgs(f, from)).toHaveLength(2);
+        const answer = f.db.answer(second);
+        f.db.answered.add(second.id);
+        if (answer.ok) f.t.ok(second.id, answer.result);
+        await settle(f.t, f.db);
+        expect(f.ids().main).toEqual(["n2", "r"]);
+        // The held read, then one read for what came meanwhile: one row is asked for, through to the last shown row.
+        expect(sentArgs(f, from)).toEqual([
+          { cursor: undefined, limit: 1 }, { cursor: "roots:200", limit: 1 },
+          { cursor: undefined, limit: 1 }, { cursor: "roots:1", limit: 1 }, { cursor: "roots:201", limit: 1 },
+        ]);
+      } finally { f.close(); }
+    });
+
+    it("accepts nothing of a read whose second request fails; the shown rows stay and Retry reads again", async () => {
+      const f = await sidebar({ roots: true, build: build([...children("r", 201), ["r"]]) });
+      try {
+        respondAsOwner(f.t, f.db);
+        const held = f.t.request("thread.list", call => rootsRead(call) && (call.args as { cursor?: string }).cursor !== undefined);
+        f.send([{ id: "n1", row: summary("n1", { created_at: createdAt(-1) }) }]);
+        f.t.ownerError((await held).id, "io_failed");
+        await settle(f.t, f.db);
+        // n1 came in the first request; nothing of the failed read is shown.
+        expect(f.ids().main).toEqual(["r"]);
+        expect(f.data.threadList.value.error).toMatchObject({ kind: "owner", code: "io_failed" });
+        await f.data.readThreadListAction("main", "retry");
+        await settle(f.t, f.db);
+        expect(f.ids().main).toEqual(["n1", "r"]);
+        expect(f.data.threadList.value.error).toBeUndefined();
+      } finally { f.close(); }
+    });
+
+    it("asks for no read of All when a held child changes only its content", async () => {
+      const f = await sidebar({ roots: true });
+      try {
+        expect(f.ids()).toEqual({ main: ["p", "pin1", "lead"], archive: ["arch"], pinned: ["pin1"], child: ["c"] });
+        const from = f.t.calls().filter(rootsRead).length;
+        await f.push([{ id: "c", row: { ...f.db.threads.c!, title: "child renamed", activity: "running" } }]);
+        expect(f.t.calls().filter(rootsRead).length).toBe(from);
+        await f.push([{ id: "lead", row: { ...f.db.threads.lead!, title: "root renamed" } }]);
+        expect(f.t.calls().filter(rootsRead).length).toBe(from);
+        expect(f.data.childLists.value.get(childPageKey("p", "exclude"))?.rows.find(row => row.thread_id === "c")?.title).toBe("child renamed");
+        expect(f.data.threadList.value.items.find(row => row.thread_id === "lead")?.title).toBe("root renamed");
+      } finally { f.close(); }
+    });
+
+    it("never places a child row from a summary page in All; a new root leaves old + 1", async () => {
+      const f = await sidebar({ roots: true });
+      const view = shown(f.data);
+      try {
+        const from = f.t.calls().filter(rootsRead).length;
+        // A new child, and a root that becomes a child: Core's reread decides, each one read.
+        await f.push([{ id: "c2", row: summary("c2", { created_at: f.at(6), parent_thread_id: "p" }) }]);
+        await f.push([{ id: "lead", row: { ...f.db.threads.lead!, parent_thread_id: "p" } }]);
+        expect(f.ids().main).toEqual(["p", "pin1"]);
+        expect(view.seen.some(ids => ids.includes("c2") || ids.includes("c"))).toBe(false);
+        expect(f.t.calls().filter(rootsRead).length).toBe(from + 2);
+        await f.push([{ id: "new", row: summary("new", { created_at: f.at(7) }) }]);
+        expect(f.ids().main).toEqual(["new", "p", "pin1"]);
+        expect(sentArgs(f, from + 2)).toEqual([{ cursor: undefined, limit: 2 }, { cursor: "roots:3", limit: 1 }]);
+      } finally { view.stop(); f.close(); }
+    });
   });
 });
