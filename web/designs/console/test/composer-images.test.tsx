@@ -600,7 +600,7 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
 it.each(["shown", "reconnect", "unrelated append"] as const)("owns a native saved preview through %s", async scenario => {
   const id = "11111111-2222-3333-4444-555555555555";
   const capabilities = ["history.window", "attachment.list.page"];
-  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, ownerResponds: () => true,
+  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", pathBrowse: "available", operationEpoch: "e1", ownerResponds: () => true,
     capabilities, configure(db) {
       db.history.lead = [{ node_id: "saved-image", kind: "user", selection: { ordinal: 0 }, items: [
         { kind: "text", item_identity: "text", text: "Saved with image", text_complete: true },
@@ -608,14 +608,14 @@ it.each(["shown", "reconnect", "unrelated append"] as const)("owns a native save
       ] }];
     } });
   const host = document.body.appendChild(document.createElement("div"));
-  const url = `/composer-image-preview/i1/lead/${id}`;
+  const url = `/attachment-image/i1/e1/lead/${id}`;
   const image = () => host.querySelector<HTMLImageElement>(`img[src="${url}"]`);
   const caption = () => host.textContent?.includes(model.t.value("composer.images.unavailable"));
   const reconnect = async () => {
     if (model.connection.peek() === "connected") await act(async () => t.drop());
     await act(async () => {
-      t.open(); t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", desktop: true, data_dir: "/synthetic",
-        owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities } } });
+      t.open(); t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", path_browse: "available", data_dir: "/synthetic",
+        owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", operation_epoch: "e1", capabilities } } });
     });
   };
   const append = (node: string, text: string, withImage = false) => act(async () => {

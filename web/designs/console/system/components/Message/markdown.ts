@@ -26,6 +26,15 @@ const ALT_ONLY = Object.freeze({});
 export function createRenderer(): (text: string, externalImages?: boolean) => string {
   const md = new MarkdownIt({ html: false, linkify: false, breaks: false });
   md.validateLink = (url) => destinationKind(url) !== "rejected";
+  // A Windows drive path keeps its backslashes: they separate folders, they are not Markdown escapes
+  // (`C:\dir\_x.png` names `_x.png`, Studio issue 623).
+  const destination = md.helpers.parseLinkDestination;
+  md.helpers.parseLinkDestination = (source, start, max) => {
+    const result = destination(source, start, max);
+    const raw = source.slice(start, result.pos);
+    const written = raw.startsWith("<") ? raw.slice(1, -1) : raw;
+    return result.ok && /^[a-z]:\\/i.test(written) ? { ...result, str: written } : result;
+  };
   // Move actionable images outside links, balancing emphasis across each split.
   md.core.ruler.push("image_destinations", state => {
     for (const block of state.tokens) {

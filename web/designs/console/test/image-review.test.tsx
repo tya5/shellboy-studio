@@ -221,7 +221,7 @@ it("opens Outputs image previews in the viewer and keeps the preview image a dir
 it("opens saved History image attachments in the viewer and moves through the images of that message", async () => {
   const ids = ["11111111-2222-3333-4444-555555555555", "66666666-7777-8888-9999-000000000000"];
   const capabilities = ["history.window", "attachment.list.page"];
-  const { model, data } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, ownerResponds: () => true,
+  const { model, data } = await fixtureModel({ route: "conversation", threadId: "lead", pathBrowse: "available", operationEpoch: "e1", ownerResponds: () => true,
     capabilities, configure(db) {
       db.history.lead = [{ node_id: "saved-images", kind: "user", selection: { ordinal: 0 }, items: [
         { kind: "text", item_identity: "text", text: "Saved with images", text_complete: true },
@@ -229,7 +229,7 @@ it("opens saved History image attachments in the viewer and moves through the im
       ] }];
     } });
   const host = document.body.appendChild(document.createElement("div"));
-  const url = (id: string) => `/composer-image-preview/i1/lead/${id}`;
+  const url = (id: string) => `/attachment-image/i1/e1/lead/${id}`;
   try {
     await act(async () => { render(<Conversation model={model} panelCollapsed />, host); });
     await act(() => vi.dynamicImportSettled());
