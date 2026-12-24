@@ -66,8 +66,8 @@ interface Pending {
   resolve: (r: WireReply) => void;
 }
 
-function unconfirmed(pending: Pending, message: string): OpError {
-  return { kind: "unconfirmed", message, ...(pending.operationId ? { operationId: pending.operationId } : {}) };
+function unconfirmed(pending: Pending, message: string, owner?: { code: string; reason?: string }): OpError {
+  return { kind: "unconfirmed", message, ...(pending.operationId ? { operationId: pending.operationId } : {}), ...(owner && { owner }) };
 }
 
 /**
@@ -316,7 +316,8 @@ export class Link implements BridgeActions {
     const details = ownerError?.details;
     if (p.mutation && p.sent && ownerError && details && typeof details === "object"
       && "request_may_have_been_applied" in details && details.request_may_have_been_applied === true) {
-      p.resolve({ ok: false, error: unconfirmed(p, ownerError.message) });
+      const reason = "reason" in details && typeof details.reason === "string" ? details.reason : undefined;
+      p.resolve({ ok: false, error: unconfirmed(p, ownerError.message, { code: ownerError.code, ...(reason !== undefined && { reason }) }) });
     } else if (p.mutation && p.sent && frame.error?.code === "call_lost") {
       // The bridge lost the call after dispatch: the mutation may have been applied.
       p.resolve({ ok: false, error: unconfirmed(p, frame.error.message) });

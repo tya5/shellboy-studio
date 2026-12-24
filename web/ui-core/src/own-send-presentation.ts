@@ -1,11 +1,14 @@
 import type { HistoryItem } from "../../data/src/protocol";
 import type { ProjectedSavedItem, SavedItemProjection } from "./conversation-items";
-import type { PendingOwnMessage, SendState } from "./model";
+import type { PendingOwnMessage } from "./model";
 
-/** The footer's own-send fact: an own send whose acceptance is unconfirmed, or none. Every footer row maps this one projection. */
+/**
+ * The footer's own-send fact: the shown Thread's own send whose acceptance is unconfirmed, or none. Every footer row maps
+ * this one projection of `pendingOwnMessage`, its one owner; visiting another Thread changes nothing about it (#613).
+ */
 export type OwnSendRow = Readonly<{ kind: "unconfirmed"; text: string; operationId: string }> | Readonly<{ kind: "none" }>;
-export function ownSendRow(send: SendState): OwnSendRow {
-  return send.kind === "unconfirmed" ? { kind: "unconfirmed", text: send.text, operationId: send.operationId } : { kind: "none" };
+export function ownSendRow(pending: PendingOwnMessage | undefined, threadId: string | undefined): OwnSendRow {
+  return pending?.phase === "unconfirmed" && pending.threadId === threadId ? { kind: "unconfirmed", text: pending.text, operationId: pending.operationId } : { kind: "none" };
 }
 
 export type OwnSendTailRow = Readonly<{ kind: "own"; row: PendingOwnMessage }>

@@ -9,7 +9,8 @@ export type OpError =
   /** A read was sent and the socket closed before the reply. Re-read. */
   | { kind: "connection_lost"; message: string }
   /** A mutation was sent and the reply is lost. Check `operation.get` if Link knows the ID. */
-  | { kind: "unconfirmed"; message: string; operationId?: string }
+  /** `owner`: the owner's code and `details.reason` when it said the request may have been applied. */
+  | { kind: "unconfirmed"; message: string; operationId?: string; owner?: { code: string; reason?: string } }
   /** The data layer's own queue bound or the bridge's `busy`; retry on user action. */
   | { kind: "busy"; message: string }
   /** Failure of the bridge itself (not allowed, invalid call, ...). */

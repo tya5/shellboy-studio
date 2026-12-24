@@ -35,6 +35,8 @@ export const draftHasContent = (draft: Pick<PageDraft, "text" | "images">) => dr
 const key = ({ thread }: DraftTarget) => thread;
 // Core DRAFT_IMAGE_CHUNK_BYTES (decoded bytes, not base64 length).
 const chunkBytes = 1024 * 1024;
+/** Core refused an operation ID minted by an earlier instance that it holds no receipt for (`operation_epoch_stale`). */
+export const draftStepExpired = (error: OpError) => error.kind === "unconfirmed" && error.owner?.reason === "operation_epoch_stale";
 export const draftOutcomeUncertain = (error: OpError) => error.kind === "unconfirmed" || error.kind === "invalid_response" || error.kind === "connection_lost" || (error.kind === "owner" && error.code === "io_failed");
 
 export class PageDrafts {
@@ -50,7 +52,8 @@ export class PageDrafts {
   rebind() {
     this.generation++;
     const next = new Map<string, PageDraft>();
-    for (const [id, draft] of this.entries.peek()) next.set(id, { ...draft, id: undefined, preparingImages: false,
+    // An open send keeps its draft read-only (`preparingImages`) until it ends (#613).
+    for (const [id, draft] of this.entries.peek()) next.set(id, { ...draft, id: undefined,
       images: draft.images.map(({ reason: _reason, managed: _managed, ...row }) => ({ ...row, state: "ready" as const })) });
     this.entries.value = next;
   }
@@ -106,6 +109,14 @@ export class PageDrafts {
   }
   reserveMessage(target: DraftTarget, key: string, id: string, payload: DraftMessagePayload) {
     this.changePath(target, key, path => ({ ...path, message: { kind: "uncertain", id, payload } }));
+  }
+  /** The person dropped an open send whose instance ended: the draft is theirs to edit again (#613). */
+  releaseMessage(target: DraftTarget, key: string) {
+    this.change(target, draft => {
+      const path = draft.pathAttachment;
+      const message = path?.key === key && path.message.kind === "uncertain" ? { kind: "refused" as const } : path?.message;
+      return { ...draft, preparingImages: false, ...(path && message && { pathAttachment: { ...path, message } }) };
+    });
   }
   settleMessage(target: DraftTarget, key: string, id: string, kind: "applied" | "refused") {
     this.change(target, draft => {

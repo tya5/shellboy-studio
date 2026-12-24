@@ -28,7 +28,7 @@ import { ConversationHeader } from "../system/components/ConversationHeader";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { ShellToggleSlot } from "../system/components/ShellToggle";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
-import { OWN_SEND_STATES, heldRowOwnSend, shownOwnSend } from "./fixtures/own-send";
+import { OWN_SEND_STATES, OWN_SEND_THREAD, heldRowOwnSend, shownOwnSend } from "./fixtures/own-send";
 import { ownSendRow } from "../../../ui-core/src/own-send-presentation";
 
 const t = translator("en");
@@ -262,7 +262,7 @@ it("takes an unconfirmed send into the held row in place, with the status row's 
       status={<ConversationStatusView t={t} lang="en" activity={recovery ? "recovery" : "idle"} status={recovery ? "error" : "idle"} interruptedByShutdown={false}
         work={work} clock={clock} recovery={recovery ? { reason: "provider: connection interrupted", actions: <button type="button">retry</button>, open } : undefined} />}
       held={<ConversationHeldView t={t} lang="en" work={work} open={open}
-        send={ownSendRow(unconfirmed ? { kind: "unconfirmed", operationId: "op", text: "Please also check the Windows build" } : { kind: "idle" })}
+        send={ownSendRow(unconfirmed ? { threadId: "lead", scope: "history", operationId: "op", text: "Please also check the Windows build", phase: "unconfirmed", clientOrdinal: 1 } : undefined, "lead")}
         unconfirmedActions={<button type="button" onClick={discard}>{t("composer.discard")}</button>} />}
       composer={<textarea />} />, host));
   const chrome = () => [...host.querySelector(".conversation-column-chrome")!.children].filter(node => !node.matches(".conversation-announcement, .tooltip-bubble"))
@@ -302,7 +302,7 @@ it("takes an unconfirmed send into the held row in place, with the status row's 
 it("maps every send state through the one own-send projection, as Rescue's held row does (#558 test 12)", () => {
   const work = workOf(0);
   for (const state of OWN_SEND_STATES) {
-    const send = ownSendRow(state);
+    const send = ownSendRow(state, OWN_SEND_THREAD);
     act(() => render(<ConversationHeldView t={t} lang="en" work={work} open={noop} send={send} />, host));
     expect(heldRowOwnSend(host.querySelector('[data-conversation-row="held"]')!, t("composer.pending.unconfirmed"))).toEqual(shownOwnSend(send));
   }

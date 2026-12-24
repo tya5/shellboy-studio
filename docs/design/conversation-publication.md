@@ -196,8 +196,9 @@ this unit.
 The composer owns a draft generation until the send reservation is accepted. The
 model commits acceptance through one typed pending-to-accepted transition matching
 operation, Thread, and scope; failure, retry, Stop, navigation, and a newer draft
-retain the current owner. The composer keeps unsent drafts for up to 16 Threads and
-restores retained drafts on return. The existing send acceptance regression remains the
+retain the current owner. The composer's own text store (used where no page draft
+is supplied) keeps unsent text for up to 16 Threads and restores it on return; page
+drafts (`PageDrafts`) are kept per Thread until they leave. The existing send acceptance regression remains the
 producer boundary for clear-on-accept and draft retention.
 
 A draft belongs to its Thread in the connected data directory, not to the Core
@@ -206,9 +207,23 @@ it, or when the owner's data directory is another one. A lost connection or a ne
 instance of the same directory keeps the text, staged files and a chosen path. The
 browser keeps each staged file's bytes until the draft leaves: a new instance does
 not hold the old one's uploads or pins, so every staged file returns to a local file
-and is uploaded to the instance that receives the Send. A send in flight over the
-restart settles through its existing reservation or receipt, and its draft stays in
-the composer until it does.
+and is uploaded to the instance that receives the Send.
+
+An open draft send ends by what Core saved, whichever instance answers (decision on
+#613): a saved receipt is the same proof whoever wrote it, so `mutationReceipt` does
+not require the current instance. While the send is open its draft is read-only.
+Each connection to an owner of the same directory asks for its receipt once: accepted
+ends the send and the draft leaves; refused ends it and the draft is editable; no
+receipt, pending or expired, a failed question or a lost link leave it Unconfirmed
+with Check outcome and Discard, and the next connection asks again. Discard drops
+the draft too only while the instance the send went to is the one connected;
+otherwise it drops only the send and the draft is editable again (a path message
+step goes back to refused). An attach step whose ID an ended instance minted and
+for which Core holds no receipt (`operation_epoch_stale`) is refused, and the next
+Send takes a new ID. The held row reads the open send from `pendingOwnMessage`, its
+one owner, so visiting another Thread changes nothing about it. Which owner a
+connection reaches (same instance, new instance, another directory) is the store's
+one answer, `ownerConnection`.
 
 ## Handoff Record Transition Contract
 
