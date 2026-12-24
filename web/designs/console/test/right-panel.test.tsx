@@ -1524,7 +1524,8 @@ describe('right panel purpose',()=>{
    expect(inputs()?.textContent).toContain('after-hide.txt');
    expect(requests()?.textContent).toContain(t('activity.refreshFailed'));
    expect(requests()?.textContent).toContain('Waiting for the child Thread');
-   expect(badge()).toBe('1+');
+   // A lost connection changes no count: the complete accepted cut stays exact.
+   expect(badge()).toBe('1');
    expect(continuation()?.getAttribute('aria-disabled')).toBe('true');
    expect(document.getElementById(continuation()?.getAttribute('aria-describedby') ?? '')?.textContent).toBe(t('common.notReadable'));
    const firstInputPage = (call: {args?: unknown}) => {

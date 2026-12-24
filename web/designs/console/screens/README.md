@@ -100,7 +100,7 @@ is available; a folder is required before review.
 Activity sections appear in this order: Running, pending deliveries, Services,
 Schedules, then Context commands. Each section remains visible when empty;
 Possessions is a separate panel tab. Run stop is in Running when the selected
-Thread exposes a Run ID. The Activity tab is available in the phone sheet. The Activity badge counts the same Running and Pending deliveries rows; a partial cut shows a lower bound, including `0+`.
+Thread exposes a Run ID. The Activity tab is available in the phone sheet. The Activity badge counts the same Running and Pending deliveries rows; a partial cut shows a lower bound. A tab badge never shows a zero, so never `0+` (PanelTabs).
 Pending deliveries explains an unavailable initial read. The Info tab explains a failed Summary usage refresh without hiding previously accepted values.
 The Info tab only shows an empty Recent compactions state when the accepted owner result proves it.
 
