@@ -114,6 +114,30 @@ it.each(cases)("a refused receipt ends the send and leaves the draft editable (%
   expect(f.box().readOnly).toBe(false);
   expect(staged(f, kind)).toBe(true);
   expect(buttonNamed(f.host, f.model.t.value("composer.send"))!.getAttribute("aria-disabled")).not.toBe("true");
+  expect(f.host.textContent).toContain(f.model.t.value("composer.failed", { message: "Core refused it" }));
+});
+
+it.each(["socket", "owner frame"] as const)("after the instance that minted the path send's ID has ended, Retry is not offered and Discard keeps the draft (%s)", async restart => {
+  const f = await mount("path");
+  await sendOverRestart(f, "path", restart);
+  expect(buttonNamed(f.host, f.model.t.value("composer.checkReceipt"))).toBeDefined();
+  expect(buttonNamed(f.host, f.model.t.value("composer.retry"))).toBeUndefined();
+  await act(async () => { buttonNamed(f.host, f.model.t.value("composer.discard"))!.click(); await settle(f.t, f.db); });
+  expect(f.box().value).toBe(TEXT);
+  expect(f.box().readOnly).toBe(false);
+  expect(staged(f, "path")).toBe(true);
+});
+
+it("a refusal that arrives while another Thread is open is not shown in that Thread", async () => {
+  const f = await mount("files");
+  await sendOverRestart(f, "files", "socket");
+  await act(async () => { f.model.applyRoute({ view: "conversation", threadId: "child" }); await settle(f.t, f.db); });
+  f.receipts.push(saved("failed"));
+  await act(async () => { f.t.drop(); await settle(f.t, f.db); });
+  await act(async () => { f.t.open(); f.t.push(hello("i2")); await settle(f.t, f.db); });
+  expect(f.t.calls("operation.get")).toHaveLength(2);
+  expect(f.model.pendingOwnMessage.peek()).toBeUndefined();
+  expect(f.host.textContent).not.toContain(f.model.t.value("composer.failed", { message: "Core refused it" }));
 });
 
 it.each(cases)("without a receipt the send stays Unconfirmed with Check outcome and Discard, the draft read-only (%s, %s)", async (kind, restart) => {

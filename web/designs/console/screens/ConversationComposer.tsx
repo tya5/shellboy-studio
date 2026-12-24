@@ -20,7 +20,7 @@ export function ConversationComposer({ model, start, context, allowStop = false,
   const interrupt = model.controls.value?.interruptTurn;
   const turn = interrupt && "turnId" in interrupt ? interrupt.turnId : undefined;
   return <ConversationComposerView t={model.t.value} turn={turn} allowStop={allowStop} canStop={turn !== undefined}
-    stopModel={turnId => void model.stopModel(turnId)} send={model.sendState.value} pending={model.pendingOwnMessage.value}
+    stopModel={turnId => void model.stopModel(turnId)} send={ownFailure(model.sendState.value, model.handle.value?.threadId)} pending={model.pendingOwnMessage.value}
     connected={model.connection.value === "connected"} ownSendBlocked={model.connection.value === "connected" && model.ownSendBlocked()}
     enabled={enabled} hasTarget={!!target} draft={model.pageDrafts.get(target)} local={!!local} coreBrowseReason={pathBrowseUnavailable(model.data)}
     scope={enabled ? undefined : model.handle.value?.threadId}
@@ -32,6 +32,10 @@ export function ConversationComposer({ model, start, context, allowStop = false,
     admission={text => model.localSendAdmission(text)} onSend={(text, onReserved) => target ? model.sendComposer(target, text) : model.send(text, onReserved)}
     start={start} context={context} configurationRecovery={configurationRecovery} />;
 }
+
+/** A failed send shows only in the composer of the Thread whose send it was (#613). */
+const ownFailure = (send: AppModel["sendState"]["value"], thread: string | undefined): AppModel["sendState"]["value"] =>
+  send.kind === "failed" && send.threadId !== thread ? { kind: "idle" } : send;
 
 /** The failed send's diagnostic for the start-slot text's shared Tooltip: message, code, next action, operation ID. */
 function failedSendDetail(t: AppModel["t"]["value"], send: Extract<AppModel["sendState"]["value"], { kind: "failed" }>) {

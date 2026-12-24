@@ -561,7 +561,7 @@ describe("AppModel over the fake transport", () => {
     await flush();
     t.ownerError(t.calls("message.send")[0]!.id, "busy_thread", "the thread is busy");
     expect(await sent).toBe(false);
-    expect(model.sendState.value).toEqual({ kind: "failed", message: "the thread is busy", diagnostic: { code: "busy_thread", hint: undefined, operationId: "x" } });
+    expect(model.sendState.value).toEqual({ kind: "failed", threadId: model.selectedId.value, message: "the thread is busy", diagnostic: { code: "busy_thread", hint: undefined, operationId: "x" } });
   });
 
   it("Stop model interrupts the current Turn without stopping the Run", async () => {

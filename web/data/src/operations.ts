@@ -1210,7 +1210,8 @@ export class Operations {
     const receipt = found.value;
     const saved = receipt.outcome;
     // A saved outcome is the same proof whichever instance wrote it: Core replays it on any later instance
-    // (`current_instance` only compares instances), so a send, fork or rewind settles over a restart (Studio #613).
+    // (`current_instance` only compares instances). So a composer send and an Inbox reply or cancel settle over a
+    // restart (Studio #613); a fork or rewind does not yet, because Branches keeps its attempt to its instance (#617).
     if (!receipt.result_uncertain && !receipt.result_expired
       && receipt.replay_policy === "return_saved_outcome" && isObject(saved)) {
       if (receipt.state === "completed" && saved.error == null && Object.hasOwn(saved, "result")) {

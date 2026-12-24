@@ -36,7 +36,7 @@ const key = ({ thread }: DraftTarget) => thread;
 // Core DRAFT_IMAGE_CHUNK_BYTES (decoded bytes, not base64 length).
 const chunkBytes = 1024 * 1024;
 /** Core refused an operation ID minted by an earlier instance that it holds no receipt for (`operation_epoch_stale`). */
-export const draftStepExpired = (error: OpError) => error.kind === "unconfirmed" && error.owner?.reason === "operation_epoch_stale";
+export const draftStepExpired = (error: OpError) => error.kind === "unconfirmed" && error.reason === "operation_epoch_stale";
 export const draftOutcomeUncertain = (error: OpError) => error.kind === "unconfirmed" || error.kind === "invalid_response" || error.kind === "connection_lost" || (error.kind === "owner" && error.code === "io_failed");
 
 export class PageDrafts {
