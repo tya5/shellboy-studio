@@ -7,3 +7,7 @@ unknown: Core back as the same instance. newinst: back as a new instance of the 
   after: at 2 the draft stays in its editor with focus, the failure line shows under it and Answer is blocked;
          3 changes nothing (0 boxes moved); at 4 Answer (and Decline) are enabled; one message.reply in total.
 facts-*.json: per shot focus, field states, values, button states, alerts, reply count and every measured box.
+
+announced/: the same scenarios with the operation ID announced by the bridge (the usual case, review 602-ef01f78 must 1).
+  before: the held Notice offers 結果を確認 (check) and 破棄 only, at every step and over the new instance; the typed answer is not shown at all.
+  after: identical to the unannounced run (the draft, its failure, Answer enabled by the page; one message.reply).
