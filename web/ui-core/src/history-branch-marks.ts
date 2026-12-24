@@ -11,18 +11,22 @@ export interface HistoryViewportRange {
 }
 
 type RowMark = { nodeId: string; branches: number };
+type HeldMark = RowMark & { ordinal: number; revision: number };
 const empty: ReadonlyMap<string, RowMark> = new Map();
 
-/** Keep only the accepted visible cut and its marks. Never retain a family or prefetch a hidden cut. */
+/**
+ * Keep only the accepted window's marks; never retain a family or prefetch a hidden cut. The marks of one Thread are one
+ * map by row: an answer sets or deletes the marks of the rows it covers and leaves every other row as it was. Nothing
+ * else empties it, so a scroll, a new cut or a lost link does not take a mark away (Studio issue 632).
+ */
 export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, route: ReadonlySignal<Route>,
   handle: ReadonlySignal<ThreadHandle | undefined>, reader: ReadonlySignal<ConversationWindow | undefined>) {
   const changed = signal(0);
-  const published = signal<{ scope: string; marks: ReadonlyMap<string, RowMark> }>();
+  const held = signal<{ scope: string; marks: ReadonlyMap<string, HeldMark> }>();
+  // The marks belong to a Thread of one data directory; another instance of it is the same history.
   const scope = computed(() => {
-    const owner = data.owner.value;
     const thread = handle.value;
-    return route.value.view === "conversation" && thread && owner.state === "connected" && owner.info.instance_id
-      ? JSON.stringify([owner.info.instance_id, thread.threadId]) : undefined;
+    return route.value.view === "conversation" && thread ? JSON.stringify([data.ownerDataDir.value, thread.threadId]) : undefined;
   });
   const demand = computed(() => {
     const win = reader.value;
@@ -43,29 +47,37 @@ export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, r
   const stop = effect(() => {
     const request = demand.value;
     const thread = handle.peek(), key = scope.peek();
-    if (!key || !request || !thread) { published.value = undefined; return; }
-    const [, epoch, , { revision, first, last, owners }] = JSON.parse(request) as [string, number, number, HistoryViewportRange];
-    const identity = JSON.stringify([key, epoch, revision, first, last, owners]);
-    if (published.peek()?.scope !== identity) published.value = undefined;
+    if (!key || !request || !thread) return;
+    const [, , , { revision, first, last, owners }] = JSON.parse(request) as [string, number, number, HistoryViewportRange];
     const cancel = new Cancel();
     untracked(async () => {
       const out = await ops.historyRangeMarks(thread.context, revision, first, last, { cancel });
-      if (cancel.cancelled || demand.peek() !== request || !out.ok) return;
-      const marks = new Map<string, RowMark>();
+      // A stale answer (another revision) says nothing about these rows; the window's next revision asks again.
+      if (cancel.cancelled || demand.peek() !== request || !out.ok || out.value === null) return;
+      const answered = new Map<string, HeldMark>();
       let owner = -1;
-      for (const fact of out.value ?? []) {
+      for (const fact of out.value) {
         while (owners[owner + 1] && owners[owner + 1]!.ordinal <= fact.ordinal) owner++;
         if (owner === -1) continue;
-        const { rowKey } = owners[owner]!;
-        marks.set(rowKey, { nodeId: fact.nodeId, branches: (marks.get(rowKey)?.branches ?? 0) + fact.branches });
+        const { rowKey, ordinal } = owners[owner]!;
+        answered.set(rowKey, { nodeId: fact.nodeId, branches: (answered.get(rowKey)?.branches ?? 0) + fact.branches, ordinal, revision });
       }
-      published.value = { scope: identity, marks };
+      // Rows this answer covers take its marks; another row keeps its own while it is in the accepted window of this path.
+      const covered = new Set(owners.map(row => row.rowKey));
+      const accepted = reader.peek()?.acceptedView.peek().range;
+      const prior = held.peek();
+      const marks = new Map<string, HeldMark>();
+      if (prior?.scope === key && accepted) for (const [rowKey, mark] of prior.marks) {
+        if (!covered.has(rowKey) && mark.revision === revision && mark.ordinal >= accepted.first && mark.ordinal <= accepted.last) marks.set(rowKey, mark);
+      }
+      for (const [rowKey, mark] of answered) marks.set(rowKey, mark);
+      held.value = { scope: key, marks };
     });
     return () => cancel.cancel();
   });
-  const value = computed(() => {
-    const cut = published.value;
-    return cut?.marks ?? empty;
+  const value = computed((): ReadonlyMap<string, RowMark> => {
+    const cut = held.value;
+    return cut && cut.scope === scope.value ? cut.marks : empty;
   });
   return { value, close: () => { stop(); unsubscribe(); } };
 }
