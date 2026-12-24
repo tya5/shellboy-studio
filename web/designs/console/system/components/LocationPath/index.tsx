@@ -17,7 +17,7 @@ export function LocationPath({ path, children }: { path: string; children: Compo
   const split = Math.max(0, separator);
   const open = held || hover || expanded;
   return <div class="location-value">
-    <Button variant="ghost" class="location-path" aria-label={path} aria-expanded={open}
+    <Button variant="plain" class="location-path" aria-label={path} aria-expanded={open}
       onPointerEnter={e => { if (e.pointerType === "mouse") setHover(true); }}
       onPointerLeave={() => { stop(); setHover(false); }}
       onPointerDown={e => {

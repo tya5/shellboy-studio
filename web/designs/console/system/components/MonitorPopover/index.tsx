@@ -9,7 +9,7 @@ type TriggerBlock =
 
 /** A trigger Button and the shared Popover it opens; the caller owns whether it is open. */
 export function MonitorPopover({ label, children, className, triggerVariant, disabled, disabledReason, blockedTriggerName, content, open, onToggle, onClose, panelClass, panelLabel }: {
-  label: string; children: ComponentChildren; className?: string; triggerVariant?: "ghost" | "picker-value";
+  label: string; children: ComponentChildren; className?: string; triggerVariant?: "plain" | "picker-value";
   /** Trigger content when it is richer than `label`. */
   content?: ComponentChildren;
   open: boolean; onToggle: () => void; onClose: () => void; panelClass: string; panelLabel: string;

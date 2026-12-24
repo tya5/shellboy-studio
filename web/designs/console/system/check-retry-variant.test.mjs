@@ -28,3 +28,11 @@ test("a Retry label travels only under a retry name", () => {
   assert.deepEqual(problems(`const label = t("action.retry");`), ["the Retry label action.retry is outside a Button and not held by a retry name"]);
   assert.deepEqual(problems(`<Button variant="ghost">{retryLabel ?? t("common.refresh")}</Button>`), ['the Retry label retryLabel is drawn by a Button without variant="retry"']);
 });
+
+test("a Retry key chosen inside a conditional label takes the retry variant on the same conditions", () => {
+  const button = variant => `<Button variant={${variant}}>{t(action === "more" ? "threads.more" : action === "retry" ? "action.retry" : "common.loading")}</Button>`;
+  assert.deepEqual(problems(button(`action === "more" ? "list-action" : action === "retry" ? "retry" : "ghost"`)), []);
+  assert.deepEqual(problems(button(`action === "more" ? "list-action" : "ghost"`)), ['the Retry label action.retry is drawn by a Button without variant="retry"']);
+  assert.deepEqual(problems(button(`action === "more" ? "list-action" : action === "retry" ? "ghost" : "retry"`)), ['the Retry label action.retry is drawn by a Button without variant="retry"']);
+  assert.deepEqual(problems(`const label = t(failed ? "convo.retryLoad" : "common.refresh");`), ["the Retry label convo.retryLoad is outside a Button and not held by a retry name"]);
+});

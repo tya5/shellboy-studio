@@ -45,7 +45,7 @@ export function ModelPickerView({ t, picker, details, kind, disabled, disabledRe
   // HTTP and agent connections both take effort; an agent applies it through its own option.
   const takesEffort = kind !== undefined;
   const effortText = details.effort || t("model.effort.default");
-  return <MonitorPopover className="model-picker-anchor" triggerVariant="ghost" label={takesEffort ? `${modelLabel(details)} · ${effortText}` : modelLabel(details)}
+  return <MonitorPopover className="model-picker-anchor" triggerVariant="plain" label={takesEffort ? `${modelLabel(details)} · ${effortText}` : modelLabel(details)}
     content={<><span class="model-picker-name" data-icon-label="">{modelLabel(details)}</span>{takesEffort && <span class="model-picker-effort" data-icon-label="">{effortText}</span>}<Icon role="composer.modelMenu" size="small" /></>}
     open={picker.open} onToggle={onToggle} onClose={onClose} panelClass="model-picker" panelLabel={t("model.change")}>
       <ConnectionModelList t={t} list={{ purpose: "thread", connections: picker.connections, selected: details, selectedKind: actingKind, locked, catalogueUnavailable: unavailable }}

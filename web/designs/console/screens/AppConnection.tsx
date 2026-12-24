@@ -67,7 +67,7 @@ export function AppConnectionFooter({ view: { status, refusal }, t, coreStatus, 
     const open = anchor?.isConnected === true;
     const follow = () => { anchor?.focus(); close(); };
     return <footer ref={extent} class="status status-phone">
-      <Button variant="ghost" class="status-phone-trigger" aria-expanded={open} aria-controls={open ? id : undefined}
+      <Button variant="plain" class="status-phone-trigger" aria-expanded={open} aria-controls={open ? id : undefined}
         onClick={event => setAnchor(event.currentTarget)}>{mark}</Button>
       {slot(null)}
       <Popover open={open} anchor={anchor} onClose={close} className="status-phone-popover" focusOnOpen>

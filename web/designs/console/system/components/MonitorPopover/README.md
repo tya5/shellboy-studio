@@ -12,6 +12,6 @@ For a retained disabled trigger, pass `disabledReason` to show an in-flow captio
 
 When the owner already shows the reason in its own notice, pass `blockedTriggerName` with the full accessible name (including the reason). This keeps the trigger focusable and blocked without adding a caption. Do not combine it with `disabledReason`.
 
-`triggerVariant` forwards one Button treatment. Omit it for the default Button, use `ghost` for the existing Composer trigger with its own contents, and use `picker-value` when a current editable Settings value opens a picker. Button owns the frame-free styling and decorative chevron. It does not add a cue to read-only facts or to separate Change actions.
+`triggerVariant` forwards one Button treatment. Omit it for the default Button, use `plain` for the existing Composer trigger with its own contents, and use `picker-value` when a current editable Settings value opens a picker. Button owns the frame-free styling and decorative chevron. It does not add a cue to read-only facts or to separate Change actions.
 
 Styles: style.css in this directory

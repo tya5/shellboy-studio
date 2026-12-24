@@ -232,7 +232,7 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
   };
   return <>
     <PeriodHead model={model} section="threads" />
-    <Button variant="ghost" aria-pressed={details} onClick={() => setDetails(!details)}>{t("ranking.detailed")}</Button>
+    <Button variant="plain" aria-pressed={details} onClick={() => setDetails(!details)}>{t("ranking.detailed")}</Button>
     {details ? <ThreadUsageDetails model={model} weights={weights} /> : <>
       <p class="muted caption">{t("ranking.note")}</p>
       <ButtonGroup label={t("ranking.metric")}>{RANK_METRICS.map((item, index) =>

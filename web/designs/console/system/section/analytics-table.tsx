@@ -31,7 +31,7 @@ export function AnalyticsTable({ view, title, t, language }: { view: TableShape<
             const text = <>{t("usage.requests")}: <CountPhrase locale={language} pattern="{n}" facts={{ n: countFact(value.requests, !value.lowerBound) }} lowerBound={value => t("usage.minimum", { value })} /></>;
             return value.tokens ? <>{value.tokens.map(token => <div key={token.label}>{token.label}: {formatProperty(token.value, t, language)}</div>)}<div>{text}</div></> : text;
           }
-          case "table-model-actions": return <><Button variant="ghost" aria-pressed={value.opened} aria-label={`${t("usage.showModels")}: ${value.thread}`} onClick={value.toggle}>{t("usage.showModels")}</Button>
+          case "table-model-actions": return <><Button variant="plain" aria-pressed={value.opened} aria-label={`${t("usage.showModels")}: ${value.thread}`} onClick={value.toggle}>{t("usage.showModels")}</Button>
             <a class="nav-link" href={value.compactionHref}>{t("threads.show")}</a></>;
           case "table-cache-rate": return <>{value.fraction === undefined ? value.missing : new Intl.NumberFormat(language, { style: "percent" }).format(value.fraction)}
             {value.excluded > 0 && <div class="muted caption">{excludedUsageLabel(t, value.excluded)}</div>}</>;

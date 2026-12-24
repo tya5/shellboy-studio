@@ -7,6 +7,7 @@ import { formatRoute, type AppModel } from "../../../ui-core/src";
 import { countFromCut } from "../../../ui-core/src/accepted-page";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "../system/components/Button";
+import { ACTION_PENDING, blocked } from "../system/connection-status";
 import { CopyButton } from "../system/components/CopyButton";
 import { Section } from "../system/section/Section";
 import type { ListRowSpec, PropertyRowSpec } from "../system/section/spec";
@@ -144,8 +145,7 @@ export function useArtifactListRows(model: AppModel | undefined, platform: Artif
     return { family: "list", id: row.artifact_id, title: row.latest.title, mark: { kind: "icon", icon: artifactIcon(row.latest.mime) },
       line2: { left: row.latest.version > 1 ? { kind: "revision", version: row.latest.version } : undefined, right: { kind: "compact-date", iso: row.updated_at } },
       selected: !!onSelect && selected?.kind === "artifact" && selected.id === row.artifact_id,
-      control: local ? { kind: "icon", icon: "artifact.reveal", label: t(`artifact.reveal.${local}`), disabled: status === "busy_request",
-        disabledReason: t("activity.actionPending"), run: () => void reveal(row) } : undefined,
+      control: local ? { kind: "icon", icon: "artifact.reveal", label: t(`artifact.reveal.${local}`), ...blocked(status === "busy_request" ? ACTION_PENDING : undefined, t), run: () => void reveal(row) } : undefined,
       artifactReveal: local ? { status } : undefined,
       target: onSelect ? { kind: "open", open: opener => onSelect(row.artifact_id, opener) } : { kind: "none" },
     };
