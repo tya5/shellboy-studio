@@ -111,6 +111,23 @@ it.each([
   expect(tree.groups.find(group => group.key === "all")!.roots[0]).toMatchObject({ member: { thread_id: "root" }, awaiting, urgency });
 });
 
+// Studio issue 587, should 4 of REVISE-2: a parent marks only what opening it can show.
+it.each([
+  ["an archived link", { archived_at: "2026-12-01T00:00:00Z" }],
+  ["a pinned link", { tags: ["pin"] }],
+] as const)("a folded root's mark: the walk ends at %s", (_, link) => {
+  const root = summary("root", { has_children: true });
+  const middle = summary("middle", { parent_thread_id: "root", has_children: true, ...link });
+  // The question is live in both cases: only its link is shown in another band.
+  const asking = summary("asking", { parent_thread_id: "middle", awaiting_named_count: 1 });
+  const pinned = "tags" in link ? [listedMember(middle)] : [];
+  const tree = sidebarTree({ pages: new Map(), awaiting: [asking].map(listedMember), ancestry: [listedMember(middle)], pinSet: true,
+    pins: pinned, pinIds: pinned.map(row => row.thread_id), listed: [listedMember(root)], archived: [], flat: false, visible: true, closed: [], open: [], allMore: false, archiveMore: false });
+  expect(tree.groups.find(group => group.key === "all")!.roots[0]).toMatchObject({ member: { thread_id: "root" }, awaiting: { count: 0 }, urgency: undefined });
+  // The pinned link is a root of Pinned: there it marks, since opening it shows the question.
+  if (pinned.length) expect(tree.groups.find(group => group.key === "pins")!.roots[0]).toMatchObject({ member: { thread_id: "middle" }, urgency: "awaiting" });
+});
+
 it("counts an awaiting descendant once, shown in the branch or known by its chain", () => {
   const root = summary("root", { has_children: true });
   const middle = summary("middle", { parent_thread_id: "root", has_children: true, awaiting_named_count: 1 });
@@ -150,10 +167,12 @@ it("names the sidebar's first Thread in the order the bands are shown, and only 
   // answer, where a tagged row is in no band.
   expect(firstSidebarThread(data("pending", all([pinned, member("root")])))).toBeUndefined();
   expect(firstSidebarThread(data("failed", all([pinned, member("root")])))).toBe("root");
+  // Every root pinned and the pin read failed: All has rows, so Archive does not answer; the pin line's Retry does.
+  expect(firstSidebarThread(data("failed", all([pinned]), all([archived])))).toBeUndefined();
   // All not accepted yet, or failed before it was accepted: no answer.
   expect(firstSidebarThread(data([], {}))).toBeUndefined();
   expect(firstSidebarThread(data([], { error: { kind: "owner" } }))).toBeUndefined();
-  // Archive counts only when All is complete and has no row, and once Archive is accepted.
+  // Archive counts only when All is complete and has no row but deleted ones, and once Archive is accepted.
   expect(firstSidebarThread(data([], all([], false), all([archived])))).toBeUndefined();
   expect(firstSidebarThread(data([], all([]), {}))).toBeUndefined();
   expect(firstSidebarThread(data([], all([]), all([archived])))).toBe("archived");
@@ -346,7 +365,7 @@ it("reveals a quiet grandchild by reading its missing ancestors by ID, one level
 it("marks a folded parent's quiet child unread when its run starts and ends while folded", async () => {
   let records: { thread: string; node: string | null; manual: boolean }[] = [];
   const end = (node_id: string) => ({ node_id, ended_at: "2026-12-23T00:00:00Z" });
-  const f = await fixtureModel({ unreadPreferences: { read: () => records, write: next => { records = next; }, visible: () => true }, configure(db) {
+  const f = await fixtureModel({ unreadPreferences: { marks: () => records, update: change => { records = change(records); }, visible: () => true }, configure(db) {
     db.threads = { child: summary("child", { parent_thread_id: "parent", last_end_message: end("a") }), parent: summary("parent", { has_children: true }) };
   } });
   const image = (seq: number, row: Record<string, unknown>, active: boolean) => f.t.push({ t: "changed", list: true, config_changed: false, thread_ids: ["child"],

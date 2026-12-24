@@ -9,7 +9,7 @@ import { domPublication } from "../../../test-support/dom-publication";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { accessibleDescription, buttonAccessibleName, visibleText } from "./fixtures/accessible-name";
 import "@preact/signals";
-import { childPageKey, type ChildPageState } from "../../../data/src/store";
+import { childPageKey, PAGE_LIMIT, type ChildPageState } from "../../../data/src/store";
 import { DELETE_SET_LIMIT } from "../../../data/src";
 import type { ThreadListArgs, ThreadSummary } from "../../../data/src/protocol";
 import { signal } from "@preact/signals-core";
@@ -718,9 +718,9 @@ it("keeps the owner's created order on status hints and inserts a new Thread at 
     const priorReads = f.t.calls("thread.list").length;
     await act(() => hint("new"));
     expect(order()).toEqual(["new", "other", "lead", "child"]);
-    // The reread asks for as many rows as are shown (two), then goes on until it reaches the last of them (Studio issue 587).
+    // All was complete, so the reread asks for pages until the cursor ends (Studio issue 587).
     expect(f.t.calls("thread.list").slice(priorReads).map(call => call.args))
-      .toContainEqual({ roots: true, order: "created", limit: 2 });
+      .toContainEqual({ roots: true, order: "created", limit: PAGE_LIMIT });
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
