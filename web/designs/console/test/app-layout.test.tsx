@@ -127,9 +127,10 @@ it("keeps Awaiting and owner sections when selecting or restoring a #439 layout"
   const threadSearch = () => sidebar().querySelector(`input[aria-label="${t("threads.search")}"]`)!;
   const tree = () => sidebar().querySelector('[role="tree"]')!;
   const expectLegacyPlacement = () => {
-    expect(precedes(awaiting(), local())).toBe(true);
     expect(precedes(local(), remote())).toBe(true);
     expect(precedes(tree(), threadSearch())).toBe(true);
+    // An omitted Awaiting section follows the Thread tools (#609).
+    expect(precedes(threadSearch(), awaiting())).toBe(true);
   };
   try {
     act(() => render(<App context={context} />, host));
