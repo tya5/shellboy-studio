@@ -32,6 +32,14 @@ integrity, its package identity, and the digest of each reviewed notice source.
 License exceptions are exact-version approvals, not additions to the allow-list.
 Normal Linux Checks run the same generator after `npm run build`.
 
+Material copied into Studio's own source is no package, so no scanner sees it.
+Each copy carries a marker line beside the copied code, `Third-party material:
+NAME VERSION (tools/notice-sources/copied.json)`, and `copied.json` holds its
+reviewed notice text (digest-pinned) and licenses. The generator reads the
+markers in the bundled Studio files and in `src/**/*.rs`; a marker without a
+reviewed entry, or an entry no shipped file names, fails. Today this is Lucide
+1.84.0, whose icons are in `Icon/index.tsx` (ISC; the Feather-derived ones MIT).
+
 The Rust selection is unchanged: cargo-about lists build-only and proc-macro
 crates, and they stay. A proc-macro's expansion is code in the binary, and some
 host-only crates write code or resources that are linked (`pest_generator`,

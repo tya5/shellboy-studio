@@ -121,7 +121,13 @@ class NoticeFixtures(unittest.TestCase):
         # build tool only, so it has no review entry and is not in the notice (Studio #622).
         del web_sources['web-dev 1.0.0']
         (web_root / 'app').mkdir()
-        (web_root / 'app/main.ts').write_text('')
+        # Material copied into Studio's own source names itself beside the copy (Studio #622).
+        copied_text = b'Copyright (c) 2022 Fixture Icons\nicon grant'
+        (self.root / 'icons-LICENSE').write_bytes(copied_text)
+        (web_root / 'app/main.ts').write_text('// Third-party material: icons 2.0.0 (tools/notice-sources/copied.json)\n')
+        copied = {'icons 2.0.0': {'licenses': ['ISC'], 'sha256': hashlib.sha256(copied_text).hexdigest(),
+                                  'upstream_file': 'icons-LICENSE', 'upstream_url': 'https://example.org/icons'}}
+        write('copied.json', copied)
         shipped = {'modules': ['\0web-tool/helper.js', 'app/main.ts?raw', 'node_modules/web-runtime/index.js'], 'assets': ['app/main.ts']}
 
         def bundle(**change):
@@ -159,12 +165,14 @@ class NoticeFixtures(unittest.TestCase):
             self.assertIn(f'{name} 1.0.0'.encode(), notice)
             self.assertIn(web_grants[name], notice)
         self.assertNotIn(b'web-dev', notice)
+        self.assertIn(copied_text, notice)
         # The first screen: license kinds and package counts.
         self.assertIn(b'<tr><td>MIT</td><td>3</td></tr>', notice)
         self.assertLess(notice.index(b'<table>'), notice.index(b'<h2>'))
         self.assertEqual((self.root / 'THIRD-PARTY-PACKAGES.csv').read_bytes(), (
             'package,version,license,copyright,parts\r\n'
             'fixture,1.0.0,MIT,,Studio\r\n'
+            'icons,2.0.0,ISC,Copyright (c) 2022 Fixture Icons,Studio\r\n'
             'web-runtime,1.0.0,MIT,Copyright (c) 2020 Fixture Runtime,Studio\r\n'
             'web-tool,1.0.0,MIT,Copyright (c) 2021 Fixture Tool,Studio\r\n').encode())
         output.unlink()
@@ -178,6 +186,12 @@ class NoticeFixtures(unittest.TestCase):
                 bundle(modules=modules)
                 refused()
         bundle()
+        # A copy without a reviewed notice, and a reviewed notice no shipped file names.
+        write('copied.json', {})
+        refused()
+        write('copied.json', copied | {'other 1.0.0': copied['icons 2.0.0']})
+        refused()
+        write('copied.json', copied)
         # A review entry of a package the bundle does not ship.
         write('web.json', web_sources | {'web-dev 1.0.0': self.npm_fixture('web-dev', web_grants['web-dev'])[1]})
         refused()
