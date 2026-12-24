@@ -433,6 +433,17 @@ describe("Operations", () => {
     expect(t.calls("message.send")).toHaveLength(1);
   });
 
+  it.each([
+    ["completed", { result: { thread_id: "a", message_id: "m" } }, { ok: true, value: { message_id: "m" } }],
+    ["failed", { error: { code: "invalid_argument", message: "refused" } }, { ok: false, error: { kind: "not_applied", message: "refused" } }],
+  ] as const)("a receipt an earlier instance saved settles a send (%s)", async (state, outcome, expected) => {
+    const { t, ops } = setup();
+    const settled = ops.sendReceipt("earlier-send", "a");
+    t.ok(t.calls("operation.get")[0]!.id, { operation_id: "earlier-send", instance_id: "earlier", created_at: "now", current_instance: false, state,
+      outcome, result_uncertain: false, result_expired: false, replay_policy: "return_saved_outcome", targets: {} });
+    expect(await settled).toMatchObject(expected);
+  });
+
   it("operation.get looks a receipt up", async () => {
     const { t, ops } = setup();
     const p = ops.operationGet("uuid-1");
