@@ -59,6 +59,8 @@ export interface Resource<T> {
   error: OpError | undefined;
 }
 
+export type OwnerConnection = { readonly serial: number; readonly identity: "first" | "replaced" | "moved" | undefined };
+
 /** One paged `thread.list` read into the row cache: the sidebar's All list or its Archive band. */
 interface ListPages {
   key?: string;
@@ -540,6 +542,12 @@ export class ShellboyData {
   readonly dataDir: ReadonlySignal<string | undefined>;
   /** The data directory of the last connected owner (Studio issue 590); it changes only when the owner moves. */
   readonly ownerDataDir: ReadonlySignal<string | undefined>;
+  /**
+   * Each connection to an owner, with the session's one answer to whose facts these are (`ownerIdentityChange`,
+   * Studio issues 590, 613): `undefined` identity is the same instance again. Undefined before the first connection.
+   */
+  get ownerConnection(): ReadonlySignal<OwnerConnection | undefined> { return this.ownerConnectionSig; }
+  private readonly ownerConnectionSig = signal<OwnerConnection | undefined>(undefined);
   readonly listen: ReadonlySignal<string | undefined>;
   /** Undecodable frames seen (count and last reason); a bug indicator, not a user message. */
   readonly invalidFrames: ReadonlySignal<{ count: number; last: string | undefined }>;
@@ -1476,7 +1484,9 @@ export class ShellboyData {
         batch(() => {
           // The session decides once whether the owner is a new instance or another data directory.
           const moved = next.identity === "moved", replaced = next.identity === "replaced" || moved;
+          const connects = next.state.connectionGeneration !== this.session.peek().connectionGeneration;
           this.session.value = next.state;
+          if (connects) this.ownerConnectionSig.value = { serial: next.state.connectionGeneration, identity: next.identity };
           this.invalidateDeletePreviews();
           this.clearSessionReads();
           const { owner } = next.state;

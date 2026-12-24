@@ -220,7 +220,7 @@ for(const outcome of ['ack first','late ACK','late error','lost ACK'] as const)i
    const owner=f.data.owner.peek();
    if(owner.state!=='connected') throw new Error('Lost ACK fixture requires a connected owner');
    await act(async()=>{f.t.drop();await flush();});
-   expect(f.model.sendState.peek().kind).toBe('unconfirmed');
+   expect(f.model.pendingOwnMessage.peek()?.phase).toBe('unconfirmed');
    const labels = [...host.querySelectorAll('button')].map(button => button.textContent?.trim());
    expect(labels.filter(label => label === 'Check outcome')).toEqual(['Check outcome']);
    expect(labels).not.toContain('Retry');

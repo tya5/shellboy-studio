@@ -21,7 +21,7 @@ describe("Link", () => {
       owner_error: { code: "invalid_state", message: "uncertain", details: { operation_id: "other-id", request_may_have_been_applied: true } },
     } });
     expect(await pending.promise).toEqual({ ok: false, error: {
-      kind: "unconfirmed", message: "uncertain", ...(announced ? { operationId: "core-announced" } : {}),
+      kind: "unconfirmed", message: "uncertain", ...(announced ? { operationId: "core-announced" } : {}), owner: { code: "invalid_state" },
     } });
   });
 
