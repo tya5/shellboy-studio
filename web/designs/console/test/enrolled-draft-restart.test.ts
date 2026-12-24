@@ -189,13 +189,13 @@ it("keeps a draft per enrolled question, blocks a waiting one with its failure, 
     model.pick("q");
     const lists = e.reads.length;
     void model.send(); await e.settled();
-    expect([model.pending.value, model.canSend.value]).toEqual([true, false]);
+    expect([model.running.value, model.canSend.value]).toEqual([true, false]);
     e.reply("unconfirmed"); await e.settled();
     // Waiting: blocked, with its draft and failure; the reply started a read.
-    expect([model.draft.value, model.failure.value, model.pending.value, model.canSend.value]).toEqual(["draft q", "unconfirmed", true, false]);
+    expect([model.draft.value, model.failure.value, model.running.value, model.canSend.value]).toEqual(["draft q", "unconfirmed", true, false]);
     expect(e.reads).toHaveLength(lists + 1);
     model.pick("r");
-    expect([model.draft.value, model.failure.value, model.pending.value]).toEqual(["draft r", undefined, false]);
+    expect([model.draft.value, model.failure.value, model.running.value]).toEqual(["draft r", undefined, false]);
     model.pick("q");
     e.reads.at(-1)!.resolve(e.page([e.row("q"), e.row("r")])); await e.settled();
     // Listed by that read: free again, the failure of the last press kept.
@@ -211,20 +211,20 @@ it("keeps a draft per enrolled question, blocks a waiting one with its failure, 
   } finally { stop(); e.close(); }
 });
 
-it.each(["shutting down", "capacity", "terminal"] as const)("waits after Core's %s answer (stale at the bridge), and the next read decides", async refusal => {
+it.each(["shutting down", "capacity", "terminal"] as const)("waits after Core's %s answer (stale at the bridge, not sent here), and the next read decides", async refusal => {
   const e = enrolled(), { model } = e;
   const stop = model.observe();
   try {
     await e.settled(); e.reads.at(-1)!.resolve(e.page([e.row("q")])); await e.settled();
     model.pick("q"); model.edit("draft q");
     void model.send(); await e.settled(); e.reply("stale"); await e.settled();
-    // "stale" is no proof the question is closed: it waits with its draft and the failure.
-    expect([model.draft.value, model.failure.value, model.pending.value]).toEqual(["draft q", "stale", true]);
+    // "stale" is no proof the question is closed: it waits with its draft, and the press was not sent.
+    expect([model.draft.value, model.failure.value, model.running.value]).toEqual(["draft q", "not_sent", true]);
     const closed = refusal === "terminal";
     e.reads.at(-1)!.resolve(e.page(closed ? [] : [e.row("q")])); await e.settled();
     if (closed) expect([model.current.value, model.draft.value]).toEqual([undefined, ""]);
     else {
-      expect([model.draft.value, model.failure.value, model.canSend.value]).toEqual(["draft q", "stale", true]);
+      expect([model.draft.value, model.failure.value, model.canSend.value]).toEqual(["draft q", "not_sent", true]);
       void model.send(); await e.settled();
       expect(e.answers).toHaveLength(2);
     }
@@ -244,7 +244,7 @@ it("lets no enrolled read that began before the reply decide, and keeps a draft 
     e.reply("not_sent"); await e.settled();
     // The reply's read replaced the older one; the older page, without the question, does not count.
     older.resolve(e.page([])); await e.settled();
-    expect([model.draft.value, model.pending.value]).toEqual(["draft q", true]);
+    expect([model.draft.value, model.running.value]).toEqual(["draft q", true]);
     // A partial page without it proves nothing: the draft stays, off screen, still waiting.
     e.reads.at(-1)!.resolve(e.page([e.row("x")], "more")); await e.settled();
     expect(model.current.value).toBeUndefined();
@@ -268,5 +268,20 @@ it("keeps a waiting enrolled question over leaving the list and reads again on r
     expect(e.reads.length).toBeGreaterThan(lists);
     e.reads.at(-1)!.resolve(e.page([e.row("q")])); await e.settled();
     expect([model.current.value?.message_id, model.draft.value, model.failure.value, model.canSend.value]).toEqual(["q", "draft q", "unconfirmed", true]);
+  } finally { stop(); e.close(); }
+});
+
+// Decision 8028744707 point 5: text over the remote's size is kept as the draft; only Send is blocked, with its reason.
+it("keeps an enrolled answer that is too long to send, and blocks only Send", async () => {
+  const e = enrolled(), { model } = e;
+  const stop = model.observe();
+  try {
+    await e.settled(); e.reads.at(-1)!.resolve(e.page([e.row("q")])); await e.settled();
+    model.pick("q");
+    const long = "x".repeat(64 * 1024 + 1);
+    expect(model.edit(long)).toBe(true);
+    expect([model.draft.value, model.tooLong.value, model.canSend.value]).toEqual([long, true, false]);
+    expect(model.edit("short")).toBe(true);
+    expect([model.tooLong.value, model.canSend.value]).toEqual([false, true]);
   } finally { stop(); e.close(); }
 });

@@ -22,7 +22,7 @@ type Identity = { grant: string; instance: string; epoch: string };
 type QuestionId = { thread_id: string; message_id: string };
 type Question = QuestionId & Partial<NamedRow> & { epoch: string; excerpt: string; text_answer: boolean };
 type Target = Identity & QuestionId & { attempt: string };
-type Result = "answered" | "stale" | "refused" | "not_sent" | "unconfirmed";
+type Result = "answered" | "refused" | "not_sent" | "unconfirmed";
 type Failure = Exclude<Result, "answered">;
 /**
  * A question's send in flight; then its wait for the next read that began after the reply, which decides whether it
@@ -97,8 +97,10 @@ export class EnrolledAnswers {
   readonly current = computed(() => this.visibleQuestion(this.focus.value));
   readonly draft = computed(() => { const question = this.current.value; return question ? this.drafts.value.get(key(question)) ?? "" : ""; });
   private readonly action = computed(() => { const question = this.current.value; return question && this.actions.value.get(key(question)); });
-  /** The focused question's send in flight or its wait for the next read; editing stays open meanwhile. */
-  readonly pending = computed(() => { const action = this.action.value; return !!action && ("sending" in action || "waiting" in action); });
+  /** The focused question's send in flight, or the read that decides its wait, runs; editing stays open meanwhile. */
+  readonly running = computed(() => { const action = this.action.value; return !!action && ("sending" in action || "waiting" in action && !!this.state.value?.loading); });
+  /** The focused question's text is over the size the remote accepts; it is kept, and Send says why it is blocked. */
+  readonly tooLong = computed(() => new TextEncoder().encode(this.draft.value).length > TEXT_LIMIT);
   /** The failure of the focused question's last press. */
   readonly failure = computed(() => { const action = this.action.value; return action && "failure" in action ? action.failure : undefined; });
   readonly canSend = computed(() => {
@@ -106,8 +108,9 @@ export class EnrolledAnswers {
     const page = this.state.value;
     // The accepted cut supports picking and drafting, but not sending during a read, from a stale cut or while the remote
     // is unreachable: the question stays on the screen, blocked, so its draft and focus stay too.
-    return !!question?.text_answer && !!page && !page.loading && !page.refreshing && !page.stale && !page.unavailable && this.draft.value.trim() !== "" && new TextEncoder().encode(this.draft.value).length <= TEXT_LIMIT
-      && !this.pending.value;
+    const action = this.action.value;
+    return !!question?.text_answer && !!page && !page.loading && !page.refreshing && !page.stale && !page.unavailable && this.draft.value.trim() !== "" && !this.tooLong.value
+      && !(action && ("sending" in action || "waiting" in action));
   });
 
   constructor(private readonly endpoint: () => string | undefined, private readonly store: () => EnrolledStore | undefined,
@@ -136,10 +139,10 @@ export class EnrolledAnswers {
         if (old && old.data !== data) this.retireScope();
         old?.pages.close();
         let startJoin: ((header: QuestionHeader) => void) | undefined;
-        const pages = new PageRun<Question, QuestionHeader>(data, row => row.message_id, "Invalid enrolled Inbox continuation", (cut, firstPage) => {
+        const pages = new PageRun<Question, QuestionHeader>(data, row => row.message_id, "Invalid enrolled Inbox continuation", (cut, read) => {
           const header = cut.header;
           if (!header) return;
-          if (firstPage) startJoin?.(header);
+          if (read.firstPage) startJoin?.(header);
           const owner = data.ownerContext.endpoint, scope = this.scope.peek();
           batch(() => {
             if (!scope || scope.data !== data || !sameScope(scope, header)) {
@@ -149,11 +152,12 @@ export class EnrolledAnswers {
               this.scope.value = { owner, data, grant: header.grant, instance: header.instance };
             }
             const listed = new Set(cut.items.map(key));
-            // A page that lists a waiting question frees it, keeping the failure of its last press; Show more proves only
-            // the rows it brings. A complete page without a question says it is closed: its draft goes, and the editor
+            const brought = new Set(cut.items.filter(row => read.brought.has(row.message_id)).map(key));
+            // A read proves only the rows it brought: a waiting question among them is free again, keeping the failure of
+            // its last press. A complete first page without a question says it is closed: its draft goes, and the editor
             // if it is open. A partial page without it proves nothing: the question keeps waiting, its draft off screen.
-            this.free(id => listed.has(id));
-            if (firstPage && cut.coverage === "complete") this.forget(id => !listed.has(id) && !this.isSending(id));
+            this.free(id => brought.has(id));
+            if (read.firstPage && cut.coverage === "complete") this.forget(id => !listed.has(id) && !this.isSending(id));
           });
         }, undefined, {});
         const binding = { data, pages };
@@ -237,10 +241,10 @@ export class EnrolledAnswers {
     if (!question || this.focus.peek() === key(question)) return;
     this.focus.value = key(question);
   }
-  /** Keep the focused question's draft; false when the bound refuses a new one, so the editor keeps what it had. */
+  /** Keep the focused question's draft; false only when the bound refuses a new one, so the editor keeps what it had. */
   edit(text: string): boolean {
     const question = this.current.peek();
-    if (!question || text.length > TEXT_LIMIT) return false;
+    if (!question) return false;
     const id = key(question), drafts = this.drafts.peek();
     if (text === "") { if (drafts.has(id)) this.drafts.value = new Map([...drafts].filter(([draft]) => draft !== id)); return true; }
     if (!drafts.has(id) && drafts.size >= HUMAN_RETAINED) return false;
@@ -267,8 +271,9 @@ export class EnrolledAnswers {
     const denied = value === "sign_in_needed" || value === "read_only" || value === "grant_changed";
     batch(() => {
       if (value === "answered" && this.observing) this.settled.value = { id, question: question.excerpt };
-      const failure: Failure | undefined = value === "answered" ? undefined
-        : value === "stale" || value === "refused" || value === "not_sent" ? value : denied ? "not_sent" : "unconfirmed";
+      // "stale" (the bridge's word for a target the remote no longer takes) means this press was not delivered.
+      const failure: Failure | undefined = value === "answered" ? undefined : value === "refused" || value === "not_sent" ? value
+        : value === "stale" || denied ? "not_sent" : "unconfirmed";
       // No reply closes the question or frees it: it waits, blocked with its draft, for the next read that began after
       // the reply; that read replaces any running one (Studio issue 602).
       this.setAction(id, { waiting: true, ...(failure && { failure }) });

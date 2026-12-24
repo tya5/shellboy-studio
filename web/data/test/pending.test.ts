@@ -8,7 +8,7 @@ import { FakeTransport, connected, flush, pendingReply, summary } from "./harnes
 
 const ownerB = { ...connected, info: { ...(connected.state === "connected" ? connected.info : {}), instance_id: "owner-b" } } as typeof connected;
 
-async function fixture() {
+async function fixture(owner: typeof connected = connected) {
   const t = new FakeTransport(); let seq = 0;
   // #96 row reads (active `status`, `thread.list(thread_ids)`) and the #126 Archive band page are not under test here; answer them so they free their slots.
   t.onCall = c => { if (c.command === "status" || (c.command === "thread.list" && ((c.args as { thread_ids?: string[] }).thread_ids || (c.args as { archived?: string }).archived === "only"))) queueMicrotask(() => { if (t.handlers) t.ok(c.id, { items: [] }); }); };
@@ -17,7 +17,7 @@ async function fixture() {
   const reads: Cancel[] = []; const messageList = data.operations.namedReplyList.bind(data.operations);
   data.operations.namedReplyList = (args, cursor, read) => { if (read?.cancel) reads.push(read.cancel); return messageList(args, cursor, read); };
   const inbox = new HumanInbox(data); const list = data.trackThreadList(); data.start(); t.open();
-  t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/synthetic", owner: connected });
+  t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/synthetic", owner });
   await flush(); t.ok(t.calls("thread.list").find(c => !(c.args as Record<string, unknown>).awaiting)!.id, { items: [] }); await flush();
   const close = () => { inbox.close(); list.close(); data.stop(); };
   return { t, data, inbox, close, lastRead: () => reads.at(-1)! };
@@ -691,6 +691,181 @@ describe("an answer is the draft of its question (Studio issue 602)", () => {
       expect(read.args).toEqual({ message_id: "q2" });
       f.t.ok(read.id, { ...ask("q2", "replied"), thread_id: "c" }); await flush();
       expect([f.inbox.drafts.value.has("q2"), f.inbox.actions.value.has("q2")]).toEqual([false, false]);
+    } finally { f.close(); }
+  });
+
+  // Decisions 8028744707 and 8028885890 (REVISE #5): one exact read per question, owned by the question.
+  const far = (f: Awaited<ReturnType<typeof fixture>>) =>
+    f.inbox.handoff("far", { context: f.data.threadContext("b"), row: pendingReply("far", "b", { kind: "name", name: "human" }, "Question far") });
+  const reads = (f: Awaited<ReturnType<typeof fixture>>) => f.t.calls("message.get");
+  /** The handed-off question, answered and refused "not now"; the reply's page is partial and does not list it. */
+  const refusedFar = async () => {
+    const f = await shown("handoff");
+    const press = f.inbox.answer("far", "answer");
+    refuse(f, "handoff", "capacity");
+    await press; await flush();
+    f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("h")], next_cursor: "next-key" }); await flush();
+    return f;
+  };
+  const free = (f: Awaited<ReturnType<typeof fixture>>, id: string) =>
+    expect([f.inbox.actions.value.get(id)?.waiting, questionActable(f.inbox.canAct.value, f.inbox.exact.value, id)]).toEqual([undefined, true]);
+
+  it("reads a waiting handed-off question again by its Retry after its own read failed, and frees it on pending", async () => {
+    const f = await refusedFar();
+    try {
+      f.t.ownerError(reads(f).at(-1)!.id, "busy", "busy"); await flush();
+      // On screen with its failure and Retry; still waiting, with its draft.
+      expect(f.inbox.exact.value).toMatchObject({ id: "far", item: { id: "far" }, unconfirmed: true, error: { code: "busy" } });
+      expect(f.inbox.actions.value.get("far")).toMatchObject({ waiting: true });
+      const failed = reads(f).at(-1)!;
+      f.inbox.retryHandoff();
+      expect(reads(f).at(-1)!.id).not.toBe(failed.id);
+      f.t.ok(reads(f).at(-1)!.id, ask("far", "pending")); await flush();
+      free(f, "far");
+      expect(f.inbox.actions.value.get("far")).toEqual({ failure: expect.objectContaining({ action: "answer" }) });
+      expect(f.inbox.drafts.value.get("far")).toEqual({ text: "answer" });
+    } finally { f.close(); }
+  });
+
+  it("keeps a waiting question's read over leaving its screen, and shows its answer when the person comes back", async () => {
+    const f = await refusedFar();
+    try {
+      const running = reads(f).at(-1)!;
+      f.inbox.keepHandoff(undefined);
+      expect(f.t.cancels()).not.toContain(running.id);
+      // Back to the Inbox with its ID: the held question is shown again at once, its read still running.
+      f.inbox.keepHandoff("far");
+      expect(f.inbox.exact.value).toMatchObject({ id: "far", item: { id: "far" }, reading: true });
+      expect(reads(f).at(-1)!.id).toBe(running.id);
+      f.t.ok(running.id, ask("far", "pending")); await flush();
+      free(f, "far");
+    } finally { f.close(); }
+  });
+
+  it("keeps a handed-off question the list had listed on screen while its own read runs and after it fails", async () => {
+    const f = await fixture();
+    try {
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("h")], next_cursor: "next-key" }); await flush();
+      far(f);
+      f.t.ok(reads(f).at(-1)!.id, ask("far", "pending")); await flush();
+      // The list takes it over: a reread lists it.
+      const listing = await reread(f);
+      f.t.ok(listing.id, { items: [human("h"), { ...human("far", "b") }], next_cursor: "next-key" }); await flush();
+      expect(f.inbox.items.value.map(item => item.id)).toContain("far");
+      expect(f.inbox.editDraft("far", { text: "answer" })).toBe(true);
+      const press = f.inbox.answer("far", "answer");
+      f.t.ownerError(f.t.calls("message.reply").at(-1)!.id, refusals.capacity.code, refusals.capacity.message, refusals.capacity.details);
+      await press; await flush();
+      // The reply's page does not bring it: its card stays, with its item, while its own read runs.
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("h")], next_cursor: "next-key" }); await flush();
+      expect(f.inbox.exact.value).toMatchObject({ id: "far", item: { id: "far" }, reading: true });
+      f.t.ownerError(reads(f).at(-1)!.id, "busy", "busy"); await flush();
+      expect(f.inbox.exact.value).toMatchObject({ id: "far", item: { id: "far" }, unconfirmed: true, error: { code: "busy" } });
+      expect(f.inbox.exact.value).not.toHaveProperty("status");
+    } finally { f.close(); }
+  });
+
+  it("blocks Show more after the reply's read failed, so no older rows free the question; Retry's page frees it", async () => {
+    const f = await fixture();
+    try {
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("h")], next_cursor: "next-key" }); await flush();
+      expect(f.inbox.editDraft("h", { text: "answer" })).toBe(true);
+      const press = f.inbox.answer("h", "answer");
+      f.t.ok(replies(f).at(-1)!.id, replyResult(replies(f).at(-1)!));
+      await press; await flush();
+      f.t.ownerError(humanCalls(f).at(-1)!.id, "read_failed"); await flush();
+      expect(f.inbox.moreBlocked.value).toBe("failed");
+      const lists = humanCalls(f).length;
+      await f.inbox.more(); await flush();
+      expect(humanCalls(f)).toHaveLength(lists);
+      expect(f.inbox.actions.value.get("h")).toEqual({ waiting: true });
+      f.inbox.retry(); await flush();
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("h")], next_cursor: "next-key" }); await flush();
+      expect(f.inbox.moreBlocked.value).toBeUndefined();
+      expect(f.inbox.actions.value.has("h")).toBe(false);
+    } finally { f.close(); }
+  });
+
+  it("keeps a question that leaves the screen during its send, and shows it again by Back with its read", async () => {
+    const f = await shown("handoff");
+    try {
+      const press = f.inbox.answer("far", "answer");
+      f.inbox.keepHandoff(undefined);
+      refuse(f, "handoff", "shutdown");
+      await press; await flush();
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("h")], next_cursor: "next-key" }); await flush();
+      expect(f.inbox.actions.value.get("far")).toMatchObject({ waiting: true });
+      const read = reads(f).at(-1)!;
+      expect(read.args).toEqual({ message_id: "far" });
+      f.inbox.keepHandoff("far");
+      expect(f.inbox.exact.value).toMatchObject({ id: "far", item: { id: "far" }, reading: true });
+      f.t.ok(read.id, ask("far", "pending")); await flush();
+      free(f, "far");
+      expect(f.inbox.drafts.value.get("far")).toEqual({ text: "answer" });
+    } finally { f.close(); }
+  });
+
+  /** The named watch on: the page carries its fence, and the owner's facts arrive on the watch. */
+  const watched = async () => {
+    const f = await fixture({ ...connected, info: { ...(connected.state === "connected" ? connected.info : {}), capabilities: ["events.named_request_fence"] } } as typeof connected);
+    const stop = f.inbox.observe(); await flush();
+    f.t.okRaw(humanCalls(f).at(-1)!.id, { items: [named("h")], limit: HUMAN_PAGE_LIMIT, filters: { reply_state: "awaiting" }, change_cursor: "fence-1" }); await flush();
+    expect(f.inbox.editDraft("h", { text: "answer" })).toBe(true);
+    let unit = 0;
+    const fact = async (id: string, disposition: string) => {
+      const cursor = `unit-${++unit}`;
+      f.t.push({ t: "named_requests", offer: { reset: false, unit_cursor: cursor, changes: { gap: false, facts: [{ recipient: "human", message_id: id, disposition }] } } });
+      f.t.push({ t: "named_requests", offer: { request: { page_cursor: "fence-1", unit_cursor: cursor }, fence: { position: "before", coverage: "apply_unit" }, reset: false } });
+      await flush();
+    };
+    return { ...f, stop, fact };
+  };
+  const named = (id: string, thread = "a") => ({ ...human(id, thread), order_key: ["2026-01-01T00:00:00Z", `receipt-${id}`] });
+
+  it("ends a question by the owner's terminal fact that arrives before its reply: nothing waits and nothing reads", async () => {
+    const f = await watched();
+    try {
+      const press = f.inbox.answer("h", "answer");
+      await f.fact("h", "replied");
+      expect([f.inbox.drafts.value.has("h"), f.inbox.actions.value.has("h")]).toEqual([false, false]);
+      const lists = humanCalls(f).length;
+      f.t.ok(replies(f).at(-1)!.id, replyResult(replies(f).at(-1)!));
+      await press; await flush();
+      expect(f.inbox.actions.value.has("h")).toBe(false);
+      expect(humanCalls(f)).toHaveLength(lists);
+    } finally { f.stop(); f.close(); }
+  });
+
+  it("reopens nothing when a question's read answers pending after the owner's terminal fact", async () => {
+    const f = await watched();
+    try {
+      f.inbox.handoff("far", { context: f.data.threadContext("b"), row: pendingReply("far", "b", { kind: "name", name: "human" }, "Question far") });
+      const read = reads(f).at(-1)!;
+      await f.fact("far", "cancelled");
+      expect(f.inbox.exact.value).toEqual({ id: "far", status: "unavailable" });
+      f.t.ok(read.id, ask("far", "pending")); await flush();
+      expect(f.inbox.exact.value).toEqual({ id: "far", status: "unavailable" });
+      expect([f.inbox.drafts.value.has("far"), f.inbox.actions.value.has("far")]).toEqual([false, false]);
+    } finally { f.stop(); f.close(); }
+  });
+
+  it("keeps a waiting question over leaving the Inbox with the named watch, and its return reads and frees it", async () => {
+    const f = await watched();
+    try {
+      const press = f.inbox.answer("h", "answer");
+      f.stop();
+      f.t.ownerError(replies(f).at(-1)!.id, refusals.shutdown.code, refusals.shutdown.message);
+      await press; await flush();
+      const open = humanCalls(f).at(-1)!;
+      if (!f.t.cancels().includes(open.id)) { f.t.ownerError(open.id, "read_failed"); await flush(); }
+      expect(f.inbox.actions.value.get("h")).toMatchObject({ waiting: true });
+      const lists = humanCalls(f).length;
+      const back = f.inbox.observe(); await flush();
+      expect(humanCalls(f).length).toBeGreaterThan(lists);
+      f.t.okRaw(humanCalls(f).at(-1)!.id, { items: [named("h")], limit: HUMAN_PAGE_LIMIT, filters: { reply_state: "awaiting" }, change_cursor: "fence-2" }); await flush();
+      expect(f.inbox.actions.value.get("h")).toEqual({ failure: expect.objectContaining({ action: "answer" }) });
+      expect(f.inbox.drafts.value.get("h")).toEqual({ text: "answer" });
+      back();
     } finally { f.close(); }
   });
 

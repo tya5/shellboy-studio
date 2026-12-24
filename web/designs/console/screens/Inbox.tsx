@@ -25,13 +25,14 @@ import { dispatchInboxAction, inboxAges, transitionInbox, type InboxIntent, type
 import { ownerScope, peekOwnerScope } from "../../../ui-core/src/owner-connection";
 import { answerErrorPointer } from "../../../data/src/typed-answer";
 
-// Show more keeps its place over a loss: a lost connection names the status bar's connection status. Its caption shows
-// only while the person's own Show more runs; a reread blocks it with no caption, so nothing below moves (Studio issue 602).
-function MoreButton({ block, more, busyReason, onClick, children }: { block: "unavailable" | "busy" | undefined; more: boolean | undefined; busyReason: string; onClick(): void; children: string }) {
-  const rereading = block === "busy" && !more;
-  return <Button variant="ghost" disabled={block !== undefined && !rereading} aria-disabled={rereading || undefined} reasonSlot
+// Show more keeps its place over a loss: a lost connection names the status bar's connection status, a failed read names
+// that failure. Its caption shows only while the person's own Show more runs; a reread blocks it with no caption, so
+// nothing below moves (Studio issue 602).
+function MoreButton({ block, more, busyReason, failureId, onClick, children }: { block: "unavailable" | "busy" | "failed" | undefined; more: boolean | undefined; busyReason: string; failureId?: string; onClick(): void; children: string }) {
+  const held = block === "busy" && !more || block === "failed";
+  return <Button variant="ghost" disabled={block !== undefined && !held} aria-disabled={held || undefined} reasonSlot
     disabledReason={block === "busy" && more ? busyReason : undefined}
-    blockedBy={block === "unavailable" ? CONNECTION_STATUS_ID : undefined} onClick={onClick}>{children}</Button>;
+    blockedBy={block === "unavailable" ? CONNECTION_STATUS_ID : block === "failed" ? failureId : undefined} onClick={onClick}>{children}</Button>;
 }
 
 function inboxFacts(model: AppModel, inbox: NamedInbox) {
@@ -139,20 +140,22 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
   // A question's send in flight, and its wait for the next read after the reply, block its actions but never its
   // editing (Studio issue 602).
   const action = current ? view.actions.get(current.id) : undefined;
-  const busy = !!action?.sending || !!action?.waiting;
   // The rows of an owner that has not confirmed them, or of an unreachable one, are shown but not acted on (Studio issue 590).
   // A blocker shown elsewhere is referenced, never repeated, and nothing moves: a lost connection names the status bar's
   // connection status, a failed read names the list's failure (with its Retry), and a read in flight is the list's
   // aria-busy. Every blocked state is aria-disabled, so a focused action keeps the focus through a restart.
   // The handed-off question adds its own confirmation, read and failure; they block that question only (Studio issue 602).
+  // A waiting question names "current action" only while the press or the read that decides it runs; otherwise the true
+  // reason: the connection, the list's failure, then the question's own failure.
   const exact = view.exact && "item" in view.exact ? view.exact : undefined;
   const actable = (id: string) => questionActable(pending.canAct, exact, id);
-  const blockerOf = (id: string) => busy || actable(id) ? undefined : !pending.connected ? CONNECTION_STATUS_ID
-    : !pending.canAct ? pending.error ? failureId : undefined : exact?.error ? handoffFailureId : undefined;
   const handoff = exact && exact.id === current?.id ? exact : undefined;
-  const blocked = busy || !current || !actable(current.id);
-  const blockedReason = busy ? t("activity.actionPending") : undefined;
-  const reading = !busy && !pending.canAct && pending.connected && !pending.error;
+  const running = !!action?.sending || !!action?.waiting && (!!pending.loading || !!handoff?.reading);
+  const blockerOf = (id: string) => running || actable(id) && !action?.waiting ? undefined : !pending.connected ? CONNECTION_STATUS_ID
+    : pending.error ? failureId : !pending.canAct ? undefined : exact?.error ? handoffFailureId : undefined;
+  const blocked = running || !!action?.waiting || !current || !actable(current.id);
+  const blockedReason = running ? t("activity.actionPending") : undefined;
+  const reading = !running && !pending.canAct && pending.connected && !pending.error;
   const blockedBy = current ? blockerOf(current.id) : undefined;
   const failure = action?.failure && { message: t(action.failure.action === "withdraw" ? "work.cancelFailed" : "inbox.answerFailed", { message: errorMessage(action.failure.error) }),
     field: answerErrorPointer(action.failure.error) };
@@ -178,7 +181,7 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
           {visible.filter(p => p.recipient === "human").map(renderRow)}
           {pending.loading && !pending.loaded && !pending.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
 
-          {pending.hasMore ? <MoreButton block={pending.moreBlocked} more={pending.loadingMore} busyReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreHuman" })}>{t("inbox.more")}</MoreButton> : null}
+          {pending.hasMore ? <MoreButton block={pending.moreBlocked} more={pending.loadingMore} busyReason={t("inbox.loadingQuestions")} failureId={failureId} onClick={() => onIntent({ type: "moreHuman" })}>{t("inbox.more")}</MoreButton> : null}
         </div> : null}
         {pending.error ? <Notice tone="bad" actions={pending.canRetry ? <Button variant="ghost" aria-disabled={!pending.connected || undefined}
           blockedBy={pending.connected ? undefined : CONNECTION_STATUS_ID} onClick={() => onIntent({ type: "retryHuman" })}>{t("action.retry")}</Button> : undefined}>
