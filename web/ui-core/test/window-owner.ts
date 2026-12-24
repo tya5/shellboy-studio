@@ -121,7 +121,7 @@ export async function rig(total: number, options: { capability?: boolean; thread
   t.open();
   if (connected.state !== "connected") throw new Error("fixture");
   const info = { ...connected, info: { ...connected.info, capabilities: options.capability === false ? [] : ["history.window"] } };
-  t.push({ t: "hello", bridge_version: "0.1.0", owner: info });
+  t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.1.0", owner: info });
   await flush();
   const owner = new WindowOwner(total);
   if (options.decorate) owner.decorate = options.decorate;

@@ -36,9 +36,10 @@ function OwnerSection({ owner, context, children }: { owner: OwnerContext; conte
   const rows = !unavailable || hasShownRows ? children : null;
   // The owner level comes only from the bridge's hello, never from loading or connection state (Studio issue 600).
   // With one owner there is no level and this Studio's list is always open. Before the hello no Thread row can be read:
-  // the list's Loading status stands in its place, and the bands and any owner level arrive together with the hello.
+  // the list's own note stands in its place where the connection says why no hello comes (signed out, owner away),
+  // else its Loading status; the bands and any owner level arrive together with the hello.
   const enrolled = context.owners ? context.owners.remote.value : null;
-  if (enrolled === undefined) return <div class="sidebar-owner-section"><LoadingRows label={t("common.loading")} rows={2} /></div>;
+  if (enrolled === undefined) return <div class="sidebar-owner-section">{note ?? <LoadingRows label={t("common.loading")} rows={2} />}</div>;
   return enrolled ? <OwnerLevel name={name} fold={fold}>{note}{rows}</OwnerLevel>
     : <div class="sidebar-owner-section">{note}{rows}</div>;
 }

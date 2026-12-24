@@ -28,7 +28,7 @@ async function mount(test: (f: Awaited<ReturnType<typeof fixtureModel>>, host: H
   const step = async (change: () => void) => { await act(async () => { change(); await settle(f.t, f.db); }); };
   try {
     await step(() => {
-      f.t.push({ t: "hello", bridge_version: "fixture", owner: connected("i1"), desktop: true, core_management: true, data_dir: "/fixture path" });
+      f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "fixture", owner: connected("i1"), desktop: true, core_management: true, data_dir: "/fixture path" });
       render(<><CoreStatusLink model={f.model} /><CoreSettings model={f.model} /></>, host);
     });
     await step(() => {});

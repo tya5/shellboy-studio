@@ -35,7 +35,7 @@ it('retains the production footer across disconnect, loading, and reconnect pare
   expect(host.querySelector('.conversation-status')).toBe(footer);expect(footer.isConnected).toBe(true);
   act(() => f.t.open());
   expect(host.querySelector('.conversation-status')).toBe(footer);
-  await act(async () => { f.t.push({ t: 'hello', bridge_version: '0.0.1', owner: connected }); });
+  await act(async () => { f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: '0.0.1', owner: connected }); });
   expect(f.model.connection.value).toBe('connected');
   expect(host.querySelector('.conversation-status')).toBe(footer);expect(host.querySelectorAll('.conversation-status')).toHaveLength(1);
   observer.disconnect();expect(removed.some(node=>node===footer||node.contains(footer))).toBe(false);

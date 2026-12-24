@@ -56,7 +56,7 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
       open = true;
       handlers.onOpen();
       // The relay never grants the local IPC protocol or a reusable Core read cut.
-      handlers.onFrame({ t: "hello", bridge_version: "", owner: { state: "connected", info: {
+      handlers.onFrame({ t: "hello", enrolled_owner: null, bridge_version: "", owner: { state: "connected", info: {
         instance_id: endpoint, protocol_version: 0, capabilities: ["history.window"],
       } } });
     },

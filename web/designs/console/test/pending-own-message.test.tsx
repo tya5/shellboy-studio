@@ -177,7 +177,7 @@ it('keeps a lost-announcement draft and sends it again only on explicit action',
   f.t.drop();
   expect(await initial).toBe(false);
   f.t.open();
-  f.t.push({t:'hello',bridge_version:'0.0.1',data_dir:'/temp/owner-a',owner});
+  f.t.push({t:'hello',enrolled_owner:null,bridge_version:'0.0.1',data_dir:'/temp/owner-a',owner});
   await settle(f.t,f.db);
   expect(f.model.pendingOwnMessage.peek()).toMatchObject({phase:'unconfirmed',text:'Draft retained across a lost announcement'});
   expect(f.model.pendingOwnMessage.peek()?.receiptId).toBeUndefined();
@@ -225,7 +225,7 @@ for(const outcome of ['ack first','late ACK','late error','lost ACK'] as const)i
    expect(labels.filter(label => label === 'Check outcome')).toEqual(['Check outcome']);
    expect(labels).not.toContain('Retry');
    expect(host.textContent).not.toContain('Retry is unavailable for the current route or owner');
-   await act(async()=>{f.t.open();f.t.push({t:'hello',bridge_version:'0.0.1',data_dir:'/temp/owner-a',owner});await settle(f.t,f.db);});
+   await act(async()=>{f.t.open();f.t.push({t:'hello',enrolled_owner:null,bridge_version:'0.0.1',data_dir:'/temp/owner-a',owner});await settle(f.t,f.db);});
   }
   if(savedBeforeAck){
    await act(async()=>{f.t.push({t:'live',thread_id:'t',attempt_id:canonicalAttemptId(81),gap:false,deltas:[{offset:0,reasoning:false,text:'Answer in progress'}]});await flush();});
@@ -1686,7 +1686,7 @@ it('keeps each attempt row in place across commentary, tool work and the reply, 
    const restored = domPublication(host, () => writing(nextReply) !== undefined && cue() === 1);
    try {
      await act(async () => {
-       f.t.open(); f.t.push({ t: 'hello', bridge_version: '0.0.1', data_dir: '/temp/owner-a', owner });
+       f.t.open(); f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: '0.0.1', data_dir: '/temp/owner-a', owner });
        f.t.ok((await work).id, { items: [active], next_cursor: null });
      });
      await restored.promise;

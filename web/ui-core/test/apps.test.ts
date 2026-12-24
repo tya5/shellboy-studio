@@ -435,7 +435,7 @@ describe("owner-qualified Apps admission", () => {
     const t = new FakeTransport();
     const data = new ShellboyData({ ownerContext: { endpoint: "test" }, connect: () => t, retainedBudget: new RetainedBudget(), deferWatch: () => {} });
     const apps = new AppsModel(new Operations(data.link, () => "id", undefined, undefined, fixtureReadSession), data);
-    const select = (instance_id: string) => t.push({ t: "hello", bridge_version: "test", owner: { state: "connected", info: { instance_id, protocol_version: 5, capabilities: [] } } });
+    const select = (instance_id: string) => t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", owner: { state: "connected", info: { instance_id, protocol_version: 5, capabilities: [] } } });
     data.start();
     t.open();
     select("first");

@@ -205,7 +205,7 @@ it('waits for launcher facts before offering a Core retry', async () => {
   await mounted(f, 'app', async (host, step) => {
     const phase = { instance_id: null, ready_at_ms: null, automatic_restart_available: true, restarted_after: null };
     await step(() => {
-      f.t.push({ t: 'hello', bridge_version: '0.0.1', desktop: true, core_management: true, owner: { state: 'unreachable' } });
+      f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: '0.0.1', desktop: true, core_management: true, owner: { state: 'unreachable' } });
       f.t.push({ t: 'launcher_state', state: { ...phase, phase: 'starting', failure: null } });
       f.t.push({ t: 'startup_stage', stage: 'owner_lock' });
     });
@@ -256,7 +256,7 @@ it('ends startup Quit in the Studio-quit state once the bridge accepts, without 
   const f = await fixtureModel({ route: 'conversation', lang: 'en' });
   await mounted(f, 'app', async (host, step) => {
     await step(() => {
-      f.t.push({ t: 'hello', bridge_version: '0.0.1', desktop: true, core_management: true, owner: { state: 'unreachable' } });
+      f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: '0.0.1', desktop: true, core_management: true, owner: { state: 'unreachable' } });
       f.t.push({ t: 'launcher_state', state: { phase: 'starting', instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null } });
     });
     await step(() => button(host, f.model.t.value('launcher.exit')).click());
@@ -276,7 +276,7 @@ it('keeps startup and Quit available when the transport refuses Exit', async () 
   const f = await fixtureModel({ route: 'conversation', lang: 'en' });
   await mounted(f, 'app', async (host, step) => {
     await step(() => {
-      f.t.push({ t: 'hello', bridge_version: '0.0.1', desktop: true, core_management: true, owner: { state: 'unreachable' } });
+      f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: '0.0.1', desktop: true, core_management: true, owner: { state: 'unreachable' } });
       f.t.push({ t: 'launcher_state', state: { phase: 'starting', instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null } });
     });
     const quit = button(host, f.model.t.value('launcher.exit'));

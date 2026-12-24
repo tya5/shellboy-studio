@@ -141,7 +141,7 @@ export type ThreadExecution = {
 
 export type ServerFrame =
   | { t: "named_requests"; offer: unknown }
-  | { t: "hello"; bridge_version: string; listen?: string; data_dir?: string; owner: OwnerState; desktop?: boolean; bundled_services_version?: string; core_management?: boolean; path_browse?: PathBrowse; local_reveal?: boolean; enrolled_owner?: string | null }
+  | { t: "hello"; bridge_version: string; listen?: string; data_dir?: string; owner: OwnerState; desktop?: boolean; bundled_services_version?: string; core_management?: boolean; path_browse?: PathBrowse; local_reveal?: boolean; enrolled_owner: string | null }
   | { t: "operation_id"; id: number; operation_id: string }
   | { t: "measurement_retired"; id: number }
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
@@ -228,7 +228,7 @@ export function parseServerFrame(text: string): ParsedFrame {
     case "hello":
       if (typeof v.bridge_version !== "string" || !validOwnerState(v.owner)
         || (v.local_reveal !== undefined && typeof v.local_reveal !== "boolean")
-        || (v.enrolled_owner !== undefined && v.enrolled_owner !== null && typeof v.enrolled_owner !== "string")
+        || (v.enrolled_owner !== null && typeof v.enrolled_owner !== "string")
         || (v.path_browse !== undefined && v.path_browse !== "available" && v.path_browse !== "remote_owner" && v.path_browse !== "rescue_session")
         || (v.bundled_services_version !== undefined && typeof v.bundled_services_version !== "string")) return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };

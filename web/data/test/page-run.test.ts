@@ -9,7 +9,7 @@ import { connected, FakeTransport, flush } from "./harness";
 function fixture() {
   const t = new FakeTransport();
   const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t });
-  const open = () => { t.open(); t.push({ t: "hello", bridge_version: "0.1.0", owner: connected }); };
+  const open = () => { t.open(); t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.1.0", owner: connected }); };
   data.start();
   return { t, data, open };
 }

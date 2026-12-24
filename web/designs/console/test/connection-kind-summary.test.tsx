@@ -59,7 +59,7 @@ it.each([
   const configReads = () => f.t.calls("config.get").filter(call => !f.db.answered.has(call.id) && !f.t.cancels().includes(call.id));
   await act(async () => {
     f.t.open();
-    f.t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["history.window", "thread.settings", "config.edit"] } } });
+    f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["history.window", "thread.settings", "config.edit"] } } });
   });
   expect(configReads()).toHaveLength(1);
   same();

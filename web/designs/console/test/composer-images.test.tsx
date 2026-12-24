@@ -239,7 +239,7 @@ it("clears text and image drafts together on a Core instance change", async () =
     expect(host.querySelector('img[alt="old.png"]')).not.toBeNull();
     expect(host.querySelector("textarea")!.value).toBe("Old owner draft");
     await act(async () => {
-      t.push({ t: "hello", bridge_version: "0.0.1", desktop: true, owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["history.window"] } } });
+      t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", desktop: true, owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["history.window"] } } });
       await settle(t, db);
     });
 
@@ -539,7 +539,7 @@ it.each(["shown", "reconnect", "unrelated append"] as const)("owns a native save
   const reconnect = async () => {
     if (model.connection.peek() === "connected") await act(async () => t.drop());
     await act(async () => {
-      t.open(); t.push({ t: "hello", bridge_version: "test", desktop: true, data_dir: "/synthetic",
+      t.open(); t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", desktop: true, data_dir: "/synthetic",
         owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities } } });
     });
   };

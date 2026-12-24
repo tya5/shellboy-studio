@@ -1,4 +1,4 @@
-import { batch, computed, signal } from "@preact/signals-core";
+import { batch, computed, effect, signal } from "@preact/signals-core";
 import { enrolledTransport, type EnrolledRequest } from "../../data/src/enrolled-transport";
 import { PageRun } from "../../data/src/page-run";
 import type { HistoryItem } from "../../data/src/protocol";
@@ -143,4 +143,9 @@ export class OwnerSwitch {
       return out.ok ? { ok: true, value: { page: { items: [{ items: out.value.items, total: out.value.total }] } } } : out;
     });
   }
+}
+
+/** The page's binding: the enrolled Studio follows the bridge's hello, and nothing before the first hello (Studio issue 600). */
+export function followEnrolledOwner(data: ShellboyData, owners: OwnerSwitch): () => void {
+  return effect(() => { const endpoint = data.enrolledOwner.value; if (endpoint !== undefined) owners.follow(endpoint); });
 }

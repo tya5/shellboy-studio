@@ -18,7 +18,7 @@ const demand: WatchDemand = {
 describe("store session transitions", () => {
   it.each(["reachability", "operation epoch"] as const)("refreshes tracked scopes on a same-instance Connected after %s changes", change => {
     const connected = (operation_epoch: string): OwnerState => ({ ...owner("i1"), info: { ...owner("i1").info, operation_epoch } });
-    const initial = sessionLifecycle(initSession(), { kind: "hello", frame: { t: "hello", bridge_version: "test", owner: connected("old") } }).state;
+    const initial = sessionLifecycle(initSession(), { kind: "hello", frame: { t: "hello", enrolled_owner: null, bridge_version: "test", owner: connected("old") } }).state;
     const before = change === "reachability" ? sessionLifecycle(initial, { kind: "owner", frame: {
       t: "owner", event: "unreachable", owner: { state: "unreachable" },
     } }).state : initial;
@@ -53,10 +53,10 @@ describe("store session transitions", () => {
 
   it("tells another data directory from the last connected owner's, also when the bridge says hello before its owner connects (Studio issue 590)", () => {
     const apply = (state: SessionState, event: Lifecycle) => sessionLifecycle(state, event);
-    const first = apply(initSession(), { kind: "hello", frame: { t: "hello", bridge_version: "test", data_dir: "/a", owner: owner("i1") } }).state;
+    const first = apply(initSession(), { kind: "hello", frame: { t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/a", owner: owner("i1") } }).state;
     const closed = apply(first, { kind: "closed" }).state;
     // The new bridge starts with its Core unreachable; its hello names its directory before any owner.
-    const hello = apply(closed, { kind: "hello", frame: { t: "hello", bridge_version: "test", data_dir: "/b", owner: { state: "unreachable" } } });
+    const hello = apply(closed, { kind: "hello", frame: { t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/b", owner: { state: "unreachable" } } });
     expect(hello.kind === "announcement" && hello.identity).toBeFalsy();
     const connected = apply(hello.state, { kind: "owner", frame: { t: "owner", event: "connected", owner: owner("i2") } });
     expect(connected.kind === "announcement" && connected.identity).toBe("moved");
@@ -66,7 +66,7 @@ describe("store session transitions", () => {
 
   it("retires prior qualification on actual lifecycle events", () => {
     const apply = (state: SessionState, event: Lifecycle) => sessionLifecycle(state, event).state;
-    const first = apply(initSession(), { kind: "hello", frame: { t: "hello", bridge_version: "test", owner: owner("a") } });
+    const first = apply(initSession(), { kind: "hello", frame: { t: "hello", enrolled_owner: null, bridge_version: "test", owner: owner("a") } });
     expect(first.sidebarOwner).toBe("a");
     const restarted = apply(first, { kind: "owner", frame: { t: "owner", event: "restarted", owner: owner("b") } });
     expect(restarted.sidebarOwner).toBe("b");
@@ -119,7 +119,7 @@ describe("store session transitions", () => {
 it("publishes current Locations without retiring the qualification of an existing delete preview", () => {
   const selected = owner("core-a");
   selected.info.operation_epoch = "current";
-  const initial = sessionLifecycle(initSession(), { kind: "hello", frame: { t: "hello", bridge_version: "test", owner: selected } }).state;
+  const initial = sessionLifecycle(initSession(), { kind: "hello", frame: { t: "hello", enrolled_owner: null, bridge_version: "test", owner: selected } }).state;
   const locations = { data_dir: "/owner/data", config_path: null };
   const facts = { t: "owner_locations", instance_id: "core-a", operation_epoch: "retired", locations } as const;
   expect(after(initial, { kind: "frame", frame: facts })).toBe(initial);

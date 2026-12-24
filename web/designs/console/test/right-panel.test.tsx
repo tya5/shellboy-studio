@@ -941,7 +941,7 @@ describe('right panel purpose',()=>{
     if (owner.state !== 'connected') throw new Error('Expected the fixture owner to be connected');
     await interact(() => f.t.drop()); expect(row()).not.toBeNull();
     const reopened = threadRead(f, 'status');
-    await interact(() => { f.t.open(); f.t.push({ t: 'hello', bridge_version: '0.0.1', data_dir: '/temp/owner-a', owner }); });
+    await interact(() => { f.t.open(); f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: '0.0.1', data_dir: '/temp/owner-a', owner }); });
     const resumed = await reopened;
     expect(row()).not.toBeNull();
     await act(() => f.t.ok(resumed.id, { items: [] }));
@@ -1512,7 +1512,7 @@ describe('right panel purpose',()=>{
     const {thread_id, cursor} = call.args as {thread_id?: string; cursor?: string};
     return thread_id === 'lead' && cursor === undefined;
    };
-   const hello = (instance_id: string) => f.t.push({t:'hello',bridge_version:'0.0.1',data_dir:'/temp/owner-a',owner:{state:'connected',info:{protocol_version:5,instance_id,capabilities:['attachment.list.page']}}});
+   const hello = (instance_id: string) => f.t.push({t:'hello',enrolled_owner:null,bridge_version:'0.0.1',data_dir:'/temp/owner-a',owner:{state:'connected',info:{protocol_version:5,instance_id,capabilities:['attachment.list.page']}}});
    const reopened = f.t.request('attachment.list', firstInputPage);
    act(() => { f.t.open(); hello('i1'); });
    const refresh = await reopened;
@@ -2080,7 +2080,7 @@ it.each([false, true])('returns focus to the retained attachment when hint arriv
  f.db.answer = call => call.command === 'attachment.list' ? {ok:true, result:{items:[row]}} : answer(call);
  try {
   await act(async () => {
-   f.t.push({t:'hello', bridge_version:'test', core_management:true, owner:{state:'connected',info:{protocol_version:85,instance_id:'i1',capabilities:['attachment.list.page']}}});
+   f.t.push({t:'hello',enrolled_owner:null, bridge_version:'test', core_management:true, owner:{state:'connected',info:{protocol_version:85,instance_id:'i1',capabilities:['attachment.list.page']}}});
 
   });
   await act(async () => { f.host.querySelector<HTMLButtonElement>('[data-panel-tab="outputs"]')!.click(); });

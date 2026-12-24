@@ -198,7 +198,7 @@ it.each(["anchor", "window"] as const)("does not publish a retired %s as a path 
   data.start();
   try {
     t.open();
-    t.push({ t: "hello", bridge_version: "0.0.1", owner: connectedWithHistory });
+    t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", owner: connectedWithHistory });
     const compare = new BranchCompare(data.operations, root.owner);
     compare.context("unchanged-route", true);
     compare.choose("a"); compare.choose("b");
