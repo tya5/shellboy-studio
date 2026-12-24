@@ -30,10 +30,10 @@ export function pageContinuationBlock(page: Pick<Section<unknown, unknown>, "tra
 /** A qualified Thread or an owner-wide hint source. */
 export type HintSource = ThreadContext | ((notify: () => void) => Handle);
 
-/** One visible section. Each hint rebuilds the loaded prefix before publishing it. */
 /** The store members a page run reads through (Studio 558 step 12: a screen-typed store passes). */
 export type PageRunStore = Pick<ShellboyData, "binding" | "reads" | "watchHints" | "observePageTransport" | "retainedBudget">;
 
+/** One visible section. Each hint rebuilds the loaded prefix before publishing it. */
 export class PageRun<T, H = never> {
   private readonly stateSignal = signal<Section<T, H>>({ items: [], loading: false, unavailable: false, emptyAllowed: false });
   /** Rows, header and completeness belong to the last accepted cut, not the current read. */

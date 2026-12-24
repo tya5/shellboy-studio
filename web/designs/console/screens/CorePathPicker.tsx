@@ -4,12 +4,12 @@ import { useEffect, useRef } from "preact/hooks";
 import { errorMessage } from "../../../ui-core/src/model";
 import { isImeKeydown, type AppModel } from "../../../ui-core/src";
 import { focusByPrefix } from "../system/typeahead";
-import { pathBrowseOwner } from "../../../ui-core/src/owner-connection";
+import { pathBrowseOwner, type OwnerSource, type ScreenData } from "../../../ui-core/src/owner-connection";
 import { CorePathPickerView } from "./CorePathPickerView";
 import { choosePath, initCorePathPicker, transitionCorePathPicker, type CorePathEvent, type CorePathIntent, type PickerKind, type Selection } from "./core-path-picker-state";
 
 export type PathPickerModel = Pick<AppModel, "t" | "lang" | "details"> & {
-  data: AppModel["data"];
+  data: OwnerSource & Pick<ScreenData, "pathBrowse" | "availability">;
   ops: Pick<AppModel["ops"], "browsePath">;
   guideSources: Pick<AppModel["guideSources"], "value" | "watchPicker">;
 };

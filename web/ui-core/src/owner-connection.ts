@@ -1,4 +1,6 @@
 import type { OwnerInfo, OwnerView, ProtocolRefusal, ShellboyData } from "../../data/src";
+import type { OwnerSource } from "../../data/src/store";
+export type { OwnerSource };
 
 // Connectedness (Studio 558 #13) has one source. Whether the owner is readable is `model.connection`
 // (`data.availability`). Screens hold `ScreenData`, which has no raw owner view, link state or link: they
@@ -9,9 +11,9 @@ type RawMember = "owner" | "connection" | "link";
 /** The data layer as ui-core hands it to designs and the app hands it on (Studio 558 step 12). */
 export type ScreenData = Omit<ShellboyData, RawMember>;
 
-/** The one reader of the raw members. Every ScreenData is a ShellboyData at run time. */
-function raw(data: ScreenData): Pick<ShellboyData, RawMember> {
-  return data as ShellboyData;
+/** The one reader of the raw members. Every OwnerSource is a ShellboyData at run time. */
+function raw(data: OwnerSource): Pick<ShellboyData, RawMember> {
+  return data as unknown as ShellboyData;
 }
 
 declare const ownerScopeBrand: unique symbol;
@@ -21,22 +23,22 @@ export type OwnerScope = { readonly [ownerScopeBrand]: true };
 const viewOf = (scope: OwnerScope) => scope as unknown as OwnerView;
 
 /** The connected owner's identity; undefined while no owner is connected. */
-export function ownerInfo(data: ScreenData): OwnerInfo | undefined {
+export function ownerInfo(data: OwnerSource): OwnerInfo | undefined {
   return connectedInfo(raw(data).owner.value);
 }
 
 /** `ownerInfo` without subscribing, for a check at the moment of an action or a reply. */
-export function peekOwnerInfo(data: ScreenData): OwnerInfo | undefined {
+export function peekOwnerInfo(data: OwnerSource): OwnerInfo | undefined {
   return connectedInfo(raw(data).owner.peek());
 }
 
 /** The owner lifetime screen state belongs to. Compare it by identity; it names no fact a screen may read. */
-export function ownerScope(data: ScreenData): OwnerScope {
+export function ownerScope(data: OwnerSource): OwnerScope {
   return raw(data).owner.value as unknown as OwnerScope;
 }
 
 /** `ownerScope` without subscribing. */
-export function peekOwnerScope(data: ScreenData): OwnerScope {
+export function peekOwnerScope(data: OwnerSource): OwnerScope {
   return raw(data).owner.peek() as unknown as OwnerScope;
 }
 
@@ -62,7 +64,7 @@ export function ownerRefusal(scope: OwnerScope): ProtocolRefusal | undefined {
 }
 
 /** The bridge link to this Studio is open. A link fact, not the owner's readability (that is `model.connection`). */
-export function bridgeOpen(data: ScreenData): boolean {
+export function bridgeOpen(data: OwnerSource): boolean {
   return raw(data).connection.value === "open";
 }
 
@@ -71,19 +73,19 @@ export function bridgeOpen(data: ScreenData): boolean {
  * reaching it (`connecting`: the link connects, or is open before the owner reports), or Core answered that it is not
  * usable (`absent`: unreachable or protocol refused).
  */
-export function coreOwnerFacts(data: ScreenData): { running: boolean; connecting: boolean; absent: boolean } {
+export function coreOwnerFacts(data: OwnerSource): { running: boolean; connecting: boolean; absent: boolean } {
   const owner = raw(data).owner.value, link = raw(data).connection.value;
   return { running: owner.state === "connected", connecting: link === "connecting" || link === "open" && owner.state === "unknown",
     absent: owner.state === "unreachable" || owner.state === "protocol_refused" };
 }
 
 /** The owner instance whose paths the Core path picker browses: the readable owner, when it offers browsing here. */
-export function pathBrowseOwner(data: ScreenData): string | undefined {
+export function pathBrowseOwner(data: OwnerSource & Pick<ScreenData, "pathBrowse" | "availability">): string | undefined {
   return data.pathBrowse.value === "available" && data.availability.value === "connected" ? ownerInfo(data)?.instance_id ?? undefined : undefined;
 }
 
 /** Why the Core path picker is not offered. The owner's own reason counts only while the link is open. */
-export function pathBrowseUnavailable(data: ScreenData): "picker.remote" | "picker.rescue" | "picker.unavailable" {
+export function pathBrowseUnavailable(data: OwnerSource & Pick<ScreenData, "pathBrowse">): "picker.remote" | "picker.rescue" | "picker.unavailable" {
   if (bridgeOpen(data)) {
     switch (data.pathBrowse.value) {
       case "remote_owner": return "picker.remote";

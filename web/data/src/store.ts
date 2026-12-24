@@ -270,7 +270,15 @@ type RetainedThreadRow = { row?: ThreadSummary; exact?: ExactReceipt; proof?: Ro
 const rowBytes = (row: ThreadSummary) => 192 + retainedStringBytes(row.thread_id) + retainedStringBytes(JSON.stringify(row));
 
 
+declare const ownerSourceBrand: unique symbol;
+/**
+ * A value that carries the store's raw owner members (owner view, link state, link). Only ui-core's
+ * owner-connection facts read them; a screen input names this plus the members it reads (Studio 558 step 12).
+ */
+export type OwnerSource = { readonly [ownerSourceBrand]: true };
+
 export class ShellboyData {
+  declare readonly [ownerSourceBrand]: true;
   readonly ownerContext: OwnerContext;
 
   threadContext(threadId: string): ThreadContext {
