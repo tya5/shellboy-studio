@@ -47,9 +47,11 @@ A Thread change unindexes an in-flight definition read without discarding its sa
 - **History reads by position** through `history.window`; an unsupported owner fails
   closed. `ThreadHandle.historyTick` signals owner changes without carrying History
   data. The conversation window consumes qualified buckets from the shared read cache.
-- **Mutations** have a client-local pending key solely to retain draft ownership. It is never sent
-  to Core. The bridge asks Core to mint a fresh ID and announces it for that call before the write;
-  Link owns the announced ID and never substitutes an ID from a response or error payload. A known-ID uncertain result allows
+- **Mutations**: an own send (`message.send` or `draft.submit`, plain, files or path) carries the
+  operation ID the page makes in the owner's `operation_epoch` before its first dispatch, and its one
+  record keeps that ID and the exact arguments (#618). For any other mutation the bridge asks Core to
+  mint a fresh ID and announces it for that call before the write. Link owns the call's ID and never
+  substitutes an ID from a response or error payload. A known-ID uncertain result allows
   only read-only `operation.get` checks decoded by the original command; an inconclusive lookup
   leaves the attempt unchanged. Send acceptance uses the same escrow publication and History
   retirement whether it comes from a normal reply or a receipt in the current conversation.
@@ -63,7 +65,7 @@ A Thread change unindexes an in-flight definition read without discarding its sa
   uncertainty intact. An ordinary new branch request never takes another attempt's
   held text. Nonempty drafts and attempts are pinned without an admission limit.
   Discard is local, including after an owner change or when a question leaves the Inbox list.
-  If no ID was announced, a new attempt requires explicit action and write eligibility.
+  A new attempt without a known ID requires explicit action and write eligibility.
   Studio never retries automatically or promises deduplication. `human` and
   `sender_label` are set by the bridge, not by the data layer.
 

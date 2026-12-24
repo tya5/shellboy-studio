@@ -299,7 +299,7 @@ describe("AppModel over the fake transport", () => {
       const notifications: (string | undefined)[] = [];
       const stop = visible.subscribe(value => notifications.push(value));
       expect(visible.value).toBe("saved body");
-      t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["history.window"] } } });
+      t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", operation_epoch: "i2.0", capabilities: ["history.window"] } } });
       await flush(8);
       expect(model.handle.peek()).toBe(handle);
       expect(model.longReader.peek()?.acceptedView.peek().rows.some(row => row.node_id === "body-node")).toBe(true);
@@ -384,7 +384,7 @@ describe("AppModel over the fake transport", () => {
     await flush();
     const held = t.calls("history.window").find(call => !db.answered.has(call.id));
     expect(held).toBeDefined();
-    t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["history.window"] } } });
+    t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", operation_epoch: "i2.0", capabilities: ["history.window"] } } });
     t.push({ t: "resync" });
     const drainRequiredReplies = async () => {
       for (;;) {
@@ -527,14 +527,16 @@ describe("AppModel over the fake transport", () => {
   it("send: nothing optimistic, state clears on acceptance", async () => {
     const { model, t } = await fixtureModel();
     const sent = model.send("hello");
-    expect(model.sendState.value.kind).toBe("sending");
+    expect(model.ownSendIn("lead")?.state).toBe("sending");
     await flush();
     const call = t.calls("message.send")[0]!;
     expect(call.args).toEqual({ thread_id: "lead", text: "hello", deliver: "next" });
+    expect(call.operation_id).toBe(model.ownSends.value[0]!.operationId);
+    expect(call.operation_id).toMatch(/^epoch-1:/);
     const rowsBefore = model.conversation.value.length;
     t.ok(call.id, { message_id: "m", thread_id: "lead" });
     expect(await sent).toBe(true);
-    expect(model.sendState.value.kind).toBe("idle");
+    expect(model.ownSendIn("lead")).toBeUndefined();
     expect(model.conversation.value.length).toBe(rowsBefore);
   });
 
@@ -546,11 +548,11 @@ describe("AppModel over the fake transport", () => {
     db.answered.add(first.id);
     t.drop();
     expect(await sent).toBe(false);
-    expect(model.pendingOwnMessage.value).toMatchObject({ phase: "unconfirmed", text: "hello" });
+    expect(model.ownSendIn("lead")).toMatchObject({ state: "unconfirmed", text: "hello", operationId: first.operation_id });
     t.open();
     t.push({t:"hello",enrolled_owner:null,bridge_version:"0.0.1",data_dir:"/temp/owner-a",owner:connected});
     await settle(t,db);
-    expect(model.pendingOwnMessage.peek()?.phase).toBe("unconfirmed");
+    expect(model.ownSendIn("lead")?.state).toBe("unconfirmed");
     expect(await model.send("must not replace uncertain text")).toBe(false);
 
   });
@@ -561,7 +563,7 @@ describe("AppModel over the fake transport", () => {
     await flush();
     t.ownerError(t.calls("message.send")[0]!.id, "busy_thread", "the thread is busy");
     expect(await sent).toBe(false);
-    expect(model.sendState.value).toEqual({ kind: "failed", threadId: model.selectedId.value, message: "the thread is busy", diagnostic: { code: "busy_thread", hint: undefined, operationId: "x" } });
+    expect(model.ownSendIn(model.selectedId.value)).toMatchObject({ state: "returned", failure: { message: "the thread is busy", diagnostic: { code: "busy_thread", hint: undefined, operationId: "x" } } });
   });
 
   it("Stop model interrupts the current Turn without stopping the Run", async () => {
@@ -639,7 +641,7 @@ describe("AppModel over the fake transport", () => {
       t.drop();
       expect(model.recovery.value?.retry).toEqual({ reason: "recovery.retryDisconnected" });
       t.open();
-      t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities } } });
+      t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", operation_epoch: "i1.0", capabilities } } });
       expect(selects().at(-1)).toEqual({ t: "execution_select", selection: select.selection + 1, thread_id: "broken" });
       expect(model.recovery.value?.retry).toEqual({ reason: "recovery.retryChecking" });
     } finally { model.dispose(); model.data.stop(); }
@@ -1057,50 +1059,21 @@ it("publishes the final shell charge and output together before a budget observe
   } finally { unobserve?.(); stop?.(); model.dispose(); data.stop(); }
 });
 
-it('reservation notification is synchronous, owns text/op before dispatch and isolates observer throws',async()=>{
- const f=await fixtureModel();
- try{
-  let notified=0;
-  const sent=f.model.send('Reserved draft',()=>{
-   notified++;expect(f.model.pendingOwnMessage.peek()).toMatchObject({text:'Reserved draft',phase:'sending'});
-   expect(f.model.sendState.peek().kind).toBe('sending');expect(f.t.calls('message.send')).toHaveLength(0);
-   throw new Error('UI observer failed');
-  });
-  expect(notified).toBe(1);await flush();const call=f.t.calls('message.send').at(-1)!;
-  f.t.ok(call.id,{message_id:'accepted',thread_id:'lead'});expect(await sent).toBe(true);expect(notified).toBe(1);
-  expect(await f.model.send(' ',()=>{notified++;})).toBe(false);expect(notified).toBe(1);
- }finally{f.model.dispose();f.data.stop();}
-});
-it('reservation reentrant route loss prevents dispatch and preserves the owned original draft',async()=>{
- const f=await fixtureModel();
- try{
-  const sent=f.model.send('Owned before route change',()=>{f.model.applyRoute({view:'apps'});});
-  expect(await sent).toBe(false);expect(f.t.calls('message.send')).toHaveLength(0);
-  // Route disposal may remove that scope; it must never dispatch the old mutation.
-  const pending=f.model.pendingOwnMessage.peek();if(pending)expect(pending).toMatchObject({text:'Owned before route change',phase:'failed'});
- }finally{f.model.dispose();f.data.stop();}
-});
-
-it('publishes accepted ownership and pending removal in one ACK frame for the exact original operation',async()=>{
- const f=await fixtureModel();const frames:{accepted:number;pending:boolean;rows:number;phase:string}[]=[];
- const scope=f.model.ownMutationScope();
- const capture=()=>frames.push({accepted:f.model.acceptedOwnMessages.peek().length,pending:!!f.model.pendingOwnMessage.peek(),rows:f.model.ownMutationRows(scope).length,phase:f.model.sendState.peek().kind});
- const stopAccepted=f.model.acceptedOwnMessages.subscribe(capture),stopPending=f.model.pendingOwnMessage.subscribe(capture);
+it('publishes acceptance in one frame on the send\'s one record, under the ID the page made',async()=>{
+ const f=await fixtureModel();const frames:string[][]=[];
+ const stop=f.model.ownSends.subscribe(rows=>frames.push(rows.map(row=>`${row.operationId}:${row.state}:${row.state==='returned'?'':row.messageId??''}`)));
  try{
   const sent=f.model.send('Original owned draft');await flush();const call=f.t.calls('message.send').at(-1)!;
-  expect(frames.some(frame=>frame.pending&&frame.accepted===0)).toBe(true);
   f.t.ok(call.id,{thread_id:'lead',message_id:'exact-saved-node'});expect(await sent).toBe(true);
-  expect(frames.some(frame=>frame.pending&&frame.accepted>0)).toBe(false);
-  expect(frames.filter(frame=>frame.accepted>0).every(frame=>frame.rows===1&&frame.phase==='idle')).toBe(true);
-  expect(f.model.acceptedOwnMessages.peek()[0]).toMatchObject({receiptId:f.t.announcedIds.get(call.id),messageId:'exact-saved-node',text:'Original owned draft'});
- }finally{stopAccepted();stopPending();f.model.dispose();f.data.stop();}
+  expect(frames).toEqual([[],[`${call.operation_id}:sending:`],[`${call.operation_id}:accepted:exact-saved-node`]]);
+  expect(f.model.acceptedSends.peek()[0]).toMatchObject({operationId:call.operation_id,messageId:'exact-saved-node',text:'Original owned draft'});
+ }finally{stop();f.model.dispose();f.data.stop();}
 });
 it.each(['reserve-next','invalidate-route','invalidate-owner'] as const)('ACK subscribers see a complete ownership commit before synchronous %s reentry',async mode=>{
  const f=await fixtureModel();let entered=false,observed:unknown,next:Promise<boolean>|undefined;
- let operation=0;f.model.ops.localMutationKey=()=>`i1:reentry-${++operation}`;
- const stop=f.model.acceptedOwnMessages.subscribe(rows=>{
+ const stop=f.model.acceptedSends.subscribe(rows=>{
   if(!rows.length||entered)return;entered=true;
-  observed={pending:f.model.pendingOwnMessage.peek(),phase:f.model.sendState.peek().kind};
+  observed=f.model.ownSendIn('lead');
   if(mode==='reserve-next')next=f.model.send('Next original operation');
   else if(mode==='invalidate-route')f.model.navigate({view:'conversation'});
   else {const owner=f.data.owner.peek();if(owner.state==='connected')f.t.push({t:'owner',event:'connected',owner:{...owner,info:{...owner.info,instance_id:'replacement-owner'}}});}
@@ -1108,10 +1081,10 @@ it.each(['reserve-next','invalidate-route','invalidate-owner'] as const)('ACK su
  try{
   const sent=f.model.send('First original operation');await flush();const first=f.t.calls('message.send').at(-1)!;
   f.t.ok(first.id,{thread_id:'lead',message_id:'first-exact-node'});await sent;await flush();
-  expect(observed).toEqual({pending:undefined,phase:'idle'});
+  expect(observed).toBeUndefined();
   if(mode==='reserve-next'){
-   const second=f.t.calls('message.send').at(-1)!;expect(f.t.announcedIds.get(second.id)).not.toBe(f.t.announcedIds.get(first.id));
-   expect(f.model.pendingOwnMessage.peek()?.text).toBe('Next original operation');expect(f.model.sendState.peek().kind).toBe('sending');
+   const second=f.t.calls('message.send').at(-1)!;expect(second.operation_id).not.toBe(first.operation_id);
+   expect(f.model.ownSendIn('lead')).toMatchObject({text:'Next original operation',state:'sending',operationId:second.operation_id});
    f.t.ownerError(second.id,'temporary_failure');await next;
   }else expect(f.t.calls('message.send')).toHaveLength(1);
  }finally{stop();f.model.dispose();f.data.stop();}

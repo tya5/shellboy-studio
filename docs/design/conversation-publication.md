@@ -209,10 +209,23 @@ browser keeps each staged file's bytes until the draft leaves: a new instance do
 not hold the old one's uploads or pins, so every staged file returns to a local file
 and is uploaded to the instance that receives the Send.
 
-An open draft send ends by what Core saved, whichever instance answers (decision on
-#613): a saved receipt is the same proof whoever wrote it, so `mutationReceipt` does
-not require the current instance. While the send is open its draft is read-only.
-Each connection to an owner of the same directory asks for its receipt once: accepted
+An open send ends by what Core saved, whichever instance answers (decisions on #613
+and #618): a saved receipt is the same proof whoever wrote it, so `mutationReceipt` does
+not require the current instance, and an expired receipt still says completed
+(accepted) or failed (refused). While a files or path send is open its draft is
+read-only; typing stays open during a plain send. The send's operation ID in History
+of its Thread ends its record in any state, as accepted, and a files or path draft
+leaves with it. A refused plain send gives its text back to its Thread's composer
+when that is empty; otherwise the record keeps the text with Send again (a new ID:
+Core replays the saved refusal of the old one) and Discard, and blocks Send. Discard
+always ends the record; plain text is dropped, never put back. An accepted record
+whose Thread is not shown ends at once; deleting a Thread from this page ends its
+records and its draft goes. An open send blocks Send only in its own Thread, and the
+count of unsaved accepted rows is per Thread; the bytes of retained text are bounded
+for the page. A Thread's own rows keep their identity while they are unchanged, so
+another Thread's send does not draw this conversation again.
+Each connection to an owner of the same directory asks for the receipt of every
+unconfirmed send once (an answer of an earlier connection is dropped): accepted
 ends the send and the draft leaves; refused ends it and the draft is editable; no
 receipt, pending or expired, a failed question or a lost link leave it Unconfirmed
 with Check outcome and Discard, and the next connection asks again. The instance a
@@ -223,8 +236,8 @@ only while that instance is the one connected; otherwise it drops only the send 
 the draft is editable again (a path message step goes back to refused). A failed send
 names its Thread and shows only in that Thread's composer. An attach step whose ID an ended instance minted and
 for which Core holds no receipt (`operation_epoch_stale`) is refused, and the next
-Send takes a new ID. The held row reads the open send from `pendingOwnMessage`, its
-one owner, so visiting another Thread changes nothing about it. Which owner a
+Send takes a new ID. The held row reads the open send from its one record (`ownSendIn` of the
+Thread), so visiting another Thread changes nothing about it. Which owner a
 connection reaches (same instance, new instance, another directory) is the store's
 one answer, `ownerConnection`.
 

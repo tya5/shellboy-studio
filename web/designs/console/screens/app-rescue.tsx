@@ -6,7 +6,7 @@ import { ShellboyData, WebSocketTransport, type CallReply, type RescueRequest, t
 import { AppModel } from "../../../ui-core/src";
 import { ownSendRow } from "../../../ui-core/src/own-send-presentation";
 import { OrderedHistory } from "./Conversation";
-import { ConversationComposer, UnconfirmedSendActions } from "./ConversationComposer";
+import { ConversationComposer, unconfirmedSendActions } from "./ConversationComposer";
 import { ConversationRow, rowCharacter } from "../system/components/ConversationRow";
 import { RescueChat, type RescueChatView } from "./RescueChat";
 import { rescuePlacement, transitionRescueChat, type RescueChatState, type RescueIntent } from "./rescue-chat-state";
@@ -50,9 +50,10 @@ export function AppRescue({ t, state, mainReady, readRescue, send, scope, childr
 /** Rescue's one footer row: always mounted, it changes in place between idle and an unconfirmed own send (no Work panel, so no open control or count). */
 export function RescueHeldRow({ model }: { model: AppModel }) {
   const t = model.t.value;
-  const send = ownSendRow(model.pendingOwnMessage.value, model.selectedId.value);
-  return send.kind === "unconfirmed"
-    ? <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")} text={send.text} actions={<UnconfirmedSendActions model={model} />} />
+  const record = model.ownSendIn(model.selectedId.value);
+  const send = ownSendRow(record, model.selectedId.value);
+  return send.kind === "unconfirmed" && record?.state === "unconfirmed"
+    ? <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")} text={send.text} rowActions={unconfirmedSendActions(model, record)} />
     : <ConversationRow kind="held" character={rowCharacter(undefined)} word={t("rescue.pendingNone")} muted />;
 }
 

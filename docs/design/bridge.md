@@ -144,11 +144,12 @@ A fact of one run, not a bound. `ps -o rss=` sampled every 200 ms; debug build, 
 ## Needs from core
 
 The connected owner identity comes from the `Welcome` returned on the same connection as `events.wait`.
-Core mints mutation operation IDs and the bridge announces each fresh ID to the matching browser call
-before issuing the owner request. Queuing the ID frame is not browser delivery: if the connection drops,
-the write may already have happened. The browser keeps a separate local pending key for draft ownership only;
-it never sends that key as a replay ID. The bridge forwards the typed Core error unchanged; Link
-classifies uncertainty for sent mutations and retains only the announced ID for receipt checks.
+For a mutation call that carries no operation ID, Core mints one and the bridge announces it to the matching
+browser call before issuing the owner request. Queuing the ID frame is not browser delivery: if the connection
+drops, the write may already have happened. Studio's own sends (`message.send` and `draft.submit`, every kind)
+carry an ID the page made in the owner's `operation_epoch` before the first dispatch (#618); nothing is announced
+for them, and a replay sends the same ID. The bridge forwards the typed Core error unchanged; Link classifies
+uncertainty for sent mutations and keeps the call's one ID for receipt checks.
 `Welcome.capabilities` (A2) and a Shellboy tag that contains
 `events.wait` remain useful.
 

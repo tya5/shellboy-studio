@@ -128,7 +128,7 @@ it("shows the Rescue conversation in the main app's language and follows a chang
   act(() => render(<AppRescueConversation main={main.model} session="rescue" thread="lead" transport={transport} />, root));
   await act(async () => {
     transport.open();
-    transport.push({ t: "hello", enrolled_owner: null, bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: ["history.window"] } } });
+    transport.push({ t: "hello", enrolled_owner: null, bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", operation_epoch: "i1.0", capabilities: ["history.window"] } } });
     await settle(transport, fixtureDb());
   });
   const ja = translator("ja"), en = translator("en");
@@ -155,7 +155,7 @@ it("keeps one always-present held row in Rescue that changes in place, with no n
   expect(lead.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(t("rescue.pendingNone"));
   expect(row.querySelector("[data-state-word]")?.textContent).toBe(t("rescue.pendingNone"));
   expect(row.querySelector("button")).toBeNull();
-  act(() => { model.pendingOwnMessage.value = { threadId: "lead", scope: "history", operationId: "op", text: "My question", phase: "unconfirmed", clientOrdinal: 1 }; });
+  act(() => { model.ownSends.value = [{ thread: "lead", instance: "i1", operationId: "epoch-1:op", text: "My question", kind: "plain", state: "unconfirmed" }]; });
   expect(root.querySelector('[data-conversation-row="held"]')).toBe(row);
   expect(row.firstElementChild).toBe(lead);
   expect(lead.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(t("composer.pending.unconfirmed"));
@@ -164,7 +164,7 @@ it("keeps one always-present held row in Rescue that changes in place, with no n
   expect(button(row, t("composer.discard"))).toBeDefined();
   expect(row.querySelector(".conversation-line-open")).toBeNull();
   expect(root.querySelector(".notice")).toBeNull();
-  act(() => { model.pendingOwnMessage.value = undefined; });
+  act(() => { model.ownSends.value = []; });
   expect(root.querySelector('[data-conversation-row="held"]')).toBe(row);
   expect(row.querySelector("[data-state-word]")?.textContent).toBe(t("rescue.pendingNone"));
   expect(translator("ja")("rescue.pendingNone")).toBe("送信待ちなし");
@@ -181,7 +181,7 @@ it("maps every send state through the one own-send projection, as the Conversati
   const root = host;
   act(() => render(<RescueHeldRow model={main.model} />, root));
   for (const state of OWN_SEND_STATES) {
-    act(() => { main.model.pendingOwnMessage.value = state; });
+    act(() => { main.model.ownSends.value = state ? [state] : []; });
     expect(heldRowOwnSend(root.querySelector('[data-conversation-row="held"]')!, t("composer.pending.unconfirmed"))).toEqual(shownOwnSend(ownSendRow(state, OWN_SEND_THREAD)));
   }
   render(null, root);

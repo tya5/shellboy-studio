@@ -3,17 +3,18 @@ import { signalArrival } from "../../../test-support/signal-arrival";
 // @vitest-environment happy-dom
 import '@preact/signals';
 import {signal} from '@preact/signals-core';
-import { type ComponentChildren } from "preact";
+import { type ComponentChildren, type ComponentProps } from "preact";
 import { render as drawFixture } from "../../../test/mounted-render";
 import { OverlayHost } from "../system/components/OverlayHost";
 const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node == null ? null : <OverlayHost>{node}</OverlayHost>, host);
-import {useState} from 'preact/hooks';
+import {useRef,useState} from 'preact/hooks';
 import {act} from 'preact/test-utils';
 import {describe,expect,it,vi} from 'vitest';
 import {fixtureConversation,fixtureModel} from '../../../ui-core/test/fixture';
 import {summary,details,settle,flush, type FakeTransport} from '../../../data/test/harness';
-import type {HistoryItem, HistoryWindowArgs} from '../../../data/src/protocol';
-import type {DesignContext} from '../../../ui-core/src';
+import {OWN_SEND_CAPACITY, type HistoryItem, type HistoryWindowArgs} from '../../../data/src/protocol';
+import type {AppModel, DesignContext} from '../../../ui-core/src';
+import type {OwnSend} from '../../../ui-core/src/model';
 import {loadPrefs} from '../../../ui-core/src/prefs';
 import {DESIGNS} from '../../registry';
 import {App} from '../screens/App';
@@ -22,8 +23,18 @@ import {Composer} from '../system/components/Composer';
 import { READY, UNAVAILABLE } from '../system/connection-status';
 import {canonicalAttemptId} from '../../../data/test/work-fixture';
 
+/** The page's one draft store for a bare Composer: `read` returns what was typed last, before any render (#618). */
+function Drafted(props: Omit<ComponentProps<typeof Composer>, 'controlledDraft'>) {
+  const [text, setText] = useState('');
+  const latest = useRef('');
+  return <Composer {...props} controlledDraft={{ text, read: () => latest.current, update: value => { latest.current = value; setText(value); } }} />;
+}
+
 type HistoryReadCall = { args?: unknown };
-const receiptId = (t: FakeTransport, call: { id: number; operation_id?: string }) => t.announcedIds.get(call.id) ?? call.operation_id;
+/** The send's one operation ID, made by the page before the first dispatch (#618). */
+const sentId = (call: { operation_id?: string }) => call.operation_id;
+/** The send the conversation shows that is not accepted yet (sending, unconfirmed, or refused with its text). */
+const pendingOf = (model: AppModel) => model.ownSends.peek().find((row): row is OwnSend => row.state !== 'accepted' && row.state !== 'returned');
 function requestedHistoryNode(call: HistoryReadCall): string {
  const args=call.args;
  if (args===null || typeof args!=="object" || !("node_id" in args) || typeof args.node_id!=="string") throw new Error("history.read missing string node_id");
@@ -130,11 +141,45 @@ it("shows mixed partial prose as unavailable without a dead body action", async 
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 
+it('asks one receipt question per send and connection; an inconclusive answer keeps it Unconfirmed and Check outcome asks again (#618)', async () => {
+ // The owner answers every call but the send and its receipt reads, which the test answers.
+ const f = await fixtureModel({ route:'conversation', threadId:'lead', ownerResponds: call => call.command !== 'message.send' && call.command !== 'operation.get' });
+ try {
+  const sending = f.t.request('message.send', frame => (frame.args as { text?: string }).text === 'Lost reply');
+  const send = f.model.send('Lost reply'), call = await sending;
+  const id = sentId(call)!;
+  f.t.ownerError(call.id, 'lost_reply', 'lost reply', { request_may_have_been_applied: true });
+  expect(await send).toBe(false);
+  const reads = () => f.t.calls('operation.get').filter(frame => (frame.args as { operation_id?: string }).operation_id === id);
+  const owner = f.data.owner.peek();
+  if (owner.state !== 'connected') throw new Error('Expected connected fixture owner');
+  // The connection offers the send to the receipt path; Check outcome meanwhile asks nothing more.
+  f.t.drop(); f.t.open();
+  const asked = f.t.request('operation.get', frame => (frame.args as { operation_id?: string }).operation_id === id);
+  f.t.push({ t:'hello', enrolled_owner:null, bridge_version:'0.0.1', data_dir:'/temp/owner-a', owner });
+  const read = await asked;
+  const checking = f.model.checkSendReceipt();
+  expect(reads()).toHaveLength(1);
+  f.t.ownerError(read.id, 'temporary_failure', 'no answer');
+  expect(await checking).toBe(false);
+  expect(pendingOf(f.model)).toMatchObject({ operationId:id, state:'unconfirmed' });
+  // After an inconclusive answer, Check outcome asks again.
+  const again = f.t.request('operation.get', frame => frame.id !== read.id && (frame.args as { operation_id?: string }).operation_id === id);
+  const second = f.model.checkSendReceipt();
+  f.t.okRaw((await again).id, { operation_id:id, instance_id:'i1', created_at:'date', current_instance:true, state:'completed',
+   replay_policy:'return_saved_outcome', targets:{}, result_uncertain:false, result_expired:false,
+   outcome:{ result:{ thread_id:'lead', message_id:'saved', delivery_status:'accepted' } } });
+  expect(await second).toBe(true);
+  expect(reads()).toHaveLength(2);expect(f.t.calls('message.send')).toHaveLength(1);
+ } finally { f.model.dispose(); f.data.stop(); }
+});
+
 it('publishes typed receipt acceptance while canonical History is still held', async () => {
  const f = await fixtureModel({ route:'conversation', threadId:'lead' });
  try {
   const send = f.model.send('Held until canonical History'), call = f.t.calls('message.send').at(-1)!;
-  const key = f.model.pendingOwnMessage.peek()!.operationId, id = receiptId(f.t, call)!;
+  const id = sentId(call)!;
+  expect(pendingOf(f.model)!.operationId).toBe(id);
   f.t.ownerError(call.id, 'lost_reply', 'lost reply', { request_may_have_been_applied: true });
   expect(await send).toBe(false);
   const checking = f.model.checkSendReceipt(), read = f.t.calls('operation.get').at(-1)!;
@@ -143,34 +188,21 @@ it('publishes typed receipt acceptance while canonical History is still held', a
    outcome:{result:{thread_id:'lead',message_id:'not-in-history-yet',delivery_status:'held',hint:'Held by the owner'}}});
   expect(await checking).toBe(true);
   await flush();
-  expect(f.model.ownMutationRows(f.model.ownMutationScope())).toMatchObject([
-   {operationId:key,receiptId:id,text:'Held until canonical History',phase:'accepted',heldAtAcceptance:{hint:'Held by the owner'}}]);
+  expect(f.model.ownSends.peek()).toMatchObject([
+   {operationId:id,text:'Held until canonical History',state:'accepted',heldAtAcceptance:{hint:'Held by the owner'}}]);
   const owner = f.data.owner.peek();
   if (owner.state !== 'connected') throw new Error('Expected connected owner');
   f.t.push({t:'owner', event:'connected', owner:{...owner, info:{...owner.info, capabilities:[...owner.info.capabilities,'fixture-refresh']}}});
   await settle(f.t,f.db);
-  expect(f.model.ownMutationRows(f.model.ownMutationScope())).toMatchObject([{operationId:key,phase:'accepted'}]);
+  expect(f.model.ownSends.peek()).toMatchObject([{operationId:id,state:'accepted'}]);
   expect(f.t.calls('message.send')).toHaveLength(1);
  } finally { f.model.dispose(); f.data.stop(); }
 });
 
-it('keeps a lost-announcement draft and sends it again only on explicit action', async () => {
- const f = await fixtureModel({ route:'conversation', threadId:'lead', announceMutations:false, capabilities:['history.window'] });
+it('keeps a send whose reply was lost Unconfirmed over a reconnect, and sends it again only on explicit action with its own ID', async () => {
+ const f = await fixtureModel({ route:'conversation', threadId:'lead', capabilities:['history.window'] });
  try {
-  const applied: HistoryItem[] = [];
-  const answer = f.db.answer.bind(f.db);
-  f.db.answer = call => call.command === 'history.window' && (call.args as {thread_id?: string}).thread_id === 'lead'
-   ? {ok:true,result:{thread_id:'lead',revision:2,total:applied.length,items:applied}} : answer(call);
-  f.t.onCall = call => {
-   if (call.command !== 'message.send') return;
-   const {text} = call.args as {text:string};
-   const node = `applied-${call.id}`;
-   applied.push({node_id:node,kind:'user',selection:{ordinal:applied.length},
-    provenance:{sender:{kind:'human'},client_operation_id:`unheard:${call.id}`},
-    items:[{kind:'text',item_identity:node,text,text_complete:true}]});
-   f.db.answered.add(call.id);
-  };
-  const initial = f.model.send('Draft retained across a lost announcement');
+  const initial = f.model.send('Draft retained across a lost reply');
   const first = f.t.calls('message.send').at(-1)!;
   f.db.answered.add(first.id);
   const owner = f.data.owner.peek();
@@ -180,21 +212,16 @@ it('keeps a lost-announcement draft and sends it again only on explicit action',
   f.t.open();
   f.t.push({t:'hello',enrolled_owner:null,bridge_version:'0.0.1',data_dir:'/temp/owner-a',owner});
   await settle(f.t,f.db);
-  expect(f.model.pendingOwnMessage.peek()).toMatchObject({phase:'unconfirmed',text:'Draft retained across a lost announcement'});
-  expect(f.model.pendingOwnMessage.peek()?.receiptId).toBeUndefined();
-  const reading = f.model.ops.historyWindow(f.data.threadContext('lead'), {});
-  await settle(f.t,f.db);
-  const canonical = await reading;
-  expect(canonical).toMatchObject({ok:true,value:{items:[{node_id:`applied-${first.id}`}]}});
+  expect(pendingOf(f.model)).toMatchObject({state:'unconfirmed',text:'Draft retained across a lost reply',operationId:first.operation_id});
   expect(f.t.calls('message.send')).toHaveLength(1);
   const explicit = f.model.resend();
   const next = f.t.calls('message.send').at(-1)!;
   expect(next.id).not.toBe(first.id);
-  expect(next).not.toHaveProperty('operation_id');
-  f.t.announce(next.id, 'core-new-attempt');
+  expect(next.operation_id).toBe(first.operation_id);
+  expect(next.args).toEqual(first.args);
   f.t.ok(next.id,{message_id:'new-accepted',thread_id:'lead'});
   expect(await explicit).toBe(true);
-  expect(f.model.pendingOwnMessage.peek()).toBeUndefined();
+  expect(pendingOf(f.model)).toBeUndefined();
  } finally { f.model.dispose(); f.data.stop(); }
 });
 
@@ -211,8 +238,7 @@ for(const outcome of ['ack first','late ACK','late error','lost ACK'] as const)i
   const composer=host.querySelector<HTMLTextAreaElement>('#composer')!;
   await act(async()=>{composer.value='Own submitted message';composer.dispatchEvent(new Event('input',{bubbles:true}));});
   await act(async()=>{composer.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));await flush(8);});
-  expect(f.model.pendingOwnMessage.peek()).toBeDefined();
-  expect(f.model.pendingOwnIsCurrent()).toBe(true);
+  expect(pendingOf(f.model)).toBeDefined();
   expect(host.querySelector('[data-pending-own-message]')?.textContent).toContain('Own submitted message');
   expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(1);
   const call=f.t.calls('message.send').at(-1)!;f.db.answered.add(call.id);
@@ -221,7 +247,7 @@ for(const outcome of ['ack first','late ACK','late error','lost ACK'] as const)i
    const owner=f.data.owner.peek();
    if(owner.state!=='connected') throw new Error('Lost ACK fixture requires a connected owner');
    await act(async()=>{f.t.drop();await flush();});
-   expect(f.model.pendingOwnMessage.peek()?.phase).toBe('unconfirmed');
+   expect(pendingOf(f.model)?.state).toBe('unconfirmed');
    const labels = [...host.querySelectorAll('button')].map(button => button.textContent?.trim());
    expect(labels.filter(label => label === 'Check outcome')).toEqual(['Check outcome']);
    expect(labels).not.toContain('Retry');
@@ -230,24 +256,24 @@ for(const outcome of ['ack first','late ACK','late error','lost ACK'] as const)i
   }
   if(savedBeforeAck){
    await act(async()=>{f.t.push({t:'live',thread_id:'t',attempt_id:canonicalAttemptId(81),gap:false,deltas:[{offset:0,reasoning:false,text:'Answer in progress'}]});await flush();});
-   rows=[{node_id:'canonical-own',kind:'user',selection:{ordinal:0},items:[{kind:'text',item_identity:JSON.stringify(['canonical-own','/content/0']),text:'Own submitted message',text_complete:true}],provenance:{sender:{kind:'human'},client_operation_id:receiptId(f.t,call)!}}];f.db.history.t=rows;
+   rows=[{node_id:'canonical-own',kind:'user',selection:{ordinal:0},items:[{kind:'text',item_identity:JSON.stringify(['canonical-own','/content/0']),text:'Own submitted message',text_complete:true}],provenance:{sender:{kind:'human'},client_operation_id:sentId(call)!}}];f.db.history.t=rows;
    await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['t'],list:false});await settle(f.t,f.db);});
   }
   if(savedBeforeAck){
-   expect(f.model.pendingOwnMessage.peek()).toBeUndefined();
-   expect(f.model.sendState.peek().kind).toBe('idle');
+   expect(pendingOf(f.model)).toBeUndefined();
+   expect(pendingOf(f.model)).toBeUndefined();
    expect(host.querySelector('[data-pending-own-message]')).toBeNull();
   }
   await act(async()=>{
    if(outcome==='late error') f.t.ownerError(call.id,'busy');
    else if(outcome!=='lost ACK') f.t.ok(call.id,{message_id:'canonical-own',thread_id:'t'});
    await flush(8);
-  });expect(f.model.sendState.peek().kind).toBe('idle');expect(composer.value).toBe('');
-  expect(host.querySelector('[data-pending-phase="sending"]')).toBeNull();
+  });expect(pendingOf(f.model)).toBeUndefined();expect(composer.value).toBe('');
+  expect(host.querySelector('[data-send-state="sending"]')).toBeNull();
   if(savedBeforeAck){expect(host.querySelector('[data-pending-own-message]')).toBeNull();expect(host.querySelectorAll('[data-node="canonical-own"] .message-markdown')).toHaveLength(1);return;}
-  expect(host.querySelector('[data-pending-phase="accepted"]')).not.toBeNull();
+  expect(host.querySelector('[data-send-state="accepted"]')).not.toBeNull();
   expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(1);
-  const acceptedRow=host.querySelector('[data-pending-phase="accepted"]')!;
+  const acceptedRow=host.querySelector('[data-send-state="accepted"]')!;
   expect(acceptedRow.querySelector('.message-sender > small.mono')?.textContent).toBe(f.model.t.value('composer.pending.waiting'));
   expect(acceptedRow.querySelector('.msg > small')).toBeNull();
   expect(acceptedRow.querySelector('.message-sender > small.mono')?.parentElement?.className).toBe('message-sender');
@@ -255,22 +281,22 @@ for(const outcome of ['ack first','late ACK','late error','lost ACK'] as const)i
   expect(composer.value).toBe('Own submitted message');
   await act(async()=>{composer.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));await flush(4);});
   expect(f.t.calls('message.send')).toHaveLength(2);expect(composer.value).toBe('');
-  expect(f.model.pendingOwnMessage.peek()).toMatchObject({text:'Own submitted message',receiptId:receiptId(f.t,f.t.calls('message.send').at(-1)!)});
+  expect(pendingOf(f.model)).toMatchObject({text:'Own submitted message',operationId:sentId(f.t.calls('message.send').at(-1)!)});
   await act(async()=>{composer.value='Third draft';composer.dispatchEvent(new Event('input',{bubbles:true}));});
-  const next=f.t.calls('message.send').at(-1)!;expect(receiptId(f.t,next)!).not.toBe(receiptId(f.t,call)!);f.db.answered.add(next.id);
+  const next=f.t.calls('message.send').at(-1)!;expect(sentId(next)!).not.toBe(sentId(call)!);f.db.answered.add(next.id);
   await act(async()=>{f.t.ok(next.id,{message_id:'second-canonical',thread_id:'t'});await flush(8);});
-  expect(f.model.acceptedOwnMessages.peek()).toHaveLength(2);
+  expect(f.model.acceptedSends.peek()).toHaveLength(2);
   expect(composer.value).toBe('Third draft');
   const equalText:HistoryItem={node_id:'canonical-own',kind:'user',items:[{item_identity:'wrong',kind:'text',text:'Own submitted message',text_complete:true}],provenance:{sender:{kind:'human'}}};
-  rows=[{...equalText,selection:{ordinal:0},provenance:{client_operation_id:receiptId(f.t,next)!+'-unrelated'}}];f.db.history.t=rows;
+  rows=[{...equalText,selection:{ordinal:0},provenance:{client_operation_id:sentId(next)!+'-unrelated'}}];f.db.history.t=rows;
   await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['t'],list:false});await settle(f.t,f.db);});
   expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(2);
-  expect(f.model.acceptedOwnMessages.peek().map(row=>row.receiptId)).toEqual([receiptId(f.t,call)!,receiptId(f.t,next)!]);
-  rows=[{...equalText,node_id:'canonical-own',selection:{ordinal:0},provenance:{client_operation_id:receiptId(f.t,call)!}}];f.db.history.t=rows;
+  expect(f.model.acceptedSends.peek().map(row=>row.operationId)).toEqual([sentId(call)!,sentId(next)!]);
+  rows=[{...equalText,node_id:'canonical-own',selection:{ordinal:0},provenance:{client_operation_id:sentId(call)!}}];f.db.history.t=rows;
   await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['t'],list:false});await settle(f.t,f.db);});
   expect([...host.querySelectorAll('[data-pending-own-message]')].map(row=>row.textContent)).toEqual([expect.stringContaining('Own submitted message')]);
   expect(host.querySelectorAll('[data-node="canonical-own"] .message-markdown')).toHaveLength(1);
-  rows=[...rows,{...equalText,node_id:'second-canonical',selection:{ordinal:1},provenance:{client_operation_id:receiptId(f.t,next)!},items:[{kind:'text',item_identity:'second',text:'Own submitted message',text_complete:true}]}];f.db.history.t=rows;
+  rows=[...rows,{...equalText,node_id:'second-canonical',selection:{ordinal:1},provenance:{client_operation_id:sentId(next)!},items:[{kind:'text',item_identity:'second',text:'Own submitted message',text_complete:true}]}];f.db.history.t=rows;
   await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['t'],list:false});await settle(f.t,f.db);});
   expect(host.querySelector('[data-pending-own-message]')).toBeNull();
   expect(host.querySelectorAll('[data-node="canonical-own"] .message-markdown')).toHaveLength(1);
@@ -315,21 +341,21 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
   let sent!:Promise<boolean>;
   await act(async () => { sent=f.model.send('sent off-screen'); await flush(); });
   const call=f.t.calls('message.send').at(-1)!; f.db.answered.add(call.id);
-  expect(f.model.pendingOwnMessage.peek()?.receiptId).toBe(receiptId(f.t,call)!);
+  expect(pendingOf(f.model)?.operationId).toBe(sentId(call)!);
   expect(host.querySelector('[data-pending-own-message]')).toBeNull();
   const earlier = node('earlier-answer','assistant_response');
   save(earlier); await mark();
-  expect(f.model.pendingOwnMessage.peek()?.receiptId).toBe(receiptId(f.t,call)!);
+  expect(pendingOf(f.model)?.operationId).toBe(sentId(call)!);
   await act(async () => {
    if (outcome==='scope ended') f.model.navigate({view:'conversation',threadId:'stream'});
    if (outcome==='failed') f.t.ownerError(call.id,'busy');
    else f.t.ok(call.id,{message_id:'accepted-node',thread_id:'lead'});
-   expect(await sent).toBe(outcome==='accepted'); await settle(f.t,f.db);
+   expect(await sent).toBe(outcome!=='failed'); await settle(f.t,f.db);
   });
   if (outcome==='accepted') {
-   save(earlier,node('accepted-node','user',receiptId(f.t,call)!),node('new-answer','assistant_response')); await mark();
+   save(earlier,node('accepted-node','user',sentId(call)!),node('new-answer','assistant_response')); await mark();
    expect(win.following.peek()).toBe(false);
-   expect(f.model.acceptedOwnMessages.peek()).toMatchObject([{receiptId:receiptId(f.t,call)!}]);
+   expect(f.model.acceptedSends.peek()).toMatchObject([{operationId:sentId(call)!}]);
    expect(host.querySelector('[data-node="accepted-node"]')).toBeNull();
   }
   if (outcome!=='scope ended') {
@@ -355,68 +381,61 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
     f.db.answered.add(held.id);
     await scroll(1);
     expect(win.following.peek()).toBe(false);
-    expect(f.model.acceptedOwnMessages.peek()).toMatchObject([{receiptId:receiptId(f.t,call)!}]);
+    expect(f.model.acceptedSends.peek()).toMatchObject([{operationId:sentId(call)!}]);
     await scroll(9880);
     expect(f.t.calls('history.window')).toHaveLength(windowReads+2);
     const obsolete=f.db.answer(held);
     if (!obsolete.ok) throw new Error('Expected a saved tail for the cancelled read');
     await act(async () => { f.t.ok(held.id,obsolete.result); await flush(); });
     expect(win.newer.peek()).toBe(true);
-    expect(f.model.acceptedOwnMessages.peek()).toMatchObject([{receiptId:receiptId(f.t,call)!}]);
+    expect(f.model.acceptedSends.peek()).toMatchObject([{operationId:sentId(call)!}]);
    }
    await act(async () => { await settle(f.t,f.db); });
    expect(win.newer.peek()).toBe(false);
   }
-  expect(f.model.acceptedOwnMessages.peek()).toEqual([]);
+  expect(f.model.acceptedSends.peek()).toEqual([]);
   const tail = [...host.querySelectorAll<HTMLElement>('[data-node]')].map(row=>row.dataset.node).filter(id=>id==='earlier-answer'||id==='accepted-node'||id==='new-answer');
   expect(tail).toEqual(outcome==='accepted' ? ['earlier-answer','accepted-node','new-answer'] : ['earlier-answer']);
-  expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(outcome==='failed'?1:0);
-  if (outcome==='failed') expect(host.querySelector('[data-pending-phase="failed"]')).not.toBeNull();
-  else expect(f.model.pendingOwnMessage.peek()).toBeUndefined();
+  expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(0);
+  expect(pendingOf(f.model)).toBeUndefined();
+  // A refused plain send gives its text back to its Thread's empty composer (#618).
+  if (outcome==='failed') expect(host.querySelector<HTMLTextAreaElement>('#composer')?.value).toBe('sent off-screen');
   expect(f.t.calls('message.send')).toHaveLength(1);
  } finally { HTMLElement.prototype.getBoundingClientRect=getRect; render(null,host);host.remove();f.model.dispose();f.data.stop(); }
 });
 
-it('an old acknowledgement never clears a newer draft generation',async()=>{
- const host=document.createElement('div');document.body.append(host);let finish!:(ok:boolean)=>void;
- try{
-  await act(async()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" sendLabel="Send" send={{ state: READY }} onSend={()=>new Promise(resolve=>{finish=resolve;})}/>,host));
-  const input=host.querySelector('textarea')!;
-  await act(async()=>{input.value='Submitted original';input.dispatchEvent(new Event('input',{bubbles:true}));});
-  await act(async()=>{host.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click();});
-  await act(async()=>{input.value='New draft';input.dispatchEvent(new Event('input',{bubbles:true}));finish(true);await flush(4);});
-  expect(input.value).toBe('New draft');
- }finally{render(null,host);host.remove();}
-});
-it('failed acceptance retries the original operation, while navigation invalidates a late ack',async()=>{
+it('a refused send gives its text back to its Thread\'s empty composer and ends at the next Send',async()=>{
  const f=await fixtureModel();
  try{
-  let sent=f.model.send('Original failed message');await flush(8);
+  const sent=f.model.send('Original failed message');await flush(8);
   const first=f.t.calls('message.send').at(-1)!;
   f.t.ownerError(first.id,'temporary_failure');expect(await sent).toBe(false);
-  const operation=f.model.pendingOwnMessage.peek()!.operationId;
-  expect(f.model.pendingOwnMessage.peek()!.phase).toBe('failed');
-  sent=f.model.resend();await flush(8);
-  const second=f.t.calls('message.send').at(-1)!;
-  expect(f.model.pendingOwnMessage.peek()!.operationId).toBe(operation);expect(second.args).toEqual(first.args);
-  f.model.navigate({view:'conversation',threadId:'lead'});await flush(8);
-  f.t.ok(second.id,{message_id:'canonical-late',thread_id:f.model.pendingOwnMessage.peek()?.threadId??'lead'});
-  expect(await sent).toBe(false);expect(f.model.pendingOwnMessage.peek()).toBeUndefined();
+  expect(f.model.pageDrafts.get({thread:'lead'}).text).toBe('Original failed message');
+  // Only the diagnosis stays; the draft owns the text.
+  expect(f.model.ownSendIn('lead')).toMatchObject({state:'returned',failure:{diagnostic:{code:'temporary_failure'}}});
+  expect(f.model.ownSendBlocked()).toBe(false);
+  const next=f.model.send('Next message');await flush(8);
+  expect(f.model.ownSends.peek().map(row=>row.state==='returned'?row.state:row.text)).toEqual(['Next message']);
+  f.t.ok(f.t.calls('message.send').at(-1)!.id,{message_id:'next',thread_id:'lead'});expect(await next).toBe(true);
  }finally{f.model.dispose();f.data.stop();}
 });
-it('actual Composer Enter preserves an unconfirmed draft and does not double-submit a held request',async()=>{
- const host=document.createElement('div');document.body.append(host);let calls=0,finish!:(ok:boolean)=>void;
- const feedback = 'Acceptance unconfirmed';
- const show=(canSend:boolean)=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" shortcutHint={feedback} feedback={canSend?undefined:feedback} sendLabel="Send" send={{ state: canSend ? READY : UNAVAILABLE }} onSend={()=>{calls++;return new Promise<boolean>(resolve=>{finish=resolve;});}}/>,host);
+it('the mounted composer sends once in a Thread whose send is held and sends in another Thread meanwhile (#618)',async()=>{
+ const f=await fixtureModel({route:'conversation',threadId:'lead'});
+ const host=document.createElement('div');document.body.append(host);
+ const type=(text:string)=>{const box=host.querySelector('textarea')!;box.value=text;box.dispatchEvent(new Event('input',{bubbles:true}));};
+ const enter=()=>host.querySelector('textarea')!.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+ const sendButton=()=>host.querySelector<HTMLButtonElement>(`button[aria-label="${f.model.t.peek()('composer.send')}"]`)!;
  try{
-  await act(async()=>show(true));const input=host.querySelector('textarea')!;
-  await act(async()=>{input.value='Original uncertain message';input.dispatchEvent(new Event('input',{bubbles:true}));});
-  await act(async()=>{input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));});
-  expect(calls).toBe(1);expect(input.value).toBe('Original uncertain message');
-  await act(async()=>{show(false);finish(false);await flush(4);});
-  await act(async()=>{input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));});
-  expect(calls).toBe(1);expect(input.value).toBe('Original uncertain message');expect(host.querySelector('[role="status"]')?.textContent).toBe(feedback);
- }finally{render(null,host);host.remove();}
+  await act(async()=>{render(<Conversation model={f.model} panelCollapsed/>,host);await settle(f.t,f.db);});
+  await act(async()=>{type('In lead');enter();enter();await flush(8);});
+  const held=f.t.calls('message.send');expect(held.map(call=>call.args)).toMatchObject([{thread_id:'lead',text:'In lead'}]);
+  f.db.answered.add(held[0]!.id);
+  await act(async()=>{f.model.navigate({view:'conversation',threadId:'child'});await settle(f.t,f.db);});
+  await act(async()=>{type('In child');await flush(4);});
+  expect(sendButton().disabled).toBe(false);
+  await act(async()=>{sendButton().click();await flush(8);});
+  expect(f.t.calls('message.send').map(call=>call.args)).toMatchObject([{thread_id:'lead'},{thread_id:'child',text:'In child'}]);
+ }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 it('reserves eight entries and UTF-8 bytes before dispatch without evicting acknowledged text',async()=>{
  const f=await fixtureModel();
@@ -424,48 +443,37 @@ it('reserves eight entries and UTF-8 bytes before dispatch without evicting ackn
   for(let i=0;i<8;i++){
    const sending=f.model.send(`Accepted ${i}`);await flush(4);const call=f.t.calls('message.send').at(-1)!;
    f.t.ok(call.id,{message_id:`saved-${i}`,thread_id:f.model.handle.peek()!.threadId});expect(await sending).toBe(true);
-   expect(f.model.pendingOwnMessage.peek()).toBeUndefined();expect(f.model.acceptedOwnMessages.peek()).toHaveLength(i+1);
+   expect(pendingOf(f.model)).toBeUndefined();expect(f.model.acceptedSends.peek()).toHaveLength(i+1);
   }
   expect(await f.model.send('Ninth draft')).toBe(false);expect(f.t.calls('message.send')).toHaveLength(8);
-  expect(f.model.ownSendCapacityReason.peek()).toBe(true);expect(f.model.acceptedOwnMessages.peek()[0]!.text).toBe('Accepted 0');
-  f.model.navigate({view:'conversation',threadId:'lead'});await flush(4);expect(f.model.acceptedOwnMessages.peek()).toHaveLength(0);
+  expect(f.model.ownSendBlocked()).toBe(true);expect(f.model.acceptedSends.peek()[0]!.text).toBe('Accepted 0');
+  f.model.navigate({view:'conversation',threadId:'child'});await flush(4);expect(f.model.acceptedSends.peek()).toHaveLength(0);
  }finally{f.model.dispose();f.data.stop();}
  const g=await fixtureModel();
  try{
-  expect(await g.model.send('界'.repeat(Math.floor(4*1024*1024/3)+1))).toBe(false);
-  expect(g.t.calls('message.send')).toHaveLength(0);expect(g.model.ownSendCapacityReason.peek()).toBe(true);
+  const large='界'.repeat(Math.floor(4*1024*1024/3)+1);
+  expect(await g.model.send(large)).toBe(false);
+  expect(g.t.calls('message.send')).toHaveLength(0);expect(g.model.localSendAdmission(large)).toBe('bytesfull');
  }finally{g.model.dispose();g.data.stop();}
 });
-it('rapid native input and Enter capture the current draft before a reactive render, then clear on same-generation ack',async()=>{
+it('rapid native input and Enter capture the current draft before a reactive render',async()=>{
  const host=document.createElement('div');document.body.append(host);let finish!:(ok:boolean)=>void;const sent:string[]=[];
- const show=()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" sendLabel="Send" send={{ state: READY }} onSend={text=>{sent.push(text);return new Promise(resolve=>{finish=resolve;});}}/>,host);
+ const show=()=>render(<Drafted stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" sendLabel="Send" send={{ state: READY }} onSend={text=>{sent.push(text);return new Promise(resolve=>{finish=resolve;});}}/>,host);
  try{
   await act(async()=>show());const input=host.querySelector('textarea')!;
   await act(async()=>{input.value='Rapid original';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));});
   expect(sent).toEqual(['Rapid original']);
-  await act(async()=>{show();finish(true);await flush(4);});expect(input.value).toBe('');
+  await act(async()=>{finish(true);await flush(4);});
  }finally{render(null,host);host.remove();}
 });
-it('an unchanged native input notification does not become a new draft generation during acknowledgement',async()=>{
- const host=document.createElement('div');document.body.append(host);let finish!:(ok:boolean)=>void;
+it('composing Enter never submits; the next plain Enter submits once',async()=>{
+ const host=document.createElement('div');document.body.append(host);let calls=0;
  try{
-  await act(async()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" sendLabel="Send" send={{ state: READY }} onSend={()=>new Promise(resolve=>{finish=resolve;})}/>,host));
-  const input=host.querySelector('textarea')!;
-  await act(async()=>{input.value='Original';input.dispatchEvent(new Event('input',{bubbles:true}));});
-  await act(async()=>{input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));});
-  await act(async()=>{input.dispatchEvent(new Event('input',{bubbles:true}));finish(true);await flush(4);});expect(input.value).toBe('');
- }finally{render(null,host);host.remove();}
-});
-it('real edits, even restored text, remain a different generation; composing Enter never submits',async()=>{
- const host=document.createElement('div');document.body.append(host);let finish!:(ok:boolean)=>void,calls=0;
- try{
-  await act(async()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" sendLabel="Send" send={{ state: READY }} onSend={()=>{calls++;return new Promise(resolve=>{finish=resolve;});}}/>,host));
+  await act(async()=>render(<Drafted stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" sendLabel="Send" send={{ state: READY }} onSend={()=>{calls++;return new Promise(()=>{});}}/>,host));
   const input=host.querySelector('textarea')!;
   await act(async()=>{input.value='Original';input.dispatchEvent(new Event('input',{bubbles:true}));});
   await act(async()=>{input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,cancelable:true}));});expect(calls).toBe(0);
-  await act(async()=>{input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));});
-  await act(async()=>{input.value='Different';input.dispatchEvent(new Event('input',{bubbles:true}));input.value='Original';input.dispatchEvent(new Event('input',{bubbles:true}));finish(true);await flush(4);});
-  expect(input.value).toBe('');expect(calls).toBe(1);
+  await act(async()=>{input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));});expect(calls).toBe(1);
  }finally{render(null,host);host.remove();}
 });
 
@@ -475,7 +483,7 @@ it('does not send when Safari confirms an IME conversion, but sends on the next 
   const sent: string[] = [];
   const converted = '\u65e5\u672c\u8a9e';
   try {
-    await act(async () => render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" sendLabel="Send" send={{ state: READY }}
+    await act(async () => render(<Drafted stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" sendLabel="Send" send={{ state: READY }}
       onSend={async text => { sent.push(text); return true; }} />, host));
     const input = host.querySelector('textarea')!;
     await act(async () => {
@@ -500,14 +508,14 @@ it('does not send when Safari confirms an IME conversion, but sends on the next 
 for (const renderMode of ['app','ordered'] as const) it(`actual own cohort differential: ${renderMode}`,async()=>{
  const f=await fixtureModel({capabilities:['history.window'],configure(db){db.threads={t:summary('t')};db.details.t=details('t');db.history.t=[];const base=db.answer.bind(db);db.answer=call=>call.command==='history.window'?{ok:true,result:{thread_id:'t',revision:2,total:db.history.t?.length??0,items:db.history.t??[]}}:base(call);}});
  const host=document.createElement('div');document.body.append(host);const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
- const node=(id:string,text?:string,complete?:boolean):HistoryItem=>({node_id:id,kind:'user',selection:{ordinal:id==='a'?0:1},items:text===undefined?[]:[{kind:'text',item_identity:id,text,text_complete:complete??false}],provenance:{sender:{kind:'human'},client_operation_id:receiptId(f.t,f.t.calls('message.send')[id==='a'?0:1]!)}});
- const sendAndAck=async(text:string,id:string)=>{const area=host.querySelector<HTMLTextAreaElement>('textarea');if(renderMode==='app'){area!.value=text;area!.dispatchEvent(new Event('input',{bubbles:true}));area!.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));await flush();}else{const sent=f.model.send(text);await flush();expect(f.model.pendingOwnMessage.peek()?.text).toBe(text);void sent;}const call=f.t.calls('message.send').at(-1)!;f.db.answered.add(call.id);await act(async()=>{f.t.ok(call.id,{message_id:id,thread_id:'t'});await flush(8);});};
+ const node=(id:string,text?:string,complete?:boolean):HistoryItem=>({node_id:id,kind:'user',selection:{ordinal:id==='a'?0:1},items:text===undefined?[]:[{kind:'text',item_identity:id,text,text_complete:complete??false}],provenance:{sender:{kind:'human'},client_operation_id:sentId(f.t.calls('message.send')[id==='a'?0:1]!)}});
+ const sendAndAck=async(text:string,id:string)=>{const area=host.querySelector<HTMLTextAreaElement>('textarea');if(renderMode==='app'){area!.value=text;area!.dispatchEvent(new Event('input',{bubbles:true}));area!.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));await flush();}else{const sent=f.model.send(text);await flush();expect(pendingOf(f.model)?.text).toBe(text);void sent;}const call=f.t.calls('message.send').at(-1)!;f.db.answered.add(call.id);await act(async()=>{f.t.ok(call.id,{message_id:id,thread_id:'t'});await flush(8);});};
  const paint=async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['t'],list:false});await settle(f.t,f.db);await flush(12);};
  try{
   await act(async()=>{if(renderMode==='app')render(<App context={context}/>,host);else {await settle(f.t,f.db);const handle=f.model.handle.peek()!,win=f.model.longReader.peek()!;render(<OrderedHistory model={f.model} handle={handle} win={win} t={f.model.t.peek()}/>,host);}await settle(f.t,f.db);});
   await sendAndAck('Original A','a');await sendAndAck('Original B','b');
-  expect(f.model.acceptedOwnMessages.peek().map(row=>row.messageId)).toEqual(['a','b']);expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(2);
-  f.db.history.t=[node('a'),node('b','Saved B',true)];await act(paint);expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(0);expect(f.model.acceptedOwnMessages.peek()).toEqual([]);expect(host.textContent).toContain('Saved B');
+  expect(f.model.acceptedSends.peek().map(row=>row.messageId)).toEqual(['a','b']);expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(2);
+  f.db.history.t=[node('a'),node('b','Saved B',true)];await act(paint);expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(0);expect(f.model.acceptedSends.peek()).toEqual([]);expect(host.textContent).toContain('Saved B');
   f.db.history.t=[node('a','Saved A',true),node('b','Saved B',true)];await act(paint);expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(0);expect(host.querySelectorAll('.msg')).toHaveLength(2);expect([...host.querySelectorAll('.message-markdown')].map(x=>x.textContent?.trim())).toEqual(['Saved A','Saved B']);
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
@@ -517,7 +525,7 @@ it('actual committed local region rejects stale cohort retirement and retires on
   const accept=async(text:string,id:string)=>{const sent=f.model.send(text);await flush();const call=f.t.calls('message.send').at(-1)!;f.db.answered.add(call.id);f.t.ok(call.id,{message_id:id,thread_id:'lead'});expect(await sent).toBe(true);};
   await accept('A','a');
   const win=f.model.longReader.value!,old=win.acceptedView.peek();
-  const node=(id:string,ordinal:number):HistoryItem=>({node_id:id,kind:'user',selection:{ordinal},items:[{kind:'text',item_identity:id,text:id,text_complete:true}],provenance:{sender:{kind:'human'},client_operation_id:receiptId(f.t,f.t.calls('message.send')[id==='a'?0:1]!)}});
+  const node=(id:string,ordinal:number):HistoryItem=>({node_id:id,kind:'user',selection:{ordinal},items:[{kind:'text',item_identity:id,text:id,text_complete:true}],provenance:{sender:{kind:'human'},client_operation_id:sentId(f.t.calls('message.send')[id==='a'?0:1]!)}});
   f.db.history.lead=[node('a',0)];let newer:Promise<boolean>|undefined,reentered=false;
   const stop=win.acceptedView.subscribe(ref=>{
    expect(win.acceptedView.isCurrent(ref)).toBe(true);
@@ -528,16 +536,16 @@ it('actual committed local region rejects stale cohort retirement and retires on
   const read=f.t.calls('history.window').find(call=>!f.db.answered.has(call.id))!;expect(read).toBeDefined();
   const reply=f.db.answer(read);f.db.answered.add(read.id);if(reply.ok)f.t.ok(read.id,reply.result);else f.t.ownerError(read.id,reply.code);
   await flush(16);stop();expect(reentered).toBe(true);
-  expect(f.model.acceptedOwnMessages.peek()).toHaveLength(0);expect(f.model.pendingOwnMessage.peek()?.text).toBe('B');
+  expect(f.model.acceptedSends.peek()).toHaveLength(0);expect(pendingOf(f.model)?.text).toBe('B');
   const call=f.t.calls('message.send').at(-1)!;f.db.answered.add(call.id);f.t.ok(call.id,{message_id:'b',thread_id:'lead'});expect(await newer).toBe(true);
-  expect(win.refreshConversationInput(old)).toBe(false);expect(f.model.acceptedOwnMessages.peek()).toHaveLength(1);
-  const before=win.acceptedView.peek(),cohort=f.model.acceptedOwnMessages.peek();
+  expect(win.refreshConversationInput(old)).toBe(false);expect(f.model.acceptedSends.peek()).toHaveLength(1);
+  const before=win.acceptedView.peek(),cohort=f.model.acceptedSends.peek();
   win.acceptedView.revoke();expect(win.refreshConversationInput(before)).toBe(false);
-  expect(win.acceptedView.peek()).toBe(before);expect(f.model.acceptedOwnMessages.peek()).toBe(cohort);
+  expect(win.acceptedView.peek()).toBe(before);expect(f.model.acceptedSends.peek()).toBe(cohort);
   f.db.history.lead=[node('a',0),node('b',1)];win.changed();await settle(f.t,f.db);
-  expect(f.model.acceptedOwnMessages.peek()).toHaveLength(0);
+  expect(f.model.acceptedSends.peek()).toHaveLength(0);
   const final=win.acceptedView.peek();expect(final.displayPlan?.localRegion.localRows).toHaveLength(0);
-  expect(win.refreshConversationInput(final)).toBe(true);expect(f.model.acceptedOwnMessages.peek()).toHaveLength(0);
+  expect(win.refreshConversationInput(final)).toBe(true);expect(f.model.acceptedSends.peek()).toHaveLength(0);
  }finally{f.model.dispose();f.data.stop();}
 });
 
@@ -556,110 +564,155 @@ for(const withPrefix of [false,true])for(const ids of [['2'],['2','3','4','5']])
   const ownTexts=ids.map(id=>`Diagnostic own ${id}`),expectedBefore=[...prefixTexts,'Diagnostic assistant receipt response',...ownTexts];
   f.db.history.t=[...prefixRows,assistantRow];revision++;await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['t'],list:false});await settle(f.t,f.db);await flush(12);});
   expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(ids.length);expect([...host.querySelectorAll('.msg')].map(row=>row.querySelector('.message-markdown')?.textContent?.trim())).toEqual(expectedBefore);const assistant=host.querySelector('[data-node="assistant-arrival"]');
-  const savedOwnRows=ids.map((id,index)=>({node_id:`own-${id}`,kind:'user' as const,selection:{ordinal:prefixRows.length+1+index},provenance:{client_operation_id:receiptId(f.t,f.t.calls('message.send')[index]!)},items:[{kind:'text' as const,item_identity:`body-${id}`,text:`Diagnostic own ${id}`,text_complete:true}]}));
+  const savedOwnRows=ids.map((id,index)=>({node_id:`own-${id}`,kind:'user' as const,selection:{ordinal:prefixRows.length+1+index},provenance:{client_operation_id:sentId(f.t.calls('message.send')[index]!)},items:[{kind:'text' as const,item_identity:`body-${id}`,text:`Diagnostic own ${id}`,text_complete:true}]}));
   f.db.history.t=[...prefixRows,assistantRow,...savedOwnRows];revision+=5;await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['t'],list:false});await settle(f.t,f.db);await flush(12);});
-  expect([...host.querySelectorAll('.msg')].map(row=>row.querySelector('.message-markdown')?.textContent?.trim())).toEqual(expectedBefore);expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(0);expect(f.model.acceptedOwnMessages.peek()).toHaveLength(0);expect(host.querySelector('[data-node="assistant-arrival"]')).toBe(assistant);
+  expect([...host.querySelectorAll('.msg')].map(row=>row.querySelector('.message-markdown')?.textContent?.trim())).toEqual(expectedBefore);expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(0);expect(f.model.acceptedSends.peek()).toHaveLength(0);expect(host.querySelector('[data-node="assistant-arrival"]')).toBe(assistant);
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
-});
-it('Composer clears the reserved original immediately while ACK is held and preserves the next draft',async()=>{
- const host=document.createElement('div');document.body.append(host);let finish!:(ok:boolean)=>void,reserve:(()=>void)|undefined,calls=0;
- try{
- await act(async()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" sendLabel="Send" send={{ state: READY }} onSend={(_text,onReserved)=>{calls++;reserve=onReserved;onReserved?.();return new Promise(resolve=>{finish=resolve;});}}/>,host));
- const area=host.querySelector('textarea')!;
- await act(async()=>{area.value='Original';area.dispatchEvent(new Event('input',{bubbles:true}));area.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));});
- expect(reserve).toBeTypeOf('function');await act(async()=>{reserve!();});expect(area.value).toBe('');
- await act(async()=>{area.value='New draft';area.dispatchEvent(new Event('input',{bubbles:true}));reserve!();area.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));finish(true);await flush();});
- expect(area.value).toBe('New draft');expect(calls).toBe(1);
- }finally{render(null,host);host.remove();}
-});
-for(const outcome of [false,true])it(`Composer old reservation and ACK cannot erase another scope or edited generation accepted=${outcome}`,async()=>{
- const host=document.createElement('div');document.body.append(host);let finish!:(ok:boolean)=>void,reserve:(()=>void)|undefined;
- const props={label:'Message',placeholder:'',hint:'',sendLabel:'Send',send:{ state: READY }};
- const onSend=(_text:string,onReserved?:()=>void)=>{reserve=onReserved;return new Promise<boolean>(resolve=>{finish=resolve;});};
- try{
- await act(async()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} {...props} draftScope="owner/thread/A" onSend={onSend}/>,host));const area=host.querySelector('textarea')!;
- await act(async()=>{area.value='Original';area.dispatchEvent(new Event('input',{bubbles:true}));area.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));});
- expect(area.value).toBe('Original');
- await act(async()=>{render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} {...props} draftScope="owner/thread/B" onSend={onSend}/>,host);});
- expect(area.value).toBe('');
- await act(async()=>{area.value='Other draft';area.dispatchEvent(new Event('input',{bubbles:true}));reserve!();finish(outcome);await flush();});expect(area.value).toBe('Other draft');
- }finally{render(null,host);host.remove();}
-});
-it('Composer failed reserved send preserves the next draft without automatic restoration',async()=>{
- const host=document.createElement('div');document.body.append(host);let finish!:(ok:boolean)=>void;
- try{
- await act(async()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Message" placeholder="" sendLabel="Send" send={{ state: READY }} onSend={(_text,reserve)=>{reserve?.();return new Promise(resolve=>{finish=resolve;});}}/>,host));const area=host.querySelector('textarea')!;
- await act(async()=>{area.value='Owned original';area.dispatchEvent(new Event('input',{bubbles:true}));area.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));});expect(area.value).toBe('');
- await act(async()=>{area.value='Next';area.dispatchEvent(new Event('input',{bubbles:true}));finish(false);await flush();});expect(area.value).toBe('Next');
- }finally{render(null,host);host.remove();}
-});
-it('keeps the next draft across held ACK and same-stack submit guard, then accepts it after ACK continuation',async()=>{
- const host=document.createElement('div');document.body.append(host);
- let calls=0,reservations=0,finish!:(ok:boolean)=>void;
- const observed:{stage:string;draft:string;calls:number;reservations:number}[]=[];
- const send=()=>{calls++;return new Promise<boolean>(resolve=>{finish=resolve;});};
- const show=()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Draft" placeholder="" sendLabel="Send" send={{ state: READY }} onSend={(_text,notify)=>{reservations++;notify?.();return send();}}/>,host);
- try{
-  await act(async()=>show());const input=host.querySelector('textarea')!;
-  const enter=()=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
-  await act(async()=>{input.value='First';input.dispatchEvent(new Event('input',{bubbles:true}));enter();});
-  expect(calls).toBe(1);expect(input.value).toBe('');
-  await act(async()=>{input.value='Next draft';input.dispatchEvent(new Event('input',{bubbles:true}));enter();
-   observed.push({stage:'held-ack',draft:input.value,calls,reservations});
-   finish(true);enter();observed.push({stage:'same-stack-after-resolve',draft:input.value,calls,reservations});await flush(4);
-  });
-  expect(observed).toEqual([{stage:'held-ack',draft:'Next draft',calls:1,reservations:1},{stage:'same-stack-after-resolve',draft:'Next draft',calls:1,reservations:1}]);
-  expect(input.value).toBe('Next draft');
-  await act(async()=>{enter();await flush(2);});expect(calls).toBe(2);expect(reservations).toBe(2);expect(input.value).toBe('');
-  await act(async()=>{finish(true);await flush(4);});
- }finally{render(null,host);host.remove();}
 });
 it('recomputes local byte hint from the edited draft without reservation or clearing text',async()=>{
  const f=await fixtureModel(),host=document.createElement('div');document.body.append(host);
- const scope=f.model.ownMutationScope();
- f.model.acceptedOwnMessages.value=[{threadId:'lead',scope,operationId:'retained',text:'x'.repeat(4194301),phase:'accepted',plainMessageSend:true,clientOrdinal:1}];
- const show=()=>render(<Composer stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Draft" placeholder="" sendLabel="Send" send={{ state: READY }} draftScope={scope} draftStatus={text=>{const reason=f.model.localSendAdmission(text);return {blocked:reason!=='ready',feedback:reason};}} onSend={(text,notify)=>f.model.send(text,notify)}/>,host);
+ f.model.ownSends.value=[{thread:'lead',instance:'i1',operationId:'epoch-1:retained',text:'x'.repeat(4194301),kind:'plain',state:'accepted'}];
+ const show=()=>render(<Drafted stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Draft" placeholder="" sendLabel="Send" send={{ state: READY }} draftStatus={text=>{const reason=f.model.localSendAdmission(text);return {blocked:reason!=='ready',feedback:reason};}} onSend={text=>f.model.send(text)}/>,host);
  try{
   await act(async()=>show());const input=host.querySelector('textarea')!;
   for(const [text,reason,blocked] of [['あx','bytesfull',true],['あ','ready',false],['xx','ready',false]] as const){
    await act(async()=>{input.value=text;input.dispatchEvent(new Event('input',{bubbles:true}));});
    expect(host.querySelector('[role="status"]')?.textContent).toBe(reason);expect(host.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.getAttribute('aria-disabled')).toBe(blocked ? 'true' : null);expect(input.value).toBe(text);
   }
-  expect(f.t.calls('message.send')).toHaveLength(0);expect(f.model.pendingOwnMessage.peek()).toBeUndefined();
+  expect(f.t.calls('message.send')).toHaveLength(0);expect(pendingOf(f.model)).toBeUndefined();
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
-it('a locally denied draft fires no reservation notification and preserves original operation retry identity',async()=>{
+it('a locally denied draft sends nothing; a refused send kept in its record goes again only by Send again, with a new ID and its arguments',async()=>{
  const f=await fixtureModel();
  try{
-  let notified=0;expect(await f.model.send('あ'.repeat(1398102),()=>{notified++;})).toBe(false);
-  expect(notified).toBe(0);expect(f.t.calls('message.send')).toHaveLength(0);expect(f.model.localSendAdmission('small edited draft')).toBe('ready');
+  expect(await f.model.send('あ'.repeat(1398102))).toBe(false);
+  expect(f.t.calls('message.send')).toHaveLength(0);expect(f.model.localSendAdmission('small edited draft')).toBe('ready');
+  f.model.pageDrafts.text({thread:'lead'},'Words typed meanwhile');
   const sent=f.model.send('Original retry text');await flush(8);const first=f.t.calls('message.send').at(-1)!;
-  f.t.ownerError(first.id,'temporary_failure');expect(await sent).toBe(false);expect(f.model.canResend()).toBe(true);
-  const original=f.model.pendingOwnMessage.peek()!;const before=f.t.calls('message.send').length;
-  for(let n=0;n<3;n++)expect(f.model.canResend()).toBe(true);expect(f.t.calls('message.send')).toHaveLength(before);expect(f.model.pendingOwnMessage.peek()).toBe(original);
+  f.t.ownerError(first.id,'temporary_failure');expect(await sent).toBe(false);
+  // Its Thread's composer holds other words: the record keeps the text and blocks Send (#618).
+  const original=pendingOf(f.model)!;expect(original).toMatchObject({state:'refused',text:'Original retry text'});
+  expect(f.model.pageDrafts.get({thread:'lead'}).text).toBe('Words typed meanwhile');expect(f.model.ownSendBlocked()).toBe(true);
+  const before=f.t.calls('message.send').length;
+  for(let n=0;n<3;n++)expect(f.model.canResend()).toBe(true);expect(f.t.calls('message.send')).toHaveLength(before);expect(pendingOf(f.model)).toBe(original);
+  // Core replays the saved refusal of a refused ID, so Send again takes a new one.
   const retried=f.model.resend();await flush(8);const second=f.t.calls('message.send').at(-1)!;
-  expect(receiptId(f.t,second)).toBe(receiptId(f.t,first));expect(second.args).toEqual(first.args);expect(notified).toBe(0);
+  expect(second.operation_id).not.toBe(first.operation_id);expect(second.args).toEqual(first.args);
   f.t.ownerError(second.id,'temporary_failure');await retried;
-  f.model.navigate({view:'conversation',threadId:'lead'});await flush(8);expect(f.model.canResend()).toBe(false);
+  expect(pendingOf(f.model)).toMatchObject({state:'refused',operationId:second.operation_id});
+  f.model.navigate({view:'conversation',threadId:'child'});await flush(8);expect(f.model.canResend()).toBe(false);
   expect(await f.model.resend()).toBe(false);expect(f.t.calls('message.send')).toHaveLength(before+1);
+  f.model.navigate({view:'conversation',threadId:'lead'});await flush(8);
+  // Discard is the person's word: the record ends, its text is dropped, the composer keeps its words.
+  expect(f.model.discardSend(pendingOf(f.model))).toBe(true);
+  expect(f.model.ownSendIn('lead')).toBeUndefined();expect(f.model.pageDrafts.get({thread:'lead'}).text).toBe('Words typed meanwhile');
  }finally{f.model.dispose();f.data.stop();}
 });
-it('retry display eligibility rejects owner ABA and route ABA without dispatch side effects',async()=>{
- for(const mode of ['owner','route'] as const){
-  const f=await fixtureModel();
-  try{
-   const sent=f.model.send('Protected original');await flush(8);const call=f.t.calls('message.send').at(-1)!;
-   f.t.ownerError(call.id,'temporary_failure');await sent;const original=f.model.pendingOwnMessage.peek()!;
-   expect(f.model.canResend(original)).toBe(true);
-   const owner=f.data.owner.peek();
-   if(mode==='owner'&&owner.state==='connected'){
-    f.t.push({t:'owner',event:'connected',owner:{...owner,info:{...owner.info,instance_id:'different-owner'}}});await flush(8);
-    f.t.push({t:'owner',event:'connected',owner});await flush(8);
-   }else {f.model.navigate({view:'conversation',threadId:'lead'});await flush(8);f.model.navigate({view:'conversation',threadId:'lead'});await flush(8);}
-   const count=f.t.calls('message.send').length;
-   expect(f.model.canResend(original)).toBe(false);expect(await f.model.resend(original)).toBe(false);expect(f.t.calls('message.send')).toHaveLength(count);
-  }finally{f.model.dispose();f.data.stop();}
- }
+
+it('a blocked Send says the state of its Thread\'s open send; the bound has its words only with no open send (#618)',async()=>{
+ const f=await fixtureModel({route:'conversation',threadId:'lead'});
+ const host=document.createElement('div');document.body.append(host);const t=f.model.t.peek();
+ const reason=()=>{const send=host.querySelector<HTMLButtonElement>(`button[aria-label="${t('composer.send')}"]`);
+  return send?.getAttribute('aria-disabled')==='true'?send.getAttribute('aria-describedby')?.split(/\s+/).map(id=>document.getElementById(id)?.textContent).join(' '):undefined;};
+ // Each step waits on what it observes: the request leaving, then the words of the blocked Send.
+ const says=async(words:string)=>{const shown=domPublication(host,()=>reason()===words);try{await act(async()=>{await shown.promise;});}finally{shown.dispose();}};
+ const dispatch=async(text:string)=>{const call=f.t.request('message.send',frame=>(frame.args as {text?:string}).text===text);const sent=f.model.send(text);return {call:await call,sent};};
+ const discard=async()=>{await act(async()=>{f.model.discardSend(pendingOf(f.model));});};
+ try{
+  await act(async()=>{render(<Conversation model={f.model} panelCollapsed/>,host);await settle(f.t,f.db);});
+  await act(async()=>{const box=host.querySelector('textarea')!;box.value='Words typed meanwhile';box.dispatchEvent(new Event('input',{bubbles:true}));});
+  let open=await dispatch('Continue');
+  await says(t('composer.pending.sending'));
+  f.db.answered.add(open.call.id);f.t.ok(open.call.id,{});expect(await open.sent).toBe(false);
+  await says(t('composer.pending.unconfirmed'));
+  await discard();
+  open=await dispatch('Continue');
+  f.t.ownerError(open.call.id,'temporary_failure','Core refused it');expect(await open.sent).toBe(false);
+  await says(t('composer.failed',{message:'Core refused it'}));
+  expect(host.querySelector(`[data-send-state="refused"]`)?.textContent).toContain(t('composer.pending.failed'));
+  await discard();
+  for(let i=0;i<OWN_SEND_CAPACITY;i++){
+   const accepted=await dispatch(`Accepted ${i}`);
+   f.t.ok(accepted.call.id,{message_id:`saved-${i}`,thread_id:'lead'});expect(await accepted.sent).toBe(true);
+  }
+  expect(f.model.ownSendIn('lead')).toBeUndefined();
+  await says(t('composer.pending.capacity'));
+ }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
+});
+
+it('the held row puts its second and later actions in one overflow; an item does what its button does; focus goes to the composer when the row leaves (#618)',async()=>{
+ const f=await fixtureModel({route:'conversation',threadId:'lead'});
+ const host=document.createElement('div');document.body.append(host);const t=f.model.t.peek();
+ const held=()=>host.querySelector('[data-conversation-row="held"]')!;
+ const trigger=()=>held().querySelector<HTMLButtonElement>(`button[aria-label="${t('nav.more')}"]`);
+ const items=()=>[...document.querySelectorAll('[role="menu"] [role="menuitem"], [role="menu"] [role="separator"]')].map(node=>node.getAttribute('role')==='separator'?'---':node.textContent);
+ const item=(label:string)=>[...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find(node=>node.textContent===label)!;
+ // Each step waits on what it observes, after its act has rendered.
+ const until=async(root:Node,published:()=>boolean)=>{const shown=domPublication(root,published);try{await shown.promise;}finally{shown.dispose();}};
+ const openMenu=async()=>{await act(async()=>{trigger()!.click();});await until(document.body,()=>items().length>0);};
+ try{
+  await act(async()=>{render(<Conversation model={f.model} panelCollapsed/>,host);await settle(f.t,f.db);});
+  const first=f.t.request('message.send',()=>true);const sent=f.model.send('Continue');const call=await first;
+  await act(async()=>{f.db.answered.add(call.id);f.t.ok(call.id,{});await sent;});
+  await until(host,()=>held().getAttribute('data-row-variant')==='action');
+  // Three actions: every button is there, and the overflow holds the second and later ones, the destructive one last.
+  expect([...held().querySelectorAll('.conversation-line-action')].map(node=>node.textContent)).toEqual([t('composer.checkReceipt'),t('composer.retry'),t('composer.discard')]);
+  await openMenu();
+  expect(items()).toEqual([t('composer.retry'),'---',t('composer.discard')]);
+  // Send again from the menu is the button's Send again: the same ID goes again.
+  const again=f.t.request('message.send',frame=>frame.id!==call.id);
+  await act(async()=>{item(t('composer.retry')).click();});
+  expect((await again).operation_id).toBe(call.operation_id);
+  await act(async()=>{const resent=await again;f.db.answered.add(resent.id);f.t.ok(resent.id,{});});
+  await until(host,()=>!!trigger());
+  // Discard from the menu ends the send; the row leaves its action variant and focus goes to the composer.
+  await openMenu();
+  await act(async()=>{item(t('composer.discard')).click();});
+  await until(host,()=>held().getAttribute('data-row-variant')!=='action'&&document.activeElement?.id==='composer');
+  expect(f.model.ownSendIn('lead')).toBeUndefined();expect(document.activeElement?.id).toBe('composer');
+  // Two actions (Send again is gone once the owner is another instance): both stay buttons, no overflow.
+  const lostCall=f.t.request('message.send',frame=>(frame.args as {text?:string}).text==='Lost');const lost=f.model.send('Lost');
+  await act(async()=>{const call=await lostCall;f.db.answered.add(call.id);f.t.ok(call.id,{});await lost;});
+  await act(async()=>{
+   const owner=f.data.owner.peek();if(owner.state!=='connected')throw new Error('Expected connected fixture owner');
+   f.t.drop();f.t.open();f.t.push({t:'hello',enrolled_owner:null,bridge_version:'0.0.1',data_dir:'/temp/owner-a',owner:{...owner,info:{...owner.info,instance_id:'i2'}}});
+   await settle(f.t,f.db);
+  });
+  const buttons=()=>[...held().querySelectorAll('.conversation-line-action')].map(node=>node.textContent);
+  await until(host,()=>buttons().length===2);
+  expect(buttons()).toEqual([t('composer.checkReceipt'),t('composer.discard')]);
+  expect(trigger()).toBeNull();
+ }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
+});
+
+it('an open send blocks Send only in its own Thread; what it retains bounds the page until its charge is released (#618)',async()=>{
+ const f=await fixtureModel({route:'conversation',threadId:'lead'});
+ try{
+  // More than half of what the page retains of text: two of them do not fit, one does.
+  const large='x'.repeat(3*1024*1024);
+  const refuse=async(text:string)=>{const call=f.t.request('message.send',frame=>(frame.args as {text?:string}).text===text);const sent=f.model.send(text);f.t.ownerError((await call).id,'temporary_failure');expect(await sent).toBe(false);};
+  const visit=async(threadId:string)=>{f.model.navigate({view:'conversation',threadId});await settle(f.t,f.db);};
+  f.model.pageDrafts.text({thread:'lead'},'Words typed meanwhile');
+  await refuse(large);
+  expect(pendingOf(f.model)).toMatchObject({state:'refused',text:large});expect(f.model.ownSendBlocked()).toBe(true);
+  await visit('child');
+  expect(f.model.ownSendBlocked()).toBe(false);expect(f.model.localSendAdmission('In child')).toBe('ready');
+  // The refused text of lead stays in its record: a child send that does not fit beside it is refused locally.
+  expect(f.model.localSendAdmission(large)).toBe('bytesfull');
+  expect(await f.model.send(large)).toBe(false);expect(f.t.calls('message.send').filter(call=>(call.args as {thread_id?:string}).thread_id==='child')).toHaveLength(0);
+  await visit('lead');
+  expect(f.model.ownSendBlocked()).toBe(true);expect(pendingOf(f.model)?.text).toBe(large);
+  // Discard releases its charge: the same child send fits again.
+  expect(f.model.discardSend(pendingOf(f.model))).toBe(true);
+  await visit('child');expect(f.model.localSendAdmission(large)).toBe('ready');
+  await visit('lead');
+  // A refusal whose text goes back to an empty composer keeps only its diagnosis, which holds none of the text.
+  f.model.pageDrafts.text({thread:'lead'},'');
+  await refuse(large);
+  expect(f.model.ownSendIn('lead')).toMatchObject({state:'returned'});expect(f.model.pageDrafts.get({thread:'lead'}).text).toBe(large);
+  await visit('child');
+  expect(f.model.localSendAdmission(large)).toBe('ready');
+ }finally{f.model.dispose();f.data.stop();}
 });
 
 it("deferred response_budget body button reads typed history and renders full visible", async () => {
@@ -740,17 +793,17 @@ it("retires an ACKed pending row on a four-message Thread and saves the streamed
   const send = f.t.calls("message.send").at(-1)!; f.db.answered.add(send.id);
   await act(async () => { f.t.ok(send.id, { message_id: "u3", thread_id: "t", delivery_status: "accepted" }); await flush(8); });
   expect(host.querySelector('[data-pending-own-message]')?.textContent).toContain("Third message");
-  expect(f.model.acceptedOwnMessages.peek()).toHaveLength(1);
+  expect(f.model.acceptedSends.peek()).toHaveLength(1);
   await act(async () => { f.t.push({ t: "live", thread_id: "t", attempt_id: canonicalAttemptId(82), gap: false, deltas: [{ offset: 0, reasoning: false, text: "Third answer streaming" }] }); await flush(8); });
   expect(host.textContent).toContain("Third answer streaming");
-  const receipt = receiptId(f.t, send)!;
+  const receipt = sentId(send)!;
   f.db.history.t = [...history,
    { node_id: "u3", kind: "user", selection: { ordinal: 2 }, items: [{ kind: "text", item_identity: JSON.stringify(["u3", "/content/0"]), text: "Third message", text_complete: true }], provenance: { sender: { kind: "human" }, client_operation_id: receipt } },
    { node_id: "a3", kind: "assistant_response", selection: { ordinal: 3 }, items: [{ kind: "text", item_identity: "a3", text: "Third answer saved", text_complete: true }] }];
   f.db.historyRevisions.t = 2;
   await act(async () => { f.t.push({ t: "attempt_end", thread_id: "t", attempt_id: canonicalAttemptId(82), outcome: "adopted", seq: 1 }); f.t.push({ t: "changed", config_changed: false, thread_ids: ["t"], list: false }); await settle(f.t, f.db); });
-  expect(f.model.pendingOwnMessage.peek()).toBeUndefined();
-  expect(f.model.acceptedOwnMessages.peek()).toHaveLength(0);
+  expect(pendingOf(f.model)).toBeUndefined();
+  expect(f.model.acceptedSends.peek()).toHaveLength(0);
   expect(host.querySelector('[data-pending-own-message]')).toBeNull();
   expect(host.querySelector('[data-node="u3"]')?.textContent).toContain("Third message");
   expect(host.querySelector('[data-node="a3"]')?.textContent).toContain("Third answer saved");
@@ -939,7 +992,7 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
   const provisional = pendingRow(id);
   expect(provisional?.textContent).toContain('送信待ち');
   const call = f.t.calls('message.send').at(-1)!;
-  operationIds.set(id,receiptId(f.t,call)!);
+  operationIds.set(id,sentId(call)!);
   await act(async () => {
    f.db.answered.add(call.id); f.t.ok(call.id,{message_id:id,thread_id:'lead',delivery_status:held?'held':'accepted'});
    expect(await promise).toBe(true); await flush(8);
@@ -989,7 +1042,7 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
   if (scenario === 'deferred') {
    await adopt({...p, items:null, items_unavailable_reason:'response_budget', excerpt:'P deferred'});
    expect(pendingRow('P')).toBeUndefined();
-   expect(f.model.acceptedOwnMessages.peek()).toEqual([]);
+   expect(f.model.acceptedSends.peek()).toEqual([]);
    expect(pRow?.isConnected).toBe(false);
    return;
   }
@@ -1009,7 +1062,7 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
    await adopt(saved('Z', history.length));
   }
   expect(rows()[pIndex]).toBe(pRow);
-  expect(f.model.acceptedOwnMessages.peek()).toEqual([]);
+  expect(f.model.acceptedSends.peek()).toEqual([]);
  } finally { render(null,host);host.remove();f.model.dispose();f.data.stop(); }
 }
 
@@ -1227,10 +1280,10 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
   await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
   const firstCall = await send(first);
   expect(order()).toEqual(['Earlier instruction', first]);
-  const inputOperationId = receiptId(f.t, firstCall)!;
+  const inputOperationId = sentId(firstCall)!;
   await stream(reply, 0, inputOperationId);
   expect(order()).toEqual(['Earlier instruction', first, reply]);
-  const savedInput = node('input', first, 1, { client_operation_id: receiptId(f.t, firstCall)! });
+  const savedInput = node('input', first, 1, { client_operation_id: sentId(firstCall)! });
   if (outcome === 'unconfirmed') {
    await act(async () => {
     f.db.answered.add(firstCall.id);
@@ -1262,7 +1315,7 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
   expect(rowFor(first)?.textContent).not.toContain(f.model.t.value('composer.pending.waiting'));
   expect(rowFor(finalReply)?.textContent).toContain(f.model.t.value('convo.live'));
   expect(order()).toEqual(expected);
-  await save(node('answer', finalReply, 2, { attempt_id: attempt }), node('held-input', held, 3, { client_operation_id: receiptId(f.t, heldCall)! }));
+  await save(node('answer', finalReply, 2, { attempt_id: attempt }), node('held-input', held, 3, { client_operation_id: sentId(heldCall)! }));
   expect(order()).toEqual(expected);
   expect(rowFor(finalReply)?.textContent).not.toContain(f.model.t.value('convo.live'));
   expect(rowFor(held)?.textContent).not.toContain(f.model.t.value('diagnostic.heldAtAcceptance'));
@@ -1273,7 +1326,8 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
 
 
 it.each(['idle', 'during a Run'] as const)('owner placement shows a send %s only at its History row, with a fixed footer', async state => {
- const thread = 't', text = 'Write this once', operation = 'owner-placement-send', node = 'owner-placement-node', reply = '00000000-0000-4000-8000-000000000001';
+ let operation = '';
+ const thread = 't', text = 'Write this once', node = 'owner-placement-node', reply = '00000000-0000-4000-8000-000000000001';
  const host = document.createElement('div'); document.body.append(host);
  const f = await fixtureModel({ capabilities: ['history.window', 'history.window.placement'], route: 'analytics', announceMutations: false, ownerResponds: call => call.command !== 'history.window', configure(db) {
    db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread, state === 'during a Run' ? { run_id: 'active-run', turn_id: 'active-turn' } : {});
@@ -1302,7 +1356,7 @@ it.each(['idle', 'during a Run'] as const)('owner placement shows a send %s only
    await act(async () => {
      composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
      const call = await send;
-     f.t.announce(call.id, operation); f.t.ok(call.id, { thread_id: thread, message_id: node });
+     operation = call.operation_id!; f.t.ok(call.id, { thread_id: thread, message_id: node });
    });
    // Without a Core position the send is not shown in History, and nothing is added above the composer (#539).
    const chrome = () => [...host.querySelector('.conversation-column-chrome')!.children];

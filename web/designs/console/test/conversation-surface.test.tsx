@@ -263,8 +263,8 @@ it("takes an unconfirmed send into the held row in place, with the status row's 
       status={<ConversationStatusView t={t} lang="en" activity={recovery ? "recovery" : "idle"} status={recovery ? "error" : "idle"} interruptedByShutdown={false}
         work={work} clock={clock} recovery={recovery ? { reason: "provider: connection interrupted", actions: <button type="button">retry</button>, open } : undefined} />}
       held={<ConversationHeldView t={t} lang="en" work={work} open={open}
-        send={ownSendRow(unconfirmed ? { threadId: "lead", scope: "history", operationId: "op", text: "Please also check the Windows build", phase: "unconfirmed", clientOrdinal: 1 } : undefined, "lead")}
-        unconfirmedActions={<button type="button" onClick={discard}>{t("composer.discard")}</button>} />}
+        send={ownSendRow(unconfirmed ? { thread: "lead", instance: "i1", operationId: "epoch-1:op", text: "Please also check the Windows build", kind: "plain", state: "unconfirmed" } : undefined, "lead")}
+        unconfirmedActions={{ list: [{ key: "discard", label: t("composer.discard"), icon: "action.delete", variant: "ghost", destructive: true, run: discard }], menuLabel: t("nav.more") }} />}
       composer={<textarea />} />, host));
   const chrome = () => [...host.querySelector(".conversation-column-chrome")!.children].filter(node => !node.matches(".conversation-announcement, .tooltip-bubble"))
     .map(node => node.getAttribute("data-conversation-row") ?? node.className);
@@ -436,10 +436,12 @@ it.each([
 ] as const)("renders the simple Composer from admitted turn facts: $reason", async ({ turn, canStop, reason }) => {
   const stopModel = vi.fn();
   const sendModel = vi.fn(async () => true);
-  act(() => render(<ConversationComposerView t={t} turn={turn} allowStop canStop={canStop} stopModel={stopModel}
-    send={{ kind: "idle" }} draft={{ text: "", images: [] }} connected ownSendBlocked={false}
-    corePicker={noFocus} pick={noop} remove={noop} removePath={noop} read={() => ""} update={noop}
-    admission={() => "ready"} onSend={sendModel} />, host));
+  let typed = "";
+  const draw = () => render(<ConversationComposerView t={t} turn={turn} allowStop canStop={canStop} stopModel={stopModel}
+    draft={{ text: typed, images: [] }} hasTarget connected ownSendBlocked={false}
+    corePicker={noFocus} pick={noop} remove={noop} removePath={noop} read={() => typed} update={text => { typed = text; draw(); }}
+    admission={() => "ready"} onSend={sendModel} />, host);
+  act(draw);
   const entry = host.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t("composer.label")}"]`)!;
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === name)!;
   const stop = button(t("composer.stop"));
@@ -453,7 +455,7 @@ it.each([
     entry.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => button(t("composer.send")).click());
-  expect(sendModel).toHaveBeenCalledExactlyOnceWith("Message for the model", expect.any(Function));
+  expect(sendModel).toHaveBeenCalledExactlyOnceWith("Message for the model");
 });
 
 it("retains the newer destination across a stale consume and retires it on scope change", () => {

@@ -1,13 +1,13 @@
-import type { PendingOwnMessage } from "../../../../ui-core/src/model";
+import type { OwnSend } from "../../../../ui-core/src/model";
 import type { OwnSendRow } from "../../../../ui-core/src/own-send-presentation";
 
 /** The Thread the own-send table is shown in. */
 export const OWN_SEND_THREAD = "lead";
-const own = (phase: PendingOwnMessage["phase"], threadId = OWN_SEND_THREAD): PendingOwnMessage =>
-  ({ threadId, scope: "history", operationId: `op-${phase}`, text: "Please also check the Windows build", phase, clientOrdinal: 1 });
+const own = (state: OwnSend["state"], thread = OWN_SEND_THREAD): OwnSend =>
+  ({ thread, instance: "i1", operationId: `epoch-1:op-${state}`, text: "Please also check the Windows build", kind: "plain", state });
 /** One own-send table that every footer row maps through `ownSendRow`; each row's test renders all of it. */
-export const OWN_SEND_STATES: readonly (PendingOwnMessage | undefined)[] = [
-  undefined, own("sending"), own("failed"), own("unconfirmed"), own("unconfirmed", "other-thread"),
+export const OWN_SEND_STATES: readonly (OwnSend | undefined)[] = [
+  undefined, own("sending"), own("refused"), own("unconfirmed"), own("unconfirmed", "other-thread"),
 ];
 
 type ShownOwnSend = Readonly<{ kind: "unconfirmed"; text: string }> | Readonly<{ kind: "none" }>;

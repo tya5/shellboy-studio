@@ -175,7 +175,7 @@ it("settles a lost submit from its receipt and leaves the opaque saved row unsca
   transfers(f);
   const host = document.createElement("div");
   document.body.append(host);
-  const node = "new-image-message", receipt = "owner-draft-receipt";
+  const node = "new-image-message";
   const accept = { thread_id: "lead", message_id: node };
   try {
     act(() => render(<Conversation model={model} panelCollapsed />, host));
@@ -186,8 +186,10 @@ it("settles a lost submit from its receipt and leaves the opaque saved row unsca
     act(() => button(host, "Send").click());
 
     const submit = await pending;
+    // The page made the submit's operation ID before the first dispatch (#618); its receipt is asked by that ID.
+    const receipt = submit.operation_id!;
+    expect(receipt).toMatch(/^epoch-1:/);
     await act(async () => {
-      t.announce(submit.id, receipt);
       t.push({ t: "result", id: submit.id, error: { code: "owner_error", message: "Reply lost", owner_error: { code: "io_failed", message: "Reply lost" } } });
       await sendDraft.mock.results[0]!.value;
     });
@@ -247,7 +249,7 @@ function anyInstanceUploads({ db }: Fixture) {
   };
 }
 const ownerHello = (instance: string, data_dir: string) => ({ t: "hello" as const, enrolled_owner: null, bridge_version: "0.0.1", desktop: true, data_dir,
-  owner: { state: "connected" as const, info: { protocol_version: 5, instance_id: instance, capabilities: ["history.window"] } } });
+  owner: { state: "connected" as const, info: { protocol_version: 5, instance_id: instance, operation_epoch: `${instance}.0`, capabilities: ["history.window"] } } });
 const textFile = () => new File(["plain notes"], "notes.txt", { type: "text/plain" });
 
 // #613: a draft is the person's work for its Thread; only another data directory is other Threads.
@@ -323,7 +325,8 @@ it("keeps the draft in the composer when its upload is in flight over a Core res
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
-it.each([{ desktop: true, allowImages: false }, { desktop: false, allowImages: true }])("keeps the text-only draft local to the mounted composer (%o)", async ({ desktop, allowImages }) => {
+// One store for composer text on every screen (#618): a text-only draft is its Thread's, also over a remount.
+it.each([{ desktop: true, allowImages: false }, { desktop: false, allowImages: true }])("keeps a text-only draft in its Thread's store (%o)", async ({ desktop, allowImages }) => {
   const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop });
   const host = document.createElement("div");
   document.body.append(host);
@@ -340,7 +343,7 @@ it.each([{ desktop: true, allowImages: false }, { desktop: false, allowImages: t
     expect(host.querySelector("textarea")!.value).toBe("Original text-only draft");
     act(() => render(null, host));
     act(mount);
-    expect(host.querySelector("textarea")!.value).toBe("");
+    expect(host.querySelector("textarea")!.value).toBe("Original text-only draft");
     act(() => enter(host, "Plain send"));
     await act(async () => { button(host, "Send").click(); await settle(t, db); });
     expect(t.calls("message.send")).toMatchObject([{ args: { thread_id: "lead", text: "Plain send", deliver: "next" } }]);

@@ -1,24 +1,23 @@
 import type { HistoryItem } from "../../data/src/protocol";
 import type { ProjectedSavedItem, SavedItemProjection } from "./conversation-items";
-import type { PendingOwnMessage } from "./model";
+import type { OwnSend, OwnSendEntry } from "./model";
 
 /**
  * The footer's own-send fact: the shown Thread's own send whose acceptance is unconfirmed, or none. Every footer row maps
- * this one projection of `pendingOwnMessage`, its one owner; visiting another Thread changes nothing about it (#613).
+ * this one projection of the Thread's own send record; visiting another Thread changes nothing about it (#613, #618).
  */
 export type OwnSendRow = Readonly<{ kind: "unconfirmed"; text: string; operationId: string }> | Readonly<{ kind: "none" }>;
-export function ownSendRow(pending: PendingOwnMessage | undefined, threadId: string | undefined): OwnSendRow {
-  return pending?.phase === "unconfirmed" && pending.threadId === threadId ? { kind: "unconfirmed", text: pending.text, operationId: pending.operationId } : { kind: "none" };
+export function ownSendRow(record: OwnSendEntry | undefined, threadId: string | undefined): OwnSendRow {
+  return record?.state === "unconfirmed" && record.thread === threadId ? { kind: "unconfirmed", text: record.text, operationId: record.operationId } : { kind: "none" };
 }
 
-export type OwnSendTailRow = Readonly<{ kind: "own"; row: PendingOwnMessage }>
+export type OwnSendTailRow = Readonly<{ kind: "own"; row: OwnSend }>
   | Readonly<{ kind: "live"; inputThroughNodeId?: string | null; inputOperationId?: string; item: ProjectedSavedItem; outputLimit?: import("../../data/src/protocol").AttemptOutputLimit }>;
 export type PositionedOwnSendRow = OwnSendTailRow & { readonly afterSequenceIndex: number };
 export interface OwnSendLocalRegion {
-  readonly scope: string;
-  readonly cohort: readonly PendingOwnMessage[];
-  readonly localRows: readonly PendingOwnMessage[];
-  readonly retire: readonly PendingOwnMessage[];
+  readonly cohort: readonly OwnSend[];
+  readonly localRows: readonly OwnSend[];
+  readonly retire: readonly OwnSend[];
   readonly tailRows: readonly PositionedOwnSendRow[];
 }
 
@@ -60,28 +59,29 @@ function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProj
   return result;
 }
 
-export function ownSendPresentation(scope: string, cohort: readonly PendingOwnMessage[], rows: readonly HistoryItem[], live: readonly OwnSendTailRow[], projection?: SavedItemProjection, placement?: import("../../data/src/protocol").HistoryWindowPlacement, ownerPlacement = placement !== undefined): OwnSendLocalRegion {
+export function ownSendPresentation(cohort: readonly OwnSend[], rows: readonly HistoryItem[], live: readonly OwnSendTailRow[], projection?: SavedItemProjection, placement?: import("../../data/src/protocol").HistoryWindowPlacement, ownerPlacement = placement !== undefined): OwnSendLocalRegion {
   if (ownerPlacement) {
     const positions = new Map(placement?.outstanding_inputs.map(input => [input.client_operation_id, input.position]));
     const retire = cohort.filter(row => {
-      const position = row.receiptId ? positions.get(row.receiptId) : undefined;
+      const position = positions.get(row.operationId);
       return !!position && (row.messageId === undefined || row.messageId === position.node_id);
     });
     const retired = new Set(retire);
-    return Object.freeze({ scope, cohort: Object.freeze(cohort), retire: Object.freeze(retire),
+    return Object.freeze({ cohort: Object.freeze(cohort), retire: Object.freeze(retire),
       localRows: Object.freeze(cohort.filter(row => !retired.has(row))), tailRows: Object.freeze([]) });
   }
   const { saved, positions, last, afterByPosition } = placementIndex(rows, projection);
-  const retire = cohort.filter(row => row.plainMessageSend === true && row.receiptId !== undefined && saved.has(row.receiptId));
-  // Older owners can qualify a submitted image draft only by its exact saved node.
+  // The send's operation ID in History ends it in any state; Core saves it for every kind (#618).
+  const retire = cohort.filter(row => saved.has(row.operationId));
+  // An accepted image draft is also known by its exact saved node.
   const savedAttachmentNodes = new Set(rows.filter(row => row.kind === "user").map(row => row.node_id));
-  for (const row of cohort) if (row.attachmentDraftSend && row.phase === "accepted" && row.messageId && savedAttachmentNodes.has(row.messageId)) retire.push(row);
+  for (const row of cohort) if (row.kind === "files" && !saved.has(row.operationId) && row.state === "accepted" && row.messageId && savedAttachmentNodes.has(row.messageId)) retire.push(row);
   const retiring = new Set(retire.map(row => row.operationId));
   const localRows = cohort.filter(row => !retiring.has(row.operationId));
   const tailRows: PositionedOwnSendRow[] = [];
-  const byInput = new Map(localRows.flatMap(row => row.plainMessageSend && row.receiptId !== undefined ? [[row.receiptId, row] as const] : []));
-  const legacyPlaced = new Set<PendingOwnMessage>();
-  const placeOwn = (row: PendingOwnMessage, afterSequenceIndex: number) => {
+  const byInput = new Map(localRows.flatMap(row => row.kind !== "files" ? [[row.operationId, row] as const] : []));
+  const legacyPlaced = new Set<OwnSend>();
+  const placeOwn = (row: OwnSend, afterSequenceIndex: number) => {
     if (legacyPlaced.has(row)) return;
     legacyPlaced.add(row);
     tailRows.push({ kind: "own", row, afterSequenceIndex });
@@ -102,6 +102,6 @@ export function ownSendPresentation(scope: string, cohort: readonly PendingOwnMe
     tailRows.push({ ...row, afterSequenceIndex });
   }
   for (const row of localRows) placeOwn(row, last);
-  return Object.freeze({ scope, cohort: Object.freeze(cohort), localRows: Object.freeze(localRows),
+  return Object.freeze({ cohort: Object.freeze(cohort), localRows: Object.freeze(localRows),
     retire: Object.freeze(retire), tailRows: Object.freeze(tailRows) });
 }

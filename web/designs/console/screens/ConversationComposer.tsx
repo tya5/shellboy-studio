@@ -6,7 +6,9 @@ import { ACTION_PENDING, ConnectionStatus, LOST_CONNECTION, blocked, control } f
 import type { ComponentChildren, ComponentProps } from "preact";
 import { draftControls, draftHasContent, draftMessageText, isComposerImage } from "../../../ui-core/src/page-drafts";
 import { formatBytes, type AppModel } from "../../../ui-core/src";
+import { isOpenSend, type OwnSend, type OwnSendEntry, type SendFailure } from "../../../ui-core/src/model";
 import { Button } from "../system/components/Button";
+import type { RowAction } from "../system/components/ConversationRow";
 import { AreaNoteList, AreaNoteRow, Composer, ComposerAttachmentPicker, DraftFileChip, ImageThumbnail, ImageThumbnailStrip } from "../system/components/Composer";
 import { Notice } from "../system/components/Notice";
 import { ownerInfo, pathBrowseOwner, pathBrowseUnavailable } from "../../../ui-core/src/owner-connection";
@@ -15,46 +17,43 @@ export function ConversationComposer({ model, start, context, allowStop = false,
   model: AppModel; allowImages?: boolean; start?: ComponentChildren; context?: ComponentChildren;
   allowStop?: boolean; configurationRecovery?: ComponentChildren;
 }) {
+  // Only adding files depends on the desktop launcher; the text and any attachments are the Thread's draft (#618).
   const enabled = allowImages && model.data.desktop.value;
-  const target = enabled ? model.composerTarget() : undefined;
+  const target = model.composerTarget();
   const local = ownerInfo(model.data)?.operation_epoch && model.data.coreManagement.value ? pathBrowseOwner(model.data) : undefined;
   const interrupt = model.controls.value?.interruptTurn;
   const turn = interrupt && "turnId" in interrupt ? interrupt.turnId : undefined;
   return <ConversationComposerView t={model.t.value} connectionStatus={useContext(ConnectionStatus)} turn={turn} allowStop={allowStop} canStop={turn !== undefined}
-    stopModel={turnId => void model.stopModel(turnId)} send={ownFailure(model.sendState.value, model.handle.value?.threadId)} pending={model.pendingOwnMessage.value}
+    stopModel={turnId => void model.stopModel(turnId)} record={model.ownSendIn(model.handle.value?.threadId)}
     connected={model.connection.value === "connected"} ownSendBlocked={model.connection.value === "connected" && model.ownSendBlocked()}
     enabled={enabled} hasTarget={!!target} draft={model.pageDrafts.get(target)} local={!!local} coreBrowseReason={pathBrowseUnavailable(model.data)}
-    scope={enabled ? undefined : model.handle.value?.threadId}
     corePicker={(close, returnFocus) => <CorePathPicker model={model} kind="file" {...(model.details.value?.cwd ? { initial: model.details.value.cwd } : {})}
       onChoose={selected => { if (target && !selected.folder) model.pageDrafts.selectPath(target, selected, model.ops.localMutationKey()); }} onClose={close} returnFocus={returnFocus} />}
     pick={files => { if (target) model.pageDrafts.pick(target, files); }}
     remove={id => { if (target) model.pageDrafts.remove(target, id); }} removePath={() => { if (target) model.pageDrafts.removePath(target); }}
     read={() => model.pageDrafts.get(target).text} update={text => { if (target) model.pageDrafts.text(target, text); }}
-    admission={text => model.localSendAdmission(text)} onSend={(text, onReserved) => target ? model.sendComposer(target, text) : model.send(text, onReserved)}
+    admission={text => model.localSendAdmission(text)} onSend={text => target ? model.sendComposer(target, text) : Promise.resolve(false)}
     start={start} context={context} configurationRecovery={configurationRecovery} />;
 }
 
-/** A failed send shows only in the composer of the Thread whose send it was (#613). */
-const ownFailure = (send: AppModel["sendState"]["value"], thread: string | undefined): AppModel["sendState"]["value"] =>
-  send.kind === "failed" && send.threadId !== thread ? { kind: "idle" } : send;
-
-/** The failed send's diagnostic for the start-slot text's shared Tooltip: message, code, next action, operation ID. */
-function failedSendDetail(t: AppModel["t"]["value"], send: Extract<AppModel["sendState"]["value"], { kind: "failed" }>) {
-  const d = send.diagnostic;
-  return [t("composer.failed", { message: send.message }), d?.code ? `${t("diagnostic.code")} ${d.code}` : undefined,
+/** A refused send's diagnostic for the start-slot text's shared Tooltip: message, code, next action, operation ID. */
+function failedSendDetail(t: AppModel["t"]["value"], failure: SendFailure) {
+  const d = failure.diagnostic;
+  return [t("composer.failed", { message: failure.message }), d?.code ? `${t("diagnostic.code")} ${d.code}` : undefined,
     d?.hint ? `${t("diagnostic.hint")} ${d.hint}` : undefined, d?.operationId ? `${t("diagnostic.operation")} ${d.operationId}` : undefined].filter(Boolean).join("\n");
 }
 
 /** A refused or lost draft image's reason, for its thumbnail Tooltip. */
 const imageDetail = (image: { state: string; reason?: string }) => (image.state === "refused" || image.state === "unconfirmed") && image.reason ? image.reason : undefined;
 
-export function ConversationComposerView({ t, connectionStatus, turn, allowStop, canStop, stopModel, send, pending, enabled, hasTarget, draft, local, coreBrowseReason,
-  connected, ownSendBlocked, scope, corePicker, pick, remove: removeImage, removePath, read, update, admission, onSend,
+export function ConversationComposerView({ t, connectionStatus, turn, allowStop, canStop, stopModel, record, enabled, hasTarget, draft, local, coreBrowseReason,
+  connected, ownSendBlocked, corePicker, pick, remove: removeImage, removePath, read, update, admission, onSend,
   start, context, configurationRecovery }: {
   t: AppModel["t"]["value"]; connectionStatus?: string; turn: string | null | undefined; allowStop: boolean; canStop: boolean; stopModel(turn: string): void;
-  send: AppModel["sendState"]["value"]; pending?: AppModel["pendingOwnMessage"]["value"];
+  /** This Thread's send that is not accepted (#618): it alone speaks in this composer. */
+  record?: OwnSendEntry | undefined;
   enabled?: boolean; hasTarget?: boolean; draft: ReturnType<AppModel["pageDrafts"]["get"]>; local?: boolean; coreBrowseReason?: ReturnType<typeof pathBrowseUnavailable>;
-  connected: boolean; ownSendBlocked: boolean; scope?: string | undefined;
+  connected: boolean; ownSendBlocked: boolean;
   corePicker(close: () => void, returnFocus: () => HTMLButtonElement | null): ComponentChildren;
   pick(files: readonly File[]): void; remove(id: number): void; removePath(): void; read(): string; update(text: string): void;
   admission: AppModel["localSendAdmission"]; onSend: ComponentProps<typeof Composer>["onSend"];
@@ -66,6 +65,7 @@ export function ConversationComposerView({ t, connectionStatus, turn, allowStop,
     run: turn && allowStop && canStop ? () => stopModel(turn) : undefined,
   };
   const controls = draftControls(draft);
+  const failure = record?.state === "refused" || record?.state === "returned" ? record.failure : undefined;
   const picker = useRef<HTMLButtonElement>(null);
   const [sources, setSources] = useState<"pointer" | "keyboard">();
   const [picking, setPicking] = useState(false);
@@ -82,14 +82,20 @@ export function ConversationComposerView({ t, connectionStatus, turn, allowStop,
   const lost = draft.images.some(row => row.state === "unconfirmed");
   const disconnected = !connected;
   // Send and + keep their place; a lost connection wins over any other reason (#603).
-  const sendBlock = disconnected ? LOST_CONNECTION : ownSendBlocked ? "composer.pending.capacity"
-    : lost ? "composer.images.lost" : enabled && !hasTarget ? "composer.chooseThread" : enabled && !controls.canSend ? "activity.actionPending" : undefined;
+  // The state of this Thread's open send decides the words of a blocked Send; the bound's words are only for a real bound (#618).
+  const open = record && isOpenSend(record) ? record : undefined;
+  const ownBlock = open?.state === "sending" ? "composer.pending.sending" : open?.state === "unconfirmed" ? "composer.pending.unconfirmed"
+    : open ? "composer.failed" : "composer.pending.capacity";
+  const sendBlock = disconnected ? LOST_CONNECTION : ownSendBlocked ? ownBlock
+    : lost ? "composer.images.lost" : !hasTarget ? "composer.chooseThread" : !controls.canSend ? "activity.actionPending" : undefined;
   const pickerBlock = disconnected ? LOST_CONNECTION : !hasTarget ? "composer.chooseThread"
     : !controls.editable ? "activity.actionPending" : lost ? "composer.images.lost" : undefined;
   const pickerControl = control(blocked(pickerBlock, t), connectionStatus);
-  // Send's own reason or the connection first; then its own send while it runs (Studio issues 603, 624).
-  const sending = send.kind === "sending" || !!draft.preparingImages;
-  const sendControl = control(sendBlock !== undefined ? blocked(sendBlock, t) : sending ? { kind: "running", words: t(ACTION_PENDING) } : undefined, connectionStatus);
+  // Send's own reason or the connection first; its Thread's own send while it runs, and its own images, dim it (Studio issues 603, 618, 624).
+  const sending = record?.state === "sending" || !!draft.preparingImages;
+  const sendControl = control(sendBlock === "composer.pending.sending" ? { kind: "running", words: t(sendBlock) }
+    : sendBlock !== undefined ? blocked(sendBlock, key => t(key, failure && { message: failure.message }))
+    : sending ? { kind: "running", words: t(ACTION_PENDING) } : undefined, connectionStatus);
   const corePickerBlock = pickerBlock ?? (!local ? (coreBrowseReason ?? "picker.unavailable") : draft.pathAttachment ? "picker.pathAlreadyStaged" : undefined);
   const toggleSources = (method: "pointer" | "keyboard") => {
     if (pickerBlock) return;
@@ -107,9 +113,9 @@ export function ConversationComposerView({ t, connectionStatus, turn, allowStop,
   return <>
       {picking && local && hasTarget && corePicker(() => setPicking(false), () => picker.current)}
       <Composer label={t("composer.label")} placeholder={t("composer.placeholder")} shortcutHint={t("composer.hint")}
-        feedback={pending ? t(`composer.pending.${pending.phase}`) : send.kind === "failed" ? t("composer.failed", { message: send.message }) : undefined}
-        feedbackDetail={send.kind === "failed" ? failedSendDetail(t, send) : undefined}
-        feedbackActions={send.kind === "failed" && send.configuration ? configurationRecovery : undefined}
+        feedback={failure ? t("composer.failed", { message: failure.message }) : record ? t(`composer.pending.${record.state === "sending" ? "sending" : "unconfirmed"}`) : undefined}
+        feedbackDetail={failure ? failedSendDetail(t, failure) : undefined}
+        feedbackActions={failure?.configuration ? configurationRecovery : undefined}
         draftStatus={text => {
           const readiness = admission(draftMessageText({ text, images: draft.images }));
           return { blocked: readiness !== "ready", feedback: readiness === "slotsfull" ? t("composer.pending.slotsfull") : readiness === "bytesfull" ? t("composer.pending.bytesfull") : undefined };
@@ -123,10 +129,9 @@ export function ConversationComposerView({ t, connectionStatus, turn, allowStop,
           ]} />
         </>} />}{start}</>} context={context} stop={stop} sendLabel={t("composer.send")}
         send={sendControl} emptyReason={t("composer.enterMessage")}
-        draftScope={scope}
-        controlledDraft={enabled ? { readonly: !hasTarget || !controls.editable, text: draft.text, read, update } : undefined}
-        hasContent={enabled && hasTarget && draftHasContent(draft)}
-        attachments={enabled && hasTarget && (draft.images.length || draft.pathAttachment) ? <>{notes.length ? <AreaNoteList heading={notes.length === 1 ? t("composer.notes.one") : t("composer.notes.many", { n: notes.length })}>
+        controlledDraft={{ readonly: !hasTarget || !controls.editable, text: draft.text, read, update }}
+        hasContent={hasTarget && draftHasContent(draft)}
+        attachments={hasTarget && (draft.images.length || draft.pathAttachment) ? <>{notes.length ? <AreaNoteList heading={notes.length === 1 ? t("composer.notes.one") : t("composer.notes.many", { n: notes.length })}>
           {notes.map(({ image, index, note }) => <AreaNoteRow key={image.id} file={image.file} name={image.name} line={note}
             status={image.state === "ready" ? undefined : t(`composer.images.${image.state}`)} detail={imageDetail(image)} remove={removal(image, index)} />)}
         </AreaNoteList> : null}{files.length || draft.pathAttachment ? <ImageThumbnailStrip>{files.map(({ image, index }) => {
@@ -159,16 +164,18 @@ export function ConversationComposerView({ t, connectionStatus, turn, allowStop,
   </>;
 }
 
-/** Check receipt, Retry and Discard for an unconfirmed own send: the held row actions in Conversation and in Rescue. */
-export function UnconfirmedSendActions({ model }: { model: AppModel }) {
+/** Check outcome, Send again and Discard for an unconfirmed own send: the held row actions in Conversation and in Rescue. A files send has no Send again (#618). */
+export function unconfirmedSendActions(model: AppModel, record: OwnSend): { list: RowAction[]; menuLabel: string; focusAfterMenu: () => HTMLElement | null } {
   const t = model.t.value;
-  const pending = model.pendingOwnMessage.value;
-  const receipt = pending?.phase === "unconfirmed" && pending.receiptId ? () => model.checkSendReceipt(pending) : undefined;
-  const retry = model.canReplayPathSend(pending) ? () => model.replayPathSend(pending)
-    : model.canResend(pending) ? () => model.resend(pending) : undefined;
-  return <>
-    {receipt && <Button variant="warn" onClick={() => void receipt()}>{t("composer.checkReceipt")}</Button>}
-    {(!receipt || retry) && <Button variant="warn" reason={!retry ? t("composer.retryUnavailable") : undefined} reasonSlot onClick={() => void retry?.()}>{t("composer.retry")}</Button>}
-    <Button variant="ghost" onClick={() => model.discardUnconfirmed()}>{t("composer.discard")}</Button>
-  </>;
+  const receipt = record.state === "unconfirmed" ? () => model.checkSendReceipt(record) : undefined;
+  const retry = model.canReplayPathSend(record) ? () => model.replayPathSend(record)
+    : model.canResend(record) ? () => model.resend(record) : undefined;
+  const list: RowAction[] = [
+    ...(receipt ? [{ key: "receipt", label: t("composer.checkReceipt"), icon: "action.refresh" as const, variant: "warn" as const, run: () => void receipt() }] : []),
+    ...(record.kind !== "files" && (!receipt || retry) ? [{ key: "retry", label: t("composer.retry"), icon: "action.retry" as const, variant: "warn" as const,
+      run: () => void retry?.(), ...(!retry && { reason: t("composer.retryUnavailable") }) }] : []),
+    { key: "discard", label: t("composer.discard"), icon: "action.delete", variant: "ghost", destructive: true, run: () => { model.discardSend(record); } },
+  ];
+  // The composer takes focus when the overflow leaves while open: the send ended or its actions changed (#618).
+  return { list, menuLabel: t("nav.more"), focusAfterMenu: () => document.getElementById("composer") };
 }

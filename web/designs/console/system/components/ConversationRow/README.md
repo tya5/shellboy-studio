@@ -66,13 +66,23 @@ unconfirmed, the same held row instance switches to the action variant: the
 error character (state word 「送信受付未確認」), the message text, the actions
 Check receipt / Retry / Discard, then ›. The whole-row button rule yields here
 only; the leading lane stays identical. No notice is mounted for it.
+At phone width (below 900 px) with three actions, the first stays a visible button and
+the rest go into the row's one overflow (`RowMenuTrigger`/`RowMenu`, the mixed-risk form
+of [row actions](../../patterns/row-actions.md)): Retry, then Discard last after a
+separator in `bad`. The text keeps the rest of the row, ellipsized, and › is never
+clipped. With two actions or fewer every action stays a button. A menu item runs exactly
+its button's action; the menu shows the row's current actions; when the overflow leaves
+while open (the send ended or its actions changed), focus goes to the composer through
+the shared `returnFocusAfterCommit`. Only the visible ⋮ opens the menu, so desktop, which
+shows every button, has no menu. The row takes these actions as typed `rowActions`, not as children
+([Studio #618](https://github.com/tya5/shellboy-studio/issues/618), leader decision 8040768774).
 
 **Rescue variant (#553).** The Rescue conversation has one footer row: the held
 row only, always mounted directly above the composer; it has no status row, no
 Work panel, no › and no count. Idle shows the neutral character and the muted
 state word 「送信待ちなし」 ("No pending send"). An unconfirmed own send switches
 the same instance to the action variant (error character, the message text,
-Send again, Discard, and Check outcome when there is a receipt). The leading
+Send again, Discard, and Check outcome when there is a receipt), with the same phone form. The leading
 lane keeps the character at one x in both states, and the phone side gutter is
 the Conversation's (12 px, `HelpChat/style.css`).
 

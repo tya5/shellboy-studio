@@ -102,7 +102,7 @@ USER reports Writing plus final again after the own-ACK fix trial. This explicit
 rules out treating that source batch repair as USER symptom resolution. Which
 origin is duplicated is still awaiting the leader's single clarification.
 
-Composer's submitting ref stays true while its onSend Promise is pending and until
+(Studio #618 removed this ref; the model's open-send record decides alone.) Composer's submitting ref stayed true while its onSend Promise is pending and until
 its await continuation/finally. Enter while held or synchronously in the same stack
 as resolve is suppressed BEFORE onSend/reservation callback; the next draft stays
 unchanged. After the continuation it can submit. This bounded JavaScript scheduling

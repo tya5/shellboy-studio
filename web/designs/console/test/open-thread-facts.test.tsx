@@ -452,9 +452,9 @@ for (const lang of ['en', 'ja'] as const) {
           const send = model.send('Synthetic input');
           const call = t.calls('message.send').at(-1)!;
           db.answered.add(call.id);
-          if (state !== 'bridge_refusal') t.announce(call.id, 'core-announced-id');
-          requestId = t.announcedIds.get(call.id);
-          expect(requestId).toBeTruthy();
+          // The page makes the operation ID in the owner's epoch before the first dispatch (#618).
+          requestId = call.operation_id;
+          expect(requestId).toMatch(/^epoch-1:/);
           expect(requestId).not.toBe('owner-receipt');
           if (state === 'bridge_refusal') t.push({ t: 'result', id: call.id, error: { code: 'busy', message: 'Bridge refused admission' } });
           else if (state === 'held') t.push({ t: 'result', id: call.id, response: { protocol_version: 5, operation_id: 'owner-receipt', ok: true,

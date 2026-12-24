@@ -1,4 +1,4 @@
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, ComponentProps } from "preact";
 import { parseTime, threadStatusLabel, type AppModel } from "../../../ui-core/src";
 import { deliveryStateLabel } from "../../../ui-core/src/status";
 import type { OwnSendRow } from "../../../ui-core/src/own-send-presentation";
@@ -46,10 +46,10 @@ export function ConversationStatusView({ t, lang, activity, status, interruptedB
 export function ConversationHeldView({ t, lang, work, open, send, unconfirmedActions }: {
   t: AppModel["t"]["value"]; lang: AppModel["lang"]["value"]; work: AppModel["work"]["value"]; open(): void;
   /** An own send whose acceptance is unconfirmed: the same row takes its text and actions in place (#547). */
-  send: OwnSendRow; unconfirmedActions?: ComponentChildren;
+  send: OwnSendRow; unconfirmedActions?: ComponentProps<typeof ConversationRow>["rowActions"];
 }) {
   if (send.kind === "unconfirmed") return <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")}
-    text={send.text} actions={unconfirmedActions} open={{ label: t("work.pending"), run: open }} />;
+    text={send.text} rowActions={unconfirmedActions} open={{ label: t("work.pending"), run: open }} />;
   // The held messages of the Thread's one Work projection: the same rows and count as the Work tab's Pending.
   const { rows, count } = work.held;
   const newest = rows.at(-1);
