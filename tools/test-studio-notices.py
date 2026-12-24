@@ -226,7 +226,15 @@ class PackageList(unittest.TestCase):
                 'COPYRIGHT AND PERMISSION NOTICE\nCopyright [yyyy] [name of copyright owner]\n'
                 'Copyright (c) <year> <copyright holders>\nCopyright (c) 2020 Holder <h@example.org>\n')
         self.assertEqual(notice_packages.copyright_lines([text]),
-                         ['Copyright (c) 2020 Holder <h@example.org>', '(c) 2021 Other'])
+                         ['(c) 2021 Other', 'Copyright (c) 2020 Holder <h@example.org>'])
+
+    def test_the_copyright_rule_is_the_shared_contract(self):
+        clause = '(c) You must retain, in the Source form of any Derivative Works that You distribute, all notices'
+        first = f'{clause}\n(c) 2019 Alpha\nCopyright (c) 2020 Beta\n'
+        second = '  © Gamma\nCOPYRIGHT AND PERMISSION NOTICE\nCopyright [yyyy] [name of copyright owner]\n(C) Delta\n'
+        expected = ['(c) 2019 Alpha', 'Copyright (c) 2020 Beta', '© Gamma']
+        self.assertEqual(notice_packages.copyright_lines([first, second]), expected)
+        self.assertEqual(notice_packages.copyright_lines([second, first, first]), expected)
 
     def test_merge_unites_parts_and_refuses_a_disagreement(self):
         def rows(part, *items):
