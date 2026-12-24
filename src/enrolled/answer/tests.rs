@@ -16,16 +16,31 @@ struct Core {
     entered: Notify,
     resume: Notify,
     terminal: Option<ErrorCode>,
+    /// The receipt this data directory's owner keeps, whichever instance wrote it.
+    receipt: std::sync::Mutex<Option<Value>>,
 }
 
 impl Owner for Core {
     async fn call(
         &self,
-        _: Command,
+        command: Command,
         _: Option<String>,
         _: Option<Origin>,
     ) -> Result<OwnerResponse<Value>, ApiError> {
-        panic!("enrolled mutation and receipt must be instance-selected")
+        let Command::OperationGet(target) = command else {
+            panic!("an enrolled mutation must be instance-selected")
+        };
+        let saved = self.receipt.lock().unwrap().clone();
+        Ok(match saved {
+            Some(mut receipt) => {
+                receipt["operation_id"] = target.operation_id.into();
+                OwnerResponse::success("read", receipt)
+            }
+            None => OwnerResponse::failure(
+                "read",
+                ApiError::new(ErrorCode::TargetUnavailable, "fixture has no receipt"),
+            ),
+        })
     }
 
     async fn call_selected(
@@ -42,7 +57,6 @@ impl Owner for Core {
         let step = match &command {
             Command::MessageGet(_) => "qualify",
             Command::MessageReply(_) => "admitted",
-            Command::OperationGet(_) => "receipt",
             _ => panic!("unexpected Core command"),
         };
         if self.pause_at == Some(step) {
@@ -50,7 +64,6 @@ impl Owner for Core {
             self.resume.notified().await;
         }
         Ok(match command {
-            Command::OperationGet(_) => OwnerResponse::failure("read", missing()),
             Command::MessageGet(_) => OwnerResponse::success("read", self.details.clone()),
             Command::MessageReply(MessageReplyArgs::Text { message_id, .. }) => {
                 let id = operation.expect("operation identity before dispatch");
@@ -82,6 +95,7 @@ async fn setup(
         entered: Notify::new(),
         resume: Notify::new(),
         terminal,
+        receipt: Default::default(),
     };
     let mut state = Shared::new(
         Arc::new(core),
@@ -181,4 +195,21 @@ async fn revoke_refuses_queued_action_but_does_not_undo_admission() {
             }
         );
     }
+}
+
+#[tokio::test]
+async fn a_receipt_from_the_instance_before_a_restart_settles_the_answer() {
+    let (state, headers, mut request) = setup("human", None, None).await;
+    // The answer went to instance "a"; Core has restarted as "b" on the same data directory.
+    request.target.instance = "a".into();
+    request.target.epoch = "a.0".into();
+    *state.owner.receipt.lock().unwrap() = Some(
+        json!({"instance_id": "a", "created_at": "then", "current_instance": false,
+            "state": "completed", "outcome": {"result": {"reply_to": "q", "message_id": "saved-reply"}},
+            "result_uncertain": false, "result_expired": false, "replay_policy": "return_saved_outcome", "targets": {}}),
+    );
+    assert_eq!(
+        read(check(State(state), headers, Json(request.target)).await).await,
+        Ok(Outcome::Answered)
+    );
 }

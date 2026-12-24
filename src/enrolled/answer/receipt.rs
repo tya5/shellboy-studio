@@ -29,10 +29,13 @@ pub(super) fn matches_reply(result: Option<&Value>, target: &Target) -> bool {
         })
 }
 
+// A saved outcome is as true when an earlier instance of the same data directory wrote it: Core replays it
+// without asking which instance answers (`current_instance` says only that). The instance stays part of the
+// attempt: the answer was written by `target.instance`, which the operation ID and `instance_id` bind
+// (Studio #615).
 fn classify(receipt: OperationReceiptDetails, target: &Target, operation: &str) -> Outcome {
     if receipt.operation_id == operation
         && receipt.instance_id == target.instance
-        && receipt.current_instance
         && !receipt.result_expired
         && !receipt.result_uncertain
         && receipt.replay_policy == OperationReplayPolicy::ReturnSavedOutcome
@@ -46,10 +49,11 @@ fn classify(receipt: OperationReceiptDetails, target: &Target, operation: &str) 
     }
 }
 
+/// The receipt is read from the owner of this data directory, whichever instance it is now: after a restart
+/// the instance the answer was sent to no longer answers, and its saved outcome is still Core's.
 pub(super) async fn check(owner: &impl Owner, target: &Target, operation: &str) -> Outcome {
     owner
-        .call_selected(
-            &target.instance,
+        .call(
             Command::OperationGet(OperationTarget {
                 operation_id: operation.to_owned(),
             }),
