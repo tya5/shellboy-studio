@@ -36,6 +36,17 @@ replaces the rows where they are and reads nothing; any other change rereads the
 band. The pin set is read the same way, always to its end, and a failed pin read
 shows its error line with Retry (#587).
 
+One change can move a Thread in more than one band (unarchiving a pinned Thread,
+moving one under an open parent, archiving a pinned parent). The bands it rereads
+are one round, and while the round runs every band keeps the places it shows:
+which rows, under which parent, the fold and Show more. Titles, states, times,
+marks, errors and Retry stay live. When the last read of the round ends, every
+accepted place moves at once, so a row is never shown twice or missing for the
+time between two replies. A band whose read failed keeps its rows and Retry while
+the others move. A change during a round goes to the one round that follows. The
+person's own act (Show more, a filter, opening or closing a parent, Retry) and a
+lost connection end the hold at once; a first read is never held (#614).
+
 All is Core's default list (`archived: exclude`), so it shows no archived Thread;
 the sidebar has no Include archived filter. Archive (#126) is the last band,
 present when its read has rows or an owner continuation. An empty page with a

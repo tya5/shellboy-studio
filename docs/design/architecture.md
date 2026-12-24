@@ -372,7 +372,10 @@ Views below are data-layer view models; their layout belongs to presentation.
   or reaches the last shown row, is accepted in one step and is not replaced by a
   change (one read follows); a change that moves no Thread (held current rows with
   the same parent and archive state) replaces its rows in place without a read
-  (`patterns/thread-list.md`). open-Thread
+  (`patterns/thread-list.md`). The lists one change rereads are one round, one
+  Refresher job; while it runs the membership projections keep their places (row
+  content stays live, a held row that left its list shows the store's row), and
+  they move together when the round's last read ends (Studio #614). open-Thread
   status, pinned tiles, and Inbox titles/counts use exact owner summaries. Activity
   and state words come from the owner's fields, not recomputed. Resync and owner
   transitions use the existing resync path; there are no timed refreshes.
