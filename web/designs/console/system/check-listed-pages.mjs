@@ -7,7 +7,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 
-const PAGES = new Set(["threadList", "threadListMeta", "listThreadIds", "archivedList", "archivedThreadIds", "pinnedThreads", "pinnedThreadIds"]);
+const PAGES = new Set(["threadList", "threadListMeta", "listThreadIds", "archivedList", "archivedThreadIds", "pinnedThreads", "pinnedThreadIds",
+  // Their membership as the sidebar places it (Studio issue 593).
+  "listMembership", "archiveMembership", "pinnedMembership"]);
 const OWNERS = {
   sidebar: ["ui-core/src/sidebar.ts", "designs/console/screens/App.tsx", "designs/console/layout/sidebar-parts.tsx"],
   "remote Thread list": ["ui-core/src/owner-switch.ts", "designs/console/screens/OwnerSwitch.tsx"],

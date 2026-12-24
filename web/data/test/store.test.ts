@@ -185,7 +185,7 @@ describe("deferred Inbox row refresh IDs", () => {
     } finally { data.stop(); }
   });
 
-  it("reads the awaiting rows with archived Threads and keeps their array while a reread brings equal rows (Studio issue 587)", async () => {
+  it("reads the awaiting rows with archived Threads and keeps their membership while a reread brings the same members (Studio issue 587)", async () => {
     const { t, data } = await setup();
     const awaitingRead = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.list"
       && (call.args as { awaiting?: string }).awaiting === "human";
@@ -200,14 +200,14 @@ describe("deferred Inbox row refresh IDs", () => {
     try {
       await flush();
       const first = await answer(summary("a", { awaiting_named_count: 1 }));
-      const rows = data.awaitingRows.value;
+      const rows = data.awaitingMembership.value;
       expect(rows.map(row => row.thread_id)).toEqual(["a"]);
       await reread();
       expect(await answer(summary("a", { awaiting_named_count: 1 }))).not.toBe(first);
-      expect(data.awaitingRows.value).toBe(rows);
+      expect(data.awaitingMembership.value).toBe(rows);
       await reread();
       await answer(summary("a", { awaiting_named_count: 1 }), summary("b", { awaiting_named_count: 1, archived_at: "2026-12-01T00:00:00Z" }));
-      expect(data.awaitingRows.value.map(row => row.thread_id)).toEqual(["a", "b"]);
+      expect(data.awaitingMembership.value.map(row => row.thread_id)).toEqual(["a", "b"]);
     } finally { demand.close(); data.stop(); }
   });
 

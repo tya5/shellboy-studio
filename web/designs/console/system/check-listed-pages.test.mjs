@@ -9,7 +9,10 @@ test("every way to read a listed page is found, and the owner RPC of the same na
     const b = data["pinnedThreads"];
     await ops.threadList({ limit: 1 });
     const rows = model.data.threadRows.value;
-  `), ["x.ts:2 threadList", "x.ts:3 archivedList", "x.ts:3 listThreadIds", "x.ts:4 pinnedThreads"]);
+    const members = [model.data.listMembership.value, model.data.archiveMembership.value];
+    const { pinnedMembership } = model.data;
+  `), ["x.ts:2 threadList", "x.ts:3 archivedList", "x.ts:3 listThreadIds", "x.ts:4 pinnedThreads",
+    "x.ts:7 listMembership", "x.ts:7 archiveMembership", "x.ts:8 pinnedMembership"]);
 });
 
 test("the by-ID cache may only be looked up by ID", () => {
