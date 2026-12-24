@@ -509,7 +509,7 @@ function AppThreadList({ sidebar }: { sidebar: AppSidebarFacts }) {
       const next = event.relatedTarget;
       if (!(next instanceof Node) || !sidebarListRef.current?.contains(next)) lastSidebarFocus.current = undefined;
     }}>
-      {model.data.pinnedError.value ? <div class="side-search"><Notice tone="bad" actions={<Button variant="ghost" onClick={() => void model.data.readThreadListAction("pinned", "retry")}>{t("action.retry")}</Button>}>
+      {model.data.pinnedError.value ? <div class="side-search"><Notice tone="bad" actions={<Button variant="retry" onClick={() => void model.data.readThreadListAction("pinned", "retry")}>{t("action.retry")}</Button>}>
         {t("common.readError", { message: model.data.pinnedError.value.message })}</Notice></div> : null}
       <div class="tree">
         {groups.map(group => {

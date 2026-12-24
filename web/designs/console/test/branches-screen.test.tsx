@@ -37,10 +37,20 @@ afterEach(() => {
 
 const text = (el: Element | null | undefined) => el?.textContent ?? "";
 
-async function open(options: { capabilities?: string[]; lang?: "en" | "ja"; refuseRetryTip?: boolean } = {}) {
+async function open(options: { capabilities?: string[]; lang?: "en" | "ja"; refuseRetryTip?: boolean; positionedReads?: boolean } = {}) {
   let family!: BranchesFixture;
   const made = await fixtureModel({ route: "branches", capabilities: options.capabilities, configure(db) {
     family = branchesFamily(db);
+    if (options.positionedReads) {
+      // Reads by ID carry the change position, as Core's do, so the listed rows are held current: a content change
+      // of a root then replaces its row where it is, without reading All again (Studio issue 587).
+      const answer = db.answer.bind(db);
+      db.answer = call => {
+        const out = answer(call);
+        return out.ok && call.command === "thread.list" && (call.args as { thread_ids?: string[] }).thread_ids
+          ? { ...out, result: { ...(out.result as object), change_cursor: activeCursor(0) } } : out;
+      };
+    }
     if (!options.refuseRetryTip) return;
     const answer = db.answer.bind(db);
     db.answer = call => {
@@ -1017,7 +1027,7 @@ describe("Branches screen", () => {
   });
 
   it("renders on a commit of a line's Thread, not of another Thread (Studio issue 612)", async () => {
-    const { el, t, db, flush } = await open({ capabilities: ["history.window", "events.thread_summary"] });
+    const { el, t, db, flush } = await open({ capabilities: ["history.window", "events.thread_summary"], positionedReads: true });
     let seq = 0;
     // The committed row arrives with the change (events.thread_summary), as Core sends it.
     const renders = async (id: string, title: string) => {
