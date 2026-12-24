@@ -315,15 +315,28 @@ Views below are data-layer view models; their layout belongs to presentation.
 
 - **Thread list and status surfaces (#94/#96, #593)**: list pages supply membership and
   ordering when read; afterwards a change's committed row is applied, not reread.
-  A row is current while its last exact fence lies inside the summary chain (every
-  change page since then was seen, empty pages included; the Active chain follows the
-  same rule). A position and its row move together: a read by ID that sets a fence
-  applies its row to the lists in the same step, and a read that failed applied
-  nothing, so it is a gap. A list page carries no change position, so the rows a new
-  cut holds only from its pages are read by ID once; until then an image for such a
-  row is not applied to that list but sent to the same read, and an older image never
-  replaces a newer row. Each admitted row goes to every accepted list by the fields
-  its request decides:
+  Three rules decide which version of a row stands:
+
+  1. **One question.** A held row is *current* only if its fence is of this epoch,
+     generation and instance and lies inside the current summary chain; no chain, no
+     current row. A list page brings a row: a current held row stands, otherwise the
+     page's row. The baseline reads by ID every row the new cut did not take as a
+     current held row. An image: compared by position with a current held row; a held
+     row that is not current is read by ID; a row never held takes the image. A read by
+     ID: compared by position with the held row and with each list's copy (an equal
+     position is applied to a copy without one); it is dropped and read again when its
+     position is before the chain's start or it was sent inside a chain that is gone.
+  2. **The chain holds only what was applied.** A keyed page that is not applied, lost
+     coverage or a page that does not follow the chain is a gap: the chain starts again
+     at that page's end, and the lists, child totals, awaiting read and the rows open
+     Threads and screens hold are read again. A page without keys extends the chain. A
+     failed read by ID for a page's keys restarts the chain at its present end.
+  3. **Counts are decided where a page names a key, never by a read by ID.** When the
+     held row is current, its position is at or before the page's start and the page
+     has its image, the two rows decide which parents' totals and whether the awaiting
+     read are read; otherwise every tracked total and the awaiting read, once per frame.
+
+  Each admitted row goes to every accepted list by the fields its request decides:
 
   | Request field | Row field | Applied |
   |---|---|---|
@@ -335,13 +348,10 @@ Views below are data-layer view models; their layout belongs to presentation.
   | `archived` other than `exclude` | `has_children` | relative: Core's committed row counts children that are not archived, so such a list keeps its own value and is read again when a row enters, leaves or moves in it |
 
   A row that cannot be placed reads that list. A key without an image is read by ID
-  and applied the same way. A gap, lost coverage or a keyed page without images reads
-  the lists once. Lists with full text, the awaiting probe or a derived state
-  reconcile on each change. Child totals are read only for the parents a row moved
-  into or out of (all of them when its previous row is unknown). The awaiting read is
-  read again when a row's `awaiting_named_count`, parent or archived state changes,
-  when a row is new or gone, and whenever the lists are read again; without images,
-  on every keyed change. Pending request rows reconcile independently.
+  and applied the same way. A keyed frame without a page ends the chain and reads the
+  lists once. Lists with full text, the awaiting probe or a derived state, and owners
+  read without images, reconcile on each change. Pending request rows reconcile
+  independently.
   The sidebar pin band uses its own `tags:["pin"]` list, walked up to 1000 rows;
   its count and the All count carry `+` while Core reports more. open-Thread
   status, pinned tiles, and Inbox titles/counts use exact owner summaries. Activity

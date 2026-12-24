@@ -1352,9 +1352,10 @@ export class ShellboyData {
         // The summary chain takes every page, empty ones included (Studio issue 593).
         const summary = envelope && instance ? this.applySummaryPage(envelope, f.thread_ids, instance, !f.config_changed && !globalMembership) : undefined;
         const images = typeof summary === "object" ? summary : undefined;
-        // A page that breaks the chain proves nothing about the accepted lists: they are read again. A keyed
-        // frame without a page breaks it too; the lists are read for it, and the next page starts a new chain.
+        // A gap proves nothing about the accepted lists or the held rows: they are read again. A keyed frame
+        // without a page ends the chain; its keys are read by ID, and the next page starts a new chain.
         const requalify = summary === "broken";
+        if (requalify) this.requalifyHeldRows();
         if (keyed && !envelope) this.summaryChain = undefined;
         const listOnly = globalMembership && !keyed;
         if (listOnly) {
@@ -1401,7 +1402,7 @@ export class ShellboyData {
         if (rows.length) {
           const epoch = this.readQualificationEpoch;
           // A read that was not accepted applied nothing: the page's position is a gap for these rows.
-          void this.refreshThreadRows(rows, { hinted: !!images }).then(accepted => {
+          void this.refreshThreadRows(rows).then(accepted => {
             if (!accepted && images && epoch === this.readQualificationEpoch) this.breakSummaryChain();
           });
         }
@@ -1643,7 +1644,7 @@ export class ShellboyData {
     const joined = new Set<string>();
     for (const [id] of facts) {
       const prior = this.retainedRows.peek(id);
-      if (!admitsRow(this.listFactGeneration, prior?.exact, exact)) continue;
+      if (!this.receiptAdmits(prior?.exact, exact)) continue;
       if (!this.retainedRows.set(id, { ...prior, exact }, 32 + (prior?.row ? rowBytes(prior.row) : retainedStringBytes(id)))) {
         complete = false;
         continue;
@@ -1975,7 +1976,10 @@ export class ShellboyData {
       const fact = this.retainedRows.peek(id);
       if (prior?.observation?.kind === "present" && sameRow(row, prior.observation.fact.row)) {
         this.observePending(cut, id, prior.exact!, row);
-      } else if (!prior?.exact && !fact?.exact?.image && fact?.exact?.generation === cut.generation) this.observePending(cut, id, fact.exact, fact.row);
+      } else if (!prior?.exact && fact?.exact && cut.generation === this.listFactGeneration && this.heldPosition(fact.exact)?.current) {
+        // Rule 1: a current held row stands over the page's row; otherwise the page's row stands.
+        this.observePending(cut, id, fact.exact, fact.row);
+      }
     }
   }
 
@@ -1985,7 +1989,7 @@ export class ShellboyData {
 
   private observePending(cut: ReturnType<ShellboyData["beginIndexCut"]>["cut"], id: string, receipt: ExactReceipt, row?: ThreadSummary): void {
     const prior = cut.members.get(id);
-    if (!admitsRow(receipt.generation, prior?.exact, receipt)) return;
+    if (!this.receiptAdmits(prior?.exact, receipt)) return;
     const oldHold = cut.holds.get(id);
     const usesPage = !!row && sameRow(prior?.row, row);
     const hold = row ? usesPage ? undefined : this.retainCutCharge(rowBytes(row), oldHold) : !prior?.row
@@ -2000,7 +2004,7 @@ export class ShellboyData {
       if (oldHold !== hold) oldHold?.close();
       if (!hold) cut.holds.delete(id);
     }
-    const decision = observeCut(cut.members, id, receipt, observation);
+    const decision = observeCut(cut.members, id, receipt, observation, (before, after) => this.receiptAdmits(before, after));
     if (decision) cut.members.set(id, decision);
   }
 
@@ -2013,7 +2017,6 @@ export class ShellboyData {
       && this.capabilities.peek().includes(SUMMARY_IMAGE_CAPABILITY);
   }
 
-  /** A list whose membership one committed row decides, read in its current filter (Studio issue 593). */
   /** Read these lists again, and the child totals named. */
   private rereadLists(targets: readonly ListPages[], totals: ReadonlySet<string> | "all"): void {
     for (const target of targets) target.hint.value++;
@@ -2027,84 +2030,129 @@ export class ShellboyData {
     this.refreshChildTotals(totals);
   }
 
-  /** A gap in the summary chain: every accepted list, the child totals and the awaiting read are read again. */
+  /**
+   * A read by ID for a page's keys applied nothing (Studio issue 593, rule 2): the chain restarts at its
+   * present end, and everything is read again as after a gap.
+   */
   private breakSummaryChain(): void {
-    this.summaryChain = undefined;
-    this.notifyAwaiting();
-    this.rereadLists(this.indexEntries(), "all");
+    const chain = this.summaryChain;
+    if (chain) this.summaryChain = { ...chain, from: chain.at };
+    this.requalifyAfterGap();
   }
 
+  /** After a gap: every accepted list, the child totals, the awaiting read and the rows open Threads and screens hold. */
+  private requalifyAfterGap(): void {
+    this.notifyAwaiting();
+    this.rereadLists(this.indexEntries(), "all");
+    this.requalifyHeldRows();
+  }
+
+  /** The rows open Threads and screens hold, read by ID as a resync does: a gap can hide their commits too. */
+  private requalifyHeldRows(): void {
+    if (this.entries.size) void this.refresher.requestFresh("open-rows");
+    for (const id of this.heldThreadIdsSig.peek()) this.heldUnread.add(id);
+    if (this.heldUnread.size) void this.refresher.requestFresh("held-rows");
+  }
+
+  /** A list whose membership one committed row decides, read in its current filter (Studio issue 593). */
   private rowDecided(target: ListPages, filter: Readonly<ListFilter>): boolean {
     return rowDecidesMembership(target.args(filter));
   }
 
   /**
-   * A list page has no change position. The rows a new cut holds only from its pages are read by ID once, which
-   * positions them and applies the rows read (Studio issue 593); until then an image defers to such a read.
+   * A list page has no change position. The rows a new cut did not take as a current held row are read by ID
+   * once, which positions them and applies the rows read (Studio issue 593); until then an image defers to such a read.
    */
   private qualifySummaryBaseline(target: ListPages, value: IndexValue, ids: Iterable<string>, epoch: number, generation: number): void {
     if (!value.filter || !this.rowDecided(target, value.filter) || !this.canUseSummaryImages()) return;
-    const unpositioned = [...ids].filter(id => !value.exactRows?.has(id));
+    const unpositioned = [...ids].filter(id => !this.heldPosition(value.exactRows?.get(id)?.receipt)?.current);
     void this.refreshExactRows(unpositioned, epoch, () => this.listFactGeneration === generation && target.machine.state.cut?.value.filter === value.filter, true);
   }
 
-  /** Where a row's last exact fence lies on the change clock, when it belongs to this epoch and generation. */
-  private fencePosition(exact: ExactReceipt | undefined, instance: string): number | undefined {
-    if (!exact?.fence || exact.generation !== this.listFactGeneration || exact.fence.epoch !== this.readQualificationEpoch) return;
-    return activePosition(exact.fence.cursor, instance);
+  private connectedInstance(): string | undefined {
+    const owner = this.session.peek().owner;
+    return owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
+  }
+
+  /**
+   * Rule 1 of Studio issue 593, the one question every place asks before it prefers a held row: where the
+   * receipt's fence lies on the change clock when it is of this epoch, generation and instance, and whether
+   * it is current, that is inside the current summary chain. No chain, no current row.
+   */
+  private heldPosition(exact: ExactReceipt | undefined, instance = this.connectedInstance()): { at: number; current: boolean } | undefined {
+    if (!instance || !exact?.fence || exact.generation !== this.listFactGeneration || exact.fence.epoch !== this.readQualificationEpoch) return;
+    const at = activePosition(exact.fence.cursor, instance);
+    if (at === undefined) return;
+    const chain = this.currentChain(instance);
+    return { at, current: chain !== undefined && at >= chain.from };
+  }
+
+  /** Whether `next` is not older than `prior`: by position when both lie on this clock, otherwise by send order. */
+  private receiptAdmits(prior: ExactReceipt | undefined, next: ExactReceipt): boolean {
+    const before = this.heldPosition(prior), after = this.heldPosition(next);
+    return before && after ? before.at <= after.at : admitsRow(this.listFactGeneration, prior, next);
   }
 
   /** The current summary chain, or none after an epoch, generation or instance change. */
-  private currentChain(instance: string) {
+  private currentChain(instance: string | undefined) {
     const chain = this.summaryChain;
-    return chain?.epoch === this.readQualificationEpoch && chain.generation === this.listFactGeneration && chain.instance === instance ? chain : undefined;
+    return instance && chain?.epoch === this.readQualificationEpoch && chain.generation === this.listFactGeneration && chain.instance === instance ? chain : undefined;
   }
 
   /**
-   * Advance the summary chain by one page (Studio issue 593). Returns the chain's start when the page's
-   * committed rows may be applied, undefined when the page breaks the chain (lost coverage, a gap or a
-   * page already passed): then the accepted lists are read again.
+   * Advance the summary chain by one page (Studio issue 593, rule 2: the chain holds only what was applied).
+   * "stale" for a page already passed. Undefined for a gap: lost coverage, a page that does not follow the
+   * chain, or a page that names keys and does not apply them; the chain then starts at the page's end.
+   * Otherwise the page extends or starts the chain.
    */
-  private advanceSummaryChain(page: SummaryEnvelope, instance: string): number | undefined {
+  private advanceSummaryChain(page: SummaryEnvelope, instance: string, applies: boolean): "stale" | "applied" | undefined {
     const chain = this.currentChain(instance);
-    const step = page.rows ? chainStep(chain?.at, page.since, page.through) : "gap";
-    if (step === "stale") return;
+    const step = chainStep(chain?.at, page.since, page.through);
+    if (step === "stale") return "stale";
     const epoch = this.readQualificationEpoch, generation = this.listFactGeneration;
-    this.summaryChain = step === "extends" ? { ...chain!, at: page.through }
-      : { epoch, generation, instance, from: page.rows ? page.since : page.through, at: page.through };
-    return step === "gap" ? undefined : this.summaryChain.from;
+    const gap = step === "gap" || !page.rows || !applies;
+    this.summaryChain = gap ? { epoch, generation, instance, from: page.through, at: page.through }
+      : step === "extends" ? { ...chain!, at: page.through } : { epoch, generation, instance, from: page.since, at: page.through };
+    return gap ? undefined : "applied";
   }
 
   /**
-   * Apply one page's committed rows (Studio issue 593). A row is admitted when its last exact fence lies
-   * inside the summary chain (an older image than that fence changes nothing), or when this tab never held
-   * it: the image is then its first fact. Each admitted row goes to every accepted list by that list's own
-   * predicate. Returns the lists that stay current, the keys that need no read, the child totals the rows can
-   * have changed and whether the awaiting read must be read again; "broken" when the page broke the chain.
+   * Apply one page's committed rows (Studio issue 593). Rule 1: a current held row is compared by position
+   * (an older image than its fence changes nothing); a held row that is not current is read by ID; a row
+   * this tab never held takes the image as its first fact. Each admitted row goes to every accepted list by
+   * that list's own predicate. Rule 3: the counts are decided here, for every key the page names: from the
+   * two rows when the held row is current, at or before the page's start, and the page has its image (a
+   * merged page carries only the last image); otherwise every tracked total and the awaiting read.
+   * Returns the lists that stay current, the keys that need no read, the child totals and whether the
+   * awaiting read must be read again; "broken" for a gap.
    */
   private applySummaryPage(page: SummaryEnvelope, ids: readonly string[], instance: string, apply: boolean) {
     if (!this.canUseSummaryImages()) return;
-    const start = this.advanceSummaryChain(page, instance);
-    if (start === undefined) return "broken" as const;
-    if (!apply) return;
+    const step = this.advanceSummaryChain(page, instance, !ids.length || apply);
+    if (step === "stale") return;
+    if (step === undefined) return "broken" as const;
     const epoch = this.readQualificationEpoch;
     const generation = this.listFactGeneration;
-    const receipt: ExactReceipt = { generation, sequence: ++this.exactReadSequence, image: true, fence: { epoch, cursor: page.to } };
+    const receipt: ExactReceipt = { generation, sequence: ++this.exactReadSequence, fence: { epoch, cursor: page.to } };
     const facts = new Map<string, ThreadSummary>();
     const applied = new Set<string>();
     let totals: Set<string> | "all" = new Set();
     let awaiting = false;
     for (const id of ids) {
       const image = page.rows!.get(id);
-      if (!image) continue;
       const prior = this.retainedRows.peek(id);
-      const at = this.fencePosition(prior?.exact, instance);
-      if (prior !== undefined && (at === undefined || at < start)) continue;
+      const held = this.heldPosition(prior?.exact, instance);
+      if (image && held?.current && held.at <= page.since) {
+        totals = touchedTotals(totals, prior?.row, image.row);
+        awaiting ||= touchesAwaiting(prior?.row, image.row);
+      } else {
+        totals = "all";
+        awaiting = true;
+      }
+      if (!image || prior !== undefined && !held?.current) continue;
       applied.add(id);
-      if (at !== undefined && image.proof.seq <= at) continue;
+      if (held && image.proof.seq <= held.at) continue;
       facts.set(id, image.row);
-      totals = touchedTotals(totals, prior?.row, image.row);
-      awaiting ||= touchesAwaiting(prior?.row, image.row);
     }
     return batch(() => {
       const covered = new Set<ListPages>();
@@ -2412,12 +2460,17 @@ export class ShellboyData {
     if (settled) entry.publishDetail(settled.state, now.ownerEpoch, this.savedSettingsRevision(entry.id), settled.display ? lease : undefined);
   }
 
-  /** `hinted`: the keys a change page named and did not apply; their rows can move child totals (Studio issue 593). */
-  /** Read rows by ID. A fenced read positions each row and applies it in the same step (Studio issue 593). */
-  private async refreshThreadRows(ids: readonly string[], { hinted = false, shared = false } = {}): Promise<boolean> {
+  /**
+   * Read rows by ID. A fenced read positions each row and applies it in the same step (Studio issue 593, rule
+   * 1): it is compared by position with the held row and with each list's copy. A read whose position is
+   * before the chain's start, or that was sent inside a chain that is gone, is dropped and read again. A read
+   * by ID never decides a count (rule 3).
+   */
+  private async refreshThreadRows(ids: readonly string[], { shared = false } = {}): Promise<boolean> {
     if (!ids.length || !this.canRead()) return false;
     const epoch = this.readQualificationEpoch;
     const generation = this.listFactGeneration;
+    const sentInChain = this.currentChain(this.connectedInstance()) !== undefined;
     const flight = { epoch, generation };
     const keys = [...new Set(ids)].filter(id => {
       const pending = this.exactReads.get(id);
@@ -2432,36 +2485,31 @@ export class ShellboyData {
     finally { for (const id of keys) if (this.exactReads.get(id) === flight) this.exactReads.delete(id); }
     if (!out.ok || epoch !== this.readQualificationEpoch || exact.generation !== this.listFactGeneration) return false;
     let proof: RowProof = { generation, sequence: exact.sequence };
+    const instance = this.connectedInstance();
     if (this.canUseSummaryImages() && out.value.change_cursor && out.value.next_cursor === undefined) {
       exact.fence = { epoch, cursor: out.value.change_cursor };
-      const owner = this.session.peek().owner;
-      const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
       const seq = instance && activePosition(out.value.change_cursor, instance);
       if (instance && typeof seq === "number") proof = { ...proof, fence: { instance, seq } };
     }
+    const at = this.heldPosition(exact, instance)?.at;
+    if (at !== undefined) {
+      const chain = this.currentChain(instance);
+      if (chain ? at < chain.from : sentInChain) return this.refreshThreadRows(ids, { shared });
+    }
+    // The newest receipt any holder has: the retained row, a list read in flight, each accepted list's copy.
     const receipts = new Map(ids.map(id => [id, this.retainedRows.peek(id)?.exact]));
+    const newer = (id: string, observed: ExactReceipt | undefined) => {
+      if (observed && this.receiptAdmits(receipts.get(id), observed)) receipts.set(id, observed);
+    };
     for (const cut of this.pendingCuts) if (cut.epoch === epoch && cut.generation === exact.generation) {
-      for (const id of ids) {
-        const observed = cut.members.get(id)?.exact;
-        const cached = receipts.get(id);
-        if (observed && admitsRow(exact.generation, cached, observed)) receipts.set(id, observed);
-      }
+      for (const id of ids) newer(id, cut.members.get(id)?.exact);
     }
-    for (const { machine } of this.indexEntries()) for (const id of ids) {
-      const observed = machine.state.cut?.value.exactRows?.get(id)?.receipt;
-      if (observed && admitsRow(exact.generation, receipts.get(id), observed)) receipts.set(id, observed);
-    }
-    const { eligible, facts } = exactFacts(ids, out.value, exact, receipts);
-    const display = exactFacts(ids, out.value, exact, new Map()).facts;
+    for (const { machine } of this.indexEntries()) for (const id of ids) newer(id, machine.state.cut?.value.exactRows?.get(id)?.receipt);
+    const { eligible, facts } = exactFacts(ids, out.value, id => this.receiptAdmits(receipts.get(id), exact));
+    const display = exactFacts(ids, out.value, () => true).facts;
     if (!eligible.length && !display.length) return true;
     let admitted = false;
     batch(() => {
-      if (hinted) {
-        let totals: Set<string> | "all" = new Set();
-        for (const [id, row] of facts) totals = touchedTotals(totals, this.retainedRows.peek(id)?.row, row);
-        this.refreshChildTotals(totals);
-        if (facts.some(([id, row]) => touchesAwaiting(this.retainedRows.peek(id)?.row, row))) this.notifyAwaiting();
-      }
       this.applyExactToCuts(facts, exact, epoch);
       const rowsAdmitted = this.admitThreadFacts(display, proof);
       const { complete } = this.advanceSummaryJoins(facts, exact);
