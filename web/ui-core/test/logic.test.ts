@@ -149,11 +149,16 @@ describe("usage facts", () => {
     expect(contextFacts(d({ context_usage: { last_successful_attempt: { input_tokens: 1200 } }, effective_auto_compact_at: 200000 }), "http")).toEqual({ inputTokens: 1200, threshold: 200000, state: "normal", fill: 1200 * 100 / 200000 });
     expect(usageFacts({})).toBeUndefined();
   });
-  it("gives a ring only where Core's own summary applies: an http connection, not an agent or an unknown kind (#601)", () => {
+  it("gives Core's summary ring only on an http connection, the agent's own occupancy on an agent one, and no ring for an unknown kind (#601, #626)", () => {
     const measured = d({ effective_auto_compact_at: 100, context_usage: { last_successful_attempt: { input_tokens: 150 } }, summarizing: true });
     expect(contextFacts(measured, "http")?.state).toBe("summarizing");
-    expect(contextFacts(measured, "agent")).toBeUndefined();
-    expect(contextFacts(measured, undefined)).toBeUndefined();
+    // Billed input, Core's threshold and its summary flag never reach an agent Thread's ring.
+    expect(contextFacts(measured, "agent")).toEqual({ inputTokens: undefined, threshold: undefined, state: "agentUnknown", fill: undefined });
+    expect(contextFacts(d({ ...measured, agent_context: { used: 84_200, size: 200_000 } }), "agent")).toEqual({ inputTokens: 84_200, threshold: 200_000, state: "agent", fill: 42.1 });
+    expect(contextFacts(d({ agent_context: { used: 250, size: 200 } }), "agent")).toMatchObject({ state: "agent", fill: 100 });
+    for (const agent_context of [{ used: 10, size: 0 }, { used: -1, size: 200 }, { used: 10 }, { size: 200 }, null, "84k"])
+      expect(contextFacts(d({ agent_context }), "agent")).toMatchObject({ state: "agentUnknown", inputTokens: undefined, threshold: undefined, fill: undefined });
+    expect(contextFacts(d({ agent_context: { used: 84_200, size: 200_000 } }), undefined)).toBeUndefined();
   });
   it("uses only a true current owner flag for indeterminate summary activity", () => {
     const measured = { effective_auto_compact_at: 100, context_usage: { last_successful_attempt: { input_tokens: 150 } } };

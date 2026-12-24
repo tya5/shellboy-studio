@@ -1716,7 +1716,7 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
       composer={handle && <ConversationComposer model={model} allowImages allowStop
         configurationRecovery={<ConnectionRecovery model={model} />}
         start={handle?.savedSettings.value ? <ModelPicker model={model} details={handle.savedSettings.value} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
-        context={<>{ownerLabel && <span class="caption muted" data-composer-owner="">{ownerLabel}</span>}{context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}</>}
+        context={<>{ownerLabel && <span class="caption muted" data-composer-owner="">{ownerLabel}</span>}{context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={context.state === "agent" ? undefined : t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}</>}
       />}
       panel={handle && <RightPanel key={handle.threadId} model={model} context={handle.context} layout={inspectorLayout} layoutContext={layoutContext} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
         jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} />}

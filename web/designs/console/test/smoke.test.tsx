@@ -867,6 +867,29 @@ describe("Conversation", () => {
       expect(tooltip).toBe(name);
     }
   });
+  // An agent Thread's ring says only the agent's own amounts, with no state word; without a pair, its track and "Unknown" (#626).
+  it.each([
+    { agent_context: { used: 84_200, size: 200_000 }, state: "agent", compact: "84.2k / 200k", exact: "84,200 / 200,000" },
+    { agent_context: undefined, state: "agentUnknown", compact: undefined, exact: undefined },
+  ] as const)("shows an agent Thread's own occupancy in the ring: $state", async ({ agent_context, state, compact, exact }) => {
+    const { model } = await fixtureModel({ connectionKind: "agent", configure(db) {
+      for (const row of Object.values(db.details)) Object.assign(row, { agent_context, effective_auto_compact_at: 1000, summarizing: true });
+    } });
+    const el = draw(model);
+    const svg = el.querySelector('.composer-row .context-ring')!;
+    const ring = svg.closest('button')!;
+    const name = ring.getAttribute("aria-label")!;
+    const tooltip = ring.parentElement?.querySelector('[popover]')?.textContent;
+    expect(svg.getAttribute("data-context-state")).toBe(state);
+    expect(el.querySelector('.composer-row .context-ring-motion[data-running]')).toBeNull();
+    if (exact && compact) {
+      expect(name).toBe(`${model.t.value("context.title")}: ${exact}`);
+      expect(tooltip).toBe(`${model.t.value("context.title")}: ${compact}`);
+    } else {
+      expect(name).toBe(`${model.t.value("context.title")}: ${model.t.value("context.state.agentUnknown")}`);
+      expect(svg.querySelectorAll("circle")).toHaveLength(1);
+    }
+  });
   it("offers Stop only with an open Run, and the composer needs a connection", async () => {
     const { model, t } = await fixtureModel();
     const el = draw(model);

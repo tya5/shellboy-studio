@@ -13,13 +13,14 @@ import { App } from "../screens/App";
 let host: HTMLElement | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; });
 
-// Core's own summary applies only to an http connection; an agent's or an unknown kind shows neither the ring nor its settings
-// (#601), and Core 136 refuses them for an agent.
+// Core's own summary settings apply only to an http connection (#601, #626 point 4; Core 136 refuses them for an agent);
+// the ring is there once the kind is known, on an agent Thread with the agent's own occupancy (#626), and not while the
+// kind is unknown.
 it.each([
-  { kind: "http", shown: true },
-  { kind: "agent", shown: false },
-  { kind: undefined, shown: false },
-] as const)("shows the context ring and the summary settings only on an http connection: $kind", async ({ kind, shown }) => {
+  { kind: "http", ring: true, shown: true },
+  { kind: "agent", ring: true, shown: false },
+  { kind: undefined, ring: false, shown: false },
+] as const)("shows the summary settings only on an http connection, and the ring once the kind is known: $kind", async ({ kind, ring, shown }) => {
   const f = await fixtureModel({ capabilities: ["thread.settings"], ...kind && { connectionKind: kind } });
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
   const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs() {}, submitToken: async () => true };
@@ -29,7 +30,7 @@ it.each([
   const row = (field: string) => host!.querySelector(`[data-setting-id="thread.${field}"]`);
   expect(row("max_tokens")).not.toBeNull();
   expect(!!row("summary_max_chars")).toBe(shown);
-  expect(!!host.querySelector(".composer-row .context-ring")).toBe(shown);
+  expect(!!host.querySelector(".composer-row .context-ring")).toBe(ring);
   expect(!!row("auto_compact_at")).toBe(shown);
   expect(!!row("auto_compact_target_percent")).toBe(shown);
 });
@@ -48,7 +49,7 @@ it.each([
   act(() => f.model.setPanelTab("thread"));
   const row = (field: string) => host!.querySelector(`[data-setting-id="thread.${field}"]`);
   const same = () => {
-    expect(!!host!.querySelector(".composer-row .context-ring")).toBe(shown);
+    expect(!!host!.querySelector(".composer-row .context-ring")).toBe(true);
     expect(!!row("auto_compact_at")).toBe(shown);
     expect(!!row("auto_compact_target_percent")).toBe(shown);
     expect(!!row("summary_max_chars")).toBe(shown);
