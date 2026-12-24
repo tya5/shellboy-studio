@@ -1,6 +1,9 @@
+import type { ThreadListArgs } from "./protocol";
+
 // Core protocol 30 record-page metadata. Selectors that are not reflected are
 // represented by omission flags, never reconstructed from the request.
 export interface ThreadListFilters {
+  roots?: boolean;
   order?: "updated" | "created";
   archived?: "exclude" | "include" | "only";
   state?: string | null;
@@ -54,8 +57,27 @@ function fields(required: Record<string, Check>, optional: Record<string, Check>
   return (x: unknown) => object(x) && Object.entries(required).every(([k, check]) => check(x[k]))
     && Object.entries(x).every(([k, v]) => (required[k] ?? optional[k])?.(v) === true);
 }
+/**
+ * `thread.list`: every selector Studio can send, with the `filters` key Core echoes for it (Core
+ * `ThreadListFilters`). A selector added to `ThreadListArgs` without its echo here does not compile,
+ * so no read can ask for something its own reply check refuses. Paging and `parent` echo nothing.
+ */
+const threadListEchoes: { readonly [K in keyof ThreadListArgs]-?: { readonly [F in keyof ThreadListFilters]?: Check } } = {
+  roots: { roots: bool },
+  order: { order: oneOf("updated", "created") },
+  archived: { archived: oneOf("exclude", "include", "only") },
+  state: { state: nullable(string) },
+  thread_ids: { thread_ids: nullable(strings) },
+  query: { query_omitted: bool },
+  tags: { tags_omitted: bool },
+  cwd: { cwd_omitted: bool },
+  awaiting: { awaiting_omitted: bool },
+  parent: {},
+  limit: {},
+  cursor: {},
+};
 export const recordFilters = {
-  threads: fields({}, { order: oneOf("updated", "created"), archived: oneOf("exclude", "include", "only"), state: nullable(string), thread_ids: nullable(strings), query_omitted: bool, tags_omitted: bool, cwd_omitted: bool, awaiting_omitted: bool }),
+  threads: fields({}, Object.assign({}, ...Object.values(threadListEchoes))),
   names: fields({}),
   thread: (id: string) => fields({ thread_id: x => x === id }),
   artifact: (id: string) => fields({ artifact_id: x => x === id }),
