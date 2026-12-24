@@ -169,14 +169,39 @@ it.each(['owner', 'socket'] as const)('names the status bar, not a caption, on e
   } finally { dispose(); }
 });
 
-it.each(['owner', 'socket'] as const)('keeps a first read that failed while connected failed when the connection is lost (%s)', async via => {
+it('keeps the rows under a refresh that failed while connected and offers Retry beside its status', async () => {
+  const failCommands = { value: false };
+  const { f, panel, answered, dispose, t } = await mountPanel({ value: false }, failCommands);
+  try {
+    const commands = () => panel.querySelector<HTMLElement>(`section[aria-label="${t('contextCommands.heading')}"]`)!;
+    failCommands.value = true;
+    act(() => { void f.model.contextCommands.refresh(); });
+    await answered();
+    expect(commands().dataset.sectionState).toBe('stale');
+    expect(commands().querySelector('[data-section-slot=status]')?.textContent).toBe(t('activity.refreshFailed'));
+    expect(commands().textContent).toContain('git-status');
+    failCommands.value = false;
+    act(() => { commands().querySelector<HTMLButtonElement>('[data-section-slot=retry]')!.click(); });
+    await answered();
+    expect(commands().dataset.sectionState).toBe('ready');
+    expect(commands().querySelector('[data-section-slot=retry]')).toBeNull();
+  } finally { dispose(); }
+});
+
+it.each(['owner', 'socket'] as const)('keeps a first read that failed while connected failed, with its Retry blocked by the status bar, when the connection is lost (%s)', async via => {
   const { f, panel, answered, dispose, t } = await mountPanel({ value: false }, { value: true });
   try {
     const commands = () => panel.querySelector<HTMLElement>(`section[aria-label="${t('contextCommands.heading')}"]`)!;
+    const retry = () => commands().querySelector<HTMLButtonElement>('[data-section-slot=retry]');
     expect(commands().dataset.sectionState).toBe('failed');
+    expect(retry()?.getAttribute('aria-disabled')).toBeNull();
     act(() => { lose(f, via); });
     await answered();
     expect(commands().dataset.sectionState).toBe('failed');
+    expect([retry()?.getAttribute('aria-disabled'), retry()?.getAttribute('aria-describedby')?.split(' ')]).toEqual(['true', expect.arrayContaining([CONNECTION_STATUS_ID])]);
+    const reads = f.t.calls('context.list').length;
+    act(() => { retry()!.click(); });
+    expect(f.t.calls('context.list')).toHaveLength(reads);
   } finally { dispose(); }
 });
 

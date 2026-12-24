@@ -10,6 +10,7 @@ import type { AppModel } from "../../../ui-core/src/model";
 import { Button } from "../system/components/Button";
 import { Icon } from "../system/components/Icon";
 import { countFromCut, readSubjectState, SUBJECT_READY } from "../../../ui-core/src/accepted-page";
+import { sectionRetry } from "./panel-read";
 import { Switch } from "../system/components/Switch";
 import { WorkSheet } from "../system/components/WorkSheet";
 import "./schedule-detail.css";
@@ -26,11 +27,11 @@ const shellStatus = (row: ShellDefinition) => {
 };
 
 type DefinitionPanelModel = Pick<AppModel, "t" | "connection" | "lang" | "definitionActionReason" | "runDefinitionAction"> & {
-  handle: { readonly value: Pick<NonNullable<AppModel["handle"]["value"]>, "threadId" | "definitions"> | undefined };
+  handle: { readonly value: Pick<NonNullable<AppModel["handle"]["value"]>, "threadId" | "definitions" | "retryRead"> | undefined };
 };
 
 type DefinitionPanelProps = {
-  model: DefinitionPanelModel; kind: DefinitionKind; open?: (id: string, opener: HTMLButtonElement) => void; detailId?: string; observation?: Pick<ThreadHandle, "threadId" | "definitions">; readOnly?: boolean; publication?: ThreadHandle["definitions"][DefinitionKind]["value"];
+  model: DefinitionPanelModel; kind: DefinitionKind; open?: (id: string, opener: HTMLButtonElement) => void; detailId?: string; observation?: Pick<ThreadHandle, "threadId" | "definitions" | "retryRead">; readOnly?: boolean; publication?: ThreadHandle["definitions"][DefinitionKind]["value"];
 };
 
 function useDefinitionPanel({ model, kind, open, observation, readOnly, publication, listEnabled = true }: DefinitionPanelProps & { listEnabled?: boolean }) {
@@ -104,7 +105,7 @@ function useDefinitionPanel({ model, kind, open, observation, readOnly, publicat
           ...blocked(reason, t), run: () => void actOnRow(row, verb) } : undefined,
       };
     });
-    return definitionListSection({ t, kind, resource, disconnected, rows });
+    return definitionListSection({ t, kind, resource, disconnected, rows, retry: !readOnly && handle ? () => handle.retryRead(kind) : undefined });
   })() : undefined;
   return { section, resource, disconnected, controls, notices };
 }
@@ -176,13 +177,13 @@ export function DefinitionListView(props: Parameters<typeof definitionListSectio
   return <Section {...definitionListSection(props)} />;
 }
 
-function definitionListSection({ t, kind, resource, disconnected, rows = [] }: {
+function definitionListSection({ t, kind, resource, disconnected, rows = [], retry }: {
   t: AppModel["t"]["value"]; kind: DefinitionKind;
   resource: { value: ReadonlyMap<string, ShellDefinition> | undefined; loading: boolean; error?: unknown } | undefined;
-  disconnected: boolean; rows?: readonly ListRowSpec[];
+  disconnected: boolean; rows?: readonly ListRowSpec[]; retry?: () => void;
 }): ComponentProps<typeof Section> {
   const definitions = resource?.value;
   return { t, subject: kind, spec: { title: t(kind === "schedule" ? "schedule.heading" : "service.heading"),
-    rows, state: readSubjectState(resource, disconnected, definitions?.size === 0),
+    rows, state: readSubjectState(resource, disconnected, definitions?.size === 0), retry: sectionRetry(retry, disconnected),
     count: countFact(countFromCut({ loaded: definitions !== undefined, complete: true }, definitions?.size ?? 0)) } };
 }

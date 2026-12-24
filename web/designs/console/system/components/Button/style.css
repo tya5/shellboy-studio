@@ -8,6 +8,8 @@
 .btn-ghost:hover,.btn-ghost:focus-visible,.btn-ghost[aria-haspopup][aria-expanded=true]{background:var(--hover)}
 .btn-ghost:is(:disabled,[aria-disabled="true"]){background:transparent}
 .btn-ghost.btn-icon .i{color:var(--muted)}
+.btn.btn-retry{gap:var(--space-4);color:var(--accent)}
+.btn.btn-retry:is(:disabled,[aria-disabled="true"]){color:var(--muted)}
 @container app (max-width:899px){
   .btn-icon{width:var(--size-touch);min-height:var(--size-touch)}
 }

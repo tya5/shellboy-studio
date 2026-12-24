@@ -122,6 +122,8 @@ export interface ThreadHandle extends Handle {
   readonly workBodies: ReadonlySignal<ReadonlyMap<string, string>>;
   readonly panelReads: ThreadPanelReads;
   setWorkActive(active: boolean): void;
+  /** Reads Work or a definition list again after a failed read: its Section's Retry (#603). */
+  retryRead(kind: "work" | DefinitionKind): void;
   readonly definitions: Readonly<Record<DefinitionKind, ReadonlySignal<Resource<ReadonlyMap<string, ShellDefinition>>>>>;
   observeDefinitions(): () => void;
   readonly preview: ReadonlySignal<Preview>;
@@ -974,7 +976,7 @@ export class ShellboyData {
   }
 
   /** An inspector lease shares the existing bounded Thread entry without consuming its live tail. */
-  observeThread(context: ThreadContext): Outcome<Pick<ThreadHandle, "context" | "threadId" | "detail" | "savedSettings" | "captureSavedSettings" | "work" | "workBodies" | "definitions" | "observeDefinitions" | "panelReads" | "setWorkActive" | "close">> {
+  observeThread(context: ThreadContext): Outcome<Pick<ThreadHandle, "context" | "threadId" | "detail" | "savedSettings" | "captureSavedSettings" | "work" | "workBodies" | "definitions" | "observeDefinitions" | "panelReads" | "setWorkActive" | "retryRead" | "close">> {
     return this.binding.thread(context, thread => this.openBoundThread(thread),
       (): Outcome<never> => ({ ok: false, error: { kind: "not_applied", message: "Thread belongs to a different owner context" } }));
   }
@@ -1073,6 +1075,9 @@ export class ShellboyData {
       work: e.work,
       workBodies: e.workBodies,
       setWorkActive,
+      retryRead: (kind: "work" | DefinitionKind) => {
+        if (!closed && readable()) void this.refresher.requestFresh(`${kind}:${threadId}`);
+      },
       definitions: e.definitions,
       observeDefinitions: () => {
         if (closed) return () => {};

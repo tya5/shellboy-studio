@@ -24,7 +24,7 @@ it.each(["service", "schedule"] as const)("renders accepted %s facts without cal
     t: signal(t), lang: signal("ja" as const), connection: signal("connected" as const),
     handle: { value: { threadId: "lead", definitions: {
       service: computed(() => observation.value.definitions.service), schedule: computed(() => observation.value.definitions.schedule),
-    } } },
+    }, retryRead: () => {} } },
     definitionActionReason: () => "activity.actionRefused" as const, runDefinitionAction: async () => ({ ok: false, refused: true } as const),
   };
   const root = document.createElement("div");

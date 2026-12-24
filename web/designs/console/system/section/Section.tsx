@@ -285,6 +285,12 @@ export function Section({ spec, t, subject, clock, blockedActions, continuationB
   const pagingAnnouncement = state === "ready" && !capped && !!continuationBlocker && more && !more.owner;
   const status = state === "ready" ? (!pagingAnnouncement && more?.pending && !more.owner ? t(stateLabel.loading) : undefined)
     : state === "empty" ? undefined : t(stateLabel[state]);
+  const statusLine = <p class="section-status" role="status" data-section-slot="status">{status}</p>;
+  // Retry sits at the trailing end of its status line, in its own column, so nothing below moves when a read fails or
+  // recovers (Studio issue 603). The status text and its reading order stay as they are.
+  const retry = spec.retry && (state === "stale" || state === "failed") ? <Button variant="retry" class="section-status-retry" data-section-slot="retry"
+    aria-disabled={spec.retry.blockedBy === "connection" || undefined} blockedBy={spec.retry.blockedBy === "connection" ? connectionStatus : undefined}
+    onClick={spec.retry.run}>{t("action.retry")}</Button> : undefined;
   const continuation = more && (state === "ready" || state === "stale") ? <div data-section-slot="continuation-lane"><Button variant="list-action" data-section-slot="continuation" aria-busy={more.pending || undefined} disabled={more.pending || more.blocked !== undefined}
     blockedBy={more.blocked === "unavailable" ? connectionStatus : continuationBlocker} disabledReason={more.blocked === "busy" ? t("common.loadingRows") : undefined} onClick={more.open}>
     {more.retry ? t("action.retry") : more.hidden === "unknown" ? more.owner ? t("owners.moreNamed", { owner: more.owner }) : t("section.showMore") : showAll(more.hidden)}
@@ -308,7 +314,7 @@ export function Section({ spec, t, subject, clock, blockedActions, continuationB
       <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count} locale={language} /></Heading></div><span class="section-action-lane" data-section-slot="action-lane">{action}</span></div>
     <div data-section-body="" data-reserved-control={list?.some(row => row.control) || undefined}>
       {pagingAnnouncement && <p class="section-status section-status-hidden" role="status" data-section-slot="status">{more.pending ? t(stateLabel.loading) : null}</p>}
-      {status && <p class="section-status" role="status" data-section-slot="status">{status}</p>}
+      {status && (retry ? <div class="section-status-line" data-section-slot="status-line">{statusLine}{retry}</div> : statusLine)}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
       {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock, connectionStatus)} sectionFamily="list" />)}
       {values?.map(row => row.family === "list" ? null : <dl key={row.id} class="section-value-row" data-row-family={row.family} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>

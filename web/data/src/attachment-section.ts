@@ -18,5 +18,7 @@ export class AttachmentSection {
   }
 
   more(): void { this.pages.more(); }
+  /** Reads the list again after a failed read: its Section's Retry (#603). */
+  refresh(): void { void this.pages.refresh(); }
   close(): void { this.pages.close(); }
 }
