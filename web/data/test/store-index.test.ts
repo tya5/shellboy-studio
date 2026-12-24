@@ -92,8 +92,8 @@ describe("Index value transitions", () => {
     expect(admitsRow(4, recent, undefined)).toBe(true);
     const observations = new Map([["a", recent]]);
     const items = [row("a", "late"), row("b"), row("unsolicited")];
-    expect(exactFacts(["a", "b", "c"], { items, next_cursor: "more" }, old, observations).facts).toEqual([["b", row("b")]]);
-    expect(exactFacts(["a", "b", "c"], { items }, old, observations).facts).toEqual([["b", row("b")], ["c", undefined]]);
+    expect(exactFacts(["a", "b", "c"], { items, next_cursor: "more" }, id => admitsRow(old.generation, observations.get(id), old)).facts).toEqual([["b", row("b")]]);
+    expect(exactFacts(["a", "b", "c"], { items }, id => admitsRow(old.generation, observations.get(id), old)).facts).toEqual([["b", row("b")], ["c", undefined]]);
   });
 
 });

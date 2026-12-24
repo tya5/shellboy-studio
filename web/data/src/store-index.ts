@@ -158,9 +158,10 @@ export function settleDisplayedObservation(cut: IndexValue, id: string, observat
 export type PendingMember = { row?: ThreadSummary; exact?: ExactReceipt; observation?: CutObservation | { kind: "page" } };
 export type PendingCut = ReadonlyMap<string, PendingMember>;
 
-export function observeCut(members: PendingCut, id: string, exact: ExactReceipt, observation: NonNullable<PendingMember["observation"]>) {
+export function observeCut(members: PendingCut, id: string, exact: ExactReceipt, observation: NonNullable<PendingMember["observation"]>,
+  admits = (prior: ExactReceipt | undefined, next: ExactReceipt) => admitsRow(next.generation, prior, next)) {
   const prior = members.get(id);
-  if (!admitsRow(exact.generation, prior?.exact, exact)) return undefined;
+  if (!admits(prior?.exact, exact)) return undefined;
   return { ...prior, exact, observation };
 }
 
@@ -178,11 +179,7 @@ export function qualifiedRows(members: PendingCut) {
 
 export type RowFence = { instance: string; seq: number };
 type RowOrder = { generation: number; sequence: number };
-/**
- * `image`: the receipt of a summary image. A list read in flight does not take it as an exact observation of
- * its page row, which has no position to compare with (Studio issue 593).
- */
-export type ExactReceipt = RowOrder & { image?: boolean; fence?: { epoch: number; cursor: string } };
+export type ExactReceipt = RowOrder & { fence?: { epoch: number; cursor: string } };
 export type RowProof = RowOrder & { fence?: RowFence };
 export function admitsRow(generation: number, prior: RowOrder | undefined, next: RowOrder | undefined): boolean {
   return prior?.generation !== generation || (next !== undefined && prior.sequence <= next.sequence);
@@ -195,9 +192,9 @@ export function admitsDisplayRow(generation: number, prior: RowProof | undefined
   return admitsRow(generation, prior, next);
 }
 
-export function exactFacts(ids: readonly string[], page: Page<ThreadSummary>, exact: ExactReceipt,
-  observations: ReadonlyMap<string, ExactReceipt | undefined>) {
-  const eligible = ids.filter(id => admitsRow(exact.generation, observations.get(id), exact));
+/** The rows a read by ID returned for the keys `admits` lets it decide; a key missing from a complete page is absent. */
+export function exactFacts(ids: readonly string[], page: Page<ThreadSummary>, admits: (id: string) => boolean) {
+  const eligible = ids.filter(admits);
   const requested = new Set(eligible);
   const accepted = page.items.filter(row => requested.has(row.thread_id));
   const returned = new Map(accepted.map(row => [row.thread_id, row]));
