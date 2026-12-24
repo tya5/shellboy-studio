@@ -75,7 +75,6 @@ interface ListPages {
 
 type HintKind = "owner" | "data";
 
-/** A computed of `read` that keeps its last array while the rows are equal. */
 /** `owner-replaced`: a new instance of the same data directory; `owner-moved`: another data directory (Studio issue 590). */
 export type PageTransport = "unavailable" | "available" | "owner-replaced" | "owner-moved";
 export interface HintWatch extends Handle { cool(): void }
