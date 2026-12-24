@@ -1209,7 +1209,9 @@ export class Operations {
     if (!found.ok) return { ...found, operationId };
     const receipt = found.value;
     const saved = receipt.outcome;
-    if (receipt.current_instance && !receipt.result_uncertain && !receipt.result_expired
+    // A saved outcome is the same proof whichever instance wrote it: Core replays it on any later instance
+    // (`current_instance` only compares instances), so a send, fork or rewind settles over a restart (Studio #613).
+    if (!receipt.result_uncertain && !receipt.result_expired
       && receipt.replay_policy === "return_saved_outcome" && isObject(saved)) {
       if (receipt.state === "completed" && saved.error == null && Object.hasOwn(saved, "result")) {
         return { ...outcomeDecoder(decode)(saved.result), operationId };
