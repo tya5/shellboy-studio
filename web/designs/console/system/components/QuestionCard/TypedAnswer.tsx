@@ -1,5 +1,5 @@
 import { Fragment, type ComponentChildren } from "preact";
-import { useId, useState } from "preact/hooks";
+import { useId, useRef, useState } from "preact/hooks";
 import { type AnswerSchema, type AnswerValue, type TypedReply } from "../../../../../data/src/typed-answer";
 import { Button } from "../Button";
 import { Check } from "../Check";
@@ -65,20 +65,34 @@ const dateTimeField = {
   },
 };
 
-export function TypedAnswer({ schema, error, pointer, busy, disabledReason, blockedBy, labels, onReply, extra }: {
+export function TypedAnswer({ schema, error, pointer, busy, disabledReason, blockedBy, labels, onReply, extra, draft: held, onDraft, refusal }: {
   schema: AnswerSchema; error?: string | undefined; pointer?: string | undefined; busy?: boolean | undefined; disabledReason?: string | undefined; blockedBy?: string | undefined;
+  /** The question's draft, held by the caller so it outlives this form (Studio issue 602); without it the form keeps its own. */
+  draft?: ReadonlyMap<string, unknown> | undefined; onDraft?: ((fields: ReadonlyMap<string, unknown>) => boolean) | undefined;
+  /** The line of a refused edit, shown above the actions. */
+  refusal?: ComponentChildren;
   labels: { submit: string; decline: string; number: string; dateTimeRepresentation: string; dateTimeGap: string; dateTimeOverlap: string; occurrence: (order: "first" | "second", offset: string) => string; guidance: (required: boolean, min?: number, max?: number) => string }; onReply: (value: TypedReply) => void; extra?: ComponentChildren;
 }) {
-  const [draft, setDraft] = useState<Map<string, DraftValue>>(() => new Map(Object.entries(schema.properties).flatMap(([key, property]) =>
+  const [own, setOwn] = useState<ReadonlyMap<string, DraftValue>>(() => new Map(Object.entries(schema.properties).flatMap(([key, property]) =>
     property.default !== undefined ? [[key, property.default] as const] : [])));
+  const draft = (onDraft && held ? held : own) as ReadonlyMap<string, DraftValue>;
+  // Edits between two renders build on each other, not on the draft of the last render.
+  const latest = useRef(draft);
+  latest.current = draft;
   const [localError, setLocalError] = useState<{ key: string; kind: "number" | "dateTimeRepresentation" | "dateTimeGap" | "dateTimeOverlap" }>();
+  /** False when the caller refused the edit: the form keeps the draft it had. */
   const set = (key: string, value: DraftValue | undefined) => {
-    setDraft(previous => { const next = new Map(previous); if (value === undefined) next.delete(key); else next.set(key, value); return next; });
+    const next = new Map(latest.current);
+    if (value === undefined) next.delete(key); else next.set(key, value);
+    if (onDraft) { if (!onDraft(next)) return false; } else setOwn(next);
+    latest.current = next;
     if (localError?.key === key) setLocalError(undefined);
+    return true;
   };
   const keys = Object.keys(schema.properties);
   const matches = (key: string) => pointer === fieldPointer(key) || pointer?.startsWith(`${fieldPointer(key)}/`);
-  // Native controls project the constraints; Core supplies the authoritative verdict.
+  // Native controls project the constraints; Core supplies the authoritative verdict. `busy` blocks Submit and Decline
+  // only: the fields stay editable, as the free-text box does, so a disconnect never takes the focus away (Studio issue 602).
   return <form class="question-answer-form" noValidate onSubmit={event => {
     event.preventDefault();
     if (busy) return;
@@ -126,42 +140,44 @@ export function TypedAnswer({ schema, error, pointer, busy, disabledReason, bloc
       const required = schema.required?.includes(key) === true;
       const value = draft.get(key);
       if (property.type === "boolean") return <Group key={key} label={label} help={help} error={fieldError} guidance={labels.guidance(required)}>
-        <Check checked={value === true} disabled={busy} onChange={checked => set(key, checked)}>{label}</Check>
+        <Check checked={value === true} onChange={checked => set(key, checked)}>{label}</Check>
       </Group>;
       if (property.type === "array") {
         const selected = Array.isArray(value) ? value : [];
         return <Group key={key} label={label} help={help} error={fieldError} guidance={labels.guidance(required, property.minItems, property.maxItems)}>
-          {property.items.anyOf.map(choice => <Check key={choice.const} checked={selected.includes(choice.const)} disabled={busy} onChange={checked => set(key, checked ? [...selected, choice.const] : selected.filter(value => value !== choice.const))}>{choice.title}</Check>)}
+          {property.items.anyOf.map(choice => <Check key={choice.const} checked={selected.includes(choice.const)} onChange={checked => set(key, checked ? [...selected, choice.const] : selected.filter(value => value !== choice.const))}>{choice.title}</Check>)}
         </Group>;
       }
       if (property.type === "string" && property.oneOf) return <Group key={key} label={label} help={help} error={fieldError} guidance={labels.guidance(required)}>
-        <ChoiceList label={label} choices={property.oneOf.map(choice => ({ value: choice.const, label: choice.title }))} value={typeof value === "string" ? value : undefined} onChange={choice => set(key, choice)} required={required} disabled={busy} />
+        <ChoiceList label={label} choices={property.oneOf.map(choice => ({ value: choice.const, label: choice.title }))} value={typeof value === "string" ? value : undefined} onChange={choice => set(key, choice)} required={required} />
       </Group>;
       const numeric = property.type === "number" || property.type === "integer";
       const format = property.type === "string" ? property.format : undefined;
       const overlap = isDateTimeEdit(value) && value.kind === "overlap" ? value : undefined;
+      const uncontrolled = numeric ? typeof value === "number" || typeof value === "string" ? value : ""
+        : format === "date-time" ? isDateTimeEdit(value) ? value.localDateTime : dateTimeField.displayDefault(typeof value === "string" ? value : property.default) : undefined;
       return <Fragment key={key}>
-        <Field label={label} help={help} error={localError?.key === key && localError.kind === "dateTimeOverlap" ? undefined : fieldError} disabled={busy} required={required}
+        <Field label={label} help={help} error={localError?.key === key && localError.kind === "dateTimeOverlap" ? undefined : fieldError} required={required}
         type={numeric ? "number" : format === "uri" ? "url" : format === "date-time" ? "datetime-local" : format ?? "text"}
-        {...(numeric ? { name: inputName(key), defaultValue: typeof value === "number" ? value : "" }
-          : format === "date-time" ? { name: inputName(key), defaultValue: dateTimeField.displayDefault(property.default) }
-          : { value: typeof value === "string" ? value : "" })}
+        {...(uncontrolled !== undefined ? { name: inputName(key), defaultValue: uncontrolled } : { value: typeof value === "string" ? value : "" })}
         min={numeric ? property.minimum : undefined} max={numeric ? property.maximum : undefined}
         step={numeric ? property.type === "integer" ? 1 : "any" : format === "date-time" ? "any" : undefined}
         minLength={property.type === "string" ? property.minLength : undefined} maxLength={property.type === "string" ? property.maxLength : undefined}
         onInput={event => {
-          if (numeric) { if (localError?.key === key) setLocalError(undefined); return; }
-          const next = event.currentTarget.value;
-          if (format === "date-time") set(key, dateTimeField.edit(next));
-          else set(key, next);
+          const input = event.currentTarget, next = input.value;
+          // A number's draft is the text typed so far; Submit reads and checks the field itself.
+          const accepted = numeric ? set(key, next === "" ? undefined : next) : set(key, format === "date-time" ? dateTimeField.edit(next) : next);
+          // A field the form does not control goes back by hand; a controlled one renders again from the draft.
+          if (!accepted && uncontrolled !== undefined) input.value = String(uncontrolled);
         }} />
         {overlap ? <Group label={label} guidance={labels.dateTimeOverlap} error={localError?.key === key && localError.kind === "dateTimeOverlap" ? labels.guidance(true) : undefined}>
-          <ChoiceList label={labels.dateTimeOverlap} required disabled={busy} value={overlap.selected}
+          <ChoiceList label={labels.dateTimeOverlap} required value={overlap.selected}
             choices={overlap.options.map(({ value, offset }, index) => ({ value, label: labels.occurrence(index === 0 ? "first" : "second", offset) }))}
             onChange={selected => set(key, { ...overlap, selected })} />
         </Group> : null}
       </Fragment>;
     })}
+    {refusal}
     {error && !keys.some(matches) ? <div role="alert">{error}</div> : null}
     <div class="acts">{extra}<Button variant="ghost" aria-disabled={busy || undefined} disabledReason={disabledReason} blockedBy={blockedBy} reasonSlot onClick={() => onReply({ action: "decline" })}>{labels.decline}</Button>
       <Button type="submit" variant="primary" aria-disabled={busy || undefined} disabledReason={disabledReason} blockedBy={blockedBy} reasonSlot>{labels.submit}</Button></div>

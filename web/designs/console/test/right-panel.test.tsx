@@ -328,6 +328,10 @@ it.each(['pending', 'replied', 'different-recipient', 'retired', 'later-complete
   });
   await act(() => [...f.host.querySelectorAll<HTMLButtonElement>('.inbox button')].find(b => b.textContent?.trim() === f.model.t.value('inbox.answerResume'))!.click());
   const reply = await answer;
+  // The owner holds the answer; the question waits for the read the reply starts, and its own read closes it (Studio
+  // issue 602).
+  f.db.replies = f.db.replies.filter(row => row.message_id !== target.message_id);
+  f.db.messages[target.message_id] = { message_id: target.message_id, thread_id: 'lead', delivery_status: 'applied', named_recipient: 'human', expect_reply: true, reply: { state: 'replied', node_id: 'settled-answer' } };
   const settled = domPublication(f.host, () => !f.host.querySelector('.inbox textarea'));
   try {
    await act(async () => f.t.ok(reply.id, { message_id: 'settled-answer', reply_to: target.message_id }));
@@ -341,7 +345,8 @@ it.each(['pending', 'replied', 'different-recipient', 'retired', 'later-complete
    f.model.applyRoute({ view: 'inbox', messageId: target.message_id });
   });
   expect(f.host.querySelector('.inbox textarea')).toBeNull();
-  expect(f.host.querySelector('.qdetail [role="status"]')?.textContent).toBe(f.model.t.value('panel.partial'));
+  // Its own read proved it closed, as a definite answer to the handed-off read does.
+  expect(f.host.querySelector('.qdetail [role="status"]')?.textContent).toBe(f.model.t.value('panel.requestUnavailable'));
  } finally { f.model.dispose(); }
 });
 

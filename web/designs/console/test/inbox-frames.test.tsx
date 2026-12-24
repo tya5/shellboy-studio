@@ -7,8 +7,9 @@ import { summary } from "../../../data/test/harness";
 import { projectThread } from "../../../ui-core/src/threads";
 import { formatRoute, parseRoute } from "../../../ui-core/src/route";
 import { translator } from "../../../ui-core/src/i18n";
-import { InboxView, runInboxAction, type InboxViewState } from "../screens/Inbox";
-import { inboxAges, transitionInbox as transition, type InboxState } from "../screens/inbox-state";
+import { InboxView, type InboxViewState } from "../screens/Inbox";
+import { dispatchInboxAction, inboxAges, transitionInbox as transition, type InboxState } from "../screens/inbox-state";
+import { CONNECTION_STATUS_ID } from "../screens/AppConnection";
 
 const owner = scopeOf({ state: "unknown" });
 const step = (state: InboxState, event: Parameters<typeof transition>[3]) => transition(state, owner, "/owner-a", event);
@@ -16,8 +17,8 @@ const t = translator("en");
 const question = { id: "question", threadId: "lead", question: "Synthetic question", askedAt: undefined, recipient: "human", sender: undefined };
 const empty: InboxViewState = {
   t, rows: new Map(), directory: { items: [], loading: false, loaded: true, complete: true },
-  human: { items: [], loaded: true, loading: false, error: undefined, canAct: true, connected: true, hasMore: false, loadingMore: false, canRetry: true, count: { count: 0, exact: true } },
-  groups: [], held: [], canCancel: true, canDiscard: true, canRecover: true, local: {}, ages: new Map(),
+  human: { items: [], loaded: true, loading: false, error: undefined, canAct: true, connected: true, hasMore: false, moreBlocked: undefined, loadingMore: false, canRetry: true, count: { count: 0, exact: true } },
+  groups: [], drafts: new Map(), actions: new Map(), editDraft: undefined, canCancel: true, canRetryHandoff: true, local: {}, ages: new Map(),
 };
 /** The You facts over one accepted cut: the count is the cut's (model.pendingCount), exact only when the cut is complete. */
 const humanPage = (items: InboxViewState["human"]["items"], complete = true) => ({ ...empty.human, items, count: { count: items.length, exact: complete } });
@@ -53,12 +54,24 @@ it("renders human facts without a directory row, keeps a draft on refresh, and e
   act(() => button(root, t("inbox.more"))?.click());
   act(() => button(root, t("work.cancel"))?.click());
   expect(onIntent.mock.calls).toEqual([[{ type: "moreHuman" }], [{ type: "cancel", id: question.id }]]);
-  draw({ ...view, human: { ...view.human, loading: true, loadingMore: true } }, onIntent);
+  draw({ ...view, human: { ...view.human, loading: true, moreBlocked: "busy", loadingMore: true } }, onIntent);
   const more = button(root, t("inbox.more"))!;
   expect(root.querySelector("textarea")?.value).toBe("half-written");
   expect(more.getAttribute("aria-disabled")).toBe("true");
   expect(document.getElementById(more.getAttribute("aria-describedby")!)?.textContent).toBe(t("inbox.loadingQuestions"));
   act(() => more.click());
+  expect(onIntent).toHaveBeenCalledTimes(2);
+  // A reread the person did not ask for blocks Show more with no caption, so nothing below it moves (Studio issue 602).
+  draw({ ...view, human: { ...view.human, moreBlocked: "busy", loadingMore: false } }, onIntent);
+  const rereading = button(root, t("inbox.more"))!;
+  expect([rereading.getAttribute("aria-disabled"), rereading.disabled, rereading.hasAttribute("aria-describedby"), root.textContent?.includes(t("inbox.loadingQuestions"))]).toEqual(["true", false, false, false]);
+  act(() => rereading.click());
+  expect(onIntent).toHaveBeenCalledTimes(2);
+  // A lost connection keeps Show more in its place, with no caption, described by the status bar's connection status.
+  draw({ ...view, human: { ...view.human, moreBlocked: "unavailable" } }, onIntent);
+  const offline = button(root, t("inbox.more"))!;
+  expect([offline.getAttribute("aria-disabled"), offline.getAttribute("aria-describedby")]).toEqual(["true", CONNECTION_STATUS_ID]);
+  act(() => offline.click());
   expect(onIntent).toHaveBeenCalledTimes(2);
   draw({ ...empty, human: { ...humanPage([], false), error } }, onIntent);
   expect(root.textContent).not.toContain(question.question);
@@ -80,23 +93,69 @@ it("keeps named questions read-only and emits only the selected continuation", (
   expect(onIntent.mock.calls).toEqual([[{ type: "moreGroup", name: "reviewer" }], [{ type: "moreRecipients" }]]);
 });
 
-it("explains why recovery controls are blocked and only offers Discard for a discardable attempt", () => {
+// Studio issue 602: the list's Retry keeps its place over a lost connection, named by the status bar's connection status.
+it("blocks the list Retry on a lost connection", () => {
   const onIntent = vi.fn();
-  const pending = step({}, { type: "start", action: { type: "recover", id: question.id, withdraw: false } });
-  const root = draw({ ...empty, local: pending, held: [
-    { id: question.id, question: question.question, action: "answer", text: "Draft", discardable: false, choice: "restart" },
-    { id: "settled", question: "Other question", action: "withdraw", text: undefined, discardable: true, choice: undefined },
-  ] }, onIntent);
-  const retry = button(root, t("branches.tryAgain"))!;
-  const discard = button(root, t("composer.discard"))!;
-  expect(discard.closest("[role=status]")?.textContent).toContain("Other question");
-  expect(root.textContent).toContain("Draft");
-  for (const control of [retry, discard]) {
-    expect(control.getAttribute("aria-disabled")).toBe("true");
-    expect(document.getElementById(control.getAttribute("aria-describedby")!)?.textContent).toBe(t("inbox.recovering"));
-    act(() => control.click());
+  const root = draw({ ...empty, human: { ...empty.human, connected: false, error } }, onIntent);
+  const retry = button(root, t("action.retry"))!;
+  expect([retry.getAttribute("aria-disabled"), retry.getAttribute("aria-describedby")]).toEqual(["true", CONNECTION_STATUS_ID]);
+  act(() => retry.click());
+  expect(onIntent).not.toHaveBeenCalled();
+  draw({ ...empty, human: { ...empty.human, error } }, onIntent);
+  expect(button(root, t("action.retry"))!.hasAttribute("aria-disabled")).toBe(false);
+});
+
+// Studio issue 602: the answer is the question's draft. A send, and the wait for the read after its reply, block the
+// actions, never the editing; a failure shows under the same draft; there is no held answer, no Try again and no Discard.
+it.each([["sending", { sending: "answer" as const }], ["waiting", { waiting: true as const }]] as const)(
+  "shows the question's draft, blocks only its actions while %s, and shows a failure under the same draft", (_, blocking) => {
+  const onIntent = vi.fn(), editDraft = vi.fn(() => true);
+  const view = { ...empty, human: humanPage([question]), local: visible({}, question.id), editDraft, drafts: new Map([[question.id, { text: "kept draft" }]]) };
+  const root = draw({ ...view, actions: new Map([[question.id, blocking]]) }, onIntent);
+  const box = root.querySelector("textarea")!;
+  expect([box.value, box.disabled]).toEqual(["kept draft", false]);
+  act(() => { box.value = "kept draft, changed"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(editDraft.mock.calls).toEqual([[question.id, { text: "kept draft, changed" }]]);
+  for (const label of [t("inbox.answerResume"), t("work.cancel")]) {
+    expect(button(root, label)!.getAttribute("aria-disabled")).toBe("true");
+    expect(root.textContent).toContain(t("activity.actionPending"));
+    act(() => button(root, label)!.click());
   }
   expect(onIntent).not.toHaveBeenCalled();
+  const failed = { kind: "unconfirmed", message: "Synthetic unknown outcome" } as const;
+  draw({ ...view, actions: new Map([[question.id, { failure: { action: "answer" as const, error: failed } }]]) }, onIntent);
+  expect(root.querySelector("textarea")).toBe(box);
+  expect(box.value).toBe("kept draft");
+  expect(root.querySelector('.q [role="alert"]')?.textContent).toBe(t("inbox.answerFailed", { message: failed.message }));
+  expect(button(root, t("inbox.answerResume"))!.hasAttribute("aria-disabled")).toBe(false);
+  for (const gone of [t("branches.tryAgain"), t("composer.discard"), t("composer.checkReceipt")]) expect(button(root, gone)).toBeUndefined();
+});
+
+// Decision bdb68b95: an edit refused at the drafts' bound leaves the box as it was, with the line on that card until an
+// edit is accepted.
+it("keeps the box as it was when the drafts' bound refuses an edit, with the line on its card until one is accepted", () => {
+  let room = false;
+  const editDraft = vi.fn(() => room);
+  const root = draw({ ...empty, human: humanPage([question]), local: visible({}, question.id), editDraft, drafts: new Map() });
+  const box = root.querySelector("textarea")!;
+  act(() => { box.value = "a"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(box.value).toBe("");
+  expect(root.querySelector(".q")!.textContent).toContain(t("inbox.draftCapacity"));
+  room = true;
+  act(() => { box.value = "a"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(root.textContent).not.toContain(t("inbox.draftCapacity"));
+});
+
+it("keeps typed fields as they were when the drafts' bound refuses an edit", () => {
+  const typed = { ...question, answerSchema: { type: "object" as const, properties: { amount: { type: "number" as const }, ok: { type: "boolean" as const }, name: { type: "string" as const } } } };
+  const root = draw({ ...empty, human: humanPage([typed]), local: visible({}, typed.id), editDraft: () => false, drafts: new Map() });
+  const form = root.querySelector("form")!;
+  const edit = (input: HTMLInputElement, value: string) => act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  const amount = form.querySelector<HTMLInputElement>("input[type=number]")!, name = form.querySelector<HTMLInputElement>("input[type=text]")!;
+  edit(amount, "4"); edit(name, "x");
+  act(() => form.querySelector<HTMLInputElement>("input[type=checkbox]")!.click());
+  expect([amount.value, name.value, form.querySelector<HTMLInputElement>("input[type=checkbox]")!.checked]).toEqual(["", "", false]);
+  expect(root.querySelector(".q")!.textContent).toContain(t("inbox.draftCapacity"));
 });
 
 it("prefers a picked question, keeps the displayed fallback across reordering, and restores the pick when it returns", () => {
@@ -107,46 +166,24 @@ it("prefers a picked question, keeps the displayed fallback across reordering, a
   expect(visible(fallback, "a", "b", "c").current).toBe("b");
 });
 
-it("publishes refusal only for the active mutation and does not remove a question on an acknowledged cancel", () => {
-  const initial = visible({}, question.id);
-  const cancel = { type: "cancel", id: question.id } as const;
-  const old = step(initial, { type: "start", action: cancel });
-  const replacement = scopeOf({ state: "unknown" });
-  const inReplacement = transition(old, replacement, "/owner-a", { type: "visible", ids: [question.id] });
-  expect(inReplacement.request).toBeUndefined();
-  const current = transition(old, replacement, "/owner-a", { type: "start", action: cancel });
-  const stale = transition(current, replacement, "/owner-a", { type: "result", request: old.request!, result: { ok: false, error } });
-  expect(stale.failure).toBeUndefined();
-  const refused = transition(stale, replacement, "/owner-a", { type: "result", request: current.request!, result: { ok: false, error } });
-  expect(refused.failure).toMatchObject({ id: question.id, kind: "work.cancelFailed", error });
-  expect(refused.request).toBeUndefined();
-  expect(step(refused, { type: "visible", ids: [question.id] }).failure).toBeUndefined();
-  const ready = transition(refused, replacement, "/owner-a", { type: "visible", ids: [question.id] });
-  const retried = transition(ready, replacement, "/owner-a", { type: "start", action: cancel });
-  expect(transition(retried, replacement, "/owner-a", { type: "result", request: retried.request!, result: { ok: true, value: undefined } }).current).toBe(question.id);
-});
-
-
 it("keeps the pick and the question being answered over an owner change and starts over only for another data directory (Studio issue 590)", () => {
   const picked = visible(step({}, { type: "pick", id: "b" }), "a", "b");
-  const asking = step(picked, { type: "start", action: { type: "answer", id: "b", input: "typed" } });
-  const disconnected = transition(asking, scopeOf({ state: "unknown" }), "/owner-a", { type: "visible", ids: ["a", "b"] });
-  expect(disconnected).toMatchObject({ picked: "b", current: "b", request: undefined, failure: undefined });
+  const disconnected = transition(picked, scopeOf({ state: "unknown" }), "/owner-a", { type: "visible", ids: ["a", "b"] });
+  expect(disconnected).toMatchObject({ picked: "b", current: "b" });
   const moved = transition(disconnected, owner, "/owner-b", { type: "visible", ids: ["c", "b"] });
   expect(moved.picked).toBeUndefined();
   expect(moved.current).toBe("c");
 });
 
 it("dispatches the selected Cancel from the real view to the pending command sink", () => {
-  const sink = { answer: vi.fn(), cancel: vi.fn(), recover: vi.fn() };
-  let local = visible({}, question.id);
+  const sink = { answer: vi.fn(), cancel: vi.fn() };
+  const local = visible({}, question.id);
   const root = draw({ ...empty, human: humanPage([question]), local }, vi.fn(intent => {
-    if (intent.type === "cancel") void runInboxAction(intent, sink, () => local, next => { local = next; }, () => ({ owner, directory: "/owner-a" }));
+    if (intent.type === "cancel") void dispatchInboxAction(sink, intent);
   }));
   act(() => button(root, t("work.cancel"))?.click());
   expect(sink.cancel.mock.calls).toEqual([[question.id]]);
   expect(sink.answer).not.toHaveBeenCalled();
-  expect(sink.recover).not.toHaveBeenCalled();
 });
 
 
@@ -169,11 +206,11 @@ it("shows the legacy Thread's lower-bound count without inventing an age", () =>
 });
 
 it("dispatches a text answer for the selected question from the real view", () => {
-  const sink = { answer: vi.fn(), cancel: vi.fn(), recover: vi.fn() };
+  const sink = { answer: vi.fn(), cancel: vi.fn() };
   const other = { ...question, id: "other", question: "Other question" };
-  let local = visible({}, question.id, other.id);
+  const local = visible({}, question.id, other.id);
   const root = draw({ ...empty, human: humanPage([question, other]), local }, vi.fn(intent => {
-    if (intent.type === "answer") void runInboxAction(intent, sink, () => local, next => { local = next; }, () => ({ owner, directory: "/owner-a" }));
+    if (intent.type === "answer") void dispatchInboxAction(sink, intent);
   }));
   expect(root.querySelectorAll(".qitem")).toHaveLength(2);
   expect(root.querySelector(".question-card-text")?.textContent).toBe(question.question);
@@ -235,4 +272,48 @@ it("keeps an exact Inbox target unresolved across paging, then uses the existing
   draw({ ...empty, human: humanPage([question]), local: page([question.id], "unavailable") }, onIntent);
   expect(root.querySelector(".qdetail [role=status]")?.textContent).toBe(t("panel.requestUnavailable"));
   expect(root.querySelector(".qdetail textarea")).toBeNull();
+});
+
+// Studio issue 602: a failed reread of the handed-off question is shown on that question, with Retry, after its card;
+// it blocks that question only, and the card is busy only while its read runs.
+it("shows a failed handed-off question read on that question, with Retry, and blocks only that question", () => {
+  const onIntent = vi.fn();
+  const far = { ...question, id: "far", question: "Question far" };
+  const item = { id: far.id, threadId: far.threadId, question: far.question, askedAt: undefined };
+  const base = { ...empty, human: humanPage([question]), target: far };
+  const reading = { ...base, exact: { id: far.id, item, unconfirmed: true as const, reading: true as const }, local: { current: far.id } };
+  const root = draw(reading, onIntent);
+  const box = root.querySelector("textarea")!;
+  act(() => { box.value = "half-written"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+  const answer = () => button(root, t("inbox.answerResume"))!;
+  const card = () => root.querySelector(".qdetail section.q")!;
+  expect(card().getAttribute("aria-busy")).toBe("true");
+  expect(answer().getAttribute("aria-disabled")).toBe("true");
+  expect(button(root, t("work.cancel"))!.getAttribute("aria-disabled")).toBe("true");
+  expect(root.querySelector(".qlist [aria-busy]")).toBeNull();
+  draw({ ...reading, exact: { id: far.id, item, unconfirmed: true, error } }, onIntent);
+  expect(card().hasAttribute("aria-busy")).toBe(false);
+  const failure = root.querySelector(".qdetail section.q ~ .notice, .qdetail section.q + *");
+  expect(failure?.textContent).toContain(t("inbox.refreshFailed"));
+  expect(answer().getAttribute("aria-disabled")).toBe("true");
+  expect(document.getElementById(answer().getAttribute("aria-describedby")!)?.textContent).toBe(t("inbox.refreshFailed"));
+  act(() => button(failure!, t("action.retry"))!.click());
+  expect(onIntent).toHaveBeenLastCalledWith({ type: "retryHandoff" });
+  // Another question stays answerable.
+  draw({ ...reading, exact: { id: far.id, item, unconfirmed: true, error }, local: { current: question.id } }, onIntent);
+  expect(button(root, t("work.cancel"))!.getAttribute("aria-disabled")).toBeNull();
+  expect(root.textContent).not.toContain(t("inbox.refreshFailed"));
+});
+
+it("keeps the same editor, draft and focus when the list takes over a handed-off question (Studio issue 602)", () => {
+  const far = { ...question, id: "far", question: "Question far" };
+  const item = { id: far.id, threadId: far.threadId, question: far.question, askedAt: undefined };
+  const drafts = new Map([[far.id, { text: "half-written" }]]);
+  const handed = { ...empty, editDraft: () => true, drafts, human: humanPage([question]), target: far, exact: { id: far.id, item }, local: { current: far.id } };
+  const root = draw(handed);
+  const box = root.querySelector("textarea")!;
+  act(() => box.focus());
+  draw({ ...handed, human: humanPage([question, far]), target: undefined, exact: undefined });
+  expect(root.querySelector("textarea")).toBe(box);
+  expect([box.value, document.activeElement === box]).toEqual(["half-written", true]);
 });

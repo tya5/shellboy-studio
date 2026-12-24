@@ -838,17 +838,61 @@ an exact `message.get` must confirm the same asking Thread and request ID,
 the saved `human` recipient, and a pending reply before the editor can open.
 This does not append a row, change coverage, or advance a cursor. A bare route
 carries no handoff and can only resolve against the ordinary accepted page.
-Changing route or owner retires the handoff and cancels its outstanding read.
+Changing route or moving to another data directory retires the handoff and
+cancels its outstanding read. A disconnect or a new owner instance of the same
+data directory only cancels the read: the question and its half-written answer
+stay, and no action on that question is allowed (`questionActable`: the list's
+`canAct` and the question's own confirmation) until the new owner's exact read
+confirms it again (Studio issue 602). Only a definite answer removes a question
+already shown: answered, withdrawn or not found. Any other failure of that read
+keeps the question, its text and the blocked state, and shows the failure with
+Retry after that question's card; it blocks only that question, and the card is
+`aria-busy` only while its read runs. Retry or the next list hint reads it
+again; there is no timer and no own retry. The question's Thread is held with
+the rows of the loaded pages, so its name stays.
+An answer is the draft of its question (Studio issue 602, decisions 8019942866
+and 8027030980). Core saves a reply and delivers it in one transaction, so
+pressing Answer again can never deliver twice; withdraw is the same. A refusal
+does not say the question is closed: `invalid_state` is also Core's "not now"
+(shutting down, or work capacity at `details.phase: "admission"`), next to a
+terminal `reply_state`. HumanInbox holds one draft per question (the text, or
+the typed fields as the form holds them) and nothing else of an answer: no
+attempt ledger, no receipt check, no held answer. A draft leaves only when the
+owner says the question is closed, when the person clears it, or with another
+data directory. An unsent draft is the person's work and is never evicted; at
+`HUMAN_RETAINED` (128) an edit that would start a new draft is refused, the
+editor stays as it was before it, and the card shows `inbox.draftCapacity`
+until an edit is accepted.
+No reply closes a question or frees it. Each question has at most one send in
+flight; after its reply, whatever came back, the question waits: blocked with
+its draft kept and editable, and the failure of that press on its card (none if
+accepted). The reply starts a read with the page run's `replace` (the
+depth-keeping `rereadKept`), which cancels any read that began before it, so
+the next accepted read began after the reply, and it decides. A page that lists
+the question frees it, keeping the failure; a complete page without it, the
+question's own exact read proving it gone, or the owner's terminal named fact
+closes it with its draft. A partial page without it proves nothing: its exact
+read decides. Show more proves only the rows it brings, and a pending fact frees
+nothing. A failed read, a lost connection, a restart, or leaving the list and
+coming back leave the question waiting; coming back reads again if a question
+waits. There is no counter, no timer and no late-result rule.
+The enrolled Inbox follows the same rule, because the remote Core accepts one
+reply per question too: one draft per question, kept while the remote is
+unreachable (the question stays on the screen, blocked; a failed remote wait
+does not rebuild its page run) and when the remote Core restarts under the same
+grant; it goes when the remote's page says the question is closed (a complete
+page no longer holds it, or a terminal named fact), or with another enrollment.
+A reply belongs to the owner and grant it was sent under. Whatever the bridge
+answers (`answered`, `stale`, `refused`, `not_sent`, `unconfirmed`), the
+question waits for the next read, as above; a partial page without it keeps
+its draft off screen until a page lists it or a complete page lacks it.
 A newer accepted complete human list that excludes the request also retires
 it; pending, failed, or partial list reads cannot establish absence.
 
 Answer and Cancel target only accepted human message IDs in the current scope:
 ordinary retained rows or the one verified handoff question.
-The attempt ledger holds at most `HUMAN_RETAINED` (128) outcomes; it refuses a
-new action at the bound rather than discarding an unresolved receipt identity.
-In-flight duplicate actions share the outcome, and unconfirmed retries keep
-their operation ID and, for answers, their exact text. Neither reply nor cancel
-receipts remove rows or trigger another read. Thread-directed duties remain in
+A second press while a send on the same question is in flight sends nothing.
+Neither reply nor cancel results remove rows; the confirmed page does. Thread-directed duties remain in
 their per-Thread surface.
 
 ### Branch Excerpt Admission

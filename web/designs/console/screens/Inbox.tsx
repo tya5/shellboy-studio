@@ -9,6 +9,8 @@ import { countFromCut, type CountCut, type CountEvidence } from "../../../ui-cor
 import { Button } from "../system/components/Button";
 import { EmptyState } from "../system/components/EmptyState";
 import type { NamedInbox } from "../../../data/src/named-inbox";
+import { questionActable, type QuestionAction, type QuestionDraft } from "../../../data/src/human-inbox";
+import { pageContinuationBlock } from "../../../data/src/page-run";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { QuestionCard } from "../system/components/QuestionCard";
@@ -21,6 +23,16 @@ import type { ShownRows } from "../../../ui-core/src/threads";
 import { useThreadRows } from "./thread-rows";
 import { dispatchInboxAction, inboxAges, transitionInbox, type InboxIntent, type InboxState } from "./inbox-state";
 import { ownerScope, peekOwnerScope } from "../../../ui-core/src/owner-connection";
+import { answerErrorPointer } from "../../../data/src/typed-answer";
+
+// Show more keeps its place over a loss: a lost connection names the status bar's connection status. Its caption shows
+// only while the person's own Show more runs; a reread blocks it with no caption, so nothing below moves (Studio issue 602).
+function MoreButton({ block, more, busyReason, onClick, children }: { block: "unavailable" | "busy" | undefined; more: boolean | undefined; busyReason: string; onClick(): void; children: string }) {
+  const rereading = block === "busy" && !more;
+  return <Button variant="ghost" disabled={block !== undefined && !rereading} aria-disabled={rereading || undefined} reasonSlot
+    disabledReason={block === "busy" && more ? busyReason : undefined}
+    blockedBy={block === "unavailable" ? CONNECTION_STATUS_ID : undefined} onClick={onClick}>{children}</Button>;
+}
 
 function inboxFacts(model: AppModel, inbox: NamedInbox) {
   const pending = model.pending;
@@ -34,11 +46,12 @@ function inboxFacts(model: AppModel, inbox: NamedInbox) {
       loaded: pending.loaded?.value, loading: pending.loading?.value, error: pending.error?.value, canAct: pending.canAct.value,
       // The status bar's fact: whether the connection is lost is shown there, never repeated here (Studio issue 590).
       connected: model.connection.value === "connected",
-      hasMore: pending.hasMore?.value, loadingMore: pending.loadingMore?.value, canRetry: !!pending.retry,
+      hasMore: pending.hasMore?.value, moreBlocked: pending.moreBlocked?.value, loadingMore: pending.loadingMore?.value, canRetry: !!pending.retry,
       // The same projection as the nav badge: the page cut, not the directory total (#308).
       count: model.pendingCount.value,
     },
-    held: pending.held?.() ?? [], canRecover: !!pending.recover, canDiscard: !!pending.discard, canCancel: !!pending.cancel,
+    drafts: pending.drafts?.value ?? new Map<string, QuestionDraft>(), actions: pending.actions?.value ?? new Map<string, QuestionAction>(),
+    editDraft: pending.editDraft?.bind(pending), canRetryHandoff: !!pending.retryHandoff, canCancel: !!pending.cancel,
     groups: directory.items.filter(row => row.name !== "human").map(row => {
       const state = inbox.group(row.name)?.state.value;
       const items = (state?.items ?? []).map(item => ({ id: item.message_id, answerSchema: item.answer_schema, threadId: item.asked_by, question: item.excerpt, askedAt: item.created_at, recipient: row.name, sender: item.sender.label }));
@@ -47,29 +60,8 @@ function inboxFacts(model: AppModel, inbox: NamedInbox) {
   };
 }
 
-export type InboxViewState = Omit<ReturnType<typeof inboxFacts>, "exact" | "target"> & { target?: ReturnType<typeof inboxFacts>["target"] }
+export type InboxViewState = Omit<ReturnType<typeof inboxFacts>, "exact" | "target"> & { exact?: ReturnType<typeof inboxFacts>["exact"]; target?: ReturnType<typeof inboxFacts>["target"] }
   & { local: InboxState; ages: ReadonlyMap<string, string>; rows: ShownRows };
-
-export function runInboxAction(
-  action: Parameters<typeof dispatchInboxAction>[1],
-  sink: Parameters<typeof dispatchInboxAction>[0],
-  read: () => InboxState,
-  publish: (state: InboxState) => void,
-  scope: () => { owner: NonNullable<InboxState["owner"]>; directory: string | undefined },
-) {
-  const before = read();
-  const at = (state: InboxState, event: Parameters<typeof transitionInbox>[3]) => { const { owner, directory } = scope(); return transitionInbox(state, owner, directory, event); };
-  const next = at(before, { type: "start", action });
-  const request = next.request;
-  if (!request || request === before.request) return;
-  publish(next);
-  const run = async () => {
-    let result: Awaited<ReturnType<typeof dispatchInboxAction>>;
-    try { result = await dispatchInboxAction(sink, request.action); }
-    finally { publish(at(read(), { type: "result", request, result })); }
-  };
-  return run();
-}
 
 export function Inbox({ model, owners }: { model: AppModel; owners: OwnerSwitch | undefined }) {
   const inbox = useMemo(() => model.createNamedInbox(), [model]);
@@ -113,10 +105,10 @@ export function Inbox({ model, owners }: { model: AppModel; owners: OwnerSwitch 
         return;
       case "moreHuman": await pending.more?.(); return;
       case "retryHuman": pending.retry?.(); return;
+      case "retryHandoff": pending.retryHandoff?.(); return;
       case "moreRecipients": await inbox.names.more(); return;
       case "moreGroup": await inbox.group(action.name)?.more(); return;
-      case "discard": pending.discard?.(action.id); local.value = at(local.peek(), action); return;
-      default: return runInboxAction(action, pending, () => local.peek(), next => { local.value = next; }, scope);
+      default: await dispatchInboxAction(pending, action); return;
     }
   };
   return <InboxView view={{ ...facts, local: current, ages, rows }} onIntent={action => void intent(action)}
@@ -138,23 +130,33 @@ export function inboxEmptiness(human: CountEvidence, directory: CountCut & { rea
 }
 
 export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxViewState; onIntent(action: InboxIntent): void; enrolled?: { answers: EnrolledAnswers; owners: OwnerSwitch } | undefined; locale?: string }) {
-  const { t, directory, human: pending, groups, held, rows, local, ages } = view;
+  const { t, directory, human: pending, groups, rows, local, ages } = view;
   const failureId = useId();
+  const handoffFailureId = useId();
   const visible = [...pending.items, ...groups.flatMap(group => group.items)];
   const current = local.current === undefined ? undefined : visible.find(item => item.id === local.current) ?? (view.target?.id === local.current ? view.target : undefined);
   const readOnly = current !== undefined && current.recipient !== "human";
-  const busy = local.request !== undefined;
+  // A question's send in flight, and its wait for the next read after the reply, block its actions but never its
+  // editing (Studio issue 602).
+  const action = current ? view.actions.get(current.id) : undefined;
+  const busy = !!action?.sending || !!action?.waiting;
   // The rows of an owner that has not confirmed them, or of an unreachable one, are shown but not acted on (Studio issue 590).
   // A blocker shown elsewhere is referenced, never repeated, and nothing moves: a lost connection names the status bar's
   // connection status, a failed read names the list's failure (with its Retry), and a read in flight is the list's
   // aria-busy. Every blocked state is aria-disabled, so a focused action keeps the focus through a restart.
-  const blocked = busy || !pending.canAct;
+  // The handed-off question adds its own confirmation, read and failure; they block that question only (Studio issue 602).
+  const exact = view.exact && "item" in view.exact ? view.exact : undefined;
+  const actable = (id: string) => questionActable(pending.canAct, exact, id);
+  const blockerOf = (id: string) => busy || actable(id) ? undefined : !pending.connected ? CONNECTION_STATUS_ID
+    : !pending.canAct ? pending.error ? failureId : undefined : exact?.error ? handoffFailureId : undefined;
+  const handoff = exact && exact.id === current?.id ? exact : undefined;
+  const blocked = busy || !current || !actable(current.id);
   const blockedReason = busy ? t("activity.actionPending") : undefined;
   const reading = !busy && !pending.canAct && pending.connected && !pending.error;
-  const blockedBy = busy || pending.canAct ? undefined : !pending.connected ? CONNECTION_STATUS_ID : pending.error ? failureId : undefined;
-  const failure = local.failure && { ...local.failure, message: t(local.failure.kind, { message: errorMessage(local.failure.error) }) };
+  const blockedBy = current ? blockerOf(current.id) : undefined;
+  const failure = action?.failure && { message: t(action.failure.action === "withdraw" ? "work.cancelFailed" : "inbox.answerFailed", { message: errorMessage(action.failure.error) }),
+    field: answerErrorPointer(action.failure.error) };
   const threadTitle = (id: string | null, sender?: string) => id ? rows.get(id)?.summary.title : sender || t("inbox.unknownSender");
-  const recovery = held.find(item => item.id === current?.id);
   const renderRow = (p: typeof visible[number]) => {
     const row = p.threadId && p.recipient === "human" ? rows.get(p.threadId) : undefined;
     const title = threadTitle(p.threadId, p.sender) || t("inbox.titleUnavailable");
@@ -163,7 +165,7 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
   };
   const { humanEmpty, allEmpty } = inboxEmptiness(pending.count, directory, groups);
   const showHumanSection = !humanEmpty;
-  const showEmpty = !current && allEmpty && held.length === 0;
+  const showEmpty = !current && allEmpty;
   return (
     <div class="inbox">
       <PageHeader title={t("view.inbox")} />
@@ -176,9 +178,10 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
           {visible.filter(p => p.recipient === "human").map(renderRow)}
           {pending.loading && !pending.loaded && !pending.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
 
-          {pending.hasMore ? <Button variant="ghost" disabled={pending.loadingMore} reasonSlot disabledReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreHuman" })}>{t("inbox.more")}</Button> : null}
+          {pending.hasMore ? <MoreButton block={pending.moreBlocked} more={pending.loadingMore} busyReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreHuman" })}>{t("inbox.more")}</MoreButton> : null}
         </div> : null}
-        {pending.error ? <Notice tone="bad" actions={pending.canRetry ? <Button variant="ghost" onClick={() => onIntent({ type: "retryHuman" })}>{t("action.retry")}</Button> : undefined}>
+        {pending.error ? <Notice tone="bad" actions={pending.canRetry ? <Button variant="ghost" aria-disabled={!pending.connected || undefined}
+          blockedBy={pending.connected ? undefined : CONNECTION_STATUS_ID} onClick={() => onIntent({ type: "retryHuman" })}>{t("action.retry")}</Button> : undefined}>
           <span id={failureId}>{t(pending.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")} {!pending.loaded ? errorMessage(pending.error) : null}</span>
         </Notice> : null}
         {!showEmpty ? groups.map(({ row, state, items }) => <div class="stack" key={row.name} role="region" aria-label={row.name}>
@@ -186,25 +189,16 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
           {items.map(renderRow)}
           {!state?.loaded && state?.loading && !state.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
           {state?.error ? <p role="alert">{t(state.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")}</p> : null}
-          {state?.cursor !== undefined ? <Button variant="ghost" disabled={state.loadingMore} reasonSlot disabledReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreGroup", name: row.name })}>{t("inbox.more")}</Button> : null}
+          {state?.cursor !== undefined ? <MoreButton block={pageContinuationBlock(state)} more={state.loadingMore} busyReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreGroup", name: row.name })}>{t("inbox.more")}</MoreButton> : null}
         </div>) : null}
-        {directory.cursor !== undefined ? <Button variant="ghost" disabled={directory.loadingMore} reasonSlot disabledReason={t("inbox.loadingRecipients")} onClick={() => onIntent({ type: "moreRecipients" })}>{t("inbox.moreRecipients")}</Button> : null}
+        {directory.cursor !== undefined ? <MoreButton block={pageContinuationBlock(directory)} more={directory.loadingMore} busyReason={t("inbox.loadingRecipients")} onClick={() => onIntent({ type: "moreRecipients" })}>{t("inbox.moreRecipients")}</MoreButton> : null}
         {enrolled && <EnrolledInbox answers={enrolled.answers} owners={enrolled.owners} lang={locale ?? "en"} t={t} />}
       </div>
       <div class="qdetail">
         {local.targetStatus ? <p role="status" class="caption muted">{t(({
           loading: "common.loading", failed: "inbox.questionsFailed", partial: "panel.partial", unavailable: "panel.requestUnavailable",
         } as const)[local.targetStatus])}</p> : null}
-        {held.map(item => <Notice key={`held-${item.id}`} tone="wait" actions={<>
-          {item.choice && view.canRecover ? <Button variant="warn" disabled={busy} reasonSlot disabledReason={t("inbox.recovering")} onClick={() => onIntent({ type: "recover", id: item.id, withdraw: item.action === "withdraw" })}>{item.choice === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
-          {item.discardable && view.canDiscard ? <Button variant="ghost" disabled={busy} reasonSlot disabledReason={t("inbox.recovering")} onClick={() => onIntent({ type: "discard", id: item.id })}>{t("composer.discard")}</Button> : null}
-        </>}>
-          <div>{item.question}</div>
-          <div>{item.action === "withdraw" ? t("work.cancel") : item.action === "decline" ? t("inbox.decline") : t("inbox.answer")}</div>
-          {item.text !== undefined ? <div>{item.text}</div> : null}
-          {failure?.id === item.id ? <div role="alert">{failure.message}</div> : null}
-        </Notice>)}
-        {current && !recovery ? (
+        {current ? (
           <QuestionCard
             key={current.id}
             id={current.id}
@@ -213,15 +207,20 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
             waitingWord={readOnly ? undefined : statusLabel(t, "awaiting")}
             readOnlyNote={readOnly ? t("inbox.answeredOutside") : undefined}
             question={current.question}
-            typed={current.answerSchema ? { schema: current.answerSchema, t, field: failure?.id === current.id ? failure.field : undefined } : undefined}
+            typed={current.answerSchema ? { schema: current.answerSchema, t, field: failure?.field } : undefined}
             answerLabel={t("inbox.answer")}
             submitLabel={t("inbox.answerResume")}
-            error={failure?.id === current.id ? failure.message : undefined}
-            busy={blocked} disabledReason={blockedReason} blockedBy={blockedBy} reasonSlot emptyReason={t("inbox.answerEmpty")}
+            error={failure?.message}
+            draft={view.editDraft && !readOnly ? { value: view.drafts.get(current.id), edit: next => view.editDraft!(current.id, next), refused: t("inbox.draftCapacity") } : undefined}
+            busy={blocked} disabledReason={blockedReason} blockedBy={blockedBy} reasonSlot emptyReason={t("inbox.answerEmpty")} aria-busy={handoff?.reading}
             onAnswer={(text) => onIntent({ type: "answer", id: current.id, input: text })}
             extra={!readOnly && view.canCancel ? <Button variant="ghost" aria-disabled={blocked || undefined} reasonSlot disabledReason={blockedReason} blockedBy={blockedBy} onClick={() => onIntent({ type: "cancel", id: current.id })}>{t("work.cancel")}</Button> : undefined}
           />
         ) : null}
+        {handoff?.error ? <Notice tone="bad" actions={view.canRetryHandoff ? <Button variant="ghost" aria-disabled={!pending.connected || undefined}
+          blockedBy={pending.connected ? undefined : CONNECTION_STATUS_ID} onClick={() => onIntent({ type: "retryHandoff" })}>{t("action.retry")}</Button> : undefined}>
+          <span id={handoffFailureId}>{t("inbox.refreshFailed")}</span>
+        </Notice> : null}
       </div>
     </div>
   );

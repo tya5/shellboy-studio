@@ -225,9 +225,9 @@ it("counts a Thread's open questions the same in the sidebar and the Inbox", asy
 describe("the Inbox over a disconnect and a Core restart", () => {
   const owner = (instance_id: string) => ({ state: "connected" as const, info: { protocol_version: 5, instance_id, capabilities: ["history.window"] } });
   const human = (call: { args?: unknown }) => (call.args as { to?: string } | undefined)?.to === "human";
-  async function open() {
+  async function open(options: { announceMutations?: boolean } = {}) {
     const claude = pendingReply("claude-0", "lead", { kind: "name", name: "claude" }, "Review the outline");
-    const fixture = await fixtureModel({ route: "inbox", realPending: true, configure: db => { db.replies = [...questions(2), claude]; } });
+    const fixture = await fixtureModel({ ...options, route: "inbox", realPending: true, configure: db => { db.replies = [...questions(2), claude]; } });
     const el = draw(fixture.model);
     await act(async () => { await settle(fixture.t, fixture.db); });
     act(() => { rows(el).find(r => r.textContent?.includes("Question 1"))!.click(); });
@@ -316,6 +316,43 @@ describe("the Inbox over a disconnect and a Core restart", () => {
       expect(buttons(el).some(b => b.textContent === model.t.value("action.retry"))).toBe(false);
       expect(captions(el)).toBe(0);
       expect(box.value).toBe("half-written");
+    } finally { model.dispose(); }
+  });
+
+  // A held answer belongs to its question: the same instance or a new one of the same data directory (Studio issue 602).
+  it.each(["i1", "i2"])("keeps the draft and its failure over a Core restart as %s, blocks Answer until the first page confirms the question, then sends once per press (Studio issue 602)", async instance => {
+    const { model, t, db, el, box } = await open();
+    try {
+      const answer = () => buttons(el).find(b => b.textContent?.trim() === model.t.value("inbox.answerResume"))!;
+      const replies = () => t.calls("message.reply").length;
+      // The answer goes out, Core announces it, and the connection drops before the outcome: the question keeps its draft.
+      act(() => { answer().click(); });
+      const sent = t.calls("message.reply").at(-1)!;
+      await act(async () => { t.announce(sent.id, "owner-a:reply"); t.drop(); });
+      await act(async () => {});
+      expect(el.querySelector("textarea")).toBe(box);
+      expect(box.value).toBe("half-written");
+      expect(el.querySelector('.q [role="alert"]')).not.toBeNull();
+      expect(answer().getAttribute("aria-disabled")).toBe("true");
+      for (const gone of ["branches.tryAgain", "composer.discard", "composer.checkReceipt"] as const) {
+        expect(buttons(el).some(b => b.textContent?.trim() === model.t.value(gone))).toBe(false);
+      }
+      respondAsOwner(t, db, call => !human(call));
+      const firstPage = t.request("message.list", human);
+      act(() => { t.open(); t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: owner(instance) }); });
+      const page = await firstPage;
+      await act(async () => {});
+      expect(box.value).toBe("half-written");
+      expect(answer().getAttribute("aria-disabled")).toBe("true");
+      const before = replies();
+      act(() => { answer().click(); });
+      expect(replies()).toBe(before);
+      db.answered.add(page.id);
+      await act(async () => { const out = db.answer(page); if (out.ok) t.ok(page.id, out.result); await settle(t, db); });
+      expect(answer().hasAttribute("aria-disabled")).toBe(false);
+      act(() => { answer().click(); answer().click(); });
+      expect(replies()).toBe(before + 1);
+      expect(t.calls("message.reply").at(-1)!.operation_id).not.toBe("owner-a:reply");
     } finally { model.dispose(); }
   });
 

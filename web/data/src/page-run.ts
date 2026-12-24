@@ -153,6 +153,8 @@ export class PageRun<T, H = never> {
     return true;
   }
   reread(): void { void this.request("restart", true); }
+  /** Read the loaded pages again, keeping their depth; a read already running is cancelled and its result dropped. */
+  rereadKept(): void { void this.request("reconcile", true); }
   /** Edit accepted rows without consulting the cache; the cursor stays as accepted. */
   applyExact(revise: (items: readonly T[]) => readonly T[]): boolean {
     return batch(() => this.lifecycle.reviseNamed(cut => {
