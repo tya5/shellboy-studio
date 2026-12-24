@@ -81,13 +81,15 @@ export interface HumanPendingCut {
   readonly items: readonly PendingItem[];
   readonly complete?: boolean;
   readonly error?: unknown;
-  readonly loading?: boolean;
   readonly loaded?: boolean;
+  /** The list has no accepted page yet and its first read is in flight; a More or a hint re-read is not this (#530). */
+  readonly firstLoading?: boolean;
 }
 
 /** The human pending list's current cut, read once from its adapter. */
 export function humanPendingCut(pending: Pick<PendingAdapter, "items" | "complete" | "error" | "loading" | "loaded">): HumanPendingCut {
-  return { items: pending.items.value, complete: pending.complete?.value, error: pending.error?.value, loading: pending.loading?.value, loaded: pending.loaded?.value };
+  return { items: pending.items.value, complete: pending.complete?.value, error: pending.error?.value, loaded: pending.loaded?.value,
+    firstLoading: pending.loading?.value === true && pending.loaded?.value !== true };
 }
 
 export interface ThreadDecisionInputs {
@@ -133,8 +135,7 @@ export function threadDecisions({ context, owner, connected, children, archivedC
   const facts = panelDecisions(context, owner, [...children.rows, ...archivedChildren], human.items);
   const humanPartial = !connected || !human.complete || !children.complete;
   const humanCoverage: DecisionCoverage | undefined = !connected ? "common.notReadable" : !humanPartial ? undefined : human.error ? "activity.listReadFailed"
-    // Loading only before the first accepted cut: a More or a hint re-read in flight is not a display state (#530, design §0).
-    : children.coverageReason === "common.loading" || human.loading && human.loaded !== true ? "common.loading" : "panel.partial";
+    : children.coverageReason === "common.loading" || human.firstLoading ? "common.loading" : "panel.partial";
   const forYou: DecisionCard<PendingItem> = { rows: facts.questions, state: decisionsState(humanCoverage, facts.questions.length),
     count: forYouCount(human, children, facts.questions.length), ...(humanCoverage ? { coverageReason: humanCoverage } : {}) };
   const directional = (page: ReplyPage | undefined) => {
