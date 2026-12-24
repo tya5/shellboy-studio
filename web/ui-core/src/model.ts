@@ -509,7 +509,12 @@ export class AppModel {
     this.receivedAsks = new RetainedMap(this.source.retainedBudget, undefined, true);
     this.apps = new AppsModel(this.ops, this.source);
 
-    this.rowById = computed(() => new Map([...this.source.threadRows.value].map(([id, summary]) => [id, projectThread(summary)])));
+    // An unchanged row keeps its presentation, so a reader of one row is not notified of another's commit (Studio issue 593).
+    let projected: ReadonlyMap<string, ThreadPresentation> = new Map();
+    this.rowById = computed(() => projected = new Map([...this.source.threadRows.value].map(([id, summary]) => {
+      const prior = projected.get(id);
+      return [id, prior?.summary === summary ? prior : projectThread(summary)];
+    })));
     this.sidebarRow = projectThread;
     this.pendingCount = computed(() => countFromCut({ loaded: this.pending.loaded?.value, complete: this.pending.complete?.value }, this.pending.items.value.length));
     this.connection = this.source.availability;

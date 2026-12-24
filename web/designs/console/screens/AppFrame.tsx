@@ -96,8 +96,8 @@ export function AppSidebarOccurrence({ node, presentation, firstLoading, selecte
   lang: Lang; onFold(open: boolean): void;
 }) {
   const selection = useContext(OwnerThreadSelection);
-  const { occurrence, row, position } = node;
-  const id = row.thread_id;
+  const { occurrence, member, position } = node;
+  const id = member.thread_id;
   const { summary: live, status, awaiting } = presentation;
   const count = node.totals?.count;
   const running = node.totals?.running;

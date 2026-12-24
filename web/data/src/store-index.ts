@@ -62,6 +62,20 @@ export function projectRows(ids: readonly string[], shape: readonly RowShape[] |
   });
 }
 
+/**
+ * What a list publishes about one of its rows: the facts that place it in the sidebar tree (Studio issue 593).
+ * A row's other content is read by key, so a content-only commit leaves the published membership unchanged.
+ */
+export type ListedMember = RowShape & Pick<ThreadSummary, "awaiting_named_count">;
+export function listedMember({ thread_id, has_children, parent_thread_id, archived_at, awaiting_named_count }: ThreadSummary): ListedMember {
+  return { thread_id, has_children, parent_thread_id, archived_at, awaiting_named_count };
+}
+const sameMember = (a: ListedMember, b: ListedMember) => a.thread_id === b.thread_id && a.has_children === b.has_children
+  && a.parent_thread_id === b.parent_thread_id && a.archived_at === b.archived_at && a.awaiting_named_count === b.awaiting_named_count;
+export function sameMembers(a: readonly ListedMember[] | undefined, b: readonly ListedMember[] | undefined): boolean {
+  return a === b || !!a && !!b && a.length === b.length && a.every((member, index) => sameMember(member, b[index]!));
+}
+
 export type IndexPage = { rows: readonly ThreadSummary[]; lease: DisplayLease };
 
 export interface IndexValue {

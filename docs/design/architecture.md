@@ -360,7 +360,11 @@ Views below are data-layer view models; their layout belongs to presentation.
   and applied the same way. A keyed frame without a page ends the chain and reads the
   lists once. Lists with full text, the awaiting probe or a derived state, and owners
   read without images, reconcile on each change. Pending request rows reconcile
-  independently.
+  independently. Each list
+  publishes its membership (ID, parent, children, archive and awaiting facts, plus
+  read state) as a value that keeps its object while only row content changes; the
+  sidebar surface reads membership only, and each row node reads its own row by key
+  from the list that placed it, so a content commit renders that row alone.
   The sidebar pin band uses its own `tags:["pin"]` list, walked up to 1000 rows;
   its count and the All count carry `+` while Core reports more. open-Thread
   status, pinned tiles, and Inbox titles/counts use exact owner summaries. Activity
