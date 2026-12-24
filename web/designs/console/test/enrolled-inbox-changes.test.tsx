@@ -45,7 +45,7 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
-    () => owners.enableAwaiting(remote), request, owner => { for (const notify of denials) notify(owner); }, () => "");
+    () => owners.enableAwaiting(remote), owners.request, owner => { for (const notify of denials) notify(owner); }, () => "");
   const ready = (page: object) => ({ owner: endpoint, state: "ready", page });
   const reply = (items: unknown[]) => ({ owner: endpoint, state: "ready", result: {
     grant: "a".repeat(64), instance: "remote-instance", epoch: "remote-instance.1", items, next_cursor: null,
@@ -196,7 +196,7 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
-    () => owners.enableAwaiting(remote), request, () => {}, () => "");
+    () => owners.enableAwaiting(remote), owners.request, () => {}, () => "");
   const host = document.body.appendChild(document.createElement("div"));
   const t = translator("en");
   const label = `Inbox on ${new URL(endpoint).host}`;
@@ -252,7 +252,7 @@ it("withdraws the retained Inbox count when the enrolled owner changes while fol
   const owners = new OwnerSwitch(new RetainedBudget(), request);
   owners.follow(endpoint);
   const answers = new EnrolledAnswers(() => owners.remote.value?.endpoint, () => owners.session.value?.data,
-    () => { const owner = owners.remote.peek(); if (owner) owners.enableAwaiting(owner); }, request, () => {}, () => "");
+    () => { const owner = owners.remote.peek(); if (owner) owners.enableAwaiting(owner); }, owners.request, () => {}, () => "");
   const host = document.body.appendChild(document.createElement("div"));
   const t = translator("en");
   const label = (owner: string) => `Inbox on ${new URL(owner).host}`;
@@ -327,7 +327,7 @@ async function namedEnrolledOwner(seed: readonly Record<string, unknown>[], budg
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
-    () => owners.enableAwaiting(remote), request, () => {}, () => "");
+    () => owners.enableAwaiting(remote), owners.request, () => {}, () => "");
   const host = document.body.appendChild(document.createElement("div"));
   const t = translator("en");
   const label = `Inbox on ${new URL(endpoint).host}`;

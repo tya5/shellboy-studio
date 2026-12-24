@@ -113,6 +113,7 @@ export class PageRun<T, H = never> {
         binding = false;
         this.lifecycle.dispatch({ type: "demand", newScope: true, keep: session.keep, available: event !== "unavailable", request: this.plan(session, "hint") });
       } else if (event === "unavailable") this.lifecycle.dispatch({ type: "cancel", unavailable: true });
+      else if (event === "retry") { if (this.state.peek().error) void this.request("hint"); }
       else if (session.rebinds) { if (event === "owner-moved") this.close(); }
       else if (event === "owner-replaced" && session.keep) this.lifecycle.dispatch({ type: "ready", replaced: true, keep: true, request: this.plan(session, "hint") });
       else if ((event === "owner-replaced" || event === "owner-moved") && !session.resumable) this.close();

@@ -36,7 +36,7 @@ it("marks unreachable, back and sign-in needed in the heading's slot and moves n
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
-    () => owners.enableAwaiting(remote), request, owner => { for (const notify of denials) notify(owner); }, () => "");
+    () => owners.enableAwaiting(remote), owners.request, owner => { for (const notify of denials) notify(owner); }, () => "");
   const t = translator("en");
   const host = document.body.appendChild(document.createElement("div"));
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node).endsWith(name));
@@ -93,6 +93,50 @@ it("marks unreachable, back and sign-in needed in the heading's slot and moves n
     expect(slot()?.dataset.ownerState).toBe("sign_in_needed");
     expect(host.textContent).not.toContain(t("owners.signIn"));
     expect(placed().slice(0, heading.length)).toEqual(heading);
+  } finally {
+    await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); });
+    host.remove();
+  }
+});
+
+it("unblocks the open group when another read finds the Studio back, without a press", async () => {
+  let mode: "ok" | "down" = "ok";
+  const request: EnrolledRequest = async (path, _body, signal) => {
+    if (path === "changes") return new Promise(resolve => signal?.addEventListener("abort", () => resolve(undefined), { once: true }));
+    if (mode === "down") return undefined;
+    if (path === "questions") return { owner: endpoint, state: "ready", result: { grant: "a".repeat(64), instance: "remote-1", epoch: "remote-1.1", items: rows, next_cursor: null } };
+    return { owner: endpoint, state: "ready", page: { limit: 50, filters: {}, items: [] } };
+  };
+  const owners = new OwnerSwitch(new RetainedBudget(), request);
+  owners.follow(endpoint);
+  const remote = owners.remote.peek()!;
+  const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
+    () => owners.enableAwaiting(remote), owners.request, () => {}, () => "");
+  const t = translator("en");
+  const host = document.body.appendChild(document.createElement("div"));
+  const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node).endsWith(name));
+  const mark = () => host.querySelector(".owner-state [role=img]")?.getAttribute("aria-label") ?? undefined;
+  const until = async (ready: () => boolean) => {
+    const arrival = signalArrival(() => ready() ? true : undefined);
+    try { await arrival.promise; } finally { arrival.dispose(); }
+    await act(async () => {});
+  };
+  try {
+    await act(async () => { render(<EnrolledInbox answers={answers} owners={owners} lang="en" t={t} />, host); });
+    const loaded = until(() => !!answers.state.value?.loaded);
+    await act(async () => { host.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click(); });
+    await loaded;
+    mode = "down";
+    const failed = until(() => answers.state.value?.unavailable === true);
+    await act(async () => { button("Refresh")!.click(); });
+    await failed;
+    expect([mark(), button(rows[0]!.excerpt)!.getAttribute("aria-disabled")]).toEqual([t("owners.unavailable"), "true"]);
+    // Another read (here the Studio's list) is answered: the mark goes and the failed group reads once more by itself.
+    mode = "ok";
+    const unblocked = until(() => answers.state.value?.unavailable === false && !!answers.state.value.loaded);
+    await act(async () => { await owners.request("thread-list", {}); });
+    await unblocked;
+    expect([mark(), button(rows[0]!.excerpt)!.getAttribute("aria-disabled")]).toEqual([undefined, null]);
   } finally {
     await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); });
     host.remove();
