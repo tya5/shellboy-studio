@@ -4974,50 +4974,76 @@ async fn managed_png_composer_commands_reach_the_pinned_owner() {
     // previews that ID and the bridge must resolve the file through Core's exact row.
     let attachment = saved["attachment_id"].as_str().unwrap();
     assert_ne!(attachment, image["id"].as_str().unwrap());
-    let png_bytes = saved_image_preview(&serve.instance, &data, &thread, attachment).await;
+    let png_bytes = saved_image(&serve.instance, &data, &thread, attachment).await;
     assert_eq!(png_bytes, png);
+    // #623: a model attaches a file where it is (`shellboy attachment add --path`). Core's row
+    // is not managed and keeps that path; the bridge shows the image from the row.
+    let attached = root.join("model work").join("chart.png");
+    std::fs::create_dir_all(attached.parent().unwrap()).unwrap();
+    std::fs::write(&attached, &png).unwrap();
+    call(
+        "attachment.add",
+        json!({"thread_id":thread,"paths":[attached],"kind":"image"}),
+    )
+    .await;
+    let listed = call("attachment.list", json!({"thread_id":thread,"limit":50})).await;
+    let added = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["managed"] == false)
+        .unwrap_or_else(|| panic!("expected the attached file: {listed}"));
+    assert_eq!(added["kind"], "image");
+    let added = added["attachment_id"].as_str().unwrap();
+    assert_eq!(
+        saved_image(&serve.instance, &data, &thread, added).await,
+        png
+    );
     stop_owner(&bin, &data, serve).await;
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// The desktop bridge's saved-image preview route, against the real owner and data dir.
+/// The bridge's saved-image route, against the real owner and data dir. No desktop launcher:
+/// the route is allowed where a Markdown image is (#623).
 #[cfg(feature = "next-shellboy")]
-async fn saved_image_preview(
-    instance: &str,
-    data: &Path,
-    thread: &str,
-    attachment: &str,
-) -> Vec<u8> {
+async fn saved_image(instance: &str, data: &Path, thread: &str, attachment: &str) -> Vec<u8> {
     use axum::{
         body::Body,
         http::{Request, StatusCode, header},
     };
     use shellboy_studio::{
         auth::Auth,
-        envelope::OwnerEvent,
+        envelope::{OwnerEvent, OwnerState},
         hub::{self, EventUpdate, Hub},
-        launcher::{Control, State},
         server::{ServerConfig, Shared, router},
     };
-    use tokio::sync::{mpsc, watch};
     use tower::ServiceExt;
     const HOST: &str = "127.0.0.1:8751";
+    let status = IpcOwner::new(data.to_owned())
+        .call(CoreCommand::Status(Default::default()), None, None)
+        .await
+        .unwrap()
+        .result
+        .unwrap();
+    let epoch = status["operation_epoch"].as_str().unwrap().to_owned();
+    let mut selected = hub::connected(
+        Some(instance.into()),
+        shellboy::protocol::PROTOCOL_VERSION,
+        None,
+    );
+    let OwnerState::Connected { info } = &mut selected else {
+        unreachable!()
+    };
+    info.operation_epoch = Some(epoch.clone());
     let hub = Hub::new();
     hub.apply_events(
-        Some((
-            hub::connected(
-                Some(instance.into()),
-                shellboy::protocol::PROTOCOL_VERSION,
-                None,
-            ),
-            OwnerEvent::Connected,
-        )),
+        Some((selected, OwnerEvent::Connected)),
         [],
         None,
         vec![],
         EventUpdate::default(),
     );
-    let mut state = Shared::new(
+    let state = Shared::new(
         Arc::new(IpcOwner::new(data.to_owned())),
         hub,
         Auth::new("ab".repeat(32)),
@@ -5029,22 +5055,6 @@ async fn saved_image_preview(
             config_dir: data.with_file_name("studio-config"),
         },
     );
-    let (_lifecycle, lifecycle) = watch::channel(State::starting());
-    let (_diagnostic, diagnostic) = watch::channel(None);
-    let (_warning, setup_warning) = watch::channel(None);
-    let (requests, _requests) = mpsc::channel(1);
-    Arc::get_mut(&mut state).unwrap().launcher = Some(Control {
-        state: lifecycle,
-        diagnostic,
-        setup_warning,
-        requests,
-        rescue: None,
-        exit_requested: tokio_util::sync::CancellationToken::new(),
-        marker: "real-owner-preview".into(),
-        startup_attempt: None,
-        studio_log: None,
-        core_log: None,
-    });
     let cancel = state.cancel.clone();
     let token = state.auth.token().to_owned();
     let app = router(state);
@@ -5070,7 +5080,7 @@ async fn saved_image_preview(
     let response = app
         .oneshot(
             Request::get(format!(
-                "/composer-image-preview/{instance}/{thread}/{attachment}"
+                "/attachment-image/{instance}/{epoch}/{thread}/{attachment}"
             ))
             .header(header::HOST, HOST)
             .header(header::COOKIE, cookie)
@@ -5079,7 +5089,7 @@ async fn saved_image_preview(
         )
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::OK, "saved image preview");
+    assert_eq!(response.status(), StatusCode::OK, "saved image");
     assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
     let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
         .await
