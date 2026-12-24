@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { type Preview } from "../src/live";
 import { MAX_LIST_ROWS, PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, childPageKey, type ListFilter } from "../src/store";
 import { Cancel } from "../src/operations";
+import { INDEX_RETENTION_REFUSAL } from "../src/store-index";
 import type { ThreadListArgs, ThreadSummary } from "../src/protocol";
 
 import { activeBaseline, activeCursor, connected, details, FakeOwnerDb, FakeTransport, flush, pendingReply, respondAsOwner, settle, summary } from "./harness";
@@ -2866,6 +2867,72 @@ describe("summary chain (Studio issue 593)", () => {
       await f.push([{ id: "c", row: { ...running, title: "merged" } }], 3, 5);
       expect(f.reads().totals).toBe(before.totals + 2);
     } finally { f.close(); }
+  });
+
+  // Unit 2 rebase, point 1: a refused memory charge is a failure owed to the next keyed page, never a read loop.
+  it("ends a list read whose row charge is refused as a failure, and asks for it once on the next keyed page", async () => {
+    const f = await sidebar();
+    try {
+      await f.push([]);
+      const budget = f.data.retainedBudget;
+      const limit = budget.usage.peek().used;
+      // Memory is full: lead's longer title cannot be charged to the lists that show it.
+      f.db.threads.lead = { ...f.db.threads.lead!, title: "lead ".repeat(400) };
+      budget.setLimit(limit);
+      const before = f.reads();
+      void f.data.holdThreadRows(["lead"]);
+      await settle(f.t, f.db);
+      expect(f.data.threadList.value.error).toEqual(INDEX_RETENTION_REFUSAL);
+      expect(f.reads().lists).toBe(before.lists);
+      budget.setLimit(limit * 4);
+      await f.push([{ id: "p", row: { ...f.db.threads.p!, title: "another Thread" } }]);
+      expect(f.data.threadList.value.error).toBeUndefined();
+      expect(f.data.threadList.value.items.find(row => row.thread_id === "lead")?.title).toBe("lead ".repeat(400));
+      const asked = f.reads().lists;
+      await f.push([{ id: "p", row: { ...f.db.threads.p!, title: "once more" } }]);
+      expect(f.reads().lists).toBe(asked);
+    } finally { f.close(); }
+  });
+
+  // Unit 2 rebase, point 1: an equal row read by ID takes the list's own copy as its position, with no new charge.
+  it("positions a list's copy with an equal row read by ID while memory is full", async () => {
+    const { data, t, db } = await setup({ capabilities: ["events.thread_summary"] });
+    db.threads.p = summary("p", { has_children: true, created_at: "2026-01-02T00:00:00Z" });
+    db.threads.c = summary("c", { parent_thread_id: "p", created_at: "2026-01-01T00:00:00Z" });
+    const answer = db.answer.bind(db);
+    db.answer = call => {
+      const result = answer(call);
+      return result.ok && call.command === "thread.list" && (call.args as { thread_ids?: string[] }).thread_ids
+        ? { ...result, result: { ...(result.result as object), change_cursor: activeCursor(1) } } : result;
+    };
+    const exactCalls = () => t.calls().filter(call => call.command === "thread.list" && (call.args as { thread_ids?: string[] }).thread_ids);
+    const childReads = () => t.calls().filter(call => call.command === "thread.list" && (call.args as { parent?: string; count_only?: boolean }).parent === "p"
+      && !(call.args as { count_only?: boolean }).count_only).length;
+    const list = data.trackThreadList();
+    try {
+      // The main list's baseline read (sent first) stays in flight.
+      for (let i = 0; i < 20 && !exactCalls().length; i++) {
+        const todo = t.calls().filter(call => !db.answered.has(call.id) && !(call.args as { thread_ids?: string[] }).thread_ids);
+        for (const call of todo) { db.answered.add(call.id); const r = db.answer(call); if (r.ok) t.ok(call.id, r.result); }
+        await flush();
+      }
+      const baseline = exactCalls()[0]!;
+      db.answered.add(baseline.id);
+      const baselineResult = (db.answer(baseline) as { result: object }).result;
+      void data.holdThreadRows(["c"]);
+      await settle(t, db);
+      const children = data.trackParentChildren(data.threadContext("p"), "exclude");
+      await settle(t, db);
+      const child = () => data.childLists.value.get(childPageKey("p", "exclude"));
+      const reads = childReads();
+      // Memory is full when the baseline brings c's equal row: the child list's copy takes it without a charge.
+      data.retainedBudget.setLimit(data.retainedBudget.usage.peek().used);
+      t.ok(baseline.id, baselineResult);
+      await settle(t, db);
+      expect(child()?.error).toBeUndefined();
+      expect(childReads()).toBe(reads);
+      children.close();
+    } finally { list.close(); data.stop(); }
   });
 
   it("reads a key without an image by ID and requalifies the lists once after a gap", async () => {
