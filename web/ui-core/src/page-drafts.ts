@@ -5,12 +5,14 @@ import type { OpError } from "../../data/src/errors";
 
 const COMPOSER_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
 export const isComposerImage = (file: File) => COMPOSER_IMAGE_TYPES.some(type => type === file.type.toLowerCase());
-export interface DraftTarget { instance: string; thread: string }
+/** A draft belongs to its Thread in one data directory, not to the Core instance that answers (#613). */
+export interface DraftTarget { thread: string }
 type State = "ready" | "uploading" | "accepted" | "refused" | "unconfirmed" | "notProcessed";
 // Core names its managed file by this ID alone; a browser draft never carries a path (#533).
 type Managed = { id: string };
 // `note` is one area-note line; its crop is an ordinary image attachment.
-interface DraftImage { id: number; file?: File; name: string; size: number; kind: "image" | "file"; state: State; reason?: string; managed?: Managed; note?: string }
+// The browser keeps the bytes until the draft leaves: a new Core instance needs them uploaded again.
+interface DraftImage { id: number; file: File; name: string; size: number; kind: "image" | "file"; state: State; reason?: string; managed?: Managed; note?: string }
 type Step<Payload, Done extends string> = { kind: "none" | "refused" | Done } | { kind: "uncertain"; id: string; payload: Payload };
 export type PathPayload = { thread: string; path: string; kind: "image" | "file" };
 export type DraftMessagePayload = { command: "message.send"; args: MessageSendArgs } | { command: "draft.submit"; thread: string; draft: Record<string, unknown> };
@@ -30,7 +32,7 @@ export const draftMessageText = (draft: Pick<PageDraft, "text" | "images">) => {
 };
 /** Typed text, area notes, or device attachments: Core accepts a draft with attachments and no text. */
 export const draftHasContent = (draft: Pick<PageDraft, "text" | "images">) => draft.images.length > 0 || !!draftMessageText(draft).trim();
-const key = ({ instance, thread }: DraftTarget) => JSON.stringify([instance, thread]);
+const key = ({ thread }: DraftTarget) => thread;
 // Core DRAFT_IMAGE_CHUNK_BYTES (decoded bytes, not base64 length).
 const chunkBytes = 1024 * 1024;
 export const draftOutcomeUncertain = (error: OpError) => error.kind === "unconfirmed" || error.kind === "invalid_response" || error.kind === "connection_lost" || (error.kind === "owner" && error.code === "io_failed");
@@ -39,7 +41,19 @@ export class PageDrafts {
   private readonly entries = signal<ReadonlyMap<string, PageDraft>>(new Map());
   private serial = 0;
   private generation = 0;
+  /** Another data directory: its Threads are not these drafts' Threads. */
   reset() { this.generation++; this.entries.value = new Map(); }
+  /**
+   * A new Core instance of the same data directory. Text and path selections stay. The old instance's
+   * uploads and pins ended with it, so every device attachment is again a local file to upload (#613).
+   */
+  rebind() {
+    this.generation++;
+    const next = new Map<string, PageDraft>();
+    for (const [id, draft] of this.entries.peek()) next.set(id, { ...draft, id: undefined, preparingImages: false,
+      images: draft.images.map(({ reason: _reason, managed: _managed, ...row }) => ({ ...row, state: "ready" as const })) });
+    this.entries.value = next;
+  }
   text(target: DraftTarget, text: string) { this.change(target, draft => !draftControls(draft).editable ? draft : { ...draft, text }); }
   clear(target: DraftTarget) { this.change(target, () => empty); }
   finishImages(target: DraftTarget) { this.change(target, draft => ({ ...draft, preparingImages: false })); }
@@ -101,7 +115,7 @@ export class PageDrafts {
     });
   }
 
-  async prepare(target: DraftTarget, current: () => boolean, ops: Operations): Promise<Record<string, unknown> | undefined> {
+  async prepare(target: DraftTarget, instance: string, current: () => boolean, ops: Operations): Promise<Record<string, unknown> | undefined> {
     const draft = this.get(target);
     if (draft.preparingImages || draft.images.some(row => row.state === "unconfirmed") || !current()) return undefined;
     const generation = this.generation;
@@ -109,7 +123,7 @@ export class PageDrafts {
     const id = draft.id ?? ops.localMutationKey();
     change(prior => ({ ...prior, id, preparingImages: true }));
     const update = (image: DraftImage, state: State, reason?: string, managed?: Managed) => change(prior => ({ ...prior,
-      images: prior.images.map(row => row.id === image.id ? { ...row, state, reason, managed, file: state === "accepted" || state === "unconfirmed" ? undefined : row.file } : row.state === "ready" || row.state === "refused" ? { ...row, state: "notProcessed", reason: undefined } : row),
+      images: prior.images.map(row => row.id === image.id ? { ...row, state, reason, managed } : row.state === "ready" || row.state === "refused" ? { ...row, state: "notProcessed", reason: undefined } : row),
     }));
     let prepared = false;
     try {
@@ -117,9 +131,8 @@ export class PageDrafts {
         if (!current()) break;
         if (image.managed) continue;
         const file = image.file;
-        if (!file) break;
         update(image, "uploading");
-        const call = (action: Record<string, unknown>) => ops.draftImage(target.instance, id, action);
+        const call = (action: Record<string, unknown>) => ops.draftImage(instance, id, action);
         const begin = await call({ type: "begin", encoded_bytes: file.size, ...(image.kind === "file" ? { kind: "file", filename: file.name } : {}) });
         if (!begin.ok || begin.value.type !== "begun" || typeof begin.value.upload_id !== "string") {
           update(image, "refused", begin.ok ? "Core did not confirm an upload ID" : begin.error.message); break;
