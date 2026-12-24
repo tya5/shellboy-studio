@@ -3,8 +3,8 @@ import { effect } from "@preact/signals-core";
 import { describe, expect, it } from "vitest";
 import { ShellboyData } from "../src/store";
 import { Cancel } from "../src/operations";
-import { HumanInbox, HUMAN_PAGE_LIMIT } from "../src/human-inbox";
-import { FakeTransport, connected, flush, summary } from "./harness";
+import { HumanInbox, HUMAN_PAGE_LIMIT, HUMAN_RETAINED, questionActable } from "../src/human-inbox";
+import { FakeTransport, connected, flush, pendingReply, summary } from "./harness";
 
 const ownerB = { ...connected, info: { ...(connected.state === "connected" ? connected.info : {}), instance_id: "owner-b" } } as typeof connected;
 
@@ -60,7 +60,7 @@ describe("bounded named reply inbox", () => {
       expect(f.t.calls("thread.get")).toHaveLength(0);
     } finally { f.close(); }
   });
-  it("cancels one displayed human question and removes it only on the next owner hint", async () => {
+  it("cancels one displayed human question, which waits for the read its reply starts and closes on its page", async () => {
     const f = await fixture();
     try {
       await fill(f);
@@ -69,12 +69,14 @@ describe("bounded named reply inbox", () => {
       const call = f.t.calls("message.cancel")[0]!;
       expect(call.args).toEqual({ message_ids: ["h"] });
       f.t.ok(call.id, { items: [{ message_id: "h", outcome: "cancelled", archive_draft_id: "archive-h" }] });
-      expect((await canceled).ok).toBe(true);
+      expect((await canceled).ok).toBe(true); await flush();
       expect(f.inbox.items.value.map(row => row.id)).toEqual(["h"]);
-      expect(f.t.calls("message.list")).toHaveLength(1);
-      const refresh = await reread(f);
-      f.t.ok(refresh.id, { items: [] }); await flush();
+      expect(f.inbox.actions.value.get("h")).toEqual({ waiting: true });
+      const refresh = f.t.calls("message.list");
+      expect(refresh).toHaveLength(2);
+      f.t.ok(refresh[1]!.id, { items: [] }); await flush();
       expect(f.inbox.items.value).toEqual([]);
+      expect(f.inbox.actions.value.size).toBe(0);
     } finally { f.close(); }
   });
   it("reads only its named page, preserves creation time and keysets", async () => {
@@ -86,37 +88,15 @@ describe("bounded named reply inbox", () => {
     expect(f.t.calls("thread.get")).toHaveLength(0);
     f.close();
   });
-  it("never sends reply for an unrelated/Thread duty, and coalesces double clicks", async () => {
+  it("never sends reply for an unrelated/Thread duty, and sends one reply for a double click", async () => {
     const f = await fixture(); await fill(f);
     expect((await f.inbox.answer("q", "no")).ok).toBe(false);
     const first = f.inbox.answer("h", "answer"), duplicate = f.inbox.answer("h", "answer"); await flush();
     expect(f.t.calls("message.reply")).toHaveLength(1);
     const reply = f.t.calls("message.reply")[0]!; expect(reply.args).toEqual({ message_id: "h", text: "answer" });
-    f.t.ok(reply.id, replyResult(reply)); await first; expect(f.t.calls("message.list")).toHaveLength(1); const list = await reread(f); f.t.ok(list.id, { items: [] }); await flush();
-    expect((await first).ok).toBe(true); expect((await duplicate).ok).toBe(true); expect(f.inbox.items.value).toEqual([]); f.close();
-  });
-  it("keeps an unannounced reply, refuses ordinary retry, and restarts only explicitly", async () => {
-    const f = await fixture(); await fill(f);
-    const first = f.inbox.answer("h", "answer");
-    f.t.drop(); expect((await first).ok).toBe(false);
-    f.t.open(); f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/synthetic", owner: connected });
-    await flush(); await fill(f);
-    expect(f.inbox.recovery("h")).toBe("restart");
-    expect((await f.inbox.answer("h", "different")).ok).toBe(false);
-    expect((await f.inbox.answer("h", "answer")).ok).toBe(false);
-    expect(f.t.calls("message.reply")).toHaveLength(1);
-    const retry = f.inbox.recover("h"), resent = f.t.calls("message.reply").at(-1)!;
-    expect(resent.operation_id).toBeUndefined();
-    expect(resent.args).toEqual({ message_id: "h", text: "answer" });
-    expect(f.inbox.held()).toMatchObject([{ text: "answer", discardable: false }]);
-    f.inbox.discard("h");
-    f.t.announce(resent.id, "owner:replacement");
-    f.t.ownerError(resent.id, "delivery_unconfirmed", "uncertain", { request_may_have_been_applied: true });
-    expect((await retry).ok).toBe(false);
-    expect(f.inbox.held()).toMatchObject([{ text: "answer", choice: "check", discardable: true }]);
-    f.inbox.discard("h");
-    expect(f.inbox.held()).toEqual([]);
-    f.close();
+    f.t.ok(reply.id, replyResult(reply)); await first; await flush(); expect(f.t.calls("message.list")).toHaveLength(2); f.t.ok(f.t.calls("message.list")[1]!.id, { items: [] }); await flush();
+    // One send in flight per question: the second press sends nothing (Studio issue 602).
+    expect((await first).ok).toBe(true); expect((await duplicate).ok).toBe(false); expect(f.inbox.items.value).toEqual([]); f.close();
   });
   it("reports expired cursors instead of silently scanning/restarting, keeps the loaded questions, and cancels on close", async () => {
     const f = await fixture(); await fill(f); const more = f.inbox.more(); await flush();
@@ -283,7 +263,7 @@ it("same-session stale page remains authorized rather than globally disabling re
  f.t.ok(f.t.calls("message.reply")[0]!.id,replyResult(f.t.calls("message.reply")[0]!));await flush();
  const call=humanCalls(f).at(-1)!;f.t.ok(call.id,{items:[]});await flush();expect((await answer).ok).toBe(true);f.close();
 });
-it.each(["B","ABA","unknownSame","moved"])("late answer retains original receipt but cannot refresh/cursor new %s scope",async transition=>{
+it.each(["B","ABA","unknownSame","moved"])("a late answer after %s waits for the current scope's first read that begins after it",async transition=>{
  const f=await fixture();await fill(f);const answer=f.inbox.answer("h","original");const reply=f.t.calls("message.reply")[0]!;
  if(transition==="B")f.t.push({ t: "owner", event: "connected", owner: ownerB });
  else if(transition==="ABA"){f.t.push({t:"owner",event:"restarted",owner:ownerB});f.t.push({t:"owner",event:"restarted",owner:connected});}
@@ -291,7 +271,15 @@ it.each(["B","ABA","unknownSame","moved"])("late answer retains original receipt
  else {f.t.drop();f.t.open();f.t.push({t:"hello",enrolled_owner:null,bridge_version:"test",data_dir:"/other",owner:connected});}
  await flush();const count=humanCalls(f).length;const shown=f.inbox.items.value;
  f.t.ownerError(reply.id,"delivery_unconfirmed");await flush();await answer;
- expect(humanCalls(f)).toHaveLength(count);expect(f.inbox.items.value).toBe(shown);expect(f.t.calls("message.reply")).toHaveLength(1);f.close();
+ expect(f.inbox.items.value).toBe(shown);expect(f.t.calls("message.reply")).toHaveLength(1);
+ // The question waits for a read that begins after the reply (the lost link settled it at the drop, before the new
+ // link's read); it is the current scope's first page, never the old cursor.
+ if(transition==="moved"){expect(humanCalls(f)).toHaveLength(count);expect(f.inbox.actions.value.size).toBe(0);}
+ else{expect(humanCalls(f)).toHaveLength(transition==="unknownSame"?count:count+1);expect((humanCalls(f).at(-1)!.args as Record<string,unknown>).cursor).toBeUndefined();
+  expect(f.inbox.actions.value.get("h")).toMatchObject({waiting:true,failure:{action:"answer"}});
+  f.t.ok(humanCalls(f).at(-1)!.id,{items:[human("h")]});await flush();
+  expect(f.inbox.actions.value.get("h")).toEqual({failure:expect.objectContaining({action:"answer"})});}
+ f.close();
 });
 it("cancel callback starts a fresh owner read without outer reset erasing its new page",async()=>{
  const f=await fixture();await fill(f);await reread(f);
@@ -301,72 +289,22 @@ it("cancel callback starts a fresh owner read without outer reset erasing its ne
  expect(f.inbox.items.value.map(x=>x.id)).toEqual(["new"]);f.close();
 });
 
-it("page-two answer waits for a hint, which re-reads from the first page",async()=>{
+it("a page-two answer starts a read from the first page, and that read decides the question",async()=>{
  const f=await fixture();await flush();f.t.ok(humanCalls(f).at(-1)!.id,{items:[human("h", "a")],next_cursor:"page-two"});await flush();const more=f.inbox.more();await flush();
  f.t.ok(humanCalls(f).at(-1)!.id,{items:[human("second-id", "second")]});await more;
  const before=humanCalls(f).length;const answer=f.inbox.answer("second-id","ok");f.t.ok(f.t.calls("message.reply").at(-1)!.id,replyResult(f.t.calls("message.reply").at(-1)!));await flush();
- expect(humanCalls(f)).toHaveLength(before); await reread(f); expect(humanCalls(f)).toHaveLength(before+1);expect((humanCalls(f).at(-1)!.args as Record<string,unknown>).cursor).toBeUndefined();
- f.t.ok(humanCalls(f).at(-1)!.id,{items:[]});await flush();await answer;f.close();
-});
-it.each(["accept", "decline"] as const)("holds a typed %s across page retirement without keeping or exposing the form", async action => {
-  const f = await fixture();
-  try {
-    await flush();
-    const row = { ...human("h", "a"), answer_schema: { type: "object", properties: { value: { type: "string" } } } };
-    f.t.ok(humanCalls(f).at(-1)!.id, { items: [row] }); await flush();
-    const input = action === "accept" ? { action, answer: { value: "private draft" } } as const : { action } as const;
-    const answer = f.inbox.answer("h", input), original = f.t.calls("message.reply").at(-1)!;
-    expect(original.args).toMatchObject({ message_id: "h", action });
-    expect((await f.inbox.answer("h", structuredClone(input))).ok).toBe(false);
-    f.t.announce(original.id, "original-owner:typed");
-    f.t.ownerError(original.id, "delivery_unconfirmed", "unconfirmed", { request_may_have_been_applied: true });
-    expect((await answer).ok).toBe(false);
-    await reread(f); f.t.ok(humanCalls(f).at(-1)!.id, { items: [] }); await flush();
-    expect(f.inbox.items.value).toEqual([]);
-    expect(f.inbox.recovery("h")).toBe("check");
-    expect(f.inbox.held().find(item => item.id === "h")?.action).toBe(action === "accept" ? "answer" : "decline");
-    const checking = f.inbox.recover("h"), read = f.t.calls("operation.get").at(-1)!;
-    expect(read.args).toEqual({ operation_id: "original-owner:typed" });
-    f.t.okRaw(read.id, { operation_id: "original-owner:typed", instance_id: "original-owner", created_at: "date",
-      current_instance: true, state: "completed", replay_policy: "return_saved_outcome", targets: {},
-      result_uncertain: false, result_expired: false, outcome: { result: replyResult(original) } });
-    expect((await checking).ok).toBe(true);
-    expect(f.t.calls("message.reply").filter(call => (call.args as { message_id?: string }).message_id === "h").map(call => call.id)).toEqual([original.id]);
-    expect(f.t.calls("message.cancel").find(call => (call.args as { message_ids?: string[] }).message_ids?.includes("h"))).toBeUndefined();
-    expect(f.inbox.held()).toEqual([]);
-  } finally { f.close(); }
-});
-
-it("checks the exact Inbox receipt repeatedly after busy and malformed results, without writing", async () => {
-  const f = await fixture(); await fill(f);
-  const answer = f.inbox.answer("h", "exact text"), original = f.t.calls("message.reply").at(-1)!;
-  f.t.announce(original.id, "original-owner:receipt");
-  f.t.ownerError(original.id, "delivery_unconfirmed", "unconfirmed", { request_may_have_been_applied: true });
-  expect((await answer).ok).toBe(false);
-  await reread(f);
-  f.t.ok(humanCalls(f).at(-1)!.id, { items: [] }); await flush();
-  expect(f.inbox.items.value).toEqual([]);
-  expect(f.inbox.held()).toMatchObject([{ id: "h", text: "exact text", choice: "check" }]);
-  for (const result of ["busy", "malformed", "accepted"] as const) {
-    expect(f.inbox.recovery("h")).toBe("check");
-    const checking = f.inbox.recover("h"), read = f.t.calls("operation.get").at(-1)!;
-    expect(read.args).toEqual({ operation_id: "original-owner:receipt" });
-    if (result === "busy") f.t.push({ t: "result", id: read.id, error: { code: "busy", message: "busy" } });
-    else f.t.okRaw(read.id, { operation_id: "original-owner:receipt", instance_id: "original-owner", created_at: "date",
-      current_instance: true, state: "completed", replay_policy: "return_saved_outcome", targets: {},
-      result_uncertain: false, result_expired: false, outcome: result === "accepted" ? { result: replyResult(original) } : {} });
-    expect((await checking).ok).toBe(result === "accepted");
-    expect(f.t.calls("message.reply")).toHaveLength(1);
-  }
-  expect(f.inbox.held()).toEqual([]);
-  f.close();
+ expect(humanCalls(f)).toHaveLength(before+1);expect((humanCalls(f).at(-1)!.args as Record<string,unknown>).cursor).toBeUndefined();
+ expect(f.inbox.actions.value.get("second-id")).toEqual({waiting:true});
+ f.t.ok(humanCalls(f).at(-1)!.id,{items:[]});await flush();await answer;expect(f.inbox.actions.value.size).toBe(0);f.close();
 });
 it.each(["owner","moved"])("page-two completion reset callback %s change cannot be recaptured as a fresh first-page intent",async transition=>{
  const f=await fixture();await flush();f.t.ok(humanCalls(f).at(-1)!.id,{items:[human("h", "a")],next_cursor:"p2"});await flush();
  const more=f.inbox.more();await flush();f.t.ok(humanCalls(f).at(-1)!.id,{items:[human("h", "a")]});await more;
  const answer=f.inbox.answer("h","text");const reply=f.t.calls("message.reply").at(-1)!;
  f.lastRead().add(()=>{if(transition==="owner"){f.t.push({ t: "owner", event: "connected", owner: ownerB });}else {f.t.drop();f.t.open();f.t.push({t:"hello",enrolled_owner:null,bridge_version:"test",data_dir:"/other",owner:connected});}});
- const before=humanCalls(f).length;f.t.ok(reply.id,replyResult(reply));await flush();await answer;expect(humanCalls(f)).toHaveLength(before);expect(f.t.calls("message.reply")).toHaveLength(1);f.close();
+ const before=humanCalls(f).length;f.t.ok(reply.id,replyResult(reply));await flush();await answer;
+ // One first-page read follows: the reset is not taken for a second one, and no old cursor is read.
+ expect(humanCalls(f)).toHaveLength(before+1);expect((humanCalls(f).at(-1)!.args as Record<string,unknown>).cursor).toBeUndefined();expect(f.t.calls("message.reply")).toHaveLength(1);f.close();
 });
 it("different owner cannot reuse or remint an unconfirmed original-owner receipt",async()=>{
  const f=await fixture();await fill(f);const answer=f.inbox.answer("h","same text");const original=f.t.calls("message.reply").at(-1)!;
@@ -444,6 +382,327 @@ describe("Inbox over a Core restart (Studio issue 590)", () => {
       expect((await f.inbox.answer("h", "other directory")).ok).toBe(false);
       f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("x")] }); await flush();
       expect(f.inbox.items.value.map(item => item.id)).toEqual(["x"]);
+    } finally { f.close(); }
+  });
+});
+
+describe("a half-written answer over a disconnect (Studio issue 602)", () => {
+  it("keeps Show more placed over a loss and a new instance, reading only once the new instance's first page is in", async () => {
+    const f = await fixture();
+    try {
+      await fill(f);
+      expect([f.inbox.hasMore.value, f.inbox.moreBlocked.value]).toEqual([true, undefined]);
+      f.t.drop(); await flush();
+      expect([f.inbox.hasMore.value, f.inbox.moreBlocked.value]).toEqual([true, "unavailable"]);
+      const before = humanCalls(f).length;
+      await f.inbox.more();
+      expect(humanCalls(f)).toHaveLength(before);
+      f.t.open(); f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/synthetic", owner: ownerB }); await flush();
+      // A press during the new instance's first read waits for that page and continues from its cursor, not the old one.
+      const firstPage = humanCalls(f).at(-1)!;
+      expect(firstPage.args).not.toHaveProperty("cursor");
+      expect(f.inbox.moreBlocked.value).toBeUndefined();
+      void f.inbox.more(); await flush();
+      expect(humanCalls(f).at(-1)).toBe(firstPage);
+      f.t.ok(firstPage.id, { items: [human("h")], next_cursor: "new-key" }); await flush();
+      expect(humanCalls(f).at(-1)!.args).toMatchObject({ cursor: "new-key" });
+    } finally { f.close(); }
+  });
+  const pendingAsk = (id: string, thread: string) => ({ message_id: id, thread_id: thread, delivery_status: "delivered", named_recipient: "human", expect_reply: true, reply: { state: "pending" } });
+  it("keeps a handed-off question outside the loaded pages, and acts on it only after the new owner confirms it again", async () => {
+    const f = await fixture();
+    try {
+      await fill(f);
+      f.inbox.handoff("far", { context: f.data.threadContext("b"), row: pendingReply("far", "b", { kind: "name", name: "human" }, "Question far") });
+      const first = f.t.calls("message.get").at(-1)!;
+      f.t.ok(first.id, pendingAsk("far", "b")); await flush();
+      expect(f.inbox.exact.value).toMatchObject({ id: "far", item: { id: "far" } });
+      expect(f.inbox.canAct.value).toBe(true);
+      f.t.drop(); await flush();
+      expect(f.inbox.exact.value).toMatchObject({ id: "far", item: { id: "far" } });
+      expect(f.inbox.canAct.value).toBe(false);
+      f.t.open(); f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/synthetic", owner: ownerB }); await flush();
+      // The question is beyond the new owner's first page too.
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("h")], next_cursor: "next-key" }); await flush();
+      // The new owner's page is in: its rows may be acted on; the kept question is not confirmed by it yet.
+      expect(f.inbox.exact.value).toMatchObject({ id: "far", item: { id: "far" }, unconfirmed: true, reading: true });
+      expect(f.inbox.canAct.value).toBe(true);
+      expect(questionActable(f.inbox.canAct.value, f.inbox.exact.value, "far")).toBe(false);
+      expect(questionActable(f.inbox.canAct.value, f.inbox.exact.value, "h")).toBe(true);
+      expect((await f.inbox.answer("far", "too early")).ok).toBe(false);
+      const again = f.t.calls("message.get").at(-1)!;
+      expect(again.id).not.toBe(first.id);
+      f.t.ok(again.id, pendingAsk("far", "b")); await flush();
+      expect(f.inbox.exact.value).toEqual({ id: "far", item: expect.objectContaining({ id: "far" }) });
+      expect(questionActable(f.inbox.canAct.value, f.inbox.exact.value, "far")).toBe(true);
+      void f.inbox.answer("far", "kept");
+      expect(f.t.calls("message.reply").at(-1)?.args).toEqual({ message_id: "far", text: "kept" });
+    } finally { f.close(); }
+  });
+  it("keeps a shown handed-off question over a failed reread with its failure and Retry on it alone; only a definite answer removes it", async () => {
+    const f = await fixture();
+    try {
+      await fill(f);
+      f.inbox.handoff("far", { context: f.data.threadContext("b"), row: pendingReply("far", "b", { kind: "name", name: "human" }, "Question far") });
+      f.t.ok(f.t.calls("message.get").at(-1)!.id, pendingAsk("far", "b")); await flush();
+      f.t.drop(); await flush();
+      f.t.open(); f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/synthetic", owner: ownerB }); await flush();
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("h")], next_cursor: "next-key" }); await flush();
+      // Core is busy: the question, its text and its blocked state stay with the failure; nothing retries on its own,
+      // no read is running, and the other questions may be acted on.
+      const busy = f.t.calls("message.get").at(-1)!;
+      f.t.ownerError(busy.id, "busy", "busy"); await flush();
+      expect(f.inbox.exact.value).toMatchObject({ id: "far", item: { id: "far" }, unconfirmed: true, error: { kind: "owner", code: "busy" } });
+      expect(f.inbox.exact.value).not.toHaveProperty("reading");
+      // Its Thread name is held with it, like the rows of the loaded pages.
+      expect(f.data.heldThreadIds.value).toContain("b");
+      expect(questionActable(f.inbox.canAct.value, f.inbox.exact.value, "far")).toBe(false);
+      expect(questionActable(f.inbox.canAct.value, f.inbox.exact.value, "h")).toBe(true);
+      expect(f.t.calls("message.get").at(-1)!.id).toBe(busy.id);
+      // Retry reads it again, on that question; the failure stays until the read answers.
+      f.inbox.retryHandoff();
+      const retried = f.t.calls("message.get").at(-1)!;
+      expect(retried.id).not.toBe(busy.id);
+      expect(f.inbox.exact.value).toMatchObject({ reading: true, error: { code: "busy" } });
+      f.t.ownerError(retried.id, "busy", "busy"); await flush();
+      // The next list hint reads it again too; a definite "not found" removes it.
+      f.data.listHint.value = (f.data.listHint.peek() ?? 0) + 1; await flush();
+      const again = f.t.calls("message.get").at(-1)!;
+      expect(again.id).not.toBe(retried.id);
+      f.t.ownerError(again.id, "target_unavailable", "gone"); await flush();
+      expect(f.inbox.exact.value).toEqual({ id: "far", status: "unavailable" });
+    } finally { f.close(); }
+  });
+  it("lets the handed-off question go with another data directory", async () => {
+    const f = await fixture();
+    try {
+      await fill(f);
+      f.inbox.handoff("far", { context: f.data.threadContext("b"), row: pendingReply("far", "b", { kind: "name", name: "human" }, "Question far") });
+      f.t.ok(f.t.calls("message.get").at(-1)!.id, pendingAsk("far", "b")); await flush();
+      f.t.drop(); await flush();
+      f.t.open(); f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/other", owner: ownerB }); await flush();
+      expect(f.inbox.exact.value).toBeUndefined();
+    } finally { f.close(); }
+  });
+});
+
+// Studio issue 602, decision 8019942866: an answer is the draft of its question. Core accepts one reply per question, so a
+// question a confirmed page still lists is unanswered and pressing again can never deliver twice.
+describe("an answer is the draft of its question (Studio issue 602)", () => {
+  const typedRow = { ...human("h"), answer_schema: { type: "object", properties: { value: { type: "string" } } } };
+  const inputs = {
+    text: { row: human("h"), draft: { text: "answer" }, input: "answer" as const },
+    typed: { row: typedRow, draft: { fields: new Map([["value", "private draft"]]) }, input: { action: "accept", answer: { value: "private draft" } } as const },
+  };
+  const opened = async (kind: keyof typeof inputs) => {
+    const f = await fixture();
+    f.t.ok(humanCalls(f).at(-1)!.id, { items: [inputs[kind].row] }); await flush();
+    expect(f.inbox.editDraft("h", inputs[kind].draft)).toBe(true);
+    return f;
+  };
+  const replies = (f: Awaited<ReturnType<typeof fixture>>) => f.t.calls("message.reply").filter(call => (call.args as { message_id?: string }).message_id === "h");
+  const restart = (f: Awaited<ReturnType<typeof fixture>>, how: "same instance" | "new instance") => {
+    f.t.drop(); f.t.open();
+    f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/synthetic", owner: how === "same instance" ? connected : ownerB });
+  };
+  const unknown = async (f: Awaited<ReturnType<typeof fixture>>, press: Promise<unknown>) => {
+    const sent = replies(f).at(-1)!;
+    f.t.announce(sent.id, "owner-a:reply");
+    f.t.ownerError(sent.id, "delivery_unconfirmed", "unconfirmed", { request_may_have_been_applied: true });
+    await press; await flush();
+  };
+
+  it.each([["same instance", "text"], ["same instance", "typed"], ["new instance", "text"], ["new instance", "typed"]] as const)(
+    "keeps the draft over an unknown outcome and a restart (%s, %s), then sends once per press when the page lists it", async (how, kind) => {
+      const f = await opened(kind);
+      try {
+        const lists = humanCalls(f).length;
+        await unknown(f, f.inbox.answer("h", inputs[kind].input));
+        expect(f.inbox.drafts.value.get("h")).toEqual(inputs[kind].draft);
+        expect(f.inbox.actions.value.get("h")).toMatchObject({ waiting: true, failure: { action: "answer", error: { kind: "unconfirmed" } } });
+        // The reply starts the read that decides.
+        expect(humanCalls(f)).toHaveLength(lists + 1);
+        restart(f, how); await flush();
+        // Still waiting: blocked until the restarted Core's page lists the question.
+        expect((await f.inbox.answer("h", inputs[kind].input)).ok).toBe(false);
+        expect(replies(f)).toHaveLength(1);
+        expect(f.inbox.drafts.value.get("h")).toEqual(inputs[kind].draft);
+        f.t.ok(humanCalls(f).at(-1)!.id, { items: [inputs[kind].row] }); await flush();
+        expect(f.inbox.actions.value.get("h")).toEqual({ failure: expect.objectContaining({ action: "answer" }) });
+        const press = f.inbox.answer("h", inputs[kind].input), twice = f.inbox.answer("h", inputs[kind].input);
+        expect(replies(f)).toHaveLength(2);
+        expect((await twice).ok).toBe(false);
+        const sent = replies(f).at(-1)!;
+        expect(sent.operation_id).toBeUndefined();
+        f.t.ok(sent.id, replyResult(sent));
+        expect((await press).ok).toBe(true); await flush();
+        expect(f.inbox.actions.value.get("h")).toEqual({ waiting: true });
+        // The page of the read the reply started, without the question, closes it with its draft.
+        f.t.ok(humanCalls(f).at(-1)!.id, { items: [] }); await flush();
+        expect([f.inbox.drafts.value.has("h"), f.inbox.actions.value.has("h"), replies(f).length]).toEqual([false, false, 2]);
+      } finally { f.close(); }
+    });
+
+  it.each(["same instance", "new instance"] as const)("closes the question without a second reply when the lost response had committed (%s)", async how => {
+    const f = await opened("text");
+    try {
+      await unknown(f, f.inbox.answer("h", "answer"));
+      restart(f, how); await flush();
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [] }); await flush();
+      expect([f.inbox.items.value, f.inbox.drafts.value.has("h"), f.inbox.actions.value.has("h")]).toEqual([[], false, false]);
+      expect((await f.inbox.answer("h", "answer")).ok).toBe(false);
+      expect(replies(f)).toHaveLength(1);
+    } finally { f.close(); }
+  });
+
+  it("drops drafts and failures with another data directory", async () => {
+    const f = await opened("text");
+    try {
+      await unknown(f, f.inbox.answer("h", "answer"));
+      f.t.drop(); f.t.open();
+      f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/other", owner: ownerB }); await flush();
+      expect([f.inbox.drafts.value.size, f.inbox.actions.value.size]).toEqual([0, 0]);
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("h")] }); await flush();
+      expect(f.inbox.drafts.value.has("h")).toBe(false);
+    } finally { f.close(); }
+  });
+
+  // Core's real refusals (decision 8027030980): "not now" and "closed" share invalid_state, so no reply decides; the read
+  // the reply starts does.
+  const refusals = {
+    shutdown: { code: "invalid_state", message: "Owner is shutting down" },
+    capacity: { code: "invalid_state", message: "Local IPC work capacity is busy; this request was not accepted",
+      details: { phase: "admission", request_may_have_been_applied: false, retry_after_ms: 250 } },
+    terminal: { code: "invalid_state", message: "reply is already terminal", details: { reply_state: "replied" } },
+  } as const;
+  const presses = {
+    text: { id: "h", row: human("h"), draft: { text: "answer" }, press: (f: Awaited<ReturnType<typeof fixture>>) => f.inbox.answer("h", "answer"), action: "answer" },
+    typed: { id: "h", row: typedRow, draft: inputs.typed.draft, press: (f: Awaited<ReturnType<typeof fixture>>) => f.inbox.answer("h", inputs.typed.input), action: "answer" },
+    withdraw: { id: "h", row: human("h"), draft: { text: "answer" }, press: (f: Awaited<ReturnType<typeof fixture>>) => f.inbox.cancel("h"), action: "withdraw" },
+    handoff: { id: "far", row: human("h"), draft: { text: "answer" }, press: (f: Awaited<ReturnType<typeof fixture>>) => f.inbox.answer("far", "answer"), action: "answer" },
+  } as const;
+  const sends = (f: Awaited<ReturnType<typeof fixture>>, kind: keyof typeof presses) => f.t.calls(kind === "withdraw" ? "message.cancel" : "message.reply");
+  const ask = (id: string, state: string) => ({ message_id: id, thread_id: "b", delivery_status: "delivered", named_recipient: "human", expect_reply: true, reply: { state } });
+  /** The question shown with its draft; the handed-off one is outside the loaded pages. */
+  const shown = async (kind: keyof typeof presses) => {
+    const f = await fixture();
+    if (kind === "handoff") {
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("h")], next_cursor: "next-key" }); await flush();
+      f.inbox.handoff("far", { context: f.data.threadContext("b"), row: pendingReply("far", "b", { kind: "name", name: "human" }, "Question far") });
+      f.t.ok(f.t.calls("message.get").at(-1)!.id, ask("far", "pending")); await flush();
+    } else { f.t.ok(humanCalls(f).at(-1)!.id, { items: [presses[kind].row] }); await flush(); }
+    expect(f.inbox.editDraft(presses[kind].id, presses[kind].draft)).toBe(true);
+    return f;
+  };
+  const refuse = (f: Awaited<ReturnType<typeof fixture>>, kind: keyof typeof presses, refusal: keyof typeof refusals) => {
+    const sent = sends(f, kind).at(-1)!;
+    // Withdraw of a closed question is refused per item; a refusal of the whole request is the same for both.
+    if (kind === "withdraw" && refusal === "terminal") f.t.ok(sent.id, { items: [{ message_id: "h", outcome: "unavailable" }] });
+    else { const r: { code: string; message: string; details?: unknown } = refusals[refusal]; f.t.ownerError(sent.id, r.code, r.message, r.details); }
+  };
+
+  it.each((["text", "typed", "withdraw", "handoff"] as const).flatMap(kind => (["shutdown", "capacity", "terminal"] as const).map(refusal => [kind, refusal] as const)))(
+    "%s refused by Core (%s): the question waits with its draft and failure, and the read the refusal starts decides", async (kind, refusal) => {
+      const f = await shown(kind);
+      const { id, draft, action } = presses[kind];
+      try {
+        const lists = humanCalls(f).length;
+        const press = presses[kind].press(f);
+        refuse(f, kind, refusal);
+        expect((await press).ok).toBe(false); await flush();
+        expect(f.inbox.actions.value.get(id)).toMatchObject({ waiting: true, failure: { action } });
+        expect(f.inbox.drafts.value.get(id)).toEqual(draft);
+        // Waiting blocks a second press, whatever the refusal said.
+        expect((await presses[kind].press(f)).ok).toBe(false);
+        expect(sends(f, kind)).toHaveLength(1);
+        expect(humanCalls(f)).toHaveLength(lists + 1);
+        expect(humanCalls(f).at(-1)!.args).toEqual({ to: "human", limit: HUMAN_PAGE_LIMIT });
+        const open = refusal !== "terminal";
+        if (kind === "handoff") {
+          // A partial page without it proves nothing: its own read decides.
+          f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("h")], next_cursor: "next-key" }); await flush();
+          expect(f.inbox.actions.value.get(id)).toMatchObject({ waiting: true });
+          f.t.ok(f.t.calls("message.get").at(-1)!.id, ask("far", open ? "pending" : "replied")); await flush();
+          expect(f.inbox.exact.value).toEqual(open ? { id, item: expect.objectContaining({ id }) } : { id, status: "unavailable" });
+        } else f.t.ok(humanCalls(f).at(-1)!.id, { items: open ? [presses[kind].row] : [] }); await flush();
+        if (open) {
+          // Listed: free again, with the failure of the last press on its card; the next press sends.
+          expect(f.inbox.actions.value.get(id)).toEqual({ failure: expect.objectContaining({ action }) });
+          expect(f.inbox.drafts.value.get(id)).toEqual(draft);
+          void presses[kind].press(f);
+          expect(sends(f, kind)).toHaveLength(2);
+        } else expect([f.inbox.drafts.value.has(id), f.inbox.actions.value.has(id)]).toEqual([false, false]);
+      } finally { f.close(); }
+    });
+
+  it("lets no read that began before the reply decide the question", async () => {
+    const f = await opened("text");
+    try {
+      const older = await reread(f);
+      const press = f.inbox.answer("h", "answer");
+      f.t.ownerError(replies(f).at(-1)!.id, refusals.capacity.code, refusals.capacity.message, refusals.capacity.details);
+      await press; await flush();
+      // The reply's read replaced the older one: its page, without the question, lands too late to count.
+      expect(f.t.cancels()).toContain(older.id);
+      f.t.ok(older.id, { items: [] }); await flush();
+      expect(f.inbox.actions.value.get("h")).toMatchObject({ waiting: true });
+      expect(f.inbox.drafts.value.get("h")).toEqual({ text: "answer" });
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("h")] }); await flush();
+      expect(f.inbox.actions.value.get("h")).toEqual({ failure: expect.objectContaining({ action: "answer" }) });
+    } finally { f.close(); }
+  });
+
+  it("keeps a waiting question over leaving and coming back, and reads it again on return", async () => {
+    const f = await opened("text");
+    try {
+      const leave = f.inbox.observe();
+      const press = f.inbox.answer("h", "answer");
+      leave();
+      f.t.ownerError(replies(f).at(-1)!.id, refusals.shutdown.code, refusals.shutdown.message);
+      await press; await flush();
+      // The read the reply started fails: the question still waits.
+      f.t.ownerError(humanCalls(f).at(-1)!.id, "read_failed"); await flush();
+      expect(f.inbox.actions.value.get("h")).toMatchObject({ waiting: true });
+      const lists = humanCalls(f).length;
+      const back = f.inbox.observe();
+      expect(humanCalls(f).length).toBeGreaterThan(lists);
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("h")] }); await flush();
+      expect(f.inbox.actions.value.get("h")).toEqual({ failure: expect.objectContaining({ action: "answer" }) });
+      expect(f.inbox.drafts.value.get("h")).toEqual({ text: "answer" });
+      back();
+    } finally { f.close(); }
+  });
+
+  it("decides a waiting question that a partial page does not list by its own read", async () => {
+    const f = await fixture();
+    try {
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("h")], next_cursor: "next-key" }); await flush();
+      const more = f.inbox.more(); await flush();
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("q2", "c")] }); await more;
+      expect(f.inbox.editDraft("q2", { text: "answer" })).toBe(true);
+      const press = f.inbox.answer("q2", "answer");
+      f.t.ownerError(f.t.calls("message.reply").at(-1)!.id, refusals.terminal.code, refusals.terminal.message, refusals.terminal.details);
+      await press; await flush();
+      // The first page of the read the reply started; the question moved past what it brings.
+      f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("h")], next_cursor: "next-key" }); await flush();
+      if ((humanCalls(f).at(-1)!.args as { cursor?: string }).cursor) { f.t.ok(humanCalls(f).at(-1)!.id, { items: [human("z")], next_cursor: "later" }); await flush(); }
+      expect(f.inbox.actions.value.get("q2")).toMatchObject({ waiting: true });
+      const read = f.t.calls("message.get").at(-1)!;
+      expect(read.args).toEqual({ message_id: "q2" });
+      f.t.ok(read.id, { ...ask("q2", "replied"), thread_id: "c" }); await flush();
+      expect([f.inbox.drafts.value.has("q2"), f.inbox.actions.value.has("q2")]).toEqual([false, false]);
+    } finally { f.close(); }
+  });
+
+  it("refuses a new draft at the retained bound and keeps every unsent one", async () => {
+    const f = await opened("text");
+    try {
+      for (let i = 1; i < HUMAN_RETAINED; i++) expect(f.inbox.editDraft(`q${i}`, { text: `draft ${i}` })).toBe(true);
+      expect(f.inbox.editDraft("one-more", { text: "refused" })).toBe(false);
+      expect(f.inbox.editDraft("h", { text: "changed" })).toBe(true);
+      expect(f.inbox.drafts.value.size).toBe(HUMAN_RETAINED);
+      expect(f.inbox.editDraft("h", undefined)).toBe(true);
+      expect(f.inbox.editDraft("one-more", { text: "now there is room" })).toBe(true);
     } finally { f.close(); }
   });
 });

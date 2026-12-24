@@ -3,9 +3,7 @@ import { batch, computed, effect, signal, untracked } from "@preact/signals-core
 import type { EnrolledRequest } from "./enrolled-transport";
 import type { Outcome } from "./errors";
 import { PageRun } from "./page-run";
-import { ReadCharge } from "./read-cache";
-import { retainedStringBytes } from "./retained-budget";
-import { HUMAN_PAGE_LIMIT, HUMAN_RETAINED, InboxOutcomeLedger, type InboxOutcome } from "./human-inbox";
+import { HUMAN_PAGE_LIMIT, HUMAN_RETAINED } from "./human-inbox";
 import type { ShellboyData } from "./store";
 import type { PageRunStore } from "./page-run";
 
@@ -24,14 +22,19 @@ type Identity = { grant: string; instance: string; epoch: string };
 type QuestionId = { thread_id: string; message_id: string };
 type Question = QuestionId & Partial<NamedRow> & { epoch: string; excerpt: string; text_answer: boolean };
 type Target = Identity & QuestionId & { attempt: string };
-type Result = "sending" | "checking" | "answered" | "stale" | "refused" | "not_sent" | "unconfirmed";
-type PendingResult = "sending" | "checking" | "unconfirmed";
-type SettledResult = Exclude<Result, PendingResult>;
-type Attempt = InboxOutcome & { target: Target; question: string; charge: ReadCharge; result: PendingResult };
+type Result = "answered" | "stale" | "refused" | "not_sent" | "unconfirmed";
+type Failure = Exclude<Result, "answered">;
+/**
+ * A question's send in flight; then its wait for the next read that began after the reply, which decides whether it
+ * is closed or free again; and the failure of its last press, kept on its card (Studio issue 602). No reply closes or
+ * frees a question by itself.
+ */
+type Action = { sending: true } | { waiting: true; failure?: Failure } | { failure: Failure };
 type Scope = Pick<Identity, "grant" | "instance"> & { owner: string; data: EnrolledStore };
 type Cursor = Pick<Identity, "grant" | "instance"> & { cursor: string; depth: number };
 const sameScope = (a: Cursor | Scope | Identity, b: Cursor | Scope | Identity) => a.grant === b.grant && a.instance === b.instance;
 const key = (v: QuestionId) => JSON.stringify([v.thread_id, v.message_id]);
+const messageOf = (id: string) => (JSON.parse(id) as [string, string])[1];
 
 function question(raw: unknown, epoch: string): Question | undefined {
   const row = object(raw);
@@ -64,15 +67,20 @@ function decode(raw: unknown, continuation?: Cursor) {
     header: { ...scope, fence: isNamedCursor(page.change_cursor) ? page.change_cursor : undefined }, coverage: cursor === null ? "complete" as const : "partial" as const };
 }
 
-/** The remote adapter binds the Inbox ledger to one accepted owner/grant/instance. */
+/** The remote adapter binds the enrolled Inbox to one accepted owner/grant/instance. */
 export class EnrolledAnswers {
   private readonly binding = signal<{ data: EnrolledStore; pages: PageRun<Question, QuestionHeader> }>();
   private readonly access = signal<"read_only" | "sign_in_needed" | undefined>();
   private readonly scope = signal<Scope>();
   private readonly focus = signal<string>();
-  private readonly draftText = signal("");
-  private readonly attempts = new InboxOutcomeLedger<Attempt>(entry => entry.charge.close());
-  private readonly settled = signal<{ id: string; question: string; result: SettledResult }>();
+  /**
+   * Each question's draft (Studio issue 602). The remote Core accepts one reply per question too, so the answer is the
+   * draft of its question: it leaves when the remote says the question is closed, when the person clears it, or with
+   * another enrollment; an unsent draft is never evicted, so a new one is refused at the bound.
+   */
+  private readonly drafts = signal<ReadonlyMap<string, string>>(new Map());
+  private readonly actions = signal<ReadonlyMap<string, Action>>(new Map());
+  private readonly settled = signal<{ id: string; question: string }>();
   private observing = false;
   private readonly readGeneration = signal(0);
   readonly owner = computed(() => this.endpoint());
@@ -84,27 +92,22 @@ export class EnrolledAnswers {
     return scope && cut?.loaded && cut.header && sameScope(scope, cut.header)
       ? { value: cut.items.length, exact: cut.coverage === "complete" } : undefined;
   });
-  private readonly budgetRefused = signal(false);
-  readonly referenceUnavailable = computed(() => this.budgetRefused.value);
-  readonly retiredOwner = this.attempts.retiredOwner;
-  private readonly held = computed(() => this.liveScope() ? this.attempts.held() : []);
-  readonly outcomes = computed(() => {
-    const rows: { id: string; question: string; result: Result }[] = this.held.value.map(([id, attempt]) => ({ id, question: attempt.question, result: attempt.result }));
-    const settled = this.settled.value;
-    if (settled && this.liveScope()) rows.push(settled);
-    return rows;
-  });
-  readonly busy = computed(() => this.held.value.some(([, attempt]) => attempt.result !== "unconfirmed"));
+  /** The question the remote last said was answered by this Studio. */
+  readonly answered = computed(() => this.liveScope() ? this.settled.value : undefined);
   readonly current = computed(() => this.visibleQuestion(this.focus.value));
-  readonly draft = computed(() => this.current.value ? this.draftText.value : "");
-  readonly capacityReached = computed(() => this.attempts.full);
-  readonly focusedHeld = computed(() => !!this.attempts.get(this.focus.value ?? "")?.uncertain);
+  readonly draft = computed(() => { const question = this.current.value; return question ? this.drafts.value.get(key(question)) ?? "" : ""; });
+  private readonly action = computed(() => { const question = this.current.value; return question && this.actions.value.get(key(question)); });
+  /** The focused question's send in flight or its wait for the next read; editing stays open meanwhile. */
+  readonly pending = computed(() => { const action = this.action.value; return !!action && ("sending" in action || "waiting" in action); });
+  /** The failure of the focused question's last press. */
+  readonly failure = computed(() => { const action = this.action.value; return action && "failure" in action ? action.failure : undefined; });
   readonly canSend = computed(() => {
     const question = this.current.value;
     const page = this.state.value;
-    // The accepted cut supports picking and drafting, but not sending during a read or from a stale cut.
-    return !!question?.text_answer && !!page && !page.loading && !page.refreshing && !page.stale && this.draft.value.trim() !== "" && new TextEncoder().encode(this.draft.value).length <= TEXT_LIMIT
-      && !this.busy.value && !this.attempts.get(key(question)) && !this.attempts.full;
+    // The accepted cut supports picking and drafting, but not sending during a read, from a stale cut or while the remote
+    // is unreachable: the question stays on the screen, blocked, so its draft and focus stay too.
+    return !!question?.text_answer && !!page && !page.loading && !page.refreshing && !page.stale && !page.unavailable && this.draft.value.trim() !== "" && new TextEncoder().encode(this.draft.value).length <= TEXT_LIMIT
+      && !this.pending.value;
   });
 
   constructor(private readonly endpoint: () => string | undefined, private readonly store: () => EnrolledStore | undefined,
@@ -115,6 +118,8 @@ export class EnrolledAnswers {
     this.observing = true;
     this.enable();
     this.store()?.reenterEnrolledReads();
+    // The binding follows only a refresh request and the store; the link's state is the PageRun's, so a lost
+    // remote never rebuilds the run and drops its accepted cut (Studio issue 602).
     const stop = effect(() => {
       this.readGeneration.value;
       const data = this.store();
@@ -138,12 +143,17 @@ export class EnrolledAnswers {
           const owner = data.ownerContext.endpoint, scope = this.scope.peek();
           batch(() => {
             if (!scope || scope.data !== data || !sameScope(scope, header)) {
-              this.retireScope();
+              // A restarted remote Core under the same grant keeps the person's half-written answer; it goes only
+              // when a complete page no longer holds its question, as under one instance (Studio issue 602).
+              this.retireScope(!!scope && scope.data === data && scope.grant === header.grant);
               this.scope.value = { owner, data, grant: header.grant, instance: header.instance };
             }
-            const visible = (id: string) => cut.items.some(row => key(row) === id);
-            const focus = this.focus.peek();
-            if (focus && cut.coverage === "complete" && !visible(focus)) this.clearEditor();
+            const listed = new Set(cut.items.map(key));
+            // A page that lists a waiting question frees it, keeping the failure of its last press; Show more proves only
+            // the rows it brings. A complete page without a question says it is closed: its draft goes, and the editor
+            // if it is open. A partial page without it proves nothing: the question keeps waiting, its draft off screen.
+            this.free(id => listed.has(id));
+            if (firstPage && cut.coverage === "complete") this.forget(id => !listed.has(id) && !this.isSending(id));
           });
         }, undefined, {});
         const binding = { data, pages };
@@ -161,8 +171,10 @@ export class EnrolledAnswers {
               for (const unit of units) rows = applyNamedUnit(rows, unit.facts);
               return rows;
             });
-            const focus = this.focus.peek();
-            if (applied && focus && !pages.state.peek().items.some(row => key(row) === focus)) this.clearEditor();
+            if (applied) {
+              const closed = new Set(units.flatMap(unit => unit.facts.flatMap(fact => fact.disposition !== "pending" ? [fact.message_id] : [])));
+              this.forget(id => closed.has(messageOf(id)));
+            }
           }, () => pages.reread(), unit => pages.holdCrossing(unit));
           startJoin = header => {
             if (!header.fence) return;
@@ -200,6 +212,8 @@ export class EnrolledAnswers {
         });
       });
     });
+    // Coming back reads again if a question waits: the read decides it (Studio issue 602).
+    if ([...this.actions.peek().values()].some(action => "waiting" in action)) this.binding.peek()?.pages.rereadKept();
     return () => {
       this.observing = false;
       stop();
@@ -209,46 +223,85 @@ export class EnrolledAnswers {
   }
 
   refresh(): void {
-    if (!this.binding.peek()) this.enable();
-    else if (this.binding.peek()?.data.reenterEnrolledReads()) return;
-    else if (this.access.peek()) this.readGeneration.value++;
-    else void this.binding.peek()?.pages.refresh();
+    const binding = this.binding.peek();
+    if (!binding) { this.enable(); return; }
+    const reentered = binding.data.reenterEnrolledReads();
+    // A "Read only" reply closed the run; a re-entered link alone binds nothing, so the run is built again at the
+    // first press (Studio issue 602).
+    if (this.access.peek()) this.readGeneration.value++;
+    else if (!reentered) void binding.pages.refresh();
   }
   more(): void { void this.binding.peek()?.pages.more(); }
   pick(messageId: string): void {
     const question = this.visibleQuestion(undefined, messageId);
-    if (!question || this.busy.peek() || this.focus.peek() === key(question)) return;
-    batch(() => { this.focus.value = key(question); this.draftText.value = ""; this.budgetRefused.value = false; });
+    if (!question || this.focus.peek() === key(question)) return;
+    this.focus.value = key(question);
   }
-  edit(text: string): void { if (this.current.peek() && !this.busy.peek() && text.length <= TEXT_LIMIT) this.draftText.value = text; }
+  /** Keep the focused question's draft; false when the bound refuses a new one, so the editor keeps what it had. */
+  edit(text: string): boolean {
+    const question = this.current.peek();
+    if (!question || text.length > TEXT_LIMIT) return false;
+    const id = key(question), drafts = this.drafts.peek();
+    if (text === "") { if (drafts.has(id)) this.drafts.value = new Map([...drafts].filter(([draft]) => draft !== id)); return true; }
+    if (!drafts.has(id) && drafts.size >= HUMAN_RETAINED) return false;
+    this.drafts.value = new Map(drafts).set(id, text);
+    return true;
+  }
 
   async send(): Promise<void> {
     const question = this.current.peek(), scope = this.liveScope();
     if (!question || !scope || !this.canSend.peek()) return;
-    const { grant, instance } = scope;
+    const { owner, grant, instance, data } = scope;
     const { epoch, thread_id, message_id } = question;
-    const id = key(question), text = this.draftText.peek();
-    const attempt = batch(() => this.attempts.admit(id, () => {
-      this.settled.value = undefined;
-      // Receipt recovery outlives the pending page. Charge only its question reference.
-      const charge = ReadCharge.acquire(scope.data.retainedBudget, retainedStringBytes(question.excerpt));
-      this.budgetRefused.value = !charge;
-      return charge && { target: { grant, instance, epoch, thread_id, message_id, attempt: this.nonce() },
-        question: question.excerpt, charge, uncertain: true, result: "sending" };
-    }));
-    if (attempt) await this.run(scope, id, attempt, text);
-  }
-  async check(id: string): Promise<void> {
-    const scope = this.liveScope(), attempt = this.attempts.get(id);
-    if (!scope || attempt?.result !== "unconfirmed" || this.busy.peek()) return;
+    const id = key(question), text = this.draft.peek();
+    batch(() => { this.settled.value = undefined; this.setAction(id, { sending: true }); });
+    const target = { grant, instance, epoch, thread_id, message_id, attempt: this.nonce() };
+    const reply = object(await this.request("answer", { target, text }).catch(() => undefined));
+    // The reply belongs to the owner and grant it was sent under, whichever instance the list has read since; a
+    // question closed meanwhile has nothing left to wait for.
+    const live = this.scope.peek();
+    if (!live || live.owner !== owner || live.grant !== grant || live.data !== data || !this.isSending(id)) return;
+    if (this.store() !== data) { this.retireScope(); return; }
+    const qualified = reply?.owner === owner ? reply : undefined;
+    const value = qualified?.state === "ready" ? qualified.result : qualified?.state;
+    const denied = value === "sign_in_needed" || value === "read_only" || value === "grant_changed";
     batch(() => {
-      this.settled.value = undefined;
-      attempt.result = "checking";
-      this.attempts.changed();
+      if (value === "answered" && this.observing) this.settled.value = { id, question: question.excerpt };
+      const failure: Failure | undefined = value === "answered" ? undefined
+        : value === "stale" || value === "refused" || value === "not_sent" ? value : denied ? "not_sent" : "unconfirmed";
+      // No reply closes the question or frees it: it waits, blocked with its draft, for the next read that began after
+      // the reply; that read replaces any running one (Studio issue 602).
+      this.setAction(id, { waiting: true, ...(failure && { failure }) });
+      if (value === "sign_in_needed" || value === "read_only") {
+        this.retire(value);
+        if (value === "sign_in_needed") this.denyOwner(owner);
+      } else if (value === "grant_changed") {
+        this.retireScope();
+        this.binding.peek()?.pages.reread();
+      } else this.binding.peek()?.pages.rereadKept();
     });
-    await this.run(scope, id, attempt);
   }
-  dismissRetired(): void { this.attempts.dismissRetired(); }
+
+  private setAction(id: string, action: Action | undefined): void {
+    const actions = new Map(this.actions.peek());
+    if (action) actions.set(id, action); else actions.delete(id);
+    this.actions.value = actions;
+  }
+  private isSending(id: string): boolean { return "sending" in (this.actions.peek().get(id) ?? {}); }
+  /** A read listed these waiting questions: they can be answered again, with the failure of their last press. */
+  private free(listed: (id: string) => boolean): void {
+    const actions = this.actions.peek();
+    if (![...actions].some(([id, action]) => "waiting" in action && listed(id))) return;
+    this.actions.value = new Map([...actions].flatMap(([id, action]) => !("waiting" in action) || !listed(id) ? [[id, action] as const]
+      : action.failure ? [[id, { failure: action.failure }] as const] : []));
+  }
+  /** The remote said these questions are closed: their drafts, failures and the editor on them go. */
+  private forget(gone: (id: string) => boolean): void {
+    const drafts = this.drafts.peek(), actions = this.actions.peek(), focus = this.focus.peek();
+    if ([...drafts.keys()].some(gone)) this.drafts.value = new Map([...drafts].filter(([id]) => !gone(id)));
+    if ([...actions.keys()].some(gone)) this.actions.value = new Map([...actions].filter(([id]) => !gone(id)));
+    if (focus && gone(focus)) this.focus.value = undefined;
+  }
 
   private liveScope(): Scope | undefined {
     const scope = this.scope.value;
@@ -257,7 +310,7 @@ export class EnrolledAnswers {
 
   private visibleQuestion(id?: string, messageId?: string): Question | undefined {
     const page = this.state.value, scope = this.liveScope();
-    if (!scope || !page?.header || !sameScope(scope, page.header) || page.unavailable) return;
+    if (!scope || !page?.header || !sameScope(scope, page.header)) return;
     return page.items.find(row => id === undefined ? row.message_id === messageId : key(row) === id);
   }
 
@@ -267,50 +320,10 @@ export class EnrolledAnswers {
     this.binding.peek()?.pages.deny();
   }
 
-  private clearEditor(): void {
-    this.draftText.value = "";
-    this.focus.value = undefined;
-  }
-
-  private retireScope(): void {
-    const retired = this.scope.peek();
+  /** Another scope: drafts, sends, waits and failures go, unless only the instance under the same grant changed. */
+  private retireScope(keepDrafts = false): void {
     this.scope.value = undefined;
     this.settled.value = undefined;
-    this.clearEditor();
-    this.budgetRefused.value = false;
-    this.attempts.retire(retired?.owner);
-  }
-
-  private async run(scope: Scope, id: string, attempt: Attempt, text?: string): Promise<void> {
-    const { target } = attempt, checking = text === undefined;
-    const reply = object(await this.request(checking ? "check-answer" : "answer", checking ? target : { target, text }).catch(() => undefined));
-    if (this.scope.peek() !== scope || this.attempts.get(id) !== attempt) return;
-    if (this.store() !== scope.data) { this.retireScope(); return; }
-    const qualified = reply?.owner === scope.owner ? reply : undefined;
-    const value = qualified?.state === "ready" ? qualified.result : qualified?.state;
-    const denied = value === "sign_in_needed" || value === "read_only" || value === "grant_changed";
-    batch(() => {
-      const result: SettledResult | "unconfirmed" = value === "answered" ? value
-        : !checking && (value === "stale" || value === "refused" || value === "not_sent") ? value
-        : !checking && denied ? "not_sent" : "unconfirmed";
-      if (result === "unconfirmed") {
-        attempt.result = result;
-        this.attempts.changed();
-      } else {
-        // Hand the reference to the open Inbox status, not to a settled ledger entry.
-        if (this.observing && !denied) this.settled.value = { id, question: attempt.question, result };
-        this.attempts.remove(id);
-      }
-      if (value === "sign_in_needed" || value === "read_only") {
-        this.retire(value);
-        if (value === "sign_in_needed") this.denyOwner(scope.owner);
-      } else if (value === "grant_changed") {
-        this.retireScope();
-        this.binding.peek()?.pages.reread();
-      } else if (result === "answered" || result === "stale") {
-        if (this.focus.peek() === id) this.clearEditor();
-        if (!this.binding.peek()?.pages.state.peek().header?.fence) void this.binding.peek()?.pages.refreshPrefix();
-      }
-    });
+    if (!keepDrafts) batch(() => { this.drafts.value = new Map(); this.actions.value = new Map(); this.focus.value = undefined; });
   }
 }
