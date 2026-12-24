@@ -35,9 +35,10 @@ import type { OutputState } from "../../../ui-core/src/shell-activity";
 import { useClockText } from "./clock-display";
 import { Section as TypedSection } from "../system/section/Section";
 import type { ContinuationSpec, ListRowSpec, MetricRowSpec, PropertyRowSpec, PropertyValue, SectionState } from "../system/section/spec";
-import { panelPageState, panelReadStatus } from "./panel-read";
+import { panelPageState, panelReadStatus, subjectState } from "./panel-read";
 import { DefinitionListOverlay, SchedulePanel, useDefinitionList } from "./SchedulePanel";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
+import { ConnectionStatus, LOST_CONNECTION, blocked, controlBlock } from "../system/connection-status";
 import { ReplyAnnouncement } from "./ReplyAnnouncement";
 import { External, FIRST_SETUP_GUIDE } from "./SetupParts";
 import { ArtifactDetail, artifactListSection, useArtifactListRows, useArtifactReveal } from "./ArtifactPanel";
@@ -422,8 +423,10 @@ type RunStopTarget = { runId: string; opener: HTMLElement };
 function RunStopConfirmation({ model, target, close, confirm }: { model: AppModel; target: RunStopTarget; close: () => void; confirm: (runId: string) => void }) {
   const t = model.t.value;
   const description = useId();
+  // Blocked while the connection is lost, as the schedule removal sheet (#603).
+  const block = controlBlock(blocked(model.connection.value === "connected" ? undefined : LOST_CONNECTION, t), useContext(ConnectionStatus));
   return <WorkSheet open role="alertdialog" dismissOnOutside={false}
-    footerActions={<Button variant="stop-confirm" onClick={() => { close(); confirm(target.runId); }}>{t("action.stopEverything")}</Button>}
+    footerActions={<Button variant="stop-confirm" reasonSlot {...block} onClick={() => { close(); confirm(target.runId); }}>{t("action.stopEverything")}</Button>}
     title={t("action.stopEverything")} close={{ label: t("thread.deleteCancel"), placement: "footer", focus: "initial" }} describedBy={description} onClose={close} getReturnFocusTarget={() => target.opener}>
     <p id={description}>{t("action.stopEverythingDescription")}</p>
   </WorkSheet>;
@@ -774,7 +777,10 @@ function useAttachmentRemoval(model: AppModel, live: boolean) {
   const owner = ownerScope(model.data);
   const instance = scopeInfo(owner)?.instance_id;
   const thread = model.handle.value?.threadId;
-  const allowed = live && !!instance && !!thread && model.data.coreManagement.value && model.connection.value === "connected";
+  // Removal is placed by its row: over a lost connection it stays, blocked by the status bar's status (#603).
+  const managed = live && !!thread && model.data.coreManagement.value;
+  const lost = model.connection.value !== "connected" || !instance;
+  const allowed = managed && !lost;
   const [selection, select] = useState<AttachmentRemoval>();
   const [pending, setPending] = useState(false);
   const [refusal, setRefusal] = useState<{ instance: string; thread: string; error: import("../../../data/src").OpError }>();
@@ -794,7 +800,7 @@ function useAttachmentRemoval(model: AppModel, live: boolean) {
     if (!out.ok && current()) setRefusal({ instance: target.instance, thread: target.thread, error: out.error });
     // The existing Thread watch publishes the updated attachment selection.
   }
-  const controls = allowed && instance && thread ? { attachmentHeading, instance, thread, pending,
+  const controls = managed && thread ? { attachmentHeading, instance, thread, pending, lost,
     request: (target: AttachmentRemoval) => { committedRemoval.current = undefined; select(target); },
   } : undefined;
   const overlay = { model, live, refusal, thread, instance, target, pending, description, committedRemoval, attachmentHeading, cancel: () => { if (!pending) select(undefined); }, remove };
@@ -835,8 +841,9 @@ function usePossessionSections({ model, platform, attachments, artifacts, live, 
     const name = row.path.split(/[\\/]/).filter(Boolean).at(-1) ?? row.path;
     return { family: "list", id: row.attachment_id, title: name, mark: { kind: "icon", icon: "panel.attachment" }, line2: { left: { kind: "path", path: row.path } },
       selected: model.panelOpener.value.outputs?.id === row.attachment_id,
-      control: removal && row.selected && instance && thread && row.thread_id === thread ? { kind: "icon", icon: "action.delete", label: t("attachment.removeNamed", { name }),
-        disabled: pending, run: opener => { if (!opener) return; removal.request({ id: row.attachment_id, name, image: row.kind === "image", managed: row.managed, thread, instance, opener }); } } : undefined,
+      control: removal && row.selected && thread && row.thread_id === thread ? { kind: "icon", icon: "action.delete", label: t("attachment.removeNamed", { name }),
+        ...(removal.lost ? blocked(LOST_CONNECTION, t) : { disabled: pending }),
+        run: opener => { if (!opener || !instance || removal.lost) return; removal.request({ id: row.attachment_id, name, image: row.kind === "image", managed: row.managed, thread, instance, opener }); } } : undefined,
       target: live ? { kind: "open", open: opener => model.openInPanel({ kind: "attachment", id: row.attachment_id }, panelFocusReturn(opener), true) } : { kind: "none" },
     };
   });
@@ -863,10 +870,14 @@ function panelCancel(model: AppModel, id: string, target: "pending" | "reply" = 
   const action = { kind: "cancel", target } as const;
   const decision = model.panelAction(id, action);
   const reason = "reason" in decision ? decision.reason : undefined;
-  return { key: "cancel", icon: "action.cancel" as const, label: model.t.value("work.cancel"),
-    disabled: reason !== undefined, disabledReason: reason ? model.t.value(reason) : "",
+  return { key: "cancel", icon: "action.cancel" as const, label: model.t.value("work.cancel"), ...blocked(reason, model.t.value),
     run: () => { void model.runPanelOperation(id, action); },
   };
+}
+
+/** A panel action's button; a menu entry takes the same action with its words (#603). */
+function PanelActionButton({ action, variant }: { action: ReturnType<typeof panelCancel>; variant?: "ghost" }) {
+  return <Button variant={variant} reasonSlot {...controlBlock(action, useContext(ConnectionStatus))} onClick={action.run}>{action.label}</Button>;
 }
 
 type PanelOperation = NonNullable<ReturnType<AppModel["panelOperations"]["value"]["get"]>>;
@@ -911,7 +922,7 @@ function QueuedCancel({ model, id }: { model: AppModel; id: string | undefined }
   if (!row) return null;
   const action = panelCancel(model, row.id);
   const error = panelOperationError(model, row.id);
-  return <>{action ? <Button variant="ghost" disabled={action.disabled} reasonSlot disabledReason={action.disabledReason} onClick={action.run}>{action.label}</Button> : null}{error ? <p role="alert">{error}</p> : null}</>;
+  return <>{action ? <PanelActionButton variant="ghost" action={action} /> : null}{error ? <p role="alert">{error}</p> : null}</>;
 }
 
 function replySection({ model, side, decisions, pages, context, live, details }: { model: AppModel; pages: ReplyPages | undefined; context: ThreadContext; live: boolean; details: ThreadHandle["detail"]["value"]["value"]; side: "owed_by" | "asked_by"; decisions: ReturnType<typeof projectInspectorDecisions> }) {
@@ -957,8 +968,10 @@ function useThreadAnalytics(model: AppModel | undefined, context: ThreadContext,
   const summary = usage?.summary;
   const status = observation?.status.value;
   const rows = usage ? [...conversationUsageRows(t, usage), requestMetric(t, summary)] : [];
+  const disconnected = model.connection.value !== "connected";
   return { t, subject: "usage", language: model.lang.value, spec: { title: t("panel.usage"), rows,
-    state: usage ? status?.usageFailed ? "stale" : "ready" : !status || status.loading ? "loading" : "failed" } } as const;
+    state: subjectState({ loaded: !!usage, firstLoading: !status || status.loading, error: status?.usageFailed ? "usage-read-failed" : undefined,
+      readiness: disconnected ? "unavailable" : "ready" }) } } as const;
 }
 
 
@@ -1000,9 +1013,11 @@ export function UsageSummarySection({ t, summary, language, refreshFailed }: {
 
 function shellActionEntries(model: AppModel, executionId: string, command: string, requestStop: (target: { executionId: string; command: string }) => void) {
   const t=model.t.value;
+  // Entries inside an open menu keep their words while blocked (Menu README, #603).
+  const block=blocked(model.canActOnShell(executionId)?undefined:LOST_CONNECTION,t);
   return [
-    {key:"background",label:t("action.shellBackground"),icon:"action.shellBackground" as const,run:()=>void model.backgroundShell(executionId)},
-    {key:"stop",label:t("action.shellStop"),icon:"action.stop" as const,destructive:true,run:()=>requestStop({executionId,command})},
+    {key:"background",label:t("action.shellBackground"),icon:"action.shellBackground" as const,...block,run:()=>void model.backgroundShell(executionId)},
+    {key:"stop",label:t("action.shellStop"),icon:"action.stop" as const,destructive:true,...block,run:()=>requestStop({executionId,command})},
   ];
 }
 function ShellActionMenu({ model, executionId, command }: { model: AppModel; executionId: string; command: string }) {
@@ -1028,7 +1043,7 @@ export function PendingDetail({ t, back, row, body, action, operation, heldAtAcc
         property("status", t("details.status"), { kind: "delivery", state: row.state }),
       ] }} /> : <p class="muted caption">{t("work.textUnavailable")}</p>}
       {heldAtAcceptance ? <p class="caption muted" data-held-at-acceptance=""><OwnerDiagnostic t={t} code="held" message={t("diagnostic.heldAtAcceptance")} hint={heldAtAcceptance.hint} operationId={heldAtAcceptance.operationId} /></p> : null}
-      {action ? <Button disabled={action.disabled} reasonSlot disabledReason={action.disabledReason} onClick={action.run}>{action.label}</Button> : null}
+      {action ? <PanelActionButton action={action} /> : null}
       {error ? <p role="alert">{error}</p> : null}
       {body?.loading ? <p role="status">{t("convo.loadingBody")}</p> : null}
     </div>;
@@ -1037,6 +1052,7 @@ export function PendingDetail({ t, back, row, body, action, operation, heldAtAcc
 function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { visible: boolean; model: AppModel; tabLabel: string; onBack: () => void; artifactPlatform: ReturnType<typeof useArtifactReveal> }) {
   const t = model.t.value;
   const detail = model.panelDetail.value;
+  const connectionStatus = useContext(ConnectionStatus);
   const step = model.selectedStep.value;
   const running = detail?.kind === "step" ? model.work.value.running.find(row => row.id === detail.id) : undefined;
   const startedAt = step?.startedAt ?? running?.startedAt;
@@ -1080,7 +1096,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
           ...(startedAt ? [property("started", t("details.started"), { kind: "time", iso: startedAt })] : []),
           ...(step?.cwd ? [property("cwd", t("details.directory"), { kind: "path", path: step.cwd })] : []),
         ] }} />
-        {model.canActOnShell(detail.id) ? <ShellActionMenu model={model} executionId={detail.id} command={shellCommand} /> : null}
+        {model.shellRunning(detail.id) ? <ShellActionMenu model={model} executionId={detail.id} command={shellCommand} /> : null}
       </> : null}
       <Output model={model} id={detail.id} command={command ?? ""} complete={step?.status === "completed" || step?.status === "failed" || step?.state === "exited"} boxed />
     </div>;
@@ -1135,12 +1151,13 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const replyCancel = reply && side === "asked_by" ? panelCancel(model, reply.message_id, "reply") : undefined;
   const answer = reply ? model.panelAction(reply.message_id, { kind: "answer", side }) : undefined;
   const answerBlock = answer && "reason" in answer ? answer.reason : undefined;
+  const answerControl = controlBlock(blocked(answerBlock, t), connectionStatus);
   return <div class="panel-detail" data-panel-detail="" role="region" aria-label={t("panel.requestDetail")}><div class="panel-detail-head">{back}</div>
-    {reply && answer && answer.kind !== "absent" ? <QuestionCard key={reply.message_id} id={`panel-${reply.message_id}`} typed={reply.answer_schema ? { schema: reply.answer_schema, t, field: operation && operation.disposition !== "pending" ? operation.field : undefined } : undefined} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} busy={!!answerBlock} disabledReason={answerBlock ? t(answerBlock) : undefined} reasonSlot emptyReason={t("inbox.answerEmpty")} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
+    {reply && answer && answer.kind !== "absent" ? <QuestionCard key={reply.message_id} id={`panel-${reply.message_id}`} typed={reply.answer_schema ? { schema: reply.answer_schema, t, field: operation && operation.disposition !== "pending" ? operation.field : undefined } : undefined} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} busy={!!answerBlock} disabledReason={answerControl.disabledReason || undefined} blockedBy={answerControl.blockedBy} reasonSlot emptyReason={t("inbox.answerEmpty")} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
       : <>{parties}<p>{body?.text ?? reply?.excerpt ?? t("work.textUnavailable")}</p></>}
     {side === "asked_by" && reply?.recipient.kind === "name" && reply.recipient.name === "human" ?
       <Button variant="ghost" onClick={() => model.openSentQuestionInInbox(reply.message_id)}>{t("panel.openInbox")}</Button> : null}
-    {replyCancel ? <Button disabled={replyCancel.disabled} reasonSlot disabledReason={replyCancel.disabledReason} onClick={replyCancel.run}>{replyCancel.label}</Button> : null}
+    {replyCancel ? <PanelActionButton action={replyCancel} /> : null}
   </div>;
 }
 
@@ -1227,7 +1244,9 @@ function PublishedInspectorParts({ context, sections, runtime }: {
   const automationHandle = runtime.panelHandle;
   const automationReaders = automationHandle?.panelReads;
   const automationDemand = useInspectorDemand(showAutomation ? context : undefined, showAutomation && runtime.shown);
-  const automationReadable = showAutomation && automationDemand && runtime.model.connection.value === "connected";
+  // The page runs follow the connection themselves and keep their accepted cut over a lost one; releasing them on a
+  // disconnect would empty the shown rows (#603).
+  const automationReadable = showAutomation && automationDemand;
   useEffect(() => automationReadable ? automationHandle?.observeDefinitions() : undefined, [automationReadable, automationHandle]);
   useEffect(() => automationReadable ? automationReaders?.observeCommands(context) : undefined, [automationReadable, automationReaders, context]);
   const automation = runtime.publication?.thread.automation;
@@ -1327,7 +1346,7 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, owner
   const detail = handle?.detail.value.value;
   const work = selected ? model.work.value : threadWork({ read: handle?.work.value, shells, shellSummary: model.t.value("output.shellSummary"),
     savedMessageIds: model.acceptedSavedMessageIds(context), messageBodies: handle?.workBodies.value, connected: ownerReady,
-    modelStep: ownerReady && model.rowById.value.get(context.threadId)?.summary.activity === "awaiting_model" ? { model: detail?.model ?? undefined } : undefined });
+    modelStep: model.rowById.value.get(context.threadId)?.summary.activity === "awaiting_model" ? { model: detail?.model ?? undefined } : undefined });
   const modelStep = work.modelStep;
   const count = countFact(work.count);
   const state: SectionState = work.state;
@@ -1469,7 +1488,8 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
   }
   for (const row of card?.work.running ?? []) {
     const foreground = card?.shells.get(row.id)?.foreground;
-    const menu = live && model.canActOnShell(row.id) ? { label: t("action.shellMenu"), items: shellActionEntries(model, row.id, row.command ?? row.label, requestStop).map(({ key, ...entry }) => ({ id: key, ...entry })) } : undefined;
+    // Placed by the running shell, as on its detail page; blocked by the lost connection (#603).
+    const menu = live && model.shellRunning(row.id) ? { label: t("action.shellMenu"), items: shellActionEntries(model, row.id, row.command ?? row.label, requestStop).map(({ key, ...entry }) => ({ id: key, ...entry })) } : undefined;
     rows.push({ family: "list", id: row.id, title: row.label, menu,
       mark: { kind: "execution", icon: "work.terminal", status: "running", command: row.command?.trim() !== row.label ? row.command : undefined,
         time: row.startedAt ? { kind: "elapsed", start: row.startedAt } : undefined,
@@ -1488,10 +1508,13 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
       control: executionId ? { kind: "icon", icon: "output.openDetails", label: t("panel.openExecution"), run: opener => { if (opener) open(executionId, opener); } } : undefined,
       target: live ? { kind: "open", open: opener => { if (!jumpQueued(row.id)) open(row.id, opener, "message"); } } : { kind: "none" } });
   }
+  // "Stop everything" is placed by its Run; the lost connection blocks it, in the menu and at the send (#603).
+  const stopBlocked = model.connection.value !== "connected";
   return { t, subject: "work", language: model.lang.value, clock: runtime.visible ? model.now : undefined, spec: {
     title: t("panel.liveWork"), count: card?.count, rows, state: card?.state ?? "loading",
     headingAction: live && runId ? { kind: "menu", label: t("activity.runningActions"), items: [{ id: "stop-run", label: t("action.stopEverythingConfirm"), icon: "action.stop", destructive: true,
-      run: (opener: HTMLElement | null) => { if (opener) runtime.requestRunStop?.({ runId, opener }); } }] } : undefined,
+      ...blocked(stopBlocked ? LOST_CONNECTION : undefined, t),
+      run: (opener: HTMLElement | null) => { if (opener && !stopBlocked) runtime.requestRunStop?.({ runId, opener }); } }] } : undefined,
   } } as const;
 }
 
@@ -1501,9 +1524,9 @@ function useInspectorDirectChildren(context: ThreadContext) {
   const { model } = runtime;
   const t = model.t.value;
   const children = runtime.publication?.children;
-  const action = children?.action;
+  const continuation = children?.continuation;
   // Children is a conditional subject: Core's has_children fact or accepted rows admit it.
-  if (!children?.rows.length && children?.known !== true && action !== "more" && action !== "retry") return null;
+  if (!children?.rows.length && children?.known !== true && !continuation) return null;
   const rows = children?.rows.map((row): ListRowSpec => {
     // The child's own summary decides, not the loaded human page (Studio issue 558, fact #3).
     const status = threadAttention(row).attention ?? "idle";
@@ -1513,8 +1536,8 @@ function useInspectorDirectChildren(context: ThreadContext) {
       control: status === "awaiting" ? { kind: "icon", icon: "panel.reply_needed", label: t("panel.tab.decisions"), run: () => model.setPanelTab("decisions") } : undefined,
       target: { kind: "link", href: formatRoute({ view: "conversation", threadId: row.thread_id }) } };
   }) ?? [];
-  const more = action === "more" || action === "retry" ? { hidden: "unknown" as const, retry: action === "retry",
-    open: () => void model.data.loadMoreParentChildren(context, "exclude", action) } : undefined;
+  const more = continuation ? { hidden: "unknown" as const, retry: continuation.retry, ...(continuation.blocked && { blocked: "unavailable" as const }),
+    open: () => void model.data.loadMoreParentChildren(context, "exclude", continuation.retry ? "retry" : "more") } : undefined;
   const state: SectionState = children?.state ?? "loading";
   return { t, subject: "direct-children",
     spec: { title: t("panel.directChildren"), state, rows, count: countFact(children?.count), more } } as const;
@@ -1577,7 +1600,9 @@ function useInspectorSettings(): ReturnType<ThreadPart> {
   const runtime = useContext(InspectorRuntime);
   if (!runtime) return null;
   return runtime.settings ?? { t: runtime.model.t.value, subject: "thread-settings", spec: {
-    title: runtime.model.t.value("threadSettings.tab"), state: runtime.model.connection.value === "connected" && !runtime.publication?.thread.settings.error ? "loading" : "failed", rows: [],
+    title: runtime.model.t.value("threadSettings.tab"), rows: [],
+    state: subjectState({ loaded: false, firstLoading: true, error: runtime.publication?.thread.settings.error,
+      readiness: runtime.model.connection.value === "connected" ? "ready" : "unavailable" }),
   } };
 }
 

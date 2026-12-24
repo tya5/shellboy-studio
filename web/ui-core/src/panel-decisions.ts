@@ -2,7 +2,7 @@ import type { ReplyPages, ThreadContext, ThreadSummary } from "../../data/src";
 import type { PendingReply } from "../../data/src/protocol";
 import type { ChildAction, ChildPageState } from "../../data/src/store-index";
 import type { PendingAdapter } from "../../data/src/human-inbox";
-import { countFromCut, type CountEvidence, type Reason, type SubjectState } from "./accepted-page";
+import { countFromCut, readFailed, subjectState, type CountEvidence, type Reason, type SubjectState } from "./accepted-page";
 import type { PendingItem } from "./pending";
 
 export function panelDecisions(context: ThreadContext, owner: ThreadContext["owner"], children: readonly ThreadSummary[], human: readonly PendingItem[]) {
@@ -38,6 +38,8 @@ export interface ThreadChildren {
   readonly state: SubjectState;
   readonly coverageReason?: ChildCoverage;
   readonly action?: ChildAction;
+  /** The page's continuation: More, or Retry after a failed read. It stays in place, blocked, while the connection is lost (#603). */
+  readonly continuation?: { readonly retry: boolean; readonly blocked: boolean };
 }
 
 /**
@@ -50,19 +52,24 @@ export function threadChildren({ threadId, summary, page, connected }: ThreadChi
   const known = summary?.has_children;
   const rows = known === false ? [] : (page?.rows ?? []).filter(row => row.parent_thread_id === threadId);
   const action = known === false ? undefined : page?.action;
-  const complete = known === false || (known === true && page !== undefined && !page.partial && !page.error);
-  const coverageReason: ChildCoverage | undefined = !connected ? "common.notReadable" : complete ? undefined
-    : known === undefined ? "common.loading"
+  // A lost connection keeps the accepted cut's coverage; it is not a failed read (#603).
+  const complete = known === false || (known === true && page !== undefined && !page.partial && !readFailed(page.error));
+  const read = readState(page, connected);
+  const coverageReason: ChildCoverage | undefined = complete ? undefined
+    : read === "failed" || read === "stale" ? "sidebar.childReadFailed" : read === "unavailable" ? "common.notReadable"
     // Loading only before the first accepted cut; a More in flight keeps the accepted cut's coverage (design §0).
-    : page?.error ? "sidebar.childReadFailed" : !page || page.firstLoading ? "common.loading" : "panel.partial";
-  const more = action === "more" || action === "retry";
+    : known === undefined || !page || page.firstLoading ? "common.loading" : "panel.partial";
+  const offline = action === "offline" && !!page && (readFailed(page.error) || (page.loaded && page.nextCursor !== undefined));
+  const continuation = action === "more" || action === "retry" || offline
+    ? { retry: action === "retry" || (offline && readFailed(page.error)), blocked: offline } : undefined;
+  const more = continuation !== undefined;
   const state: SubjectState = (coverageReason === "common.loading" || coverageReason === "panel.partial") && !rows.length && !more ? "loading"
     : coverageReason === "common.notReadable" || coverageReason === "sidebar.childReadFailed" ? rows.length || more ? "stale" : coverageReason === "common.notReadable" ? "unavailable" : "failed"
     : !coverageReason && !rows.length && !more ? "empty" : "ready";
   return { known, demand: known === true, rows, complete,
     // The accepted cut decides exactness; a lost connection or a failed refresh changes no count.
     count: known === false ? { count: 0, exact: true } : known === true ? countFromCut(page && { loaded: page.loaded, complete: !page.partial }, rows.length) : undefined, state,
-    ...(coverageReason ? { coverageReason } : {}), ...(action ? { action } : {}) };
+    ...(coverageReason ? { coverageReason } : {}), ...(action ? { action } : {}), ...(continuation ? { continuation } : {}) };
 }
 
 /** One state vocabulary for the three Decisions subjects; unconfirmed absence is never shown as empty. */
@@ -133,20 +140,30 @@ export interface ThreadDecisions {
  */
 export function threadDecisions({ context, owner, connected, children, archivedChildren, human, owed, sent }: ThreadDecisionInputs): ThreadDecisions {
   const facts = panelDecisions(context, owner, [...children.rows, ...archivedChildren], human.items);
-  const humanPartial = !connected || !human.complete || !children.complete;
-  const humanCoverage: DecisionCoverage | undefined = !connected ? "common.notReadable" : !humanPartial ? undefined : human.error ? "activity.listReadFailed"
+  // A lost connection keeps each accepted cut's coverage; it is not a failed read (#603).
+  const humanRead = readState(human, connected);
+  const humanCoverage: DecisionCoverage | undefined = human.complete && children.complete ? undefined
+    : humanRead === "failed" || humanRead === "stale" ? "activity.listReadFailed" : humanRead === "unavailable" ? "common.notReadable"
+    // Reading shows only before the first accepted page or for an explicit More; a hint re-read is not a state (#530).
     : children.coverageReason === "common.loading" || human.firstLoading ? "common.loading" : "panel.partial";
   const forYou: DecisionCard<PendingItem> = { rows: facts.questions, state: decisionsState(humanCoverage, facts.questions.length),
     count: forYouCount(human, children, facts.questions.length), ...(humanCoverage ? { coverageReason: humanCoverage } : {}) };
   const directional = (page: ReplyPage | undefined) => {
     const rows = page?.items.filter(row => !facts.represented.has(row.message_id)) ?? [];
-    const coverageReason: DecisionCoverage | undefined = !connected ? "common.notReadable" : page?.error ? "activity.listReadFailed"
-      : !page?.loaded || page.loadingMore ? "common.loading" : !page.complete ? "panel.partial" : undefined;
+    const read = readState(page, connected);
+    const coverageReason: DecisionCoverage | undefined = read === "failed" || read === "stale" ? "activity.listReadFailed"
+      : read === "unavailable" ? "common.notReadable" : !page?.loaded || page.loadingMore ? "common.loading" : !page.complete ? "panel.partial" : undefined;
     return { rows, state: decisionsState(coverageReason, rows.length, !!page?.cursor), count: countFromCut(page, rows.length),
       ...(coverageReason ? { coverageReason } : {}), ...(page ? { page } : {}) };
   };
   const cards = { forYou, owed_by: directional(owed), asked_by: directional(sent) };
   return { direct: facts.direct, cards, count: decisionsCount(cards.forYou.count, cards.owed_by.count) };
+}
+
+/** `subjectState`'s rule for one cut: a read that failed while connected stays failed over a loss (#603). */
+function readState(read: { readonly loaded?: boolean; readonly firstLoading?: boolean; readonly error?: unknown } | undefined, connected: boolean): SubjectState {
+  return subjectState({ loaded: read?.loaded === true, firstLoading: read?.firstLoading === true, error: read?.error,
+    readiness: connected ? "ready" : "unavailable" });
 }
 
 /**

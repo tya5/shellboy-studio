@@ -1,4 +1,4 @@
-import { panelPageState } from "./panel-read";
+import { panelPageState, subjectState } from "./panel-read";
 import { countFact } from "../system/components/StableValue";
 import type { ComponentProps } from "preact";
 import { SchedulerContext } from "../system/scheduler-context";
@@ -321,7 +321,7 @@ export function ArtifactDetailView({ view, onIntent }: { view: ArtifactDetailVie
       {openFailed ? <p role="alert">{t("artifact.openFailed")}</p> : null}
     </> : <p role={failed ? "alert" : "status"}>{t(failed ? "artifact.failed" : "artifact.loading")}</p>}
     {row.latest.version > 1 && <Section t={t} language={lang} subject="artifact-history" spec={{ title: t("artifact.versions"),
-      state: cut.error ? cut.items.length || cut.cursor ? "stale" : "failed" : "ready",
+      state: subjectState({ loaded: cut.items.length > 0 || cut.cursor !== undefined, firstLoading: false, error: cut.error, readiness: "ready" }),
       rows: cut.items.filter(item => item.version < row.latest.version).map((item): ListRowSpec => ({
         family: "list", id: `${row.artifact_id}:v${item.version}`, title: `v${item.version}`,
         mark: { kind: "icon", icon: "artifact.unknown" }, line2: { right: { kind: "time", iso: item.created_at } },

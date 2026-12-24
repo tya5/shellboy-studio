@@ -29,6 +29,7 @@ import { CopyButton } from "../components/CopyButton";
 import { LocationPath } from "../components/LocationPath";
 import { CompactionTable } from "./compaction-table";
 import { SectionLanguage } from "./language";
+import { ConnectionStatus, controlBlock } from "../connection-status";
 import { SectionPage } from "./navigation";
 import { INDEX_CONTENT } from "./spec";
 import { StatusMark } from "../components/StatusMark";
@@ -58,7 +59,7 @@ function clockTime(iso: string, language: string) {
   return new Date(iso).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
 }
 
-function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: ReadonlySignal<number>): ComponentProps<typeof ListRow> {
+function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: ReadonlySignal<number>, connectionStatus?: string): ComponentProps<typeof ListRow> {
   const mark = row.mark;
   const markNode = mark.kind === "execution" ? undefined : mark.kind === "icon" ? <Icon role={mark.icon} size="small" /> : mark.kind === "thread-status"
     ? <StatusMark status={mark.state} label={activityStatusLabel(t, mark.state)} word={false} />
@@ -113,8 +114,9 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
         <span role="alert" class="artifact-reveal-message">{t(`artifact.reveal.${row.artifactReveal.status}`)}</span>}
     </>,
     afterActions: control && <span data-row-control={control.kind}>{control.kind === "switch"
-      ? <Switch hideStateLabel label={control.label} stateLabel={t(control.on ? "schedule.on" : "schedule.off")} checked={control.on} disabled={control.disabled} disabledReason={control.disabledReason} onChange={control.change} />
-      : <Button tooltipSlot variant="ghost" icon actionTooltip={control.label} label={control.label} disabled={control.disabled} disabledReason={control.disabledReason} onClick={event => control.run(event.currentTarget)}><Icon role={control.icon} size="small" /></Button>}</span>,
+      ? <Switch hideStateLabel label={control.label} stateLabel={t(control.on ? "schedule.on" : "schedule.off")} checked={control.on} {...controlBlock(control, connectionStatus)} onChange={control.change} />
+      : <Button tooltipSlot variant="ghost" icon actionTooltip={control.label} label={control.label}
+        {...controlBlock(control, connectionStatus)} onClick={event => control.run(event.currentTarget)}><Icon role={control.icon} size="small" /></Button>}</span>,
   };
 }
 
@@ -254,6 +256,7 @@ function EmbeddedView({ view, title, t, language }: { view: ViewSpec; title: str
 /** Components and formatters are private to this typed entry point. */
 export function Section({ spec, t, subject, clock, blockedActions, continuationBlocker, language: formatterLanguage }: { spec: SectionSpec; t: Translate; subject: string; clock?: ReadonlySignal<number>; language?: string; blockedActions?: { reason: string; heading?: boolean }; continuationBlocker?: string }) {
   const modelLanguage = useContext(SectionLanguage)?.value;
+  const connectionStatus = useContext(ConnectionStatus);
   const language = modelLanguage ?? formatterLanguage ?? "en";
   const { state, more, headingAction } = spec;
   const active = state === "ready" || state === "stale";
@@ -273,26 +276,29 @@ export function Section({ spec, t, subject, clock, blockedActions, continuationB
   }, [full]);
   const values = active && !list ? spec.rows : undefined;
   const noticeId = useId();
-  const hasSettingsBlocker = active && spec.rows?.some(row => row.family === "property" &&
+  const hasSettingsBlocker = active && spec.rows?.some(row => row.family === "property" && row.sharedBlocker?.by !== "connection" &&
     (row.sharedBlocker?.edit && row.editor || row.sharedBlocker?.undo && row.feedback?.undo));
   const noticeReason = blockedActions && (blockedActions.heading || hasSettingsBlocker) ? blockedActions.reason : undefined;
   const blockedBy = noticeReason ? noticeId : undefined;
+  // A row blocked only by the lost connection names the status bar's connection status, not this Section's Notice (Studio issue 603).
+  const rowBlocker = (row: PropertyRowSpec) => row.sharedBlocker?.by === "connection" ? connectionStatus : blockedBy;
   const pagingAnnouncement = state === "ready" && !capped && !!continuationBlocker && more && !more.owner;
   const status = state === "ready" ? (!pagingAnnouncement && more?.pending && !more.owner ? t(stateLabel.loading) : undefined)
     : state === "empty" ? undefined : t(stateLabel[state]);
   const continuation = more && (state === "ready" || state === "stale") ? <div data-section-slot="continuation-lane"><Button variant="list-action" data-section-slot="continuation" aria-busy={more.pending || undefined} disabled={more.pending || more.blocked !== undefined}
-    blockedBy={continuationBlocker} disabledReason={more.blocked ? t(more.blocked === "unavailable" ? "common.notReadable" : "common.loadingRows") : undefined} onClick={more.open}>
+    blockedBy={more.blocked === "unavailable" ? connectionStatus : continuationBlocker} disabledReason={more.blocked === "busy" ? t("common.loadingRows") : undefined} onClick={more.open}>
     {more.retry ? t("action.retry") : more.hidden === "unknown" ? more.owner ? t("owners.moreNamed", { owner: more.owner }) : t("section.showMore") : showAll(more.hidden)}
   </Button></div> : undefined;
   const menu = useRowMenu(headingAction?.kind === "menu" ? { label: headingAction.label,
     entries: headingAction.items.map(item => ({ key: item.id, label: item.label, icon: item.icon, destructive: item.destructive,
       disabled: item.disabled, disabledReason: item.disabledReason, onSelect: item.run, href: item.href })) } : undefined);
   const compactHeading = headingAction?.kind === "icon" && headingAction.compact;
+  const headingBlock = controlBlock(headingAction?.kind === "action" ? headingAction : undefined, connectionStatus);
   const action = headingAction?.kind === "icon" ? <IconButton glyph={headingAction.icon} label={headingAction.label}
-    compactIcon={headingAction.compact} aria-busy={headingAction.busy || undefined} disabled={headingAction.disabled}
-    disabledReason={headingAction.disabledReason} onClick={event => headingAction.run(event.currentTarget)} /> : headingAction?.kind === "action"
+    compactIcon={headingAction.compact} aria-busy={headingAction.busy || undefined}
+    {...controlBlock(headingAction, connectionStatus)} onClick={event => headingAction.run(event.currentTarget)} /> : headingAction?.kind === "action"
     ? headingAction.href === undefined
-      ? <Button blockedBy={blockedActions?.heading ? blockedBy : undefined} variant="ghost" buttonRef={headingAction.buttonRef} aria-busy={headingAction.busy || undefined} disabled={headingAction.disabled} disabledReason={headingAction.disabledReason} onClick={event => headingAction.run(event.currentTarget)}>{headingAction.label}</Button>
+      ? <Button {...headingBlock} blockedBy={headingBlock.blockedBy ?? (blockedActions?.heading ? blockedBy : undefined)} variant="ghost" buttonRef={headingAction.buttonRef} aria-busy={headingAction.busy || undefined} onClick={event => headingAction.run(event.currentTarget)}>{headingAction.label}</Button>
       : <Button variant="ghost" href={headingAction.href}>{headingAction.label}</Button>
     : headingAction?.kind === "menu" ? <span data-row-menu-owner=""><RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></span> : undefined;
   if (page?.active && !full) return null;
@@ -304,12 +310,12 @@ export function Section({ spec, t, subject, clock, blockedActions, continuationB
       {pagingAnnouncement && <p class="section-status section-status-hidden" role="status" data-section-slot="status">{more.pending ? t(stateLabel.loading) : null}</p>}
       {status && <p class="section-status" role="status" data-section-slot="status">{status}</p>}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
-      {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock)} sectionFamily="list" />)}
+      {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock, connectionStatus)} sectionFamily="list" />)}
       {values?.map(row => row.family === "list" ? null : <dl key={row.id} class="section-value-row" data-row-family={row.family} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>
-        <dt>{row.family === "property" && row.compositionKey ? <CompositionKey part={row.compositionKey} label={row.label} /> : row.label}</dt><dd data-tone={row.value.kind === "agent-reply" && row.value.outcome !== "received" ? "bad" : undefined}>{row.family === "property" && row.editor ? <PropertyEditor blockedBy={row.sharedBlocker?.edit ? blockedBy : undefined} editor={row.editor} label={row.label} value={formatProperty(row.value, t, language, clock)} t={t} /> : formatProperty(row.value, t, language, clock)}</dd>
+        <dt>{row.family === "property" && row.compositionKey ? <CompositionKey part={row.compositionKey} label={row.label} /> : row.label}</dt><dd data-tone={row.value.kind === "agent-reply" && row.value.outcome !== "received" ? "bad" : undefined}>{row.family === "property" && row.editor ? <PropertyEditor blockedBy={row.sharedBlocker?.edit ? rowBlocker(row) : undefined} editor={row.editor} label={row.label} value={formatProperty(row.value, t, language, clock)} t={t} /> : formatProperty(row.value, t, language, clock)}</dd>
         {valueNote(row.value, t) && <dd class="section-value-note">{valueNote(row.value, t)}</dd>}
         {row.family === "property" && row.help && <dd class="section-value-help" id={row.help.id}>{row.help.text}{row.help.link && <> <a class="nav-link" href={row.help.link.href}>{row.help.link.label}</a></>}</dd>}
-        {row.family === "property" && row.feedback && <dd id={row.feedback.id} role={row.feedback.kind === "error" ? "alert" : "status"}>{row.feedback.message}{row.feedback.undo && <Button blockedBy={row.sharedBlocker?.undo ? blockedBy : undefined} variant="ghost" onClick={row.feedback.undo.run} disabled={row.feedback.undo.disabled} disabledReason={row.feedback.undo.reason}>{t("config.undo")}</Button>}</dd>}
+        {row.family === "property" && row.feedback && <dd id={row.feedback.id} role={row.feedback.kind === "error" ? "alert" : "status"}>{row.feedback.message}{row.feedback.undo && <Button blockedBy={row.sharedBlocker?.undo ? rowBlocker(row) : undefined} variant="ghost" onClick={row.feedback.undo.run} disabled={row.feedback.undo.disabled} disabledReason={row.feedback.undo.reason}>{t("config.undo")}</Button>}</dd>}
       </dl>)}
       {active && spec.view ? <div data-embedded-view={spec.view.kind}><EmbeddedView view={spec.view} title={spec.title} t={t} language={language} /></div> : null}
       {active && capped && <div data-section-slot="continuation-lane"><Button variant="list-action" buttonRef={opener} data-section-slot="show-all" onClick={() => page?.open({ id: subject })}>
