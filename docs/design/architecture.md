@@ -326,6 +326,11 @@ Views below are data-layer view models; their layout belongs to presentation.
      ID: compared by position with the held row and with each list's copy (an equal
      position is applied to a copy without one); it is dropped and read again when its
      position is before the chain's start or it was sent inside a chain that is gone.
+     A key a page names always goes to every list, with the newer of the image and the
+     held row (or the held absence), and the list's predicate decides; a list that
+     cannot place it is read again, and the key counts as applied only after that. A
+     held row and its position are written together: a row taken without a receipt has
+     no position, and a receipt moves only with its own row.
   2. **The chain holds only what was applied.** A keyed page that is not applied, lost
      coverage or a page that does not follow the chain is a gap: the chain starts again
      at that page's end, and the lists, child totals, awaiting read and the rows open
@@ -335,6 +340,10 @@ Views below are data-layer view models; their layout belongs to presentation.
      held row is current, its position is at or before the page's start and the page
      has its image, the two rows decide which parents' totals and whether the awaiting
      read are read; otherwise every tracked total and the awaiting read, once per frame.
+     A read this asks for (child totals, the awaiting read, open rows, held rows) is
+     owed until its answer is accepted: a failed one keeps the shown value, and the next
+     page that names any key asks for everything still owed and still demanded. When
+     nothing is owed, a commit costs no read.
 
   Each admitted row goes to every accepted list by the fields its request decides:
 
