@@ -1,7 +1,7 @@
 import { computed, effect, signal } from "@preact/signals-core";
-import { bridgeOpen, type ScreenData } from "../ui-core/src/owner-connection";
+import { bridgeOpen, type OwnerSource, type ScreenData } from "../ui-core/src/owner-connection";
 
-export function createUpdatePreference(data: ScreenData) {
+export function createUpdatePreference(data: OwnerSource & Pick<ScreenData, "releaseNotice"> & { bridge: Pick<ScreenData["bridge"], "setReleasePreference"> }) {
   const { releaseNotice, bridge } = data;
   const pending = signal<object | null>(null);
   const failed = signal(false);

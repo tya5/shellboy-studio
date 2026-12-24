@@ -8,9 +8,9 @@ import { Button } from '../system/components/Button';
 import { Markdown } from '../system/components/Message';
 import { WorkSheet } from '../system/components/WorkSheet';
 import { closedInstructionPreview, transitionInstructionPreview, type InstructionPreviewState, type InstructionRead } from './instruction-preview-state';
-import { ownerScope, peekOwnerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
+import { ownerScope, peekOwnerScope, scopeInfo, type OwnerSource } from "../../../ui-core/src/owner-connection";
 
-type Model = { t: AppModel['t']; data: AppModel['data']; ops: Pick<AppModel['ops'], 'threadContext' | 'instructionPage'> };
+type Model = { t: AppModel['t']; data: OwnerSource; ops: Pick<AppModel['ops'], 'threadContext' | 'instructionPage'> };
 
 /** One cancellable page driver for declared instruction previews. */
 export async function readInstructionPreview(state: InstructionPreviewState, cancel: Cancel,

@@ -14,9 +14,9 @@ import { PhoneSectionOpener } from '../system/components/SectionNav';
 import { WorkSheet } from '../system/components/WorkSheet';
 import { InstructionPreviewSheet, readInstructionPreview } from './InstructionPreview';
 import { closedInstructionPreview, transitionInstructionPreview as advance, type InstructionPreviewState } from './instruction-preview-state';
-import { ownerInfo } from "../../../ui-core/src/owner-connection";
+import { ownerInfo, type OwnerSource, type ScreenData } from "../../../ui-core/src/owner-connection";
 
-type Model = Pick<AppModel, 't' | 'instructionLayers'> & { data: AppModel['data'];
+type Model = Pick<AppModel, 't' | 'instructionLayers'> & { data: OwnerSource & Pick<ScreenData, 'capabilities' | 'configChanged'>;
   ops: Pick<AppModel['ops'], 'threadContext' | 'layerFilePage'> };
 type Intent = { kind: 'add'; opener: HTMLElement } | { kind: 'edit' | 'remove' | 'preview'; row: InstructionLayer; opener: HTMLElement };
 const nameOf = (row: InstructionLayer) => (row.source.kind === 'file' ? row.source.path.split(/[\\/]/).filter(Boolean).at(-1)
