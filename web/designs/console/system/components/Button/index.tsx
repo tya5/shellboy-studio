@@ -19,6 +19,8 @@ type StateAttributes = "icon" | "label" | "disabled" | "aria-disabled" | "aria-b
 type NotAction = "role" | "aria-pressed" | "aria-checked" | "aria-current" | "aria-selected";
 
 type NativeProps = SharedProps & Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, StateAttributes> & {
+  // JSX does not check hyphenated attribute names it does not know, so the state's ARIA attributes are refused by name.
+  "aria-disabled"?: never; "aria-busy"?: never; "aria-description"?: never;
   href?: never;
   /** Compact desktop icon target; keeps the full phone target. */
   compactIcon?: boolean;

@@ -37,7 +37,7 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
   const dialog = () => root.querySelector('[role="alertdialog"]');
   const tr = model.t.value;
   const button = (parent: ParentNode, key: "config.removeConnection" | "core.cancel" | "common.close") =>
-    [...parent.querySelectorAll("button")].find(b => !b.hidden && b.textContent?.trim() === tr(key));
+    [...parent.querySelectorAll("button")].find(b => !b.hidden && buttonAccessibleName(b) === tr(key));
   try {
     await signalArrival(() => model.config.read.value.value).promise;
     act(() => { render(<App context={{ model, designs: DESIGNS, prefs: signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } }), updatePrefs: () => {}, submitToken: async () => true }} />, root); });
@@ -65,6 +65,7 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
 
     if (outcome === "close while pending" || outcome === "escape while pending") {
       expect(button(opened!, "config.removeConnection")?.getAttribute("aria-disabled")).toBe("true");
+      expect(button(opened!, "config.removeConnection")?.getAttribute("aria-busy")).toBe("true");
       const close = button(opened!, "common.close")!;
       expect(document.activeElement).toBe(button(opened!, "common.close"));
       const closed = focusAt(trigger);

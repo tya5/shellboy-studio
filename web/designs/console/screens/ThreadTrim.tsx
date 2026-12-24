@@ -10,7 +10,7 @@ import { CopyButton } from "../system/components/CopyButton";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
 import { WorkSheet, WorkSheetRetiringRegion } from "../system/components/WorkSheet";
-import { running } from "../system/connection-status";
+import { ACTION_PENDING, running } from "../system/connection-status";
 
 export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusTarget }: {
   model: AppModel; threadId: string; instance: string; onClose: () => void;
@@ -56,7 +56,7 @@ export function ThreadTrimSheet({ t, locale, state, ask, exportView, confirmatio
     close={{ label: t("thread.deleteCancel"), placement: "compact-footer", focus: "initial" }}
     onClose={() => { if (!busy) onClose(); }} getReturnFocusTarget={getReturnFocusTarget}
     confirmation={{ label: t("thread.trimConfirm"), visible: confirmation.kind === "confirming" || (!extracting && confirmation.kind !== "hidden"),
-      pending: confirmation.kind === "confirming" || confirmation.kind === "exportPending",
+      state: confirmation.kind === "confirming" || confirmation.kind === "exportPending" ? running(t(ACTION_PENDING)) : undefined,
       activate: () => { if (confirmation.kind === "ready" && !extracting) onConfirm(confirmation.preview); } }}>
     <div class="stack">
       <p>{t("thread.trimEffect")}</p>

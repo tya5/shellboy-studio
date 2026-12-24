@@ -10,18 +10,20 @@ import { guideDestinationKey } from "../../../ui-core/src/guide-sources";
 import { translator, type Translate } from "../../../ui-core/src/i18n";
 import { ThreadTrimSheet, TrimExtractionDisclosure } from "../screens/ThreadTrim";
 import { WorkSheet, WorkSheetRetiringRegion } from "../system/components/WorkSheet";
+import { running } from "../system/connection-status";
+import { buttonAccessibleName } from "./fixtures/accessible-name";
 
 it.each([true, false])("retiring the confirmation respects focus ownership: %s", async ownsFocus => {
   const host = document.body.appendChild(document.createElement("div"));
   const activate = vi.fn();
   const paint = (visible: boolean, pending: boolean) => act(async () => render(<OverlayHost>
     <WorkSheet open title="Trim" role="alertdialog" close={{ label: "Cancel", placement: "compact-footer", focus: "initial" }}
-      onClose={() => {}} getReturnFocusTarget={() => null} confirmation={{ label: "Trim now", visible, pending, activate }}>
+      onClose={() => {}} getReturnFocusTarget={() => null} confirmation={{ label: "Trim now", visible, state: pending ? running("Waiting") : undefined, activate }}>
       <button>Other action</button>
     </WorkSheet>
   </OverlayHost>, host));
   const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')]
-    .find(b => b.textContent?.trim() === label)!;
+    .find(b => buttonAccessibleName(b) === label)!;
   try {
     await paint(true, false);
     const cancel = button("Cancel"), confirm = button("Trim now"), other = button("Other action");
@@ -65,7 +67,7 @@ it.each(["ask", "picker", "other"] as const)("hands off retiring extraction focu
   }
   const paint = (valid: boolean) => act(async () => render(<Sheet valid={valid} />, host));
   const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')]
-    .find(b => b.textContent?.trim() === label)!;
+    .find(b => buttonAccessibleName(b) === label)!;
   try {
     await paint(true);
     const opener = button(t("thread.trimExtract"));
@@ -112,7 +114,7 @@ it.each(["saved", "handedOff", "cancelled", "failed", "retired"] as const)("rend
       extracting={false} onClose={() => {}} getReturnFocusTarget={() => null} onPreview={() => {}}
       onConfirm={confirm} onExport={begin} />
   </OverlayHost>, host));
-  const button = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(b => b.textContent?.trim() === label)!;
+  const button = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(b => buttonAccessibleName(b) === label)!;
   try {
     paint({ available: true }, { kind: "ready", preview });
     const action = button(t("thread.trimExport"));

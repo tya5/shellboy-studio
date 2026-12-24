@@ -1752,7 +1752,7 @@ it("renders first-load offline and hands continuation focus back to the parent o
     expect(button()?.textContent).toContain(labels.retry);
     expect(button()?.getAttribute("aria-disabled")).toBe("true");
     expect(document.activeElement).toBe(button());
-    expect(host.textContent).not.toContain(labels.loading);
+    expect(visibleText(host)).not.toContain(labels.loading);
     await act(async () => { show({ ...prefix, partial: false }); accept(["accepted"]); });
     expect(treeRow("parent")?.querySelector(':scope > [aria-live="polite"]')?.textContent).toBe(labels.loaded);
     expect(status()).toBeNull();
