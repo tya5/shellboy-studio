@@ -1,0 +1,2420 @@
+{
+ "facts": {
+  "held-1-before-1280": {
+   "focus": "textarea[textarea]",
+   "fieldsDisabled": [],
+   "values": [
+    "手順書の3章だけ先に見てください"
+   ],
+   "answerBlocked": true,
+   "declineBlocked": null,
+   "tryAgain": null,
+   "check": null
+  },
+  "held-2-during-1280": {
+   "focus": "body",
+   "fieldsDisabled": [],
+   "values": [],
+   "answerBlocked": null,
+   "declineBlocked": null,
+   "tryAgain": null,
+   "check": null
+  },
+  "held-3-reconnecting-1280": {
+   "focus": "body",
+   "fieldsDisabled": [],
+   "values": [],
+   "answerBlocked": null,
+   "declineBlocked": null,
+   "tryAgain": false,
+   "check": null
+  },
+  "held-4-after-1280": {
+   "focus": "body",
+   "fieldsDisabled": [],
+   "values": [],
+   "answerBlocked": null,
+   "declineBlocked": null,
+   "tryAgain": false,
+   "check": null
+  },
+  "typed-1-before-1280": {
+   "focus": "input[text]",
+   "fieldsDisabled": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "values": [
+    "レビュー担当"
+   ],
+   "answerBlocked": false,
+   "declineBlocked": false,
+   "tryAgain": null,
+   "check": null
+  },
+  "typed-2-during-1280": {
+   "focus": "body",
+   "fieldsDisabled": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "values": [
+    "レビュー担当"
+   ],
+   "answerBlocked": true,
+   "declineBlocked": true,
+   "tryAgain": null,
+   "check": null
+  },
+  "typed-3-reconnecting-1280": {
+   "focus": "body",
+   "fieldsDisabled": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "values": [
+    "レビュー担当"
+   ],
+   "answerBlocked": true,
+   "declineBlocked": true,
+   "tryAgain": null,
+   "check": null
+  },
+  "typed-4-after-1280": {
+   "focus": "body",
+   "fieldsDisabled": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "values": [
+    "レビュー担当"
+   ],
+   "answerBlocked": false,
+   "declineBlocked": false,
+   "tryAgain": null,
+   "check": null
+  },
+  "enrolled-1-before-1280": {
+   "focus": "textarea[textarea]",
+   "fieldsDisabled": [],
+   "values": [
+    "3章の手順で進めてください",
+    ""
+   ],
+   "answerBlocked": true,
+   "declineBlocked": null,
+   "tryAgain": null,
+   "check": null,
+   "enrolled": {
+    "card": true,
+    "unavailable": false,
+    "instance": "remote-1",
+    "canSend": true,
+    "send": false
+   }
+  },
+  "enrolled-2-unreachable-1280": {
+   "focus": "body",
+   "fieldsDisabled": [],
+   "values": [
+    ""
+   ],
+   "answerBlocked": true,
+   "declineBlocked": null,
+   "tryAgain": null,
+   "check": null,
+   "enrolled": {
+    "card": false,
+    "unavailable": true,
+    "canSend": false,
+    "send": null
+   }
+  },
+  "enrolled-3-restarted-1280": {
+   "focus": "body",
+   "fieldsDisabled": [],
+   "values": [
+    ""
+   ],
+   "answerBlocked": true,
+   "declineBlocked": null,
+   "tryAgain": null,
+   "check": null,
+   "enrolled": {
+    "card": false,
+    "unavailable": false,
+    "instance": "remote-2",
+    "canSend": false,
+    "send": null
+   }
+  },
+  "held-1-before-390": {
+   "focus": "textarea[textarea]",
+   "fieldsDisabled": [],
+   "values": [
+    "手順書の3章だけ先に見てください"
+   ],
+   "answerBlocked": true,
+   "declineBlocked": null,
+   "tryAgain": null,
+   "check": null
+  },
+  "held-2-during-390": {
+   "focus": "body",
+   "fieldsDisabled": [],
+   "values": [],
+   "answerBlocked": null,
+   "declineBlocked": null,
+   "tryAgain": null,
+   "check": null
+  },
+  "held-3-reconnecting-390": {
+   "focus": "body",
+   "fieldsDisabled": [],
+   "values": [],
+   "answerBlocked": null,
+   "declineBlocked": null,
+   "tryAgain": false,
+   "check": null
+  },
+  "held-4-after-390": {
+   "focus": "body",
+   "fieldsDisabled": [],
+   "values": [],
+   "answerBlocked": null,
+   "declineBlocked": null,
+   "tryAgain": false,
+   "check": null
+  },
+  "typed-1-before-390": {
+   "focus": "input[text]",
+   "fieldsDisabled": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "values": [
+    "レビュー担当"
+   ],
+   "answerBlocked": false,
+   "declineBlocked": false,
+   "tryAgain": null,
+   "check": null
+  },
+  "typed-2-during-390": {
+   "focus": "body",
+   "fieldsDisabled": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "values": [
+    "レビュー担当"
+   ],
+   "answerBlocked": true,
+   "declineBlocked": true,
+   "tryAgain": null,
+   "check": null
+  },
+  "typed-3-reconnecting-390": {
+   "focus": "body",
+   "fieldsDisabled": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "values": [
+    "レビュー担当"
+   ],
+   "answerBlocked": true,
+   "declineBlocked": true,
+   "tryAgain": null,
+   "check": null
+  },
+  "typed-4-after-390": {
+   "focus": "body",
+   "fieldsDisabled": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "values": [
+    "レビュー担当"
+   ],
+   "answerBlocked": false,
+   "declineBlocked": false,
+   "tryAgain": null,
+   "check": null
+  },
+  "enrolled-1-before-390": {
+   "focus": "textarea[textarea]",
+   "fieldsDisabled": [],
+   "values": [
+    "3章の手順で進めてください",
+    ""
+   ],
+   "answerBlocked": true,
+   "declineBlocked": null,
+   "tryAgain": null,
+   "check": null,
+   "enrolled": {
+    "card": true,
+    "unavailable": false,
+    "instance": "remote-1",
+    "canSend": true,
+    "send": false
+   }
+  },
+  "enrolled-2-unreachable-390": {
+   "focus": "body",
+   "fieldsDisabled": [],
+   "values": [
+    ""
+   ],
+   "answerBlocked": true,
+   "declineBlocked": null,
+   "tryAgain": null,
+   "check": null,
+   "enrolled": {
+    "card": false,
+    "unavailable": true,
+    "canSend": false,
+    "send": null
+   }
+  },
+  "enrolled-3-restarted-390": {
+   "focus": "body",
+   "fieldsDisabled": [],
+   "values": [
+    ""
+   ],
+   "answerBlocked": true,
+   "declineBlocked": null,
+   "tryAgain": null,
+   "check": null,
+   "enrolled": {
+    "card": false,
+    "unavailable": false,
+    "instance": "remote-2",
+    "canSend": false,
+    "send": null
+   }
+  }
+ },
+ "boxes": {
+  "held-1-before-1280": [
+   {
+    "name": "h2 受信箱",
+    "x": 284,
+    "y": 64,
+    "w": 972,
+    "h": 30
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 284,
+    "y": 110,
+    "w": 291,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 284,
+    "y": 145,
+    "w": 291,
+    "h": 90
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 284,
+    "y": 246,
+    "w": 291,
+    "h": 68
+   },
+   {
+    "name": "section 送信元 Improve history search宛先 あ",
+    "x": 624,
+    "y": 110,
+    "w": 632,
+    "h": 259
+   },
+   {
+    "name": "label 回答",
+    "x": 637,
+    "y": 204,
+    "w": 606,
+    "h": 18
+   },
+   {
+    "name": "textarea ",
+    "x": 637,
+    "y": 230,
+    "w": 606,
+    "h": 64
+   },
+   {
+    "name": "button メッセージを取り消す",
+    "x": 779,
+    "y": 302,
+    "w": 148,
+    "h": 32
+   },
+   {
+    "name": "button 回答して再開",
+    "x": 1015,
+    "y": 302,
+    "w": 95,
+    "h": 32
+   }
+  ],
+  "held-2-during-1280": [
+   {
+    "name": "h2 受信箱",
+    "x": 284,
+    "y": 64,
+    "w": 972,
+    "h": 30
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 284,
+    "y": 110,
+    "w": 291,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 284,
+    "y": 145,
+    "w": 291,
+    "h": 90
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 284,
+    "y": 246,
+    "w": 291,
+    "h": 68
+   },
+   {
+    "name": "div リリース前に確認したい点を教えてください回答手順書の3章だけ",
+    "x": 624,
+    "y": 110,
+    "w": 632,
+    "h": 75
+   },
+   {
+    "name": "button 破棄",
+    "x": 1200,
+    "y": 131,
+    "w": 44,
+    "h": 32
+   }
+  ],
+  "held-3-reconnecting-1280": [
+   {
+    "name": "h2 受信箱",
+    "x": 284,
+    "y": 64,
+    "w": 972,
+    "h": 30
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 284,
+    "y": 110,
+    "w": 291,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 284,
+    "y": 145,
+    "w": 291,
+    "h": 90
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 284,
+    "y": 246,
+    "w": 291,
+    "h": 68
+   },
+   {
+    "name": "div リリース前に確認したい点を教えてください回答手順書の3章だけ",
+    "x": 624,
+    "y": 110,
+    "w": 632,
+    "h": 75
+   },
+   {
+    "name": "button 新しい試行を開始",
+    "x": 1070,
+    "y": 131,
+    "w": 122,
+    "h": 32
+   },
+   {
+    "name": "button 破棄",
+    "x": 1200,
+    "y": 131,
+    "w": 44,
+    "h": 32
+   }
+  ],
+  "held-4-after-1280": [
+   {
+    "name": "h2 受信箱",
+    "x": 284,
+    "y": 64,
+    "w": 972,
+    "h": 30
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 284,
+    "y": 110,
+    "w": 291,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 284,
+    "y": 145,
+    "w": 291,
+    "h": 90
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 284,
+    "y": 246,
+    "w": 291,
+    "h": 68
+   },
+   {
+    "name": "div リリース前に確認したい点を教えてください回答手順書の3章だけ",
+    "x": 624,
+    "y": 110,
+    "w": 632,
+    "h": 75
+   },
+   {
+    "name": "button 新しい試行を開始",
+    "x": 1070,
+    "y": 131,
+    "w": 122,
+    "h": 32
+   },
+   {
+    "name": "button 破棄",
+    "x": 1200,
+    "y": 131,
+    "w": 44,
+    "h": 32
+   }
+  ],
+  "typed-1-before-1280": [
+   {
+    "name": "h2 受信箱",
+    "x": 284,
+    "y": 64,
+    "w": 972,
+    "h": 30
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 284,
+    "y": 110,
+    "w": 291,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 284,
+    "y": 145,
+    "w": 291,
+    "h": 90
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 284,
+    "y": 246,
+    "w": 291,
+    "h": 68
+   },
+   {
+    "name": "section 送信元 Improve history search宛先 あ",
+    "x": 624,
+    "y": 110,
+    "w": 632,
+    "h": 359
+   },
+   {
+    "name": "form 確認者結果を通知する結果を通知する進め方このまま進める止めて",
+    "x": 637,
+    "y": 204,
+    "w": 606,
+    "h": 252
+   },
+   {
+    "name": "label 確認者",
+    "x": 637,
+    "y": 204,
+    "w": 606,
+    "h": 18
+   },
+   {
+    "name": "label ",
+    "x": 637,
+    "y": 226,
+    "w": 606,
+    "h": 32
+   },
+   {
+    "name": "input ",
+    "x": 646,
+    "y": 231,
+    "w": 588,
+    "h": 22
+   },
+   {
+    "name": "label 結果を通知する",
+    "x": 637,
+    "y": 285,
+    "w": 606,
+    "h": 32
+   },
+   {
+    "name": "input ",
+    "x": 641,
+    "y": 289,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "label このまま進める",
+    "x": 638,
+    "y": 346,
+    "w": 604,
+    "h": 35
+   },
+   {
+    "name": "input ",
+    "x": 650,
+    "y": 356,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "label 止めて相談する",
+    "x": 638,
+    "y": 381,
+    "w": 604,
+    "h": 34
+   },
+   {
+    "name": "input ",
+    "x": 650,
+    "y": 391,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "button メッセージを取り消す",
+    "x": 940,
+    "y": 424,
+    "w": 148,
+    "h": 32
+   },
+   {
+    "name": "button 辞退",
+    "x": 1096,
+    "y": 424,
+    "w": 44,
+    "h": 32
+   },
+   {
+    "name": "button 回答して再開",
+    "x": 1148,
+    "y": 424,
+    "w": 95,
+    "h": 32
+   }
+  ],
+  "typed-2-during-1280": [
+   {
+    "name": "h2 受信箱",
+    "x": 284,
+    "y": 64,
+    "w": 972,
+    "h": 30
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 284,
+    "y": 110,
+    "w": 291,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 284,
+    "y": 145,
+    "w": 291,
+    "h": 90
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 284,
+    "y": 246,
+    "w": 291,
+    "h": 68
+   },
+   {
+    "name": "section 送信元 Improve history search宛先 あ",
+    "x": 624,
+    "y": 110,
+    "w": 632,
+    "h": 359
+   },
+   {
+    "name": "form 確認者結果を通知する結果を通知する進め方このまま進める止めて",
+    "x": 637,
+    "y": 204,
+    "w": 606,
+    "h": 252
+   },
+   {
+    "name": "label 確認者",
+    "x": 637,
+    "y": 204,
+    "w": 606,
+    "h": 18
+   },
+   {
+    "name": "label ",
+    "x": 637,
+    "y": 226,
+    "w": 606,
+    "h": 32
+   },
+   {
+    "name": "input ",
+    "x": 646,
+    "y": 231,
+    "w": 588,
+    "h": 22
+   },
+   {
+    "name": "label 結果を通知する",
+    "x": 637,
+    "y": 285,
+    "w": 606,
+    "h": 32
+   },
+   {
+    "name": "input ",
+    "x": 641,
+    "y": 289,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "label このまま進める",
+    "x": 638,
+    "y": 346,
+    "w": 604,
+    "h": 35
+   },
+   {
+    "name": "input ",
+    "x": 650,
+    "y": 356,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "label 止めて相談する",
+    "x": 638,
+    "y": 381,
+    "w": 604,
+    "h": 34
+   },
+   {
+    "name": "input ",
+    "x": 650,
+    "y": 391,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "button メッセージを取り消す",
+    "x": 940,
+    "y": 424,
+    "w": 148,
+    "h": 32
+   },
+   {
+    "name": "button 辞退",
+    "x": 1096,
+    "y": 424,
+    "w": 44,
+    "h": 32
+   },
+   {
+    "name": "button 回答して再開",
+    "x": 1148,
+    "y": 424,
+    "w": 95,
+    "h": 32
+   }
+  ],
+  "typed-3-reconnecting-1280": [
+   {
+    "name": "h2 受信箱",
+    "x": 284,
+    "y": 64,
+    "w": 972,
+    "h": 30
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 284,
+    "y": 110,
+    "w": 291,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 284,
+    "y": 145,
+    "w": 291,
+    "h": 90
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 284,
+    "y": 246,
+    "w": 291,
+    "h": 68
+   },
+   {
+    "name": "section 送信元 Improve history search宛先 あ",
+    "x": 624,
+    "y": 110,
+    "w": 632,
+    "h": 359
+   },
+   {
+    "name": "form 確認者結果を通知する結果を通知する進め方このまま進める止めて",
+    "x": 637,
+    "y": 204,
+    "w": 606,
+    "h": 252
+   },
+   {
+    "name": "label 確認者",
+    "x": 637,
+    "y": 204,
+    "w": 606,
+    "h": 18
+   },
+   {
+    "name": "label ",
+    "x": 637,
+    "y": 226,
+    "w": 606,
+    "h": 32
+   },
+   {
+    "name": "input ",
+    "x": 646,
+    "y": 231,
+    "w": 588,
+    "h": 22
+   },
+   {
+    "name": "label 結果を通知する",
+    "x": 637,
+    "y": 285,
+    "w": 606,
+    "h": 32
+   },
+   {
+    "name": "input ",
+    "x": 641,
+    "y": 289,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "label このまま進める",
+    "x": 638,
+    "y": 346,
+    "w": 604,
+    "h": 35
+   },
+   {
+    "name": "input ",
+    "x": 650,
+    "y": 356,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "label 止めて相談する",
+    "x": 638,
+    "y": 381,
+    "w": 604,
+    "h": 34
+   },
+   {
+    "name": "input ",
+    "x": 650,
+    "y": 391,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "button メッセージを取り消す",
+    "x": 940,
+    "y": 424,
+    "w": 148,
+    "h": 32
+   },
+   {
+    "name": "button 辞退",
+    "x": 1096,
+    "y": 424,
+    "w": 44,
+    "h": 32
+   },
+   {
+    "name": "button 回答して再開",
+    "x": 1148,
+    "y": 424,
+    "w": 95,
+    "h": 32
+   }
+  ],
+  "typed-4-after-1280": [
+   {
+    "name": "h2 受信箱",
+    "x": 284,
+    "y": 64,
+    "w": 972,
+    "h": 30
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 284,
+    "y": 110,
+    "w": 291,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 284,
+    "y": 145,
+    "w": 291,
+    "h": 90
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 284,
+    "y": 246,
+    "w": 291,
+    "h": 68
+   },
+   {
+    "name": "section 送信元 Improve history search宛先 あ",
+    "x": 624,
+    "y": 110,
+    "w": 632,
+    "h": 359
+   },
+   {
+    "name": "form 確認者結果を通知する結果を通知する進め方このまま進める止めて",
+    "x": 637,
+    "y": 204,
+    "w": 606,
+    "h": 252
+   },
+   {
+    "name": "label 確認者",
+    "x": 637,
+    "y": 204,
+    "w": 606,
+    "h": 18
+   },
+   {
+    "name": "label ",
+    "x": 637,
+    "y": 226,
+    "w": 606,
+    "h": 32
+   },
+   {
+    "name": "input ",
+    "x": 646,
+    "y": 231,
+    "w": 588,
+    "h": 22
+   },
+   {
+    "name": "label 結果を通知する",
+    "x": 637,
+    "y": 285,
+    "w": 606,
+    "h": 32
+   },
+   {
+    "name": "input ",
+    "x": 641,
+    "y": 289,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "label このまま進める",
+    "x": 638,
+    "y": 346,
+    "w": 604,
+    "h": 35
+   },
+   {
+    "name": "input ",
+    "x": 650,
+    "y": 356,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "label 止めて相談する",
+    "x": 638,
+    "y": 381,
+    "w": 604,
+    "h": 34
+   },
+   {
+    "name": "input ",
+    "x": 650,
+    "y": 391,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "button メッセージを取り消す",
+    "x": 940,
+    "y": 424,
+    "w": 148,
+    "h": 32
+   },
+   {
+    "name": "button 辞退",
+    "x": 1096,
+    "y": 424,
+    "w": 44,
+    "h": 32
+   },
+   {
+    "name": "button 回答して再開",
+    "x": 1148,
+    "y": 424,
+    "w": 95,
+    "h": 32
+   }
+  ],
+  "enrolled-1-before-1280": [
+   {
+    "name": "h2 受信箱",
+    "x": 284,
+    "y": 64,
+    "w": 972,
+    "h": 30
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 284,
+    "y": 110,
+    "w": 291,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 284,
+    "y": 145,
+    "w": 291,
+    "h": 90
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 284,
+    "y": 246,
+    "w": 291,
+    "h": 68
+   },
+   {
+    "name": "section remote.example の受信箱",
+    "x": 284,
+    "y": 322,
+    "w": 291,
+    "h": 312
+   },
+   {
+    "name": "button remote.example の受信箱, 質問：1",
+    "x": 284,
+    "y": 323,
+    "w": 291,
+    "h": 32
+   },
+   {
+    "name": "button 更新",
+    "x": 507,
+    "y": 327,
+    "w": 24,
+    "h": 24
+   },
+   {
+    "name": "section remote.example の質問と回答",
+    "x": 284,
+    "y": 360,
+    "w": 291,
+    "h": 274
+   },
+   {
+    "name": "button remote.exampleデプロイ手順の確認をお願いします",
+    "x": 284,
+    "y": 360,
+    "w": 291,
+    "h": 62
+   },
+   {
+    "name": "section remote.exampleデプロイ手順の確認をお願いします",
+    "x": 284,
+    "y": 422,
+    "w": 291,
+    "h": 212
+   },
+   {
+    "name": "label remote.example への回答",
+    "x": 297,
+    "y": 491,
+    "w": 265,
+    "h": 18
+   },
+   {
+    "name": "textarea ",
+    "x": 297,
+    "y": 517,
+    "w": 265,
+    "h": 64
+   },
+   {
+    "name": "button 回答を送信",
+    "x": 479,
+    "y": 589,
+    "w": 83,
+    "h": 32
+   },
+   {
+    "name": "section 送信元 Improve history search宛先 あ",
+    "x": 624,
+    "y": 110,
+    "w": 632,
+    "h": 259
+   },
+   {
+    "name": "label 回答",
+    "x": 637,
+    "y": 204,
+    "w": 606,
+    "h": 18
+   },
+   {
+    "name": "textarea ",
+    "x": 637,
+    "y": 230,
+    "w": 606,
+    "h": 64
+   },
+   {
+    "name": "button メッセージを取り消す",
+    "x": 920,
+    "y": 302,
+    "w": 148,
+    "h": 32
+   },
+   {
+    "name": "button 回答して再開",
+    "x": 1076,
+    "y": 302,
+    "w": 95,
+    "h": 32
+   }
+  ],
+  "enrolled-2-unreachable-1280": [
+   {
+    "name": "h2 受信箱",
+    "x": 284,
+    "y": 64,
+    "w": 972,
+    "h": 30
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 284,
+    "y": 110,
+    "w": 291,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 284,
+    "y": 145,
+    "w": 291,
+    "h": 90
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 284,
+    "y": 246,
+    "w": 291,
+    "h": 68
+   },
+   {
+    "name": "section remote.example の受信箱",
+    "x": 284,
+    "y": 322,
+    "w": 291,
+    "h": 74
+   },
+   {
+    "name": "button remote.example の受信箱",
+    "x": 284,
+    "y": 323,
+    "w": 291,
+    "h": 32
+   },
+   {
+    "name": "button 更新",
+    "x": 507,
+    "y": 327,
+    "w": 24,
+    "h": 24
+   },
+   {
+    "name": "section remote.example の質問と回答",
+    "x": 284,
+    "y": 360,
+    "w": 291,
+    "h": 36
+   },
+   {
+    "name": "div 利用できません",
+    "x": 284,
+    "y": 360,
+    "w": 291,
+    "h": 36
+   },
+   {
+    "name": "section 送信元 Improve history search宛先 あ",
+    "x": 624,
+    "y": 110,
+    "w": 632,
+    "h": 259
+   },
+   {
+    "name": "label 回答",
+    "x": 637,
+    "y": 204,
+    "w": 606,
+    "h": 18
+   },
+   {
+    "name": "textarea ",
+    "x": 637,
+    "y": 230,
+    "w": 606,
+    "h": 64
+   },
+   {
+    "name": "button メッセージを取り消す",
+    "x": 920,
+    "y": 302,
+    "w": 148,
+    "h": 32
+   },
+   {
+    "name": "button 回答して再開",
+    "x": 1076,
+    "y": 302,
+    "w": 95,
+    "h": 32
+   }
+  ],
+  "enrolled-3-restarted-1280": [
+   {
+    "name": "h2 受信箱",
+    "x": 284,
+    "y": 64,
+    "w": 972,
+    "h": 30
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 284,
+    "y": 110,
+    "w": 291,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 284,
+    "y": 145,
+    "w": 291,
+    "h": 90
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 284,
+    "y": 246,
+    "w": 291,
+    "h": 68
+   },
+   {
+    "name": "section remote.example の受信箱",
+    "x": 284,
+    "y": 322,
+    "w": 291,
+    "h": 100
+   },
+   {
+    "name": "button remote.example の受信箱, 質問：1",
+    "x": 284,
+    "y": 323,
+    "w": 291,
+    "h": 32
+   },
+   {
+    "name": "button 更新",
+    "x": 507,
+    "y": 327,
+    "w": 24,
+    "h": 24
+   },
+   {
+    "name": "section remote.example の質問と回答",
+    "x": 284,
+    "y": 360,
+    "w": 291,
+    "h": 62
+   },
+   {
+    "name": "button remote.exampleデプロイ手順の確認をお願いします",
+    "x": 284,
+    "y": 360,
+    "w": 291,
+    "h": 62
+   },
+   {
+    "name": "section 送信元 Improve history search宛先 あ",
+    "x": 624,
+    "y": 110,
+    "w": 632,
+    "h": 259
+   },
+   {
+    "name": "label 回答",
+    "x": 637,
+    "y": 204,
+    "w": 606,
+    "h": 18
+   },
+   {
+    "name": "textarea ",
+    "x": 637,
+    "y": 230,
+    "w": 606,
+    "h": 64
+   },
+   {
+    "name": "button メッセージを取り消す",
+    "x": 920,
+    "y": 302,
+    "w": 148,
+    "h": 32
+   },
+   {
+    "name": "button 回答して再開",
+    "x": 1076,
+    "y": 302,
+    "w": 95,
+    "h": 32
+   }
+  ],
+  "held-1-before-390": [
+   {
+    "name": "h2 受信箱",
+    "x": 12,
+    "y": 60,
+    "w": 366,
+    "h": 22
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 12,
+    "y": 98,
+    "w": 366,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 12,
+    "y": 133,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 12,
+    "y": 212,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "section 送信元 Improve history search宛先 あ",
+    "x": 12,
+    "y": 296,
+    "w": 366,
+    "h": 369
+   },
+   {
+    "name": "label 回答",
+    "x": 25,
+    "y": 414,
+    "w": 340,
+    "h": 18
+   },
+   {
+    "name": "textarea ",
+    "x": 25,
+    "y": 440,
+    "w": 340,
+    "h": 64
+   },
+   {
+    "name": "button メッセージを取り消す",
+    "x": 137,
+    "y": 512,
+    "w": 148,
+    "h": 44
+   },
+   {
+    "name": "button 回答して再開",
+    "x": 137,
+    "y": 586,
+    "w": 95,
+    "h": 44
+   }
+  ],
+  "held-2-during-390": [
+   {
+    "name": "h2 受信箱",
+    "x": 12,
+    "y": 60,
+    "w": 366,
+    "h": 22
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 12,
+    "y": 98,
+    "w": 366,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 12,
+    "y": 133,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 12,
+    "y": 212,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "div リリース前に確認したい点を教えてください回答手順書の3章だけ",
+    "x": 12,
+    "y": 296,
+    "w": 366,
+    "h": 75
+   },
+   {
+    "name": "button 破棄",
+    "x": 322,
+    "y": 312,
+    "w": 44,
+    "h": 44
+   }
+  ],
+  "held-3-reconnecting-390": [
+   {
+    "name": "h2 受信箱",
+    "x": 12,
+    "y": 60,
+    "w": 366,
+    "h": 22
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 12,
+    "y": 98,
+    "w": 366,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 12,
+    "y": 133,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 12,
+    "y": 212,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "div リリース前に確認したい点を教えてください回答手順書の3章だけ",
+    "x": 12,
+    "y": 296,
+    "w": 366,
+    "h": 127
+   },
+   {
+    "name": "button 新しい試行を開始",
+    "x": 24,
+    "y": 371,
+    "w": 122,
+    "h": 44
+   },
+   {
+    "name": "button 破棄",
+    "x": 154,
+    "y": 371,
+    "w": 44,
+    "h": 44
+   }
+  ],
+  "held-4-after-390": [
+   {
+    "name": "h2 受信箱",
+    "x": 12,
+    "y": 60,
+    "w": 366,
+    "h": 22
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 12,
+    "y": 98,
+    "w": 366,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 12,
+    "y": 133,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 12,
+    "y": 212,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "div リリース前に確認したい点を教えてください回答手順書の3章だけ",
+    "x": 12,
+    "y": 296,
+    "w": 366,
+    "h": 127
+   },
+   {
+    "name": "button 新しい試行を開始",
+    "x": 24,
+    "y": 371,
+    "w": 122,
+    "h": 44
+   },
+   {
+    "name": "button 破棄",
+    "x": 154,
+    "y": 371,
+    "w": 44,
+    "h": 44
+   }
+  ],
+  "typed-1-before-390": [
+   {
+    "name": "h2 受信箱",
+    "x": 12,
+    "y": 60,
+    "w": 366,
+    "h": 22
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 12,
+    "y": 98,
+    "w": 366,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 12,
+    "y": 133,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 12,
+    "y": 212,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "section 送信元 Improve history search宛先 あ",
+    "x": 12,
+    "y": 296,
+    "w": 366,
+    "h": 438
+   },
+   {
+    "name": "form 確認者結果を通知する結果を通知する進め方このまま進める止めて",
+    "x": 25,
+    "y": 414,
+    "w": 340,
+    "h": 307
+   },
+   {
+    "name": "label 確認者",
+    "x": 25,
+    "y": 414,
+    "w": 340,
+    "h": 18
+   },
+   {
+    "name": "label ",
+    "x": 25,
+    "y": 436,
+    "w": 340,
+    "h": 44
+   },
+   {
+    "name": "input ",
+    "x": 34,
+    "y": 448,
+    "w": 322,
+    "h": 22
+   },
+   {
+    "name": "label 結果を通知する",
+    "x": 25,
+    "y": 508,
+    "w": 340,
+    "h": 44
+   },
+   {
+    "name": "input ",
+    "x": 29,
+    "y": 512,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "label このまま進める",
+    "x": 26,
+    "y": 580,
+    "w": 338,
+    "h": 44
+   },
+   {
+    "name": "input ",
+    "x": 38,
+    "y": 590,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "label 止めて相談する",
+    "x": 26,
+    "y": 624,
+    "w": 338,
+    "h": 44
+   },
+   {
+    "name": "input ",
+    "x": 38,
+    "y": 634,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "button メッセージを取り消す",
+    "x": 62,
+    "y": 677,
+    "w": 148,
+    "h": 44
+   },
+   {
+    "name": "button 辞退",
+    "x": 218,
+    "y": 677,
+    "w": 44,
+    "h": 44
+   },
+   {
+    "name": "button 回答して再開",
+    "x": 270,
+    "y": 677,
+    "w": 95,
+    "h": 44
+   }
+  ],
+  "typed-2-during-390": [
+   {
+    "name": "h2 受信箱",
+    "x": 12,
+    "y": 60,
+    "w": 366,
+    "h": 22
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 12,
+    "y": 98,
+    "w": 366,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 12,
+    "y": 133,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 12,
+    "y": 212,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "section 送信元 Improve history search宛先 あ",
+    "x": 12,
+    "y": 296,
+    "w": 366,
+    "h": 438
+   },
+   {
+    "name": "form 確認者結果を通知する結果を通知する進め方このまま進める止めて",
+    "x": 25,
+    "y": 414,
+    "w": 340,
+    "h": 307
+   },
+   {
+    "name": "label 確認者",
+    "x": 25,
+    "y": 414,
+    "w": 340,
+    "h": 18
+   },
+   {
+    "name": "label ",
+    "x": 25,
+    "y": 436,
+    "w": 340,
+    "h": 44
+   },
+   {
+    "name": "input ",
+    "x": 34,
+    "y": 448,
+    "w": 322,
+    "h": 22
+   },
+   {
+    "name": "label 結果を通知する",
+    "x": 25,
+    "y": 508,
+    "w": 340,
+    "h": 44
+   },
+   {
+    "name": "input ",
+    "x": 29,
+    "y": 512,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "label このまま進める",
+    "x": 26,
+    "y": 580,
+    "w": 338,
+    "h": 44
+   },
+   {
+    "name": "input ",
+    "x": 38,
+    "y": 590,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "label 止めて相談する",
+    "x": 26,
+    "y": 624,
+    "w": 338,
+    "h": 44
+   },
+   {
+    "name": "input ",
+    "x": 38,
+    "y": 634,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "button メッセージを取り消す",
+    "x": 62,
+    "y": 677,
+    "w": 148,
+    "h": 44
+   },
+   {
+    "name": "button 辞退",
+    "x": 218,
+    "y": 677,
+    "w": 44,
+    "h": 44
+   },
+   {
+    "name": "button 回答して再開",
+    "x": 270,
+    "y": 677,
+    "w": 95,
+    "h": 44
+   }
+  ],
+  "typed-3-reconnecting-390": [
+   {
+    "name": "h2 受信箱",
+    "x": 12,
+    "y": 60,
+    "w": 366,
+    "h": 22
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 12,
+    "y": 98,
+    "w": 366,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 12,
+    "y": 133,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 12,
+    "y": 212,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "section 送信元 Improve history search宛先 あ",
+    "x": 12,
+    "y": 296,
+    "w": 366,
+    "h": 438
+   },
+   {
+    "name": "form 確認者結果を通知する結果を通知する進め方このまま進める止めて",
+    "x": 25,
+    "y": 414,
+    "w": 340,
+    "h": 307
+   },
+   {
+    "name": "label 確認者",
+    "x": 25,
+    "y": 414,
+    "w": 340,
+    "h": 18
+   },
+   {
+    "name": "label ",
+    "x": 25,
+    "y": 436,
+    "w": 340,
+    "h": 44
+   },
+   {
+    "name": "input ",
+    "x": 34,
+    "y": 448,
+    "w": 322,
+    "h": 22
+   },
+   {
+    "name": "label 結果を通知する",
+    "x": 25,
+    "y": 508,
+    "w": 340,
+    "h": 44
+   },
+   {
+    "name": "input ",
+    "x": 29,
+    "y": 512,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "label このまま進める",
+    "x": 26,
+    "y": 580,
+    "w": 338,
+    "h": 44
+   },
+   {
+    "name": "input ",
+    "x": 38,
+    "y": 590,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "label 止めて相談する",
+    "x": 26,
+    "y": 624,
+    "w": 338,
+    "h": 44
+   },
+   {
+    "name": "input ",
+    "x": 38,
+    "y": 634,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "button メッセージを取り消す",
+    "x": 62,
+    "y": 677,
+    "w": 148,
+    "h": 44
+   },
+   {
+    "name": "button 辞退",
+    "x": 218,
+    "y": 677,
+    "w": 44,
+    "h": 44
+   },
+   {
+    "name": "button 回答して再開",
+    "x": 270,
+    "y": 677,
+    "w": 95,
+    "h": 44
+   }
+  ],
+  "typed-4-after-390": [
+   {
+    "name": "h2 受信箱",
+    "x": 12,
+    "y": 60,
+    "w": 366,
+    "h": 22
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 12,
+    "y": 98,
+    "w": 366,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 12,
+    "y": 133,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 12,
+    "y": 212,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "section 送信元 Improve history search宛先 あ",
+    "x": 12,
+    "y": 296,
+    "w": 366,
+    "h": 438
+   },
+   {
+    "name": "form 確認者結果を通知する結果を通知する進め方このまま進める止めて",
+    "x": 25,
+    "y": 414,
+    "w": 340,
+    "h": 307
+   },
+   {
+    "name": "label 確認者",
+    "x": 25,
+    "y": 414,
+    "w": 340,
+    "h": 18
+   },
+   {
+    "name": "label ",
+    "x": 25,
+    "y": 436,
+    "w": 340,
+    "h": 44
+   },
+   {
+    "name": "input ",
+    "x": 34,
+    "y": 448,
+    "w": 322,
+    "h": 22
+   },
+   {
+    "name": "label 結果を通知する",
+    "x": 25,
+    "y": 508,
+    "w": 340,
+    "h": 44
+   },
+   {
+    "name": "input ",
+    "x": 29,
+    "y": 512,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "label このまま進める",
+    "x": 26,
+    "y": 580,
+    "w": 338,
+    "h": 44
+   },
+   {
+    "name": "input ",
+    "x": 38,
+    "y": 590,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "label 止めて相談する",
+    "x": 26,
+    "y": 624,
+    "w": 338,
+    "h": 44
+   },
+   {
+    "name": "input ",
+    "x": 38,
+    "y": 634,
+    "w": 13,
+    "h": 13
+   },
+   {
+    "name": "button メッセージを取り消す",
+    "x": 62,
+    "y": 677,
+    "w": 148,
+    "h": 44
+   },
+   {
+    "name": "button 辞退",
+    "x": 218,
+    "y": 677,
+    "w": 44,
+    "h": 44
+   },
+   {
+    "name": "button 回答して再開",
+    "x": 270,
+    "y": 677,
+    "w": 95,
+    "h": 44
+   }
+  ],
+  "enrolled-1-before-390": [
+   {
+    "name": "h2 受信箱",
+    "x": 12,
+    "y": 60,
+    "w": 366,
+    "h": 22
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 12,
+    "y": 98,
+    "w": 366,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 12,
+    "y": 133,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 12,
+    "y": 212,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "section remote.example の受信箱",
+    "x": 12,
+    "y": 288,
+    "w": 366,
+    "h": 336
+   },
+   {
+    "name": "button remote.example の受信箱, 質問：1",
+    "x": 12,
+    "y": 289,
+    "w": 366,
+    "h": 44
+   },
+   {
+    "name": "button 更新",
+    "x": 290,
+    "y": 289,
+    "w": 44,
+    "h": 44
+   },
+   {
+    "name": "section remote.example の質問と回答",
+    "x": 12,
+    "y": 338,
+    "w": 366,
+    "h": 286
+   },
+   {
+    "name": "button remote.exampleデプロイ手順の確認をお願いします",
+    "x": 12,
+    "y": 338,
+    "w": 366,
+    "h": 62
+   },
+   {
+    "name": "section remote.exampleデプロイ手順の確認をお願いします",
+    "x": 12,
+    "y": 400,
+    "w": 366,
+    "h": 224
+   },
+   {
+    "name": "label remote.example への回答",
+    "x": 25,
+    "y": 469,
+    "w": 340,
+    "h": 18
+   },
+   {
+    "name": "textarea ",
+    "x": 25,
+    "y": 495,
+    "w": 340,
+    "h": 64
+   },
+   {
+    "name": "button 回答を送信",
+    "x": 282,
+    "y": 567,
+    "w": 83,
+    "h": 44
+   },
+   {
+    "name": "section 送信元 Improve history search宛先 あ",
+    "x": 12,
+    "y": 640,
+    "w": 366,
+    "h": 295
+   },
+   {
+    "name": "label 回答",
+    "x": 25,
+    "y": 758,
+    "w": 340,
+    "h": 18
+   },
+   {
+    "name": "textarea ",
+    "x": 25,
+    "y": 784,
+    "w": 340,
+    "h": 64
+   },
+   {
+    "name": "button メッセージを取り消す",
+    "x": 42,
+    "y": 856,
+    "w": 148,
+    "h": 44
+   },
+   {
+    "name": "button 回答して再開",
+    "x": 198,
+    "y": 856,
+    "w": 95,
+    "h": 44
+   }
+  ],
+  "enrolled-2-unreachable-390": [
+   {
+    "name": "h2 受信箱",
+    "x": 12,
+    "y": 60,
+    "w": 366,
+    "h": 22
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 12,
+    "y": 98,
+    "w": 366,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 12,
+    "y": 133,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 12,
+    "y": 212,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "section remote.example の受信箱",
+    "x": 12,
+    "y": 288,
+    "w": 366,
+    "h": 86
+   },
+   {
+    "name": "button remote.example の受信箱",
+    "x": 12,
+    "y": 289,
+    "w": 366,
+    "h": 44
+   },
+   {
+    "name": "button 更新",
+    "x": 290,
+    "y": 289,
+    "w": 44,
+    "h": 44
+   },
+   {
+    "name": "section remote.example の質問と回答",
+    "x": 12,
+    "y": 338,
+    "w": 366,
+    "h": 36
+   },
+   {
+    "name": "div 利用できません",
+    "x": 12,
+    "y": 338,
+    "w": 366,
+    "h": 36
+   },
+   {
+    "name": "section 送信元 Improve history search宛先 あ",
+    "x": 12,
+    "y": 390,
+    "w": 366,
+    "h": 295
+   },
+   {
+    "name": "label 回答",
+    "x": 25,
+    "y": 508,
+    "w": 340,
+    "h": 18
+   },
+   {
+    "name": "textarea ",
+    "x": 25,
+    "y": 534,
+    "w": 340,
+    "h": 64
+   },
+   {
+    "name": "button メッセージを取り消す",
+    "x": 42,
+    "y": 606,
+    "w": 148,
+    "h": 44
+   },
+   {
+    "name": "button 回答して再開",
+    "x": 198,
+    "y": 606,
+    "w": 95,
+    "h": 44
+   }
+  ],
+  "enrolled-3-restarted-390": [
+   {
+    "name": "h2 受信箱",
+    "x": 12,
+    "y": 60,
+    "w": 366,
+    "h": 22
+   },
+   {
+    "name": "h3 あなた2",
+    "x": 12,
+    "y": 98,
+    "w": 366,
+    "h": 19
+   },
+   {
+    "name": "button Improve history search310dリリース",
+    "x": 12,
+    "y": 133,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "button Improve history search310d検索の並",
+    "x": 12,
+    "y": 212,
+    "w": 366,
+    "h": 68
+   },
+   {
+    "name": "section remote.example の受信箱",
+    "x": 12,
+    "y": 288,
+    "w": 366,
+    "h": 112
+   },
+   {
+    "name": "button remote.example の受信箱, 質問：1",
+    "x": 12,
+    "y": 289,
+    "w": 366,
+    "h": 44
+   },
+   {
+    "name": "button 更新",
+    "x": 290,
+    "y": 289,
+    "w": 44,
+    "h": 44
+   },
+   {
+    "name": "section remote.example の質問と回答",
+    "x": 12,
+    "y": 338,
+    "w": 366,
+    "h": 62
+   },
+   {
+    "name": "button remote.exampleデプロイ手順の確認をお願いします",
+    "x": 12,
+    "y": 338,
+    "w": 366,
+    "h": 62
+   },
+   {
+    "name": "section 送信元 Improve history search宛先 あ",
+    "x": 12,
+    "y": 416,
+    "w": 366,
+    "h": 295
+   },
+   {
+    "name": "label 回答",
+    "x": 25,
+    "y": 534,
+    "w": 340,
+    "h": 18
+   },
+   {
+    "name": "textarea ",
+    "x": 25,
+    "y": 560,
+    "w": 340,
+    "h": 64
+   },
+   {
+    "name": "button メッセージを取り消す",
+    "x": 42,
+    "y": 632,
+    "w": 148,
+    "h": 44
+   },
+   {
+    "name": "button 回答して再開",
+    "x": 198,
+    "y": 632,
+    "w": 95,
+    "h": 44
+   }
+  ]
+ }
+}
