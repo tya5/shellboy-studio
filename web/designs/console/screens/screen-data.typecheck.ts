@@ -21,4 +21,7 @@ const scope = ownerScope(model.data);
 // @ts-expect-error A captured owner scope is opaque; scopeInfo, scopeKey and ownerRefusal read it.
 void scope.state;
 
+// @ts-expect-error A named fact reads only the store's data, not a look-alike object with an owner member.
+void ownerInfo({ owner: model.data.availability });
+
 void [ownerInfo(model.data), scopeInfo(scope), bridgeOpen(model.data)];

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Cancel } from "../../../data/src";
-import { ownerInfo, type ScreenData } from "../../../ui-core/src/owner-connection";
+import { ownerInfo, type OwnerSource, type ScreenData } from "../../../ui-core/src/owner-connection";
 import type { AppModel } from "../../../ui-core/src/model";
 import type { ConsoleLayout, ConsoleNode, ConsolePart, LayoutApp } from "../../../ui-core/src/layout";
 
@@ -17,7 +17,7 @@ function admit<P extends ConsolePart>(nodes: readonly ConsoleNode<P>[], installe
   });
 }
 
-export function useInstalledLayoutApps(layout: ConsoleLayout, data: ScreenData, catalogue: AppModel["apps"], enabled: boolean): ConsoleLayout {
+export function useInstalledLayoutApps(layout: ConsoleLayout, data: OwnerSource & Pick<ScreenData, "operations" | "threadContext">, catalogue: AppModel["apps"], enabled: boolean): ConsoleLayout {
   const groups = useMemo(() => {
     const byThread = new Map<string, Map<string, LayoutApp[]>>();
     for (const app of [...leaves(layout.leftSidebar), ...leaves(layout.rightSidebar), ...leaves(layout.main),

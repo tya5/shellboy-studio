@@ -2,7 +2,7 @@ import { CountBadge, type CountFact } from "../StableValue";
 import { fullCount } from "../StableValue/spelling";
 import "./style.css";
 import { effect } from "@preact/signals-core";
-import type { ScreenData } from "../../../../../ui-core/src/owner-connection";
+import type { OwnerSource, ScreenData } from "../../../../../ui-core/src/owner-connection";
 import { ThreadHeadings } from "../../../../../ui-core/src/headings";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "../Button";
@@ -11,7 +11,7 @@ import { isMenuOpenKey, Menu, type MenuEntry } from "../Menu";
 import { ownerScope } from "../../../../../ui-core/src/owner-connection";
 
 export function FilterMenu({ label, count, data, canTag, canCwd, entries }: {
-  label: string; count: CountFact; data: ScreenData; canTag: boolean; canCwd: boolean;
+  label: string; count: CountFact; data: OwnerSource & Pick<ScreenData, "availability" | "operations" | "listHint">; canTag: boolean; canCwd: boolean;
   entries: (catalogs: { tags: readonly string[]; directories: readonly string[]; moreTags?: () => void; moreDirectories?: () => void }) => MenuEntry[];
 }) {
   const [open, setOpen] = useState(false);

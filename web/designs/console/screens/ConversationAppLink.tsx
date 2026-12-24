@@ -6,11 +6,11 @@ import type { AppLinkOwner, AppLinkTarget, LaunchSettlement } from "../../../ui-
 import { parsePortableAppLink } from "../../../ui-core/src/app-launch-route";
 import { Button } from "../system/components/Button";
 import { MessageAppLinks } from "../system/components/Message";
-import { ownerScope, peekOwnerScope } from "../../../ui-core/src/owner-connection";
+import { ownerScope, peekOwnerScope, type OwnerSource } from "../../../ui-core/src/owner-connection";
 
 type Apps = Pick<AppModel["apps"], "resolveLink" | "openResolvedLink">;
 type Resolution = Awaited<ReturnType<Apps["resolveLink"]>>;
-type LinkModel = Pick<AppModel, "t" | "selectedId" | "navigate"> & { data: AppModel["data"]; apps: Apps };
+type LinkModel = Pick<AppModel, "t" | "selectedId" | "navigate"> & { data: OwnerSource; apps: Apps };
 
 type LinkCommands = {
   resolve(folder: string, cancel: Cancel, accept: (result: Resolution) => void): void;

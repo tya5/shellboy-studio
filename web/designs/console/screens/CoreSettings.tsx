@@ -20,12 +20,12 @@ import { coreWorkState, transitionCoreSettings, type CoreSettingsEvent, type Cor
 import { protocolRefusalText } from "./StartupTroubleshooting";
 import { AppQuit } from "./AppConnection";
 import { isDatabaseStage, type QuitView } from "./app-connection-state";
-import { ownerScope, scopeInfo, coreOwnerFacts } from "../../../ui-core/src/owner-connection";
+import { ownerScope, scopeInfo, coreOwnerFacts, type OwnerSource, type ScreenData } from "../../../ui-core/src/owner-connection";
 import { coreWorkView } from "../../../ui-core/src/core-work";
 
 const coreHref = formatRoute({ view: "settings", section: "core" });
 
-export function coreState(model: { t: CoreSettingsInput["t"]; data: CoreSettingsInput["data"] }) {
+export function coreState(model: { t: CoreSettingsInput["t"]; data: OwnerSource & Pick<ScreenData, "launcher" | "startupStage"> }) {
   const t = model.t.value;
   const owner = ownerScope(model.data);
   // Connecting only while Link really attempts a connection, never from an unknown owner alone (#528).
@@ -51,7 +51,8 @@ export function CoreStatusLink({ model }: { model: AppModel }) {
 
 type CoreSettingsInput = Pick<AppModel, "t" | "lang" | "coreShutdownRefusal" | "coreActivityThread" | "navigate">
   & { config: Pick<AppModel["config"], "pendingRestart">;
-      data: AppModel["data"]
+      data: OwnerSource & Pick<ScreenData, "launcher" | "startupStage" | "coreManagement" | "desktop" | "coreWork" | "dataDir" | "watchCoreStatus">
+        & { bridge: Pick<ScreenData["bridge"], "launcherAction"> }
      ; ops: Pick<AppModel["ops"], "ownerShutdown"> };
 
 function coreSettingsFacts(model: CoreSettingsInput) {

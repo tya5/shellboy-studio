@@ -2,7 +2,7 @@ import { ThreadExportReview } from "./thread-export-review";
 import type { ThreadExporter } from "../../data/src/thread-export";
 import { batch, effect, signal, untracked } from "@preact/signals-core";
 import { Cancel, type GuideSource, type OpError, type Operations, type OwnerInfo, type ThreadTrimPreview } from "../../data/src";
-import { ownerInfo, type ScreenData } from "./owner-connection";
+import { ownerInfo, type OwnerSource } from "./owner-connection";
 
 export type TrimReviewState =
   | { kind: "idle" | "reading" | "stale" }
@@ -50,7 +50,7 @@ export class ThreadTrimReview {
     return !this.retired && this.ownerScope.value?.selected !== false && this.isSelected();
   }
 
-  observeOwner(data: ScreenData): void {
+  observeOwner(data: OwnerSource): void {
     this.stopOwner?.();
     this.stopOwner = effect(() => {
       const info = ownerInfo(data);

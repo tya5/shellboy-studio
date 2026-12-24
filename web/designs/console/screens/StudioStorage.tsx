@@ -1,13 +1,13 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import type { AppModel } from "../../../ui-core/src";
-import { bridgeOpen } from "../../../ui-core/src/owner-connection";
+import { bridgeOpen, type OwnerSource, type ScreenData } from "../../../ui-core/src/owner-connection";
 import { visibleFocusTarget } from "../system/focus";
 import { StudioStorageView } from "./StudioStorageView";
 import { initStudioStorage, studioStorageReturnToOpener, transitionStudioStorage, type StudioStorageEvent } from "./studio-storage-state";
 
 type StudioStorageInput = Pick<AppModel, "t"> & {
-  data: AppModel["data"];
+  data: OwnerSource & Pick<ScreenData, "rescue"> & { bridge: Pick<ScreenData["bridge"], "studioStorage"> };
 };
 
 export function StudioStorage({ model }: { model: StudioStorageInput }) {
