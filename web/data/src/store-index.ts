@@ -30,7 +30,8 @@ export interface ChildPageState extends PagedState<string> {
 }
 
 export interface ChildTotalReceipt { epoch: number; hint: number; lease: object }
-export interface ChildTotalCut { epoch: number; hint: number; count?: number; running?: number }
+/** `owed`: a read of this hint failed; the previous numbers stay shown and the read is asked for again (Studio issue 593). */
+export interface ChildTotalCut { epoch: number; hint: number; count?: number; running?: number; owed?: boolean }
 
 export function admitsChildTotals(receipt: ChildTotalReceipt, current: ChildTotalReceipt | undefined): boolean {
   return current !== undefined && receipt.lease === current.lease && receipt.epoch === current.epoch && receipt.hint === current.hint;
@@ -39,7 +40,8 @@ export function admitsChildTotals(receipt: ChildTotalReceipt, current: ChildTota
 export function settleChildTotals(receipt: ChildTotalReceipt, current: ChildTotalReceipt | undefined,
   { count, running }: { count: Outcome<number>; running: Outcome<number> }, previous?: ChildTotalCut): ChildTotalCut | undefined {
   if (!admitsChildTotals(receipt, current)) return;
-  return { epoch: receipt.epoch, hint: receipt.hint, count: count.ok ? count.value : previous?.count, running: running.ok ? running.value : previous?.running };
+  return { epoch: receipt.epoch, hint: receipt.hint, count: count.ok ? count.value : previous?.count, running: running.ok ? running.value : previous?.running,
+    ...(!count.ok || !running.ok ? { owed: true } : {}) };
 }
 
 export type ListFilter = Pick<ThreadListArgs, "query" | "archived" | "awaiting" | "tags" | "cwd">;
