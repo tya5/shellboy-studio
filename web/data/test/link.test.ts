@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { Link, MAX_IN_FLIGHT, MAX_OUTSTANDING } from "../src/link";
 import { FakeTransport, flush } from "./harness";
 
@@ -25,21 +25,32 @@ describe("Link", () => {
     } });
   });
 
-  it("sends each named bridge action with the command, arguments and options the screens sent (Studio 558 step 12)", () => {
+  // Studio 558 step 12: screens reach the bridge only through these named actions.
+  it("emits each named bridge action as its frame, deletes ahead of queued reads", () => {
     const { t, link } = setup();
-    const call = vi.spyOn(link, "call");
-    const canSend = () => true;
+    for (let i = 0; i < MAX_IN_FLIGHT; i++) link.call("thread.get", { fill: i });
     void link.studioStorage({ action: "list" });
     void link.studioStorage({ action: "delete", group: "rescue" });
-    void link.managedMaintenance({ action: "vacuum", intent_id: "intent" }, "core", canSend);
     void link.setReleasePreference(false);
-    expect(call.mock.calls).toEqual([
-      ["bridge.studio_storage", { action: "list" }, { mutation: false }],
-      ["bridge.studio_storage", { action: "delete", group: "rescue" }, { mutation: true }],
-      ["bridge.managed_maintenance", { action: "vacuum", intent_id: "intent" }, { mutation: true, selectedInstance: "core", canSend }],
-      ["bridge.release_preference.set", { enabled: false }, { mutation: true }],
+    void link.managedMaintenance({ action: "vacuum", intent_id: "intent" }, "core", () => true);
+    for (const fill of t.calls("thread.get")) t.okRaw(fill.id, {});
+    expect(t.calls().slice(MAX_IN_FLIGHT).map(({ command, args, selected_instance }) => ({ command, args, selected_instance }))).toEqual([
+      { command: "bridge.studio_storage", args: { action: "delete", group: "rescue" }, selected_instance: undefined },
+      { command: "bridge.release_preference.set", args: { enabled: false }, selected_instance: undefined },
+      { command: "bridge.managed_maintenance", args: { action: "vacuum", intent_id: "intent" }, selected_instance: "core" },
+      { command: "bridge.studio_storage", args: { action: "list" }, selected_instance: undefined },
     ]);
-    expect(t.calls("bridge.managed_maintenance")[0]).toMatchObject({ selected_instance: "core" });
+  });
+
+  it("settles a maintenance intent that became ineligible while queued as cancelled, without a frame", async () => {
+    const { t, link } = setup();
+    for (let i = 0; i < MAX_IN_FLIGHT; i++) link.call("thread.get", { fill: i });
+    let eligible = true;
+    const reply = link.managedMaintenance({ action: "vacuum", intent_id: "intent" }, "core", () => eligible);
+    eligible = false;
+    t.okRaw(t.calls("thread.get")[0]!.id, {});
+    expect(await reply).toEqual({ ok: false, error: { kind: "cancelled", message: expect.any(String) } });
+    expect(t.calls("bridge.managed_maintenance")).toEqual([]);
   });
 
   it("fails fast with not_connected when the socket is closed", async () => {

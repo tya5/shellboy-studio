@@ -31,6 +31,9 @@ export function pageContinuationBlock(page: Pick<Section<unknown, unknown>, "tra
 export type HintSource = ThreadContext | ((notify: () => void) => Handle);
 
 /** One visible section. Each hint rebuilds the loaded prefix before publishing it. */
+/** The store members a page run reads through (Studio 558 step 12: a screen-typed store passes). */
+export type PageRunStore = Pick<ShellboyData, "binding" | "reads" | "watchHints" | "observePageTransport" | "retainedBudget">;
+
 export class PageRun<T, H = never> {
   private readonly stateSignal = signal<Section<T, H>>({ items: [], loading: false, unavailable: false, emptyAllowed: false });
   /** Rows, header and completeness belong to the last accepted cut, not the current read. */
@@ -50,7 +53,7 @@ export class PageRun<T, H = never> {
     if (accepted) this.onAccepted?.(section, accepted.firstPage);
   });
 
-  constructor(private readonly data: ShellboyData, private readonly key: (row: T) => string | number,
+  constructor(private readonly data: PageRunStore, private readonly key: (row: T) => string | number,
     private readonly invalidContinuation: string, private readonly onAccepted?: (cut: Section<T, H>, firstPage: boolean) => void,
     private readonly isEmpty: (items: readonly T[]) => boolean = items => items.length === 0,
     private readonly retainOnRelease?: { extra?(): unknown; evicted?(): void }) {}
