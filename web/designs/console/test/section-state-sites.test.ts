@@ -14,17 +14,19 @@ const check = <T extends unknown[]>(table: readonly [...T, string][], state: (..
 };
 
 describe("Schedule and Service definitions", () => {
-  // [definitions, loading, failed, disconnected] -> [list state, detail state for definition "a"]
+  // [definitions, loading, failed, disconnected] -> [list state, detail state for definition "a"]. A lost connection keeps
+  // retained definitions in their state; only a read that failed while connected is stale, and a failed first read
+  // stays failed when the connection is lost afterwards (#603).
   type Definitions = "absent" | "none" | "empty" | "some" | "found";
   const table: [Definitions, boolean, boolean, boolean, string, string][] = [
-    ["none", false, false, false, "ready", "empty"], ["none", false, false, true, "unavailable", "unavailable"], ["none", false, true, false, "failed", "failed"], ["none", false, true, true, "unavailable", "unavailable"],
-    ["none", true, false, false, "loading", "loading"], ["none", true, false, true, "unavailable", "unavailable"], ["none", true, true, false, "loading", "loading"], ["none", true, true, true, "unavailable", "unavailable"],
-    ["empty", false, false, false, "empty", "empty"], ["empty", false, false, true, "stale", "stale"], ["empty", false, true, false, "stale", "stale"], ["empty", false, true, true, "stale", "stale"],
-    ["empty", true, false, false, "empty", "empty"], ["empty", true, false, true, "stale", "stale"], ["empty", true, true, false, "stale", "stale"], ["empty", true, true, true, "stale", "stale"],
-    ["some", false, false, false, "ready", "empty"], ["some", false, false, true, "stale", "stale"], ["some", false, true, false, "stale", "stale"], ["some", false, true, true, "stale", "stale"],
-    ["some", true, false, false, "ready", "empty"], ["some", true, false, true, "stale", "stale"], ["some", true, true, false, "stale", "stale"], ["some", true, true, true, "stale", "stale"],
-    ["found", false, false, false, "ready", "ready"], ["found", false, false, true, "stale", "stale"], ["found", false, true, false, "stale", "stale"], ["found", false, true, true, "stale", "stale"],
-    ["found", true, false, false, "ready", "ready"], ["found", true, false, true, "stale", "stale"], ["found", true, true, false, "stale", "stale"], ["found", true, true, true, "stale", "stale"],
+    ["none", false, false, false, "ready", "empty"], ["none", false, false, true, "unavailable", "unavailable"], ["none", false, true, false, "failed", "failed"], ["none", false, true, true, "failed", "failed"],
+    ["none", true, false, false, "loading", "loading"], ["none", true, false, true, "unavailable", "unavailable"], ["none", true, true, false, "loading", "loading"], ["none", true, true, true, "failed", "failed"],
+    ["empty", false, false, false, "empty", "empty"], ["empty", false, false, true, "empty", "empty"], ["empty", false, true, false, "stale", "stale"], ["empty", false, true, true, "stale", "stale"],
+    ["empty", true, false, false, "empty", "empty"], ["empty", true, false, true, "empty", "empty"], ["empty", true, true, false, "stale", "stale"], ["empty", true, true, true, "stale", "stale"],
+    ["some", false, false, false, "ready", "empty"], ["some", false, false, true, "ready", "empty"], ["some", false, true, false, "stale", "stale"], ["some", false, true, true, "stale", "stale"],
+    ["some", true, false, false, "ready", "empty"], ["some", true, false, true, "ready", "empty"], ["some", true, true, false, "stale", "stale"], ["some", true, true, true, "stale", "stale"],
+    ["found", false, false, false, "ready", "ready"], ["found", false, false, true, "ready", "ready"], ["found", false, true, false, "stale", "stale"], ["found", false, true, true, "stale", "stale"],
+    ["found", true, false, false, "ready", "ready"], ["found", true, false, true, "ready", "ready"], ["found", true, true, false, "stale", "stale"], ["found", true, true, true, "stale", "stale"],
     ["absent", false, false, false, "ready", "-"], ["absent", false, false, true, "unavailable", "-"],
   ];
   it("keeps the list and detail states of every read", () => {

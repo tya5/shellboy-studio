@@ -6,6 +6,7 @@ import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hoo
 import { Cancel, layerIdentity, type InstructionLayer, type LayerSource, type LayerWrite } from '../../../data/src';
 import { formatRoute, type AppModel } from '../../../ui-core/src';
 import { resolveInstruction, type WriteState } from '../../../ui-core/src/instruction-layers';
+import { subjectState } from '../../../ui-core/src/accepted-page';
 import { Button } from '../system/components/Button';
 import { Field, MultilineField } from '../system/components/Field';
 import { Notice } from '../system/components/Notice';
@@ -99,7 +100,8 @@ function useInstructionList({ model, instance, thread, focus, rows, error = fals
       feedback: failure?.target === id ? { kind: 'error', message: failureText } : undefined };
   }) ?? [] : [];
   const section: ComponentProps<typeof Section> = { t, subject: 'instructions', blockedActions: !thread && pending ? { reason: t('activity.actionPending'), heading: true } : undefined, spec: { title: t('instructions.title'), headingRef: heading, rows: list,
-    state: !instance || error ? list.length ? 'stale' : 'failed' : !rows ? 'loading' : list.length ? 'ready' : 'empty',
+    // No instance is no readable owner (or no config.edit): not a failed read (#603).
+    state: subjectState({ loaded: !!rows, firstLoading: !rows, error: error || undefined, emptyAllowed: !list.length, readiness: instance ? 'ready' : 'unavailable' }),
     headingAction: thread ? undefined : { kind: 'action', label: t('instructions.add'), buttonRef: add, disabled: !!reason || !instance,
       disabledReason: reason ?? (!instance ? t('instructions.unavailable') : undefined), run: opener => { if (opener) setIntent({ kind: 'add', opener }); } },
   } };

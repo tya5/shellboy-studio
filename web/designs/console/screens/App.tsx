@@ -14,7 +14,8 @@ import { AppRescue, AppRescueConversation, AppRescuePlacement } from "./app-resc
 import { useSignal } from "@preact/signals";
 import { type ComponentChildren, type ComponentProps, type ComponentType, type RefObject } from "preact";
 import { visibleFocusTarget } from "../system/focus";
-import { AppConnectionFooter, AppQuit, AppStartupChrome, type BandNoticeView } from "./AppConnection";
+import { AppConnectionFooter, AppQuit, AppStartupChrome, CONNECTION_STATUS_ID, type BandNoticeView } from "./AppConnection";
+import { ConnectionStatus } from "../system/connection-status";
 import { bandNotice, isDatabaseStage, projectAppConnection, runQuit, transitionAppConnection, type AppConnectionState } from "./app-connection-state";
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { sidebarAge, useClockPane } from "./clock-display";
@@ -547,7 +548,8 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
   const facts: ShellFacts = { appWidth, sidebarCollapsed: !!context.prefs.value.navCollapsed,
     rightPanel: route.view !== "conversation" || remote || panelView.kind !== "docked" ? "absent" : context.prefs.value.panelCollapsed ? "collapsed" : "expanded" };
   const widths = shellWidths(context.prefs.value, facts);
-  return (
+  // The status bar's connection status names every action blocked only by a lost connection (#603); a remote view has no status bar.
+  return <ConnectionStatus.Provider value={remote ? undefined : CONNECTION_STATUS_ID}>
     <AppFrame collapsed={context.prefs.value.navCollapsed} style={layoutWidthStyle(context.prefs.value, facts)} shellRef={shellRef}>
       {!remote && <InboxBadgeDemand model={model} />}
       <AppSidebar narrow={narrow} showDestinations={showDestinations} dialog={dialog} t={t} closeRef={drawerClose} onClose={closeDrawer}
@@ -595,7 +597,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         </nav>}
       </main>
     </AppFrame>
-  );
+  </ConnectionStatus.Provider>;
 }
 
 /** The App binding's facts for the band slot; `bandNotice` decides which one shows (Studio 552). */

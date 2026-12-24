@@ -532,7 +532,8 @@ export class AppModel {
       const handle = this.handle.value;
       const connected = this.source.owner.value.state === "connected" && this.connection.value === "connected";
       const id = this.selectedId.value;
-      const modelStep = connected && id !== undefined && this.rowById.value.get(id)?.summary.activity === "awaiting_model"
+      // The model step is placed by the Thread's row; the connection blocks actions, not rows (#603).
+      const modelStep = id !== undefined && this.rowById.value.get(id)?.summary.activity === "awaiting_model"
         ? { model: handle?.detail.value.value?.model ?? undefined } : undefined;
       return threadWork({ read: handle?.work.value, shells: handle?.panelReads.shellRows.value ?? new Map(), shellSummary: this.t.value("output.shellSummary"),
         savedMessageIds: handle && this.acceptedSavedMessageIds(handle.context), messageBodies: handle?.workBodies.value, connected, modelStep });
@@ -1744,8 +1745,13 @@ export class AppModel {
     this.report("action.stop", await this.ops.runStop(runId));
   }
 
+  /** A shell is shown as running, so its menu has its place (#603); `canActOnShell` decides whether it may act. */
+  shellRunning(executionId: string): boolean {
+    return this.shellActivity.shellObservations.value.get(executionId)?.workState === "running";
+  }
+
   canActOnShell(executionId: string): boolean {
-    return this.connection.value === "connected" && this.shellActivity.shellObservations.value.get(executionId)?.workState === "running";
+    return this.connection.value === "connected" && this.shellRunning(executionId);
   }
 
   async backgroundShell(executionId: string): Promise<void> {

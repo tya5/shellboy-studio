@@ -37,15 +37,10 @@ raw-count screens/ThreadTrim.tsx countFact
 raw-count screens/ThreadTrim.tsx countFact
 raw-count screens/ThreadTrim.tsx countFact
 section-state screens/Appearance.tsx ready
-section-state screens/ArtifactPanel.tsx failed
 section-state screens/ArtifactPanel.tsx ready
-section-state screens/ArtifactPanel.tsx ready
-section-state screens/ArtifactPanel.tsx stale
 section-state screens/Branches.tsx ready
 section-state screens/Conversation.tsx failed
 section-state screens/Conversation.tsx failed
-section-state screens/Conversation.tsx failed
-section-state screens/Conversation.tsx loading
 section-state screens/Conversation.tsx loading
 section-state screens/Conversation.tsx loading
 section-state screens/Conversation.tsx ready
@@ -58,11 +53,6 @@ section-state screens/Conversation.tsx stale
 section-state screens/Conversation.tsx stale
 section-state screens/Conversation.tsx unavailable
 section-state screens/Conversation.tsx unavailable
-section-state screens/Instructions.tsx empty
-section-state screens/Instructions.tsx failed
-section-state screens/Instructions.tsx loading
-section-state screens/Instructions.tsx ready
-section-state screens/Instructions.tsx stale
 section-state screens/LoginStartup.tsx ready
 section-state screens/Setup.tsx ready
 section-state screens/StartupTroubleshooting.tsx ready

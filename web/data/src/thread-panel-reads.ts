@@ -38,7 +38,7 @@ export class ThreadPanelReads {
     return this.commands.share(context, async (cursor, cancel, lease) => {
       const out = await this.data.operations.contextList(context, cursor, { cancel, retain: { scope: context.threadId, lease } });
       return out.ok ? { ok: true, value: { page: out.value } } : out;
-    });
+    }, true, "retain-on-disconnect");
   }
 
   observeShells(context: ThreadContext, history?: ReadonlySignal<readonly ShellDemand[]>): () => void {

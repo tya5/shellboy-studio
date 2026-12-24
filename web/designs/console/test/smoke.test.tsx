@@ -28,6 +28,7 @@ import { AppModel, noPending, parseRoute, translator, type AnalyticsSection, typ
 import { DESIGNS } from "../../registry";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 import { App } from "../screens/App";
+import { CONNECTION_STATUS_ID } from "../screens/AppConnection";
 import { Conversation } from "../screens/Conversation";
 import { Analytics as AnalyticsScreen } from "../screens/Analytics";
 import { characterAssets } from "../system/character-assets";
@@ -832,7 +833,9 @@ describe("Conversation", () => {
     act(() => t.drop());
     const send = el.querySelector<HTMLButtonElement>(".composer-root .btn-primary")!;
     expect(send.getAttribute("aria-disabled")).toBe("true");
-    expect(document.getElementById(send.getAttribute("aria-describedby")!)?.textContent).toBe(model.t.value("activity.actionDisconnected"));
+    // The status bar names the lost connection; Send keeps its place and points there (Studio #603).
+    expect(send.getAttribute("aria-describedby")).toBe(CONNECTION_STATUS_ID);
+    expect(document.getElementById(CONNECTION_STATUS_ID)?.textContent).toBe(model.t.value("conn.reconnecting"));
   });
   it("shows recovery with the owner's words and a Retry", async () => {
     const { model, t, db } = await fixtureModel();

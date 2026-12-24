@@ -100,8 +100,8 @@ it.each(['connected', 'disconnected-retained', 'partial', 'failed'] as const)('s
   const badge = host.querySelector('[data-panel-tab="work"] .panel-tab-count-slot .panel-tab-count')?.textContent;
   const expected = scenario === 'partial' ? '2+' : '2';
   expect([heldCount, workCount, badge]).toEqual([expected, expected, expected]);
-  // A retained cut is stale after a disconnect or a failed re-read, never unavailable (Section README:17).
-  expect(section.dataset.sectionState).toBe(scenario === 'connected' || scenario === 'partial' ? 'ready' : 'stale');
+  // A retained cut is stale only after a re-read that failed while connected; a lost connection keeps it as it was (#603).
+  expect(section.dataset.sectionState).toBe(scenario === 'failed' ? 'stale' : 'ready');
  } finally { vi.unstubAllGlobals(); render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 

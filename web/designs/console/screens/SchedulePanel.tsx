@@ -3,7 +3,8 @@ import type { ComponentProps } from "preact";
 import type { ThreadHandle } from "../../../data/src";
 import { Section } from "../system/section/Section";
 import type { ListRowSpec, PropertyRowSpec, PropertyValue } from "../system/section/spec";
-import { useRef, useState } from "preact/hooks";
+import { useContext, useRef, useState } from "preact/hooks";
+import { ConnectionStatus, blocked, controlBlock } from "../system/connection-status";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../../data/src/schedules";
 import type { AppModel } from "../../../ui-core/src/model";
 import { Button } from "../system/components/Button";
@@ -45,6 +46,9 @@ function useDefinitionPanel({ model, kind, open, observation, readOnly, publicat
     const reason = readOnly ? "activity.actionRefused" : pending !== undefined ? "activity.actionPending" : threadId ? model.definitionActionReason(kind, threadId, target) : "activity.actionRefused";
     return reason;
   };
+  // A lost connection is named once by the status bar; its actions keep their place, blocked by it (#603).
+  const connectionStatus = useContext(ConnectionStatus);
+  const control = (reason: ReturnType<typeof reasonFor>) => controlBlock(blocked(reason, t), connectionStatus);
   const act = async (threadId: string, target: ShellDefinition | string, action: DefinitionAction) => {
     const id = typeof target === "string" ? target : target.id;
     if (busy.current) return;
@@ -64,9 +68,9 @@ function useDefinitionPanel({ model, kind, open, observation, readOnly, publicat
     const reason = reasonFor(row);
     return <>
       {kind === "service"
-        ? <Button variant="ghost" disabled={!!reason} reasonSlot disabledReason={reason ? t(reason) : ""} aria-label={t(row.enabled ? "service.stopNamed" : "service.startNamed", { name: nameOf(row) })} onClick={() => void actOnRow(row, row.enabled ? "stop" : "start")}>{t(row.enabled ? "service.stop" : "service.start")}</Button>
-        : <Switch label={t("schedule.enabledNamed", { name: nameOf(row) })} stateLabel={t(row.enabled ? "schedule.on" : "schedule.off")} checked={row.enabled} disabled={!!reason} disabledReason={reason ? t(reason) : ""} onChange={checked => void actOnRow(row, checked ? "enable" : "disable")} />}
-      {kind === "schedule" ? <Button variant="ghost" label={t("schedule.removeNamed", { name: nameOf(row) })} disabled={!!reason} reasonSlot disabledReason={reason ? t(reason) : ""} onClick={event => confirmRemoval(row, event.currentTarget)}><Icon role="action.delete" size="small" /><span data-icon-label="">{t("schedule.remove")}</span></Button> : null}
+        ? <Button variant="ghost" reasonSlot {...control(reason)} aria-label={t(row.enabled ? "service.stopNamed" : "service.startNamed", { name: nameOf(row) })} onClick={() => void actOnRow(row, row.enabled ? "stop" : "start")}>{t(row.enabled ? "service.stop" : "service.start")}</Button>
+        : <Switch label={t("schedule.enabledNamed", { name: nameOf(row) })} stateLabel={t(row.enabled ? "schedule.on" : "schedule.off")} checked={row.enabled} {...control(reason)} onChange={checked => void actOnRow(row, checked ? "enable" : "disable")} />}
+      {kind === "schedule" ? <Button variant="ghost" label={t("schedule.removeNamed", { name: nameOf(row) })} reasonSlot {...control(reason)} onClick={event => confirmRemoval(row, event.currentTarget)}><Icon role="action.delete" size="small" /><span data-icon-label="">{t("schedule.remove")}</span></Button> : null}
     </>;
   };
   const rowActions = (row: ShellDefinition) => {
@@ -97,7 +101,7 @@ function useDefinitionPanel({ model, kind, open, observation, readOnly, publicat
         menu: !readOnly && kind === "schedule" ? { label: t("schedule.actions", { name: nameOf(row) }), items: rowActions(row) } : undefined,
         control: !readOnly && kind === "service" ? { kind: "icon", icon: row.enabled ? "action.stop" : "core.start",
           label: t(row.enabled ? "service.stopNamed" : "service.startNamed", { name: nameOf(row) }),
-          disabled: !!reason, disabledReason: reason ? t(reason) : undefined, run: () => void actOnRow(row, verb) } : undefined,
+          ...blocked(reason, t), run: () => void actOnRow(row, verb) } : undefined,
       };
     });
     return definitionListSection({ t, kind, resource, disconnected, rows });
@@ -117,9 +121,10 @@ function DefinitionFeedback({ notices: { t, feedback } }: { notices: DefinitionN
 
 /** The removal confirmation sheet, rendered from useDefinitionPanel's data. */
 function DefinitionConfirmation({ notices: { t, confirm } }: { notices: DefinitionNotices }) {
+  const connectionStatus = useContext(ConnectionStatus);
   return confirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("schedule.confirm")} close={{ label: t("threadSettings.cancel"), focus: "initial" }} getReturnFocusTarget={confirm.returnFocus} onClose={confirm.close}>
     <p>{confirm.name !== undefined ? t("schedule.removeCopy", { name: confirm.name }) : t("schedule.none")}</p>
-    <Button variant="warn" disabled={!!confirm.reason} reasonSlot disabledReason={confirm.reason ? t(confirm.reason) : ""} onClick={confirm.remove}>{t("schedule.remove")}</Button>
+    <Button variant="warn" reasonSlot {...controlBlock(blocked(confirm.reason, t), connectionStatus)} onClick={confirm.remove}>{t("schedule.remove")}</Button>
   </WorkSheet> : null;
 }
 
