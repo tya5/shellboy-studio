@@ -81,7 +81,8 @@ it("marks unreachable, back and sign-in needed in the heading's slot and moves n
     expect(accessibleDescription(blocked)).toBe(t("owners.unavailable"));
     const before = sent.length;
     await act(async () => { blocked.click(); });
-    expect([sent.length, answers.current.value?.message_id]).toEqual([before, undefined]);
+    // The opened question stays, blocked with its draft (Studio issue 602); the blocked row is not opened.
+    expect([sent.length, answers.current.value?.message_id]).toEqual([before, rows[0]!.message_id]);
 
     await refresh("ok", () => answers.state.value?.unavailable === false && !!answers.state.value.loaded);
     expect([slot()?.dataset.ownerState, mark()]).toEqual(["", undefined]);

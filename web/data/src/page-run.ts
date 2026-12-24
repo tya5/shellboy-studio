@@ -10,8 +10,13 @@ type Coverage = "complete" | "partial";
 type LoadedPage<T, H> = { page: Page<T>; header?: H; coverage?: Coverage };
 type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease) => Promise<Outcome<LoadedPage<T, H>>>;
 import { ReadLifecycle, readActivity, type Accepted, type NamedDisplayLease, type ReadResult, type ReadIntent, type Request } from "./read-lifecycle";
-/** `paged` holds the keys continuation pages delivered; other rows came from exact edits. */
-type Cut<T, H> = { items: T[]; header?: H; coverage?: Coverage; cursors: Set<string>; paged: Set<string | number>; firstPage: boolean };
+/**
+ * `paged` holds the keys continuation pages delivered; other rows came from exact edits. `brought` holds the keys this
+ * read's own pages delivered: a read proves only those rows (Studio issue 602).
+ */
+type Cut<T, H> = { items: T[]; header?: H; coverage?: Coverage; cursors: Set<string>; paged: Set<string | number>; brought: ReadonlySet<string | number>; firstPage: boolean };
+/** What one accepted read delivered: a first page, and the keys of the rows its own pages brought. */
+export type AcceptedRead = Pick<Cut<unknown, unknown>, "firstPage" | "brought">;
 /**
  * `keep`: an owner-wide run (`observeOwner`, or the Inbox's `observe` with `keep`). Its cut stays over a new
  * instance of the same data directory and over a rebinding of the run, published as `stale` (unconfirmed)
@@ -50,11 +55,11 @@ export class PageRun<T, H = never> {
       transportReady: session ? state.mode.readiness === "ready" : undefined, signInNeeded: state.mode.readiness === "denied",
       stale: cut?.unconfirmed === true };
     this.stateSignal.value = section;
-    if (accepted) this.onAccepted?.(section, accepted.firstPage);
+    if (accepted) this.onAccepted?.(section, accepted);
   });
 
   constructor(private readonly data: PageRunStore, private readonly key: (row: T) => string | number,
-    private readonly invalidContinuation: string, private readonly onAccepted?: (cut: Section<T, H>, firstPage: boolean) => void,
+    private readonly invalidContinuation: string, private readonly onAccepted?: (cut: Section<T, H>, read: AcceptedRead) => void,
     private readonly isEmpty: (items: readonly T[]) => boolean = items => items.length === 0,
     private readonly retainOnRelease?: { extra?(): unknown; evicted?(): void }) {}
 
@@ -153,6 +158,8 @@ export class PageRun<T, H = never> {
     return true;
   }
   reread(): void { void this.request("restart", true); }
+  /** Read the loaded pages again, keeping their depth; a read already running is cancelled and its result dropped. */
+  rereadKept(): void { void this.request("reconcile", true); }
   /** Edit accepted rows without consulting the cache; the cursor stays as accepted. */
   applyExact(revise: (items: readonly T[]) => readonly T[]): boolean {
     return batch(() => this.lifecycle.reviseNamed(cut => {
@@ -212,6 +219,7 @@ export class PageRun<T, H = never> {
     const append = intent === "more";
     let items = append ? [...cut!.value.items] : [];
     const paged = new Set(append ? cut!.value.paged : []);
+    const brought = new Set<string | number>();
     const cursors = new Set(append ? cut!.value.cursors : []);
     let cursor = append ? cut?.cursor : undefined;
     let header = append ? cut?.value.header : undefined;
@@ -237,12 +245,12 @@ export class PageRun<T, H = never> {
         let last = items.length - 1;
         while (last >= 0 && !paged.has(this.key(items[last]!))) last--;
         items = [...items.slice(0, last + 1), ...page.items, ...items.slice(last + 1).filter(row => !reached.has(this.key(row)))];
-        for (const key of reached) paged.add(key);
+        for (const key of reached) { paged.add(key); brought.add(key); }
         coverage = result.value.coverage;
         if (cursor === undefined) break;
       }
       transferred = !this.retainOnRelease;
-      const value = { items, header, coverage, cursors, paged, firstPage: !append };
+      const value = { items, header, coverage, cursors, paged, brought, firstPage: !append };
       const displayed = cut?.namedDisplay;
       const namedDisplay = displayed ?? (this.retainOnRelease ? this.retainedCutLease(value) : undefined);
       return { kind: "accepted", value, cursor, complete: cursor === undefined,
