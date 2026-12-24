@@ -3444,7 +3444,7 @@ it("shows the same saved first rescue row in two views without either sending it
       db.history.lead = [{ node_id: "seed", kind: "user", excerpt: startupRecord, provenance: { sender: { kind: "human" } } }];
       await act(async () => {
         transport.open();
-        transport.push({ t: "hello", enrolled_owner: null, bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: ["history.window", "live.text"] } } });
+        transport.push({ t: "hello", enrolled_owner: null, bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", operation_epoch: "epoch-1", capabilities: ["history.window", "live.text"] } } });
         await settle(transport, db);
       });
     }

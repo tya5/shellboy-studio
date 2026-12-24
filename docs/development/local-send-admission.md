@@ -17,7 +17,8 @@ function at its original guard position; route/pending/owner order is unchanged.
 Composer computes draftStatus from its current text and current model signals on
 each render and again at submission: no cached draft error, delayed callback or
 scope-transfer state is introduced. Existing draft generation/scope guards still
-own early-clear behavior. Empty-text, IME, submitting and busy guards remain.
+own early-clear behavior. Empty-text, IME and busy guards remain; the Composer has no
+submitting latch: whether a Thread's send is open is the model's rule alone (#618).
 The old capacity boolean is retained for compatibility but no longer drives UI.
 
 Retry eligibility checks current pending object, phase, selected handle/thread,

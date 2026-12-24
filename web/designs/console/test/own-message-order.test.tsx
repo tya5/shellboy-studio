@@ -4,14 +4,11 @@ import { act } from 'preact/test-utils';
 import { expect, it } from 'vitest';
 import type { HistoryItem, HistoryWindowResult } from '../../../data/src/protocol';
 import { projectHistoryWindowItems } from '../../../ui-core/src/conversation-items';
-import type { PendingOwnMessage } from '../../../ui-core/src/model';
+import type { OwnSend } from '../../../ui-core/src/model';
 import { ownSendPresentation } from '../../../ui-core/src/own-send-presentation';
 import { ConversationItems } from '../screens/ConversationItems';
 
-const pending: PendingOwnMessage = {
-  scope: 'owner/thread', threadId: 'thread', operationId: 'local', receiptId: 'send',
-  text: 'own', clientOrdinal: 1, plainMessageSend: true, phase: 'sending',
-};
+const pending: OwnSend = { thread: 'thread', instance: 'i1', operationId: 'send', text: 'own', kind: 'plain', state: 'sending' };
 const node = (id: string, kind: 'user' | 'event', provenance?: HistoryItem['provenance']): HistoryItem => ({
   node_id: id, kind, provenance,
   items: [{ kind: 'text', item_identity: id, text: id, text_complete: true }],
@@ -21,11 +18,11 @@ const own = node('own', 'user', { client_operation_id: 'send' });
 const run = node('run-start', 'event');
 const notice = (operation: string) => node('turn-start', 'event', { notification: { kind: 'turn_started', input_operation_id: operation } });
 
-function renderCut(host: HTMLElement, revision: number, rows: readonly HistoryItem[], send: PendingOwnMessage) {
-  const cut: HistoryWindowResult = { thread_id: send.threadId, revision, total: rows.length,
+function renderCut(host: HTMLElement, revision: number, rows: readonly HistoryItem[], send: OwnSend) {
+  const cut: HistoryWindowResult = { thread_id: send.thread, revision, total: rows.length,
     items: rows.map((row, ordinal) => ({ ...row, selection: { ordinal } })) };
   const { projection } = projectHistoryWindowItems({ nodes: cut.items, revision: cut.revision });
-  const localRegion = ownSendPresentation(send.scope, [send], cut.items, [], projection);
+  const localRegion = ownSendPresentation([send], cut.items, [], projection);
   act(() => render(<ConversationItems {...projection}
     renderItem={item => <span data-saved={item.source.nodeId}>{item.source.nodeId}</span>}
     localRegion={{ kind: 'unqualified', tailRows: localRegion.tailRows,
@@ -35,7 +32,7 @@ function renderCut(host: HTMLElement, revision: number, rows: readonly HistoryIt
 
 it.each(['matching', 'unrelated'] as const)('keeps %s saved Turn notices ahead of a deferred input through admission', relation => {
   const host = document.createElement('div');
-  const send: PendingOwnMessage = { ...pending, phase: 'accepted', messageId: 'own' };
+  const send: OwnSend = { ...pending, state: 'accepted', messageId: 'own' };
   const start = notice(relation === 'matching' ? 'send' : 'another-send');
   const order = ['earlier', 'turn-start', 'own'];
   try {

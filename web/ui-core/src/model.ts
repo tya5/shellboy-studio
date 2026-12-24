@@ -1,7 +1,6 @@
 import type { PendingHoldCut } from "../../data/src/pending-hold";
 import { HISTORY_IMAGE_CAPABILITY } from "../../data/src/history-image";
 import type { EnrolledAnswers } from "../../data/src/enrolled-answers";
-import { OWN_SEND_CAPACITY } from "../../data/src/protocol";
 import type { TrimAskSettlement } from "./thread-trim";
 import { ShellActivity } from "./shell-activity";
 export type { OutputState } from "./shell-activity";
@@ -14,7 +13,7 @@ import { GuideSources } from "./guide-sources";
 import { PageDrafts, draftHasContent, draftMessageText, draftOutcomeUncertain, draftStepExpired, type DraftMessagePayload, type DraftTarget } from "./page-drafts";
 import { definitionActionReason, transitionDefinitionAction } from "./definition-action";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../data/src/schedules";
-import type { MessageHeldBy, MessageProvenance, ReceivedAsk } from "../../data/src/protocol";
+import type { MessageHeldBy, MessageProvenance, MessageSendArgs, ReceivedAsk } from "../../data/src/protocol";
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies, type BodyState } from "./history-bodies";
 import { bodyHydrates } from "./viewport-planner";
@@ -66,11 +65,8 @@ import { ModelPicker } from "./model-picker";
 
 export type ConnectionView = import("../../data/src").OwnerAvailability;
 
-export type SendState =
-  | { kind: "idle" }
-  | { kind: "sending" }
-  /** `threadId`: the Thread whose send it was; only its composer shows it (#613). */
-  | { kind: "failed"; threadId: string; message: string; configuration?: boolean; diagnostic?: { code?: string; hint?: string; operationId?: string } };
+/** Why Core refused a send; it shows only in the composer of the send's Thread (#613). */
+export type SendFailure = { readonly message: string; readonly configuration?: boolean; readonly diagnostic?: { code?: string; hint?: string; operationId?: string } };
 
 export type { RightPanelTab, RightPanelTarget, RightPanelDetail } from "./right-panel";
 type PanelAction = { kind: "cancel"; target: "pending" | "reply" } | { kind: "answer"; side?: ReplySide };
@@ -96,20 +92,53 @@ function sameRecoveryRun(current: RecoveryRunTarget | undefined, target: Recover
   return current?.ownerId === target.ownerId && current.runId === target.runId;
 }
 
-export interface PendingOwnMessage {
-  readonly threadId: string;
-  readonly scope: string;
-  readonly operationId: string; // Stable local row and reservation key.
-  readonly receiptId?: string;
+/**
+ * One record per own send (Studio #618): its Thread, the instance its ID was first sent to, the one operation ID the
+ * page made before the first dispatch, its text and its state. Everything the composer and the conversation show of
+ * a send is derived from it.
+ */
+export interface OwnSend {
+  readonly thread: string;
+  readonly instance: string;
+  readonly operationId: string;
   readonly text: string;
-  readonly phase: "sending" | "accepted" | "failed" | "unconfirmed";
+  readonly kind: "plain" | "files" | "path";
+  readonly state: "sending" | "unconfirmed" | "refused" | "accepted";
+  /** The exact arguments of a plain send; Retry sends them again with the same ID. */
+  readonly args?: MessageSendArgs;
+  /** The path draft's own key in PageDrafts. */
+  readonly draftKey?: string;
+  readonly failure?: SendFailure;
   readonly messageId?: string;
   readonly heldAtAcceptance?: { hint?: string; operationId?: string };
-  readonly plainMessageSend?: true;
-  readonly attachmentDraftSend?: true;
   readonly resumeRecovery?: true;
-  readonly clientOrdinal: number;
 }
+/**
+ * A refused send whose text or draft went back to its composer keeps only its diagnosis; the draft owns the text. It
+ * is charged like any record, does not block Send and ends at the next Send in its Thread (#618).
+ */
+export interface ReturnedSend {
+  readonly thread: string;
+  readonly operationId: string;
+  readonly state: "returned";
+  readonly failure: SendFailure;
+}
+export type OwnSendEntry = OwnSend | ReturnedSend;
+/** Sending, unconfirmed, or refused with its text still in the record: it blocks Send. */
+export const isOpenSend = (row: OwnSendEntry): row is OwnSend => row.state === "sending" || row.state === "unconfirmed" || row.state === "refused";
+/** Records the conversation shows as own rows: all but a refused one whose text went back. */
+export const shownSend = (row: OwnSendEntry): row is OwnSend => row.state !== "returned";
+/**
+ * What a record holds of the page's retained bytes (#618): a fixed part for its ID, state and arguments, its Thread, and
+ * its text, or for a returned send its diagnosis instead of the text.
+ */
+function ownSendCharge(thread: string, held: { text: string } | { failure: SendFailure }): number {
+  const strings = "text" in held ? [held.text]
+    : [held.failure.message, held.failure.diagnostic?.code, held.failure.diagnostic?.hint, held.failure.diagnostic?.operationId];
+  return strings.reduce((sum, value) => sum + (value === undefined ? 0 : retainedStringBytes(value)), 512 + retainedStringBytes(thread));
+}
+/** The conversation projection's key scope for own rows. */
+const HISTORY_SCOPE = "history";
 
 const PANEL_OPERATION_LIMIT = 64;
 const COARSE_TICK_MS = 30_000;
@@ -165,19 +194,16 @@ function retainedReceivedAskBytes(key: string, row: RetainedReceivedAsk): number
 export class AppModel {
   // Browser page memory only; a draft belongs to its Thread in the connected data directory (#613).
   readonly pageDrafts = new PageDrafts();
-  /** The open draft send and the instance it went to: its draft is read-only until the send ends (#613). */
-  private draftSubmission?: { operationId: string; target: DraftTarget; instance: string };
   composerTarget(): DraftTarget | undefined {
-    const owner = this.source.owner.value, thread = this.handle.value?.threadId;
-    const known = owner.state === "connected" && !!owner.info.instance_id || this.source.ownerConnection.value !== undefined;
-    return thread && known ? { thread } : undefined;
+    const thread = this.handle.value?.threadId;
+    return thread ? { thread } : undefined;
   }
   sendComposer(target: DraftTarget, text: string): Promise<boolean> {
     const current = this.composerTarget();
     const draft = this.pageDrafts.get(target);
     const message = draftMessageText(draft);
     if (current?.thread !== target.thread || draft.text !== text || !draftHasContent(draft)) return Promise.resolve(false);
-    return this.deliver(target.thread, message, draft.pathAttachment?.key, undefined, target);
+    return this.deliver(target.thread, message, undefined, target);
   }
 
   private readonly pairingTool: Pairing;
@@ -333,13 +359,14 @@ export class AppModel {
   });
   readonly selectedStepId: ReadonlySignal<string | undefined> = computed(() => this.panelDetail.value?.kind === "step" ? this.panelDetail.value.id : undefined);
   readonly selectedStep: ReadonlySignal<StepRow | undefined>;
-  private nextTailOrdinal = () => 0;
-  readonly pendingOwnMessage: Signal<PendingOwnMessage | undefined> = signal(undefined);
-  readonly acceptedOwnMessages: Signal<readonly PendingOwnMessage[]> = signal([]);
-  readonly ownSendCapacityReason: Signal<boolean> = signal(false);
+  /** Every own send of this page, one record each (Studio #618). */
+  readonly ownSends: Signal<readonly OwnSendEntry[]> = signal([]);
+  readonly acceptedSends: ReadonlySignal<readonly OwnSend[]> = computed(() => this.ownSends.value.filter((row): row is OwnSend => row.state === "accepted"));
+  private readonly shownSends: ReadonlySignal<readonly OwnSend[]> = computed(() => this.ownSends.value.filter(shownSend));
+  /** The one own row that is not accepted, for the conversation identity. */
   private readonly ownSendHolds: RetainedMap<string, () => void>;
-  private ownSendCurrent: (() => boolean) | undefined;
-  readonly sendState: Signal<SendState> = signal({ kind: "idle" });
+  /** The receipt question in flight per connection and operation. */
+  private readonly receiptQuestions = new Map<string, Promise<boolean>>();
   readonly threadOpenError = computed(() => this.selection.value.error);
   /** The last action's error text; a success clears it, so the visible effect is the result (#552). */
   readonly actionError: Signal<string | undefined> = signal(undefined);
@@ -610,15 +637,14 @@ export class AppModel {
       untracked(() => this.draftsOverConnection(connection.identity));
     }));
     this.disposers.push(effect(() => {
-      this.route.value; this.handle.value; this.source.owner.value;
-      if (this.ownSendCurrent?.()) return;
-      const pending = this.pendingOwnMessage.peek();
-      const held = pending?.phase === "sending" || pending?.phase === "unconfirmed";
-      this.releaseOwnSends([...this.ownSendHolds.keys()].filter(key => !held || key !== pending.operationId));
-      if (this.acceptedOwnMessages.peek().length) this.acceptedOwnMessages.value = [];
-      if (pending && !held) {
-        this.pendingOwnMessage.value = undefined; this.ownSendCapacityReason.value = false; this.sendState.value = {kind:"idle"};
-      }
+      this.route.value; this.selectedId.value;
+      // An accepted record whose Thread is not shown ends at once: History has it. Every other record stays (#618).
+      untracked(() => {
+        const gone = this.ownSends.peek().filter(row => row.state === "accepted" && !this.threadShown(row.thread));
+        if (!gone.length) return;
+        this.releaseOwnSends(gone.map(row => row.operationId));
+        this.ownSends.value = this.ownSends.peek().filter(row => !gone.includes(row));
+      });
     }));
     // A new owner snapshot starts a sender scope; the window it finds open is not read again until it changes.
     let senderOwnerGeneration = 0;
@@ -873,8 +899,8 @@ export class AppModel {
         }
       });
       const stop = effect(() => {
-        const nextIds = new Set(this.acceptedOwnMessages.value.flatMap(row =>
-          row.threadId === handle.threadId && row.messageId ? [row.messageId] : []));
+        const nextIds = new Set(this.acceptedSends.value.flatMap(row =>
+          row.thread === handle.threadId && row.messageId ? [row.messageId] : []));
         const facts = this.ownHoldProjection.peek()?.facts;
         const retained = retainProofs(facts, nextIds, this.work.value.pending);
         if (retained && retained !== facts) {
@@ -947,17 +973,15 @@ export class AppModel {
   onThreadSetDeleted(ids: readonly string[]): void {
     const deleted = new Set(ids);
     const active = this.selectedId.peek();
-    const accepted = this.acceptedOwnMessages.peek();
-    this.releaseOwnSends([...accepted, ...(this.pendingOwnMessage.peek()?.phase === "failed" ? [this.pendingOwnMessage.peek()!] : [])].filter(message => deleted.has(message.threadId)).map(message => message.operationId));
-    if (accepted.some(message => deleted.has(message.threadId))) {
-      this.acceptedOwnMessages.value = accepted.filter(message => !deleted.has(message.threadId));
-    }
-    const pending = this.pendingOwnMessage.peek();
-    if (pending?.phase === "failed" && deleted.has(pending.threadId)) {
-      this.pendingOwnMessage.value = undefined;
-      this.ownSendCapacityReason.value = false;
-      this.sendState.value = { kind: "idle" };
-    }
+    // Deleted from this page: every record of those Threads ends and their drafts go (#618).
+    const gone = this.ownSends.peek().filter(row => deleted.has(row.thread));
+    batch(() => {
+      if (gone.length) {
+        this.releaseOwnSends(gone.map(row => row.operationId));
+        this.ownSends.value = this.ownSends.peek().filter(row => !gone.includes(row));
+      }
+      for (const thread of deleted) this.pageDrafts.clear({ thread });
+    });
     if (!active || !deleted.has(active)) return;
     const fallback = untracked(() => firstSidebarThread(this.data, deleted) ?? undefined);
     const next = deleteSelection(this.selection.peek(), active, deleted, fallback)!;
@@ -1043,8 +1067,7 @@ export class AppModel {
       const scheduler = this.scheduler;
       const reader: ConversationWindow = new ConversationWindow({ read: (args, cancel) => {
         if (!this.source.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT)) return h.readWindow(args, cancel);
-        const ids = this.ownMutationRows(this.ownMutationScope()).flatMap(row =>
-          row.threadId === h.threadId && row.receiptId ? [row.receiptId] : []);
+        const ids = this.shownSends.peek().flatMap(row => row.thread === h.threadId ? [row.operationId] : []);
         const snapshot = reader.acceptedView.peek();
         const terminal_reply_id = snapshot.outstandingReplyId;
         return h.readWindow({ ...args, include_placement: true, outstanding_operation_ids: ids, terminal_reply_id }, cancel);
@@ -1072,28 +1095,24 @@ export class AppModel {
   }
 
   private windowConversationSource(reader: ConversationWindow, handle: ThreadHandle, snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[]) {
-    const scope = this.ownMutationScope();
+    const scope = HISTORY_SCOPE;
     const capability = reader.acceptedView.currentCapability;
     const lifetime = handle.liveEpoch();
     const current = () => this.handle.peek() === handle
       && handle.liveEpoch() === lifetime && reader.acceptedView.currentCapability === capability;
     const records = replacement ?? handle.handoff.value;
-    const accepted = this.acceptedOwnMessages.value;
-    const pending = this.pendingOwnMessage.value;
-    const sendCurrent = this.ownSendCurrent;
-    const eligible = !!sendCurrent?.();
+    const { accepted, pending } = this.ownRowsOf(handle.threadId);
     const identity = createConversationIdentity({ scope, rows: snapshot.rows, revision: snapshot.revision, records, current: current() },
-      { accepted, pending, sendCurrent, eligible });
-    return { scope, current, records, accepted, pending, eligible, identity };
+      { accepted, pending });
+    return { scope, current, records, accepted, pending, identity };
   }
 
   private captureWindowConversation(reader: ConversationWindow, handle: ThreadHandle, snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[], retiring?: ReadonlySet<string>) {
-    const { scope, current, records, accepted, pending, eligible, identity } = this.windowConversationSource(reader, handle, snapshot, replacement);
+    const { scope, current, records, accepted, pending, identity } = this.windowConversationSource(reader, handle, snapshot, replacement);
     const input = captureConversationInput(snapshot, { scope, threadId: handle.threadId, records, current, retiring });
-    const cohortAccepted = eligible ? accepted.filter(row => row.scope === scope && row.threadId === handle.threadId) : [];
-    const cohortPending = eligible && pending?.scope === scope && pending.threadId === handle.threadId ? pending : undefined;
+    const cohortAccepted = accepted, cohortPending = pending;
     const localRows = [...cohortAccepted, ...(cohortPending ? [cohortPending] : [])];
-    const decision = ownSendPresentation(scope, current() ? localRows : [], snapshot.rows, input.liveTail ?? [], input.projection, snapshot.placement, snapshot.ownerPlacement);
+    const decision = ownSendPresentation(current() ? localRows : [], snapshot.rows, input.liveTail ?? [], input.projection, snapshot.placement, snapshot.ownerPlacement);
     return { ...input, identity,
       decision: { cohortVersion: { accepted: cohortAccepted, pending: cohortPending }, localRegion: decision },
       isCurrent: () => current() && (replacement !== undefined || handle.handoff.peek() === input.identity.records) };
@@ -1182,11 +1201,9 @@ export class AppModel {
     this.panel.reset();
     this.panelOperations.value = new Map();
     this.shellActivity.releaseOutputWatches();
-    this.sendState.value = { kind: "idle" };
     this.openToolGroups.value = new Set();
     this.toolStepChoices.value = new Map();
     this.actionError.value = undefined;
-    this.nextTailOrdinal = nextOrdinal;
     this.selection.value = settled.state;
     return true;
   }
@@ -1288,169 +1305,208 @@ export class AppModel {
 
   // ---- actions (state changes arrive through hints and re-reads) ----
 
-  async send(text: string, onReserved?: () => void): Promise<boolean> {
+  /** A text that is not the composer's draft (Continue). */
+  async send(text: string): Promise<boolean> {
     const threadId = this.selectedId.value;
     if (threadId === undefined || text.trim() === "") return false;
-    return this.deliver(threadId, text, undefined, onReserved);
+    return this.deliver(threadId, text);
+  }
+
+  /** The open send of a Thread, by default the shown one; an open send blocks Send only in its own Thread (#618). */
+  private openSend(thread = this.selectedId.peek()): OwnSend | undefined { return this.ownSends.peek().find((row): row is OwnSend => row.thread === thread && isOpenSend(row)); }
+  /** A Thread's own rows. Another Thread's send leaves them equal row by row, so it does not draw this one again (#618). */
+  private ownRowsOf(thread: string): { accepted: readonly OwnSend[]; pending: OwnSend | undefined } {
+    const rows = this.shownSends.value.filter(row => row.thread === thread);
+    return { accepted: rows.filter(row => row.state === "accepted"), pending: rows.find(row => row.state !== "accepted") };
+  }
+  /** The record of a Thread that is not accepted: sending, unconfirmed, refused or its returned diagnosis. It shows only in its Thread. */
+  ownSendIn(thread: string | undefined): OwnSendEntry | undefined {
+    return thread === undefined ? undefined : this.ownSends.value.find(row => row.thread === thread && row.state !== "accepted");
+  }
+  /** Whether the conversation of this Thread is the one shown. */
+  private threadShown(thread: string): boolean {
+    return this.route.peek().view === "conversation" && this.selectedId.peek() === thread;
+  }
+  private setSend(previous: OwnSendEntry, next: OwnSendEntry | undefined): boolean {
+    const rows = this.ownSends.peek();
+    if (!rows.includes(previous)) return false;
+    this.ownSends.value = next ? rows.map(row => row === previous ? next : row) : rows.filter(row => row !== previous);
+    return true;
+  }
+  private endSend(record: OwnSendEntry): void {
+    this.releaseOwnSends([record.operationId]);
+    this.setSend(record, undefined);
   }
 
   /**
-   * A connection to the owner (#613). Another data directory is other Threads: its drafts and open draft send go. A new
-   * instance of the same directory keeps the drafts; the open send ends only by what Core saved, so Studio asks for its
-   * receipt once, here, on every connection while it is unconfirmed.
+   * A connection to the owner (#613, #618). Another data directory is other Threads: every record ends and every draft
+   * goes. A new instance of the same directory keeps the drafts; an open send ends only by what Core saved, so the hook
+   * offers each unconfirmed send to the one receipt path.
    */
   private draftsOverConnection(identity: "first" | "replaced" | "moved" | undefined): void {
     if (identity === "moved") {
       this.pageDrafts.reset();
-      if (this.draftSubmission) {
-        this.draftSubmission = undefined;
-        this.releaseOwnSends();
-        this.pendingOwnMessage.value = undefined;
-        this.acceptedOwnMessages.value = [];
-        this.sendState.value = { kind: "idle" };
-        this.ownSendCurrent = undefined;
-      }
+      this.releaseOwnSends();
+      this.ownSends.value = [];
       return;
     }
     if (identity === "replaced") this.pageDrafts.rebind();
-    this.checkOpenDraftSend();
+    if (this.source.owner.peek().state !== "connected") return;
+    for (const row of this.ownSends.peek()) if (row.state === "unconfirmed") void this.checkSendReceipt(row);
   }
 
-  /** The open draft send's receipt, asked once when its outcome is unconfirmed and an owner answers (#613). */
-  private checkOpenDraftSend(): void {
-    const pending = this.pendingOwnMessage.peek();
-    if (pending?.phase === "unconfirmed" && pending.receiptId && this.draftSubmission?.operationId === pending.operationId
-      && this.source.owner.peek().state === "connected") void this.checkSendReceipt(pending);
+  /**
+   * Core refused a send (#618). A files or path draft is editable again. Plain text goes back into its Thread's
+   * composer when that is empty; otherwise the record keeps it, with Send again and Discard, and blocks Send.
+   */
+  private refuseSend(record: OwnSend, failure: SendFailure): void {
+    if (!this.ownSends.peek().includes(record)) return;
+    const target = { thread: record.thread }, draft = this.pageDrafts.get(target);
+    if (record.kind === "path") {
+      const path = draft.pathAttachment;
+      if (record.draftKey && path?.key === record.draftKey && path.message.kind === "uncertain" && path.message.id === record.operationId)
+        this.pageDrafts.settleMessage(target, record.draftKey, record.operationId, "refused");
+    } else if (record.kind === "files") this.pageDrafts.finishImages(target);
+    const back = record.kind !== "plain" || (!draftHasContent(draft) && !draft.pathAttachment);
+    if (record.kind === "plain" && back) this.pageDrafts.text(target, record.text);
+    if (back) this.returnSend(record, failure);
+    else this.setSend(record, { ...record, state: "refused", failure });
   }
 
-  private refuseDraftMessage(pending: PendingOwnMessage, failure: SendState): boolean {
-    const draft = this.draftSubmission;
-    if (this.pendingOwnMessage.peek() !== pending || !draft || draft.operationId !== pending.operationId
-      || draft.target.thread !== pending.threadId) return false;
-    const path = this.pageDrafts.get(draft.target).pathAttachment;
-    if (path) {
-      if (path.key !== pending.operationId || !pending.receiptId || path.message.kind !== "uncertain"
-        || path.message.id !== pending.receiptId) return false;
-      this.pageDrafts.settleMessage(draft.target, pending.operationId, pending.receiptId, "refused");
-    } else this.pageDrafts.finishImages(draft.target);
-    this.draftSubmission = undefined;
-    this.releaseOwnSends([pending.operationId]);
-    this.pendingOwnMessage.value = undefined;
-    this.sendState.value = failure;
-    return true;
+  /** The text went back: the record becomes its diagnosis, and its charge becomes the diagnosis's (#618). */
+  private returnSend(record: OwnSend, failure: SendFailure): void {
+    const returned: ReturnedSend = { thread: record.thread, operationId: record.operationId, state: "returned", failure };
+    const release = this.ownSendHolds.peek(record.operationId);
+    // A diagnosis the page's retained budget cannot hold ends with the send; its text is already in the draft.
+    if (!release || !this.ownSendHolds.set(record.operationId, release, ownSendCharge(record.thread, { failure }))) this.endSend(record);
+    else this.setSend(record, returned);
   }
 
-  /** Read a known operation's receipt; inconclusive checks never write or retire the draft. */
-  async checkSendReceipt(original?: PendingOwnMessage): Promise<boolean> {
-    const pending = this.pendingOwnMessage.peek();
-    if (!pending || (original && original !== pending) || pending.phase !== "unconfirmed" || !pending.receiptId) return false;
-    const current = this.ownSendCurrent;
-    const receipt = await this.ops.sendReceipt(pending.receiptId, pending.threadId);
-    if (this.pendingOwnMessage.peek() !== pending) return false;
-    const draft = this.draftSubmission?.operationId === pending.operationId ? this.draftSubmission : undefined;
-    if (!receipt.ok) {
-      if (receipt.error.kind === "not_applied") this.refuseDraftMessage(pending, { kind: "failed", threadId: pending.threadId, message: receipt.error.message });
-      return false;
-    }
-    if (!current?.() && !draft) return this.discardUnconfirmed();
-    this.publishOwnSend(pending, receipt.value);
-    return true;
+  /**
+   * The one path that asks for a send's receipt (#613, #618): one question per operation and connection. An
+   * inconclusive, failed or late answer leaves the send Unconfirmed, and Check outcome may ask again; an answer of an
+   * earlier connection changes nothing.
+   */
+  checkSendReceipt(record = this.openSend()): Promise<boolean> {
+    if (!record || record.state !== "unconfirmed" || !this.ownSends.peek().includes(record)) return Promise.resolve(false);
+    const connection = this.source.ownerConnection.peek()?.serial;
+    const key = `${connection}\u0000${record.operationId}`;
+    const asked = this.receiptQuestions.get(key);
+    if (asked) return asked;
+    const question = this.ops.sendReceipt(record.operationId, record.thread).then(receipt => {
+      if (!this.ownSends.peek().includes(record) || this.source.ownerConnection.peek()?.serial !== connection) return false;
+      if (!receipt.ok) {
+        if (receipt.error.kind === "not_applied") this.refuseSend(record, { message: receipt.error.message });
+        return false;
+      }
+      this.publishOwnSend(record, receipt.value);
+      return true;
+    }).finally(() => this.receiptQuestions.delete(key));
+    this.receiptQuestions.set(key, question);
+    return question;
   }
 
   /** Plain path messages can replay their frozen request; managed attachment submit stays receipt-only. */
-  canReplayPathSend(pending = this.pendingOwnMessage.value): boolean {
+  canReplayPathSend(record = this.openSendShown()): boolean {
     const target = this.composerTarget();
     const path = this.pageDrafts.get(target).pathAttachment;
     // Only the instance that minted its ID can take it again; after that instance has ended Core refuses the ID (#613).
-    const owner = this.source.owner.value, draft = this.draftSubmission;
-    return !!target && !!pending && this.pendingOwnMessage.value === pending && pending.phase === "unconfirmed"
-      && draft?.operationId === pending.operationId && owner.state === "connected" && owner.info.instance_id === draft.instance
-      && target.thread === pending.threadId && path?.key === pending.operationId
-      && path.message.kind === "uncertain" && path.message.payload.command === "message.send";
+    const owner = this.source.owner.value;
+    return !!target && !!record && this.ownSends.value.includes(record) && record.state === "unconfirmed" && record.kind === "path"
+      && owner.state === "connected" && owner.info.instance_id === record.instance && target.thread === record.thread
+      && !!path && path.key === record.draftKey && path.message.kind === "uncertain" && path.message.payload.command === "message.send";
   }
 
-  replayPathSend(pending = this.pendingOwnMessage.peek()): Promise<boolean> {
-    if (!pending || !this.canReplayPathSend(pending)) return Promise.resolve(false);
-    return this.deliver(pending.threadId, pending.text, pending.operationId, undefined, this.composerTarget());
+  replayPathSend(record = this.openSend()): Promise<boolean> {
+    if (!record || !this.canReplayPathSend(record)) return Promise.resolve(false);
+    return this.deliver(record.thread, record.text, record, this.composerTarget());
   }
 
-  /** Explicitly send again only when no Core operation ID was ever announced. */
-  async resend(original?: PendingOwnMessage): Promise<boolean> {
-    const threadId = this.selectedId.value;
-    const pending = this.pendingOwnMessage.peek();
-    if (!pending || (original && original !== pending) || !this.ownSendCurrent?.() || threadId !== pending.threadId || !["failed", "unconfirmed"].includes(pending.phase)) return false;
-    if (pending.phase === "unconfirmed" && pending.receiptId || this.draftSubmission?.operationId === pending.operationId) return false;
-    // A local pending key is not sent to Core; Send again gets a fresh Core ID.
-    return this.deliver(threadId, pending.text, pending.operationId);
+  /** A plain send again: unconfirmed with its own ID, refused with a new one, both with its exact arguments (#618). */
+  async resend(record = this.openSend()): Promise<boolean> {
+    if (!record || !this.canResend(record)) return false;
+    return this.deliver(record.thread, record.text, record);
   }
 
-  discardUnconfirmed(): boolean {
-    const pending = this.pendingOwnMessage.peek();
-    if (pending?.phase !== "unconfirmed") return false;
-    const draft = this.draftSubmission?.operationId === pending.operationId ? this.draftSubmission : undefined;
-    if (draft) {
-      const owner = this.source.owner.peek();
+  /** Discard is the person's word and always ends the record (#618): plain text is dropped, never put back. */
+  discardSend(record = this.openSend()): boolean {
+    if (!record || !this.ownSends.peek().includes(record) || (record.state !== "unconfirmed" && record.state !== "refused")) return false;
+    if (record.kind !== "plain" && record.state === "unconfirmed") {
+      const target = { thread: record.thread }, owner = this.source.owner.peek();
       // With the instance it went to, Discard drops the draft too. Otherwise that instance may have ended without
       // taking it: Discard drops only the send, and the draft is editable again, never lost by it (#613).
-      if (owner.state === "connected" && owner.info.instance_id === draft.instance) this.pageDrafts.clear(draft.target);
-      else this.pageDrafts.releaseMessage(draft.target, pending.operationId);
-      this.draftSubmission = undefined;
+      if (owner.state === "connected" && owner.info.instance_id === record.instance) this.pageDrafts.clear(target);
+      else this.pageDrafts.releaseMessage(target, record.draftKey ?? "");
     }
-    this.releaseOwnSends([pending.operationId]);
-    batch(() => {
-      this.pendingOwnMessage.value = undefined;
-      this.sendState.value = { kind: "idle" };
-      this.ownSendCurrent = undefined;
-    });
+    this.endSend(record);
     return true;
   }
 
   localSendAdmission(text:string) {
     const handle=this.handle.value;
     if(!handle||handle.threadId!==this.selectedId.value)return "unavailable" as const;
-    const admission=localSendAdmission(!!this.pendingOwnMessage.value,this.acceptedOwnMessages.value,text);
+    const admission=this.sendAdmission(handle.threadId,text);
     if(admission!=="ready")return admission;
     return this.source.owner.value.state==="connected"?admission:"unavailable" as const;
   }
-  canResend(original?:PendingOwnMessage):boolean {
-    const pending=this.pendingOwnMessage.value;
-    return (!original||original===pending) && this.source.owner.value.state==="connected" && !!pending && this.draftSubmission?.operationId !== pending.operationId && (pending.phase === "failed" || (pending.phase === "unconfirmed" && !pending.receiptId)) && this.handle.value?.threadId===pending.threadId && this.selectedId.value===pending.threadId && ["failed","unconfirmed"].includes(pending.phase) && this.pendingOwnIsCurrent();
+  canResend(record = this.openSendShown()): boolean {
+    const owner = this.source.owner.value;
+    if (!record || !this.ownSends.value.includes(record) || record.kind !== "plain" || owner.state !== "connected") return false;
+    // Unconfirmed: its own ID, only to the instance it was first sent to. Refused with its text: a new ID (#618).
+    const sendable = record.state === "unconfirmed" ? owner.info.instance_id === record.instance : record.state === "refused";
+    return sendable && this.handle.value?.threadId === record.thread && this.selectedId.value === record.thread;
   }
-  ownSendBlocked(): boolean {
-    return !!this.pendingOwnMessage.value || this.acceptedOwnMessages.value.length >= OWN_SEND_CAPACITY;
+  /** Send is blocked in a Thread by its own open send or by its count of unsaved accepted rows (#618). */
+  ownSendBlocked(thread = this.selectedId.value): boolean {
+    if (thread === undefined) return false;
+    const rows = this.ownSends.value.filter(row => row.thread === thread);
+    const admission = localSendAdmission(rows.some(isOpenSend), rows.filter(row => row.state === "accepted").length, [], "", () => true);
+    return admission === "pendingphase" || admission === "slotsfull";
+  }
+  /** The shown Thread's open send, read reactively. */
+  private openSendShown(): OwnSend | undefined {
+    const thread = this.selectedId.value;
+    return this.ownSends.value.find((row): row is OwnSend => row.thread === thread && isOpenSend(row));
+  }
+  /**
+   * The one local admission of a send in a Thread (#618): its open send, its count, then the page's bytes, both the
+   * retained text bound and whether the page's retained budget can hold the new record's charge.
+   */
+  private sendAdmission(thread: string, text: string, open = this.ownSends.value.some(row => row.thread === thread && isOpenSend(row))) {
+    const rows = this.ownSends.value;
+    return localSendAdmission(open, rows.filter(row => row.thread === thread && row.state === "accepted").length,
+      rows.filter(shownSend), text, () => this.source.retainedBudget.admits(ownSendCharge(thread, { text })).value);
   }
 
-  ownMutationScope(): string { return this.acceptedOwnMessages.value[0]?.scope ?? this.pendingOwnMessage.value?.scope ?? "history"; }
-  ownMutationRows(scope: string): readonly PendingOwnMessage[] {
-    const accepted=this.acceptedOwnMessages.value, pending=this.pendingOwnMessage.value;
-    return [...accepted,...(pending?[pending]:[])].filter(row=>row.scope===scope);
-  }
-  pendingOwnIsCurrent(): boolean { return !!this.ownSendCurrent?.(); }
+  /** History of a Thread that holds a send's operation ID ends that record, in any state, as accepted (#618). */
   private applyCommittedOwnRegion(reader: ConversationWindow, handle: ThreadHandle, snapshot: WindowAcceptedSnapshot): void {
     const plan = snapshot.displayPlan;
     const current = () => this.longReader.peek() === reader && this.handle.peek() === handle
       && reader.acceptedView.isCurrent(snapshot) && plan?.capability === reader.acceptedView.currentCapability;
     if (!plan || !current()) return;
     const region = plan.localRegion;
-    if (!region.retire.length || !this.ownSendCurrent?.()) return;
-    const rows = this.ownMutationRows(region.scope);
-    const sameRow = (a: PendingOwnMessage, b: PendingOwnMessage) => a.operationId === b.operationId
-      && a.threadId === b.threadId && a.scope === b.scope && a.messageId === b.messageId && a.receiptId === b.receiptId
-      && a.phase === b.phase && a.plainMessageSend === b.plainMessageSend && a.attachmentDraftSend === b.attachmentDraftSend;
+    if (!region.retire.length) return;
+    const rows = this.ownSends.peek().filter(shownSend).filter(row => row.thread === handle.threadId);
+    const sameRow = (a: OwnSend, b: OwnSend) => a.operationId === b.operationId && a.thread === b.thread
+      && a.messageId === b.messageId && a.state === b.state && a.kind === b.kind;
     if (rows.length !== region.cohort.length || rows.some((row, index) => !sameRow(row, region.cohort[index]!)) || !current()) return;
     const retiring = new Set(region.retire.map(row => row.operationId));
-    this.releaseOwnSends(retiring);
-    const previous = this.acceptedOwnMessages.peek();
-    const kept = previous.filter(row => !retiring.has(row.operationId));
-    const pending = this.pendingOwnMessage.peek();
     batch(() => {
-      if (kept.length !== previous.length) this.acceptedOwnMessages.value = kept;
-      if (pending && retiring.has(pending.operationId)) {
-        this.pendingOwnMessage.value = undefined;
-        this.sendState.value = { kind: "idle" };
-      }
-      this.ownSendCapacityReason.value = false;
+      for (const row of rows) if (retiring.has(row.operationId)) this.settleDraftOf(row);
+      this.releaseOwnSends(retiring);
+      const previous = this.ownSends.peek();
+      const kept = previous.filter(row => !retiring.has(row.operationId));
+      if (kept.length !== previous.length) this.ownSends.value = kept;
     });
+  }
+
+  /** A files or path send that Core took: its draft leaves the composer. */
+  private settleDraftOf(record: OwnSend): void {
+    if (record.kind === "plain") return;
+    const target = { thread: record.thread };
+    if (record.kind === "path" && record.draftKey && this.pageDrafts.get(target).pathAttachment)
+      this.pageDrafts.settleMessage(target, record.draftKey, record.operationId, "applied");
+    else this.pageDrafts.clear(target);
   }
 
   private releaseOwnSends(ids: Iterable<string> = this.ownSendHolds.keys()): void {
@@ -1465,163 +1521,111 @@ export class AppModel {
     });
   }
 
-  private publishOwnSend(pending: PendingOwnMessage, accepted: MessageAccepted, diagnosticId = pending.receiptId): void {
-    const draft = this.draftSubmission?.operationId === pending.operationId ? this.draftSubmission : undefined;
-    if (draft) {
-      if (pending.receiptId && this.pageDrafts.get(draft.target).pathAttachment)
-        this.pageDrafts.settleMessage(draft.target, pending.operationId, pending.receiptId, "applied");
-      else this.pageDrafts.clear(draft.target);
-      this.draftSubmission = undefined;
-      if (!this.ownSendCurrent?.()) {
-        this.releaseOwnSends([pending.operationId]);
-        this.pendingOwnMessage.value = undefined;
-        this.sendState.value = { kind: "idle" };
-        return;
-      }
-    }
-    batch(() => {
-      this.acceptedOwnMessages.value = [...this.acceptedOwnMessages.peek(), {
-        ...pending, phase: "accepted", messageId: accepted.message_id,
-        ...(accepted.delivery_status === "held" && { heldAtAcceptance: { hint: typeof accepted.hint === "string" ? accepted.hint : undefined, operationId: diagnosticId } }),
-      }];
-      this.pendingOwnMessage.value = undefined;
-      this.sendState.value = { kind: "idle" };
-    });
+  /** Core took a send. An accepted record whose Thread is not shown ends at once: History has it (#618). */
+  private publishOwnSend(record: OwnSend, accepted: MessageAccepted | "completed", diagnosticId: string = record.operationId): void {
+    this.settleDraftOf(record);
+    if (!this.threadShown(record.thread)) { this.endSend(record); return; }
+    const message = accepted === "completed" ? undefined : accepted;
+    this.setSend(record, { ...record, state: "accepted", ...(message && { messageId: message.message_id }),
+      ...(message?.delivery_status === "held" && { heldAtAcceptance: { hint: typeof message.hint === "string" ? message.hint : undefined, operationId: diagnosticId } }) });
   }
 
-  private async deliver(threadId: string, text: string, operationId = this.ops.localMutationKey(), onReserved?: () => void, draftTarget?: DraftTarget): Promise<boolean> {
-    const handle = this.handle.peek(), route = this.route.peek();
+  private async deliver(threadId: string, text: string, retry?: OwnSend, draftTarget?: DraftTarget): Promise<boolean> {
+    const handle = this.handle.peek();
     if (!handle || handle.threadId !== threadId) return false;
-    const old = this.pendingOwnMessage.peek();
-    if (old && (old.operationId !== operationId || old.text !== text)) return false;
-    if (old?.operationId === operationId && old.phase === "sending") return false;
-    if (!old) {
-      const admission=localSendAdmission(false,this.acceptedOwnMessages.peek(),text);
-      if(admission!=="ready"){this.ownSendCapacityReason.value=true;return false;}
-    }
-    this.ownSendCapacityReason.value=false;
-    const owner = this.source.owner.peek(), scope = "history";
+    const open = this.openSend(threadId);
+    if (open && open !== retry) return false;
+    if (retry && (retry.state === "sending" || retry.state === "accepted" || retry.text !== text || !this.ownSends.peek().includes(retry))) return false;
+    if (!retry && untracked(() => this.sendAdmission(threadId, text, false)) !== "ready") return false;
+    const owner = this.source.owner.peek();
     if (owner.state !== "connected") return false;
-    if (!old) {
+    // The page makes every operation ID, in the owner's epoch, before the first dispatch (#618).
+    const epoch = owner.info.operation_epoch, instance = owner.info.instance_id;
+    if (!epoch || !instance) return false;
+    // A refused record whose text went back ends at the next Send in its Thread.
+    for (const row of this.ownSends.peek()) if (row.state === "returned" && row.thread === threadId) this.endSend(row);
+    const pathAttachment = draftTarget ? this.pageDrafts.get(draftTarget).pathAttachment : undefined;
+    const withImages = draftTarget && this.pageDrafts.get(draftTarget).images.length > 0 ? draftTarget : undefined;
+    const frozenMessage = pathAttachment?.message.kind === "uncertain" ? pathAttachment.message : undefined;
+    const nextId = () => `${epoch}:${this.ops.localMutationKey()}`;
+    // Only an unconfirmed send goes again with its ID; Core replays the saved refusal of a refused ID, so that one takes a new ID.
+    const sameId = retry?.state === "unconfirmed";
+    const operationId = sameId ? retry.operationId : frozenMessage?.id ?? nextId();
+    if (!sameId) {
       const release = this.ownSendHolds.pin(operationId);
-      if (!this.ownSendHolds.set(operationId, release, 512 + retainedStringBytes(threadId) + retainedStringBytes(operationId) + retainedStringBytes(text))) {
+      if (!this.ownSendHolds.set(operationId, release, ownSendCharge(threadId, { text }))) {
         release();
-        this.ownSendCapacityReason.value = true;
         return false;
       }
     }
-    const current = () => {
-      const now = this.source.owner.peek();
-      return this.handle.peek() === handle && this.route.peek() === route &&
-        (now.state !== "connected" || now.info.instance_id === owner.info.instance_id);
-    };
-    const pathAttachment = draftTarget ? this.pageDrafts.get(draftTarget).pathAttachment : undefined;
-    const withImages = draftTarget && this.pageDrafts.get(draftTarget).images.length > 0 ? draftTarget : undefined;
-    const instance = owner.info.instance_id ?? "";
-    if ((pathAttachment && !owner.info.operation_epoch) || ((pathAttachment || withImages) && !instance)) { this.releaseOwnSends([operationId]); return false; }
-    const nextStepId = () => `${owner.info.operation_epoch}:${this.ops.localMutationKey()}`;
-    this.ownSendCurrent = current;
-    // A replay of the same operation keeps the instance its ID was first sent to (#613).
-    if (draftTarget && (withImages || pathAttachment) && this.draftSubmission?.operationId !== operationId) this.draftSubmission = { operationId, target: draftTarget, instance };
-    const resumeRecovery = old ? old.resumeRecovery : route.view === "conversation" && this.recovery.peek() ? true : undefined;
-    this.pendingOwnMessage.value = {threadId,scope,operationId,text,resumeRecovery,receiptId:old?.phase === "failed" ? old.receiptId : undefined,phase:"sending",...(withImages ? { attachmentDraftSend: true } : { plainMessageSend: true }),clientOrdinal:old?.clientOrdinal ?? this.nextTailOrdinal()};
-    this.sendState.value = { kind: "sending" };
-    let originalPlainOperation=this.pendingOwnMessage.peek();
-    if(current()&&originalPlainOperation?.operationId===operationId){
-      // A UI observer cannot orphan an already-owned send by throwing.
-      try { if (draftTarget && !withImages && !pathAttachment) this.pageDrafts.clear(draftTarget); onReserved?.(); } catch { /* The pending operation still owns the text. */ }
-    }
-    if(!current()||this.source.owner.peek().state!=="connected"||!originalPlainOperation||this.pendingOwnMessage.peek()!==originalPlainOperation||this.sendState.peek().kind!=="sending"){
-      if(this.pendingOwnMessage.peek()===originalPlainOperation){
-        this.pendingOwnMessage.value={...originalPlainOperation!,phase:"failed"};
-        this.sendState.value={kind:"failed",threadId,message:"Send reservation is no longer current"};
-      }
-      return false;
-    }
-    const announce = (announced: string) => {
-      if (this.pendingOwnMessage.peek() !== originalPlainOperation) return;
-      originalPlainOperation = { ...originalPlainOperation!, receiptId: announced };
-      this.pendingOwnMessage.value = originalPlainOperation;
-    };
+    const kind: OwnSend["kind"] = withImages ? "files" : pathAttachment ? "path" : "plain";
+    const resumeRecovery = retry ? retry.resumeRecovery : this.route.peek().view === "conversation" && this.recovery.peek() ? true : undefined;
+    const args: MessageSendArgs = retry?.args ?? { thread_id: threadId, text, deliver: "next", ...(resumeRecovery ? { resume_recovery: true } : {}) };
+    const record: OwnSend = { thread: threadId, instance: sameId ? retry.instance : instance, operationId, text, kind, state: "sending",
+      ...(kind === "plain" && { args }), ...(pathAttachment && { draftKey: pathAttachment.key }), ...(resumeRecovery && { resumeRecovery }) };
+    if (retry) {
+      if (!sameId) this.releaseOwnSends([retry.operationId]);
+      this.setSend(retry, record);
+    } else this.ownSends.value = [...this.ownSends.peek(), record];
+    const live = () => this.ownSends.peek().includes(record);
+    // An upload and a dispatch go on while the instance they started on answers, whichever Thread is shown (#618).
     const dispatchCurrent = () => {
       const now = this.source.owner.peek();
-      return now.state === "connected" && now.info.instance_id === owner.info.instance_id
-        && (pathAttachment ? this.draftSubmission?.operationId === operationId : current())
-        && this.pendingOwnMessage.peek()?.operationId === operationId;
+      return now.state === "connected" && now.info.instance_id === owner.info.instance_id && live();
     };
     const resetReservation = () => {
-      if (this.pendingOwnMessage.peek()?.operationId !== operationId) return;
+      if (!live()) return;
       if (draftTarget) this.pageDrafts.finishImages(draftTarget);
-      this.draftSubmission = undefined;
-      this.releaseOwnSends([operationId]);
-      this.pendingOwnMessage.value = undefined;
-      this.sendState.value = { kind: "idle" };
+      this.endSend(record);
     };
     const selected = pathAttachment && draftTarget ? { selectedInstance: instance, canSend: dispatchCurrent, onSent() {} } : undefined;
-    if (!dispatchCurrent()) { resetReservation(); return false; }
     if (pathAttachment && draftTarget && selected && pathAttachment.attachment.kind !== "confirmed") {
       const step = pathAttachment.attachment.kind === "uncertain" ? pathAttachment.attachment : {
-        id: nextStepId(), payload: { thread: threadId, path: pathAttachment.path, kind: pathAttachment.kind },
+        id: nextId(), payload: { thread: threadId, path: pathAttachment.path, kind: pathAttachment.kind },
       };
-      this.pageDrafts.reserveAttachment(draftTarget, operationId, step.id, step.payload);
-      const { thread, path, kind } = step.payload;
-      const attached = await this.ops.addPathAttachment(thread, path, kind, selected, step.id);
-      if (this.draftSubmission?.operationId !== operationId || this.pendingOwnMessage.peek()?.operationId !== operationId) return false;
+      this.pageDrafts.reserveAttachment(draftTarget, pathAttachment.key, step.id, step.payload);
+      const { thread, path, kind: fileKind } = step.payload;
+      const attached = await this.ops.addPathAttachment(thread, path, fileKind, selected, step.id);
+      if (!live()) return false;
       if (!attached.ok) {
         // An ID of an ended instance that Core holds no receipt for was not taken: Core keeps the receipt of an
         // attachment that still waits for its message, so the step is refused and the next Send takes a new ID (#613).
-        if (!draftOutcomeUncertain(attached.error) || draftStepExpired(attached.error)) this.pageDrafts.settleAttachment(draftTarget, operationId, step.id, "refused");
-        resetReservation();
-        if (current()) this.sendState.value = { kind: "failed", threadId, message: errorMessage(attached.error) };
+        if (!draftOutcomeUncertain(attached.error) || draftStepExpired(attached.error)) this.pageDrafts.settleAttachment(draftTarget, pathAttachment.key, step.id, "refused");
+        this.pageDrafts.finishImages(draftTarget);
+        this.returnSend(record, { message: errorMessage(attached.error) });
         return false;
       }
-      this.pageDrafts.settleAttachment(draftTarget, operationId, step.id, "confirmed");
+      this.pageDrafts.settleAttachment(draftTarget, pathAttachment.key, step.id, "confirmed");
       if (!dispatchCurrent()) { resetReservation(); return false; }
     }
-    const frozenMessage = pathAttachment?.message.kind === "uncertain" ? pathAttachment.message : undefined;
     const snapshot = !frozenMessage && withImages ? await this.pageDrafts.prepare(withImages, instance, dispatchCurrent, this.ops) : undefined;
     if ((!frozenMessage && withImages && !snapshot) || !dispatchCurrent()) { resetReservation(); return false; }
     const payload: DraftMessagePayload = frozenMessage?.payload ?? (snapshot
-      ? { command: "draft.submit", thread: threadId, draft: snapshot }
-      : { command: "message.send", args: { thread_id: threadId, text, deliver: "next", ...(resumeRecovery ? { resume_recovery: true } : {}) } });
-    const messageOperation = pathAttachment ? frozenMessage?.id ?? nextStepId() : old?.phase === "failed" ? old.receiptId : undefined;
-    if (pathAttachment && draftTarget && messageOperation) {
-      this.pageDrafts.reserveMessage(draftTarget, operationId, messageOperation, payload);
-      announce(messageOperation);
-    }
+      ? { command: "draft.submit", thread: threadId, draft: snapshot } : { command: "message.send", args });
+    if (pathAttachment && draftTarget) this.pageDrafts.reserveMessage(draftTarget, pathAttachment.key, operationId, payload);
+    // A plain send takes its text out of the draft at its dispatch; the record owns it from here (#618).
+    if (kind === "plain" && draftTarget) this.pageDrafts.clear(draftTarget);
     const out: Outcome<MessageAccepted> = payload.command === "draft.submit" && withImages
-      ? await this.ops.submitAttachmentDraft(payload.thread, instance, payload.draft, dispatchCurrent, announce, messageOperation)
-      : payload.command === "message.send" ? await this.ops.messageSend(payload.args, messageOperation, announce, selected)
+      ? await this.ops.submitAttachmentDraft(payload.thread, instance, payload.draft, dispatchCurrent, operationId)
+      : payload.command === "message.send" ? await this.ops.messageSend(payload.args, operationId, undefined, selected)
       : { ok: false, error: { kind: "not_applied", message: "Image draft is no longer available" } };
-    if (!originalPlainOperation || this.pendingOwnMessage.peek() !== originalPlainOperation) return false;
-    if (out.ok && (current() || this.draftSubmission?.operationId === operationId)) {
-      this.publishOwnSend(originalPlainOperation, out.value, out.ownerOperationId);
+    if (!live()) return false;
+    if (out.ok) {
+      this.publishOwnSend(record, out.value, out.ownerOperationId);
       return true;
     }
-    const uncertain = !out.ok && (out.error.kind === "unconfirmed" || out.error.kind === "invalid_response"
-      || ((withImages || pathAttachment) && draftOutcomeUncertain(out.error)));
-    if (out.ok) {
-      this.releaseOwnSends([operationId]);
-      this.pendingOwnMessage.value = undefined;
-      this.sendState.value = { kind: "idle" };
+    // An ID of this page that the instance holds no receipt for was not taken: refused, never sent again (#618).
+    const uncertain = !draftStepExpired(out.error) && (out.error.kind === "unconfirmed" || out.error.kind === "invalid_response"
+      || (kind !== "plain" && draftOutcomeUncertain(out.error)));
+    if (uncertain) {
+      const unconfirmed: OwnSend = { ...record, state: "unconfirmed" };
+      this.setSend(record, unconfirmed);
+      // Its instance ended while it was open and another one already answers: it offers itself to the receipt path (#613).
+      const now = this.source.owner.peek();
+      if (now.state === "connected" && now.info.instance_id !== instance) void this.checkSendReceipt(unconfirmed);
       return false;
     }
-    const failure: SendState = { kind: "failed", threadId, message: errorMessage(out.error), diagnostic: { ...(out.error.kind === "owner" ? { code: out.error.code, hint: out.error.hint } : out.error.kind === "bridge" ? { code: out.error.code } : {}), operationId: out.ownerOperationId }, ...(out.error.kind === "owner" && needsConnectionSetup(out.error.code, out.error.details) ? { configuration: true } : {}) };
-    if (!uncertain && (withImages || pathAttachment)) {
-      this.refuseDraftMessage(originalPlainOperation, current() ? failure : { kind: "idle" });
-      return false;
-    }
-    if (!current() && !uncertain) {
-      this.releaseOwnSends([operationId]);
-      this.pendingOwnMessage.value = undefined;
-      this.sendState.value = { kind: "idle" };
-      return false;
-    }
-    this.pendingOwnMessage.value = { ...originalPlainOperation, phase: uncertain ? "unconfirmed" : "failed" };
-    this.sendState.value = uncertain ? { kind: "idle" } : failure;
-    // Its instance ended while it was open and another one already answers: ask for the receipt now (#613).
-    const now = this.source.owner.peek();
-    if (uncertain && now.state === "connected" && now.info.instance_id !== instance) this.checkOpenDraftSend();
+    this.refuseSend(record, { message: errorMessage(out.error), diagnostic: { ...(out.error.kind === "owner" ? { code: out.error.code, hint: out.error.hint } : out.error.kind === "bridge" ? { code: out.error.code } : {}), operationId: out.ownerOperationId }, ...(out.error.kind === "owner" && needsConnectionSetup(out.error.code, out.error.details) ? { configuration: true } : {}) });
     return false;
   }
 

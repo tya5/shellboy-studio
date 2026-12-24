@@ -1,8 +1,12 @@
 import type { ComponentChildren } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { ConversationCharacter, type CharacterTone } from "../ConversationCharacter";
-import { IconButton } from "../Button";
-import { Icon } from "../Icon";
+import { Button, IconButton } from "../Button";
+import { Icon, type IconRole } from "../Icon";
+import type { MenuEntry } from "../Menu";
+import { RowMenu, RowMenuTrigger, useRowMenu } from "../useRowMenu";
 import { Tooltip, TooltipBubble, truncatedText, useTooltip } from "../Tooltip";
+import { returnFocusAfterCommit } from "../../focus";
 
 export type RowCharacter = { readonly name: string; readonly running: boolean; readonly tone: CharacterTone };
 
@@ -22,6 +26,10 @@ export function heldCharacter(count: number): RowCharacter {
   return count ? { name: "thinking", running: false, tone: "muted" } : { name: "neutral", running: false, tone: "muted" };
 }
 
+/** One action of the held row's action variant: its button, and its item when it goes into the row's overflow at phone width. */
+/** `reason`: standing words; alone they mean the action cannot be taken now (Button README, Studio issue 624). */
+export type RowAction = { key: string; label: string; icon: IconRole; variant: "warn" | "ghost"; run(): void; destructive?: boolean; reason?: string };
+
 type RowProps = {
   kind: "status" | "held";
   character: RowCharacter;
@@ -31,6 +39,11 @@ type RowProps = {
   muted?: boolean;
   facts?: ComponentChildren;
   actions?: ComponentChildren;
+  /**
+   * The held row's actions. With three or more, phone width keeps the first visible and puts the rest in one row
+   * overflow, the destructive one last after a separator (row-actions.md, mixed-risk form; Studio issue 618).
+   */
+  rowActions?: { list: readonly RowAction[]; menuLabel: string; focusAfterMenu?: () => HTMLElement | null };
   open?: { label: string; run(): void } | undefined;
   /** The whole row is the open target; it then takes no separate actions. A row with actions uses the action variant, same lanes. */
   whole?: boolean;
@@ -62,7 +75,7 @@ function rowText(text: string | undefined, word: string, muted: boolean | undefi
   return text ? { value: text, muted, word: false } : { value: word || undefined, muted: true, word: !!word };
 }
 
-function ActionRow({ kind, character, word, text, muted, facts, actions, open }: RowProps) {
+function ActionRow({ kind, character, word, text, muted, facts, actions, rowActions, open }: RowProps) {
   const shown = rowText(text, word, muted);
   return <div class={`conversation-line conversation-${kind}`} data-conversation-row={kind} data-row-variant="action">
     <Lead><Tooltip label={word || undefined}>
@@ -73,9 +86,39 @@ function ActionRow({ kind, character, word, text, muted, facts, actions, open }:
         data-state-word={shown.word ? "" : undefined} aria-hidden={shown.word ? true : undefined}>{shown.value}</span></Tooltip>
       <span class="conversation-status-facts">{facts}</span>
     </span>
-    {actions ? <span class="conversation-line-actions">{actions}</span> : null}
+    {rowActions?.list.length ? <RowActions {...rowActions} /> : actions ? <span class="conversation-line-actions">{actions}</span> : null}
     {open ? <Trail><IconButton glyph="list.openDetail" label={open.label} onClick={open.run} /></Trail> : null}
   </div>;
+}
+
+/**
+ * Every action is a button; with three or more the row also owns the overflow that holds the second and later ones.
+ * style.css shows the overflow instead of those buttons at phone width only. A menu item runs exactly its button's action.
+ * When the overflow leaves while open (the row or its actions changed), focus goes where the screen says.
+ */
+function RowActions({ list, menuLabel, focusAfterMenu }: NonNullable<RowProps["rowActions"]>) {
+  const overflow = list.length >= 3 ? list.slice(1) : [];
+  const entries: MenuEntry[] = overflow.flatMap(action => [
+    ...(action.destructive ? [{ key: `${action.key}-separator`, separator: true as const }] : []),
+    { key: action.key, label: action.label, icon: action.icon, onSelect: () => action.run(),
+      ...(action.destructive && { destructive: true }), ...(action.reason && { disabled: true, disabledReason: action.reason }) },
+  ]);
+  const menu = useRowMenu(overflow.length ? { label: menuLabel, entries } : undefined);
+  const open = useRef(false);
+  open.current = menu.open;
+  const placeFocus = useRef(focusAfterMenu);
+  placeFocus.current = focusAfterMenu;
+  useLayoutEffect(() => () => {
+    if (open.current) void returnFocusAfterCommit(() => placeFocus.current?.() ?? null);
+  }, [overflow.length > 0]);
+  return <span class="conversation-line-actions" data-row-menu-owner={overflow.length ? "" : undefined} data-row-overflow={overflow.length ? "" : undefined}>
+    {list.map(action => <span key={action.key} class="conversation-line-action">
+      {action.variant === "ghost"
+        ? <Button variant="ghost" reason={action.reason} reasonSlot={!!action.reason} onClick={() => action.run()}>{action.label}</Button>
+        : <Button variant="warn" reason={action.reason} reasonSlot={!!action.reason} onClick={() => action.run()}>{action.label}</Button>}
+    </span>)}
+    <RowMenuTrigger menu={menu} /><RowMenu menu={menu} />
+  </span>;
 }
 
 function NavigationRow({ kind, character, word, text, muted, facts, open }: RowProps & { open: NonNullable<RowProps["open"]> }) {

@@ -1,4 +1,4 @@
-import { batch, signal, type ReadonlySignal } from "@preact/signals-core";
+import { batch, computed, signal, type ReadonlySignal } from "@preact/signals-core";
 
 export const DEFAULT_RETAINED_BYTES = 64 * 1024 * 1024;
 const ENTRY_BYTES = 96;
@@ -44,6 +44,15 @@ export class RetainedBudget {
       this.trim(0);
       this.publish();
     });
+  }
+
+  /**
+   * Whether a reservation of these bytes that stays pinned fits; it reserves nothing. A yes/no computed from `usage`:
+   * its reader is drawn again when the answer changes, not on every charge of the page.
+   */
+  admits(bytes: number): ReadonlySignal<boolean> {
+    this.check(bytes);
+    return computed(() => bytes + ENTRY_BYTES <= this.limit - this.counts.value.pinned);
   }
 
   reserve(bytes: number, evict: () => void, pinned = false, display = pinned): RetainedReservation | undefined {

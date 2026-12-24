@@ -566,6 +566,27 @@ const decodeMessageDetailsFor = (messageId: string): Decoder<MessageDetails> => 
   } };
 };
 
+/** What a receipt proves about a mutation: its decoded result, its refusal, or nothing. */
+function receiptOutcome<T>(receipt: OperationReceiptDetails, operationId: string, decode: Decoder<T>): Outcome<T> {
+  const saved = receipt.outcome;
+  // A saved outcome is the same proof whichever instance wrote it: Core replays it on any later instance
+  // (`current_instance` only compares instances). So a composer send and an Inbox reply or cancel settle over a
+  // restart (Studio #613); a fork or rewind does not yet, because Branches keeps its attempt to its instance (#617).
+  if (!receipt.result_uncertain && !receipt.result_expired
+    && receipt.replay_policy === "return_saved_outcome" && isObject(saved)) {
+    if (receipt.state === "completed" && saved.error == null && Object.hasOwn(saved, "result")) {
+      return { ...outcomeDecoder(decode)(saved.result), operationId };
+    }
+    // Every receipt read here is of an atomic database mutation: a saved terminal failure proves no commit.
+    if (receipt.state === "failed" && saved.result == null && isObject(saved.error)
+      && typeof saved.error.code === "string" && typeof saved.error.message === "string") {
+      return { ok: false, error: { kind: "not_applied", message: saved.error.message }, operationId };
+    }
+  }
+  return { ok: false, error: { kind: "invalid_response", message: "Receipt does not prove a completed mutation" }, operationId };
+}
+const savedErrorMessage = (saved: unknown) => isObject(saved) && isObject(saved.error) && typeof saved.error.message === "string" ? saved.error.message : undefined;
+
 const decodeSendFor = (threadId: string | undefined): Decoder<MessageAccepted> => value => {
   const decoded = decodeMessageAccepted(value);
   return decoded.ok && threadId !== undefined && decoded.value.thread_id !== threadId
@@ -1207,27 +1228,24 @@ export class Operations {
   async mutationReceipt<T>(operationId: string, decode: Decoder<T>): Promise<Outcome<T>> {
     const found = await this.operationGet(operationId);
     if (!found.ok) return { ...found, operationId };
-    const receipt = found.value;
-    const saved = receipt.outcome;
-    // A saved outcome is the same proof whichever instance wrote it: Core replays it on any later instance
-    // (`current_instance` only compares instances). So a composer send and an Inbox reply or cancel settle over a
-    // restart (Studio #613); a fork or rewind does not yet, because Branches keeps its attempt to its instance (#617).
-    if (!receipt.result_uncertain && !receipt.result_expired
-      && receipt.replay_policy === "return_saved_outcome" && isObject(saved)) {
-      if (receipt.state === "completed" && saved.error == null && Object.hasOwn(saved, "result")) {
-        return { ...outcomeDecoder(decode)(saved.result), operationId };
-      }
-      // Every receipt read here is of an atomic database mutation: a saved terminal failure proves no commit.
-      if (receipt.state === "failed" && saved.result == null && isObject(saved.error)
-        && typeof saved.error.code === "string" && typeof saved.error.message === "string") {
-        return { ok: false, error: { kind: "not_applied", message: saved.error.message }, operationId };
-      }
-    }
-    return { ok: false, error: { kind: "invalid_response", message: "Receipt does not prove a completed mutation" }, operationId };
+    return receiptOutcome(found.value, operationId, decode);
   }
   forkReceipt(id: string) { return this.mutationReceipt(id, decodeDetails); }
   rewindReceipt(id: string, args: ThreadRewindArgs) { return this.mutationReceipt(id, decodeRewind(args)); }
-  sendReceipt(id: string, threadId: string) { return this.mutationReceipt(id, decodeSendFor(threadId)); }
+  /**
+   * A send's receipt (Studio #618). Its saved result may have expired; the receipt still says whether it completed
+   * (accepted, without its message ID) or failed (refused).
+   */
+  async sendReceipt(id: string, threadId: string): Promise<Outcome<MessageAccepted | "completed">> {
+    const found = await this.operationGet(id);
+    if (!found.ok) return { ...found, operationId: id };
+    const receipt = found.value;
+    if (receipt.result_expired && !receipt.result_uncertain) {
+      if (receipt.state === "completed") return { ok: true, value: "completed", operationId: id };
+      if (receipt.state === "failed") return { ok: false, error: { kind: "not_applied", message: savedErrorMessage(receipt.outcome) ?? "Core refused this message" }, operationId: id };
+    }
+    return receiptOutcome(receipt, id, decodeSendFor(threadId));
+  }
   operationGet(operationId: string): Promise<AdmittedRead<OperationReceiptDetails, OwnerReadProvenance>> {
     return this.read("operation.get", { operation_id: operationId }, outcomeDecoder(decodeOperationReceipt(operationId)), undefined, undefined);
   }
@@ -1266,8 +1284,8 @@ export class Operations {
   draftImage(instance_id: string, draft_id: string, action: Record<string, unknown>): Promise<Outcome<Record<string, unknown>>> {
     return this.mutate("draft.image", { instance_id, draft_id, action }, outcomeDecoder(raw => isObject(raw) ? { ok: true, value: raw } : { ok: false, reason: "Invalid draft image result" }), {});
   }
-  submitAttachmentDraft(thread_id: string, instance: string, draft: Record<string, unknown>, current: () => boolean, onOperationId: (id: string) => void, operationId?: string): Promise<Outcome<MessageAccepted>> {
-    return this.mutate("draft.submit", { thread_id, create: {}, deliver: "next", draft }, outcomeDecoder(decodeSendFor(thread_id)), { onOperationId, operationId, dispatch: { selectedInstance: instance, canSend: current, onSent() {} } });
+  submitAttachmentDraft(thread_id: string, instance: string, draft: Record<string, unknown>, current: () => boolean, operationId: string): Promise<Outcome<MessageAccepted>> {
+    return this.mutate("draft.submit", { thread_id, create: {}, deliver: "next", draft }, outcomeDecoder(decodeSendFor(thread_id)), { operationId, dispatch: { selectedInstance: instance, canSend: current, onSent() {} } });
   }
   askThread(thread_id: string, text: string, dispatch: DispatchHooks): Promise<Outcome<MessageAccepted>> {
     return this.mutate("message.ask", { thread_id, text }, outcomeDecoder(decodeSendFor(thread_id)), { dispatch });

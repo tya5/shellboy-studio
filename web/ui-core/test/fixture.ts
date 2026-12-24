@@ -375,7 +375,7 @@ export async function fixtureModel(options: { scheduler?: import("../src/design"
   // A page whose socket has not opened yet: no hello, nothing read (Studio issue 600).
   if (options.unopened) return { t, db, model, data };
   t.open();
-  t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", desktop: options.desktop, core_management: options.desktop, path_browse: options.pathBrowse, data_dir: "/temp/owner-a", owner: options.initialOwner ?? { state: "connected", info: { protocol_version: 5, instance_id: "i1", ...(options.operationEpoch && { operation_epoch: options.operationEpoch }), capabilities: [...options.capabilities ?? ["history.window"], "events.named_request_fence", ...options.connectionKind ? ["config.edit"] : []] } } });
+  t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", desktop: options.desktop, core_management: options.desktop, path_browse: options.pathBrowse, data_dir: "/temp/owner-a", owner: options.initialOwner ?? { state: "connected", info: { protocol_version: 5, instance_id: "i1", operation_epoch: options.operationEpoch ?? "epoch-1", capabilities: [...options.capabilities ?? ["history.window"], "events.named_request_fence", ...options.connectionKind ? ["config.edit"] : []] } } });
   // `settle` gives up after 50 rounds; a test that walks further keeps answering itself.
   if (!options.ownerResponds && options.settle !== false) await settle(t, db).catch(() => undefined);
   return { t, db, model, data };

@@ -30,16 +30,14 @@ export interface ConversationIdentity {
   readonly own?: OwnSendIdentity; readonly scope: string; readonly current: boolean;
 }
 
-export interface OwnSendIdentity {
-  readonly accepted: object; readonly pending: object | undefined;
-  readonly sendCurrent: (() => boolean) | undefined; readonly eligible: boolean;
-}
+/** A Thread's own rows. Records are immutable, so equal rows mean the same conversation (#618). */
+export interface OwnSendIdentity { readonly accepted: readonly object[]; readonly pending: object | undefined; }
 export function createConversationIdentity(base: Omit<ConversationIdentity, 'own'>, own?: OwnSendIdentity): ConversationIdentity {
   return Object.freeze(own ? { ...base, own } : base);
 }
 function ownSendIdentityEqual(a: OwnSendIdentity | undefined, b: OwnSendIdentity | undefined): boolean {
-  return a === b || (!!a && !!b && a.accepted === b.accepted && a.pending === b.pending
-    && a.sendCurrent === b.sendCurrent && a.eligible === b.eligible);
+  return a === b || (!!a && !!b && a.pending === b.pending && a.accepted.length === b.accepted.length
+    && a.accepted.every((row, index) => row === b.accepted[index]));
 }
 export function conversationIdentityEqual(a: ConversationIdentity, b: ConversationIdentity): boolean {
   return a.rows === b.rows && a.revision === b.revision && a.records === b.records
@@ -153,6 +151,6 @@ export function captureConversationInput(snapshot: WindowAcceptedSnapshot, input
     identity: createConversationIdentity({ rows: snapshot.rows, revision: snapshot.revision, records: input.records,
       scope: input.scope, current }),
     canonicalInput, scope: input.scope, canonicalProjection, projection: projected,
-    decision: { cohortVersion: { accepted: [] }, localRegion: ownSendPresentation(input.scope, [], snapshot.rows, liveTail, projected, snapshot.placement, snapshot.ownerPlacement) },
+    decision: { cohortVersion: { accepted: [] }, localRegion: ownSendPresentation([], snapshot.rows, liveTail, projected, snapshot.placement, snapshot.ownerPlacement) },
     coverage: snapshot.ownerPlacement ? (snapshot.placement ? 'complete' : 'unavailable') : current && workAtTail ? 'complete' : 'unavailable' };
 }

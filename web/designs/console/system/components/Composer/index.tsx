@@ -7,23 +7,11 @@ import { Button } from "../Button";
 import { TooltipBubble, useTooltip } from "../Tooltip";
 import { type Control, type ControlState, READY, UNAVAILABLE } from "../../connection-status";
 
-export function Composer(props: { label: string; placeholder: string; feedback?: string; feedbackDetail?: string; feedbackActions?: ComponentChildren; shortcutHint?: string; sendLabel: string; /** Send as its owner decides it: running, unavailable (the connection named) or a reason (Studio issues 603, 624). */ send: Control; emptyReason?: string; hasContent?: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; disabledInput?: boolean; onSend?: (text: string, onReserved?: () => void) => Promise<boolean> }) {
-  const [, renderDraft] = useState(0);
-  const drafts = useRef(new Map<string | undefined, string>());
-  const textarea = useRef<HTMLTextAreaElement>(null);
-  const generation = useRef(0);
-  const latestScope = useRef(props.draftScope);
-  if (latestScope.current !== props.draftScope) latestScope.current = props.draftScope;
-  const text = props.controlledDraft?.text ?? drafts.current.get(props.draftScope) ?? "";
-  const updateDraft = (value: string) => {
-    if (props.controlledDraft) { props.controlledDraft.update(value); return; }
-    const scope = props.draftScope;
-    if ((drafts.current.get(scope) ?? "") === value) return;
-    drafts.current.delete(scope);
-    if (value !== "") drafts.current.set(scope, value);
-    if (drafts.current.size > 16) drafts.current.delete(drafts.current.keys().next().value);
-    renderDraft(++generation.current);
-  };
+export function Composer(props: { label: string; placeholder: string; feedback?: string; feedbackDetail?: string; feedbackActions?: ComponentChildren; shortcutHint?: string; sendLabel: string; /** Send as its owner decides it: running, unavailable (the connection named) or a reason (Studio issues 603, 624). */ send: Control; emptyReason?: string; hasContent?: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; disabledInput?: boolean; onSend?: (text: string) => Promise<boolean> }) {
+  // The draft lives in the page's one store (`PageDrafts`); the Composer keeps no copy. Typing stays open while a send
+  // is open; only a draft whose files or path are being sent is read-only (Studio issue 618).
+  const text = props.controlledDraft?.text ?? "";
+  const updateDraft = (value: string) => props.controlledDraft?.update(value);
   const status = props.draftStatus?.(text);
   const feedback = status?.feedback ?? props.feedback;
   // The start-slot text's detail (a failed send's diagnostic) opens in the shared Tooltip; draft admission text has none.
@@ -36,33 +24,14 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
   const decideSend = (text: string, draft = props.draftStatus?.(text)): Control | undefined => props.send.state.kind !== "ready" || props.send.reason ? props.send
     : draft?.blocked ? words(draft.feedback) : !text.trim() && !props.hasContent ? words(props.emptyReason) : undefined;
   const blocked = decideSend(text, status);
-  const submitting = useRef(false);
-  const submit = async () => {
-    const submittedScope = props.draftScope;
-    const submittedText = props.controlledDraft?.read() ?? drafts.current.get(submittedScope) ?? "";
-    if (!props.onSend || submitting.current || decideSend(submittedText)) return;
-    const clearOriginal = () => {
-      if (props.controlledDraft) return;
-      if (drafts.current.get(submittedScope) !== submittedText) return;
-      drafts.current.delete(submittedScope);
-      renderDraft(++generation.current);
-      if (latestScope.current === submittedScope && textarea.current) textarea.current.value = "";
-    };
-    submitting.current = true;
-    let notifying = true, reserved = false;
-    try {
-      const result = props.onSend(submittedText, () => {
-        if (!notifying || reserved) return;
-        reserved = true;
-        clearOriginal();
-      });
-      notifying = false;
-      if (await result) clearOriginal();
-    }
-    finally { notifying = false; submitting.current = false; }
+  // Whether a send is open is the model's rule alone; the Composer keeps no latch of its own (Studio issue 618).
+  const submit = () => {
+    const submittedText = props.controlledDraft?.read() ?? "";
+    if (!props.onSend || decideSend(submittedText)) return;
+    void props.onSend(submittedText);
   };
   const send = <Button tooltipSlot icon label={props.sendLabel} actionTooltip={props.shortcutHint ?? props.sendLabel} describeActionTooltip={!!props.shortcutHint}
-    {...blocked} variant="primary" onClick={() => void submit()}>
+    {...blocked} variant="primary" onClick={submit}>
     <Icon role="composer.send" />
   </Button>;
   return (
@@ -70,8 +39,7 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
       {props.attachments}
       <textarea
         disabled={props.disabledInput}
-        readOnly={props.controlledDraft && (props.send.state.kind === "running" || props.controlledDraft.readonly)}
-        ref={textarea}
+        readOnly={props.controlledDraft?.readonly}
         id="composer"
         aria-label={props.label}
         placeholder={props.placeholder}
@@ -82,7 +50,7 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
         onKeyDown={(e) => {
           if (composerAction(e) === "send") {
             e.preventDefault();
-            void submit();
+            submit();
           }
         }}
       />

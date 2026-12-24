@@ -358,7 +358,8 @@ export async function settle(t: FakeTransport, db: FakeOwnerDb): Promise<void> {
     }
     for (const c of todo) {
       db.answered.add(c.id);
-      if (["message.send", "thread.fork", "thread.rewind"].includes(c.command)) t.announce(c.id, `owner-op:${c.id}`);
+      // Core announces an ID only for a call that carries none; a page-made ID is the operation's ID (#618).
+      if (!c.operation_id && ["message.send", "thread.fork", "thread.rewind"].includes(c.command)) t.announce(c.id, `owner-op:${c.id}`);
       const r = db.answer(c);
       if (r.ok) t.ok(c.id, r.result);
       else t.ownerError(c.id, r.code, r.message ?? r.code, r.details);

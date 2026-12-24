@@ -4,7 +4,7 @@ import { conversationViewport, type SlotMeasurement } from "./conversationViewpo
 import type { ViewportCut } from "../../../ui-core/src/viewport-planner";
 import { Fragment, type ComponentChildren, type RefCallback } from 'preact';
 import { canonicalSavedItemKey, type WorkGroup } from "../../../ui-core/src/conversation-items";
-import type { PendingOwnMessage } from '../../../ui-core/src/model';
+import type { OwnSend } from '../../../ui-core/src/model';
 import type { PositionedOwnSendRow } from '../../../ui-core/src/own-send-presentation';
 
 /** Internal normalized presentation input, not a Core wire DTO or a body proof. */
@@ -37,7 +37,7 @@ interface Props<Group extends WorkGroup> {
   renderItem: (item: ConversationItem) => ComponentChildren;
   renderBefore?: (item: ConversationItem) => ComponentChildren;
   trailing?: ComponentChildren;
-  localRegion?: { readonly kind: "unqualified"; readonly tailRows: readonly PositionedOwnSendRow[]; readonly renderRow: (row: PendingOwnMessage | Extract<PositionedOwnSendRow, { kind: "live" }>) => ComponentChildren };
+  localRegion?: { readonly kind: "unqualified"; readonly tailRows: readonly PositionedOwnSendRow[]; readonly renderRow: (row: OwnSend | Extract<PositionedOwnSendRow, { kind: "live" }>) => ComponentChildren };
   paintsBranchMark?: (item: ConversationItem) => boolean;
   isItemAbsent?: (item: ConversationItem) => boolean;
   isItemHidden?: (item: ConversationItem) => boolean;

@@ -29,7 +29,7 @@ import { ImageThumbnail } from "../system/components/Composer";
 import { RetainedImage } from "../system/components/RetainedImage";
 import { ImageViewerHost, ImageViewerOpener } from "../system/components/ImageViewer";
 import { ConversationImageViewer } from "./ConversationImageViewer";
-import { ConversationComposer, UnconfirmedSendActions } from "./ConversationComposer";
+import { ConversationComposer, unconfirmedSendActions } from "./ConversationComposer";
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
 import type { OutputState } from "../../../ui-core/src/shell-activity";
 import { useClockText } from "./clock-display";
@@ -372,10 +372,10 @@ function outputLimitNoticeFacts(live: AttemptOutputLimit | null | undefined, sav
 }
 
 function OwnSendContent({model,snapshot,plan,trailing,openThreadSettings}: {model:AppModel;snapshot:WindowAcceptedSnapshot;plan:ConversationDisplayPlan;trailing?:ComponentChildren;openThreadSettings?:OpenThreadSettings}) {
-  const renderLocal=(message:import("../../../ui-core/src/model").PendingOwnMessage | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow,{kind:"live"}>)=> { if ("kind" in message) { const fact = outputLimitNoticeFacts(message.outputLimit); return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null; } return <aside data-pending-own-message={message.operationId} data-pending-phase={message.phase} data-canonical-queued={message.messageId} tabIndex={-1}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.phase === "sending" || message.phase === "accepted" ? "composer.pending.waiting" : `composer.pending.${message.phase}`)} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
+  const renderLocal=(message:import("../../../ui-core/src/model").OwnSend | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow,{kind:"live"}>)=> { if ("item" in message) { const fact = outputLimitNoticeFacts(message.outputLimit); return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null; } return <aside data-pending-own-message={message.operationId} data-send-state={message.state} data-canonical-queued={message.messageId} tabIndex={-1}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.state === "unconfirmed" ? "composer.pending.unconfirmed" : message.state === "refused" ? "composer.pending.failed" : "composer.pending.waiting")} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
     {message.heldAtAcceptance ? <div class="caption muted"><OwnerDiagnostic t={model.t.value} code="held" message={model.t.value("diagnostic.heldAtAcceptance")} hint={message.heldAtAcceptance.hint} operationId={message.heldAtAcceptance.operationId} /></div> : null}
     <QueuedCancel model={model} id={message.messageId} />
-    {message.phase==="failed"?<><Button variant="retry" reason={!model.canResend(message) ? model.t.value("composer.retryUnavailable") : undefined} reasonSlot onClick={()=>void model.resend(message)}>{model.t.value("action.retry")}</Button></>:null}</aside>; };
+    {message.state==="refused"?<><Button variant="ghost" reason={!model.canResend(message) ? model.t.value("composer.retryUnavailable") : undefined} reasonSlot onClick={()=>void model.resend(message)}>{model.t.value("composer.retry")}</Button><Button variant="ghost" onClick={()=>model.discardSend(message)}>{model.t.value("composer.discard")}</Button></>:null}</aside>; };
   return <SavedConversationItems model={model} displayPlan={plan} nodes={snapshot.rows} snapshot={snapshot}
     localRegion={plan.localRegion.tailRows.length?{kind:"unqualified",tailRows:plan.localRegion.tailRows,renderRow:renderLocal}:undefined}
     trailing={trailing} openThreadSettings={openThreadSettings}/>;
@@ -419,8 +419,9 @@ export function ConversationStatus({ model, openWork }: { model: AppModel; openW
 }
 
 function ConversationHeld({ model, openWork }: { model: AppModel; openWork: () => void }) {
+  const record = model.ownSendIn(model.selectedId.value);
   return <ConversationHeldView t={model.t.value} lang={model.lang.value} work={model.work.value} open={openWork}
-    send={ownSendRow(model.pendingOwnMessage.value, model.selectedId.value)} unconfirmedActions={<UnconfirmedSendActions model={model} />} />;
+    send={ownSendRow(record, model.selectedId.value)} unconfirmedActions={record?.state === "unconfirmed" ? unconfirmedSendActions(model, record) : undefined} />;
 }
 
 type RunStopTarget = { runId: string; opener: HTMLElement };
@@ -1113,7 +1114,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   if (detail.kind === "message") {
     const row = model.work.value.pending.find(item => item.id === detail.id);
     const action = row ? panelCancel(model, row.id) : undefined;
-    const heldAtAcceptance = model.acceptedOwnMessages.value.find(own => own.messageId === detail.id)?.heldAtAcceptance;
+    const heldAtAcceptance = model.acceptedSends.value.find(own => own.messageId === detail.id)?.heldAtAcceptance;
     return <PendingDetail t={t} back={back} row={row} body={detailBody} action={action} operation={operation} heldAtAcceptance={heldAtAcceptance} />;
   }
   if (detail.kind === "artifact") return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}</div><ArtifactDetail model={model} platform={artifactPlatform} /></div>;

@@ -26,7 +26,7 @@ export interface ConversationDisplayPlanEntry {
   readonly work?: CapturedWorkElement;
   readonly lifetime: DisplayLifetime;
 }
-export interface DisplayCohortVersion { readonly accepted: readonly { readonly operationId: string; readonly phase: string; readonly messageId?: string }[]; readonly pending?: { readonly operationId: string; readonly phase: string }; }
+export interface DisplayCohortVersion { readonly accepted: readonly { readonly operationId: string; readonly state: string; readonly messageId?: string }[]; readonly pending?: { readonly operationId: string; readonly state: string }; }
 export interface OwnUserDecision { readonly cohortVersion: DisplayCohortVersion; readonly localRegion: OwnSendLocalRegion; }
 
 export interface AcceptedWorkGroup extends WorkGroup {
@@ -69,7 +69,7 @@ export interface AcceptedPublicationInput {
 }
 
 export function conversationCohortKey(version: DisplayCohortVersion): string {
-  return [...version.accepted.map(row => `${row.operationId}:${row.phase}:${row.messageId ?? ''}`), version.pending ? `pending:${version.pending.operationId}:${version.pending.phase}` : 'pending:none'].join('|');
+  return [...version.accepted.map(row => `${row.operationId}:${row.state}:${row.messageId ?? ''}`), version.pending ? `pending:${version.pending.operationId}:${version.pending.state}` : 'pending:none'].join('|');
 }
 
 /** Replies a plan places: the owner's writing reply, or (without owner placement) the live tail's unsaved attempts. */
