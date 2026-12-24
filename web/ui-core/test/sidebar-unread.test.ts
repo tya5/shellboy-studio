@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { seedUnreadMarkers, isUnread, markUnread, UNREAD_LIMIT } from "../src/sidebar-unread";
+import { seedUnreadMarkers, isUnread, markUnread, readUnreadRecords, UNREAD_LIMIT } from "../src/sidebar-unread";
 
 const old = { node_id: "old", at: "2026-01-01T00:00:00Z" };
 const next = { node_id: "next", at: "2026-01-02T00:00:00Z" };
@@ -42,4 +42,16 @@ it("reseeds evicted Threads as read without reviving an old marker", () => {
   expect(records.at(-1)).toEqual({ thread: "gone", node: "next", manual: false });
   expect(isUnread(records.at(-1), next)).toBe(false);
   expect(seedUnreadMarkers(records, [{ thread_id: "gone", last_end_message: old }])).toBe(records);
+});
+
+// Studio issue 610: seeding and automatic reads push out the oldest automatic markers, never a hand-set one.
+it("keeps every marker the person set by hand when the store is full", () => {
+  let records = markUnread([], "mine", old, true);
+  for (let i = 1; i < UNREAD_LIMIT; i++) records = markUnread(records, `t-${i}`, old, false);
+  records = seedUnreadMarkers(records, [{ thread_id: "new", last_end_message: old }]);
+  expect(records).toHaveLength(UNREAD_LIMIT);
+  expect(records[0]).toEqual({ thread: "mine", node: "old", manual: true });
+  expect(records.some(r => r.thread === "t-1")).toBe(false);
+  const stored = [...records, { thread: "also-mine", node: "old", manual: true }];
+  expect(readUnreadRecords(stored).filter(r => r.manual).map(r => r.thread)).toEqual(["mine", "also-mine"]);
 });

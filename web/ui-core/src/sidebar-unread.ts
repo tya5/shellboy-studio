@@ -17,11 +17,17 @@ export function isUnread(seen: UnreadRecord | undefined, end: End): boolean {
   return !!(seen && end?.node_id && (seen.manual || end.node_id !== seen.node));
 }
 
+/** The store's bound (Studio issue 610): the oldest automatic markers go first; a marker the person set by hand is never dropped. */
+function bounded(records: UnreadRecord[]): UnreadRecord[] {
+  let excess = records.length - UNREAD_LIMIT;
+  return excess > 0 ? records.filter((item) => item.manual || excess-- <= 0) : records;
+}
+
 export function markUnread(records: UnreadRecord[], thread: string, end: End, manual: boolean): UnreadRecord[] {
   const next = marker(thread, end, manual);
   const old = records.find((item) => item.thread === thread);
   if (old && old.node === next.node && old.manual === next.manual) return records;
-  return [...records.filter((item) => item.thread !== thread), next].slice(-UNREAD_LIMIT);
+  return bounded([...records.filter((item) => item.thread !== thread), next]);
 }
 
 /** Seed missing entries in the same bounded store as explicit and automatic reads. */
@@ -33,17 +39,17 @@ export function seedUnreadMarkers(records: UnreadRecord[], rows: readonly Pick<T
     known.add(row.thread_id);
     added.push(marker(row.thread_id, row.last_end_message, false));
   }
-  return added.length ? [...records, ...added].slice(-UNREAD_LIMIT) : records;
+  return added.length ? bounded([...records, ...added]) : records;
 }
 
 export function readUnreadRecords(value: unknown): UnreadRecord[] {
   if (!Array.isArray(value)) return [];
   const records = new Map<string, UnreadRecord>();
-  for (const record of value.slice(-UNREAD_LIMIT)) {
+  for (const record of value) {
     if (!record || typeof record.thread !== "string" || !record.thread || record.thread.length > 256
       || (record.node !== null && (typeof record.node !== "string" || record.node.length > 256))
       || typeof record.manual !== "boolean") continue;
     records.set(record.thread, { thread: record.thread, node: record.node, manual: record.manual });
   }
-  return [...records.values()];
+  return bounded([...records.values()]);
 }
