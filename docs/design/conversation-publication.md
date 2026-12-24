@@ -215,10 +215,13 @@ not require the current instance. While the send is open its draft is read-only.
 Each connection to an owner of the same directory asks for its receipt once: accepted
 ends the send and the draft leaves; refused ends it and the draft is editable; no
 receipt, pending or expired, a failed question or a lost link leave it Unconfirmed
-with Check outcome and Discard, and the next connection asks again. Discard drops
-the draft too only while the instance the send went to is the one connected;
-otherwise it drops only the send and the draft is editable again (a path message
-step goes back to refused). An attach step whose ID an ended instance minted and
+with Check outcome and Discard, and the next connection asks again. The instance a
+send went to is the one its operation ID was first sent to; a replay of that ID does
+not change it, and Retry with the ID is offered only while that instance is the one
+connected, since Core refuses the ID once it has ended. Discard drops the draft too
+only while that instance is the one connected; otherwise it drops only the send and
+the draft is editable again (a path message step goes back to refused). A failed send
+names its Thread and shows only in that Thread's composer. An attach step whose ID an ended instance minted and
 for which Core holds no receipt (`operation_epoch_stale`) is refused, and the next
 Send takes a new ID. The held row reads the open send from `pendingOwnMessage`, its
 one owner, so visiting another Thread changes nothing about it. Which owner a

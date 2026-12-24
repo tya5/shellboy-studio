@@ -66,7 +66,8 @@ export type ConnectionView = import("../../data/src").OwnerAvailability;
 export type SendState =
   | { kind: "idle" }
   | { kind: "sending" }
-  | { kind: "failed"; message: string; configuration?: boolean; diagnostic?: { code?: string; hint?: string; operationId?: string } };
+  /** `threadId`: the Thread whose send it was; only its composer shows it (#613). */
+  | { kind: "failed"; threadId: string; message: string; configuration?: boolean; diagnostic?: { code?: string; hint?: string; operationId?: string } };
 
 export type { RightPanelTab, RightPanelTarget, RightPanelDetail } from "./right-panel";
 type PanelAction = { kind: "cancel"; target: "pending" | "reply" } | { kind: "answer"; side?: ReplySide };
@@ -1337,7 +1338,7 @@ export class AppModel {
     if (this.pendingOwnMessage.peek() !== pending) return false;
     const draft = this.draftSubmission?.operationId === pending.operationId ? this.draftSubmission : undefined;
     if (!receipt.ok) {
-      if (receipt.error.kind === "not_applied") this.refuseDraftMessage(pending, { kind: "failed", message: receipt.error.message });
+      if (receipt.error.kind === "not_applied") this.refuseDraftMessage(pending, { kind: "failed", threadId: pending.threadId, message: receipt.error.message });
       return false;
     }
     if (!current?.() && !draft) return this.discardUnconfirmed();
@@ -1349,7 +1350,10 @@ export class AppModel {
   canReplayPathSend(pending = this.pendingOwnMessage.value): boolean {
     const target = this.composerTarget();
     const path = this.pageDrafts.get(target).pathAttachment;
+    // Only the instance that minted its ID can take it again; after that instance has ended Core refuses the ID (#613).
+    const owner = this.source.owner.value, draft = this.draftSubmission;
     return !!target && !!pending && this.pendingOwnMessage.value === pending && pending.phase === "unconfirmed"
+      && draft?.operationId === pending.operationId && owner.state === "connected" && owner.info.instance_id === draft.instance
       && target.thread === pending.threadId && path?.key === pending.operationId
       && path.message.kind === "uncertain" && path.message.payload.command === "message.send";
   }
@@ -1506,7 +1510,8 @@ export class AppModel {
     if ((pathAttachment && !owner.info.operation_epoch) || ((pathAttachment || withImages) && !instance)) { this.releaseOwnSends([operationId]); return false; }
     const nextStepId = () => `${owner.info.operation_epoch}:${this.ops.localMutationKey()}`;
     this.ownSendCurrent = current;
-    if (draftTarget && (withImages || pathAttachment)) this.draftSubmission = { operationId, target: draftTarget, instance };
+    // A replay of the same operation keeps the instance its ID was first sent to (#613).
+    if (draftTarget && (withImages || pathAttachment) && this.draftSubmission?.operationId !== operationId) this.draftSubmission = { operationId, target: draftTarget, instance };
     const resumeRecovery = old ? old.resumeRecovery : route.view === "conversation" && this.recovery.peek() ? true : undefined;
     this.pendingOwnMessage.value = {threadId,scope,operationId,text,resumeRecovery,receiptId:old?.phase === "failed" ? old.receiptId : undefined,phase:"sending",...(withImages ? { attachmentDraftSend: true } : { plainMessageSend: true }),clientOrdinal:old?.clientOrdinal ?? this.nextTailOrdinal()};
     this.sendState.value = { kind: "sending" };
@@ -1518,7 +1523,7 @@ export class AppModel {
     if(!current()||this.source.owner.peek().state!=="connected"||!originalPlainOperation||this.pendingOwnMessage.peek()!==originalPlainOperation||this.sendState.peek().kind!=="sending"){
       if(this.pendingOwnMessage.peek()===originalPlainOperation){
         this.pendingOwnMessage.value={...originalPlainOperation!,phase:"failed"};
-        this.sendState.value={kind:"failed",message:"Send reservation is no longer current"};
+        this.sendState.value={kind:"failed",threadId,message:"Send reservation is no longer current"};
       }
       return false;
     }
@@ -1556,7 +1561,7 @@ export class AppModel {
         // attachment that still waits for its message, so the step is refused and the next Send takes a new ID (#613).
         if (!draftOutcomeUncertain(attached.error) || draftStepExpired(attached.error)) this.pageDrafts.settleAttachment(draftTarget, operationId, step.id, "refused");
         resetReservation();
-        if (current()) this.sendState.value = { kind: "failed", message: errorMessage(attached.error) };
+        if (current()) this.sendState.value = { kind: "failed", threadId, message: errorMessage(attached.error) };
         return false;
       }
       this.pageDrafts.settleAttachment(draftTarget, operationId, step.id, "confirmed");
@@ -1590,7 +1595,7 @@ export class AppModel {
       this.sendState.value = { kind: "idle" };
       return false;
     }
-    const failure: SendState = { kind: "failed", message: errorMessage(out.error), diagnostic: { ...(out.error.kind === "owner" ? { code: out.error.code, hint: out.error.hint } : out.error.kind === "bridge" ? { code: out.error.code } : {}), operationId: out.ownerOperationId }, ...(out.error.kind === "owner" && needsConnectionSetup(out.error.code, out.error.details) ? { configuration: true } : {}) };
+    const failure: SendState = { kind: "failed", threadId, message: errorMessage(out.error), diagnostic: { ...(out.error.kind === "owner" ? { code: out.error.code, hint: out.error.hint } : out.error.kind === "bridge" ? { code: out.error.code } : {}), operationId: out.ownerOperationId }, ...(out.error.kind === "owner" && needsConnectionSetup(out.error.code, out.error.details) ? { configuration: true } : {}) };
     if (!uncertain && (withImages || pathAttachment)) {
       this.refuseDraftMessage(originalPlainOperation, current() ? failure : { kind: "idle" });
       return false;
