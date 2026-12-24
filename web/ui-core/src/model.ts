@@ -165,20 +165,21 @@ function retainedReceivedAskBytes(key: string, row: RetainedReceivedAsk): number
 }
 
 export class AppModel {
-  // Browser page memory only; cases scoped by exact Core instance and Thread.
+  // Browser page memory only; a draft belongs to its Thread in the connected data directory (#613).
   readonly pageDrafts = new PageDrafts();
-  private draftOwner?: string;
+  /** The last connected owner the drafts were made for: a new instance rebinds them, another directory resets them. */
+  private draftOwner?: { instance: string; directory: string | undefined };
   private draftSubmission?: { operationId: string; target: DraftTarget };
   composerTarget(): DraftTarget | undefined {
     const owner = this.source.owner.value, thread = this.handle.value?.threadId;
-    const instance = owner.state === "connected" ? owner.info.instance_id : this.draftOwner;
-    return thread && instance ? { thread, instance } : undefined;
+    const known = owner.state === "connected" && !!owner.info.instance_id || !!this.draftOwner;
+    return thread && known ? { thread } : undefined;
   }
   sendComposer(target: DraftTarget, text: string): Promise<boolean> {
     const current = this.composerTarget();
     const draft = this.pageDrafts.get(target);
     const message = draftMessageText(draft);
-    if (current?.instance !== target.instance || current.thread !== target.thread || draft.text !== text || !draftHasContent(draft)) return Promise.resolve(false);
+    if (current?.thread !== target.thread || draft.text !== text || !draftHasContent(draft)) return Promise.resolve(false);
     return this.deliver(target.thread, message, draft.pathAttachment?.key, undefined, target);
   }
 
@@ -601,12 +602,14 @@ export class AppModel {
     this.observeReceivedAsks();
     this.disposers.push(effect(() => {
       this.route.value; this.handle.value;
-      const owner = this.source.owner.value;
-      if (owner.state === "connected" && owner.info.instance_id && this.draftOwner !== owner.info.instance_id) {
-        const switched = this.draftOwner !== undefined;
-        this.draftOwner = owner.info.instance_id;
-        if (switched) this.pageDrafts.reset();
-        if (switched && this.draftSubmission) {
+      const owner = this.source.owner.value, directory = this.source.ownerDataDir.value;
+      if (owner.state === "connected" && owner.info.instance_id && this.draftOwner?.instance !== owner.info.instance_id) {
+        // A restart keeps the person's drafts and lets an in-flight send settle; another directory is other Threads (#613).
+        const moved = this.draftOwner !== undefined && this.draftOwner.directory !== directory;
+        if (this.draftOwner && !moved) this.pageDrafts.rebind();
+        this.draftOwner = { instance: owner.info.instance_id, directory };
+        if (moved) this.pageDrafts.reset();
+        if (moved && this.draftSubmission) {
           this.draftSubmission = undefined;
           this.releaseOwnSends();
           this.pendingOwnMessage.value = undefined;
@@ -1292,10 +1295,8 @@ export class AppModel {
 
   private refuseDraftMessage(pending: PendingOwnMessage, failure: SendState): boolean {
     const draft = this.draftSubmission;
-    const owner = this.source.owner.peek();
-    const instance = owner.state === "connected" ? owner.info.instance_id : this.draftOwner;
     if (this.pendingOwnMessage.peek() !== pending || !draft || draft.operationId !== pending.operationId
-      || draft.target.instance !== instance || draft.target.thread !== pending.threadId) return false;
+      || draft.target.thread !== pending.threadId) return false;
     const path = this.pageDrafts.get(draft.target).pathAttachment;
     if (path) {
       if (path.key !== pending.operationId || !pending.receiptId || path.message.kind !== "uncertain"
@@ -1478,7 +1479,8 @@ export class AppModel {
     };
     const pathAttachment = draftTarget ? this.pageDrafts.get(draftTarget).pathAttachment : undefined;
     const withImages = draftTarget && this.pageDrafts.get(draftTarget).images.length > 0 ? draftTarget : undefined;
-    if (pathAttachment && !owner.info.operation_epoch) { this.releaseOwnSends([operationId]); return false; }
+    const instance = owner.info.instance_id ?? "";
+    if ((pathAttachment && !owner.info.operation_epoch) || ((pathAttachment || withImages) && !instance)) { this.releaseOwnSends([operationId]); return false; }
     const nextStepId = () => `${owner.info.operation_epoch}:${this.ops.localMutationKey()}`;
     this.ownSendCurrent = current;
     if (draftTarget && (withImages || pathAttachment)) this.draftSubmission = { operationId, target: draftTarget };
@@ -1516,7 +1518,7 @@ export class AppModel {
       this.pendingOwnMessage.value = undefined;
       this.sendState.value = { kind: "idle" };
     };
-    const selected = pathAttachment && draftTarget ? { selectedInstance: draftTarget.instance, canSend: dispatchCurrent, onSent() {} } : undefined;
+    const selected = pathAttachment && draftTarget ? { selectedInstance: instance, canSend: dispatchCurrent, onSent() {} } : undefined;
     if (!dispatchCurrent()) { resetReservation(); return false; }
     if (pathAttachment && draftTarget && selected && pathAttachment.attachment.kind !== "confirmed") {
       const step = pathAttachment.attachment.kind === "uncertain" ? pathAttachment.attachment : {
@@ -1536,7 +1538,7 @@ export class AppModel {
       if (!dispatchCurrent()) { resetReservation(); return false; }
     }
     const frozenMessage = pathAttachment?.message.kind === "uncertain" ? pathAttachment.message : undefined;
-    const snapshot = !frozenMessage && withImages ? await this.pageDrafts.prepare(withImages, dispatchCurrent, this.ops) : undefined;
+    const snapshot = !frozenMessage && withImages ? await this.pageDrafts.prepare(withImages, instance, dispatchCurrent, this.ops) : undefined;
     if ((!frozenMessage && withImages && !snapshot) || !dispatchCurrent()) { resetReservation(); return false; }
     const payload: DraftMessagePayload = frozenMessage?.payload ?? (snapshot
       ? { command: "draft.submit", thread: threadId, draft: snapshot }
@@ -1547,7 +1549,7 @@ export class AppModel {
       announce(messageOperation);
     }
     const out: Outcome<MessageAccepted> = payload.command === "draft.submit" && withImages
-      ? await this.ops.submitAttachmentDraft(payload.thread, withImages.instance, payload.draft, dispatchCurrent, announce, messageOperation)
+      ? await this.ops.submitAttachmentDraft(payload.thread, instance, payload.draft, dispatchCurrent, announce, messageOperation)
       : payload.command === "message.send" ? await this.ops.messageSend(payload.args, messageOperation, announce, selected)
       : { ok: false, error: { kind: "not_applied", message: "Image draft is no longer available" } };
     if (!originalPlainOperation || this.pendingOwnMessage.peek() !== originalPlainOperation) return false;

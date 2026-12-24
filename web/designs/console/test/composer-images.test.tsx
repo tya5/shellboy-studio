@@ -229,22 +229,104 @@ it("settles a lost submit from its receipt and leaves the opaque saved row unsca
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
-it("clears text and image drafts together on a Core instance change", async () => {
-  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
-  const host = document.createElement("div");
-  document.body.append(host);
+// Synthetic owner answers for draft uploads from any instance; each new upload gets its own managed ID.
+function anyInstanceUploads({ db }: Fixture) {
+  let serial = 0;
+  const files = new Set<string>();
+  const original = db.answer.bind(db);
+  db.answer = call => {
+    if (call.command !== "draft.image") return original(call);
+    const { action } = call.args as DraftUpload;
+    if (action.type === "begin") {
+      const upload_id = `upload-${++serial}`;
+      if (action.filename !== undefined) files.add(upload_id);
+      return { ok: true, result: { type: "begun", upload_id } };
+    }
+    if (action.type === "append") return { ok: true, result: { type: "appended", received_bytes: action.offset! + atob(action.base64!).length } };
+    return { ok: true, result: { type: "committed", attachment: { id: `managed-${action.upload_id}`, ...(files.has(action.upload_id!) ? { kind: "file" } : {}) } } };
+  };
+}
+const ownerHello = (instance: string, data_dir: string) => ({ t: "hello" as const, enrolled_owner: null, bridge_version: "0.0.1", desktop: true, data_dir,
+  owner: { state: "connected" as const, info: { protocol_version: 5, instance_id: instance, capabilities: ["history.window"] } } });
+const textFile = () => new File(["plain notes"], "notes.txt", { type: "text/plain" });
+
+// #613: a draft is the person's work for its Thread; only another data directory is other Threads.
+it.each([
+  ["a lost connection", "i1", "/temp/owner-a", true],
+  ["a new Core instance of the same directory", "i2", "/temp/owner-a", true],
+  ["another data directory", "i2", "/temp/owner-b", false],
+] as const)("keeps the typed text, a staged image and a chosen file over %s", async (_, instance, directory, kept) => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
+  const { model, data, t, db } = f;
+  anyInstanceUploads(f);
+  respondAsOwner(t, db, () => true);
+  const host = document.body.appendChild(document.createElement("div"));
   try {
     act(() => render(<ConversationComposer model={model} allowImages />, host));
-    act(() => { pick(host, [png("old.png")]); enter(host, "Old owner draft"); });
-    expect(host.querySelector('img[alt="old.png"]')).not.toBeNull();
-    expect(host.querySelector("textarea")!.value).toBe("Old owner draft");
-    await act(async () => {
-      t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", desktop: true, owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["history.window"] } } });
-      await settle(t, db);
-    });
+    act(() => { pick(host, [png("staged.png"), textFile()]); enter(host, "Typed before the restart"); });
+    // The first Send registers both attachments with i1 and is refused, so they are bound to that instance.
+    const sendDraft = vi.spyOn(model, "sendComposer");
+    const refused = t.request("draft.submit", leadSubmit);
+    act(() => button(host, "Send").click());
+    const first = await refused;
+    await act(async () => { t.ownerError(first.id, "invalid_argument", "Refused before the restart"); await sendDraft.mock.results[0]!.value; });
+    expect(host.textContent).toContain("Attached");
+    await act(async () => { t.drop(); t.open(); t.push(ownerHello(instance, directory)); await settle(t, db); });
 
-    expect(host.querySelector("textarea")!.value).toBe("");
-    expect(button(host, "Remove old.png")).toBeNull();
+    if (!kept) {
+      expect(host.querySelector("textarea")!.value).toBe("");
+      expect(host.querySelector('img[alt="staged.png"]')).toBeNull();
+      expect(host.textContent).not.toContain("notes.txt");
+      return;
+    }
+    expect(host.querySelector("textarea")!.value).toBe("Typed before the restart");
+    expect(host.querySelector('img[alt="staged.png"]')).not.toBeNull();
+    expect(host.textContent).toContain("notes.txt");
+    // Attachments the answering instance never received are not shown as already attached.
+    expect(host.textContent?.includes("Attached")).toBe(instance === "i1");
+    const begins = t.calls("draft.image").length;
+    const submit = t.request("draft.submit", call => call.selected_instance === instance);
+    act(() => button(host, "Send").click());
+    const second = await submit;
+    const uploaded = t.calls("draft.image").slice(begins).map(call => call.args as DraftUpload);
+    expect(uploaded.every(args => args.instance_id === instance)).toBe(true);
+    const attachments = (second.args as DraftSubmit).draft.attachments.map(row => row.id);
+    if (instance === "i1") expect(attachments).toEqual(["managed-upload-1", "managed-upload-2"]);
+    else expect(attachments).toEqual(["managed-upload-3", "managed-upload-4"]);
+    expect((second.args as DraftSubmit).draft.text.startsWith("Typed before the restart")).toBe(true);
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
+});
+
+it.each(["upload", "submit"] as const)("keeps the draft in the composer when its %s is in flight over a Core restart", async step => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, configure(db) { db.history.lead = []; } });
+  const { model, data, t, db } = f;
+  anyInstanceUploads(f);
+  respondAsOwner(t, db, () => true);
+  const host = document.body.appendChild(document.createElement("div"));
+  try {
+    act(() => render(<Conversation model={model} panelCollapsed />, host));
+    act(() => { pick(host, [png("staged.png"), textFile()]); enter(host, "Sent over the restart"); });
+    const sendDraft = vi.spyOn(model, "sendComposer");
+    const held = step === "upload"
+      ? t.request("draft.image", call => (call.args as DraftUpload).action.type === "commit")
+      : t.request("draft.submit", leadSubmit);
+    act(() => button(host, "Send").click());
+    const call = await held;
+    if (step === "submit") act(() => t.announce(call.id, "submit-before-restart"));
+    await act(async () => { t.drop(); await sendDraft.mock.results[0]!.value; });
+    await act(async () => { t.open(); t.push(ownerHello("i2", "/temp/owner-a")); await settle(t, db); });
+    expect(host.querySelector("textarea")!.value).toBe("Sent over the restart");
+    expect(host.querySelector('img[alt="staged.png"]')).not.toBeNull();
+    expect(host.textContent).toContain("notes.txt");
+    expect(host.textContent).not.toContain("Attached");
+    if (step === "submit") {
+      // The old instance's receipt settles it as before (#613 leaves that unchanged); the draft waits in the composer.
+      expect(model.pendingOwnMessage.peek()).toMatchObject({ phase: "unconfirmed", receiptId: "submit-before-restart" });
+      return;
+    }
+    const submit = t.request("draft.submit", next => next.selected_instance === "i2");
+    act(() => button(host, "Send").click());
+    expect((await submit).args).toMatchObject({ thread_id: "lead", draft: { text: expect.stringMatching(/^Sent over the restart/) } });
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
@@ -620,7 +702,7 @@ it("settles a held mixed device and Core-machine draft after switching Threads",
   try {
     await selectThread(model, "lead", leadNode);
     await act(async () => render(<Conversation model={model} panelCollapsed />, host));
-    act(() => model.pageDrafts.text({ instance: "i1", thread: "child" }, childSeed));
+    act(() => model.pageDrafts.text({ thread: "child" }, childSeed));
     const tr = model.t.value;
     const action = (label: string) => [...document.querySelectorAll<HTMLElement>("button,[role=menuitem]")].find(node => node.getAttribute("aria-label") === label || node.textContent?.trim() === label);
     const browsePath = vi.spyOn(model.ops, "browsePath");

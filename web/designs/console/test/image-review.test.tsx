@@ -57,7 +57,7 @@ it("reports note bounds as whole percentages of the full image", () => {
 
 function viewerModel(editable = true) {
   const pageDrafts = new PageDrafts();
-  const target = { instance: "i1", thread: "lead" };
+  const target = { thread: "lead" };
   return { model: { t: signal(t), selectedId: signal<string | undefined>("lead"), composerTarget: () => editable ? target : undefined, pageDrafts, data: { desktop: signal(true) } }, target };
 }
 
