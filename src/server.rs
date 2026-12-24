@@ -140,14 +140,14 @@ fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
             "/login-startup",
             get(login_startup_get::<O>).post(login_startup_set::<O>),
         )
-        .route(
-            "/composer-image-preview/{instance}/{thread}/{attachment}",
-            get(crate::composer_images::preview::<O>),
-        )
         .route("/location-reveal", post(crate::locations::reveal::<O>))
         .route(
             "/markdown-image/{instance}/{epoch}/{path}",
             get(crate::markdown_image::image::<O>),
+        )
+        .route(
+            "/attachment-image/{instance}/{epoch}/{thread}/{attachment}",
+            get(crate::markdown_image::attachment::<O>),
         )
         .route("/ws", get(ws_upgrade::<O>))
         .route("/rescue-ws/{session}", get(rescue_ws::<O>));

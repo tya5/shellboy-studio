@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRenderer } from "../system/components/Message/markdown";
+import { fileDestination } from "../system/components/Message/file-destination";
 
 const render = createRenderer();
 
@@ -39,6 +40,16 @@ describe("Markdown", () => {
     expect(html).toContain("<strong>Cover</strong> https://example.com");
     expect(html).not.toContain("<img");
     expect(html).not.toContain("<a ");
+  });
+  it("keeps the backslashes of a Windows drive path, which Markdown would read as escapes (Studio issue 623)", () => {
+    const local = (source: string) => /data-studio-local-image="([^"]*)"/.exec(render(source))?.[1];
+    const path = (source: string) => { const src = local(source); return src === undefined ? undefined : fileDestination(src); };
+    expect(path(String.raw`![Chart](C:\dir\_x.png)`)).toBe(String.raw`C:\dir\_x.png`);
+    expect(path(String.raw`![Chart](<C:\My Files\[1]_x.png>)`)).toBe(String.raw`C:\My Files\[1]_x.png`);
+    expect(path(String.raw`![Chart](C:/dir/a%20b.png)`)).toBe("C:/dir/a b.png");
+    // Elsewhere a backslash is still a Markdown escape.
+    expect(path(String.raw`![Chart](/work/\_x.png)`)).toBe("/work/_x.png");
+    expect(/data-studio-file="([^"]*)"/.exec(render(String.raw`[notes](C:\dir\_notes.md)`))?.[1]).toBe("C:%5Cdir%5C_notes.md");
   });
   it("retains ordinary web images and rejects hash images", () => {
     const source = "![**Cover**](https://example.com/cover.png)";

@@ -1207,23 +1207,22 @@ metadata are display-only; reading attachment bodies is outside this section.
 The pinned Core includes #327. The bridge only accepts Thread-scoped bounded
 reads; the legacy bare-array response is not accepted.
 
-### Saved image preview (Studio #521)
+### Saved image preview (Studio #521, #623)
 
 A saved image in History carries its attachment ID (Core protocol 87). The
-desktop bridge's preview reads Core's exact `attachment.list` row for that
-Thread and attachment ID, and serves the file at the row's `path` only when the
-row is a managed image with no unavailable reason. Core assigns a new attachment
-ID when a message saves the image, and keeps the file named by its managed_file
-ID (`managed/clipboard/<managed id>.<extension>`), so the attachment ID never
-names the file. The bridge still refuses any path that is not an ordinary
-`<uuid>.<extension>` file directly in the data directory's `managed/clipboard`,
-or whose bytes do not match the extension. Only this preview uses the
-attachment identity check: it compares file identity, not spelling. Core
-canonicalizes its data directory (a `\\?\` prefix on Windows), so the bridge
-resolves both its own `managed/clipboard` and the reported path with
-`std::fs::canonicalize` and requires the resolved file's parent to be the
-resolved clipboard directory. A path that does not resolve, a linked leaf, a
-`..` escape or any other folder is refused.
+bridge's `/attachment-image/{instance}/{epoch}/{thread}/{attachment}` reads
+Core's exact `attachment.list` row for that Thread and attachment ID and serves
+the file at the row's `path`, whoever attached it: an image the person sent is
+a managed file, one a model attached with `shellboy attachment add --path` is a
+file where it was. The page names only the attachment ID; the path comes from
+Core, never from the page. A row that is not an image, has an unavailable
+reason, or is absent gives no image. The file is then read by the same bounded
+read as a local Markdown image (one format table, suffix and signature, the
+same size limit, a regular file only), under the same rule for where it is
+allowed: a local owner, `local_browser` admission, and the selected owner
+instance and operation epoch before and after the read. So a paired phone on an
+allowed host sees what the desktop sees. The file is read as it is now; it may
+have changed since the model saw it.
 
 A draft attachment is different: a browser `draft.submit` carries the managed
 attachment ID Core's upload returned, and no path (Core shellboy#718, Studio

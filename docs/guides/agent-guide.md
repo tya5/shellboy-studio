@@ -258,4 +258,6 @@ Write a PNG, JPEG, GIF, or WebP file, then include its path in Markdown, for exa
 ![Build graph](./build-graph.png)
 ```
 
-A relative path uses the saved message working directory when present, otherwise the selected Thread's current working directory. Local images are available only with a local Core and are limited to 8 MiB per file. If a local image cannot be shown, Studio offers its path through the normal Markdown file link action. Do not use SVG or `file:` URLs. For an already published image, use its HTTPS URL; the person's Appearance preference controls whether their browser loads it directly or only offers a link.
+A relative path uses the saved message working directory when present, otherwise the selected Thread's current working directory. Write a path with spaces inside angle brackets, for example `![Chart](<C:\My Files\chart.png>)`. Local images are available only with a local Core and are limited to 8 MiB per file. If a local image cannot be shown, Studio offers its path through the normal Markdown file link action. Do not use SVG or `file:` URLs. For an already published image, use its HTTPS URL; the person's Appearance preference controls whether their browser loads it directly or only offers a link.
+
+An image you attach with `shellboy attachment add --path PATH --kind image` also shows in the conversation, under the same rules as a local image. Studio reads the file at that path when it shows it, so it shows the file as it is now, not as it was when you attached it.
