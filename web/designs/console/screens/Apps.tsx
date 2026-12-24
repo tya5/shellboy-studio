@@ -34,7 +34,7 @@ function Alerts({ model, tab }: { model: AppModel; tab: OpenApp }) {
           title={t("apps.errors", { n: count })}
           actions={
             <>
-              {tab.thread && tab.threadState !== "missing" ? <Button variant="ghost" disabled={tab.send.kind === "sending"} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => void apps.sendErrors(tab.name, tab.query)}>{t("apps.sendErrors")}</Button> : null}
+              {tab.thread && tab.threadState !== "missing" ? <Button variant="ghost" busy={tab.send.kind === "sending" ? t("activity.actionPending") : undefined} onClick={() => void apps.sendErrors(tab.name, tab.query)}>{t("apps.sendErrors")}</Button> : null}
               <IconButton glyph="settings.close" label={t("apps.dismiss")} onClick={() => apps.dismissErrors(tab.name, tab.query)} />
             </>
           }

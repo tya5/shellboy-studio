@@ -375,7 +375,7 @@ function OwnSendContent({model,snapshot,plan,trailing,openThreadSettings}: {mode
   const renderLocal=(message:import("../../../ui-core/src/model").PendingOwnMessage | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow,{kind:"live"}>)=> { if ("kind" in message) { const fact = outputLimitNoticeFacts(message.outputLimit); return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null; } return <aside data-pending-own-message={message.operationId} data-pending-phase={message.phase} data-canonical-queued={message.messageId} tabIndex={-1}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.phase === "sending" || message.phase === "accepted" ? "composer.pending.waiting" : `composer.pending.${message.phase}`)} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
     {message.heldAtAcceptance ? <div class="caption muted"><OwnerDiagnostic t={model.t.value} code="held" message={model.t.value("diagnostic.heldAtAcceptance")} hint={message.heldAtAcceptance.hint} operationId={message.heldAtAcceptance.operationId} /></div> : null}
     <QueuedCancel model={model} id={message.messageId} />
-    {message.phase==="failed"?<><Button variant="ghost" disabled={!model.canResend(message)} reasonSlot disabledReason={model.t.value("composer.retryUnavailable")} onClick={()=>void model.resend(message)}>{model.t.value("action.retry")}</Button></>:null}</aside>; };
+    {message.phase==="failed"?<><Button variant="retry" disabled={!model.canResend(message)} reasonSlot disabledReason={model.t.value("composer.retryUnavailable")} onClick={()=>void model.resend(message)}>{model.t.value("action.retry")}</Button></>:null}</aside>; };
   return <SavedConversationItems model={model} displayPlan={plan} nodes={snapshot.rows} snapshot={snapshot}
     localRegion={plan.localRegion.tailRows.length?{kind:"unqualified",tailRows:plan.localRegion.tailRows,renderRow:renderLocal}:undefined}
     trailing={trailing} openThreadSettings={openThreadSettings}/>;
@@ -453,8 +453,8 @@ function RecoveryActions({ model }: { model: AppModel }) {
   if (!recovery) return null;
   const { retry, stop, changeModel } = recovery;
   return <>
-    {"target" in retry ? <Button onClick={() => void model.retryRecovery(retry.target)}>{t("action.retry")}</Button>
-      : <Tooltip label={t(retry.reason)} descriptionId={reason}><Button aria-disabled aria-describedby={reason}>{t("action.retry")}</Button></Tooltip>}
+    {"target" in retry ? <Button variant="retry" onClick={() => void model.retryRecovery(retry.target)}>{t("action.retry")}</Button>
+      : <Tooltip label={t(retry.reason)} descriptionId={reason}><Button variant="retry" aria-disabled aria-describedby={reason}>{t("action.retry")}</Button></Tooltip>}
     {stop ? <RecoveryStop key={JSON.stringify([stop.ownerId, stop.runId])} model={model} action={stop} /> : null}
     {changeModel ? <Button variant="ghost" onClick={() => model.changeRecoveryModel(changeModel)}>{t("recovery.changeModel")}</Button> : null}
   </>;
@@ -881,8 +881,8 @@ function panelCancel(model: AppModel, id: string, target: "pending" | "reply" = 
 }
 
 /** A panel action's button; a menu entry takes the same action with its words (#603). */
-function PanelActionButton({ action, variant }: { action: ReturnType<typeof panelCancel>; variant?: "ghost" }) {
-  return <Button variant={variant} reasonSlot {...controlBlock(action, useContext(ConnectionStatus))} onClick={action.run}>{action.label}</Button>;
+function PanelActionButton({ action }: { action: ReturnType<typeof panelCancel> }) {
+  return <Button variant="ghost" reasonSlot {...controlBlock(action, useContext(ConnectionStatus))} onClick={action.run}>{action.label}</Button>;
 }
 
 type PanelOperation = NonNullable<ReturnType<AppModel["panelOperations"]["value"]["get"]>>;
@@ -927,7 +927,7 @@ function QueuedCancel({ model, id }: { model: AppModel; id: string | undefined }
   if (!row) return null;
   const action = panelCancel(model, row.id);
   const error = panelOperationError(model, row.id);
-  return <>{action ? <PanelActionButton variant="ghost" action={action} /> : null}{error ? <p role="alert">{error}</p> : null}</>;
+  return <>{action ? <PanelActionButton action={action} /> : null}{error ? <p role="alert">{error}</p> : null}</>;
 }
 
 function replySection({ model, side, decisions, pages, context, live, details, peers }: { model: AppModel; pages: ReplyPages | undefined; context: ThreadContext; live: boolean; details: ThreadHandle["detail"]["value"]["value"]; side: "owed_by" | "asked_by"; decisions: ReturnType<typeof projectInspectorDecisions>; peers: ShownRows }) {
@@ -1162,7 +1162,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const answerBlock = answer && "reason" in answer ? answer.reason : undefined;
   const answerControl = controlBlock(blocked(answerBlock, t), connectionStatus);
   return <div class="panel-detail" data-panel-detail="" role="region" aria-label={t("panel.requestDetail")}><div class="panel-detail-head">{back}</div>
-    {reply && answer && answer.kind !== "absent" ? <QuestionCard key={reply.message_id} id={`panel-${reply.message_id}`} typed={reply.answer_schema ? { schema: reply.answer_schema, t, field: operation && operation.disposition !== "pending" ? operation.field?.pointer : undefined } : undefined} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} busy={!!answerBlock} disabledReason={answerControl.disabledReason || undefined} blockedBy={answerControl.blockedBy} reasonSlot emptyReason={t("inbox.answerEmpty")} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
+    {reply && answer && answer.kind !== "absent" ? <QuestionCard key={reply.message_id} id={`panel-${reply.message_id}`} typed={reply.answer_schema ? { schema: reply.answer_schema, t, field: operation && operation.disposition !== "pending" ? operation.field?.pointer : undefined } : undefined} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} busy={!!answerBlock} running={answerControl.busy} disabledReason={answerControl.disabledReason || undefined} blockedBy={answerControl.blockedBy} reasonSlot emptyReason={t("inbox.answerEmpty")} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
       : <>{parties}<p>{body?.text ?? reply?.excerpt ?? t("work.textUnavailable")}</p>{error ? <p role="alert">{error}</p> : null}</>}
     {side === "asked_by" && reply?.recipient.kind === "name" && reply.recipient.name === "human" ?
       <Button variant="ghost" onClick={() => model.openSentQuestionInInbox(reply.message_id)}>{t("panel.openInbox")}</Button> : null}

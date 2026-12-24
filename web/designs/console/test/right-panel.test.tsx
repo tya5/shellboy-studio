@@ -1827,8 +1827,8 @@ describe('right panel purpose',()=>{
     [...form.querySelectorAll('button')].find(button => button.textContent === f.model.t.value('inbox.decline'))!];
    for (const button of buttons) {
     expect(button.disabled).toBe(false);
-    expect(button.getAttribute('aria-disabled')).toBe('true');
-    expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe(f.model.t.value('activity.actionPending'));
+    expect([button.getAttribute('aria-disabled'), button.getAttribute('aria-busy'), button.getAttribute('aria-description')]).toEqual(['true', 'true', f.model.t.value('activity.actionPending')]);
+    expect(form.textContent).not.toContain(f.model.t.value('activity.actionPending'));
     button.focus();
     expect(document.activeElement).toBe(button);
     await act(async () => button.click());

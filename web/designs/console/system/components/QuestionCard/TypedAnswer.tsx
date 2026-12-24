@@ -65,8 +65,8 @@ const dateTimeField = {
   },
 };
 
-export function TypedAnswer({ schema, error, pointer, busy, disabledReason, blockedBy, labels, onReply, extra, draft: held, onDraft, refusal }: {
-  schema: AnswerSchema; error?: string | undefined; pointer?: string | undefined; busy?: boolean | undefined; disabledReason?: string | undefined; blockedBy?: string | undefined;
+export function TypedAnswer({ schema, error, pointer, busy, running, disabledReason, blockedBy, labels, onReply, extra, draft: held, onDraft, refusal }: {
+  schema: AnswerSchema; error?: string | undefined; pointer?: string | undefined; busy?: boolean | undefined; running?: string | undefined; disabledReason?: string | undefined; blockedBy?: string | undefined;
   /** The question's draft, held by the caller so it outlives this form (Studio issue 602); without it the form keeps its own. */
   draft?: ReadonlyMap<string, unknown> | undefined; onDraft?: ((fields: ReadonlyMap<string, unknown>) => boolean) | undefined;
   /** The line of a refused edit, shown above the actions. */
@@ -179,7 +179,7 @@ export function TypedAnswer({ schema, error, pointer, busy, disabledReason, bloc
     })}
     {refusal}
     {error && !keys.some(matches) ? <div role="alert">{error}</div> : null}
-    <div class="acts">{extra}<Button variant="ghost" aria-disabled={busy || undefined} disabledReason={disabledReason} blockedBy={blockedBy} reasonSlot onClick={() => onReply({ action: "decline" })}>{labels.decline}</Button>
-      <Button type="submit" variant="primary" aria-disabled={busy || undefined} disabledReason={disabledReason} blockedBy={blockedBy} reasonSlot>{labels.submit}</Button></div>
+    <div class="acts">{extra}<Button variant="ghost" aria-disabled={busy || undefined} busy={running} disabledReason={disabledReason} blockedBy={blockedBy} reasonSlot onClick={() => onReply({ action: "decline" })}>{labels.decline}</Button>
+      <Button type="submit" variant="primary" aria-disabled={busy || undefined} busy={running} disabledReason={disabledReason} blockedBy={blockedBy} reasonSlot>{labels.submit}</Button></div>
   </form>;
 }

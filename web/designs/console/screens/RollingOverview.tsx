@@ -75,9 +75,9 @@ export function RollingOverview({ context }: { context: DesignContext }) {
       <div class="muted caption">{t("analytics.ownerWide")} <span>{intervalLabel}</span></div>
       <Button aria-pressed={comparing} onClick={() => context.updatePrefs(() => ({ analyticsCompare: !comparing }))}>{t("analytics.compare24")}</Button>
     </div>
-    {comparing && !bothComplete ? <Notice tone="wait" actions={prior.status === "loading" ? <Button onClick={() => rolling.comparison.walk.stop()}>{t("analytics.stopPrevious")}</Button>
-      : prior.canContinue ? <Button onClick={() => void rolling.comparison.walk.continue()}>{t("analytics.continuePrevious")}</Button>
-      : prior.status === "failed" ? <Button onClick={() => rolling.retryComparison()}>{t("analytics.retryPrevious")}</Button> : undefined}>
+    {comparing && !bothComplete ? <Notice tone="wait" actions={prior.status === "loading" ? <Button variant="ghost" onClick={() => rolling.comparison.walk.stop()}>{t("analytics.stopPrevious")}</Button>
+      : prior.canContinue ? <Button variant="ghost" onClick={() => void rolling.comparison.walk.continue()}>{t("analytics.continuePrevious")}</Button>
+      : prior.status === "failed" ? <Button variant="retry" onClick={() => rolling.retryComparison()}>{t("analytics.retryPrevious")}</Button> : undefined}>
       {t("analytics.compareIncomplete")}
     </Notice> : null}
     {bothComplete && !bothEmpty && [requestsDelta, inputDelta, cacheDelta].some(v => v === undefined) ? <Notice tone="wait">{t("analytics.compareLimited")}</Notice> : null}
@@ -149,7 +149,7 @@ function BucketDrilldown({ model, t, bucket }: { model: AppModel; t: Translate; 
     {attempt.state === "idle" ? <Notice tone="wait">{t("analytics.bucketWaiting")}</Notice> : null}
     {attempt.state === "reading" ? <Notice tone="wait" actions={<Button variant="ghost" onClick={() => model.insights.stopBucket()}>{t("analytics.stop")}</Button>}>{t("analytics.bucketLoading")}</Notice> : null}
     {attempt.state === "settled" && attempt.stopped ? <Notice tone="wait" actions={attempt.continuation ? <Button variant="ghost" onClick={() => model.insights.continueBucket()}>{t("analytics.continue")}</Button> : undefined}>{t("analytics.stopped", { n: attempt.windows })}</Notice> : null}
-    {attempt.state === "failed" ? <Notice tone="bad" actions={<Button variant="ghost" onClick={() => model.insights.retryBucket()}>{t("analytics.retry")}</Button>}>{t("analytics.failed", { message: attempt.error?.message ?? "" })}</Notice> : null}
+    {attempt.state === "failed" ? <Notice tone="bad" actions={<Button variant="retry" onClick={() => model.insights.retryBucket()}>{t("analytics.retry")}</Button>}>{t("analytics.failed", { message: attempt.error?.message ?? "" })}</Notice> : null}
     <Field as="select" label={t("analytics.bucketScope")} value={threadId ?? ""} options={options} onFocus={() => setScopeOpened(true)} onSelectChange={threadId => {
       model.insights.setBucketThread(threadId ? model.data.threadContext(threadId) : undefined);
     }} />

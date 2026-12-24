@@ -166,7 +166,7 @@ export function UnconfirmedSendActions({ model }: { model: AppModel }) {
     : model.canResend(pending) ? () => model.resend(pending) : undefined;
   return <>
     {receipt && <Button variant="warn" onClick={() => void receipt()}>{t("composer.checkReceipt")}</Button>}
-    {(!receipt || retry) && <Button variant={receipt ? "outline" : "warn"} disabled={!retry} reasonSlot disabledReason={t("composer.retryUnavailable")} onClick={() => void retry?.()}>{t("composer.retry")}</Button>}
-    <Button variant="outline" onClick={() => model.discardUnconfirmed()}>{t("composer.discard")}</Button>
+    {(!receipt || retry) && <Button variant="warn" disabled={!retry} reasonSlot disabledReason={t("composer.retryUnavailable")} onClick={() => void retry?.()}>{t("composer.retry")}</Button>}
+    <Button variant="ghost" onClick={() => model.discardUnconfirmed()}>{t("composer.discard")}</Button>
   </>;
 }

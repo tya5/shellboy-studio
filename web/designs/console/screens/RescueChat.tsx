@@ -18,7 +18,7 @@ export function RescueChat({ view, onIntent, children }: { view: RescueChatView;
       {state.starting && <p role="status">{t("rescue.starting")}</p>}
       {state.seed_problem && <p role="status">{t(`rescue.seed.${state.seed_problem.kind}`, { reason: state.seed_problem.reason })}</p>}
       {children}
-      {state.session && <div><Button disabled={pending} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => onIntent("close")}>{t("rescue.close")}</Button></div>}
+      {state.session && <div><Button variant="ghost" busy={pending ? t("activity.actionPending") : undefined} onClick={() => onIntent("close")}>{t("rescue.close")}</Button></div>}
     </HelpChat>}
     {state.closing && <p role="status">{t("rescue.exporting")}</p>}
     {state.problem && state.problem !== local.dismissed && <Notice tone="bad" actions={

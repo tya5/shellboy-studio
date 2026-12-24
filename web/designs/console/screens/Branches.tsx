@@ -92,16 +92,16 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
       {rewind.kind === "failed" ? <Notice tone="bad">{t("branches.rewindFailed", { message: rewind.error.message })}</Notice> : null}
       {rewindPrompt && <Field label={t("branches.forkRequest")} value={rewindPrompt} onInput={e => b.setRequestDraft("rewind", target, e.currentTarget.value)} />}
       <div class="branch-buttons">
-        <Button variant="warn" disabled={rewind.kind === "rewinding"} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => void b.confirmRewind()}>{t("branches.rewindConfirm", { lane })}</Button>
-        <Button variant="ghost" disabled={rewind.kind === "rewinding"} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => b.clearActions()}>{t("branches.cancel")}</Button>
+        <Button variant="warn" busy={rewind.kind === "rewinding" ? t("activity.actionPending") : undefined} onClick={() => void b.confirmRewind()}>{t("branches.rewindConfirm", { lane })}</Button>
+        <Button variant="ghost" busy={rewind.kind === "rewinding" ? t("activity.actionPending") : undefined} onClick={() => b.clearActions()}>{t("branches.cancel")}</Button>
       </div>
     </>;
   }
   return <>
     {fork.kind !== "forking" && <Field label={t("branches.forkRequest")} value={prompt} onInput={(e) => b.setRequestDraft("fork", target, e.currentTarget.value)} />}
     <div class="branch-buttons">
-      <Button variant="primary" disabled={fork.kind === "forking"} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => void b.forkAt(target)}><Icon role="branch.mark" size="small" /><span data-icon-label="">{t("branches.forkHere")}</span></Button>
-      <Button variant="ghost" disabled={rewind.kind === "previewing"} reasonSlot disabledReason={t("common.loadingRows")} aria-busy={rewind.kind === "previewing" || undefined} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
+      <Button variant="primary" busy={fork.kind === "forking" ? t("activity.actionPending") : undefined} onClick={() => void b.forkAt(target)}><Icon role="branch.mark" size="small" /><span data-icon-label="">{t("branches.forkHere")}</span></Button>
+      <Button variant="ghost" busy={rewind.kind === "previewing" ? t("common.loadingRows") : undefined} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
     </div>
     <p class="caption muted">{t("branches.forkNote", { n: ordinal !== undefined ? ordinal + 1 : "?", lane })}</p>
     {fork.kind === "failed" ? <Notice tone="bad">{t("branches.forkFailed", { message: fork.error.message })}</Notice> : null}
@@ -132,7 +132,7 @@ function CompareSideView({ t, language, side, lane, name, now, onMore }: { t: Tr
       <span class="caption muted mono">#{(row.selection?.ordinal ?? 0) + 1}</span>
       <span><b>{who(t, row.kind)}</b> {plainExcerpt(row.excerpt) ?? t("branches.unread")}</span>
     </li>)}</ol>
-    {side.next !== undefined && side.pages.length < 4 ? <Button variant="ghost" disabled={side.busy} aria-busy={side.busy || undefined} onClick={onMore}>{side.busy ? t("common.loading") : t("branches.compareMore")}</Button> : null}
+    {side.next !== undefined && side.pages.length < 4 ? <Button variant="list-action" busy={side.busy ? t("common.loading") : undefined} onClick={onMore}>{t("branches.compareMore")}</Button> : null}
     <a class="nav-link branch-open" href={conversation(side.item.threadId)}><span data-icon-label="">{t("branches.openConversation")}</span><Icon role="app.open" size="small" /></a>
   </LaneTinted>;
 }
@@ -261,7 +261,7 @@ export function Branches({ model }: { model: AppModel }) {
       : action.followUp || action.notSent ? t("composer.retry") : t("branches.tryAgain");
     return <Notice key={action.id} tone="wait" actions={<>
       {action.choice && !action.running ? <Button variant="warn" aria-label={`${label}: ${context}`} onClick={() => void b.recover(action.id)}>{label}</Button> : null}
-      {!action.running && <Button variant="outline" aria-label={`${t("composer.discard")}: ${context}`} onClick={() => b.recover(action.id, true)}>{t("composer.discard")}</Button>}
+      {!action.running && <Button variant="ghost" aria-label={`${t("composer.discard")}: ${context}`} onClick={() => b.recover(action.id, true)}>{t("composer.discard")}</Button>}
     </>}>
       {action.notSent ? <div>{t("branches.notSent")}</div> : null}
       <div>{context}</div>

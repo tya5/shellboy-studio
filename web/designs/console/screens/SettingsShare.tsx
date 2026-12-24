@@ -116,14 +116,14 @@ export function SettingsShareView({ state, facts, t, firstRun, settingId, restar
     {!previewTitle && <p class="muted caption">{t("share.intro")}</p>}
     {!firstRun ? <>
       <div class="band"><div><strong>{t("share.export")}</strong><p class="muted caption">{t("share.portable")}</p></div>
-        <Button variant="ghost" disabled={!ready || locked} reasonSlot disabledReason={t(locked ? "activity.actionPending" : !facts.connected ? "activity.actionDisconnected" : "config.fileUnavailable")} onClick={() => onIntent({ type: "export" })}>{t("share.export")}</Button></div>
+        <Button variant="ghost" busy={locked ? t("activity.actionPending") : undefined} disabled={!ready} reasonSlot disabledReason={t(!facts.connected ? "activity.actionDisconnected" : "config.fileUnavailable")} onClick={() => onIntent({ type: "export" })}>{t("share.export")}</Button></div>
       <div class="band"><div><strong>{t("share.importAction")}</strong><p class="muted caption">{file?.name ?? t("share.noFile")}</p></div>
-        <Button variant="ghost" aria-expanded={open} disabled={locked} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => onIntent({ type: "toggle" })}>{t("threadSettings.change")}</Button></div>
+        <Button variant="ghost" aria-expanded={open} busy={locked ? t("activity.actionPending") : undefined} onClick={() => onIntent({ type: "toggle" })}>{t("threadSettings.change")}</Button></div>
     </> : null}
     {!supported ? <Notice tone="wait">{t("config.readonlyError")}</Notice> : null}
     {error ? <Notice tone="bad">{t(...error)}</Notice> : null}
     {omitted.length ? <Notice tone="wait">{t("share.omitted", { names: omitted.join(", ") })}</Notice> : null}
-    {open && refusal ? <Notice tone="bad" actions={refusal.removal ? <Button disabled={locked} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => onIntent({ type: "omitRefused" })}>{t(refusal.removal.wholeConnection ? "share.removeRefusedConnection" : "share.removeRefused", { field: refusal.removal.label })}</Button> : undefined}>{refusal.diagnostic ? t("share.refusedField", { field: refusal.diagnostic, reason: refusal.reason }) : refusal.reason}</Notice> : null}
+    {open && refusal ? <Notice tone="bad" actions={refusal.removal ? <Button variant="ghost" busy={locked ? t("activity.actionPending") : undefined} onClick={() => onIntent({ type: "omitRefused" })}>{t(refusal.removal.wholeConnection ? "share.removeRefusedConnection" : "share.removeRefused", { field: refusal.removal.label })}</Button> : undefined}>{refusal.diagnostic ? t("share.refusedField", { field: refusal.diagnostic, reason: refusal.reason }) : refusal.reason}</Notice> : null}
     {open && removed.length ? <Notice tone="wait">{t("share.importOmitted", { names: removed.map(({ label }) => label).join(", ") })}</Notice> : null}
     {open && !hash && plan?.limit ? <Notice tone="bad">{t(...importLimitMessage(plan.limit))}</Notice> : null}
     {open && !file ? pick : null}
@@ -142,7 +142,7 @@ export function SettingsShareView({ state, facts, t, firstRun, settingId, restar
           }} />
         </div>)}
         {warningIdentity ? <Check checked={!needsConfirmation} onChange={checked => onIntent({ type: "ack", checked })}>{t("share.confirmRouting")}</Check> : null}
-        <div class="setup-actions"><Button variant="primary" disabled={!!block} reasonSlot disabledReason={block ? t(block) : ""} onClick={() => onIntent({ type: "apply" })}>{t("share.apply")}</Button><Button variant="ghost" disabled={locked} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => onIntent({ type: "reset" })}>{t("share.cancel")}</Button></div>
+        <div class="setup-actions"><Button variant="primary" disabled={!!block} reasonSlot disabledReason={block ? t(block) : ""} onClick={() => onIntent({ type: "apply" })}>{t("share.apply")}</Button><Button variant="ghost" busy={locked ? t("activity.actionPending") : undefined} onClick={() => onIntent({ type: "reset" })}>{t("share.cancel")}</Button></div>
       </> : null}
       {hash && !confirmed ? invalidated ? <Notice tone="wait">{t("share.changed")}</Notice> : <Notice>{t("share.applying")}</Notice> : null}
       {restart && confirmed && !next ? restartControl : null}
@@ -151,14 +151,14 @@ export function SettingsShareView({ state, facts, t, firstRun, settingId, restar
         onIntent({ type: "key", input: event.currentTarget.querySelector('input[type="password"]') });
       }}>
         <Field label={t("share.keyLabel", { name: next })} help={t("share.keyNote")} type="password" autoComplete="new-password" required disabled={locked} />
-        <div class="setup-actions"><Button type="submit" variant="primary" disabled={locked} reasonSlot disabledReason={t("activity.actionPending")}>{t("share.saveKey")}</Button><Button variant="ghost" disabled={locked} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => onIntent({ type: "skip", name: next })}>{t("share.skipKey")}</Button></div>
+        <div class="setup-actions"><Button type="submit" variant="primary" busy={locked ? t("activity.actionPending") : undefined}>{t("share.saveKey")}</Button><Button variant="ghost" busy={locked ? t("activity.actionPending") : undefined} onClick={() => onIntent({ type: "skip", name: next })}>{t("share.skipKey")}</Button></div>
       </form> : null}
-      {confirmed && !next ? <><Notice actions={defaultConnection && skipped.includes(defaultConnection) ? <Button onClick={() => onIntent({ type: "unskip", name: defaultConnection })}>{t("share.enterKey")}</Button> : undefined}>
+      {confirmed && !next ? <><Notice actions={defaultConnection && skipped.includes(defaultConnection) ? <Button variant="ghost" onClick={() => onIntent({ type: "unskip", name: defaultConnection })}>{t("share.enterKey")}</Button> : undefined}>
         {t("share.done")}
         {firstRun ? <div>{t("share.firstDefault", { connection: defaultConnection ?? t("share.unset"), model: defaultModel ?? t("share.unset") })}</div> : null}
         {firstRun && defaultConnection ? <div>{t(defaultSource === "env" || defaultSource === "stored" ? "share.keyAvailable" : skipped.includes(defaultConnection) ? "share.keySkipped" : "share.keyUnconfirmed")}</div> : null}
       </Notice>{firstRun ? <a class="nav-link" href={formatRoute({ view: "conversation" })} onClick={() => onIntent({ type: "start" })}>{t("share.start")}</a> : null}</> : null}
-      {hash && (invalidated || (confirmed && !next)) ? <Button variant="ghost" disabled={locked} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => onIntent({ type: "reset" })}>{t("share.cancel")}</Button> : null}
+      {hash && (invalidated || (confirmed && !next)) ? <Button variant="ghost" busy={locked ? t("activity.actionPending") : undefined} onClick={() => onIntent({ type: "reset" })}>{t("share.cancel")}</Button> : null}
     </> : null}
   </div>;
 }

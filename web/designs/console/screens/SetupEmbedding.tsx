@@ -117,7 +117,7 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
                 <h3>{t("setup.embed.off")}</h3>
                 <p class="muted">{<Rich text={t("setup.embed.offNote")} />}</p>
                 <div class="setup-actions">
-                  <Button variant="ghost" disabled={save.kind === "saving"} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => void e.turnOff()}>{t("setup.embed.off")}</Button>
+                  <Button variant="ghost" busy={save.kind === "saving" ? t("activity.actionPending") : undefined} onClick={() => void e.turnOff()}>{t("setup.embed.off")}</Button>
                 </div>
               </div>
             ) : null}

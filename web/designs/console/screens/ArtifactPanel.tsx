@@ -89,7 +89,7 @@ function useRevealAction(files: ArtifactFiles, owner: OwnerScope, target: Artifa
 function artifactRevealView(t: AppModel["t"]["value"], platform: ArtifactRevealPlatform | undefined, status: RevealStatus | undefined, reveal: () => void) {
   if (!platform) return {};
   const label = t(`artifact.reveal.${platform}`);
-  const action = <IconButton glyph="artifact.reveal" label={label} disabled={status === "busy_request"} disabledReason={t("activity.actionPending")} onClick={reveal} />;
+  const action = <IconButton glyph="artifact.reveal" label={label} busy={status === "busy_request" ? t("activity.actionPending") : undefined} onClick={reveal} />;
   const feedback = <><span role="status" data-artifact-reveal-status="" class={status === "revealed" ? "artifact-reveal-message" : undefined}>{status === "revealed" ? t("artifact.reveal.revealed") : null}</span>
     {status && status !== "busy_request" && status !== "revealed" ? <span role="alert" class="artifact-reveal-message">{t(`artifact.reveal.${status}`)}</span> : null}</>;
   return { action, feedback };

@@ -125,8 +125,8 @@ export function CoreSettingsView({ view, heading, exitOpener, opener, returnExit
   const showWorkStatus = !managed || busy || available;
   const buttons = <>{canStart ? <Button variant="primary" onClick={() => onIntent({ type: "start" })}><Icon role="core.start" size="small" /><span data-icon-label="">{t("core.start")}</span></Button> : null}
     {managed ? <Button variant="primary" disabled={!!pageBlock} reasonSlot disabledReason={pageBlock ?? ""} buttonRef={opener} onClick={() => onIntent({ type: "restart" })}><Icon role="action.retry" size="small" /><span data-icon-label="">{t("launcher.restart")}</span></Button> : null}
-    {canStop && !refused ? <Button variant="warn" disabled={busy} reasonSlot disabledReason={t("core.actionPending")} onClick={() => onIntent({ type: "stop" })}>{t("core.stop")}</Button> : null}
-    {desktop && quit ? <Button buttonRef={exitOpener} disabled={quit.quitting} onClick={() => onIntent({ type: "askExit" })}>{t("launcher.exit")}</Button> : null}</>;
+    {canStop && !refused ? <Button variant="warn" busy={busy ? t("core.actionPending") : undefined} onClick={() => onIntent({ type: "stop" })}>{t("core.stop")}</Button> : null}
+    {desktop && quit ? <Button variant="ghost" buttonRef={exitOpener} disabled={quit.quitting} onClick={() => onIntent({ type: "askExit" })}>{t("launcher.exit")}</Button> : null}</>;
   const workRows = (items: readonly WorkItem[], links: boolean): ListRowSpec[] => items.map(row => ({
     family: "list", id: coreWorkKey(row), title: row.thread_title || row.thread_id,
     mark: { kind: "icon", icon: row.kind === "shell" ? "work.execution" : "core.start" },

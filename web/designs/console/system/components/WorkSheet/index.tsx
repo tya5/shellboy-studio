@@ -42,7 +42,6 @@ export function useWorkSheetDialog({ open, onClose, getReturnFocusTarget, focusO
 type CloseControl = {
   label: string;
   placement?: "header" | "footer" | "compact-footer";
-  variant?: "ghost";
   focus?: "initial" | { transition: string } | undefined;
 };
 
@@ -104,7 +103,7 @@ function WorkSheetDialog({ open, title, close, onClose, children, role = "dialog
     onClick={() => { if (showConfirmation && !confirmation.pending) confirmation.activate(); }}>{confirmation.label}</Button> : null;
   const props = { buttonRef: closeButton, onClick: onClose };
   const inFooter = placement !== "header";
-  const closeAction = inFooter || role === "alertdialog" ? <Button {...props} variant={close.variant}>{label}</Button>
+  const closeAction = inFooter || role === "alertdialog" ? <Button {...props} variant="ghost">{label}</Button>
     : <IconButton {...props} glyph="settings.close" label={label} />;
   return <dialog {...dialog} onKeyDown={onKeyDown} aria-keyshortcuts={keyShortcuts} data-picker-sheet={pickerLayout || undefined} data-picker-preview={previewLayout || undefined} class={placement === "compact-footer" ? "work-sheet work-sheet-footer-close" : "work-sheet"} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy ?? bodyId}>
     <div class="work-sheet-head" data-sheet-head=""><h2 id={titleId}>{title}</h2>{!inFooter && closeAction}</div>

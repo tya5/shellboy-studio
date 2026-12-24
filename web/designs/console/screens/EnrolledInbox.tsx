@@ -52,7 +52,7 @@ function EnrolledQuestions({ answers, owner, ja, t, blockedBy }: { answers: Enro
   // The true reason of a blocked card, in the local card's order (Studio issue 602): the press or the read that decides it
   // runs; the group's state (its mark in the heading, Studio issue 608); the text is too long to send.
   const running = answers.running.value;
-  const reason = running ? t("activity.actionPending") : blockedBy ? undefined : answers.tooLong.value ? t("inbox.answerTooLong") : undefined;
+  const reason = running || blockedBy ? undefined : answers.tooLong.value ? t("inbox.answerTooLong") : undefined;
   return <section aria-label={ja ? `${owner} の質問と回答` : `Questions and answers on ${owner}`}>
     {permission === "read_only" && <Notice icon="status.readOnly" title={ja ? "読み取り専用" : "Read only"} />}
     {!permission && panelPageState(page, false) === "empty" && <p role="status">{ja ? "待機中の質問はありません" : "No questions awaiting an answer"}</p>}
@@ -67,6 +67,6 @@ function EnrolledQuestions({ answers, owner, ja, t, blockedBy }: { answers: Enro
       label={owner} answerLabel={ja ? `${owner} への回答` : `Answer to ${owner}`} submitLabel={ja ? "回答を送信" : "Send answer"}
       readOnlyNote={current.text_answer ? undefined : ja ? `${owner} で回答してください` : `Answer this question on ${owner}.`}
       draft={{ value: draft ? { text: draft } : undefined, edit: next => answers.edit(next && "text" in next ? next.text : ""), refused: t("inbox.draftCapacity") }}
-      error={failure && captions[failure]} busy={!answers.canSend.value} disabledReason={reason} blockedBy={running ? undefined : blockedBy} onAnswer={() => void answers.send()} />}
+      error={failure && captions[failure]} busy={!answers.canSend.value} running={running ? t("activity.actionPending") : undefined} disabledReason={reason} blockedBy={running ? undefined : blockedBy} onAnswer={() => void answers.send()} />}
   </section>;
 }

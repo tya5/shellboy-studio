@@ -56,7 +56,7 @@ export function StartupTroubleshooting({ state, t, dataDir, onRetry }: { state: 
   return <main class="startup-troubleshooting">
     <PageHeader title={t("desktop.failure.title")} />
     <EmptyState role="status.error" title={title} body={guidance ? t(`desktop.failure.${guidance}`) : undefined}>
-      <Button variant="primary" onClick={() => {
+      <Button variant="retry" onClick={() => {
         if (!onRetry()) setFeedback(t("core.notSent"));
       }}>{t("desktop.failure.retry")}</Button>
     </EmptyState>

@@ -81,8 +81,8 @@ export function ThreadTrimSheet({ t, locale, state, ask, exportView, confirmatio
         {state.preview.spillRetrievalLost ? <Notice tone="bad">{<CountPhrase locale={locale} pattern={t("thread.trimSpill")} facts={{ n: countFact(state.preview.spills) }} />}</Notice> : null}
       </> : null}
       <WorkSheetRetiringRegion visible={state.kind === "ready"}>
-        <Button variant="ghost" disabled={!exportAvailable || exportResult === "pending"}
-          reasonSlot disabledReason={t(!exportAvailable ? "thread.trimExportUnavailable" : "activity.actionPending")}
+        <Button variant="ghost" disabled={!exportAvailable} busy={exportAvailable && exportResult === "pending" ? t("activity.actionPending") : undefined}
+          reasonSlot disabledReason={t("thread.trimExportUnavailable")}
           onClick={onExport}>{t("thread.trimExport")}</Button>
         <p>{t("thread.trimExport.contents")}</p>
       </WorkSheetRetiringRegion>
@@ -134,7 +134,7 @@ export function TrimExtractionDisclosure({ t, open, setOpen, rows, qualified, on
   }, [open]);
   const source = writableGuideDestination(qualified, key);
   useLayoutEffect(() => { if (qualified && key && !source) setKey(""); }, [qualified, key, source]);
-  if (!open) return <Button buttonRef={opener} onClick={event => {
+  if (!open) return <Button variant="ghost" buttonRef={opener} onClick={event => {
     transfer.current = document.activeElement === event.currentTarget;
     setOpen(true);
   }}>{t("thread.trimExtract")}</Button>;
@@ -149,7 +149,7 @@ export function TrimExtractionDisclosure({ t, open, setOpen, rows, qualified, on
         return <option key={identity} value={identity} disabled={!writableGuideDestination(qualified, identity)}>{row.name}: {row.path}</option>;
       })}
     </select></label>
-    <Button disabled={!source} reasonSlot disabledReason={t("thread.trimChooseSource")} onClick={() => {
+    <Button variant="ghost" disabled={!source} reasonSlot disabledReason={t("thread.trimChooseSource")} onClick={() => {
       if (source) onAsk(source, key);
     }}>{t("thread.trimAsk")}</Button>
     <Button variant="ghost" onClick={event => {

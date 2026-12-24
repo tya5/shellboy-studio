@@ -18,6 +18,9 @@ type NativeProps = SharedProps & Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement
   compactIcon?: boolean;
   buttonRef?: Ref<HTMLButtonElement>;
   disabledReason?: string;
+  /** Its own action is running: the button keeps its place, size and label, looks blocked, is `aria-busy`, and this
+   * text is its accessible description only (Studio issue 624). */
+  busy?: string | undefined;
   /** ID of the owning surface Notice for this action's blocker. */
   blockedBy?: string;
   /** Keep the text action mounted as an inline explanation appears or disappears. */
@@ -53,18 +56,21 @@ export function Button(props: ActionProps | LinkProps) {
     const { variant = "outline", icon, label, children, class: customClass, ...rest } = props;
     return <a class={buttonClass(variant, icon, false, customClass)} aria-label={label} {...rest}>{children}</a>;
   }
-  const { variant = "outline", panelLink, icon, compactIcon, label, children, buttonRef, disabledReason, blockedBy, reasonSlot, tooltipSlot, actionTooltip, describeActionTooltip, disabled, "aria-disabled": ariaDisabled, "aria-describedby": describedBy, onClick, class: customClass, ...rest } = props;
+  const { variant = "outline", panelLink, icon, compactIcon, label, children, buttonRef, disabledReason, busy, blockedBy, reasonSlot, tooltipSlot, actionTooltip, describeActionTooltip, disabled, "aria-disabled": ariaDisabled, "aria-busy": ariaBusy, "aria-describedby": describedBy, onClick, class: customClass, ...rest } = props;
+  const running = busy !== undefined;
   const blocked = disabled || ariaDisabled === true || ariaDisabled === "true";
-  const ownerDescription = blocked ? blockedBy : undefined;
+  // A running action names no other blocker; a reason the person can act on stays shown, so nothing moves.
+  const ownerDescription = blocked && !running ? blockedBy : undefined;
   const reason = blocked ? disabledReason : undefined;
   const reasoned = reason || ownerDescription;
   // aria-disabled keeps the focus and always declines; its blocker is described elsewhere when there is no reason.
-  const declines = reasoned || ariaDisabled === true || ariaDisabled === "true";
+  // A running action declines the same way and says so only in its description, so nothing moves while it runs.
+  const declines = running || reasoned || ariaDisabled === true || ariaDisabled === "true";
   const showTooltip = icon && tooltipSlot;
-  const tooltipDescription = showTooltip && !disabled && !ariaDisabled && describeActionTooltip && actionTooltip;
+  const tooltipDescription = showTooltip && !running && !disabled && !ariaDisabled && describeActionTooltip && actionTooltip;
   const treatment = panelLink ? "ghost" : variant;
   const action = (
-    <button ref={buttonRef} type="button" class={buttonClass(treatment, icon, panelLink, customClass, compactIcon)} aria-label={label} disabled={disabled && !reasoned} aria-disabled={reasoned ? true : ariaDisabled} onClick={declines ? event => {
+    <button ref={buttonRef} type="button" class={buttonClass(treatment, icon, panelLink, customClass, compactIcon)} aria-label={label} disabled={!running && disabled && !reasoned} aria-disabled={running || reasoned ? true : ariaDisabled} aria-busy={running || ariaBusy} aria-description={busy} onClick={declines ? event => {
       event.preventDefault();
       event.stopPropagation();
     } : onClick} aria-describedby={[describedBy, ownerDescription || ((reason || tooltipDescription) && reasonId)].filter(Boolean).join(" ") || undefined} {...rest}>

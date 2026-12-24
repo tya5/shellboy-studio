@@ -5,3 +5,5 @@
 .location-full{min-inline-size:0;text-align:start;overflow-wrap:anywhere;white-space:normal}
 .location-actions{display:flex;flex-wrap:wrap;justify-content:end;max-inline-size:100%;gap:var(--space-4)}
 @container (max-width:40rem){.location-value{justify-items:start}.location-actions,.location-path.btn{justify-content:start}}
+/* The path is a value: it keeps its own look under the Text action rule (Studio issue 624). */
+.location-value .location-path.btn{color:var(--fg)}

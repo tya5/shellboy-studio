@@ -94,3 +94,33 @@ it("keeps focus and declines activation while aria-disabled without a reason", (
     expect(activate).toHaveBeenCalledTimes(1);
   } finally { act(() => render(null, host)); host.remove(); }
 });
+
+// Studio issue 624: while its own action runs a Button only dims. It keeps its element, focus, place and label, declines
+// activation, is aria-busy, and its pending words are only its description; a reason the person can act on stays shown.
+it("dims a running action without a caption and keeps an actionable reason visible", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const activate = vi.fn();
+  const draw = (busy?: string) => act(() => render(<div class="acts"><Button variant="primary" busy={busy} disabled={!busy && false} reasonSlot onClick={activate}>Send answer</Button>
+    <Button variant="ghost" busy={busy} disabled reasonSlot disabledReason="Enter an answer first" onClick={activate}>Decline</Button></div>, host));
+  try {
+    draw();
+    const [send, decline] = [...host.querySelectorAll("button")] as [HTMLButtonElement, HTMLButtonElement];
+    const before = host.innerHTML;
+    expect(host.textContent).toBe("Send answerDeclineEnter an answer first");
+    send.focus();
+    draw("Waiting for the current action to finish.");
+    expect([...host.querySelectorAll("button")]).toEqual([send, decline]);
+    expect(document.activeElement).toBe(send);
+    for (const button of [send, decline]) {
+      expect([button.disabled, button.getAttribute("aria-disabled"), button.getAttribute("aria-busy"), button.getAttribute("aria-description")])
+        .toEqual([false, "true", "true", "Waiting for the current action to finish."]);
+      act(() => button.click());
+    }
+    expect(activate).not.toHaveBeenCalled();
+    expect(host.textContent).toBe("Send answerDeclineEnter an answer first");
+    draw();
+    expect(host.innerHTML).toBe(before);
+    act(() => send.click());
+    expect(activate).toHaveBeenCalledTimes(1);
+  } finally { act(() => render(null, host)); host.remove(); }
+});
