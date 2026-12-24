@@ -76,7 +76,8 @@ interface ListPages {
 type HintKind = "owner" | "data";
 
 /** `owner-replaced`: a new instance of the same data directory; `owner-moved`: another data directory (Studio issue 590). */
-export type PageTransport = "unavailable" | "available" | "owner-replaced" | "owner-moved";
+/** `retry`: the owner answers again after it could not be reached; a page whose read failed reads once more (Studio issue 608). */
+export type PageTransport = "unavailable" | "available" | "owner-replaced" | "owner-moved" | "retry";
 export interface HintWatch extends Handle { cool(): void }
 
 export interface Handle {
@@ -744,6 +745,18 @@ export class ShellboyData {
   stop(): void { this.runLifecycle({ kind: "stop" }); }
 
   /** Explicit enrolled demand may re-enter an unavailable transport, never a denial. */
+  /**
+   * The enrolled Studio answers again after it could not be reached (Studio issue 608): a closed link reconnects
+   * through the existing re-entry, and a page or list whose last read failed reads once more. Nothing else is read.
+   */
+  retryFailedReads(): void {
+    if (this.reenterEnrolledReads()) return;
+    this.publishPageTransport("retry");
+    for (const [band, target] of [["main", this.listPages], ["archive", this.archivePages]] as const) {
+      if (target.machine.state.error && target.machine.state.cut) void this.readThreadListAction(band, "retry");
+    }
+  }
+
   reenterEnrolledReads(): boolean {
     if (!this.authorizeEachRead || this.link.connection.peek() !== "connecting") return false;
     this.link.stop();

@@ -9,7 +9,6 @@ import { ThreadsHeading } from "../screens/AppFrame";
 import { RemoteThreadList } from "../screens/OwnerSwitch";
 import { OwnerLevel } from "../system/components/OwnerLevel";
 import { ownerStateView } from "../system/components/StatusMark";
-import { enrolledState } from "../../../ui-core/src/owner-switch";
 import { LoadingRows } from "../system/components/LoadingRows";
 import { OwnerThreadSelection } from "./owner-thread-selection";
 
@@ -43,7 +42,7 @@ function OwnerSection({ owner, context, children }: { owner: OwnerContext; conte
   const enrolled = context.owners ? context.owners.remote.value : null;
   if (enrolled === undefined) return <div class="sidebar-owner-section">{note ?? <LoadingRows label={t("common.loading")} rows={2} />}</div>;
   // The enrolled Studio's row keeps a state slot at its end; this Studio's state is the status bar's (Studio issue 608).
-  const state = local || !context.owners ? undefined : ownerStateView(enrolledState(context.owners, model.enrolledAnswers), t);
+  const state = local || !context.owners ? undefined : ownerStateView(context.owners.state.value, t);
   return enrolled ? <OwnerLevel name={name} fold={fold} state={state}>{note}{rows}</OwnerLevel>
     : <div class="sidebar-owner-section">{note}{rows}</div>;
 }
