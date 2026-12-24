@@ -21,7 +21,7 @@ The horizontal tabs and rail share the amber `panel-tab-count` part. Keep the ac
 
 When the owning right panel is collapsed, the icon rail and counts remain interactive while all tabpanel content is hidden and unfocusable; the footer stays anchored in the flex middle. Do not keep active content visible in the collapsed rail.
 
-Use an owner-provided count for each reply direction. A `+` suffix marks a lower bound in the existing badge.
+Use an owner-provided count for each reply direction. A `+` suffix marks a lower bound in the existing badge. A badge shows only a positive count: a zero, exact or a lower bound (`0+`), shows no badge, in the tabs and in the rail. The section body shows the zero.
 
 The Conversation sheet uses the horizontal tabs, with a minimum touch target on both axes in every mode.
 

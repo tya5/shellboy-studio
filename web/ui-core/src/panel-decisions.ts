@@ -1,7 +1,7 @@
 import type { ReplyPages, ThreadContext, ThreadSummary } from "../../data/src";
 import type { PendingReply } from "../../data/src/protocol";
 import type { ChildAction, ChildPageState } from "../../data/src/store-index";
-import type { CountEvidence, Reason, SubjectState } from "./accepted-page";
+import { countFromCut, type CountEvidence, type Reason, type SubjectState } from "./accepted-page";
 import type { PendingItem } from "./pending";
 
 export function panelDecisions(context: ThreadContext, owner: ThreadContext["owner"], children: readonly ThreadSummary[], human: readonly PendingItem[]) {
@@ -59,7 +59,8 @@ export function threadChildren({ threadId, summary, page, connected }: ThreadChi
     : coverageReason === "common.notReadable" || coverageReason === "sidebar.childReadFailed" ? rows.length || more ? "stale" : coverageReason === "common.notReadable" ? "unavailable" : "failed"
     : !coverageReason && !rows.length && !more ? "empty" : "ready";
   return { known, demand: known === true, rows, complete,
-    count: known === false || known === true && page?.loaded ? { count: rows.length, exact: connected && complete } : undefined, state,
+    // The accepted cut decides exactness; a lost connection or a failed refresh changes no count.
+    count: known === false ? { count: 0, exact: true } : known === true ? countFromCut(page && { loaded: page.loaded, complete: !page.partial }, rows.length) : undefined, state,
     ...(coverageReason ? { coverageReason } : {}), ...(action ? { action } : {}) };
 }
 
@@ -129,16 +130,28 @@ export function threadDecisions({ context, owner, connected, children, archivedC
     // Reading shows only before the first accepted page or for an explicit More; a hint re-read is not a state (#530).
     : children.coverageReason === "common.loading" || human.loadingMore || human.loading && human.loaded !== true ? "common.loading" : "panel.partial";
   const forYou: DecisionCard<PendingItem> = { rows: facts.questions, state: decisionsState(humanCoverage, facts.questions.length),
-    count: children.known !== undefined && human.loaded ? { count: facts.questions.length, exact: !humanPartial } : undefined, ...(humanCoverage ? { coverageReason: humanCoverage } : {}) };
+    count: forYouCount(human, children, facts.questions.length), ...(humanCoverage ? { coverageReason: humanCoverage } : {}) };
   const directional = (page: ReplyPage | undefined) => {
     const rows = page?.items.filter(row => !facts.represented.has(row.message_id)) ?? [];
     const coverageReason: DecisionCoverage | undefined = !connected ? "common.notReadable" : page?.error ? "activity.listReadFailed"
       : !page?.loaded || page.loadingMore ? "common.loading" : !page.complete ? "panel.partial" : undefined;
-    return { rows, state: decisionsState(coverageReason, rows.length, !!page?.cursor), count: page?.loaded ? { count: rows.length, exact: connected && page.complete === true && !page.error } : undefined,
+    return { rows, state: decisionsState(coverageReason, rows.length, !!page?.cursor), count: countFromCut(page, rows.length),
       ...(coverageReason ? { coverageReason } : {}), ...(page ? { page } : {}) };
   };
   const cards = { forYou, owed_by: directional(owed), asked_by: directional(sent) };
   return { direct: facts.direct, cards, count: decisionsCount(cards.forYou.count, cards.owed_by.count) };
+}
+
+/**
+ * For you is a composite of the human pending cut and the children cut: it has a count once the human cut
+ * and the own row are accepted, and it is exact only when both contributions are complete accepted cuts.
+ * While the child page is unread, a question already known is a lower bound and no question is no count.
+ */
+function forYouCount(human: HumanPendingCut, children: ThreadChildren, questions: number): CountEvidence {
+  const own = countFromCut(human, questions);
+  if (!own || children.known === undefined) return undefined;
+  if (!children.count) return questions > 0 ? { count: questions, exact: false } : undefined;
+  return { count: questions, exact: own.exact && children.count.exact };
 }
 
 /** The sum of Decisions parts. A part with no accepted evidence is unknown, so the sum is then a lower bound; unknown when every part is. */

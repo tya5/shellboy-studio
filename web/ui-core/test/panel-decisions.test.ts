@@ -1,3 +1,4 @@
+import type { PendingItem } from "../src/pending";
 import { describe, expect, it } from "vitest";
 import { summary } from "../../data/test/harness";
 import { decisionsCount, threadChildren, threadDecisions } from "../src/panel-decisions";
@@ -27,7 +28,8 @@ describe("threadChildren", () => {
     expect(of(true, page({ rows: [], items: [], partial: true, loadingMore: true }))).toMatchObject({ coverageReason: "panel.partial" });
     expect(of(true, page({ rows: [], items: [], partial: true, firstLoading: true, loaded: false }))).toMatchObject({ coverageReason: "common.loading", state: "loading" });
     expect(of(true, page({ rows: [], error: { kind: "not_connected", message: "read failed" } }))).toMatchObject({ state: "failed", coverageReason: "sidebar.childReadFailed" });
-    expect(of(true, page(), false)).toMatchObject({ state: "stale", coverageReason: "common.notReadable", count: { count: 1, exact: false } });
+    // The accepted complete cut keeps its exact count when the connection is lost (#558 step 10 decision 1).
+    expect(of(true, page(), false)).toMatchObject({ state: "stale", coverageReason: "common.notReadable", count: { count: 1, exact: true } });
   });
   // #558 step 10: an unread list has no count; an accepted partial empty cut is the lower bound 0+.
   it("has no count until the child page has an accepted cut", () => {
@@ -66,6 +68,38 @@ describe("threadDecisions", () => {
     expect(decisions({ loaded: true, complete: true }, { loaded: false }).cards.owed_by.count).toBeUndefined();
     expect(decisions({ loaded: true, complete: true }, { loaded: true, complete: false }).cards.owed_by.count).toEqual({ count: 0, exact: false });
     expect(decisions({ loaded: true, complete: true }, { loaded: true, complete: true }).cards.owed_by.count).toEqual({ count: 0, exact: true });
+  });
+  // #558 step 10 decision 1: the accepted cut owns exactness; a lost connection or a failed refresh changes no count.
+  it("keeps a complete Requests count exact after a loss or a failed refresh", () => {
+    const requests = (connected: boolean, page: { complete: boolean; error?: unknown }) => threadDecisions({ context: { owner, threadId: "lead" }, owner, connected,
+      children: children(false), archivedChildren: [], human: { items: [], loaded: true, complete: true },
+      owed: { items: [], cursor: page.complete ? undefined : "next", loaded: true, loading: false, loadingMore: false, ...page } as never,
+      sent: { items: [], loaded: true, complete: true, loading: false, loadingMore: false, error: page.error } as never }).cards;
+    for (const [connected, error] of [[true, undefined], [false, undefined], [true, { kind: "owner", message: "failed" }]] as const) {
+      expect(requests(connected, { complete: true, error }).owed_by.count).toEqual({ count: 0, exact: true });
+      expect(requests(connected, { complete: true, error }).asked_by.count).toEqual({ count: 0, exact: true });
+      expect(requests(connected, { complete: false, error }).owed_by.count).toEqual({ count: 0, exact: false });
+    }
+  });
+  // #558 step 10 decision 2: For you is the composite of the human cut and the children cut.
+  it("counts For you from its accepted contributions", () => {
+    const own = { id: "q", threadId: "lead" } as PendingItem;
+    const card = (row: { children: ReturnType<typeof threadChildren>; human: { loaded?: boolean; complete?: boolean; error?: unknown; items?: PendingItem[] }; connected?: boolean }) => threadDecisions({
+      context: { owner, threadId: "lead" }, owner, connected: row.connected ?? true, children: row.children, archivedChildren: [],
+      human: { items: [], ...row.human }, owed: undefined, sent: undefined }).cards.forYou.count;
+    const table: [string, Parameters<typeof card>[0], ReturnType<typeof card>][] = [
+      ["human list unread", { children: children(false), human: { loaded: false } }, undefined],
+      ["child page unread, no question", { children: children(true), human: { loaded: true, complete: true } }, undefined],
+      ["child page unread, own question known", { children: children(true), human: { loaded: true, complete: true, items: [own] } }, { count: 1, exact: false }],
+      ["own row unread, own question known", { children: children(undefined), human: { loaded: true, complete: true, items: [own] } }, undefined],
+      ["accepted partial human list", { children: children(false), human: { loaded: true, complete: false } }, { count: 0, exact: false }],
+      ["accepted partial child page", { children: children(true, { partial: true }), human: { loaded: true, complete: true } }, { count: 0, exact: false }],
+      ["complete", { children: children(true, {}), human: { loaded: true, complete: true, items: [own] } }, { count: 1, exact: true }],
+      ["complete, no children", { children: children(false), human: { loaded: true, complete: true } }, { count: 0, exact: true }],
+      ["complete kept after a loss", { children: children(true, {}), human: { loaded: true, complete: true }, connected: false }, { count: 0, exact: true }],
+      ["complete kept after a failure", { children: children(true, { error: { kind: "owner", code: "failed", message: "failed" } }), human: { loaded: true, complete: true, error: { kind: "owner" } } }, { count: 0, exact: true }],
+    ];
+    for (const [name, row, expected] of table) expect(card(row), name).toEqual(expected);
   });
 });
 

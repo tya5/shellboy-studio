@@ -57,6 +57,6 @@ export function ConversationHeldView({ t, lang, work, open, send, unconfirmedAct
   return <ConversationRow kind="held" whole character={heldCharacter(rows.length)}
     word={newest ? deliveryStateLabel(t, newest.state) : none ? t("work.pendingNone") : ""}
     text={newest ? newest.label || t("work.textUnavailable") : none ? t("work.pendingNone") : undefined} muted={!newest}
-    facts={<CountValue fact={count && (count.exact || count.count) ? countFact(count) : undefined} locale={lang} />}
+    facts={<CountValue fact={count && countFact(count)} locale={lang} />}
     open={{ label: t("work.pending"), run: open }} />;
 }
