@@ -200,6 +200,16 @@ retain the current owner. The composer keeps unsent drafts for up to 16 Threads 
 restores retained drafts on return. The existing send acceptance regression remains the
 producer boundary for clear-on-accept and draft retention.
 
+A draft belongs to its Thread in the connected data directory, not to the Core
+instance that answers (#613). It leaves only when it is sent, when the person clears
+it, or when the owner's data directory is another one. A lost connection or a new
+instance of the same directory keeps the text, staged files and a chosen path. The
+browser keeps each staged file's bytes until the draft leaves: a new instance does
+not hold the old one's uploads or pins, so every staged file returns to a local file
+and is uploaded to the instance that receives the Send. A send in flight over the
+restart settles through its existing reservation or receipt, and its draft stays in
+the composer until it does.
+
 ## Handoff Record Transition Contract
 
 Handoff source identity compares all own record keys shallowly; the `transferred`
