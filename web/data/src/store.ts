@@ -1438,7 +1438,8 @@ export class ShellboyData {
           this.listCacheWatch?.();
           this.listHint.value++;
           if (!images || images.awaiting) this.notifyAwaiting();
-          this.rereadLists(this.indexEntries().filter(target => !images?.covered.has(target)), images?.totals ?? "all");
+          // A list refused its charge on this page: its read is owed to the next keyed page, not started now.
+          this.rereadLists(this.indexEntries().filter(target => !images?.covered.has(target) && !images?.refused.has(target)), images?.totals ?? "all");
         }
         if (globalMembership || keyed || requalify) {
           this.refreshCoreWork();
@@ -1641,8 +1642,12 @@ export class ShellboyData {
       const proof = fence && order ? { generation: order.generation, sequence: order.sequence, fence } : order;
       const plan = this.planThreadFact(id, row, proof);
       if (!plan) { this.retainedRows.touch(id); continue; }
-      if (!this.retainedRows.set(id, plan.value, plan.bytes)) complete = false;
-      else changed.set(id, plan.value.row);
+      if (this.retainedRows.set(id, plan.value, plan.bytes)) { changed.set(id, plan.value.row); continue; }
+      complete = false;
+      // Rule 1: a row and its position are written together, so a refused row takes the old position with it.
+      const prior = this.retainedRows.peek(id);
+      if (prior?.exact && plan.value.exact !== prior.exact)
+        this.retainedRows.set(id, { ...prior, exact: undefined }, 32 + (prior.row ? rowBytes(prior.row) : retainedStringBytes(id)));
     }
     this.publishThreadFacts(changed);
     return complete;
@@ -2230,11 +2235,16 @@ export class ShellboyData {
       rows.set(id, { receipt, row: image.row });
     }
     return batch(() => {
-      const covered = new Set<ListPages>();
+      const covered = new Set<ListPages>(), refused = new Set<ListPages>();
       const pins = ids.map(id => this.retainedRows.pin(id));
       try {
         for (const target of this.indexEntries()) {
           const outcome = this.editCut(target, rows, "image");
+          if (outcome === "refused") {
+            this.refuseListCharge(target);
+            refused.add(target);
+            continue;
+          }
           if (!outcome || outcome === "reread") continue;
           covered.add(target);
           // A row this list holds without a position is read by ID, which positions and applies it; the key
@@ -2243,7 +2253,7 @@ export class ShellboyData {
         }
         this.admitThreadFacts([...facts].map(([id, row]) => [id, row, page.rows!.get(id)?.proof] as const), { generation, sequence: receipt.sequence });
         this.advanceSummaryJoins(facts, receipt);
-        return { covered, applied, totals, awaiting };
+        return { covered, refused, applied, totals, awaiting };
       } finally {
         for (const release of pins) release();
       }
@@ -2255,17 +2265,22 @@ export class ShellboyData {
    * each row, the cut's charges are taken or rolled back together, and the edit is published. "image": the
    * rows of a summary page, only on a cut with no read in flight, deferring a copy the list holds without a
    * position; "read": rows read by ID, which position such a copy. Answers the keys that need a read by ID,
-   * "reread" when the list cannot place a row or take its charge, undefined for a list one row cannot decide.
+   * "reread" when the list cannot place a row, "refused" when it cannot take a row's charge, and undefined for
+   * a list one row cannot decide. Rows read by ID leave a cut of another filter or owner to the read in flight,
+   * which takes them by position when it is accepted.
    */
-  private editCut(target: ListPages, facts: ReadonlyMap<string, CutExact | undefined>, source: "image" | "read"): { deferred: string[] } | "reread" | undefined {
+  private editCut(target: ListPages, facts: ReadonlyMap<string, CutExact | undefined>, source: "image" | "read"): { deferred: string[] } | "reread" | "refused" | undefined {
     const filter = this.indexFilter(target.state, target.parent);
     if (!this.canUseSummaryImages() || !filter || !this.rowDecided(target, filter)) return;
     const epoch = this.readQualificationEpoch;
     const args = target.args(filter);
-    let answer: { deferred: string[] } | "reread" = "reread";
+    let answer: { deferred: string[] } | "reread" | "refused" | undefined = "reread";
     const prepare = (cut: IndexValue) => {
-      if (!sameListFilter(cut.filter, filter) || (cut.ownerEpoch ?? 0) < this.indexOwnerEpoch
-        || source === "image" && cut.boundary && (cut.boundary.epoch !== epoch || cut.boundary.hint !== target.hint.peek())) return;
+      if (!sameListFilter(cut.filter, filter) || (cut.ownerEpoch ?? 0) < this.indexOwnerEpoch) {
+        if (source === "read") answer = undefined;
+        return;
+      }
+      if (source === "image" && cut.boundary && (cut.boundary.epoch !== epoch || cut.boundary.hint !== target.hint.peek())) return;
       const next = commitRows(cut, args, target.parent?.threadId, facts, source === "read");
       if (next.kind === "reread") return;
       answer = { deferred: next.deferred };
@@ -2275,7 +2290,7 @@ export class ShellboyData {
         const hold = this.retainCutCharge(rowBytes(next.value.exactRows!.get(id)!.row));
         if (!hold) {
           for (const charge of edits.values()) charge?.close();
-          answer = "reread";
+          answer = "refused";
           return;
         }
         edits.set(id, hold);
@@ -2301,6 +2316,14 @@ export class ShellboyData {
     return answer;
   }
 
+  /**
+   * A refused memory charge ends the list's read as a failure (Studio issue 593, rule 3): the shown rows and the
+   * error with Retry stay, and the next keyed page asks for the list once. Nothing here starts the read again.
+   */
+  private refuseListCharge(target: ListPages): void {
+    target.machine.dispatch({ type: "qualification-failed", error: INDEX_RETENTION_REFUSAL });
+  }
+
   private applyExactToCuts(facts: readonly (readonly [string, ThreadSummary | undefined])[], receipt: ExactReceipt, epoch: number) {
     for (const cut of this.pendingCuts) {
       if (cut.epoch !== epoch || cut.generation !== receipt.generation) continue;
@@ -2313,7 +2336,8 @@ export class ShellboyData {
       const { machine } = target;
       if (machine.state.mode.attachment !== "active") continue;
       const outcome = this.editCut(target, new Map(facts.map(([id, row]) => [id, row && { receipt, row }])), "read");
-      if (outcome === "reread") this.rereadLists([target], new Set());
+      if (outcome === "refused") this.refuseListCharge(target);
+      else if (outcome === "reread") this.rereadLists([target], new Set());
       if (outcome) continue;
       for (const [id, row] of facts) {
         const cut = machine.state.cut, prior = cut?.value;
