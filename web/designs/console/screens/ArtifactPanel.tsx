@@ -1,4 +1,4 @@
-import { panelPageState, subjectState } from "./panel-read";
+import { panelPageState, subjectState, sectionRetry } from "./panel-read";
 import { countFact } from "../system/components/StableValue";
 import type { ComponentProps } from "preact";
 import { SchedulerContext } from "../system/scheduler-context";
@@ -152,15 +152,15 @@ export function useArtifactListRows(model: AppModel | undefined, platform: Artif
   }) ?? [];
 }
 
-export function artifactListSection({ view, onMore, rows = [] }: {
+export function artifactListSection({ view, onMore, onRetry, rows = [] }: {
   view: { t: AppModel["t"]["value"]; page?: ArtifactPage; disconnected: boolean; language?: string };
-  onMore(): void; rows?: readonly ListRowSpec[];
+  onMore(): void; onRetry?(): void; rows?: readonly ListRowSpec[];
 }): ComponentProps<typeof Section> {
   const { t, page, disconnected, language } = view;
   return { subject: "artifacts", t, language, spec: {
     title: t("artifact.band"), rows,
     count: countFact(countFromCut(page, page?.items.length ?? 0)),
-    state: panelPageState(page, disconnected),
+    state: panelPageState(page, disconnected), retry: sectionRetry(onRetry, disconnected),
     more: page?.cursor !== undefined ? { hidden: "unknown", blocked: pageContinuationBlock(page), pending: page.loadingMore, open: onMore } : undefined,
   } } as const;
 }

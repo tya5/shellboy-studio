@@ -72,7 +72,7 @@ export function subjectState(read: SubjectRead): SubjectState {
   const unavailable = read.readiness === "unavailable", failed = readFailed(read.error);
   if (read.loaded) return failed ? "stale" : read.emptyAllowed ? "empty" : "ready";
   if (!unavailable && read.firstLoading) return "loading";
-  // A read that failed while connected stays failed when the connection is lost afterwards (#603).
+  // A read that failed while connected stays failed, with its Retry, when the connection is lost afterwards (#603).
   if (failed) return "failed";
   if (unavailable || read.error !== undefined) return "unavailable";
   return read.emptyAllowed ? "empty" : "ready";

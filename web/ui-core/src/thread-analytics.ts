@@ -66,5 +66,8 @@ export function observeThreadAnalytics(data: Pick<ShellboyData, "availability" |
   });
   const stop = effect(() => { const owner = readable.value; untracked(() => advance({ type: "owner", owner })); });
   return { context, availability: data.availability, usage: computed(() => output.value.usage), compactions: computed(() => output.value.compactions),
-    status: computed(() => output.value.status), close: () => { stop(); advance({ type: "close" }); hints?.close(); } };
+    status: computed(() => output.value.status),
+    /** Reads again after a failed read, as a hint would: its Section's Retry (#603). */
+    retry: () => advance({ type: "hint", owner: readable.peek() }),
+    close: () => { stop(); advance({ type: "close" }); hints?.close(); } };
 }

@@ -42,7 +42,7 @@ const TEXT_PAIRS: [string, string][] = [
   ...["bg", "panel", "raised", "inset", "wait-bg", "note-bg", "lead-bg", "need-bg", "err-bg", "bad-bg", "accent-bg"].map((s): [string, string] => ["muted", s]),
   ["on-accent", "accent"],
   ["on-wait", "wait"],
-  ["accent", "bg"], ["accent", "panel"], ["accent", "inset"], ["accent", "lead-bg"], ["accent", "raised"],
+  ["accent", "bg"], ["accent", "panel"], ["accent", "inset"], ["accent", "lead-bg"], ["accent", "raised"], ["accent", "hover"],
   ["ok", "bg"], ["ok", "panel"], ["ok", "raised"], ["ok", "lead-bg"],
   ["wait", "bg"], ["wait", "panel"], ["wait", "wait-bg"], ["wait", "need-bg"], ["wait", "bad-bg"],
   ["bad", "bg"], ["bad", "panel"], ["bad", "bad-bg"], ["bad", "bad-soft"], ["bad", "err-bg"],
