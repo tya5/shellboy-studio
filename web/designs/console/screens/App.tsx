@@ -598,7 +598,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
           {route.view === "apps" ? null : route.view === "conversation" ? <Conversation ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.setPrefs({ panelCollapsed: false })} phoneLayout={narrow} onRenameThread={() => {
             const handle = model.handle.peek();
             renameThread.current?.(() => handle === model.handle.peek() ? handle?.captureSavedSettings() : undefined);
-          }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanel={widths.right} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
+          }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanel={widths.right} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} owners={context.owners} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
           </SectionLayoutContext.Provider>}
         </section>}
         </ConsoleRegion>

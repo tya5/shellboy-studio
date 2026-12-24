@@ -13,7 +13,7 @@ The `age` slot is noninteractive metadata. A live child owns its own clock subsc
 
 Styles: style.css in this directory
 
-Keep accepted questions visible but disable selection while their owner is unavailable.
+Keep accepted questions visible while their owner is unavailable, blocked in place: `blockedBy` names the element that says why (the enrolled Inbox heading's state mark, #608). The row is `aria-disabled`, keeps its focus and does nothing when pressed.
 
 Keep the accepted pending count separate from the title, with a fixed lane beside the age.
 
