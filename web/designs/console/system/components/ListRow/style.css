@@ -139,3 +139,6 @@ div.panel-list-main { cursor:default; }
   .list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main > .panel-list-value{grid-column:1;grid-row:2;text-align:start}
   .list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main > .panel-list-subtitle{grid-column:2;grid-row:2}
 }
+
+/* A checked row without its own target: its main part is the checkbox's label, and the pointer says so. */
+.list-row label[data-row-check-label] { cursor: pointer; }

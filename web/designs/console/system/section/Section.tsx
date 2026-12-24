@@ -117,7 +117,8 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
       {row.artifactReveal.status && row.artifactReveal.status !== "revealed" && row.artifactReveal.status !== "busy_request" &&
         <span role="alert" class="artifact-reveal-message">{t(`artifact.reveal.${row.artifactReveal.status}`)}</span>}
     </>,
-    afterActions: action ? <span data-row-text-action=""><Button variant="ghost" onClick={event => action.run(event.currentTarget)}>{action.label}</Button></span> : control && <span data-row-control={control.kind}>{control.kind === "switch"
+    // The action's name is its visible label, then the row's title (WCAG 2.5.3: the label comes first).
+    afterActions: action ? <span data-row-text-action=""><Button variant="ghost" label={`${action.label} ${row.title}`} onClick={event => action.run(event.currentTarget)}>{action.label}</Button></span> : control && <span data-row-control={control.kind}>{control.kind === "switch"
       ? <Switch hideStateLabel label={control.label} stateLabel={t(control.on ? "schedule.on" : "schedule.off")} checked={control.on} {...controlBlock(control, connectionStatus)} onChange={control.change} />
       : <Button tooltipSlot variant="ghost" icon actionTooltip={control.label} label={control.label}
         {...controlBlock(control, connectionStatus)} onClick={event => control.run(event.currentTarget)}><Icon role={control.icon} size="small" /></Button>}</span>,

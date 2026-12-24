@@ -293,3 +293,21 @@ it("keeps every part of a row in its slot when the row gets its size while the l
     expect([after.row === before.row, after.value === before.value, after.action === before.action]).toEqual([true, true, true]);
   } finally { act(() => render(null, host)); host.remove(); }
 });
+
+it("selects a row from a press on its title, opens nothing, and names each Review by its row (Studio issue 605)", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const select = vi.fn<(id: string, checked: boolean) => void>();
+  const view = fixture(host, { commands: { select } });
+  try {
+    view.paint();
+    const rowOne = [...host.querySelectorAll<HTMLElement>(".list-row")].find(row => row !== view.archivedRow())!;
+    act(() => rowOne.querySelector<HTMLElement>(".panel-list-title")!.click());
+    expect(select).toHaveBeenCalledExactlyOnceWith("one", true);
+    expect(dialog()).toBeNull();
+    expect(host.querySelector('[data-panel-row-id="one"]')).not.toBeNull();
+    const names = () => [...host.querySelectorAll<HTMLButtonElement>("[data-row-text-action] button")].map(b => b.getAttribute("aria-label"));
+    expect(names()).toEqual([`${t("largeThreads.review")} Duplicate`, `${t("largeThreads.review")} Duplicate`]);
+    click(view.archivedRow()!.querySelector("[data-row-text-action] button")!);
+    expect(names()).toEqual([t("thread.trim"), t("largeThreads.delete"), t("largeThreads.exportDelete")].map(title => `${t("largeThreads.review")} ${title}`));
+  } finally { act(() => render(null, host)); host.remove(); }
+});
