@@ -47,11 +47,11 @@ export class OwnerSwitch {
 
   constructor(private readonly budget: RetainedBudget, request: EnrolledRequest) {
     const answered: EnrolledRequest = async (path, body, signal) => {
-      const endpoint = this.remote.peek()?.endpoint;
+      const enrollment = this.remote.peek();
       const reply = await request(path, body, signal);
-      // Aborted by us, or sent to an earlier endpoint: the value is unchanged.
-      if (signal?.aborted || !endpoint || this.remote.peek()?.endpoint !== endpoint) return reply;
-      const next = answerState(path, reply, endpoint);
+      // Aborted by us, or sent to an earlier enrollment (also of the same endpoint): the value is unchanged.
+      if (signal?.aborted || !enrollment || this.remote.peek() !== enrollment) return reply;
+      const next = answerState(path, reply, enrollment.endpoint);
       if (next !== "unchanged") this.answer(next);
       return reply;
     };

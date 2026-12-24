@@ -24,8 +24,9 @@ export function EnrolledInbox({ answers, owners, lang, t }: { answers: EnrolledA
   const page = answers.state.value;
   const loading = open && !page?.loaded && !!page?.loading;
   const fact = answers.count.value;
-  // The Studio's last answer, or unreachable when this group's own page failed: its Refresh stands beside the mark.
-  const state = owners.state.value ?? (page?.unavailable ? "unavailable" : undefined);
+  // One state of the group, read by the mark and by the rows and Show more: the Studio's last answer, or
+  // unreachable while the group is open and its own page failed (its Refresh stands beside the mark).
+  const state = owners.state.value ?? (open && page?.unavailable ? "unavailable" : undefined);
   return <ThreadGroup label={label} ownerState={ownerStateView(state, t, stateId)} verbatim locale={lang} count={fact && countFact(fact.value, fact.exact)}
     countCaption={n => t("sidebar.ownQuestions", { n })} lowerBoundLabel={value => t("org.bandCountMinimum", { value })}
     countLoading={loading} refresh={{ label: lang === "ja" ? "更新" : "Refresh", busy: page?.refreshing,
@@ -33,11 +34,11 @@ export function EnrolledInbox({ answers, owners, lang, t }: { answers: EnrolledA
     show: t("sidebar.expand"), hide: t("sidebar.collapse"),
     onToggle: () => setOpen(!open),
   }}>
-    {open && <EnrolledQuestions answers={answers} owner={owner} ja={lang === "ja"} stateId={stateId} />}
+    {open && <EnrolledQuestions answers={answers} owner={owner} ja={lang === "ja"} blockedBy={state ? stateId : undefined} />}
   </ThreadGroup>;
 }
 
-function EnrolledQuestions({ answers, owner, ja, stateId }: { answers: EnrolledAnswers; owner: string; ja: boolean; stateId: string }) {
+function EnrolledQuestions({ answers, owner, ja, blockedBy }: { answers: EnrolledAnswers; owner: string; ja: boolean; blockedBy: string | undefined }) {
   useEffect(() => answers.observe(), [answers]);
   const page = answers.state.value, permission = answers.permission.value, current = answers.current.value;
   const busy = answers.busy.value, held = answers.focusedHeld.value;
@@ -58,8 +59,8 @@ function EnrolledQuestions({ answers, owner, ja, stateId }: { answers: EnrolledA
     {!permission && panelPageState(page, false) === "empty" && <p role="status">{ja ? "待機中の質問はありません" : "No questions awaiting an answer"}</p>}
     {!permission && page?.items.map(row =>
       <QuestionItem key={row.message_id} title={owner} question={reference(row.excerpt)}
-        current={row.message_id === current?.message_id} blockedBy={page.unavailable ? stateId : undefined} onClick={() => answers.pick(row.message_id)} />)}
-    {!permission && page?.cursor && <Button variant="list-action" disabled={busy || page.loadingMore || page.refreshing} aria-disabled={page.unavailable || undefined} blockedBy={page.unavailable ? stateId : undefined} onClick={() => answers.more()}>{ja ? "さらに表示" : "Show more"}</Button>}
+        current={row.message_id === current?.message_id} blockedBy={blockedBy} onClick={() => answers.pick(row.message_id)} />)}
+    {!permission && page?.cursor && <Button variant="list-action" disabled={busy || page.loadingMore || page.refreshing} aria-disabled={!!blockedBy || undefined} blockedBy={blockedBy} onClick={() => answers.more()}>{ja ? "さらに表示" : "Show more"}</Button>}
     {answers.outcomes.value.map(action => {
       const question = reference(action.question);
       const pending = action.result === "sending" || action.result === "checking" || action.result === "unconfirmed";
