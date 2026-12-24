@@ -312,7 +312,7 @@ function AppSurface({ context }: { context: DesignContext }) {
     const demand = model.data.trackAwaitingHuman();
     return () => demand.close();
   }, [model.data]);
-  const awaiting = model.data.awaitingRows.value;
+  const awaiting = model.data.awaitingMembership.value;
   const { groups, demand: childDemand, totalDemand, revealBands, revealParents } = useMemo(() => sidebarTree({ pages: childPages, totals: childTotals, awaiting, pins: pinned, pinIds: pinnedIds,
     listed: listed ?? [], archived: archived ?? [], flat, selected: sidebarSelected, visible: sidebarVisible, closed: closedBands, open: openParents ?? [],
     allMore: list.nextCursor !== undefined, archiveMore: archive.nextCursor !== undefined }),
@@ -406,12 +406,10 @@ function AppSurface({ context }: { context: DesignContext }) {
   ];
 
   const selected = model.selectedId.value;
-  const row = model.selectedRow.value;
-  const details = model.details.value;
   const conn = model.connection.value;
   const desktop = model.data.desktop.value;
   const desktopDiagnostic = model.data.desktopDiagnostic.value;
-  const title = route.view === "conversation" ? (row?.summary.title ?? details?.title) : t(`view.${route.view}`);
+  const title = route.view === "conversation" ? model.selectedTitle.value : t(`view.${route.view}`);
 
   // The App connection owner, including the one Quit state both Quit buttons share (#528).
   const connection = useSignal<AppConnectionState>({ wasConnected: false });
