@@ -8,10 +8,13 @@ export function buttonAccessibleName(button: HTMLButtonElement): string {
   return (content.textContent ?? "").trim().replace(/\s+/g, " ");
 }
 
-// The aria-describedby text of an element, read from its referenced (possibly hidden) nodes.
+// The aria-describedby text of an element, read from its referenced (possibly hidden) nodes: a node's aria-label, else its text.
 export function accessibleDescription(element: Element): string {
   return (element.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean)
-    .map(id => (element.getRootNode() as ParentNode).querySelector(`[id="${id}"]`)?.textContent?.trim() ?? "").filter(Boolean).join(" ");
+    .map(id => {
+      const node = (element.getRootNode() as ParentNode).querySelector(`[id="${id}"]`);
+      return (node?.getAttribute("aria-label") ?? node?.textContent)?.trim() ?? "";
+    }).filter(Boolean).join(" ");
 }
 
 // The rendered text of an element: hidden description nodes are not shown.

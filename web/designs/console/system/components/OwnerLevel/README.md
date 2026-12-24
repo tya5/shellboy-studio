@@ -7,14 +7,16 @@
 
 ## Row
 
-A ghost disclosure button the width of the sidebar: the chevron (`group.expand` / `group.collapse`, `size-icon-small`, `muted`) in the `size-row-action` column first, then the owner name in `type-label` at weight 600 in `fg`, one line, truncated. Height `size-control` (`size-touch` at phone width). No surface, no line, no count, no mark. It is not sticky; the bands under it keep theirs.
+A ghost disclosure button the width of the sidebar: the chevron (`group.expand` / `group.collapse`, `size-icon-small`, `muted`) in the `size-row-action` column first, then the owner name in `type-label` at weight 600 in `fg`, one line, truncated. Height `size-control` (`size-touch` at phone width). No surface, no line, no count. It is not sticky; the bands under it keep theirs.
 
-- The button's accessible name is the visible owner name; `aria-expanded` carries the state and the action word (`show` / `hide`) is its description.
+- **State slot (#608):** the enrolled Studio's row ends with a fixed slot one `size-icon-small` wide (StatusMark's `OwnerStateMark`), reserved whether or not it holds a mark, so the name never moves. Unreachable shows the status bar's lost-connection mark, sign-in needed the needs-action mark; the word (`owners.unavailable` / `owners.signIn`) is the mark's name and tooltip and is not written, at any width. The state comes from `enrolledState`, the same projection as the enrolled Inbox heading; a Studio none of whose reads has run shows nothing, and nothing polls for it. This Studio's row has no slot: its state is the status bar's.
+
+- The button's accessible name is the visible owner name, then the mark's name when it shows one; `aria-expanded` carries the state and the action word (`show` / `hide`) is its description.
 - Everything under the row is inset by `space-12`. Two owner levels are `space-8` apart.
 - Each owner level controls its own disclosure (#442); do not aggregate counts across owners.
 
 ## When it shows
 
-`OwnerSection` is its only user. It draws the level only when a remote owner is enrolled, a fact the bridge's `hello` frame carries (`enrolled_owner`, a launch setting of the bridge; it changes only when the bridge restarts). Loading, reconnecting or an offline enrolled Studio never adds or removes it; an offline enrolled Studio keeps its row with no new mark, and its existing note shows inside when opened. No Thread row can be read before the `hello`, so until then this Studio's place holds, without bands or a level, the list's own note where the connection says why no hello comes (sign-in needed, owner unavailable), else the list's Loading status; the bands and, if enrolled, the level arrive together. A reconnect with the same value changes nothing. With no level, this Studio's list is always open, whatever an earlier fold was.
+`OwnerSection` is its only user. It draws the level only when a remote owner is enrolled, a fact the bridge's `hello` frame carries (`enrolled_owner`, a launch setting of the bridge; it changes only when the bridge restarts). Loading, reconnecting or an offline enrolled Studio never adds or removes it; an offline enrolled Studio keeps its row, with the unreachable mark in its slot once a read has found it so, and its existing note shows inside when opened. No Thread row can be read before the `hello`, so until then this Studio's place holds, without bands or a level, the list's own note where the connection says why no hello comes (sign-in needed, owner unavailable), else the list's Loading status; the bands and, if enrolled, the level arrive together. A reconnect with the same value changes nothing. With no level, this Studio's list is always open, whatever an earlier fold was.
 
 Styles: style.css in this directory

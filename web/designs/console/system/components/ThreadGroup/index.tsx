@@ -5,9 +5,10 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef } from "preact/hooks";
 import { Icon } from "../Icon";
 import { Button, IconButton } from "../Button";
+import { OwnerStateMark, type OwnerStateView } from "../StatusMark";
 
 /** A heading over rows that belong together, with one checkbox for all of them. */
-export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerBoundLabel, locale, countLoading, countPartial, all, some, selectLabel, onSelect, fold, refresh, children }: { label: string; mono?: boolean; verbatim?: boolean; count?: CountFact; countCaption?: (numeral: string) => string; lowerBoundLabel?: (caption: string) => string; locale?: string; countLoading?: boolean; countPartial?: string; all?: boolean; some?: boolean; selectLabel?: string; onSelect?: ((on: boolean) => void) | undefined; fold?: { open: boolean; show: string; hide: string; onToggle: () => void } | undefined; refresh?: { label: string; disabled?: boolean; busy?: boolean; run(): void }; children?: ComponentChildren }) {
+export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerBoundLabel, locale, countLoading, countPartial, all, some, selectLabel, onSelect, fold, refresh, ownerState, children }: { label: string; mono?: boolean; verbatim?: boolean; count?: CountFact; countCaption?: (numeral: string) => string; lowerBoundLabel?: (caption: string) => string; locale?: string; countLoading?: boolean; countPartial?: string; all?: boolean; some?: boolean; selectLabel?: string; onSelect?: ((on: boolean) => void) | undefined; fold?: { open: boolean; show: string; hide: string; onToggle: () => void } | undefined; refresh?: { label: string; disabled?: boolean; busy?: boolean; run(): void }; /** An owner's group: the reserved state slot before the count, `null` while no state is shown (Studio 608). */ ownerState?: OwnerStateView | null; children?: ComponentChildren }) {
   const box = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (box.current) box.current.indeterminate = !!some && !all;
@@ -16,7 +17,7 @@ export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerB
   const caption = numeral === undefined ? undefined : countCaption?.(numeral) ?? numeral;
   // The fold's name starts with its visible text, the name then the full count (Studio 559);
   // the action and the partial note describe it. aria-expanded carries the state.
-  const foldName = fold && [label, describeCount(count, locale, countCaption, lowerBoundLabel)].filter(Boolean).join(", ");
+  const foldName = fold && [label, ownerState?.label, describeCount(count, locale, countCaption, lowerBoundLabel)].filter(Boolean).join(", ");
   const foldFacts = fold && [fold.open ? fold.hide : fold.show, countPartial].filter(Boolean).join(", ");
   const factsId = useId();
   const headerRefresh = fold?.open && !onSelect ? refresh : undefined;
@@ -24,6 +25,7 @@ export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerB
     <>
       {!onSelect && !fold ? <span class="tcheck-gap" /> : null}
       <span class={["tgroup-name", mono ? "mono" : verbatim ? "tgroup-name-verbatim" : "", ].filter(Boolean).join(" ")} data-icon-label={fold ? "" : undefined}>{label}</span>
+      {ownerState !== undefined && <OwnerStateMark state={ownerState} />}
       <span class="tgroup-count caption muted">{caption === undefined ? null : <span title={caption}>{caption}</span>}{!count && countLoading && <LoadingCount />}{countPartial && <span aria-hidden="true"> !</span>}</span>
       {fold ? <span class="tgroup-chevron"><Icon role={fold.open ? "group.collapse" : "group.expand"} size="small" /></span> : null}
       {fold ? <span id={factsId} hidden>{foldFacts}</span> : null}

@@ -9,3 +9,6 @@
 /* The age is a small fact on the title baseline. It no longer takes the question text's margin; a row with an age keeps its height by giving that space to the line as padding (a margin would collapse with the question margin). */
 .qitem small{align-items:baseline}
 .qitem small:has(> .mono){padding-block-end:var(--space-4)}
+/* Blocked in place (Studio issue 608): the controls' blocked form, focusable, no hover surface. */
+.qitem[aria-disabled="true"]{opacity:.55;cursor:not-allowed}
+.qitem[aria-disabled="true"]:hover{background:transparent}

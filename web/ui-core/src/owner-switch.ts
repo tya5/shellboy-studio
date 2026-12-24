@@ -6,6 +6,8 @@ import type { RetainedBudget } from "../../data/src/retained-budget";
 import type { OwnerContext, ThreadContext } from "../../data/src";
 import { ShellboyData, type Handle } from "../../data/src/store";
 import type { ScreenData } from "./owner-connection";
+import { INDEX_RETENTION_REFUSAL } from "../../data/src/store-index";
+import type { EnrolledAnswers } from "../../data/src/enrolled-answers";
 
 type HistoryWindow = { readonly items: readonly HistoryItem[]; readonly total: number };
 
@@ -150,4 +152,22 @@ export class OwnerSwitch {
 /** The page's binding: the enrolled Studio follows the bridge's hello, and nothing before the first hello (Studio issue 600). */
 export function followEnrolledOwner(data: ShellboyData, owners: OwnerSwitch): () => void {
   return effect(() => { const endpoint = data.enrolledOwner.value; if (endpoint !== undefined) owners.follow(endpoint); });
+}
+
+/** What the enrolled Studio's own headings mark (Studio issue 608): sign-in needed or unreachable, else nothing. */
+export type EnrolledState = "sign_in_needed" | "unavailable" | undefined;
+
+/**
+ * The enrolled Studio's state, from the reads that already ran for it: its list, its awaiting read's session and the
+ * Inbox's questions. A Studio none of them has read has no known state, and nothing polls for one (Studio issue 608).
+ * A read-only Inbox is not a connection state: its own notice stays.
+ */
+export function enrolledState(owners: OwnerSwitch, answers: Pick<EnrolledAnswers, "permission" | "state"> | undefined): EnrolledState {
+  if (!owners.remote.value) return undefined;
+  const permission = answers?.permission.value;
+  if (owners.signInNeeded.value || permission === "sign_in_needed") return "sign_in_needed";
+  const data = owners.session.value?.data, listError = data?.threadList.value.error;
+  const listDown = !!listError && listError !== INDEX_RETENTION_REFUSAL;
+  const inboxDown = !permission && !!answers?.state.value?.unavailable;
+  return listDown || inboxDown || data?.availability.value === "ownerDown" ? "unavailable" : undefined;
 }
