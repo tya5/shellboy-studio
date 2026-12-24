@@ -41,8 +41,9 @@ describe("store session transitions", () => {
     );
     expect(admitted).toMatchObject({ owner: owner("i1"), desktop: true, desktopDiagnostic: "setup failed" });
     const closed = sessionLifecycle(admitted, { kind: "closed" }).state;
+    // What hello said stays as a whole until the next hello (#603): coreManagement as well as desktop.
     expect(closed).toMatchObject({ owner: { state: "unknown" }, sidebarOwner: "i1", desktop: true,
-      coreManagement: false, desktopDiagnostic: null, bridgeVersion: "test", listen: "fixture", dataDir: "/fixture",
+      coreManagement: true, desktopDiagnostic: null, bridgeVersion: "test", listen: "fixture", dataDir: "/fixture",
       pathBrowse: "available", enrolledOwner: "https://enrolled.example", bridgeError: { code: "invalid_watch", message: "too many" },
       invalidFrames: { count: 1, last: "unknown frame" } });
     expect(ownerIdentityChange(closed, owner("i1"), "/fixture")).toBeUndefined();

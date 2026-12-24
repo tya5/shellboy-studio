@@ -1,4 +1,4 @@
-import { panelPageState, subjectState } from "./panel-read";
+import { panelPageState, subjectState, sectionRetry } from "./panel-read";
 import { countFact } from "../system/components/StableValue";
 import type { ComponentProps } from "preact";
 import { SchedulerContext } from "../system/scheduler-context";
@@ -159,7 +159,7 @@ export function artifactListSection({ view, onMore, onRetry, rows = [] }: {
   return { subject: "artifacts", t, language, spec: {
     title: t("artifact.band"), rows,
     count: countFact(countFromCut(page, page?.items.length ?? 0)),
-    state: panelPageState(page, disconnected), retry: onRetry,
+    state: panelPageState(page, disconnected), retry: sectionRetry(onRetry, disconnected),
     more: page?.cursor !== undefined ? { hidden: "unknown", blocked: pageContinuationBlock(page), pending: page.loadingMore, open: onMore } : undefined,
   } } as const;
 }

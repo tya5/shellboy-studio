@@ -57,6 +57,11 @@ export interface Resource<T> {
   /** Last read failed or the link/owner dropped since the value was read. */
   stale: boolean;
   error: OpError | undefined;
+  /**
+   * `value` was answered by an earlier instance of the same data directory: shown, not acted on, until this instance's
+   * read is accepted. The rule of `Accepted.unconfirmed` (read-lifecycle); a hint does not set it (Studio issue 603).
+   */
+  unconfirmed?: true;
 }
 
 /** One paged `thread.list` read into the row cache: the sidebar's All list or its Archive band. */
@@ -120,6 +125,8 @@ export interface ThreadHandle extends Handle {
   readonly workBodies: ReadonlySignal<ReadonlyMap<string, string>>;
   readonly panelReads: ThreadPanelReads;
   setWorkActive(active: boolean): void;
+  /** Reads Work or a definition list again after a failed read: its Section's Retry (#603). */
+  retryRead(kind: "work" | DefinitionKind): void;
   readonly definitions: Readonly<Record<DefinitionKind, ReadonlySignal<Resource<ReadonlyMap<string, ShellDefinition>>>>>;
   observeDefinitions(): () => void;
   readonly preview: ReadonlySignal<Preview>;
@@ -955,7 +962,7 @@ export class ShellboyData {
   }
 
   /** An inspector lease shares the existing bounded Thread entry without consuming its live tail. */
-  observeThread(context: ThreadContext): Outcome<Pick<ThreadHandle, "context" | "threadId" | "detail" | "savedSettings" | "captureSavedSettings" | "work" | "workBodies" | "definitions" | "observeDefinitions" | "panelReads" | "setWorkActive" | "close">> {
+  observeThread(context: ThreadContext): Outcome<Pick<ThreadHandle, "context" | "threadId" | "detail" | "savedSettings" | "captureSavedSettings" | "work" | "workBodies" | "definitions" | "observeDefinitions" | "panelReads" | "setWorkActive" | "retryRead" | "close">> {
     return this.binding.thread(context, thread => this.openBoundThread(thread),
       (): Outcome<never> => ({ ok: false, error: { kind: "not_applied", message: "Thread belongs to a different owner context" } }));
   }
@@ -1054,6 +1061,9 @@ export class ShellboyData {
       work: e.work,
       workBodies: e.workBodies,
       setWorkActive,
+      retryRead: (kind: "work" | DefinitionKind) => {
+        if (!closed && readable()) void this.refresher.requestFresh(`${kind}:${threadId}`);
+      },
       definitions: e.definitions,
       observeDefinitions: () => {
         if (closed) return () => {};
@@ -1479,6 +1489,7 @@ export class ShellboyData {
             this.activeThreadIdsSig.value = [];
             this.activePartial.value = false;
           }
+          if (replaced && !moved) this.markEntriesUnconfirmed();
           if (replaced) {
             this.discardSessionPreviews("owner_restarted");
             this.requalifyOwnerIndex(moved);
@@ -1508,6 +1519,14 @@ export class ShellboyData {
     for (const entry of this.entries.values()) {
       if (advancesLiveEpoch(reason)) entry.live.advanceEpoch();
       entry.live.discard(reason);
+    }
+  }
+
+  /** A new instance of the same data directory: the shown Work and definitions wait for its answer (#603). */
+  private markEntriesUnconfirmed(): void {
+    for (const e of this.entries.values()) {
+      e.workState.value = markThreadWork(e.workState.peek(), "replaced");
+      e.observation.value = transitionObservation(e.observation.peek(), "replaced");
     }
   }
 

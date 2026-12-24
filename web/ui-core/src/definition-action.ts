@@ -3,12 +3,16 @@ import { lastAcceptedPage } from "./accepted-page";
 
 type DefinitionActionState = {
   connected: boolean;
+  /** The definitions were answered by an earlier instance of the same data directory (#603). */
+  unconfirmed?: boolean;
   threadId?: string;
   facts?: { value?: ReadonlyMap<string, ShellDefinition>; stale: boolean; loading: boolean; error?: unknown };
 };
 
 export function definitionActionReason(state: DefinitionActionState, threadId: string, target: ShellDefinition | string) {
   if (!state.connected) return "activity.actionDisconnected";
+  // Blocked where it is sent, without a caption, until this instance answers (#603).
+  if (state.unconfirmed) return "unconfirmed";
   const { facts } = state;
   const current = lastAcceptedPage(facts)?.get(typeof target === "string" ? target : target.id);
   if (state.threadId !== threadId || !current

@@ -114,7 +114,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
         <span role="alert" class="artifact-reveal-message">{t(`artifact.reveal.${row.artifactReveal.status}`)}</span>}
     </>,
     afterActions: control && <span data-row-control={control.kind}>{control.kind === "switch"
-      ? <Switch hideStateLabel label={control.label} stateLabel={t(control.on ? "schedule.on" : "schedule.off")} checked={control.on} disabled={control.disabled} disabledReason={control.disabledReason} blockedBy={control.blockedBy === "connection" ? connectionStatus : undefined} onChange={control.change} />
+      ? <Switch hideStateLabel label={control.label} stateLabel={t(control.on ? "schedule.on" : "schedule.off")} checked={control.on} {...control.blockedBy === "unconfirmed" ? { "aria-disabled": true } : { disabled: control.disabled }} disabledReason={control.disabledReason} blockedBy={control.blockedBy === "connection" ? connectionStatus : undefined} onChange={control.change} />
       : <Button tooltipSlot variant="ghost" icon actionTooltip={control.label} label={control.label} {...control.blockedBy === "unconfirmed" ? { "aria-disabled": true } : { disabled: control.disabled }}
         disabledReason={control.disabledReason} blockedBy={control.blockedBy === "connection" ? connectionStatus : undefined} onClick={event => control.run(event.currentTarget)}><Icon role={control.icon} size="small" /></Button>}</span>,
   };
@@ -308,7 +308,9 @@ export function Section({ spec, t, subject, clock, blockedActions, continuationB
     <div data-section-body="" data-reserved-control={list?.some(row => row.control) || undefined}>
       {pagingAnnouncement && <p class="section-status section-status-hidden" role="status" data-section-slot="status">{more.pending ? t(stateLabel.loading) : null}</p>}
       {status && <p class="section-status" role="status" data-section-slot="status">{status}</p>}
-      {spec.retry && (state === "stale" || state === "failed") && <Button variant="ghost" data-section-slot="retry" onClick={spec.retry}>{t("action.retry")}</Button>}
+      {spec.retry && (state === "stale" || state === "failed") && <Button variant="ghost" data-section-slot="retry"
+        aria-disabled={spec.retry.blockedBy === "connection" || undefined} blockedBy={spec.retry.blockedBy === "connection" ? connectionStatus : undefined}
+        onClick={spec.retry.run}>{t("action.retry")}</Button>}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
       {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock, connectionStatus)} sectionFamily="list" />)}
       {values?.map(row => row.family === "list" ? null : <dl key={row.id} class="section-value-row" data-row-family={row.family} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>

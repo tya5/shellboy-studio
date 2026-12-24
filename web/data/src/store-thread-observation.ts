@@ -36,7 +36,7 @@ export function initObservation(): ObservationState {
 }
 
 type ObservationEvent = "attach" | "release" | "pause" | "resume" | "observeDefinitions" | "releaseDefinitions"
-  | "invalidateReads" | "invalidateHistory" | "historyNotification" | "changed" | "disconnected" | "initiallyUnavailable";
+  | "invalidateReads" | "invalidateHistory" | "historyNotification" | "changed" | "disconnected" | "initiallyUnavailable" | "replaced";
 
 export function transitionObservation(s: ObservationState, event: ObservationEvent): ObservationState {
   switch (event) {
@@ -57,6 +57,8 @@ export function transitionObservation(s: ObservationState, event: ObservationEve
     case "disconnected": return { ...s, detail: s.detail.value === undefined ? s.detail : { ...s.detail, stale: true },
       definitions: staleDefinitions(s, true) };
     case "initiallyUnavailable": return { ...s, detail: { ...s.detail, stale: true } };
+    // Definitions an earlier instance of the same data directory answered stay, unconfirmed, until this one's read (#603).
+    case "replaced": return { ...s, definitions: { schedule: unconfirmedDefinitions(s.definitions.schedule), service: unconfirmedDefinitions(s.definitions.service) } };
   }
 }
 
@@ -121,6 +123,7 @@ export function settleDetail(s: ObservationState, receipt: EntryReceipt & { hint
 }
 
 const accepted = <T>(value: T): Resource<T> => ({ value, loading: false, stale: false, error: undefined });
+const unconfirmedDefinitions = <T>(rows: Resource<T>): Resource<T> => rows.value === undefined ? rows : { ...rows, unconfirmed: true };
 
 type DefinitionReceipt = EntryReceipt & { demand: number; hint: number; kind: DefinitionKind };
 

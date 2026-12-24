@@ -50,8 +50,10 @@ export function workDemand(state: ThreadWorkState, active: boolean, readable: bo
     request: active && refs === 1 && readable && (!status.value || status.stale) };
 }
 
-export function markThreadWork(state: ThreadWorkState, event: "pause" | "hint" | "disconnected" | "close"): ThreadWorkState {
+export function markThreadWork(state: ThreadWorkState, event: "pause" | "hint" | "disconnected" | "replaced" | "close"): ThreadWorkState {
   if (event === "close") return { ...state, status: emptyWork(true) };
+  // Rows an earlier instance of the same data directory answered stay, unconfirmed, until this one's read (#603).
+  if (event === "replaced") return state.status.value === undefined ? state : { ...state, status: { ...state.status, unconfirmed: true } };
   if (event === "disconnected" && !state.status.value) return state;
   return { ...state, status: { ...state.status, stale: true, loading: event === "pause" ? false : state.status.loading } };
 }

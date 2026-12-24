@@ -110,7 +110,7 @@ type CataloguePage = AppPage & { cursor: string | undefined };
 
 export class AppsModel {
   private readonly catalogue: PageRun<CataloguePage>;
-  private scope?: { thread: string | undefined; owner: string | null | undefined };
+  private scope?: { thread: string | undefined; dataDir: string };
   readonly list = computed<AppListState>(() => {
     const page = this.catalogue.state.value;
     const thread = page.context?.threadId;
@@ -143,10 +143,10 @@ export class AppsModel {
     this.scope = undefined;
   }
 
-  ensure(thread: string | undefined, owner: string | null | undefined): void {
+  ensure(thread: string | undefined, dataDir: string): void {
     const current = this.scope;
-    if (current && current.thread === thread && current.owner === owner) return;
-    this.scope = { thread, owner };
+    if (current && current.thread === thread && current.dataDir === dataDir) return;
+    this.scope = { thread, dataDir };
     const context = thread === undefined ? undefined : this.data.threadContext(thread);
     this.catalogue.observe(context ?? (notify => {
       const unsubscribe = this.data.listHint.subscribe(notify);

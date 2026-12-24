@@ -48,8 +48,9 @@ export function bindRouteTools(ports: Ports) {
     effect(() => {
       const route = ports.route.value;
       if (route.view !== "apps") { ports.apps.leaveCatalogue(); return; }
-      const owner = ports.data.sidebarOwner.value;
-      if (owner !== undefined) ports.apps.ensure(route.threadId, owner);
+      // The catalogue's scope is the Thread and the data directory, not the instance: a restart keeps it (#603).
+      const dataDir = ports.data.ownerDataDir.value;
+      if (dataDir !== undefined) ports.apps.ensure(route.threadId, dataDir);
     }),
     effect(() => {
       const route = ports.route.value;

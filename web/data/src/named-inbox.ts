@@ -28,7 +28,7 @@ export class NamedInbox {
     this.names.observe(this.watch, async (cursor, cancel, lease) => {
       const out = await this.data.operations.messageRecipients(cursor, { cancel, retain: { scope: LIST_READ_SCOPE, lease } });
       return out.ok ? { ok: true, value: { page: out.value } } : out;
-    }, { keep: true });
+    });
     const stopScope = () => { this.names.close(); this.sync([]); };
     let lastHint = this.data.listHint.peek();
     const stopHints = effect(() => {
@@ -66,7 +66,7 @@ export class NamedInbox {
         const out = await this.data.operations.namedReplyList(name, cursor, { cancel, retain: { scope: LIST_READ_SCOPE, lease } });
         if (!out.ok) return out;
         return { ok: true, value: { page: out.value } };
-      }, { keep: true });
+      });
     }
     if (changed) this.groupMembership.value++;
   }

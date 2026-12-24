@@ -56,7 +56,6 @@ export class ThreadPanelReads {
   private bindShellDemand(context: ThreadContext): () => void {
     let release: (() => void) | undefined;
     let prior: string | undefined;
-    let owner: ReturnType<ShellboyData["owner"]["peek"]> | undefined;
     const stop = effect(() => {
       const current = this.data.owner.value;
       const demand = new Map<string, string | undefined>();
@@ -69,9 +68,9 @@ export class ThreadPanelReads {
       const next = JSON.stringify([...demand].sort(([a], [b]) => a.localeCompare(b)));
       untracked(() => {
         if (current.state !== "connected") return;
-        if (release && owner !== current) { release(); release = undefined; }
+        // The run follows the owner itself: a new instance keeps its cut and reads once, another data directory
+        // empties it (#603). This binding starts it once and never binds it again for an owner change.
         if (!release && demand.size) {
-          owner = current;
           release = this.shells.share(context, async (cursor, cancel, lease) => {
             const out = await this.data.operations.shellList(context, { limit: 200, ...(cursor !== undefined && { cursor }) }, { cancel, retain: { scope: context.threadId, lease } });
             return out.ok ? { ok: true, value: { page: out.value } } : out;

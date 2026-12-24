@@ -26,10 +26,11 @@ export function renderedShape(...roots: readonly (Element | null)[]): string[] {
  * Walks a mounted fixture through a restart of the same owner data directory: the connection is lost, a new
  * instance connects and its reads are not answered yet (reads outstanding), then every read is answered (settled).
  * `via: "owner"`: the bridge stays and reports Core unreachable, then restarted; `via: "socket"`: the bridge socket
- * closes and opens again with a hello. `shape` is taken in each state, the first one as the fixture stands when called.
+ * closes and opens again with a hello (with the bridge facts in `hello`, as the first one said them). `shape` is taken
+ * in each state, the first one as the fixture stands when called.
  */
 export async function acrossRestart<T>(fixture: { t: FakeTransport; db: FakeOwnerDb }, shape: () => T, via: "owner" | "socket",
-  next: Pick<OwnerInfo, "instance_id" | "capabilities">, dataDir = "/temp/owner-a"): Promise<Record<ConnectionState, T>> {
+  next: Pick<OwnerInfo, "instance_id" | "capabilities">, dataDir = "/temp/owner-a", hello: { desktop?: boolean; core_management?: boolean } = {}): Promise<Record<ConnectionState, T>> {
   const { t, db } = fixture;
   const connected = shape();
   const restarted = { state: "connected" as const, info: { protocol_version: 5, ...next } };
@@ -39,7 +40,7 @@ export async function acrossRestart<T>(fixture: { t: FakeTransport; db: FakeOwne
   });
   const lost = shape();
   await act(async () => {
-    if (via === "socket") { t.open(); t.push({ t: "hello", bridge_version: "0.0.1", data_dir: dataDir, owner: restarted }); }
+    if (via === "socket") { t.open(); t.push({ t: "hello", bridge_version: "0.0.1", ...hello, data_dir: dataDir, owner: restarted }); }
     else t.push({ t: "owner", event: "restarted", owner: restarted });
   });
   if (t.calls().every(call => db.answered.has(call.id))) throw new Error("The new instance has no read outstanding");

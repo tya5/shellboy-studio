@@ -4,7 +4,7 @@ import { Section } from '../system/section/Section';
 import type { ListRowSpec } from '../system/section/spec';
 import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Cancel, layerIdentity, type InstructionLayer, type LayerSource, type LayerWrite, type OpError } from '../../../data/src';
-import { subjectState } from './panel-read';
+import { sectionRetry, subjectState } from './panel-read';
 import { formatRoute, type AppModel } from '../../../ui-core/src';
 import { resolveInstruction, type WriteState } from '../../../ui-core/src/instruction-layers';
 import { Button } from '../system/components/Button';
@@ -36,7 +36,7 @@ function useInstructionRead({ model, thread, revision, focus, enabled = true, ca
   // Core, until the connected instance's answer replaces them (#603). Writing needs that answer.
   const shown = enabled ? port.shown(dataDir, thread) : undefined;
   const props: InstructionListProps = { model, connected, instance, scope: JSON.stringify([dataDir ?? null, thread ?? null]), thread, focus,
-    rows: shown?.rows, unconfirmed: !!shown && shown.instance !== instance, write: enabled ? port.write.value : undefined,
+    rows: shown?.rows, unconfirmed: shown?.unconfirmed, retry: enabled ? () => port.retry() : undefined, write: enabled ? port.write.value : undefined,
     error: enabled && publication && 'error' in publication ? publication.error : undefined, submit: change => enabled && (!canWrite || canWrite()) && !!instance && port.submit(change, instance) };
   return props;
 }
@@ -54,10 +54,10 @@ type ViewModel = Pick<Model, 't' | 'ops'>;
 type InstructionListProps = {
   model: ViewModel; connected: boolean; instance?: string; scope?: string; thread?: string; focus?: string; rows?: readonly InstructionLayer[];
   /** The rows were answered by an earlier instance of the same data directory; no action uses them until this one answers. */
-  unconfirmed?: boolean; error?: OpError;
+  unconfirmed?: boolean; error?: OpError; retry?: () => void;
   write?: WriteState; submit(change: LayerWrite): boolean;
 };
-function useInstructionList({ model, connected, instance, unconfirmed = false, thread, focus, rows, error, write = { kind: 'done' }, submit: admit }: InstructionListProps) {
+function useInstructionList({ model, connected, instance, unconfirmed = false, thread, focus, rows, error, retry, write = { kind: 'done' }, submit: admit }: InstructionListProps) {
   const t = model.t.value;
   const pending = write.kind === 'writing' || write.kind === 'awaiting';
   const failure = write.kind === 'failed' || write.kind === 'unavailable' ? write : undefined;
@@ -104,13 +104,14 @@ function useInstructionList({ model, connected, instance, unconfirmed = false, t
       valuePlacement: "secondary", value: thread ? { kind: 'instruction-state', state: row.enabled ? row.applied ? 'applied' : 'next-reply' : row.applied ? 'previously-applied' : 'off' } : undefined,
       line2: { left: row.source.kind === 'file' ? { kind: 'path', path: row.source.path } : { kind: 'scope', name: scope } },
       target: { kind: 'open', open: opener => open('preview', opener) },
-      control: external ? undefined : { kind: 'switch', label: name, on: row.enabled, disabled: blocked, disabledReason: reason, blockedBy: lost ? 'connection' : undefined,
+      control: external ? undefined : { kind: 'switch', label: name, on: row.enabled, disabled: blocked, disabledReason: reason, blockedBy: lost ? 'connection' : unconfirmed && !reason ? 'unconfirmed' : undefined,
         change: enabled => { if (!blocked) admit({ kind: 'toggle', row, enabled }); } },
       menu: items.length ? { label: t('instructions.actions', { name }), items } : undefined,
       feedback: failure?.target === id ? { kind: 'error', message: failureText } : undefined };
   }) ?? [];
   const section: ComponentProps<typeof Section> = { t, subject: 'instructions', blockedActions: !thread && pending ? { reason: t('activity.actionPending'), heading: true } : undefined, spec: { title: t('instructions.title'), headingRef: heading, rows: list,
-    state: subjectState({ loaded: rows !== undefined, firstLoading: true, error, emptyAllowed: list.length === 0, readiness: instance ? 'ready' : 'unavailable' }),
+    state: subjectState({ loaded: rows !== undefined, firstLoading: error === undefined, error, emptyAllowed: list.length === 0, readiness: instance ? 'ready' : 'unavailable' }),
+    retry: sectionRetry(retry, !connected),
     headingAction: thread ? undefined : { kind: 'action', label: t('instructions.add'), buttonRef: add, disabled: blocked || !instance, blockedBy: lost ? 'connection' : undefined,
       disabledReason: reason ?? (!instance && !lost ? t('instructions.unavailable') : undefined), run: opener => { if (opener) setIntent({ kind: 'add', opener }); } },
   } };

@@ -9,6 +9,7 @@ import { AppsModel } from "../src/apps";
 import { FakeTransport, flush, respondAsOwner, settle } from "../../data/test/harness";
 import { errorReportText, formatRoute, MAX_APP_CALLS, MAX_APP_ERRORS, parseRoute, readAppMessage } from "../src";
 import { fixtureModel } from "./fixture";
+import { acrossRestart } from "../../test-support/connection-states";
 
 describe("routes", () => {
   it("keeps the open app in the hash", () => {
@@ -99,6 +100,22 @@ describe("AppsModel over the fake transport", () => {
     expect(t.calls("apps.open")).toHaveLength(1);
     expect(model.apps.tabs.value).toHaveLength(1);
     expect(model.apps.tabs.value[0]).toMatchObject({ url: "/a/s1/index.html", thread: "lead", threadState: "ok" });
+  });
+  // Studio issue 603: the catalogue's scope is the Thread and the data directory, not the instance.
+  it("keeps the list over a restarted Core of the same data directory and reads it once there", async () => {
+    const { t, db, model } = await fixtureModel({ route: "conversation", threadId: "lead" });
+    model.applyRoute({ view: "apps", threadId: "lead" });
+    await settle(t, db);
+    const names = () => model.apps.list.value.apps.map((a) => a.name);
+    const before = t.calls("apps.list").length;
+    const shown: string[][] = [];
+    const unsubscribe = model.apps.list.subscribe(() => shown.push(names()));
+    try {
+      const states = await acrossRestart({ t, db }, names, "owner", { instance_id: "i2", capabilities: ["history.window"] });
+      expect(Object.values(states)).toEqual(Array(4).fill(["board", "second"]));
+    } finally { unsubscribe(); }
+    expect(shown.every(list => list.join() === "board,second")).toBe(true);
+    expect(t.calls("apps.list").length - before).toBe(1);
   });
   it("Refresh shows a new app without a restart", async () => {
     const { t, db, model } = await fixtureModel({ route: "conversation", threadId: "lead" });

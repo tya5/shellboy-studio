@@ -1630,7 +1630,8 @@ export class AppModel {
   private definitionActionState(kind: DefinitionKind) {
     const handle = this.handle.value;
     const connected = this.data.owner.value.state === "connected";
-    return { connected, threadId: handle?.threadId, facts: connected ? handle?.definitions[kind].value : undefined };
+    const facts = connected ? handle?.definitions[kind].value : undefined;
+    return { connected, threadId: handle?.threadId, facts, unconfirmed: facts?.unconfirmed === true };
   }
 
   definitionActionReason(kind: DefinitionKind, threadId: string, target: ShellDefinition | string) {
@@ -1652,7 +1653,7 @@ export class AppModel {
     const handle = this.handle.value;
     if (!handle || this.connection.value !== "connected") return { kind: "blocked", reason: "activity.actionDisconnected" } as const;
     // Rows kept from an earlier instance of the same data directory are shown, not acted on, until this one answers (#603).
-    if (source !== "pending" && facts[source].stale) return { kind: "blocked", reason: undefined } as const;
+    if (source === "pending" ? handle.work.value.unconfirmed : facts[source].stale) return { kind: "blocked", reason: undefined } as const;
     const operations = this.panelOperations.value;
     const previous = operations.get(id);
     if (previous?.disposition === "pending") return { kind: "blocked", reason: "activity.actionPending" } as const;

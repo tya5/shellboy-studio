@@ -10,6 +10,7 @@ import type { AppModel } from "../../../ui-core/src/model";
 import { Button } from "../system/components/Button";
 import { Icon } from "../system/components/Icon";
 import { countFromCut, readSubjectState, SUBJECT_READY } from "../../../ui-core/src/accepted-page";
+import { sectionRetry } from "./panel-read";
 import { Switch } from "../system/components/Switch";
 import { WorkSheet } from "../system/components/WorkSheet";
 import "./schedule-detail.css";
@@ -26,11 +27,11 @@ const shellStatus = (row: ShellDefinition) => {
 };
 
 type DefinitionPanelModel = Pick<AppModel, "t" | "connection" | "lang" | "definitionActionReason" | "runDefinitionAction"> & {
-  handle: { readonly value: Pick<NonNullable<AppModel["handle"]["value"]>, "threadId" | "definitions"> | undefined };
+  handle: { readonly value: Pick<NonNullable<AppModel["handle"]["value"]>, "threadId" | "definitions" | "retryRead"> | undefined };
 };
 
 type DefinitionPanelProps = {
-  model: DefinitionPanelModel; kind: DefinitionKind; open?: (id: string, opener: HTMLButtonElement) => void; detailId?: string; observation?: Pick<ThreadHandle, "threadId" | "definitions">; readOnly?: boolean; publication?: ThreadHandle["definitions"][DefinitionKind]["value"];
+  model: DefinitionPanelModel; kind: DefinitionKind; open?: (id: string, opener: HTMLButtonElement) => void; detailId?: string; observation?: Pick<ThreadHandle, "threadId" | "definitions" | "retryRead">; readOnly?: boolean; publication?: ThreadHandle["definitions"][DefinitionKind]["value"];
 };
 
 function useDefinitionPanel({ model, kind, open, observation, readOnly, publication, listEnabled = true }: DefinitionPanelProps & { listEnabled?: boolean }) {
@@ -49,7 +50,9 @@ function useDefinitionPanel({ model, kind, open, observation, readOnly, publicat
   // A lost connection is named once by the status bar; its actions keep their place, blocked by it (#603).
   const connectionStatus = useContext(ConnectionStatus);
   const lost = (reason: ReturnType<typeof reasonFor>) => reason === "activity.actionDisconnected";
-  const shownReason = (reason: ReturnType<typeof reasonFor>) => reason && !lost(reason) ? t(reason) : "";
+  // Definitions an earlier instance answered keep their controls, aria-disabled without a caption, until this one answers (#603).
+  const unconfirmed = (reason: ReturnType<typeof reasonFor>) => reason === "unconfirmed";
+  const shownReason = (reason: ReturnType<typeof reasonFor>) => reason && !lost(reason) && !unconfirmed(reason) ? t(reason) : "";
   const blockedBy = (reason: ReturnType<typeof reasonFor>) => lost(reason) ? connectionStatus : undefined;
   const act = async (threadId: string, target: ShellDefinition | string, action: DefinitionAction) => {
     const id = typeof target === "string" ? target : target.id;
@@ -70,16 +73,16 @@ function useDefinitionPanel({ model, kind, open, observation, readOnly, publicat
     const reason = reasonFor(row);
     return <>
       {kind === "service"
-        ? <Button variant="ghost" disabled={!!reason} reasonSlot disabledReason={shownReason(reason)} blockedBy={blockedBy(reason)} aria-label={t(row.enabled ? "service.stopNamed" : "service.startNamed", { name: nameOf(row) })} onClick={() => void actOnRow(row, row.enabled ? "stop" : "start")}>{t(row.enabled ? "service.stop" : "service.start")}</Button>
-        : <Switch label={t("schedule.enabledNamed", { name: nameOf(row) })} stateLabel={t(row.enabled ? "schedule.on" : "schedule.off")} checked={row.enabled} disabled={!!reason} disabledReason={shownReason(reason)} blockedBy={blockedBy(reason)} onChange={checked => void actOnRow(row, checked ? "enable" : "disable")} />}
-      {kind === "schedule" ? <Button variant="ghost" label={t("schedule.removeNamed", { name: nameOf(row) })} disabled={!!reason} reasonSlot disabledReason={shownReason(reason)} blockedBy={blockedBy(reason)} onClick={event => confirmRemoval(row, event.currentTarget)}><Icon role="action.delete" size="small" /><span data-icon-label="">{t("schedule.remove")}</span></Button> : null}
+        ? <Button variant="ghost" disabled={!!reason && !unconfirmed(reason)} aria-disabled={unconfirmed(reason) || undefined} reasonSlot disabledReason={shownReason(reason)} blockedBy={blockedBy(reason)} aria-label={t(row.enabled ? "service.stopNamed" : "service.startNamed", { name: nameOf(row) })} onClick={() => void actOnRow(row, row.enabled ? "stop" : "start")}>{t(row.enabled ? "service.stop" : "service.start")}</Button>
+        : <Switch label={t("schedule.enabledNamed", { name: nameOf(row) })} stateLabel={t(row.enabled ? "schedule.on" : "schedule.off")} checked={row.enabled} disabled={!!reason && !unconfirmed(reason)} aria-disabled={unconfirmed(reason)} disabledReason={shownReason(reason)} blockedBy={blockedBy(reason)} onChange={checked => void actOnRow(row, checked ? "enable" : "disable")} />}
+      {kind === "schedule" ? <Button variant="ghost" label={t("schedule.removeNamed", { name: nameOf(row) })} disabled={!!reason && !unconfirmed(reason)} aria-disabled={unconfirmed(reason) || undefined} reasonSlot disabledReason={shownReason(reason)} blockedBy={blockedBy(reason)} onClick={event => confirmRemoval(row, event.currentTarget)}><Icon role="action.delete" size="small" /><span data-icon-label="">{t("schedule.remove")}</span></Button> : null}
     </>;
   };
   const rowActions = (row: ShellDefinition) => {
     const reason = reasonFor(row);
     return [
-      { id: "toggle", label: t(row.enabled ? "schedule.turnOff" : "schedule.turnOn"), icon: "action.power" as const, disabled: !!reason, disabledReason: reason ? t(reason) : "", run: () => void actOnRow(row, row.enabled ? "disable" : "enable") },
-      { id: "remove", label: t("schedule.remove"), icon: "action.delete" as const, disabled: !!reason, disabledReason: reason ? t(reason) : "", run: (opener: HTMLElement | null) => confirmRemoval(row, opener) },
+      { id: "toggle", label: t(row.enabled ? "schedule.turnOff" : "schedule.turnOn"), icon: "action.power" as const, disabled: !!reason, disabledReason: reason && !unconfirmed(reason) ? t(reason) : "", run: () => void actOnRow(row, row.enabled ? "disable" : "enable") },
+      { id: "remove", label: t("schedule.remove"), icon: "action.delete" as const, disabled: !!reason, disabledReason: reason && !unconfirmed(reason) ? t(reason) : "", run: (opener: HTMLElement | null) => confirmRemoval(row, opener) },
     ];
   };
   const target = confirm && confirm.threadId === handle?.threadId ? resource?.value?.get(confirm.id) : undefined;
@@ -103,10 +106,10 @@ function useDefinitionPanel({ model, kind, open, observation, readOnly, publicat
         menu: !readOnly && kind === "schedule" ? { label: t("schedule.actions", { name: nameOf(row) }), items: rowActions(row) } : undefined,
         control: !readOnly && kind === "service" ? { kind: "icon", icon: row.enabled ? "action.stop" : "core.start",
           label: t(row.enabled ? "service.stopNamed" : "service.startNamed", { name: nameOf(row) }),
-          disabled: !!reason, disabledReason: shownReason(reason) || undefined, blockedBy: lost(reason) ? "connection" : undefined, run: () => void actOnRow(row, verb) } : undefined,
+          disabled: !!reason, disabledReason: shownReason(reason) || undefined, blockedBy: lost(reason) ? "connection" : unconfirmed(reason) ? "unconfirmed" : undefined, run: () => void actOnRow(row, verb) } : undefined,
       };
     });
-    return definitionListSection({ t, kind, resource, disconnected, rows });
+    return definitionListSection({ t, kind, resource, disconnected, rows, retry: !readOnly && handle ? () => handle.retryRead(kind) : undefined });
   })() : undefined;
   return { section, resource, disconnected, controls, notices };
 }
@@ -124,10 +127,10 @@ function DefinitionFeedback({ notices: { t, feedback } }: { notices: DefinitionN
 /** The removal confirmation sheet, rendered from useDefinitionPanel's data. */
 function DefinitionConfirmation({ notices: { t, confirm } }: { notices: DefinitionNotices }) {
   const connectionStatus = useContext(ConnectionStatus);
-  const lost = confirm?.reason === "activity.actionDisconnected";
+  const lost = confirm?.reason === "activity.actionDisconnected", unconfirmed = confirm?.reason === "unconfirmed";
   return confirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("schedule.confirm")} close={{ label: t("threadSettings.cancel"), focus: "initial" }} getReturnFocusTarget={confirm.returnFocus} onClose={confirm.close}>
     <p>{confirm.name !== undefined ? t("schedule.removeCopy", { name: confirm.name }) : t("schedule.none")}</p>
-    <Button variant="warn" disabled={!!confirm.reason} reasonSlot disabledReason={confirm.reason && !lost ? t(confirm.reason) : ""} blockedBy={lost ? connectionStatus : undefined} onClick={confirm.remove}>{t("schedule.remove")}</Button>
+    <Button variant="warn" disabled={!!confirm.reason && !unconfirmed} aria-disabled={unconfirmed || undefined} reasonSlot disabledReason={confirm.reason && confirm.reason !== "unconfirmed" && !lost ? t(confirm.reason) : ""} blockedBy={lost ? connectionStatus : undefined} onClick={confirm.remove}>{t("schedule.remove")}</Button>
   </WorkSheet> : null;
 }
 
@@ -179,13 +182,13 @@ export function DefinitionListView(props: Parameters<typeof definitionListSectio
   return <Section {...definitionListSection(props)} />;
 }
 
-function definitionListSection({ t, kind, resource, disconnected, rows = [] }: {
+function definitionListSection({ t, kind, resource, disconnected, rows = [], retry }: {
   t: AppModel["t"]["value"]; kind: DefinitionKind;
   resource: { value: ReadonlyMap<string, ShellDefinition> | undefined; loading: boolean; error?: unknown } | undefined;
-  disconnected: boolean; rows?: readonly ListRowSpec[];
+  disconnected: boolean; rows?: readonly ListRowSpec[]; retry?: () => void;
 }): ComponentProps<typeof Section> {
   const definitions = resource?.value;
   return { t, subject: kind, spec: { title: t(kind === "schedule" ? "schedule.heading" : "service.heading"),
-    rows, state: readSubjectState(resource, disconnected, definitions?.size === 0),
+    rows, state: readSubjectState(resource, disconnected, definitions?.size === 0), retry: sectionRetry(retry, disconnected),
     count: countFact(countFromCut({ loaded: definitions !== undefined, complete: true }, definitions?.size ?? 0)) } };
 }

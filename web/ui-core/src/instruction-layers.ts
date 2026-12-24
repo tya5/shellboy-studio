@@ -21,7 +21,8 @@ type State = { demand?: Demand; read?: Read; publication?: Publication; write: W
 type Event = { type: 'demand'; demand?: Demand; cached?: Publication }
   | { type: 'submit'; target: string }
   | { type: 'receipt'; result: Receipt | OpError }
-  | { type: 'publication'; read: Read; result: { rows: readonly InstructionLayer[] } | { error: OpError } };
+  | { type: 'publication'; read: Read; result: { rows: readonly InstructionLayer[] } | { error: OpError } }
+  | { type: 'retry' };
 export const initialInstructionState: State = { write: { kind: 'done' } };
 
 /** One current walk; only its accepted publication can settle an awaiting write. */
@@ -40,6 +41,9 @@ export function transitionInstructionLayers(state: State, event: Event): { state
         publication: sameScope ? state.publication : event.cached };
       return !sameScope && sameGeneration(event.cached, demand) ? { state: next } : start(next, demand);
     }
+    case 'retry':
+      // The Section's Retry after a failed read: the current demand reads again, unless a read is running (#603).
+      return state.demand && !state.read ? start(state, state.demand) : { state };
     case 'submit':
       return { state: { ...state, write: { kind: 'writing', target: event.target } } };
     case 'receipt': {
@@ -63,6 +67,7 @@ export function transitionInstructionLayers(state: State, event: Event): { state
 export class InstructionLayers {
   readonly write = signal<WriteState>({ kind: 'done' });
   readonly publication = signal<Publication>();
+  private readonly demand = signal<Demand>();
   private readonly retained: RetainedMap<string, Extract<Publication, { rows: unknown }>>;
   private state = initialInstructionState;
   private flight?: Cancel;
@@ -72,11 +77,18 @@ export class InstructionLayers {
     this.retained = new RetainedMap(budget, undefined, true);
   }
 
-  /** The last accepted rows of this data directory and the instance that answered them. */
+  /**
+   * The last accepted rows of this data directory. `unconfirmed`: another instance of it answered them, and the
+   * instance now read has not yet; they are shown, not acted on (#603).
+   */
   shown(dataDir: string | undefined, thread?: string) {
     const shown = dataDir ? this.retained.get(keyOf({ dataDir, thread })) : undefined;
-    return shown && { rows: shown.rows, instance: shown.instance };
+    const demand = this.demand.value;
+    return shown && { rows: shown.rows, unconfirmed: !!demand && demand.instance !== shown.instance };
   }
+
+  /** Reads the current demand again after a failed read. */
+  retry() { this.advance({ type: 'retry' }); }
 
   observe(next?: Demand) {
     const previous = this.state.demand;
@@ -101,6 +113,7 @@ export class InstructionLayers {
     batch(() => {
       this.write.value = state.write;
       this.publication.value = state.publication;
+      this.demand.value = state.demand;
       if (read) void this.load(read);
     });
   }
