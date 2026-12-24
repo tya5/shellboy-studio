@@ -76,6 +76,11 @@ undecodable result): tabs get `owner: unreachable` once, the cursor is dropped, 
 retries with backoff, and the first success is `owner: connected` (or `restarted` if the
 instance ID in that same successful `events.wait` connection's Welcome differs) followed by `resync`.
 The loop publishes that Welcome instance on owner events; it does not read a separate status snapshot.
+A wait's failure belongs to whoever supplied its arguments (Studio #604): when Core answers and refuses a
+wait that carried one tab's named request fence, only that tab loses the fence (`lost`, it takes a new
+baseline) and the loop waits again at once from the same cursor without it; the owner state does not
+change. The bridge checks no fence field and reads no error code. The same fence offered again is not
+joined; a new fence is. Only a wait made of the bridge's own arguments, or no answer, makes tabs unreachable.
 The loop never reads Thread facts and there is no polling fallback.
 
 ## Live text

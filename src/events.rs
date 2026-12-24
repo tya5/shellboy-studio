@@ -248,6 +248,16 @@ async fn observe<O, F, Read>(
             backoff = (backoff * 2).min(config.backoff_max);
             continue;
         }
+        // A wait's failure belongs to whoever supplied its arguments (Studio #604). Core answered and
+        // refused a wait that carried one tab's fence: that tab gives up the fence (`lost`, a new
+        // baseline) and the wait goes again at once without it. Only a wait made of the bridge's own
+        // arguments, or no answer at all, can change the owner state below.
+        if let (Ok((_, response)), Some((session, fence))) = (&outcome, &selected_named)
+            && !response.ok
+        {
+            hub.lose_named_fence(*session, fence);
+            continue;
+        }
         let protocol_refusal = refusal.and_then(crate::owner::protocol_version_refusal);
         let decoded = match outcome {
             Ok((welcome, response)) if response.ok => response
@@ -1074,15 +1084,33 @@ mod tests {
         .encode()
     }
 
+    fn welcome(instance: &str) -> Welcome {
+        Welcome {
+            protocol_version: shellboy::protocol::PROTOCOL_VERSION,
+            instance_id: instance.into(),
+            operation_epoch: format!("{instance}.0"),
+            capabilities: vec!["events.named_request_fence".into()],
+            owner_version: None,
+        }
+    }
+
+    /// Core answers and refuses the wait, as it does for a fence outside its cut.
+    fn refused(instance: &str) -> Reply {
+        Ok((
+            welcome(instance),
+            Response::failure(
+                "wait",
+                ApiError::new(
+                    ErrorCode::CursorExpired,
+                    "Named request fence is outside this owner cut",
+                ),
+            ),
+        ))
+    }
+
     fn cut_page(instance: &str, status: &str, seq: u64) -> Reply {
         Ok((
-            Welcome {
-                protocol_version: shellboy::protocol::PROTOCOL_VERSION,
-                instance_id: instance.into(),
-                operation_epoch: format!("{instance}.0"),
-                capabilities: vec!["events.named_request_fence".into()],
-                owner_version: None,
-            },
+            welcome(instance),
             Response::success(
                 "wait",
                 json!({
@@ -1250,6 +1278,83 @@ mod tests {
             assert_eq!(tabs.named_offer(&tabs.second, "new"), None);
         };
         crate::test_hang::guard("a Core restart between two waits", exercise).await;
+        tabs.finish().await;
+    }
+
+    /// Both tabs take their baseline on one instance; returns the open wait.
+    async fn connected_tabs(tabs: &mut TwoTabs) -> oneshot::Sender<Reply> {
+        let (_, reply) = tabs.waits.recv().await.unwrap();
+        answer(reply, cut_page("i", "baseline", 1));
+        let (_, reply) = tabs.waits.recv().await.unwrap();
+        for tab in [&tabs.first, &tabs.second] {
+            assert!(tabs.hub.take(tab).0.named.unwrap().reset);
+        }
+        reply
+    }
+
+    #[tokio::test]
+    async fn a_refused_fence_of_the_same_instance_is_lost_by_its_tab_only() {
+        let mut tabs = TwoTabs::start();
+        let exercise = async {
+            let reply = connected_tabs(&mut tabs).await;
+            // A fence ahead of the clock: Core refuses the whole wait that carries it.
+            let ahead = cut("i", 9);
+            tabs.hub
+                .watch(&tabs.first, vec![], false, inbox(Some(ahead.clone())))
+                .unwrap();
+            let (args, with_fence) = tabs.waits.recv().await.unwrap();
+            assert!(reply.is_closed());
+            assert_eq!(
+                args.named_request_fence.map(|fence| fence.page_cursor),
+                Some(ahead.clone())
+            );
+            answer(with_fence, refused("i"));
+            // The wait goes on at once, from the same cut, without the fence.
+            let (args, next) = tabs.waits.recv().await.unwrap();
+            assert_eq!(args.change_cursor, Some(cut("i", 1)));
+            assert_eq!(args.named_request_fence, None);
+            assert!(tabs.named_offer(&tabs.first, "i").unwrap().reset);
+            assert_eq!(tabs.named_offer(&tabs.second, "i"), None);
+            // The tab offers the lost fence again: it does not join, and no wait is refused for it.
+            tabs.hub
+                .watch(&tabs.first, vec![], false, inbox(Some(ahead)))
+                .unwrap();
+            answer(next, cut_page("i", "timeout", 2));
+            let (args, open) = tabs.waits.recv().await.unwrap();
+            assert_eq!(args.change_cursor, Some(cut("i", 2)));
+            assert_eq!(args.named_request_fence, None);
+            assert_eq!(tabs.named_offer(&tabs.first, "i"), None);
+            assert_eq!(tabs.named_offer(&tabs.second, "i"), None);
+            // A new baseline brings a new fence, which joins as usual.
+            tabs.hub
+                .watch(&tabs.first, vec![], false, inbox(Some(cut("i", 2))))
+                .unwrap();
+            let (args, _joined) = tabs.waits.recv().await.unwrap();
+            assert!(open.is_closed());
+            assert_eq!(
+                args.named_request_fence.map(|fence| fence.page_cursor),
+                Some(cut("i", 2))
+            );
+        };
+        crate::test_hang::guard("a refused fence of the same instance", exercise).await;
+        tabs.finish().await;
+    }
+
+    #[tokio::test]
+    async fn a_refused_wait_without_a_fence_still_makes_the_owner_unreachable() {
+        let mut tabs = TwoTabs::start();
+        let exercise = async {
+            let reply = connected_tabs(&mut tabs).await;
+            answer(reply, refused("i"));
+            let (args, _next) = tabs.waits.recv().await.unwrap();
+            assert_eq!(args.change_cursor, None);
+            for tab in [&tabs.first, &tabs.second] {
+                let (pending, owner) = tabs.hub.take(tab);
+                assert_eq!(pending.owner, Some(OwnerEvent::Unreachable));
+                assert!(matches!(owner, OwnerState::Unreachable));
+            }
+        };
+        crate::test_hang::guard("a refused wait without a fence", exercise).await;
         tabs.finish().await;
     }
 }
