@@ -26,7 +26,7 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "ui-core/src/large-threads-consult.ts": [1, "own `stale`: the list changed since a manual cut, no read in flight"],
   "ui-core/src/large-threads.ts": [11, "own `stale`: the list changed since a manual cut, no read in flight"],
   "ui-core/src/model.ts": [3, "message body reads; reply settlement waits for an accepted page"],
-  "ui-core/src/panel-decisions.ts": [2, "For you coverage (threadDecisions, #558 A5): humanPendingCut carries the human list's loading, which shows only before its first accepted page (#530)"],
+  "ui-core/src/panel-decisions.ts": [1, "For you coverage (threadDecisions, #558 A5): humanPendingCut keeps the human list's read only before its first accepted page (#530)"],
   "ui-core/src/shell-activity.ts": [4, "shell output body reads and placement scheduling, not page refresh"],
   "ui-core/src/window.ts": [1, "message body read completeness"],
   "designs/console/screens/App.tsx": [3, "first load (`!loaded`); `labels.loading` is the continuation label text (the footer follows the last accepted cut, #532)"],

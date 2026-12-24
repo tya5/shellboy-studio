@@ -7,6 +7,10 @@ import { ReadCharge } from "./read-cache";
 import { retainedStringBytes } from "./retained-budget";
 import { HUMAN_PAGE_LIMIT, HUMAN_RETAINED, InboxOutcomeLedger, type InboxOutcome } from "./human-inbox";
 import type { ShellboyData } from "./store";
+import type { PageRunStore } from "./page-run";
+
+/** The operations the enrolled Inbox uses from the selected owner's store; never the full store (Studio 558 step 12). */
+export type EnrolledStore = PageRunStore & Pick<ShellboyData, "ownerContext" | "observeNamedRequests" | "reenterEnrolledReads" | "watchEnrolledQuestions">;
 
 const TEXT_LIMIT = 64 * 1024;
 const unavailable = (kind: "cancelled" | "invalid_response" = "invalid_response"): Outcome<never> => ({ ok: false, error: {
@@ -24,7 +28,7 @@ type Result = "sending" | "checking" | "answered" | "stale" | "refused" | "not_s
 type PendingResult = "sending" | "checking" | "unconfirmed";
 type SettledResult = Exclude<Result, PendingResult>;
 type Attempt = InboxOutcome & { target: Target; question: string; charge: ReadCharge; result: PendingResult };
-type Scope = Pick<Identity, "grant" | "instance"> & { owner: string; data: ShellboyData };
+type Scope = Pick<Identity, "grant" | "instance"> & { owner: string; data: EnrolledStore };
 type Cursor = Pick<Identity, "grant" | "instance"> & { cursor: string; depth: number };
 const sameScope = (a: Cursor | Scope | Identity, b: Cursor | Scope | Identity) => a.grant === b.grant && a.instance === b.instance;
 const key = (v: QuestionId) => JSON.stringify([v.thread_id, v.message_id]);
@@ -62,7 +66,7 @@ function decode(raw: unknown, continuation?: Cursor) {
 
 /** The remote adapter binds the Inbox ledger to one accepted owner/grant/instance. */
 export class EnrolledAnswers {
-  private readonly binding = signal<{ data: ShellboyData; pages: PageRun<Question, QuestionHeader> }>();
+  private readonly binding = signal<{ data: EnrolledStore; pages: PageRun<Question, QuestionHeader> }>();
   private readonly access = signal<"read_only" | "sign_in_needed" | undefined>();
   private readonly scope = signal<Scope>();
   private readonly focus = signal<string>();
@@ -103,7 +107,7 @@ export class EnrolledAnswers {
       && !this.busy.value && !this.attempts.get(key(question)) && !this.attempts.full;
   });
 
-  constructor(private readonly endpoint: () => string | undefined, private readonly store: () => ShellboyData | undefined,
+  constructor(private readonly endpoint: () => string | undefined, private readonly store: () => EnrolledStore | undefined,
     private readonly enable: () => void, private readonly request: EnrolledRequest, private readonly denyOwner: (endpoint: string) => void,
     private readonly nonce: () => string) {}
 

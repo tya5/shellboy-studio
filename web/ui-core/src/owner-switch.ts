@@ -5,10 +5,11 @@ import type { HistoryItem } from "../../data/src/protocol";
 import type { RetainedBudget } from "../../data/src/retained-budget";
 import type { OwnerContext, ThreadContext } from "../../data/src";
 import { ShellboyData, type Handle } from "../../data/src/store";
+import type { ScreenData } from "./owner-connection";
 
 type HistoryWindow = { readonly items: readonly HistoryItem[]; readonly total: number };
 
-function enrolledHistory(data: ShellboyData) {
+function enrolledHistory(data: ScreenData) {
   // The non-pageable read contributes one window, not one coverage unit per row.
   const history = new PageRun<HistoryWindow>(data, () => 0, "Invalid enrolled History coverage", undefined,
     windows => windows[0]?.total === 0 && windows[0].items.length === 0);
@@ -32,7 +33,8 @@ export class OwnerSwitch {
     const rows = target.admittedBy === "awaiting" ? data.awaitingHuman.state.value.items : data.threadList.value.acceptedRows;
     return rows?.find(row => row.thread_id === target.thread.threadId)?.title;
   });
-  readonly session = signal<({ data: ShellboyData; sidebar?: Handle } & ReturnType<typeof enrolledHistory>) | undefined>(undefined);
+  /** The selected remote owner's store, typed for screens (Studio 558 step 12); the owner switch alone builds it. */
+  readonly session = signal<({ data: ScreenData; sidebar?: Handle } & ReturnType<typeof enrolledHistory>) | undefined>(undefined);
   readonly signInNeeded = signal(false);
 
   constructor(private readonly budget: RetainedBudget, private readonly request: EnrolledRequest) {}

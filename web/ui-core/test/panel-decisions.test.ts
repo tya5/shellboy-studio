@@ -1,7 +1,8 @@
 import type { PendingItem } from "../src/pending";
+import { signal } from "@preact/signals-core";
 import { describe, expect, it } from "vitest";
 import { summary } from "../../data/test/harness";
-import { decisionsCount, threadChildren, threadDecisions, type HumanPendingCut, type ReplyPage } from "../src/panel-decisions";
+import { decisionsCount, humanPendingCut, threadChildren, threadDecisions, type HumanPendingCut, type ReplyPage } from "../src/panel-decisions";
 import type { ChildPageState } from "../../data/src/store-index";
 
 // Studio 558 #8: one children projection per Thread.
@@ -60,10 +61,10 @@ describe("threadDecisions", () => {
   });
   // #558 step 10: an unread list has no count, so it never shows 0+.
   it("has no count while the human list or a reply page is unread", () => {
-    const decisions = (human: { complete?: boolean; loaded?: boolean }, page?: { loaded: boolean; complete?: boolean }) => threadDecisions({
+    const decisions = (human: { complete?: boolean; loaded?: boolean; firstLoading?: boolean }, page?: { loaded: boolean; complete?: boolean }) => threadDecisions({
       context: { owner, threadId: "lead" }, owner, connected: true, children: children(false), archivedChildren: [], human: { items: [], ...human },
       owed: page && { items: [], cursor: page.complete ? undefined : "next", loading: false, loadingMore: false, error: undefined, ...page } as never, sent: undefined });
-    expect(decisions({ loading: true } as never).cards.forYou.count).toBeUndefined();
+    expect(decisions({ firstLoading: true }).cards.forYou.count).toBeUndefined();
     expect(decisions({ loaded: true, complete: false }).cards.forYou.count).toEqual({ count: 0, exact: false });
     expect(decisions({ loaded: true, complete: true }).cards.owed_by.count).toBeUndefined();
     expect(decisions({ loaded: true, complete: true }, { loaded: false }).cards.owed_by.count).toBeUndefined();
@@ -104,7 +105,8 @@ describe("threadDecisions", () => {
   });
   // More on the human list is not a display state: the accepted cut keeps its coverage (design §0).
   it("keeps an empty For you partial while the human list loads more", () => {
-    expect(forYou(children(false), { items: [], complete: false, loading: true, loaded: true })).toMatchObject({ state: "partial", coverageReason: "panel.partial" });
+    const human = humanPendingCut({ items: signal([]), complete: signal(false), error: signal(undefined), loading: signal(true), loaded: signal(true) });
+    expect(forYou(children(false), human)).toMatchObject({ state: "partial", coverageReason: "panel.partial" });
   });
 });
 
