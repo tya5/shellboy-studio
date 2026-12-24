@@ -11,7 +11,7 @@ import { AppFrame, AppSidebar, AppSidebarBand, AppSidebarTools, AppSidebarListSt
 import { initialFrame, projectFrame, rememberSidebarLink, sidebarFocusLink, transitionFrame, type SidebarPosition } from "./app-frame-state";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { AppRescue, AppRescueConversation, AppRescuePlacement } from "./app-rescue";
-import { useSignal } from "@preact/signals";
+import { useComputed, useSignal } from "@preact/signals";
 import { type ComponentChildren, type ComponentProps, type ComponentType, type RefObject } from "preact";
 import { visibleFocusTarget } from "../system/focus";
 import { AppConnectionFooter, AppQuit, AppStartupChrome, CONNECTION_STATUS_ID, type BandNoticeView } from "./AppConnection";
@@ -22,7 +22,8 @@ import { sidebarAge, useClockPane } from "./clock-display";
 import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
 import { CoreStatusLink } from "./CoreSettings";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
-import { PAGE_LIMIT, type ListFilter, type Handle } from "../../../data/src/store";
+import { PAGE_LIMIT, sameRow, type ListFilter, type ListSource, type Handle, type ShellboyData } from "../../../data/src/store";
+import type { ThreadSummary } from "../../../data/src/protocol";
 import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { threadMenuEntries } from "../system/components/thread-menu";
@@ -64,7 +65,7 @@ const SEARCH_DEBOUNCE_MS = 200;
 // Every sidebar scope reserves one tag filter for the Pinned band.
 const MAX_SELECTED_TAGS = threadListLimits.maxTags - 1;
 const sidebarItem = (link: Element | null | undefined) => link?.closest<HTMLElement>('[role="treeitem"]');
-type SidebarNodeProps = { present: (row: SidebarOccurrence["row"]) => ThreadPresentation; scope: object; instance?: string | null; requestPage(query: SidebarOccurrence["query"], action: "more" | "retry"): Promise<readonly string[] | undefined>; node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, presentation: ThreadPresentation, group: ComponentChildren, firstLoading: boolean) => ComponentChildren; labels: { loaded?: string; loading: string; retry: string; more: string; failure: string; offline: string } };
+type SidebarNodeProps = { present: (row: ThreadSummary) => ThreadPresentation; scope: Pick<ShellboyData, "listedRow">; instance?: string | null; requestPage(query: SidebarOccurrence["query"], action: "more" | "retry"): Promise<readonly string[] | undefined>; node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, presentation: ThreadPresentation, group: ComponentChildren, firstLoading: boolean) => ComponentChildren; labels: { loaded?: string; loading: string; retry: string; more: string; failure: string; offline: string } };
 export function SidebarOccurrenceNode({ present, scope, instance, requestPage, node, renderRow, labels }: SidebarNodeProps) {
   const { parent, archiveMode } = node.query;
   const opener = useRef<HTMLButtonElement>(null);
@@ -77,7 +78,7 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
   useLayoutEffect(() => {
     if (handoff.kind !== "accepted" || claim.peek() !== handoff) return;
     if (document.activeElement === opener.current) {
-      const child = node.children.find(child => child.row.thread_id === handoff.target);
+      const child = node.children.find(child => child.member.thread_id === handoff.target);
       if (child) sidebarItem(document.getElementById(sidebarLinkId(child.occurrence)))?.focus();
     }
     revoke();
@@ -88,7 +89,8 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
       sidebarItem(button.closest('[role="group"]'))?.focus();
     }
   }, [node.footer, handoff.kind, focused]);
-  const presentation = present(node.row);
+  const row = useListedRow(scope, node.source, node.member.thread_id);
+  const presentation = row && present(row);
   const action = node.page?.action;
   const disabled = (action !== "retry" && action !== "more") || handoff.kind !== "idle";
   const firstLoading = node.expanded && !!node.page?.firstLoading && action !== "offline";
@@ -102,7 +104,7 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
     else if (hadPending.current && node.page?.loaded && !node.page.error) announce(labels.loaded ?? "");
     hadPending.current = node.expanded && firstLoading;
   }, [node.expanded, firstLoading, node.page?.loaded, node.page?.error, labels.loaded]);
-  const group = node.expanded ? <div role="group" aria-label={presentation.summary.title} aria-busy={node.busy || undefined}>
+  const group = node.expanded ? <div role="group" aria-label={presentation?.summary.title} aria-busy={node.busy || undefined}>
     {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} present={present} scope={scope} instance={instance} requestPage={requestPage} node={child} renderRow={renderRow} labels={labels} />)}
     {placeholderRows ? <ThreadItemLoadingRows rows={placeholderRows} /> : null}
     {action === "offline" || (node.page?.error && !node.busy) ? <div role="status">
@@ -120,7 +122,18 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
         });
       }}>{continuationLabel}</ThreadItemContinuation> : null}
   </div> : null;
+  // The member left its list in this same update; the surface drops the node on its next render.
+  if (!presentation) return null;
   return renderRow(node, presentation, <>{group}<ThreadItemLoadingAnnouncement message={announcement} /></>, firstLoading);
+}
+
+/** A row node reads its own row by key: content-only commits re-render this node alone (Studio issue 593). */
+function useListedRow(scope: Pick<ShellboyData, "listedRow">, source: ListSource, id: string): ThreadSummary | undefined {
+  const last = useRef<ThreadSummary>();
+  return useComputed(() => {
+    const next = scope.listedRow(source, id);
+    return last.current = next && last.current && sameRow(last.current, next) ? last.current : next;
+  }).value;
 }
 
 export function App({ context }: { context: DesignContext }) {
@@ -279,19 +292,20 @@ function AppSurface({ context }: { context: DesignContext }) {
   const inboxNav = nav("inbox", "nav.inbox", countFact(model.pendingCount.value));
   const moreItems = ([["apps", "nav.apps"], ["branches", "nav.branches"], ["analytics", "nav.analytics"], ["settings", "nav.settings"]] as const).map(([view, role]) => nav(view, role));
 
-  const list = model.data.threadList.value;
+  // The surface reads membership only; each row node reads its own row (Studio issue 593).
+  const list = model.data.listMembership.value;
   const sidebarSelected = route.view === "conversation" ? model.selectedId.value : undefined;
   const appliedFilter = list.filter;
   const flat = !!(appliedFilter?.query || appliedFilter?.cwd || appliedFilter?.tags?.length
     || appliedFilter?.awaiting || (appliedFilter?.archived && appliedFilter.archived !== "exclude"));
-  const pinned = model.data.pinnedThreads.value;
+  const pinned = model.data.pinnedMembership.value;
   const pinnedIds = model.data.pinnedThreadIds.value;
-  const archive = model.data.archivedList.value;
-  const listed = list.acceptedRows;
-  const archived = archive.acceptedRows;
+  const archive = model.data.archiveMembership.value;
+  const listed = list.members;
+  const archived = archive.members;
   const closedBands = context.prefs.value.sidebarClosedBands ?? DEFAULT_CLOSED_SIDEBAR_BANDS;
   const openParents = context.prefs.value.sidebarOpenParents;
-  const childPages = model.data.childLists.value;
+  const childPages = model.data.childMembership.value;
   const childTotals = model.data.childTotals.value;
   // The folded parent's mark: the awaiting read owns who awaits a human (Studio issue 587).
   useLayoutEffect(() => {
@@ -453,8 +467,8 @@ type AppSidebarFacts = {
   filterEntries: ComponentProps<typeof FilterMenu>["entries"]; activeFilters: { key: string; label: string; icon?: IconRole; remove(): void }[];
   canTag: boolean; canCwd: boolean; setDrawer(open: boolean): void; threadSelection: SidebarThreadSelectionState;
   setSidebarPane(node: HTMLDivElement | null): void; rememberSidebarPosition(id: string): void; lastSidebarFocus: MutableRef<string | undefined>;
-  sidebarListRef: RefObject<HTMLDivElement>; groups: ReturnType<typeof sidebarTree>["groups"]; archive: AppModel["data"]["archivedList"]["value"];
-  list: AppModel["data"]["threadList"]["value"]; firstSidebarRow?: string; sidebarSelected?: string; sidebarClock?: AppModel["coarseNow"];
+  sidebarListRef: RefObject<HTMLDivElement>; groups: ReturnType<typeof sidebarTree>["groups"]; archive: AppModel["data"]["archiveMembership"]["value"];
+  list: AppModel["data"]["listMembership"]["value"]; firstSidebarRow?: string; sidebarSelected?: string; sidebarClock?: AppModel["coarseNow"];
   setFold(field: "sidebarClosedBands" | "sidebarOpenParents", id: string, add: boolean): void; actions: AppModel["threadActions"]["value"];
   editThreadTags(id: string, opener: HTMLElement | null): void; moveThread(id: string, title: string | undefined, parentId: string | undefined, opener: HTMLElement | null): void;
   instance: AppModel["data"]["sidebarOwner"]["value"];

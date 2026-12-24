@@ -12,11 +12,12 @@ import { OwnerBinding, type BoundThread, type OwnerAvailability, type OwnerConte
 import { EMPTY_WORK_BODIES, beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, projectCoreWork, retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type CoreWorkState, type WorkReceipt, type WorkScope } from "./store-work";
 export { coreWorkKey } from "./store-work";
 import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, commitSavedSettings, currentDetail, definitionsNeeded, initObservation, qualifyObservedSettings, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope, type ObservationState, type SavedThreadSettings } from "./store-thread-observation";
-import { INDEX_RETENTION_REFUSAL, applyCommittedRows as commitRows, rowDecidesMembership, sameRow, type CutExact, admitsChildTotals, settleChildTotals, admitsRow, admitsDisplayRow, exactFacts, nextListPage, observeCut, projectRows, rowShape, qualifiedRows, qualifiesBoundary, settleDisplayedObservation, sameListFilter, settleCut, startList, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type RowFence, type RowProof, type PagedState, type PendingMember, type ThreadListState, type IndexValue, type IndexPage } from "./store-index";
+import { INDEX_RETENTION_REFUSAL, applyCommittedRows as commitRows, listedMember, sameMembers, type ListedMember, rowDecidesMembership, sameRow, type CutExact, admitsChildTotals, settleChildTotals, admitsRow, admitsDisplayRow, exactFacts, nextListPage, observeCut, projectRows, rowShape, qualifiedRows, qualifiesBoundary, settleDisplayedObservation, sameListFilter, settleCut, startList, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type RowFence, type RowProof, type PagedState, type PendingMember, type ThreadListState, type IndexValue, type IndexPage } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
 export { MAX_WATCHED_THREADS, type OwnerView } from "./store-session";
-export type { ChildPageState, ListFilter, PagedState } from "./store-index";
+export type { ChildPageState, ListFilter, ListedMember, PagedState } from "./store-index";
+export { sameRow } from "./store-index";
 import { LIST_READ_SCOPE, ReadCache, ReadLease, ReadCharge } from "./read-cache";
 import { RetainedBudget, RetainedMap, retainedStringBytes, type RetainedReservation } from "./retained-budget";
 import type { DefinitionKind, ShellDefinition } from "./schedules";
@@ -93,6 +94,36 @@ export interface Handle {
 
 export function childPageKey(parent: string, archiveMode: "only" | "exclude"): string {
   return JSON.stringify([archiveMode, parent]);
+}
+
+/** A list a sidebar row was placed by: a band (`main`, `archive`, `pinned`) or a `childPageKey`. */
+export type ListSource = "main" | "archive" | "pinned" | (string & {});
+
+/** A list's membership and read state, as the sidebar places rows (Studio issue 593). */
+export interface ListMembership extends Pick<PagedState<string>, "nextCursor" | "loaded" | "loading" | "emptyAllowed" | "action" | "actionBusy" | "error"> {
+  /** The accepted members in list order; undefined until a read is accepted. */
+  members?: readonly ListedMember[];
+  filter?: Readonly<ListFilter>;
+}
+export interface ChildMembership extends Omit<ChildPageState, "rows" | "items"> { rows: readonly ListedMember[] }
+
+/** A computed that keeps its last value while `same` holds, so readers are not notified of an equal value. */
+function stableComputed<T>(compute: () => T, same: (a: T, b: T) => boolean): ReadonlySignal<T> {
+  let last: { value: T } | undefined;
+  return computed(() => {
+    const next = compute();
+    if (last && same(last.value, next)) return last.value;
+    last = { value: next };
+    return next;
+  });
+}
+
+function sameView<T extends object>(a: T, b: T): boolean {
+  const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every(key => key === "members" || key === "rows"
+    ? sameMembers(left[key] as readonly ListedMember[] | undefined, right[key] as readonly ListedMember[] | undefined)
+    : Object.is(left[key], right[key]));
 }
 
 /** One borrowed detail observation, qualified by its successful read's owner epoch. */
@@ -284,6 +315,11 @@ export class ShellboyData {
 
   threadContext(threadId: string): ThreadContext {
     return Object.freeze({ owner: this.ownerContext, threadId });
+  }
+
+  /** The row a list accepted for this Thread: what a sidebar row node reads by key (Studio issue 593). */
+  listedRow(source: ListSource, id: string): ThreadSummary | undefined {
+    return this.listedRows.value.get(source)?.get(id);
   }
   readonly link: Link;
   /** The named bridge actions screens take; the same link, without its generic call. */
@@ -488,6 +524,26 @@ export class ShellboyData {
         rows: projectRows(state.items, shape, leasedRows, exactRows) }];
     }));
   });
+  /**
+   * The child pages as the sidebar places them: membership only (Studio issue 593). An entry keeps its object
+   * while only row content changes; a row node reads its content with `listedRow`.
+   */
+  readonly childMembership: ReadonlySignal<ReadonlyMap<string, ChildMembership>> = (() => {
+    let last: ReadonlyMap<string, ChildMembership> = new Map();
+    return computed(() => {
+      const pages = this.childLists.value;
+      const next = new Map<string, ChildMembership>();
+      let same = pages.size === last.size;
+      for (const [key, { rows, items: _items, ...state }] of pages) {
+        const view: ChildMembership = { ...state, rows: rows.map(listedMember) };
+        const prior = last.get(key);
+        const kept = prior && sameView(prior, view) ? prior : view;
+        same &&= kept === prior;
+        next.set(key, kept);
+      }
+      return last = same ? last : next;
+    });
+  })();
   private readonly listPages: ListPages = this.makeListPages(this.listSig, listArgs);
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
   private readonly archivePages: ListPages = this.makeListPages(signal(emptyPaged()), filter => listArgs({ ...filter, archived: "only" }));
@@ -583,6 +639,13 @@ export class ShellboyData {
   /** Archived Threads for the sidebar's Archive band (`thread.list` with `archived: "only"`). */
   readonly archivedList: ReadonlySignal<PagedState<ThreadSummary> & Pick<ThreadListState, "filter">>;
   readonly archivedThreadIds: ReadonlySignal<readonly string[]>;
+  /** The main list as the sidebar places it: membership and read state, unchanged by row content (Studio issue 593). */
+  readonly listMembership: ReadonlySignal<ListMembership>;
+  /** The Archive band's membership, like `listMembership`. */
+  readonly archiveMembership: ReadonlySignal<ListMembership>;
+  /** The Pinned band's membership, like `listMembership`. */
+  readonly pinnedMembership: ReadonlySignal<readonly ListedMember[]>;
+  private readonly listedRows: ReadonlySignal<ReadonlyMap<ListSource, ReadonlyMap<string, ThreadSummary>>>;
   readonly activeThreadIds: ReadonlySignal<readonly string[]>;
   readonly heldThreadIds: ReadonlySignal<readonly string[]>;
   readonly listFilter: ReadonlySignal<ListFilter>;
@@ -649,6 +712,10 @@ export class ShellboyData {
     this.threadList = computed(() => ({ ...rowsOf(this.listSig.value), action: this.listPages.action.value.action, actionBusy: this.listPages.action.value.busy }));
     this.archivedList = computed(() => ({ ...rowsOf(this.archivePages.state.value), action: this.archivePages.action.value.action, actionBusy: this.archivePages.action.value.busy }));
     this.archivedThreadIds = computed(() => this.archivePages.state.value.items);
+    const membership = ({ acceptedRows, nextCursor, loaded, loading, emptyAllowed, action, actionBusy, error, filter }: ShellboyData["threadList"]["value"]): ListMembership =>
+      ({ members: acceptedRows?.map(listedMember), nextCursor, loaded, loading, emptyAllowed, action, actionBusy, error, filter });
+    this.listMembership = stableComputed(() => membership(this.threadList.value), sameView);
+    this.archiveMembership = stableComputed(() => membership(this.archivedList.value), sameView);
     this.threadRows = this.threadRowsSig;
     this.pinnedThreads = computed(() => {
       const { items, shape, leasedRows, exactRows } = this.pinnedCut.value;
@@ -656,7 +723,17 @@ export class ShellboyData {
     });
     this.listThreadIds = computed(() => this.listSig.value.items);
     this.threadListMeta = computed(() => { const { items: _ids, exactRows: _exactRows, pages: _pages, continuation, ...meta } = this.listSig.value; return { ...meta, nextCursor: continuation?.cursor }; });
-    this.pinnedThreadIds = computed(() => this.pinnedThreads.value.map(row => row.thread_id));
+    this.pinnedMembership = stableComputed(() => this.pinnedThreads.value.map(listedMember), sameMembers);
+    this.pinnedThreadIds = computed(() => this.pinnedMembership.value.map(row => row.thread_id));
+    this.listedRows = computed(() => {
+      const index = new Map<ListSource, ReadonlyMap<string, ThreadSummary>>();
+      const add = (source: ListSource, rows: readonly ThreadSummary[]) => index.set(source, new Map(rows.map(row => [row.thread_id, row])));
+      add("main", this.threadList.value.items);
+      add("archive", this.archivedList.value.items);
+      add("pinned", this.pinnedThreads.value);
+      for (const [key, page] of this.childLists.value) add(key, page.rows);
+      return index;
+    });
     this.pinnedError = computed(() => this.pinnedCut.value.error);
     this.activeThreadIds = this.activeThreadIdsSig;
     this.heldThreadIds = this.heldThreadIdsSig;
