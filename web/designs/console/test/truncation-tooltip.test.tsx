@@ -70,6 +70,7 @@ const INVENTORY: Record<string, Record<string, { owner: string } | { callerSpeci
     ".list-row[data-panel-row-stacked] .panel-list-request-facts .panel-list-subtitle": { owner: "ListRow/index.tsx:panel-list-subtitle" },
     '.list-row[data-row-family="list"][data-card-row] .panel-list-title:not(.mono)': { owner: "ListRow/index.tsx:panel-list-title" },
     '.list-row[data-row-family="list"][data-card-row] .panel-list-value': { owner: "ListRow/index.tsx:panel-list-value" },
+    '.list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main > .panel-list-subtitle': { owner: "ListRow/index.tsx:panel-list-subtitle" },
     ".panel-list-fact-left": { owner: "ListRow/index.tsx:panel-list-fact-left" },
     ".panel-list-secondary-status": { owner: "ListRow/index.tsx:panel-list-secondary-status" },
     "[data-row-timestamp] > .panel-list-fact-right": { owner: "ListRow/index.tsx:panel-list-fact-right" },

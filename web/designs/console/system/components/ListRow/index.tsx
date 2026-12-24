@@ -12,6 +12,15 @@ export type RowTarget =
   | { kind: "choice"; onSelect: () => void; disabled?: boolean }
   | { kind: "read-only" };
 
+/** The row's own selection checkbox: native checkbox semantics, labelled by the row's item. */
+export type RowCheckboxProps = { label: string; checked: boolean; disabled?: boolean; disabledDescriptionId?: string; onToggle: () => void };
+export function RowCheckbox({ label, checked, disabled, disabledDescriptionId, onToggle }: RowCheckboxProps) {
+  const description = disabled ? disabledDescriptionId : undefined;
+  return <label class="tcheck"><input type="checkbox" aria-label={label} checked={checked} disabled={disabled && !description}
+    aria-disabled={description ? true : undefined} aria-describedby={description}
+    onClick={description ? event => event.preventDefault() : undefined} onChange={disabled ? undefined : onToggle} /></label>;
+}
+
 export const readOnlyRow: RowTarget = { kind: "read-only" };
 export function rowButton(onSelect: (opener: HTMLButtonElement) => void, disabled?: boolean, triggerRef?: (button: HTMLButtonElement | null) => void): RowTarget {
   return { kind: "button", onSelect, disabled, triggerRef };
@@ -23,6 +32,10 @@ export function rowChoice(onSelect: () => void, disabled?: boolean): RowTarget {
 type PanelRowBase = {
   readonly target: RowTarget;
   readonly leading?: ComponentChildren;
+  /** A selection checkbox in its own leading column, a sibling of the row target. */
+  readonly check?: RowCheckboxProps;
+  /** Supporting text under the title that wraps instead of truncating. */
+  readonly description?: string;
   readonly trailingValue?: ComponentChildren;
   readonly execution?: ExecutionLineProps;
   readonly meta?: ComponentChildren;
@@ -75,7 +88,7 @@ export function ListRow(props: PanelRow) {
   return <Row {...props} />;
 }
 
-function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, facts, holder, stacked, command, title, id, settingId, sectionFamily, titleLane, navigation, card, waiting, selected,
+function Row({ check, description, target, execution, trailingValue, leading, meta, icon, subtitle, facts, holder, stacked, command, title, id, settingId, sectionFamily, titleLane, navigation, card, waiting, selected,
   actions, menuLabel, afterActions, wrapTitle, children, error, feedback }: PanelRow) {
   const entries: MenuEntry[] | undefined = actions?.map(action => ({ key: action.key, label: action.label, icon: action.icon, destructive: action.destructive, modalHandoff: action.modalHandoff,
     disabled: action.disabled, disabledReason: action.disabledReason, onSelect: action.run, href: action.href }));
@@ -95,7 +108,7 @@ function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, 
   const sub = subtitle || line ? <span class="panel-list-subtitle" data-truncatable={subtitle ? "" : undefined}>{subtitle ?? line}</span> : null;
   const titleLine = <span class="panel-list-title" data-truncatable="" data-row-title data-icon-label={icon && !stacked ? "" : undefined}>{title}</span>;
   const primary = execution ? <><ExecutionLine {...execution} statusWord={false} />{target.kind !== "read-only" && !options && <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span>}</> : <>{leading !== undefined ? <span class="panel-list-leading">{leading}</span> : icon ? <Icon role={icon} size="small" /> : null}
-    {command || meta ? <span class="panel-list-copy">{titleLine}
+    {description !== undefined ? <>{titleLine}<span class="panel-list-description">{description}</span></> : command || meta ? <span class="panel-list-copy">{titleLine}
       {command ? <span class="panel-list-title mono muted caption" data-truncatable="">{command}</span> : null}
       {meta ? <span class="panel-list-meta">{meta}</span> : null}</span> : titleLine}
     {stacked ? (!pendingInput || hasFacts) && <span class={typeof stacked === "object" ? "panel-list-facts panel-list-request-facts" : "panel-list-facts"}>
@@ -105,10 +118,11 @@ function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, 
     {choice ? <span class="panel-list-choice">{selected ? <Icon role="list.chosen" size="small" /> : null}</span>
       : !trailingValue && (navigation || marked) && target.kind !== "read-only" ? <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span> : null}</>;
   const trigger = { class: "panel-list-main", "data-panel-row-trigger": "", "data-wrap-title": wrapTitle || undefined, ...tip.handlers };
-  return <><div class="list-row" data-row-menu-owner="" data-panel-row-id={id} data-setting-id={settingId} data-row-family={sectionFamily} data-row-title-lane={titleLane} data-has-row-control={!!afterActions || undefined} data-panel-row-marked={marked || undefined}
+  return <><div class="list-row" data-row-menu-owner="" data-panel-row-id={id} data-setting-id={settingId} data-row-family={sectionFamily} data-row-title-lane={titleLane} data-has-row-control={!!afterActions || undefined} data-panel-row-marked={marked || undefined} data-panel-row-check={check ? "" : undefined} data-panel-row-described={description !== undefined || undefined}
     data-panel-row-navigation={navigation || undefined} data-card-row={card || undefined} data-panel-row-stacked={!!stacked || undefined}
     data-waiting={waiting || undefined} data-row-selected={selected || undefined} data-menu-open={menu.open || undefined}
     aria-current={selected && !choice ? "true" : undefined} {...menu.rowHandlers}>
+    {check ? <span class="panel-list-check"><RowCheckbox {...check} /></span> : null}
     {target.kind === "link" ? <a {...trigger} href={target.href} onClick={event => {
       if (!target.onNavigate || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault(); target.onNavigate();
