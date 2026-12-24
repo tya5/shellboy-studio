@@ -56,9 +56,10 @@ The generator also writes `THIRD-PARTY-PACKAGES.csv` beside the notice, from the
 same sections: one row per package, `package,version,license,copyright,parts`,
 UTF-8, RFC 4180 with CRLF, sorted by package then version. `license` is the SPDX
 requirements the notice carries a text for, sorted and joined with ` AND `.
-`copyright` is the lines of those texts that start with `Copyright`, `(c)`, `(C)`
-or `©` (case-sensitive) and hold no year placeholder such as `[yyyy]`, trimmed,
-without duplicates, joined with a newline. `parts` is `Studio`, `Core` and
+`copyright` is the lines of those texts that start with `Copyright`, `©`, or
+`(c)`/`(C)` followed by a year (case-sensitive) and hold no year placeholder such
+as `[yyyy]`, trimmed, unique and sorted, joined with a newline. The Apache-2.0
+clause "(c) You must retain ..." is no holder. `parts` is `Studio`, `Core` and
 `Services`, in that order, joined with `; `. Core and Services write the same
 columns (Core #751). In a release, `tools/published-notices.py` takes their lists
 from beside their notices in the same checksum-verified archives, requires byte

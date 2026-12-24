@@ -11,20 +11,17 @@ import re
 FILE = 'THIRD-PARTY-PACKAGES.csv'
 HEADER = ('package', 'version', 'license', 'copyright', 'parts')
 PARTS = ('Studio', 'Core', 'Services')
-# Case-sensitive, so the Unicode text's "COPYRIGHT AND PERMISSION NOTICE" heading is no holder; a line with a
-# year placeholder (the Apache-2.0 appendix, blank templates) names nobody.
-COPYRIGHT = re.compile(r'^\s*(Copyright\b|\(c\)|\(C\)|©)')
+# Case-sensitive, so the Unicode text's "COPYRIGHT AND PERMISSION NOTICE" heading is no holder; `(c)` counts only
+# with a year, so the Apache-2.0 clause "(c) You must retain ..." is no holder; a line with a year placeholder
+# (the Apache-2.0 appendix, blank templates) names nobody.
+COPYRIGHT = re.compile(r'^\s*(Copyright\b|©|\([cC]\)\s*\d{4})')
 PLACEHOLDER = re.compile(r'[\[<{]\s*(yyyy|year)\s*[\]>}]', re.IGNORECASE)
 
 
 def copyright_lines(texts):
-    lines = []
-    for text in texts:
-        for line in text.splitlines():
-            line = line.strip()
-            if COPYRIGHT.match(line) and not PLACEHOLDER.search(line) and line not in lines:
-                lines.append(line)
-    return lines
+    """The copyright lines of the texts, each once, sorted: the order the scanner returns texts in is no part of the row."""
+    return sorted({line for text in texts for line in map(str.strip, text.splitlines())
+                   if COPYRIGHT.match(line) and not PLACEHOLDER.search(line)})
 
 
 def row(package, version, licenses, texts, part):
