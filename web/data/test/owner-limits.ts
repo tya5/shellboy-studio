@@ -47,6 +47,7 @@ export function refuseOwnerArgs(call: CallFrame) {
   }
   if (op === "thread.list") {
     const ids = Array.isArray(args.thread_ids) ? args.thread_ids : undefined;
+    if (args.roots === true && (args.parent != null || args.count_only === true || ids)) return invalid("roots cannot be combined with parent, count_only or thread_ids");
     if (args.include_availability === true && (!ids?.length || args.root != null || args.state != null))
       return invalid("include_availability requires nonempty exact Thread IDs without root or state");
     if (ids) {
