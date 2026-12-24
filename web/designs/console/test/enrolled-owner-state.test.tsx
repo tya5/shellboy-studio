@@ -178,19 +178,20 @@ it("works again after an outage once one request is answered, without a press of
   const f = watchedInbox();
   try {
     await f.open();
-    // The outage ends the watch, which closes the link: the open group is marked and its page has nothing to act on.
+    // The outage ends the watch, which closes the link: the open group is marked, its rows stay where they are, blocked.
+    const shown = f.button(rows[0]!.excerpt);
     f.down(true);
     const failed = f.until(() => f.answers.state.value?.unavailable === true);
     await act(async () => { f.watches[0]!(undefined); });
     await failed;
-    expect([f.mark(), f.button(rows[0]!.excerpt)]).toEqual([f.t("owners.unavailable"), undefined]);
+    expect([f.mark(), f.button(rows[0]!.excerpt), shown!.getAttribute("aria-disabled")]).toEqual([f.t("owners.unavailable"), shown, "true"]);
     const presses = f.sent.length;
     // One request (an answer check) is answered: re-entry brings every page back, and the group works again.
     f.down(false);
     const back = f.until(() => f.answers.state.value?.unavailable === false && !!f.answers.state.value.loaded);
     await act(async () => { await f.owners.request("check-answer", {}); });
     await back;
-    expect([f.mark(), f.button(rows[0]!.excerpt)!.getAttribute("aria-disabled")]).toEqual([undefined, null]);
+    expect([f.mark(), f.button(rows[0]!.excerpt), shown!.getAttribute("aria-disabled")]).toEqual([undefined, shown, null]);
     // Nothing but that one request and the re-entered reads (the page and its watch) was sent.
     expect(f.sent.slice(presses).filter(path => path !== "questions" && path !== "changes")).toEqual(["check-answer"]);
   } finally {
