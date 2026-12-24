@@ -223,6 +223,29 @@ describe("deferred Inbox row refresh IDs", () => {
     data.stop();
   });
 
+  it("reports a row when the store accepts it, not on a read of the held row, and again after the budget dropped it (Studio issue 610)", async () => {
+    const { t, data, db } = await setup();
+    db.threads.a = summary("a", { title: "A" });
+    const entered: string[][] = [];
+    const stop = data.observeEnteredRows(rows => entered.push(rows.map(row => row.thread_id)));
+    let close = data.trackThreadRows(() => ["a"]);
+    await settle(t, db);
+    db.threads.a = summary("a", { title: "A again" });
+    t.push({ t: "changed", thread_ids: ["a"], list: true, config_changed: false });
+    await settle(t, db);
+    expect(data.threadRows.value.get("a")?.title).toBe("A again");
+    expect(entered).toEqual([["a"]]);
+    close();
+    await settle(t, db);
+    data.retainedBudget.setLimit(data.retainedBudget.usage.peek().pinned);
+    expect(data.threadRows.value.has("a")).toBe(false);
+    data.retainedBudget.setLimit(DEFAULT_RETAINED_BYTES);
+    close = data.trackThreadRows(() => ["a"]);
+    await settle(t, db);
+    expect(entered).toEqual([["a"], ["a"]]);
+    close(); stop(); data.stop();
+  });
+
   it("holds the union of what open screens name, reads it again from a new Core, and releases a closed screen's rows", async () => {
     const { t, data, db } = await setup();
     data.retainedBudget.setLimit(data.retainedBudget.usage.peek().pinned);
