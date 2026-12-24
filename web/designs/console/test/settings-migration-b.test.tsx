@@ -142,7 +142,7 @@ it("names the blocked Settings chooser without adding a trigger caption", () => 
     expect([trigger.getAttribute("aria-disabled"), trigger.getAttribute("aria-busy")]).toEqual(["true", saving ? "true" : null]);
     act(() => trigger.focus());
     expect(document.activeElement).toBe(trigger);
-    expect([...host.querySelectorAll('[role="status"]')].some(status => status.textContent === reason)).toBe(true);
+    expect([...host.querySelectorAll('[role="status"]')].some(status => status.textContent === (saving ? t("activity.actionPending") : reason))).toBe(true);
     click(trigger);
     expect(host.querySelector('[role="dialog"][aria-label="Default model"]')).toBeNull();
   }
