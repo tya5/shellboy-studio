@@ -11,6 +11,7 @@ import { activeCursor, pendingReply, summary, type CallFrame, type FakeOwnerDb }
 import type { DesignContext, Prefs, Route, ViewName } from "../../../ui-core/src";
 import { fixtureModel, settle, usageItem, usagePage } from "../../../ui-core/test/fixture";
 import { Analytics } from "../screens/Analytics";
+import { ConversationInspectorParts } from "../screens/Conversation";
 import { Inbox } from "../screens/Inbox";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 
@@ -98,5 +99,21 @@ it("Analytics by Thread renders on a commit of a ranked Thread, not of another T
     expect(f.data.threadRows.value.has("shown")).toBe(false);
     expect(ranking()).not.toContain("Shown Thread renamed");
     expect(ranking()).toContain("shown");
+  } finally { f.done(); }
+});
+
+it("the Conversation panel renders on a commit of a recipient it shows, not of another Thread", async () => {
+  const f = await mounted({ view: "conversation", threadId: "lead" }, context =>
+    <ConversationInspectorParts context={context.model.data.threadContext("lead")} sections={["thread-requests"]}
+      runtime={{ model: context.model, visible: true, shown: true, jumpQueued() { return false; }, artifactPlatform: undefined }} />,
+  db => { db.replies.push(pendingReply("sent", "lead", { kind: "thread", thread_id: "shown" }, "Check the plan")); });
+  const row = () => f.host.querySelector('[data-panel-row-id="sent"]')?.textContent;
+  try {
+    await readsByRow(f, "ConversationInspectorParts", row);
+    // The recipient leaves the store: the row names it by ID at that commit, not by its last title.
+    await f.renders("ConversationInspectorParts", "shown", () => { delete f.db.threads.shown; });
+    expect(f.data.threadRows.value.has("shown")).toBe(false);
+    expect(row()).not.toContain("Shown Thread renamed");
+    expect(row()).toContain("shown");
   } finally { f.done(); }
 });
