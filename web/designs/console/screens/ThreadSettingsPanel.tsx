@@ -2,7 +2,8 @@ import { ownedScrollport } from '../system/owned-scrollport';
 import type { ComponentProps } from "preact";
 import { CorePathPicker, type PathPickerModel } from "./CorePathPicker";
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { rowsOf } from "../../../ui-core/src/threads";
 import type { SavedSettingsAction, SavedThreadSettings, ThreadDetails } from "../../../data/src";
 import { readThreadSettings, type AppModel, type MessageKey } from "../../../ui-core/src";
 import { coreSummaryApplies } from "../../../ui-core/src/usage";
@@ -42,11 +43,10 @@ function wireValue(value: Value) {
 
 type ThreadSettingsModel = PathPickerModel & {
   config: Pick<AppModel["config"], "connectionKind">;
-  data: Pick<AppModel["data"], "capabilities">;
+  data: Pick<AppModel["data"], "capabilities" | "threadRows">;
   ops: Pick<AppModel["ops"], "setThreadSetting">;
   handle: { peek(): { threadId: string } | undefined };
   connection: AppModel["connection"];
-  rowById: AppModel["rowById"];
 };
 
 export function useThreadSettingsPanel({ model, details, saved, action, cwdSupported, destination, onChangeOwner, readOnly }: { model: ThreadSettingsModel; readOnly?: boolean; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; cwdSupported?: boolean; destination?: SettingsDestination | undefined; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
@@ -71,7 +71,8 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
   const unavailable = connected && !offered ? t("threadSettings.unavailable") : undefined;
   const lost = connected ? undefined : { edit: true, by: "connection" } as const;
   // The title is a summary fact: read it from the canonical row, as the header does, when the row is present.
-  const summaryTitle = model.rowById.value.get(details.thread_id)?.summary.title;
+  const own = useMemo(() => rowsOf(model.data, () => [details.thread_id]), [model.data, details.thread_id]);
+  const summaryTitle = own.value.get(details.thread_id)?.summary.title;
   const [title, cwd, connection, chosenModel, effort, maxTokens, compactAt, compactPercent, maxChars, spill] = rows(details, saved, summaryTitle ?? saved.title);
   const options = { model, details, saved, action, enabled, unavailable, connected, highlight };
   const directory = useThreadSetting({ ...options, row: cwd, cwdSupported });

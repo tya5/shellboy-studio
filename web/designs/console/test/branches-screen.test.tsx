@@ -4,10 +4,11 @@
 // that leave earlier rows in place, and the New branch and Rewind flows with the exact owner calls.
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
+import { options } from "preact";
 import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { settle } from "../../../data/test/harness";
+import { activeCursor, settle } from "../../../data/test/harness";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { AppModel, DesignContext, Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
@@ -1013,5 +1014,28 @@ describe("Branches screen", () => {
     expect(text(el)).toContain("どこで分かれた？");
     expect(text(el)).toContain("どう違う？");
     expect(text(el.querySelector(".page-header"))).toContain("Release notes は 3 本の流れに分かれています。");
+  });
+
+  it("renders on a commit of a line's Thread, not of another Thread (Studio issue 612)", async () => {
+    const { el, t, db, flush } = await open({ capabilities: ["history.window", "events.thread_summary"] });
+    let seq = 0;
+    // The committed row arrives with the change (events.thread_summary), as Core sends it.
+    const renders = async (id: string, title: string) => {
+      let count = 0;
+      const previous = options.diffed;
+      options.diffed = vnode => { if (typeof vnode.type === "function" && vnode.type.name === "Branches") count++; previous?.(vnode); };
+      try {
+        db.threads[id] = { ...db.threads[id]!, title };
+        seq++;
+        await act(async () => { t.push({ t: "changed", list: false, config_changed: false, thread_ids: [id],
+          summaries: { from: activeCursor(seq - 1), to: activeCursor(seq), changes: [{ thread_id: id, seq, summary: { ...db.threads[id]!, active: true } }] } }); });
+        await flush();
+      } finally { options.diffed = previous; }
+      return count;
+    };
+    expect(await renders("broken", "Another Thread renamed")).toBe(0);
+    expect(text(el)).toContain("Another Thread renamed");
+    expect(await renders("stream", "Streaming output renamed")).toBeGreaterThan(0);
+    expect(text(el.querySelector(".branch-lanes"))).toContain("Streaming output renamed");
   });
 });

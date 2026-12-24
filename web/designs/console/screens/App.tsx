@@ -584,7 +584,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         {settings ? <Settings context={context} onClose={() => frameIntent({ type: "settings", action: "close" })} /> : null}
         {tagDraft.open && tagDraft.target ? <ThreadTagEditor key={`${actions.scope.key}:${tagDraft.id}`} model={model} actions={actions} threadId={tagDraft.target} opener={() => visibleSidebarTarget(tagOpener)} fallback={fallback} /> : null}
         {move.kind !== "idle" ? <ThreadMovePicker key={`${actions.scope.key}:${move.threadId}`} model={model} actions={actions} opener={() => visibleSidebarTarget(moveOpener)} fallback={fallback} /> : null}
-        <SidebarSelectionDialog selection={threadSelection} titleOf={id => model.data.threadRows.value.get(id)?.title} />
+        <SidebarSelectionDialog selection={threadSelection} />
         {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} actions={actions} target={deleteThread} getReturnFocusTarget={id => (deleteThread.rowKey ? visibleSidebarTarget(resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)) : visibleSidebarTarget(deleteThread.opener)) ?? fallback()} onClose={() => { if (actions.deletion.peek() === deleteThread) actions.deletion.value = undefined; }} /> : null}
         </>}
         <ConsoleRegion name="main" layout={layout} context={context} footer={remote ? null : <AppConnectionFooter key={narrow ? "phone" : "desktop"} phone={narrow} view={chrome} t={t} coreStatus={managedDesktop ? <CoreStatusLink model={model} /> : undefined}

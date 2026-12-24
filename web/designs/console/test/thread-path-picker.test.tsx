@@ -153,10 +153,10 @@ it('browses once per folder gesture, stages Choose locally, and writes only on s
   const handle = { threadId: details.thread_id };
   const pathBrowse = signal<import('../../../data/src/protocol').PathBrowse>('available');
   const model: Parameters<typeof ThreadSettingsPanel>[0]['model'] = {
-    t: signal(t), lang: signal<'en' | 'ja'>('en'), details: signal(details), handle: { peek: () => handle }, connection: signal('connected'), rowById: signal(new Map()), config: { connectionKind: () => 'http' },
+    t: signal(t), lang: signal<'en' | 'ja'>('en'), details: signal(details), handle: { peek: () => handle }, connection: signal('connected'), config: { connectionKind: () => 'http' },
     data: screenData({
       owner: signal({ state: 'connected', info: { instance_id: owner, protocol_version: 85, capabilities: ['thread.settings'] } }),
-      capabilities: signal(['thread.settings']), pathBrowse, availability: signal('connected'), connection: signal('open'),
+      capabilities: signal(['thread.settings']), pathBrowse, availability: signal('connected'), connection: signal('open'), threadRows: signal(new Map()),
     }),
     guideSources: { value: { rows: undefined, error: undefined }, watchPicker: () => () => {} },
     ops: { browsePath, setThreadSetting },

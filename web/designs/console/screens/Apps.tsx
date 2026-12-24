@@ -72,12 +72,12 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
   const apps = model.apps;
   const list = apps.list.value;
   const cards = list.apps;
-  useThreadRows(model.data, list.thread === undefined ? [] : [...new Set(cards.flatMap(card => card.thread ?? []))]);
+  const shown = useThreadRows(model.data, list.thread === undefined ? [] : [...new Set(cards.flatMap(card => card.thread ?? []))]);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState("");
   // A Thread without a known title is named by its id, which is machine text.
   const boundNote = (thread: string) => {
-    const title = model.rowById.value.get(thread)?.summary.title;
+    const title = shown.get(thread)?.summary.title;
     return title !== undefined ? t("apps.bound", { title }) : <Rich text={t("apps.bound", { title: `\`${thread.slice(0, 8)}\`` })} />;
   };
   const submission = model.appRequestState.value;

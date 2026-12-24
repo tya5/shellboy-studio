@@ -1,6 +1,7 @@
 import type { ThreadActions } from "../../../../../ui-core/src/branching";
 import { returnFocusAfterCommit, visibleFocusTarget } from "../../focus";
-import { useId, useRef } from "preact/hooks";
+import { useId, useMemo, useRef } from "preact/hooks";
+import { rowsOf } from "../../../../../ui-core/src/threads";
 import { DELETE_SET_LIMIT } from "../../../../../data/src";
 import type { AppModel } from "../../../../../ui-core/src";
 import { Tooltip } from "../Tooltip";
@@ -77,13 +78,17 @@ export function SidebarSelectionCheckbox({ selection, id, title, archived }: Pro
 }
 
 /** The exact-set delete preview while reviewing. */
-export function SidebarSelectionDialog({ selection, titleOf }: Props & { titleOf: (id: string) => string | undefined }) {
+export function SidebarSelectionDialog({ selection }: Props) {
   const { model, actions, getHeading, opener } = selection;
   const { session, reviewing, selected } = facts(selection);
+  // The selected Threads' rows by ID (Studio issue 612); the selection's own row stands in for one the store lacks.
+  const ids = [...selected.keys()], key = JSON.stringify(ids);
+  const rows = useMemo(() => rowsOf(model.data, () => ids), [model.data, key]);
+  const shown = reviewing ? rows.value : undefined;
   return reviewing ? <ThreadDeleteDialog model={model} actions={actions} target={{
     threadIds: [...selected.keys()],
     session,
-    titleOf: id => titleOf(id) ?? selected.get(id)?.title,
+    titleOf: id => shown?.get(id)?.summary.title ?? selected.get(id)?.title,
   }} getReturnFocusTarget={() => visibleFocusTarget(opener.current) ?? getHeading()}
     onClose={() => actions.reviewSelectedDelete(session, false)} /> : null;
 }
