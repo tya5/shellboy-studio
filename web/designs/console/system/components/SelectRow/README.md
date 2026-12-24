@@ -30,7 +30,7 @@ The status column uses the shared `size-icon` token. The move action stays immed
 
 At least `size-chip-height` high; a long tag wraps (`overflow-wrap:anywhere`) and is never clipped. `space-chip-inline` padding, `type-code` face at `size-chip-text`, `muted` text, `line` border, `radius-s`. Badges sit `space-4` apart and `space-4` from the title.
 
-`RowCheckbox` is also available to ThreadItem in explicit sidebar selection mode
+`RowCheckbox` (owned by ListRow as its `check` part) is also available to ThreadItem in explicit sidebar selection mode
 (#36); its accessible label names the Thread and its hit area uses the shared touch token.
 
 `RowCheckbox` preserves native checkbox semantics. Pass `disabledDescriptionId` only when the owning UI already renders an in-flow reason with that ID. A blocked checkbox then remains focusable and does not toggle. Without such a description use native disabling; do not substitute a hover-only tooltip for a shared selection limit.

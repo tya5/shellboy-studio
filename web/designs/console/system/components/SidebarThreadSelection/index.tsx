@@ -7,7 +7,7 @@ import { Tooltip } from "../Tooltip";
 import { RowMenu, RowMenuTrigger, useRowMenu } from "../useRowMenu";
 import { Button } from "../Button";
 import { Icon } from "../Icon";
-import { RowCheckbox } from "../SelectRow";
+import { RowCheckbox } from "../ListRow";
 import { SelectionBar } from "../SelectionBar";
 import { Notice } from "../Notice";
 import { ThreadDeleteDialog } from "../ThreadDeleteDialog";
