@@ -30,7 +30,7 @@ async function mount(screen: Screen, capabilities?: string[], configure?: (db: A
   document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: "console", themes: [{ name: "light" }] }]));
   await act(async () => {
-    render(<App context={{ model: rig.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false }} />, host);
+    render(<App context={{ model: rig.model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => false }} />, host);
     await settle(rig.t, rig.db);
   });
   const list = host.querySelector<HTMLElement>(".side-list");

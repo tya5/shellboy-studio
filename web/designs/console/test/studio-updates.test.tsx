@@ -9,7 +9,7 @@ import { act } from 'preact/test-utils';
 import { expect, it } from 'vitest';
 import { createUpdatePreference } from '../../../app/update-preference';
 import type { DesignContext } from '../../../ui-core/src';
-import { loadPrefs, savePrefs } from '../../../ui-core/src/prefs';
+import { Preferences } from '../../../ui-core/src/prefs';
 import { fixtureModel } from '../../../ui-core/test/fixture';
 import { pendingRelease, StudioUpdates } from '../screens/StudioUpdates';
 import { AppConnectionFooter } from '../screens/AppConnection';
@@ -19,7 +19,7 @@ import { bandNotice, projectAppConnection } from '../screens/app-connection-stat
 function ReleaseNotice({ context, t }: { context: DesignContext; t: DesignContext['model']['t']['value'] }) {
   const fact = bandNotice({ release: pendingRelease(context) });
   const view = projectAppConnection({ wasConnected: true }, { connection: 'connected', managedDesktop: false, launcher: null, owner: scopeOf({ state: 'unreachable' }) });
-  return <AppConnectionFooter view={view} t={t} band={fact?.kind === 'release' ? { fact, dismiss: () => context.setPrefs({ dismissedRelease: fact.version }) } : {}} />;
+  return <AppConnectionFooter view={view} t={t} band={fact?.kind === 'release' ? { fact, dismiss: () => context.updatePrefs(() => ({ dismissedRelease: fact.version })) } : {}} />;
 }
 
 it('renders stored preference without waiting for a release and dismisses only the viewed version', async () => {
@@ -29,13 +29,14 @@ it('renders stored preference without waiting for a release and dismisses only t
   let saved: string | null = null;
   const storage = { read: () => saved, write: (value: string) => { saved = value; } };
   const defaults = [{ name: 'console', themes: [{ name: 'light' }] }];
-  const prefs = signal(loadPrefs(storage, defaults));
+  const preferences = new Preferences(storage, defaults);
+  const prefs = preferences.value;
   const updates = createUpdatePreference(f.data);
   const calls = () => f.t.calls('bridge.release_preference.set');
   const t = f.model.t.value;
   const context: DesignContext = {
     model: f.model, designs: [], prefs, submitToken: async () => false,
-    setPrefs(change) { prefs.value = { ...prefs.value, ...change }; savePrefs(storage, prefs.value); },
+    updatePrefs: change => preferences.update(change),
     updates,
   };
   const publish = (enabled: boolean, version: string | null) => act(async () => {
@@ -76,7 +77,8 @@ it('renders stored preference without waiting for a release and dismisses only t
     expect(releaseLink()?.href).toBe('https://github.com/tya5/shellboy-studio/releases/tag/v1.0.0');
     await act(async () => [...host.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === t('studio.updates.dismiss'))!.click());
     await act(async () => render(null, host));
-    const freshContext = { ...context, prefs: signal(loadPrefs(storage, defaults)) };
+    const reloaded = new Preferences(storage, defaults);
+    const freshContext = { ...context, prefs: reloaded.value, updatePrefs: reloaded.update.bind(reloaded) };
     await act(async () => render(<ReleaseNotice context={freshContext} t={t} />, host));
     expect(releaseLink()).toBeUndefined();
     await publish(true, 'v1.1.0');

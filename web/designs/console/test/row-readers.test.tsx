@@ -37,7 +37,7 @@ async function mounted(route: { view: ViewName; threadId?: string; section?: Rou
   const stopOthers = f.data.trackThreadRows(() => others.value);
   const host = document.body.appendChild(document.createElement("div"));
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
-  const context: DesignContext = { model: f.model, designs: [], prefs, setPrefs() {}, submitToken: async () => true };
+  const context: DesignContext = { model: f.model, designs: [], prefs, updatePrefs() {}, submitToken: async () => true };
   const idle = () => act(async () => { await settle(f.t, f.db); });
   await act(async () => { render(<SectionLayoutContext.Provider value={{ ...context, t: f.model.t.value, narrow: false }}>{draw(context)}</SectionLayoutContext.Provider>, host); });
   await idle(); await idle();

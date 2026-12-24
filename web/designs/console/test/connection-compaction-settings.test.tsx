@@ -64,7 +64,7 @@ it("shows all connection summary overrides and removes numeric and spill keys wh
     model: m.model,
     designs: DESIGNS,
     prefs: signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } }),
-    setPrefs: () => {},
+    updatePrefs: () => {},
     submitToken: async () => true,
   };
   await act(async () => { render(<App context={context} />, root); await settle(m.t, m.db); });

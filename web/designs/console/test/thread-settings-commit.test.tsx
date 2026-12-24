@@ -20,7 +20,7 @@ async function panel() {
       summary_max_chars: 700, spill: false, effective_spill: false });
   } });
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
-  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, setPrefs() {}, submitToken: async () => true };
+  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs() {}, submitToken: async () => true };
   host = document.body.appendChild(document.createElement("div"));
   act(() => render(<App context={context} />, host!));
   act(() => f.model.setPanelTab("thread"));
@@ -115,7 +115,7 @@ it("shows a renamed title in the Settings row from the summary after-image, with
       db.answer = call => exact(call) ? { ok: true, result: { items: [before], change_cursor: activeCursor(1) } } : answer(call);
     } });
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
-  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, setPrefs() {}, submitToken: async () => true };
+  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs() {}, submitToken: async () => true };
   host = document.body.appendChild(document.createElement("div"));
   const titleRow = () => host!.querySelector<HTMLElement>('[data-setting-id="thread.title"]')!;
   const ready = signalArrival(() => f.data.threadRows.value.get("lead")?.title === before.title && f.model.handle.value?.captureSavedSettings() ? true : undefined);
@@ -159,7 +159,7 @@ it.each([
         ? { ok: true, result: { items: [row], change_cursor: activeCursor(1) } } : answer(call);
     } });
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
-  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, setPrefs() {}, submitToken: async () => true };
+  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs() {}, submitToken: async () => true };
   host = document.body.appendChild(document.createElement("div"));
   const titleRow = () => host!.querySelector<HTMLElement>('[data-setting-id="thread.title"]')!;
   const ready = signalArrival(() => f.data.threadRows.value.get("lead") && f.model.handle.value?.captureSavedSettings() ? true : undefined);

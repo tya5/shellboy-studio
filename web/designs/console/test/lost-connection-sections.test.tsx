@@ -50,7 +50,7 @@ async function mountPanel(failStatus: { value: boolean }, failCommands = { value
         : answer(call);
     } });
   const host = document.body.appendChild(document.createElement('div'));
-  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
+  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), updatePrefs: () => {}, designs: [], submitToken: async () => false };
   Object.defineProperty(host, 'clientWidth', { configurable: true, value: 1280 });
   const answered = async () => { for (let i = 0; i < 4; i++) await act(async () => { await settle(f.t, f.db); }); };
   await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });

@@ -28,7 +28,7 @@ const buttonsNamed = (surface: HTMLElement, name: string) => [...surface.querySe
 it("copies exact saved Markdown and fence contents, and uses the full read for multipart replies", async () => {
   const { model, t } = await fixtureConversation({ nodes: [...copyNodes, multiNode], lang: "ja", ownerResponds: () => true });
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "ja", weights: { cached: 0.1, output: 5 } });
-  const context: DesignContext = { model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => true };
+  const context: DesignContext = { model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => true };
   const host = document.body.appendChild(document.createElement("div"));
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
   const published = signalArrival(() => model.longReader.value?.acceptedView.current.rows.some(row => row.node_id === 'multipart') ? true : undefined);

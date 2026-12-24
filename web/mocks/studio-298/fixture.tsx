@@ -43,7 +43,7 @@ const prefs = signal<Prefs>({ design: 'console', theme: 'console', lang, weights
 const example = params.get('screen');
 const root = document.getElementById('app')!;
 if (example === 'parent' || example === 'model') render(<ExampleAdapter kind={example} />, root);
-else mount(root, { model, designs: DESIGNS, prefs, setPrefs: change => { prefs.value = { ...prefs.value, ...change }; }, submitToken: async () => true });
+else mount(root, { model, designs: DESIGNS, prefs, updatePrefs: change => { prefs.value = { ...prefs.value, ...change(prefs.value) }; }, submitToken: async () => true });
 
 function ExampleAdapter({ kind }: { kind: 'parent' | 'model' }) {
   const [open, show] = useState(false);

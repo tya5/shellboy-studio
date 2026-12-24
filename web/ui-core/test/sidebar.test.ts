@@ -116,7 +116,7 @@ it("seeds each Thread's unread marker once, when any read first brings its row",
   let records: Records = [];
   const writes: Records[] = [];
   const end = { node_id: "a", ended_at: "2026-12-23T00:00:00Z" };
-  const f = await fixtureModel({ unreadPreferences: { read: () => records, write: next => { records = next; writes.push(next); }, visible: () => true }, configure(db) {
+  const f = await fixtureModel({ unreadPreferences: { marks: () => records, update: change => { const next = change(records); if (next === records) return; records = next; writes.push(next); }, visible: () => true }, configure(db) {
     db.threads = { child: summary("child", { parent_thread_id: "parent", last_end_message: end }) };
     db.threads.parent = summary("parent");
     // The child is on its parent's page only, as with a roots-only list.

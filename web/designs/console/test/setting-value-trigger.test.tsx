@@ -21,7 +21,7 @@ it.each([
   const transport = new WebSocketTransport({ url: "ws://unused.invalid", createSocket() { throw new Error("Settings witness must not connect"); } });
   const data = new ShellboyData({ ownerContext: { endpoint: "test" }, connect: () => transport, retainedBudget: new RetainedBudget() });
   const model = new AppModel({ data, pending: noPending, scheduler: idleScheduler });
-  const context: DesignContext = { model, designs: DESIGNS, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), setPrefs() {}, submitToken: async () => false };
+  const context: DesignContext = { model, designs: DESIGNS, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), updatePrefs() {}, submitToken: async () => false };
   const host = document.body.appendChild(document.createElement("div"));
   const side = { present: true, contentHash: "accepted", redacted: [], values: {
     default_connection: "proxy", default_model: "chat-model", embedding: { connection: "proxy", model: "embedding-model" }, connections: { proxy: {} },

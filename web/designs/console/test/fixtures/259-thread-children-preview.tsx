@@ -68,7 +68,7 @@ async function answerParentPage(call: ParentPage) {
 }
 const store = { read: () => null, write: (_value: string) => {} };
 const prefs = signal(loadPrefs(store, DESIGNS));
-const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, updatePrefs(change) { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; } };
 render(<App context={context} />, document.getElementById("root")!);
 await settle(f.t, f.db);
 if (window.innerWidth <= 899) {

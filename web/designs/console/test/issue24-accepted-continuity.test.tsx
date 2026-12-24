@@ -52,7 +52,7 @@ it('keeps initially visible final bodies through live handoff and a refreshed ac
   const host = document.createElement('div');
   document.body.append(host);
   const prefs = signal({ design: 'console', theme: 'console', lang: 'en', weights: { cached: 0.1, output: 5 } });
-  const context = { model: r.model, prefs, designs: DESIGNS, setPrefs() {} } as unknown as DesignContext;
+  const context = { model: r.model, prefs, designs: DESIGNS, updatePrefs() {} } as unknown as DesignContext;
 
   try {
     await act(async () => {

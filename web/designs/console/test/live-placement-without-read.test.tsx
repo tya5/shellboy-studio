@@ -41,7 +41,7 @@ async function mountThread(thread: string, ask: string) {
         ...(owner.live ? { live: owner.live } : {}), ...(asked && saved ? { terminal: { reply_id: asked, state: 'saved', position: saved } } : {}) } } };
     };
   } });
-  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), setPrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
+  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), updatePrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
   const removed: string[] = [];
   const watch = new MutationObserver(records => {
     for (const record of records) for (const node of record.removedNodes) {

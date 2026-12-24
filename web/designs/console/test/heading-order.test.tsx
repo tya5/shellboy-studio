@@ -31,7 +31,7 @@ async function mount(route: Parameters<typeof fixtureModel>[0]) {
   } });
   const host = document.body.appendChild(document.createElement("div"));
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const context = { model: f.model, prefs, designs: DESIGNS, setPrefs: (patch: object) => { prefs.value = { ...prefs.value, ...patch }; }, submitToken: async () => false };
+  const context = { model: f.model, prefs, designs: DESIGNS, updatePrefs: (patch: import("../../../ui-core/src/prefs").PrefChange) => { prefs.value = { ...prefs.value, ...patch(prefs.value) }; }, submitToken: async () => false };
   await act(async () => { render(<App context={context as never} />, host); await settle(f.t, f.db); });
   return { f, host, stop: async () => { await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); } };
 }

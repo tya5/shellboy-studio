@@ -14,6 +14,6 @@ addEventListener("hashchange", applyHash);
 applyHash();
 mount(document.getElementById("app")!, {
   model, designs: DESIGNS, prefs,
-  setPrefs: change => { prefs.value = { ...prefs.value, ...change }; },
+  updatePrefs: change => { prefs.value = { ...prefs.value, ...change(prefs.value) }; },
   submitToken: async () => false,
 });

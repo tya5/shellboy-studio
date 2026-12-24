@@ -67,7 +67,7 @@ export function AppRescueConversation({ main, session, thread, transport }: { ma
       rescueSession: session,
       schedule: callback => void scheduler.frame(callback),
     });
-    // The preference has one owner: the main app's model, which setPrefs keeps current. Rescue mirrors it, it never resolves its own.
+    // The preference has one owner: the main app's model, which the page's preferences keep current. Rescue mirrors it, it never resolves its own.
     const model = new AppModel({ data, scheduler, lang: main.lang.peek() });
     const followLanguage = effect(() => { model.lang.value = main.lang.value; });
     model.applyRoute({ view: "conversation", threadId: thread });

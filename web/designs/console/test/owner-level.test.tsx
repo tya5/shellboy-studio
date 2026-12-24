@@ -33,7 +33,7 @@ it.each([
     return list === "pending" ? new Promise(() => {}) : undefined;
   });
   const stop = followEnrolledOwner(f.data, owners);
-  const context: DesignContext = { model: f.model, owners, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
+  const context: DesignContext = { model: f.model, owners, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, submitToken: async () => false, updatePrefs() {} };
   const host = document.body.appendChild(document.createElement("div"));
   const t = f.model.t.value;
   const side = () => host.querySelector("aside")!;

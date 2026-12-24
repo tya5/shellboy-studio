@@ -17,18 +17,18 @@ it("offers built-ins, custom selection, and a file-specific rejection in Appeara
   const host = document.body.appendChild(document.createElement("div"));
   const designs = [{ name: "console", title: "Console", themes: [{ name: "console", title: "Console" }, { name: "light", title: "Light" }, { name: "terminal", title: "Terminal" }] }];
   const prefs = signal(loadPrefs({ read: () => null, write: () => {} }, designs));
-  const setPrefs = (change: Partial<Prefs>) => { prefs.value = { ...prefs.value, ...change }; };
-  setPrefs({ customTheme: "marine" });
+  const updatePrefs = (change: import("../../../ui-core/src/prefs").PrefChange) => { prefs.value = { ...prefs.value, ...change(prefs.value) }; };
+  updatePrefs(() => ({ customTheme: "marine" }));
   const appliedId = signal<string>();
   const catalogue = signal<ThemeCatalogue>({ status: "loading" });
   const rejection = signal<{ id: string; reason: string } | undefined>({ id: "marine", reason: "missing" });
   const customThemes = {
     catalogue, appliedId, rejection, verifying: signal(false),
     refresh: async () => {}, closeCatalogue: () => {},
-    select: async (id: string) => { setPrefs({ customTheme: id }); appliedId.value = id; rejection.value = undefined; },
-    selectBuiltin: (theme: string) => { setPrefs({ theme, customTheme: undefined }); appliedId.value = undefined; },
+    select: async (id: string) => { updatePrefs(() => ({ customTheme: id })); appliedId.value = id; rejection.value = undefined; },
+    selectBuiltin: (theme: string) => { updatePrefs(() => ({ theme, customTheme: undefined })); appliedId.value = undefined; },
   };
-  const context = { model, prefs, designs, setPrefs, customThemes, submitToken: async () => false };
+  const context = { model, prefs, designs, updatePrefs, customThemes, submitToken: async () => false };
   const t = model.t.value;
   const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent === label);
   const files = () => host.querySelector<HTMLElement>(`section[aria-label="${t("settings.themeFiles")}"]`)!;
@@ -78,9 +78,9 @@ it("keeps the listed theme and layout files as the same rows when a re-read fail
   const { model, data } = await fixtureModel({ lang: "en" });
   const host = document.body.appendChild(document.createElement("div"));
   const prefs = signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS));
-  const setPrefs = (change: Partial<Prefs>) => { prefs.value = { ...prefs.value, ...change }; };
-  const themes = customThemes(document.documentElement, prefs, setPrefs);
-  const layouts = createLayoutFiles(undefined, layoutFile => setPrefs({ layoutFile }), admitConsoleLayout);
+  const updatePrefs = (change: import("../../../ui-core/src/prefs").PrefChange) => { prefs.value = { ...prefs.value, ...change(prefs.value) }; };
+  const themes = customThemes(document.documentElement, prefs, updatePrefs);
+  const layouts = createLayoutFiles(undefined, layoutFile => updatePrefs(() => ({ layoutFile })), admitConsoleLayout);
   const revision = "d".repeat(64);
   let fail = false;
   vi.stubGlobal("fetch", vi.fn(async (input: string) => fail ? new Response(null, { status: 503 })
@@ -90,7 +90,7 @@ it("keeps the listed theme and layout files as the same rows when a re-read fail
   const section = (title: string) => host.querySelector<HTMLElement>(`section[aria-label="${title}"]`);
   const rows = (title: string) => [...section(title)?.querySelectorAll<HTMLElement>("[data-panel-row-id]") ?? []];
   const listed = () => [rows(t("settings.themeFiles")).length, rows(t("layout.setting")).length];
-  const context = { model, prefs, setPrefs, designs: DESIGNS, customThemes: themes, layoutFiles: layouts, submitToken: async () => false };
+  const context = { model, prefs, updatePrefs, designs: DESIGNS, customThemes: themes, layoutFiles: layouts, submitToken: async () => false };
   try {
     const scanned = domPublication(host, () => listed()[0] === 3 && listed()[1] === 4);
     try { act(() => render(<AppearanceChoices context={context} searchable />, host)); await scanned.promise; } finally { scanned.dispose(); }

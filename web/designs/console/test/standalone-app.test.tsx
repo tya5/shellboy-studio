@@ -15,7 +15,7 @@ it("opens a sandboxed app from accepted launch values, and does not open it agai
   const host = document.body.appendChild(document.createElement("div"));
   const url = location.href;
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
-  const context: DesignContext = { model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
+  const context: DesignContext = { model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => false };
   const params = { project: "North Hall" };
   const request = t.request("apps.open", call => {
     const args = call.args as { name?: string; params?: typeof params };

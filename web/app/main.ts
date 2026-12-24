@@ -14,21 +14,17 @@ import { customThemes } from "./custom-themes";
 import { createUpdatePreference } from "./update-preference";
 // Entry point: session exchange, preferences, routing to the fragment, the selected design.
 // The only module that touches browser globals besides the WebSocket transport and the design.
-import { effect, signal } from "@preact/signals-core";
+import { effect } from "@preact/signals-core";
 import { DEFAULT_RETAINED_BYTES, defaultBridgeUrl, ShellboyData, WebSocketTransport } from "../data/src";
 import { DESIGNS } from "../designs/registry";
-import { AppModel, loadPrefs, parseRoute, savePrefs, type DesignContext, type Prefs, type PrefStore } from "../ui-core/src";
+import { AppModel, parseRoute, Preferences, type DesignContext, type PrefStore } from "../ui-core/src";
 
 const PREF_KEY = "shellboy-studio.prefs";
 const TICK_MS = 1000;
 
 const store: PrefStore = {
   read() {
-    try {
-      return localStorage.getItem(PREF_KEY);
-    } catch {
-      return null;
-    }
+    return localStorage.getItem(PREF_KEY);
   },
   write(value) {
     localStorage.setItem(PREF_KEY, value);
@@ -69,7 +65,10 @@ async function main(): Promise<void> {
     history.replaceState(null, "", location.pathname);
   }
 
-  const prefs = signal<Prefs>(loadPrefs(store, DESIGNS));
+  const preferences = new Preferences(store, DESIGNS);
+  // The browser tells this page when another page of the origin wrote the store; clear() names no key.
+  addEventListener("storage", event => { if (event.key === PREF_KEY || event.key === null) preferences.received(); });
+  const prefs = preferences.value;
   effect(() => {
     document.documentElement.lang = prefs.value.lang;
   });
@@ -111,15 +110,7 @@ async function main(): Promise<void> {
     data,
     enrolledAnswers,
     lang: prefs.value.lang,
-    unreadPreferences: {
-      read: () => prefs.value.sidebarUnread ?? [],
-      write: sidebarUnread => {
-        const next = { ...prefs.peek(), sidebarUnread };
-        prefs.value = next;
-        savePrefs(store, next);
-      },
-      visible: () => document.visibilityState === "visible",
-    },
+    unreadPreferences: preferences.unreadMarks(() => document.visibilityState === "visible"),
     onNavigate: (hash) => {
       if (location.hash !== hash) location.hash = hash;
     },
@@ -131,15 +122,11 @@ async function main(): Promise<void> {
     setInterval(() => model.tick(), TICK_MS);
   }
 
-  function setPrefs(change: Partial<Prefs>) {
-    const next = { ...prefs.value, ...change };
-    prefs.value = next;
-    model.lang.value = next.lang;
-    savePrefs(store, next);
-  }
-  const themes = customThemes(document.documentElement, prefs, setPrefs);
+  effect(() => { model.lang.value = prefs.value.lang; });
+  const updatePrefs: DesignContext["updatePrefs"] = change => preferences.update(change);
+  const themes = customThemes(document.documentElement, prefs, updatePrefs);
   effect(() => { if (bridgeOpen(data)) void themes.restore(); });
-  const layoutFiles = createLayoutFiles(prefs.peek().layoutFile, layoutFile => setPrefs({ layoutFile }), async source => (await (DESIGNS.find(design => design.name === prefs.peek().design) ?? DESIGNS[0]!).load()).admitLayout(source));
+  const layoutFiles = createLayoutFiles(prefs.peek().layoutFile, layoutFile => updatePrefs(() => ({ layoutFile })), async source => (await (DESIGNS.find(design => design.name === prefs.peek().design) ?? DESIGNS[0]!).load()).admitLayout(source));
   effect(() => { if (bridgeOpen(data)) void layoutFiles.restore(); });
   const updates = createUpdatePreference(data);
   const context: DesignContext = {
@@ -150,7 +137,7 @@ async function main(): Promise<void> {
     designs: DESIGNS,
     prefs,
     teamSession: { confirmed: teamOidc, signOut },
-    setPrefs,
+    updatePrefs,
     customThemes: themes,
     layoutFiles,
     async submitToken(token) {

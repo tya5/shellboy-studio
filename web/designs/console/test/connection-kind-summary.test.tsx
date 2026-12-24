@@ -21,7 +21,7 @@ it.each([
 ] as const)("shows the context ring and the summary settings only on an http connection: $kind", async ({ kind, shown }) => {
   const f = await fixtureModel({ capabilities: ["thread.settings"], ...kind && { connectionKind: kind } });
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
-  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, setPrefs() {}, submitToken: async () => true };
+  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs() {}, submitToken: async () => true };
   host = document.body.appendChild(document.createElement("div"));
   act(() => render(<App context={context} />, host!));
   act(() => f.model.setPanelTab("thread"));
@@ -41,7 +41,7 @@ it.each([
 ] as const)("keeps the ring, the summary rows and the effort label over a Core restart until a new read: $kind", async ({ kind, shown }) => {
   const f = await fixtureModel({ capabilities: ["thread.settings"], connectionKind: kind });
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
-  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, setPrefs() {}, submitToken: async () => true };
+  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs() {}, submitToken: async () => true };
   host = document.body.appendChild(document.createElement("div"));
   act(() => render(<App context={context} />, host!));
   act(() => f.model.setPanelTab("thread"));

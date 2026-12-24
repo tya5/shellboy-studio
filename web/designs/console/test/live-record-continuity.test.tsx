@@ -19,7 +19,7 @@ async function setup() {
   host = document.createElement('div'); document.body.append(host);
   cleanup = () => { r.model.dispose(); r.data.stop(); };
   const prefs = signal<Prefs>({ design: 'console', theme: 'console', lang: 'en', weights: { cached: 0.1, output: 5 } });
-  act(() => render(<App context={{ model: r.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => true }} />, host!));
+  act(() => render(<App context={{ model: r.model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => true }} />, host!));
   const pump = async (fn: () => void) => { await act(async () => { fn(); await settle(r.t, r.db); for (let n = 0; n < 12; n++) await Promise.resolve(); }); };
   const live = (attempt_id: string, text: string) => r.t.push({ t: 'live', thread_id: 'lead', attempt_id, gap: false, deltas: [{ offset: 0, reasoning: false, text }] });
   return { ...r, host: host!, pump, live };

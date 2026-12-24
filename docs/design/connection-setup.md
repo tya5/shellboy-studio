@@ -43,7 +43,7 @@ The screen is behind the capability `connection.setup`, which `seam::owner_capab
 
 ## What the browser does with the key
 
-The key is typed in a password field with `autocomplete="off"`. At Test it is copied into the setup object, the field is emptied at once, and the screen says a key was entered and isn't shown again. The copy lives in memory until the save sends it in `credentials.set`, and is dropped after the save, after a rejected key, on changing service, or on leaving the screen. It is never in a signal, in preferences (`loadPrefs`/`savePrefs` hold design, theme, language and weights), in `localStorage`, in the URL, in an error message or in a log. Tests check all of these (`ui-core/test/setup.test.ts`, the Setup smoke test).
+The key is typed in a password field with `autocomplete="off"`. At Test it is copied into the setup object, the field is emptied at once, and the screen says a key was entered and isn't shown again. The copy lives in memory until the save sends it in `credentials.set`, and is dropped after the save, after a rejected key, on changing service, or on leaving the screen. It is never in a signal, in preferences (`Preferences` holds design, theme, language, weights and the page layout), in `localStorage`, in the URL, in an error message or in a log. Tests check all of these (`ui-core/test/setup.test.ts`, the Setup smoke test).
 
 ## Assumed wire shape (to correct in `web/data/src/connection-setup.ts`)
 
