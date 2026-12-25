@@ -150,5 +150,24 @@ class DesktopServices(unittest.TestCase):
             self.assertFalse(rejected.exists())
 
 
+    def test_a_binary_archive_may_carry_the_notice_and_the_package_list_and_nothing_else(self):
+        target = 'x86_64-unknown-linux-gnu'
+        base = {'LICENSE': b'MIT', 'shellboy-new-tool': b'tool'}
+        notices = {desktop_services.NOTICE: b'<html>', 'THIRD-PARTY-PACKAGES.csv': b'package,version\r\n'}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, entries in (('with-list', {**base, **notices}), ('without-list', base)):
+                archive(root / f'{name}.tar.gz', entries)
+                desktop_services.extract(root / f'{name}.tar.gz', root / name, target)
+                # The notices are read from the published assets, not staged from the binary archive.
+                self.assertEqual(sorted(path.name for path in (root / name).iterdir()), ['LICENSE', 'shellboy-new-tool'])
+            for name, entries, error in (
+                    ('stranger', {**base, **notices, 'THIRD-PARTY-PACKAGES.txt': b'x'}, 'unexpected services binary archive entry'),
+                    ('empty-list', {**base, 'THIRD-PARTY-PACKAGES.csv': b''}, 'invalid services notice member')):
+                archive(root / f'{name}.tar.gz', entries)
+                with self.assertRaisesRegex(ValueError, error):
+                    desktop_services.extract(root / f'{name}.tar.gz', root / name, target)
+
+
 if __name__ == '__main__':
     unittest.main()
