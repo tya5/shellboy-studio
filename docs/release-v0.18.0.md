@@ -6,7 +6,7 @@
 
 Changes since Studio v0.17.0.
 
-- Update Core, Services and Studio together. The desktop package includes all three. If you install them separately, pair Studio v0.18.0 with Core CORE_VERSION and Services SERVICES_VERSION. Core v0.30.x does not connect.
+- Update Core, Services and Studio together. The desktop package includes all three. If you install them separately, pair Studio v0.18.0 with Core v0.31.0 and Services v0.13.0. Core v0.30.x does not connect.
 - After the update, reload every open Studio tab. A tab that was open before the update cannot show saved images.
 - If another Studio is enrolled, update both. Before you update, settle any answer that is still unconfirmed with “Check outcome”. Between the old and new versions, “Check outcome” does not work.
 
@@ -69,7 +69,7 @@ These apply when you have enrolled another Studio, that is, a Studio on another 
 
 ### Core pairing and verification
 
-Requires Core CORE_VERSION (tag commit CORE_TAG_COMMIT) with an exact native IPC 136 match. The desktop packages include that Core, paired with Services SERVICES_VERSION, which needs Core’s CLI contract 2.
+Requires Core v0.31.0 (tag commit `fed81c93130110ea05d0c42c0f97d6a021c16351`) with an exact native IPC 136 match. The desktop packages include that Core, paired with Services v0.13.0, which needs Core’s CLI contract 2.
 
 CLI archives and desktop bundles include the [third-party notices](https://github.com/tya5/shellboy-studio/blob/v0.18.0/docs/development/third-party-notices.md) for Studio, Core, and Services. Verify the downloads against `SHA256SUMS` before opening them.
 
@@ -77,7 +77,7 @@ CLI archives and desktop bundles include the [third-party notices](https://githu
 
 Studio v0.17.0 からの変更点です。
 
-- Core、Services、Studio は一緒に更新してください。デスクトップ版には 3 つとも含まれています。個別にインストールする場合は、Studio v0.18.0 を Core CORE_VERSION と Services SERVICES_VERSION と組み合わせてください。Core v0.30.x には接続できません。
+- Core、Services、Studio は一緒に更新してください。デスクトップ版には 3 つとも含まれています。個別にインストールする場合は、Studio v0.18.0 を Core v0.31.0 と Services v0.13.0 と組み合わせてください。Core v0.30.x には接続できません。
 - 更新したら、開いている Studio のタブをすべて読み込み直してください。更新前から開いていたタブは、保存した画像を表示できません。
 - ほかの Studio を登録している場合は、両方を更新してください。更新の前に、結果が未確認の回答は「結果を確認」で決着させてください。古い版と新しい版の間では、「結果を確認」が使えません。
 
@@ -140,7 +140,7 @@ Studio v0.17.0 からの変更点です。
 
 ### Core の組み合わせと検証
 
-Core CORE_VERSION（タグのコミット CORE_TAG_COMMIT）とのネイティブ IPC 136 の完全一致が必要です。デスクトップ版には、この Core と Services SERVICES_VERSION を同梱します。この Services には Core の CLI 契約 2 が必要です。
+Core v0.31.0（タグのコミット `fed81c93130110ea05d0c42c0f97d6a021c16351`）とのネイティブ IPC 136 の完全一致が必要です。デスクトップ版には、この Core と Services v0.13.0 を同梱します。この Services には Core の CLI 契約 2 が必要です。
 
 CLI アーカイブとデスクトップ版には Studio、Core、Services の[サードパーティのライセンス通知](https://github.com/tya5/shellboy-studio/blob/v0.18.0/docs/development/third-party-notices.md)を同梱します。ダウンロードしたファイルは、開く前に `SHA256SUMS` で照合してください。
 
