@@ -18,8 +18,15 @@ function recordFixture(call: CallFrame | undefined, result: unknown): unknown {
   switch (call.command) {
     case "thread.list": return fill(raw, {}, 50);
     case "thread.tags": case "thread.cwds": case "message.recipients": return fill(raw, {}, 50);
-    case "message.list": return fill(raw, { owed_by_thread_id: args.owed_by_thread_id ?? null,
-      asked_by_thread_id: args.asked_by_thread_id ?? null, ...(args.to !== undefined && { to_omitted: true }) }, 16);
+    case "message.list": {
+      const filters = { owed_by_thread_id: args.owed_by_thread_id ?? null, asked_by_thread_id: args.asked_by_thread_id ?? null,
+        ...(args.to !== undefined && { to_omitted: true }), ...(args.reply_state !== undefined && { reply_state: args.reply_state }) };
+      if (args.reply_state !== "awaiting") return fill(raw, filters, 16);
+      // The fenced human page (every owner Studio connects to): each row has its order, the first page its fence.
+      const items = Array.isArray(raw.items) ? raw.items.map(row => row && typeof row === "object" && !("order_key" in row)
+        ? { ...row, order_key: [String((row as { created_at?: unknown }).created_at ?? "0"), `receipt-${String((row as { message_id?: unknown }).message_id)}`] } : row) : raw.items;
+      return fill({ ...raw, items, ...(args.include_change_cursor === true && raw.change_cursor === undefined && { change_cursor: `fence-${call.id}` }) }, filters, 16);
+    }
     case "status": return args.memory ? raw : fill(raw, { all: args.all ?? false, state: args.state ?? [], thread_id: args.thread_id ?? null }, 200);
     case "shell.list": return fill(raw, scope, 50);
     case "artifact.list": return fill(raw, scope, 32);

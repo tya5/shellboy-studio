@@ -5,7 +5,7 @@ import { act } from 'preact/test-utils';
 import { expect, it, vi } from 'vitest';
 import { fixtureModel } from '../../../ui-core/test/fixture';
 import { flush, pendingReply, respondAsOwner, settle } from '../../../data/test/harness';
-import { Inbox } from '../screens/Inbox';
+import { HeldInbox } from './held-inbox';
 
 it('submits native typed fields to the fixture owner and locates the returned field error', async () => {
   const question = pendingReply('form', 'lead', { kind: 'name', name: 'human' }, 'Choose');
@@ -22,7 +22,7 @@ it('submits native typed fields to the fixture owner and locates the returned fi
   const { model, t, db, data } = await fixtureModel({ route: 'inbox', realPending: true, configure: db => { db.replies = [question]; } });
   const host = document.createElement('div'); document.body.append(host);
   try {
-    await act(async () => { render(<Inbox model={model} owners={undefined} />, host); await settle(t, db); });
+    await act(async () => { render(<HeldInbox model={model} />, host); await settle(t, db); });
     expect(host.querySelector('textarea')).toBeNull();
     const form = host.querySelector('form')!;
     expect(form.querySelector('input[type=number]')?.getAttribute('min')).toBe('1');
@@ -73,7 +73,7 @@ it('blocks native bad input without treating it as an omitted optional number', 
   const { model, t, db, data } = await fixtureModel({ route: 'inbox', realPending: true, configure: db => { db.replies = [question]; } });
   const host = document.createElement('div'); document.body.append(host);
   try {
-    await act(async () => { render(<Inbox model={model} owners={undefined} />, host); await settle(t, db); });
+    await act(async () => { render(<HeldInbox model={model} />, host); await settle(t, db); });
     const number = host.querySelector<HTMLInputElement>('input[type=number]')!;
     const submit = host.querySelector<HTMLButtonElement>('button[type=submit]')!;
     const replies = () => t.calls('message.reply').filter(call => (call.args as { message_id?: string }).message_id === question.message_id);
@@ -102,7 +102,7 @@ it('reports a malformed owner form without falling back to a text reply', async 
   const { model, t, db, data } = await fixtureModel({ route: 'inbox', realPending: true, configure: db => { db.replies = [question as unknown as ReturnType<typeof pendingReply>]; } });
   const host = document.createElement('div'); document.body.append(host);
   try {
-    await act(async () => { render(<Inbox model={model} owners={undefined} />, host); await settle(t, db); });
+    await act(async () => { render(<HeldInbox model={model} />, host); await settle(t, db); });
     expect(host.querySelector('[role=alert]')?.textContent).toContain(model.t.value('inbox.questionsFailed'));
     expect(host.querySelector('form, textarea')).toBeNull();
     expect(t.calls('message.reply').find(call => (call.args as { message_id?: string }).message_id === question.message_id)).toBeUndefined();
@@ -123,7 +123,7 @@ it.each([['UTC-04:00', '2026-11-01T05:30:00.000Z'], ['UTC-05:00', '2026-11-01T06
   try {
     expect(new Date().getTimezoneOffset()).toBe(300);
     expect(new Date('2026-07-15T12:00').getTimezoneOffset()).toBe(240);
-    await act(async () => { render(<Inbox model={model} owners={undefined} />, host); await settle(t, db); });
+    await act(async () => { render(<HeldInbox model={model} />, host); await settle(t, db); });
     const [untouched, edited, repeated] = [...host.querySelectorAll<HTMLInputElement>('input[type=datetime-local]')];
     expect(untouched!.value).toMatch(/^2026-11-01T01:30/);
     const submit = host.querySelector<HTMLButtonElement>('button[type=submit]')!;
@@ -161,7 +161,7 @@ it('reads live date-time bad input at Submit without replacing a default or an i
   const { model, t, db, data } = await fixtureModel({ route: 'inbox', realPending: true, configure: db => { db.replies = [question]; } });
   const host = document.createElement('div'); document.body.append(host);
   try {
-    await act(async () => { render(<Inbox model={model} owners={undefined} />, host); await settle(t, db); });
+    await act(async () => { render(<HeldInbox model={model} />, host); await settle(t, db); });
     const [, cleared] = host.querySelectorAll<HTMLInputElement>('input[type=datetime-local]');
     const submit = host.querySelector<HTMLButtonElement>('button[type=submit]')!;
     expect(cleared!.value).not.toBe('');
@@ -192,7 +192,7 @@ it('keeps the focus and sends nothing from a blocked typed question over a Core 
   const human = (call: { args?: unknown }) => (call.args as { to?: string } | undefined)?.to === 'human';
   const replies = () => t.calls('message.reply').filter(call => (call.args as { message_id?: string }).message_id === question.message_id);
   try {
-    await act(async () => { render(<Inbox model={model} owners={undefined} />, host); await settle(t, db); });
+    await act(async () => { render(<HeldInbox model={model} />, host); await settle(t, db); });
     const form = host.querySelector('form')!;
     const submit = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
     const decline = [...form.querySelectorAll('button')].find(button => button.textContent === model.t.value('inbox.decline'))!;
@@ -246,7 +246,7 @@ it('keeps typed fields editable and focused over a disconnect, blocking only its
   const { model, t, db } = await fixtureModel({ route: 'inbox', realPending: true, configure: db => { db.replies = [question]; } });
   const host = document.createElement('div'); document.body.append(host);
   try {
-    await act(async () => { render(<Inbox model={model} owners={undefined} />, host); await settle(t, db); });
+    await act(async () => { render(<HeldInbox model={model} />, host); await settle(t, db); });
     const form = host.querySelector('form')!;
     const name = form.querySelector<HTMLInputElement>('input[type=text]')!;
     name.focus();

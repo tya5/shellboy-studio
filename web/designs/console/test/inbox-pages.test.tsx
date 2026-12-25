@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// #105: Awaiting you keeps loaded question pages, re-reads them on a hint without
-// losing a draft, shows a lower-bound count, and names Threads outside the list.
+// #105: Awaiting you keeps loaded question pages, reads none again on a hint (#620), keeps
+// a draft, shows a lower-bound count, and names Threads outside the list.
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { render } from "../../../test/mounted-render";
@@ -52,7 +52,8 @@ it("Show more keeps the earlier questions and the badge marks the loaded count a
   } finally { model.dispose(); }
 });
 
-it("a hint re-reads the loaded pages, stays on them and keeps a half-written answer", async () => {
+// The named units carry every change of a question: a list hint reads none again (Studio issue 620).
+it("a hint reads no question again; the loaded pages and a half-written answer stay", async () => {
   const { model, t, db } = await fixtureModel({ route: "inbox", realPending: true, configure: db => { db.replies = questions(20); } });
   try {
     const el = draw(model);
@@ -63,9 +64,7 @@ it("a hint re-reads the loaded pages, stays on them and keeps a half-written ans
     act(() => { box.value = "half-written"; box.dispatchEvent(new Event("input", { bubbles: true })); });
     const before = humanReads(t.calls()).length;
     await act(async () => { t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false }); await settle(t, db); });
-    const reread = humanReads(t.calls()).slice(before).map(c => (c.args as { cursor?: string }).cursor);
-    expect(reread[0]).toBeUndefined();
-    expect(reread.slice(1).some(cursor => typeof cursor === "string")).toBe(true);
+    expect(humanReads(t.calls()).slice(before)).toEqual([]);
     expect(rows(el)).toHaveLength(20);
     expect(el.querySelector("textarea")).toBe(box);
     expect(box.value).toBe("half-written");
@@ -188,7 +187,8 @@ it("keeps a linked request's status while the human list re-reads (#530)", async
     const status = () => el.querySelector(".qdetail [role=status]")?.textContent;
     expect(status()).toBe(model.t.value("panel.requestUnavailable"));
     const held = t.request("message.list", call => (call.args as { to?: string }).to === "human");
-    act(() => { t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false }); });
+    // Retry reads the human list again; a list hint no longer does (Studio issue 620).
+    act(() => { model.pending.retry?.(); });
     const read = await held;
     await act(async () => {});
     expect(status()).toBe(model.t.value("panel.requestUnavailable"));
