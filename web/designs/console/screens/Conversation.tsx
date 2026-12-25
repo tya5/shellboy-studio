@@ -372,26 +372,42 @@ function outputLimitNoticeFacts(live: AttemptOutputLimit | null | undefined, sav
   return fact ? { stop: true as const, ...(fact.sent_max_tokens !== undefined ? { sent_max_tokens: fact.sent_max_tokens } : {}), ...(fact.source ? { source: fact.source } : {}), ...(fact.connection ? { connection: fact.connection } : {}) } : undefined;
 }
 
-function OwnSendContent({model,snapshot,plan,trailing,openThreadSettings}: {model:AppModel;snapshot:WindowAcceptedSnapshot;plan:ConversationDisplayPlan;trailing?:ComponentChildren;openThreadSettings?:OpenThreadSettings}) {
-  const renderLocal=(message:import("../../../ui-core/src/model").OwnSend | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow,{kind:"live"}>)=> { if ("item" in message) { const fact = outputLimitNoticeFacts(message.outputLimit); return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null; } return <aside data-pending-own-message={message.operationId} data-send-state={message.state} data-canonical-queued={message.messageId} tabIndex={-1}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.state === "unconfirmed" ? "composer.pending.unconfirmed" : message.state === "refused" ? "composer.pending.failed" : "composer.pending.waiting")} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
+function renderOwnSend(model: AppModel, message: import("../../../ui-core/src/model").OwnSend | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow, { kind: "live" }>, openThreadSettings?: OpenThreadSettings) {
+  if ("item" in message) {
+    const fact = outputLimitNoticeFacts(message.outputLimit);
+    return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null;
+  }
+  return <aside key={message.operationId} data-pending-own-message={message.operationId} data-send-state={message.state} data-canonical-queued={message.messageId} tabIndex={-1}>
+    <Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.state === "refused" ? "composer.pending.failed" : "composer.pending.waiting")} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")} />
     {message.heldAtAcceptance ? <div class="caption muted"><OwnerDiagnostic t={model.t.value} code="held" message={model.t.value("diagnostic.heldAtAcceptance")} hint={message.heldAtAcceptance.hint} operationId={message.heldAtAcceptance.operationId} /></div> : null}
     <QueuedCancel model={model} id={message.messageId} />
-    {message.state==="refused"?<><Button variant="ghost" reason={!model.canResend(message) ? model.t.value("composer.retryUnavailable") : undefined} reasonSlot onClick={()=>void model.resend(message)}>{model.t.value("composer.retry")}</Button><Button variant="ghost" onClick={()=>model.discardSend(message)}>{model.t.value("composer.discard")}</Button></>:null}</aside>; };
-  return <SavedConversationItems model={model} displayPlan={plan} nodes={snapshot.rows} snapshot={snapshot}
-    localRegion={plan.localRegion.tailRows.length?{kind:"unqualified",tailRows:plan.localRegion.tailRows,renderRow:renderLocal}:undefined}
-    trailing={trailing} openThreadSettings={openThreadSettings}/>;
+    {message.state === "refused" ? <><Button variant="ghost" reason={!model.canResend(message) ? model.t.value("composer.retryUnavailable") : undefined} reasonSlot onClick={() => void model.resend(message)}>{model.t.value("composer.retry")}</Button><Button variant="ghost" onClick={() => model.discardSend(message)}>{model.t.value("composer.discard")}</Button></> : null}
+  </aside>;
 }
 
 export function SavedWindowContent({ model, snapshot, openThreadSettings }: { model: AppModel; snapshot: WindowAcceptedSnapshot; openThreadSettings?: OpenThreadSettings }) {
   const handle = model.handle.value;
+  const rows = model.ownSendTail(handle?.threadId);
   const acceptedPlan = snapshot.displayPlan;
   const capability = model.longReader.value?.acceptedView.currentCapability;
   if (!acceptedPlan || acceptedPlan.acceptedGeneration !== snapshot.generation || acceptedPlan.revision !== snapshot.revision
-    || acceptedPlan.capability !== capability || !(model.longReader.value?.acceptedView.isCurrent(snapshot) ?? false)) return null;
+    || acceptedPlan.capability !== capability || !(model.longReader.value?.acceptedView.isCurrent(snapshot) ?? false))
+    return <>{rows.map(row => renderOwnSend(model, row, openThreadSettings))}</>;
   const overflow = handle?.handoffOverflow.value
     ? <div class="caption muted" data-live-overflow="">{model.t.value("convo.handoffLimit")}</div> : null;
-  if (!snapshot.ownerPlacement) return <OwnSendContent model={model} snapshot={snapshot} plan={acceptedPlan} openThreadSettings={openThreadSettings} trailing={overflow} />;
-  return <SavedConversationItems model={model} snapshot={snapshot} nodes={snapshot.rows} displayPlan={acceptedPlan} openThreadSettings={openThreadSettings} trailing={overflow} />;
+  const remaining = new Map(rows.map(row => [row.operationId, row]));
+  const tailRows: import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow[] = [];
+  for (const slot of acceptedPlan.localRegion.tailRows) {
+    if (slot.kind === "live") tailRows.push(slot);
+    else {
+      const current = remaining.get(slot.row.operationId);
+      if (current) { tailRows.push({ ...slot, row: current }); remaining.delete(current.operationId); }
+    }
+  }
+  for (const row of remaining.values()) tailRows.push({ kind: "own", row, afterSequenceIndex: acceptedPlan.sequence.length - 1 });
+  return <SavedConversationItems model={model} snapshot={snapshot} nodes={snapshot.rows} displayPlan={acceptedPlan}
+    localRegion={tailRows.length ? { kind: "unqualified", tailRows, renderRow: row => renderOwnSend(model, row, openThreadSettings) } : undefined}
+    openThreadSettings={openThreadSettings} trailing={overflow} />;
 }
 
 function useStepDuration(model: AppModel, step: Step | undefined, visible: boolean) {
@@ -431,9 +447,9 @@ export function ConversationStatus({ model, openWork }: { model: AppModel; openW
 }
 
 function ConversationHeld({ model, openWork }: { model: AppModel; openWork: () => void }) {
-  const record = model.ownSendIn(model.selectedId.value);
+  const record = model.ownSendPending(model.selectedId.value);
   return <ConversationHeldView t={model.t.value} lang={model.lang.value} work={model.work.value} open={openWork}
-    send={ownSendRow(record, model.selectedId.value)} unconfirmedActions={record?.state === "unconfirmed" ? unconfirmedSendActions(model, record) : undefined} />;
+    send={ownSendRow(record, model.selectedId.value)} ownText={record && record.state !== "unconfirmed" ? record.text : undefined} unconfirmedActions={record?.state === "unconfirmed" ? unconfirmedSendActions(model, record) : undefined} />;
 }
 
 type RunStopTarget = { runId: string; opener: HTMLElement | null };
@@ -1643,12 +1659,12 @@ function useInspectorAutomation(context: ThreadContext) {
 }
 
 export function OrderedHistory({ model, handle, win, t, openThreadSettings, reveal }: { model: AppModel; handle: NonNullable<AppModel["handle"]["value"]>; win: AppModel["longReader"]["value"]; t: AppModel["t"]["value"]; openThreadSettings?: OpenThreadSettings; reveal?: { current: ((node: HTMLElement) => void) | undefined } }) {
-  return <ConversationHistoryView t={t} history={!win ? { kind: model.historySupport === "unsupported" ? "unsupported" : "loading" } : {
+  return <>{!win && model.ownSendTail(handle.threadId).map(row => renderOwnSend(model, row, openThreadSettings))}<ConversationHistoryView t={t} history={!win ? { kind: model.historySupport === "unsupported" ? "unsupported" : "loading" } : {
     kind: "window", content: <><ReplyAnnouncement win={win} t={t} /><WindowedScroll model={model} win={win} reveal={reveal}
       renderAcceptedView={snapshot => <SavedWindowContent model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
       onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)}
       onVisibleHistoryRange={(snapshot, demand) => win.setVisibleBranchRange(snapshot, demand)} /></>,
-  }} />;
+  }} /></>;
 }
 
 export function Conversation(props: Parameters<typeof ConversationContent>[0]) {

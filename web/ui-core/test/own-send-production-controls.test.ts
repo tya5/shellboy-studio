@@ -2,12 +2,12 @@ import { expect, it } from "vitest";
 import { ownSendPresentation } from "../src/own-send-presentation";
 import type { OwnSend } from "../src/model";
 
-const row: OwnSend = { thread: "t", instance: "i1", operationId: "op", messageId: "own", text: "Original", kind: "plain", state: "accepted" };
+const row: OwnSend = { thread: "t", instance: "i1", place: "tail", operationId: "op", messageId: "own", text: "Original", kind: "plain", state: "accepted" };
 
-it("adopts the exact saved user node even when its body is deferred", () => {
+it("keeps own text when the exact saved user body is deferred", () => {
   const result = ownSendPresentation([row], [{ node_id: "own", kind: "user", provenance: { client_operation_id: "op" }, items: null, items_unavailable_reason: "response_budget" }], []);
-  expect(result.retire).toEqual([row]);
-  expect(result.tailRows).toEqual([]);
+  expect(result.retire).toEqual([]);
+  expect(result.tailRows.map(tail => tail.kind === "own" && tail.row)).toEqual([row]);
 });
 
 it("does not infer adoption from another node or from assistant text", () => {

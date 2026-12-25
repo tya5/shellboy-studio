@@ -78,23 +78,12 @@ function projectHandoff(scope: string, record: HandoffRecord): readonly OwnSendT
 }
 
 function projectSelectedWindow(snapshot: WindowAcceptedSnapshot, scope: string, records: readonly HandoffRecord[], canonical: SavedItemProjection): SavedItemProjection {
-  const range = snapshot.range;
-  const inside = (ordinal: number) => !!range && ordinal >= range.first && ordinal <= range.last;
   const ordinals = new Map(snapshot.rows.flatMap(row => row.node_id && row.selection ? [[row.node_id, row.selection.ordinal] as const] : []));
   // A held Writing slot owns its node's place until planReplyRows sees that node committed.
   const writing = new Set(snapshot.replyRows?.flatMap(reply => reply.writing ? [reply.nodeId] : []));
   const sources = canonical.items.map(item => item.source).filter(source => !source.nodeId || !writing.has(source.nodeId));
   const replyByRecord = new Map<string, NonNullable<typeof snapshot.replyRows>[number]>();
-  const shells = new Map<string, number>();
   const additions: { entry: NormalizedSavedItem; ordinal: number }[] = [];
-  for (const input of snapshot.placement?.outstanding_inputs ?? []) {
-    const position = input.position;
-    if (!position || !inside(position.ordinal) || ordinals.has(position.node_id)) continue;
-    shells.set(position.node_id, position.ordinal);
-    ordinals.set(position.node_id, position.ordinal);
-    const shell = projectHistoryWindowItems({ revision: snapshot.revision ?? 0, keyScope: [scope], nodes: [{ node_id: position.node_id, kind: 'user', items: null }] }).projection.items[0]?.source;
-    if (shell) additions.push({ entry: shell, ordinal: position.ordinal });
-  }
   for (const reply of snapshot.replyRows ?? []) {
     // A Writing slot's record outlives it: the ledger frees it only after the same node commits.
     const source = reply.writing ? records.find(record => record.replyId === reply.nodeId) : { key: reply.nodeId, replyId: reply.nodeId, text: '' };
@@ -115,8 +104,6 @@ function projectSelectedWindow(snapshot: WindowAcceptedSnapshot, scope: string, 
       const reply = replyByRecord.get(source.recordId);
       return reply ? { key: replyDisplayKey(reply.nodeId), placedReply: { nodeId: reply.nodeId, ordinal: reply.ordinal, writing: reply.writing } } : undefined;
     }
-    const ordinal = shells.get(source.nodeId);
-    if (ordinal !== undefined) return { key: JSON.stringify(['node', source.nodeId]), placedReply: { nodeId: source.nodeId, ordinal, writing: false, user: true } };
     if (users.get(source.nodeId) === source.itemIdentity) {
       const ordinal = ordinals.get(source.nodeId);
       return { key: JSON.stringify(['node', source.nodeId]), ...(source.kind === 'unavailable' && ordinal !== undefined

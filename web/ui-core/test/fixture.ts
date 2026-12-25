@@ -385,8 +385,9 @@ export { settle };
 
 
 /** Tests declare public owner inputs; the actual model owns publication and rendering authority. */
-export function fixtureConversation(input: { nodes: readonly HistoryItem[]; work?: readonly WorkItem[]; revision?:number; schedule?: (publish: () => void) => void; lang?: Lang; ownerResponds?: (call: CallFrame) => boolean }) {
+export function fixtureConversation(input: { idleAtPress?: boolean; nodes: readonly HistoryItem[]; work?: readonly WorkItem[]; revision?:number; schedule?: (publish: () => void) => void; lang?: Lang; ownerResponds?: (call: CallFrame) => boolean }) {
   return fixtureModel({ route: 'conversation', threadId: 'lead', capabilities: ['history.window'], schedule: input.schedule, lang: input.lang, ownerResponds: input.ownerResponds, configure(db) {
+    if (input.idleAtPress) db.threads.lead = { ...db.threads.lead!, state: "completed", activity: "completed" };
     db.history.lead = [...input.nodes]; db.work.lead = (input.work ?? []).map(item => ({ ...item }));
     db.historyRevisions.lead=input.revision??1;
   } });
