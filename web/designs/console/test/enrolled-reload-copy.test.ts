@@ -10,7 +10,7 @@ import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { signalArrival } from "../../../test-support/signal-arrival";
 
 // Studio #650: an enrolled half-written answer survives a reload of its tab under the grant the remote confirmed; a
-// revoked grant takes its copy with it.
+// revoked grant takes its copy with it. Page memory keeps the text through the denial (#627).
 const endpoint = "https://remote.example";
 const question = { thread_id: "remote-thread", message_id: "q", excerpt: "Question from remote", text_answer: true };
 
@@ -29,8 +29,8 @@ function page(storage: MemoryStorage, reply: { current: unknown }) {
   const owners = new OwnerSwitch(new RetainedBudget(), watchBaseline(endpoint, request), new WatchClock());
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
-  const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
-    () => owners.enableAwaiting(remote), request, () => {}, () => "nonce", { copy: new SessionCopy(() => storage), denied: () => owners.signInNeeded.value });
+  const answers = new EnrolledAnswers(() => owners.remote.value, () => owners.session.value?.data,
+    intent => owners.enableAwaiting(remote, intent), request, () => {}, () => "nonce", { copy: new SessionCopy(() => storage), denied: () => owners.signInNeeded.value });
   const stop = answers.observe();
   /** The remote confirmed a grant: its first page is accepted and counted under that scope. */
   const confirmed = () => signalArrival(() => answers.count.value).promise;
@@ -79,4 +79,36 @@ it("removes the copy of a grant whose remote asks the person to sign in, whichev
     expect(await signalArrival(() => first.answers.permission.value).promise).toBe("sign_in_needed");
     expect(storage.length).toBe(0);
   } finally { first.close(); }
+});
+
+it("keeps the text in the open page through a sign-in denial, copies it again under the same grant, and brings nothing back after a denied reload (#627)", async () => {
+  const storage = new MemoryStorage(), reply = { current: ready("a".repeat(64), [question]) as unknown };
+  const first = page(storage, reply);
+  try {
+    await first.confirmed();
+    first.answers.pick("q");
+    first.answers.edit("half-written");
+    await first.denyOnFeed();
+    await signalArrival(() => first.answers.permission.value === "sign_in_needed" ? true : undefined).promise;
+    expect(storage.length).toBe(0);
+    // The person checks again and the remote confirms the same grant: page memory still holds the text, and the copy takes it.
+    first.answers.refresh();
+    await first.confirmed();
+    first.answers.pick("q");
+    expect([first.answers.draft.value, first.answers.canSend.value]).toEqual(["half-written", true]);
+  } finally { first.close(); }
+  const second = page(storage, reply);
+  try {
+    await second.confirmed();
+    second.answers.pick("q");
+    expect(second.answers.draft.value).toBe("half-written");
+    await second.denyOnFeed();
+    await signalArrival(() => second.answers.permission.value === "sign_in_needed" ? true : undefined).promise;
+  } finally { second.close(); }
+  const third = page(storage, reply);
+  try {
+    await third.confirmed();
+    third.answers.pick("q");
+    expect(third.answers.draft.value).toBe("");
+  } finally { third.close(); }
 });

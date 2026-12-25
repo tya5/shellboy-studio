@@ -107,7 +107,7 @@ async function main(): Promise<void> {
   const owners = standalone ? undefined : new OwnerSwitch(data.retainedBudget, enrolledRequest);
   // What the person typed survives a reload of this tab, best effort; page memory stays its owner (Studio #650).
   const copy = new SessionCopy(() => sessionStorage);
-  const enrolledAnswers = owners && new EnrolledAnswers(() => owners.remote.value?.endpoint,
+  const enrolledAnswers = owners && new EnrolledAnswers(() => owners.remote.value,
     () => owners.session.value?.data, intent => { const owner = owners.remote.peek(); if (owner) owners.enableAwaiting(owner, intent); },
     owners.request, endpoint => { for (const deny of denials) deny(endpoint); },
     () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""), { copy, denied: () => owners.signInNeeded.value });

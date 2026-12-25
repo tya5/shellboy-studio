@@ -67,7 +67,8 @@ export class OwnerSwitch {
     const answered: EnrolledRequest = async (path, body, signal) => {
       const enrollment = this.remote.peek();
       const reply = await request(path, body, signal);
-      // Aborted by us, or sent to an earlier enrollment (also of the same endpoint): the value is unchanged.
+      // Cancellation includes an Inbox answer whose question, grant or session has already ended.
+      // An earlier enrollment (even of the same endpoint) likewise cannot change reachability.
       if (signal?.aborted || !enrollment || this.remote.peek() !== enrollment) return reply;
       // A tree read's answer belongs only to its cut; the watch owns enrollment reachability. Once the flat list has an
       // accepted cut, its answer is that cut's alone as well (Studio issue 619); before, it follows #608. Needs you's list

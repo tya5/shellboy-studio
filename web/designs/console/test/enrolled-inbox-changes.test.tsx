@@ -46,7 +46,7 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
   const owners = new OwnerSwitch(new RetainedBudget(), request, clock);
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
-  const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
+  const answers = new EnrolledAnswers(() => remote, () => owners.session.value?.data,
     () => owners.enableAwaiting(remote), owners.request, owner => { for (const notify of denials) notify(owner); }, () => "");
   const ready = (page: object) => ({ owner: endpoint, state: "ready", page });
   const reply = (items: unknown[]) => ({ owner: endpoint, state: "ready", result: {
@@ -194,7 +194,7 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
   const owners = new OwnerSwitch(new RetainedBudget(), watchBaseline(endpoint, request), new WatchClock());
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
-  const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
+  const answers = new EnrolledAnswers(() => remote, () => owners.session.value?.data,
     () => owners.enableAwaiting(remote), owners.request, () => {}, () => "");
   const host = document.body.appendChild(document.createElement("div"));
   const t = translator("en");
@@ -250,7 +250,7 @@ it("withdraws the retained Inbox count when the enrolled owner changes while fol
   };
   const owners = new OwnerSwitch(new RetainedBudget(), watchBaseline(endpoint, request), new WatchClock());
   owners.follow(endpoint);
-  const answers = new EnrolledAnswers(() => owners.remote.value?.endpoint, () => owners.session.value?.data,
+  const answers = new EnrolledAnswers(() => owners.remote.value, () => owners.session.value?.data,
     () => { const owner = owners.remote.peek(); if (owner) owners.enableAwaiting(owner); }, owners.request, () => {}, () => "");
   const host = document.body.appendChild(document.createElement("div"));
   const t = translator("en");
@@ -325,7 +325,7 @@ async function namedEnrolledOwner(seed: readonly Record<string, unknown>[], budg
   const owners = new OwnerSwitch(budget, request, new WatchClock());
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
-  const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
+  const answers = new EnrolledAnswers(() => remote, () => owners.session.value?.data,
     () => owners.enableAwaiting(remote), owners.request, () => {}, () => "");
   const host = document.body.appendChild(document.createElement("div"));
   const t = translator("en");
@@ -358,6 +358,9 @@ it("applies an enrolled answer-grant withdrawal without rereading questions", as
   const owner = await namedEnrolledOwner([namedQuestion(0)]);
   try {
     await owner.open();
+    owner.answers.pick("seed-0");
+    expect(owner.answers.edit("Typed before closure")).toBe(true);
+    expect(owner.answers.draft.peek()).toBe("Typed before closure");
     const before = owner.reads();
     const wait = await owner.nextWait(wait => wait.body.cursor === "joined");
     const publication = domPublication(owner.host, () => !owner.host.textContent?.includes("Prior question 0"));
@@ -367,6 +370,7 @@ it("applies an enrolled answer-grant withdrawal without rereading questions", as
     } finally { publication.dispose(); }
     expect(owner.host.textContent).not.toContain("Prior question 0");
     expect(owner.reads()).toBe(before);
+    expect(owner.answers.draft.peek()).toBe("");
   } finally { await owner.close(); }
 });
 
@@ -400,6 +404,37 @@ it("admits a newer enrolled ask into a capped cut without changing its continuat
     expect(owner.host.textContent).toContain("Prior question 0");
     expect(owner.host.textContent).toContain(`Prior question ${HUMAN_RETAINED - 1}`);
     expect(owner.reads()).toBe(reads);
+  } finally { await owner.close(); }
+});
+
+it("enables Send for a recovered draft when the live watch adds its question to the accepted cut", async () => {
+  const question = namedQuestion(0), other = namedQuestion(1);
+  const owner = await namedEnrolledOwner([question, other]);
+  const identity = { instance: "new", epoch: "new.1" };
+  const page = (items: object[], next_cursor: string | null = null) => ({ owner: "https://remote.example", state: "ready", result: {
+    grant: "b".repeat(64), ...identity, items, next_cursor, change_cursor: "restart-fence",
+  } });
+  try {
+    await owner.open();
+    owner.answers.pick("seed-0");
+    expect(owner.answers.edit("typed before restart")).toBe(true);
+    const pending = await owner.nextWait(wait => wait.body.cursor === "joined");
+    owner.replaceQuestions(async () => page([other], "next"));
+    const accepted = signalArrival(() => owner.answers.state.value?.header?.instance === "new" ? true : undefined);
+    try { await act(async () => { owner.answers.refresh(); await accepted.promise; }); }
+    finally { accepted.dispose(); }
+    expect(owner.answers.canSend.peek()).toBe(false);
+    // Complete the already-issued wait, then join the replacement instance's page.
+    await act(async () => { pending.resolve(owner.ready("resume", owner.named(identity))); });
+    const join = await owner.nextWait(wait => wait.body.cursor === "resume" && wait.body.named?.fence?.page_cursor === "restart-fence");
+    const shown = domPublication(owner.host, () => !!owner.host.textContent?.includes(question.excerpt));
+    try {
+      await act(async () => { join.resolve(owner.ready("restored", owner.named({ ...identity, fence: { position: "at", coverage: "covered" },
+        unit_cursor: "unit", facts: [{ disposition: "pending", message_id: question.message_id, row: question }] }))); });
+      await shown.promise;
+    } finally { shown.dispose(); }
+    await act(async () => { owner.answers.pick(question.message_id); });
+    expect([owner.answers.draft.peek(), owner.answers.canSend.peek()]).toEqual(["typed before restart", true]);
   } finally { await owner.close(); }
 });
 

@@ -904,21 +904,37 @@ leaving the list and coming back leave the question waiting; coming back reads
 again if a question waits. The card names "current action" only while the
 press or the read that decides runs; otherwise the connection status, the
 list's failure, or the question's own failure. There is no counter and no timer.
-The enrolled Inbox follows the same rule, because the remote Core accepts one
-reply per question too: one draft per question, kept while the remote is
-unreachable (the question stays on the screen, blocked; a failed remote wait
-does not rebuild its page run) and when the remote Core restarts under the same
-grant; it goes when the remote's page says the question is closed (a complete
-page no longer holds it, or a terminal named fact), or with another enrollment.
-A reply belongs to the owner and grant it was sent under. The bridge answers
-`not_applied` only for a proven refusal of this submission (#647): it releases Send
-with the draft and refusal message, without starting a read. `answered`, legacy
-`not_answered`, and unknown outcomes keep the existing wait for the next read.
-A read that still lists the question does not prove that the submission failed;
-a partial page without it keeps its draft off screen until
-a read brings it or a complete first page lacks it. Text over the remote's size
-is kept; Send is blocked with `inbox.answerTooLong`. A blocked card points
-at the group's state mark in its heading (#608).
+The enrolled Inbox keeps one draft per question in the open page (#602, #627).
+A failed read or an outage keeps the last shown question blocked and does not
+end its wait. Sign-in needed or Read only still hides the question (#608).
+A refusal or an observed new grant or store ends its send and wait, not its
+text. A restart under the same grant and store preserves an active send or
+wait; the new instance qualifies its own rows. Send requires the live scope
+and an accepted cut containing the question, including a row added to that
+cut by its qualified named watch. A partial page that omits it proves nothing.
+A complete first page that omits it or a terminal fact ends it, except that
+page absence does not end an active send. The read after its reply decides the
+wait. Clearing the text, removing or changing the enrollment (even while folded),
+or closing the page drops the draft. No extra read or retry is introduced.
+
+The tab's reload copy of these drafts (#650) follows page memory under the
+grant whose first page confirmed it. A sign-in denial, Read only or a changed
+grant removes that copy, because the remote answer cannot tell an expired
+sign-in from a revoked one: after such a denial the text survives in the open
+page, not over a reload. When the same grant is confirmed again, the copy is
+bound again and takes what page memory holds; a restored copy never replaces a
+draft page memory kept.
+
+An answer uses the grant and session that admitted it, including across a
+same-grant, same-store restart. When the page observes that the attempt has
+ended, it cancels the request before a late reply can change either the card or
+the enrolled owner's reachability. This does not undo an answer that already
+reached Core. The bridge answers `not_applied` only for a proven refusal of this
+submission (#647): it releases Send with the draft and refusal message, without
+starting a read. `answered`, legacy `not_answered`, and unknown outcomes keep the
+existing wait for the next qualifying read (#625), as above. Text over the
+remote's size is kept; Send is blocked with `inbox.answerTooLong`. A blocked card
+points at the group's state mark in its heading (#608).
 A newer accepted complete human list that excludes the request also retires
 it; pending, failed, or partial list reads cannot establish absence.
 

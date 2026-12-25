@@ -1,6 +1,7 @@
 import { applyNamedUnit, decodeNamedWait, isNamedCursor, isNamedOrder, NamedPageJoin, type NamedRow } from "./named-request-cut";
 import { batch, computed, effect, signal, untracked } from "@preact/signals-core";
 import type { EnrolledRequest } from "./enrolled-transport";
+import type { OwnerContext } from "./owner-context";
 import type { Outcome } from "./errors";
 import { PageRun } from "./page-run";
 import { HUMAN_PAGE_LIMIT, HUMAN_RETAINED } from "./human-inbox";
@@ -24,7 +25,7 @@ type QuestionId = { thread_id: string; message_id: string };
 type Question = QuestionId & Partial<NamedRow> & { epoch: string; excerpt: string; text_answer: boolean };
 type Target = Identity & QuestionId & { attempt: string };
 /** An unproved delivery waits for the existing read. Only a definite refusal leaves immediate feedback. */
-type Action = { sending: true } | { waiting: true } | { failure: "not_applied" };
+type Action = { sending: AbortController } | { waiting: true } | { failure: "not_applied" };
 type Scope = Pick<Identity, "grant" | "instance"> & { owner: string; data: EnrolledStore };
 type Cursor = Pick<Identity, "grant" | "instance"> & { cursor: string; depth: number };
 const sameScope = (a: Cursor | Scope | Identity, b: Cursor | Scope | Identity) => a.grant === b.grant && a.instance === b.instance;
@@ -87,7 +88,7 @@ export class EnrolledAnswers {
   private readonly settled = signal<{ id: string; question: string }>();
   private observing = false;
   private readonly readGeneration = signal(0);
-  readonly owner = computed(() => this.endpoint());
+  readonly owner = computed(() => this.enrollment()?.endpoint);
   readonly state = computed(() => this.binding.value?.pages.state.value);
   readonly permission = computed(() => this.access.value);
   readonly count = computed(() => {
@@ -120,9 +121,25 @@ export class EnrolledAnswers {
   /** The tab's reload copy of the half-written answers of the confirmed grant (Studio #650). */
   private readonly reloadCopy: CopyMirror | undefined;
 
-  constructor(private readonly endpoint: () => string | undefined, private readonly store: () => EnrolledStore | undefined,
+  constructor(private readonly enrollment: () => OwnerContext | null | undefined, private readonly store: () => EnrolledStore | undefined,
     private readonly enable: (intent?: "recheck") => void, private readonly request: EnrolledRequest, private readonly denyOwner: (endpoint: string) => void,
     private readonly nonce: () => string, reload?: EnrolledCopy) {
+    // This lifetime belongs to the page, not to the folded or open Inbox.
+    let previousEnrollment = this.enrollment(), previousStore = this.store();
+    effect(() => {
+      const nextEnrollment = this.enrollment(), nextStore = this.store();
+      batch(() => {
+        if (nextEnrollment !== previousEnrollment) {
+          this.retireScope();
+          this.drafts.value = new Map();
+          this.access.value = undefined;
+          this.binding.peek()?.pages.close();
+          this.binding.value = undefined;
+        } else if (previousStore && nextStore !== previousStore) this.retireScope();
+        previousEnrollment = nextEnrollment;
+        previousStore = nextStore;
+      });
+    });
     const mirror = this.reloadCopy = reload && new CopyMirror(reload.copy);
     if (!reload || !mirror) return;
     // The copy follows the drafts; it writes only under the grant whose copy was read when its first page confirmed it.
@@ -143,7 +160,8 @@ export class EnrolledAnswers {
   /**
    * Reads the reload copy of a grant the remote just confirmed, once, in the step that binds the drafts to it (#650). A
    * restored answer is a draft like a typed one: it passes the same admission, and it is sent only from a page that lists
-   * its question.
+   * its question. Page memory holds the newer text: a question that kept its draft while access was missing keeps it, and
+   * the mirror then copies it (#627).
    */
   private restoreCopy(scope: Pick<Scope, "owner" | "grant">): void {
     const entries = this.reloadCopy?.activate(copyScope(scope));
@@ -152,7 +170,7 @@ export class EnrolledAnswers {
       let id: unknown;
       try { id = (JSON.parse(target) as unknown[])[1]; } catch { continue; }
       const text = value && typeof value === "object" ? (value as { text?: unknown }).text : undefined;
-      if (typeof id === "string" && typeof text === "string" && text !== "") this.admit(id, text);
+      if (typeof id === "string" && typeof text === "string" && text !== "" && !this.drafts.peek().has(id)) this.admit(id, text);
     }
   }
 
@@ -178,23 +196,21 @@ export class EnrolledAnswers {
           return;
         }
         if (old?.data === data && old.pages.resume()) return;
-        if (old && old.data !== data) this.retireScope();
         old?.pages.close();
         let startJoin: ((header: QuestionHeader) => void) | undefined;
         const pages = new PageRun<Question, QuestionHeader>(data, row => row.message_id, "Invalid enrolled Inbox continuation", (cut, read) => {
           const header = cut.header;
           if (!header) return;
-          if (read.firstPage) startJoin?.(header);
           const owner = data.ownerContext.endpoint, scope = this.scope.peek();
           batch(() => {
             if (!scope || scope.data !== data || !sameScope(scope, header)) {
-              // A restarted remote Core under the same grant keeps the person's half-written answer; it goes only
-              // when a complete page no longer holds its question, as under one instance (Studio issue 602).
+              // A restarted remote Core under the same grant only re-binds the scope; its sends and waits go on.
               const sameGrant = !!scope && scope.data === data && scope.grant === header.grant;
-              this.retireScope(sameGrant);
+              if (scope && !sameGrant) this.retireScope();
               this.scope.value = { owner, data, grant: header.grant, instance: header.instance };
               if (!sameGrant) this.restoreCopy({ owner, grant: header.grant });
             }
+            this.access.value = undefined;
             const listed = new Set(cut.items.map(key));
             const brought = new Set(cut.items.filter(row => read.brought.has(row.message_id)).map(key));
             // A read proves only the rows it brought: a waiting question among them is free again.
@@ -203,6 +219,7 @@ export class EnrolledAnswers {
             this.free(id => brought.has(id));
             if (read.firstPage && cut.coverage === "complete") this.forget(id => !listed.has(id) && !this.isSending(id));
           });
+          if (read.firstPage) startJoin?.(header);
         }, undefined, {});
         const binding = { data, pages };
         this.binding.value = binding;
@@ -263,7 +280,6 @@ export class EnrolledAnswers {
             }
             const loaded = reply.state === "ready" ? decode(reply.result, next) : undefined;
             if (!loaded) return unavailable();
-            this.access.value = undefined;
             return { ok: true, value: loaded };
           } finally { off(); }
         });
@@ -310,17 +326,15 @@ export class EnrolledAnswers {
   async send(): Promise<void> {
     const question = this.current.peek(), scope = this.liveScope();
     if (!question || !scope || !this.canSend.peek()) return;
-    const { owner, grant, instance, data } = scope;
+    const { owner, grant, instance } = scope;
     const { epoch, thread_id, message_id } = question;
     const id = key(question), text = this.draft.peek();
-    batch(() => { this.settled.value = undefined; this.setAction(id, { sending: true }); });
+    const pending = new AbortController();
+    batch(() => { this.settled.value = undefined; this.setAction(id, { sending: pending }); });
     const target = { grant, instance, epoch, thread_id, message_id, attempt: this.nonce() };
-    const reply = object(await this.request("answer", { target, text }).catch(() => undefined));
-    // The reply belongs to the owner and grant it was sent under, whichever instance the list has read since; a
-    // question closed meanwhile has nothing left to wait for.
-    const live = this.scope.peek();
-    if (!live || live.owner !== owner || live.grant !== grant || live.data !== data || !this.isSending(id)) return;
-    if (this.store() !== data) { this.retireScope(); return; }
+    // The press ends only by its own abort: a refusal, another grant, store or enrollment, or its question closing.
+    const reply = object(await this.request("answer", { target, text }, pending.signal).catch(() => undefined));
+    if (pending.signal.aborted) return;
     const qualified = reply?.owner === owner ? reply : undefined;
     const value = qualified?.state === "ready" ? qualified.result : qualified?.state;
     if (qualified && (qualified.state === "not_applied" || qualified.state === "ready" && value === "not_applied")) {
@@ -359,7 +373,10 @@ export class EnrolledAnswers {
   private forget(gone: (id: string) => boolean): void {
     const drafts = this.drafts.peek(), actions = this.actions.peek(), focus = this.focus.peek();
     if ([...drafts.keys()].some(gone)) this.drafts.value = new Map([...drafts].filter(([id]) => !gone(id)));
-    if ([...actions.keys()].some(gone)) this.actions.value = new Map([...actions].filter(([id]) => !gone(id)));
+    if ([...actions.keys()].some(gone)) {
+      for (const [id, action] of actions) if (gone(id) && "sending" in action) action.sending.abort();
+      this.actions.value = new Map([...actions].filter(([id]) => !gone(id)));
+    }
     if (focus && gone(focus)) this.focus.value = undefined;
   }
 
@@ -375,8 +392,8 @@ export class EnrolledAnswers {
   }
 
   /**
-   * The grant answers Read only: its reload copy goes with its drafts (#650). A sign-in denial goes to the owner's denial
-   * instead, which ends the copy with the store.
+   * The grant answers Read only: its reload copy goes (#650), while page memory keeps the drafts on their questions (#627).
+   * A sign-in denial goes to the owner's denial instead, which ends the copy with the store.
    */
   private refused(permission: "read_only"): void {
     this.reloadCopy?.revoke();
@@ -388,10 +405,14 @@ export class EnrolledAnswers {
     this.binding.peek()?.pages.deny();
   }
 
-  /** Another scope: drafts, sends, waits and failures go, unless only the instance under the same grant changed. */
-  private retireScope(keepDrafts = false): void {
-    this.scope.value = undefined;
-    this.settled.value = undefined;
-    if (!keepDrafts) batch(() => { this.drafts.value = new Map(); this.actions.value = new Map(); this.focus.value = undefined; });
+  /** End send admission and feedback. Only enrollment retirement or question closure discards text. */
+  private retireScope(): void {
+    for (const action of this.actions.peek().values()) if ("sending" in action) action.sending.abort();
+    batch(() => {
+      this.scope.value = undefined;
+      this.settled.value = undefined;
+      this.actions.value = new Map();
+      this.focus.value = undefined;
+    });
   }
 }
