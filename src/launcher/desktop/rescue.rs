@@ -686,6 +686,8 @@ mod tests {
             let dir = Temp(root);
             let socket = dir.0.join("owner.sock");
             let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+            // Queue a clean pre-Hello disconnect without racing rescue shutdown.
+            drop(tokio::net::UnixStream::connect(&socket).await.unwrap());
             let instance = "fixture";
             let thread = "rescue";
             let facts = "startup record";
@@ -738,7 +740,9 @@ read -r shutdown <&3
                 let mut submissions = 0;
                 loop {
                     let (mut stream, _) = listener.accept().await.unwrap();
-                    let _: ipc::Hello = read_frame(&mut stream).await.unwrap().unwrap();
+                    let Some(_) = read_frame::<_, ipc::Hello>(&mut stream).await.unwrap() else {
+                        continue;
+                    };
                     write_frame(
                         &mut stream,
                         &ipc::Welcome {
