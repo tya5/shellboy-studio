@@ -152,8 +152,7 @@ describe("Thread row menu and delete", () => {
     const dialog = host.querySelector<HTMLDialogElement>("dialog[role=alertdialog]")!;
     expect(dialog).not.toBeNull();
     expect(dialog.getAttribute("aria-labelledby")).toBeTruthy();
-    expect(dialog.getAttribute("aria-describedby")).toBe("thread-delete-description");
-    expect(dialog.querySelector<HTMLButtonElement>(".work-sheet-head button")).toBe(document.activeElement);
+    expect(dialog.querySelector<HTMLButtonElement>(".work-sheet-actions button")).toBe(document.activeElement);
     act(() => { dialog.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })); });
     act(() => { dialog.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })); });
     expect(onClose).not.toHaveBeenCalled();
@@ -161,6 +160,7 @@ describe("Thread row menu and delete", () => {
     expect(model.ops.threadDelete).not.toHaveBeenCalled();
     await act(async () => { resolvePreview({ ok: true, value: { deletable_now: true, preview_marker: { thread_count: 1, ids_hash: "exact" }, selection: { thread_count: 1 }, blockers: { live_run_count: 0, stopping_run_count: 0, truncated: false }, preview_marker_unavailable_reason: undefined } }); });
     expect(model.ops.threadDelete).not.toHaveBeenCalled();
+    expect(dialog.getAttribute("aria-describedby")).toBe("thread-delete-description");
     const confirm = [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "thread.deleteConfirm")!;
     act(() => confirm.click());
     expect(order).toEqual(["close", "delete"]);

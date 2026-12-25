@@ -3,16 +3,21 @@ import { DELETE_SET_LIMIT, type ThreadDeleteSetPreview, type ThreadDeletePreview
 import type { ComponentChildren } from "preact";
 import type { AppModel } from "../../../../../ui-core/src";
 import type { FeedbackClaim } from "../../../../../ui-core/src/band-feedback";
-import { Button } from "../Button";
+import { ACTION_PENDING, type ControlState, running, UNAVAILABLE } from "../../connection-status";
 import { WorkSheet } from "../WorkSheet";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 export type ThreadDeleteTarget = { threadId: string };
 
 type SheetProps = { model: AppModel; actions: ThreadActions; getReturnFocusTarget: () => HTMLElement | null; onClose: () => void };
-/** `sent`: a delete request is out; closing no longer stops it, so the close control reads Close (Studio 635). */
-function DeleteSheet({ model, getReturnFocusTarget, onClose, sent = false, children }: SheetProps & { sent?: boolean; children: ComponentChildren }) {
+type Confirmation = { label: string; visible: boolean; state?: ControlState | undefined; activate: () => void };
+/**
+ * `sent`: a delete request is out; closing no longer stops it, so the close control reads Close (Studio 635).
+ * The delete itself is the footer confirmation (Studio 640); `described` names the body's description once it is drawn.
+ */
+function DeleteSheet({ model, getReturnFocusTarget, onClose, sent = false, described, confirmation, children }: SheetProps & { sent?: boolean; described: boolean; confirmation: Confirmation; children: ComponentChildren }) {
   const t = model.t.value;
-  return <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false} title={t("thread.deletePreview")} close={{ label: t(sent ? "common.close" : "thread.deleteCancel"), focus: "initial" }} describedBy="thread-delete-description" getReturnFocusTarget={getReturnFocusTarget} onClose={onClose}>{children}</WorkSheet>;
+  return <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false} title={t("thread.deletePreview")} close={{ label: t(sent ? "common.close" : "thread.deleteCancel"), placement: "compact-footer", focus: "initial" }}
+    confirmation={confirmation} describedBy={described ? "thread-delete-description" : undefined} getReturnFocusTarget={getReturnFocusTarget} onClose={onClose}>{children}</WorkSheet>;
 }
 
 /**
@@ -31,7 +36,8 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
   const t = model.t.value;
   const ids = [...target.threadIds].sort();
   const key = JSON.stringify(ids);
-  const [preview, setPreview] = useState<ThreadDeleteSetPreview>();
+  // The shown preview stays until the next one replaces it; only a `ready` one can be confirmed (Studio 640).
+  const [view, setView] = useState<{ preview: ThreadDeleteSetPreview; ready: boolean }>();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   const ready = useRef<ThreadDeleteSetPreview>();
@@ -45,7 +51,7 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
   }, []);
   useLayoutEffect(() => {
     let closed = false, inFlight = false, dirty = true;
-    const clear = () => { ready.current = undefined; setPreview(undefined); };
+    const clear = () => { ready.current = undefined; setView(stale); };
     const refresh = () => {
       clear();
       dirty = true;
@@ -57,7 +63,7 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
         if (closed) return;
         if (dirty) { refresh(); return; }
         if (!sameSelection() || model.connection.peek() !== "connected") return;
-        if (out.ok) { ready.current = out.value; setPreview(out.value); }
+        if (out.ok) { ready.current = out.value; setView({ preview: out.value, ready: true }); }
         else {
           setError(out.error.message);
           if (ids.length === 1 && out.error.kind === "owner" && out.error.code === "thread_not_found") onMissing?.(ids[0]!, out.error.message);
@@ -83,6 +89,7 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
     if (!settle) return;
     committing.current = true;
     ready.current = undefined;
+    setView(stale);
     setPending(true);
     setError(undefined);
     // Claiming supersedes an earlier action's late error; this dialog shows its own refusal while open (Studio 552),
@@ -90,8 +97,12 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
     const claim = model.bandFeedback.peek().claim();
     void actions.run(ops => ops.threadDeleteSet(ids, observed.preview_marker), out => {
       committing.current = false;
+      // Accepted deletes are facts about the sent Threads, whether or not this sheet is still open (Studio 640).
+      settle(out.ok);
       if (out.ok) {
-        if (settle()) { model.onThreadSetDeleted(ids); onAccepted?.(ids); }
+        model.onThreadSetDeleted(ids);
+        onAccepted?.(ids);
+        if (alive.current) setPending(false);
       } else if (!alive.current) target.closedFailure(out.error.message, claim);
       else {
         setPending(false);
@@ -101,7 +112,6 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
           else resume.current?.();
         } else {
           // An unconfirmed mutation is not permission to send a second delete.
-          setPreview(undefined);
           setError(out.error.message);
           if (out.error.kind === "unconfirmed") committing.current = true;
           else resume.current?.();
@@ -109,13 +119,19 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
       }
     });
   };
-  return <DeleteSheet {...sheet} sent={pending} onClose={onClose}>
+  // A delete sent from an earlier sheet still runs (WorkSheet README).
+  const earlier = !pending && actions.scope.setDeleteOut.value;
+  const preview = ids.length && ids.length <= DELETE_SET_LIMIT ? view?.preview : undefined;
+  // Rows of Threads that left the target go at once; the rest stay until the next preview replaces them.
+  const rows = preview?.targets.filter(row => ids.includes(row.thread_id)) ?? [];
+  const confirmation = { label: t("thread.deleteSetConfirm"), visible: pending || (!!view?.ready && preview?.deletable_now === true),
+    state: pending ? running(t(ACTION_PENDING)) : earlier ? UNAVAILABLE : undefined, activate: confirm };
+  return <DeleteSheet {...sheet} sent={pending} described confirmation={confirmation} onClose={onClose}>
     <div class="delete-preview delete-preview-set">
       <p id="thread-delete-description">{t("thread.deleteSetScope", { n: ids.length })}</p>
       {error ? <p role="alert">{error}</p> : null}
-      {pending ? <p role="status">{t("thread.deleteSetPending")}</p> :
-        ids.length > DELETE_SET_LIMIT ? <p role="alert">{t("thread.blocker.inputLimit")}</p> : !ids.length ? null : preview ? <>
-          <ul role="list">{preview.targets.map(row => <li key={row.thread_id}>
+      {ids.length > DELETE_SET_LIMIT ? <p role="alert">{t("thread.blocker.inputLimit")}</p> : preview ? <>
+          <ul role="list">{rows.map(row => <li key={row.thread_id}>
             <p><strong>{target.titleOf(row.thread_id) ?? row.thread_id}</strong> <code>{row.thread_id}</code></p>
             <p>{t("thread.deleteBlockerCounts", { live: row.live_run_count, stopping: row.stopping_run_count })}</p>
             {row.runs.length ? <ul>{row.runs.map(run => <li key={run.id}><code>{run.id}</code> {t(run.state === "live" ? "thread.blocker.live" : "thread.blocker.stopping")}</li>)}</ul> : null}
@@ -123,14 +139,15 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
             {row.scheduled_execution_count ? <><p>{t("thread.deleteSetScheduled", { n: row.scheduled_execution_count })}</p><ul>{row.scheduled_execution_ids.map(id => <li key={id}><code>{id}</code></li>)}</ul></> : null}
             {row.scheduled_executions_more ? <p>{t("thread.blocker.truncated")}</p> : null}
           </li>)}</ul>
-          {preview.deletable_now ? <Button variant="warn" onClick={confirm}>{t("thread.deleteSetConfirm")}</Button> : <p role="alert">{t("thread.deleteBlocked")}</p>}
-        </> : !error ? <p role="status">{t("common.loading")}</p> : null}
+          {preview.deletable_now ? null : <p role="alert">{t("thread.deleteBlocked")}</p>}
+        </> : null}
     </div>
   </DeleteSheet>;
 }
 
-const shown = (value: number | undefined): string => value === undefined ? "unknown" : String(value);
+const stale = <T extends { ready: boolean }>(view: T | undefined): T | undefined => view && { ...view, ready: false };
 function SingleDeleteDialog({ model, actions, target, getReturnFocusTarget, onClose }: { actions: ThreadActions; model: AppModel; target: ThreadDeleteTarget; getReturnFocusTarget: (threadId: string) => HTMLElement | null; onClose: () => void }) {
+  const t = model.t.value;
   const [observed, setPreview] = useState<{ target: ThreadDeleteTarget; value: ThreadDeletePreview }>();
   const preview = observed?.target === target ? observed.value : undefined;
   useEffect(() => {
@@ -155,5 +172,17 @@ function SingleDeleteDialog({ model, actions, target, getReturnFocusTarget, onCl
       publish(outcome.ok ? undefined : outcome.error.message);
     });
   };
-  return <DeleteSheet model={model} actions={actions} getReturnFocusTarget={() => getReturnFocusTarget(target.threadId)} onClose={onClose}>{preview ? <div class="delete-preview"><p id="thread-delete-description">{model.t.value("thread.deleteConfirmBody", { n: shown(preview.selection?.thread_count) })}</p><dl><dt>Children</dt><dd>{shown(preview.selection?.descendant_thread_count)}</dd><dt>Surviving children</dt><dd>{shown(preview.selection?.surviving_descendant_thread_count)}</dd></dl><h3>{model.t.value("thread.deleteBlockers")}</h3><dl><dt>{model.t.value("thread.blocker.live")}</dt><dd>{shown(preview.blockers.live_run_count)}</dd><dt>{model.t.value("thread.blocker.stopping")}</dt><dd>{shown(preview.blockers.stopping_run_count)}</dd>{preview.blockers.truncated ? <dt>{model.t.value("thread.blocker.truncated")}</dt> : null}{preview.preview_marker_unavailable_reason ? <><dt>{preview.preview_marker_unavailable_reason === "input_limit" ? model.t.value("thread.blocker.inputLimit") : `other reason (${preview.preview_marker_unavailable_reason})`}</dt><dd></dd></> : null}</dl>{preview.deletable_now && preview.preview_marker ? <Button variant="warn" onClick={() => void confirm()}>{model.t.value("thread.deleteConfirm")}</Button> : <p role="alert">{model.t.value("thread.deleteBlocked")}</p>}</div> : <p id="thread-delete-description">Loading…</p>}</DeleteSheet>;
+  const deletable = !!(preview?.deletable_now && preview.preview_marker);
+  const shown = (value: number | undefined): string => value === undefined ? t("thread.deleteUnknown") : String(value);
+  const reason = preview?.preview_marker_unavailable_reason;
+  return <DeleteSheet model={model} actions={actions} getReturnFocusTarget={() => getReturnFocusTarget(target.threadId)} onClose={onClose}
+    described={!!preview} confirmation={{ label: t("thread.deleteConfirm"), visible: deletable, activate: confirm }}>
+    {preview ? <div class="delete-preview">
+      <p id="thread-delete-description">{t("thread.deleteConfirmBody", { n: shown(preview.selection.thread_count) })}</p>
+      <dl><dt>{t("thread.deleteChildren")}</dt><dd>{shown(preview.selection.descendant_thread_count)}</dd><dt>{t("thread.deleteSurvivingChildren")}</dt><dd>{shown(preview.selection.surviving_descendant_thread_count)}</dd></dl>
+      <h3>{t("thread.deleteBlockers")}</h3>
+      <dl><dt>{t("thread.blocker.live")}</dt><dd>{shown(preview.blockers.live_run_count)}</dd><dt>{t("thread.blocker.stopping")}</dt><dd>{shown(preview.blockers.stopping_run_count)}</dd>{preview.blockers.truncated ? <dt>{t("thread.blocker.truncated")}</dt> : null}{reason ? <><dt>{reason === "input_limit" ? t("thread.blocker.inputLimit") : t("thread.blocker.other", { reason })}</dt><dd></dd></> : null}</dl>
+      {deletable ? null : <p role="alert">{t("thread.deleteBlocked")}</p>}
+    </div> : null}
+  </DeleteSheet>;
 }

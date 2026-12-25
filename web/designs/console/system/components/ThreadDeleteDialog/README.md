@@ -8,8 +8,10 @@
 A modal alert dialog for the exact singleton-delete preview and confirmation. The
 screen supplies the target thread id and an id-based getter for its row link. The
 sheet invokes that getter at dismissal, after closing; Cancel therefore returns to
-the still-present row link. Delete closes synchronously before starting the request.
-The request result updates only the notice and never moves focus.
+the still-present row link. Cancel and the delete sit in the footer like Trim: compact-footer
+Cancel and a `stop-confirm` confirmation, drawn held until the preview allows it (#640). The
+sheet draws nothing in the body while the first preview is read. Delete closes synchronously
+before starting the request. The request result updates only the notice and never moves focus.
 
 When a row is removed, the list that renders it owns focus recovery while it still
 holds a focus claim for that row. The claim is set on row focus and cleared when focus
@@ -31,11 +33,21 @@ Dialog pattern.
 
 Styles: style.css in this directory
 
-For a selected set (#36), one atomic request is sent; while it runs the close control reads
-Close and still closes the sheet (#635). A failure that arrives once the sheet closed goes to
-its target's owner (the band for the sidebar selection, the Large Threads review's error there),
-and an accepted delete still removes its rows. It re-reads the exact set when its selection or saved owner targets
-change and never commits a refreshed preview automatically. It displays the
+For a selected set (#36), one atomic request is sent from the same footer confirmation; while it
+runs that confirmation is `running` and the close control reads Close and still closes the sheet
+(#635). A failure that arrives once the sheet closed goes to its target's owner (the band for the
+sidebar selection, the Large Threads review's error there), and an accepted delete still removes
+its rows, whenever it arrives. It re-reads the exact set when its selection or saved owner targets
+change and never commits a refreshed preview automatically: the shown list stays until the next
+preview replaces it, and only that new preview can be confirmed (#640). Rows of Threads that left
+the target (deleted, or unselected) go at once; the remaining rows stay until that preview.
+
+Each opening of the review is its own sheet (WorkSheet README). An accepted delete always takes
+its Threads out of the selection, but ends only the opening that sent it; a newer opening over
+the remaining Threads stays open and reads its preview again. While a set delete sent from any
+earlier sheet runs, a newer sheet's confirmation is `unavailable`; the owner's Thread action scope
+holds that delete, so closing the sheet or its selection (Large Threads closes it on every dismiss)
+does not end the hold, only the delete's own settlement does. It displays the
 requested IDs, per-target blockers and scheduled stops. Cancel returns focus
 to the selection bar Delete control or the sidebar heading if it is gone.
 
