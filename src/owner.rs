@@ -144,6 +144,19 @@ pub struct ProtocolRefusal {
     pub hint: Option<String>,
 }
 
+/// No Core served this call (Studio #645): the call itself returned `AppNotRunning` (no endpoint, a
+/// connect that failed or timed out, a pipe busy to its deadline), or Core's reply carries that code
+/// (its request queue closed while it stops). The events loop treats exactly these as a loss; a
+/// relayed call that ends so is the connection's fact, not its reader's. Never read from the message.
+pub(crate) fn no_core_served(outcome: Result<&Response<Value>, &ApiError>) -> bool {
+    let code = match outcome {
+        Err(error) => Some(error.code),
+        Ok(response) if !response.ok => response.error.as_ref().map(|error| error.code),
+        Ok(_) => None,
+    };
+    code == Some(shellboy::protocol::ErrorCode::AppNotRunning)
+}
+
 /// IPC uses the same error code for retired endpoint metadata and actual version skew.
 pub fn protocol_version_refusal(error: &ApiError) -> Option<ProtocolRefusal> {
     if error.code != shellboy::protocol::ErrorCode::ProtocolMismatch {

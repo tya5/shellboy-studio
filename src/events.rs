@@ -131,6 +131,10 @@ async fn observe<O, F, Read>(
     let mut baseline: Option<BaselineRead> = None;
     let mut named_changed = hub.named_watch_changed();
     let mut last_named = 0;
+    // A relayed call that no Core served retires the open wait (Studio #645); the loop takes its
+    // failure path once per report and never re-announces that loss.
+    let mut losses = hub.losses();
+    let mut losses_seen = *losses.borrow_and_update();
     loop {
         let mut args =
             seam::events_args(cursor.clone(), if more { 0 } else { config.long_poll_ms });
@@ -199,11 +203,15 @@ async fn observe<O, F, Read>(
         let history_keys = args.history_thread_ids.clone();
         let wait = owner.call_with_welcome(Command::EventsWait(args), None, None);
         tokio::pin!(wait);
+        // A report not yet taken: this wait is never sent; the failure path runs (Studio #645).
+        let retired = *losses.borrow() != losses_seen;
         let outcome = loop {
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => return,
-                outcome = &mut wait => break Some(outcome),
+                outcome = &mut wait, if !retired => break Some(outcome),
+                // After the wait: a wait that settled first is still retired by `apply_events` below.
+                _ = losses.wait_for(|losses| *losses != losses_seen) => break Some(Err(ApiError::new(ErrorCode::AppNotRunning, NO_CORE_REPORTED))),
                 _ = execution_demand.changed() => break None,
                 result = async { baseline.as_mut().expect("guarded baseline").await }, if baseline.is_some() => {
                     baseline = None;
@@ -251,9 +259,11 @@ async fn observe<O, F, Read>(
         // A wait's failure belongs to whoever supplied its arguments (Studio #604). Core answered and
         // refused a wait that carried one tab's fence: that tab gives up the fence (`lost`, a new
         // baseline) and the wait goes again at once without it. Only a wait made of the bridge's own
-        // arguments, or no answer at all, can change the owner state below.
+        // arguments, or no answer at all, can change the owner state below. A Core that is stopping is
+        // not that tab's fence (Studio #645).
         if let (Ok((_, response)), Some((session, fence))) = (&outcome, &selected_named)
             && !response.ok
+            && !crate::owner::no_core_served(Ok(response))
         {
             hub.lose_named_fence(*session, fence);
             continue;
@@ -296,7 +306,10 @@ async fn observe<O, F, Read>(
                 hub.live_clear(); // the owner is gone, and with it the text it held
                 cursor = None;
                 more = false;
-                hub.owner_unreachable(stage, protocol_refusal, !announced_unreachable);
+                // A report already gave every tab this loss; consume it once, announce nothing more.
+                let reported = *losses.borrow_and_update() != losses_seen;
+                losses_seen = *losses.borrow();
+                hub.owner_unreachable(stage, protocol_refusal, !announced_unreachable && !reported);
                 announced_unreachable = true;
                 let _ = sample.try_join_next();
                 if sample.is_empty()
@@ -476,7 +489,7 @@ async fn observe<O, F, Read>(
                     })
                     .collect(),
             });
-        hub.apply_events(
+        let published = hub.apply_events(
             owner_transition,
             ordinary.map(|change| change.thread_id.as_str()),
             text,
@@ -493,8 +506,14 @@ async fn observe<O, F, Read>(
                 history_changes,
                 history_unchanged,
                 named,
+                losses_seen: Some(losses_seen),
             },
         );
+        // A report accepted while this wait was open: it is not a recovery. `losses` has moved, so
+        // the next wait is never sent and the failure path runs.
+        if !published {
+            continue;
+        }
         if status_demand {
             match &mut publication {
                 LocationPublication::Unread => {
@@ -506,6 +525,9 @@ async fn observe<O, F, Read>(
         }
     }
 }
+
+/// Why the loop retired its wait: a relayed call found no Core (Studio #645).
+const NO_CORE_REPORTED: &str = "a relayed call found no Core";
 
 /// The owner's refusal when its ordinary slots are full: `invalid_state`, phase `admission`,
 /// `request_may_have_been_applied: false` (Shellboy `src/ipc/server.rs`).
@@ -1355,6 +1377,114 @@ mod tests {
             }
         };
         crate::test_hang::guard("a refused wait without a fence", exercise).await;
+        tabs.finish().await;
+    }
+
+    // ---- Studio #645: a relayed call that no Core served ----
+
+    #[tokio::test]
+    async fn a_report_and_a_success_of_the_open_fenced_wait_at_once_are_one_loss_then_one_return() {
+        let mut tabs = TwoTabs::start();
+        let exercise = async {
+            let reply = connected_tabs(&mut tabs).await;
+            tabs.hub
+                .watch(&tabs.first, vec![], false, inbox(Some(cut("i", 1))))
+                .unwrap();
+            let (args, with_fence) = tabs.waits.recv().await.unwrap();
+            assert!(reply.is_closed());
+            assert!(args.named_request_fence.is_some());
+            // In one step: a relayed call found no Core, and the open fenced wait succeeds.
+            assert!(tabs.hub.report_no_core(tabs.hub.waits(), None));
+            answer(with_fence, cut_page("i", "timeout", 1));
+            for tab in [&tabs.first, &tabs.second] {
+                let (pending, owner) = tabs.hub.take(tab);
+                assert_eq!(pending.owner, Some(OwnerEvent::Unreachable));
+                assert!(matches!(owner, OwnerState::Unreachable));
+            }
+            // The success is retired, not taken as a return: the failure path dropped the cut.
+            let (args, back) = tabs.waits.recv().await.unwrap();
+            assert_eq!(args.change_cursor, None);
+            assert_eq!(args.named_request_fence, None);
+            for tab in [&tabs.first, &tabs.second] {
+                let (pending, owner) = tabs.hub.take(tab);
+                assert_eq!(pending.owner, None, "the loss is announced once");
+                assert!(matches!(owner, OwnerState::Unreachable));
+            }
+            answer(back, cut_page("i", "baseline", 2));
+            let (_, routine) = tabs.waits.recv().await.unwrap();
+            for tab in [&tabs.first, &tabs.second] {
+                assert_eq!(tabs.hub.take(tab).0.owner, Some(OwnerEvent::Connected));
+            }
+            answer(routine, cut_page("i", "timeout", 2));
+            let (_, _open) = tabs.waits.recv().await.unwrap();
+            for tab in [&tabs.first, &tabs.second] {
+                assert_eq!(tabs.hub.take(tab).0.owner, None, "one Connected, not two");
+            }
+        };
+        crate::test_hang::guard("a report and a success at once", exercise).await;
+        tabs.finish().await;
+    }
+
+    #[tokio::test]
+    async fn a_report_from_an_attempt_before_the_return_changes_nothing() {
+        let mut tabs = TwoTabs::start();
+        let exercise = async {
+            let _open = connected_tabs(&mut tabs).await;
+            // Two calls take the count; the first finds no Core and is reported.
+            let before = tabs.hub.waits();
+            assert!(tabs.hub.report_no_core(before, None));
+            let (args, back) = tabs.waits.recv().await.unwrap();
+            assert_eq!(args.change_cursor, None);
+            answer(back, cut_page("new", "baseline", 1));
+            let (_, _routine) = tabs.waits.recv().await.unwrap();
+            for tab in [&tabs.first, &tabs.second] {
+                assert_eq!(tabs.hub.take(tab).0.owner, Some(OwnerEvent::Restarted));
+            }
+            // The second ends after the return: a wait has succeeded since it began.
+            assert!(!tabs.hub.report_no_core(before, None));
+            for tab in [&tabs.first, &tabs.second] {
+                let (pending, owner) = tabs.hub.take(tab);
+                assert_eq!(pending.owner, None);
+                assert!(
+                    matches!(owner, OwnerState::Connected { info } if info.instance_id.as_deref() == Some("new"))
+                );
+            }
+        };
+        crate::test_hang::guard("a late report", exercise).await;
+        tabs.finish().await;
+    }
+
+    #[tokio::test]
+    async fn a_fenced_wait_refused_by_a_stopping_core_is_the_owners_loss_not_the_tabs() {
+        let mut tabs = TwoTabs::start();
+        let exercise = async {
+            let reply = connected_tabs(&mut tabs).await;
+            tabs.hub
+                .watch(&tabs.first, vec![], false, inbox(Some(cut("i", 1))))
+                .unwrap();
+            let (args, with_fence) = tabs.waits.recv().await.unwrap();
+            assert!(reply.is_closed());
+            assert!(args.named_request_fence.is_some());
+            answer(
+                with_fence,
+                Ok((
+                    welcome("i"),
+                    Response::failure(
+                        "wait",
+                        ApiError::new(ErrorCode::AppNotRunning, "Owner request queue closed"),
+                    ),
+                )),
+            );
+            let (args, _next) = tabs.waits.recv().await.unwrap();
+            assert_eq!(args.change_cursor, None);
+            assert_eq!(args.named_request_fence, None);
+            for tab in [&tabs.first, &tabs.second] {
+                let (pending, owner) = tabs.hub.take(tab);
+                assert_eq!(pending.owner, Some(OwnerEvent::Unreachable));
+                assert!(matches!(owner, OwnerState::Unreachable));
+            }
+        };
+        crate::test_hang::guard("a fenced wait refused by a stopping Core", exercise).await;
         tabs.finish().await;
     }
 }
