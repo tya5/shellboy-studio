@@ -27,7 +27,7 @@ it("keeps an enrolled half-written answer over a remote Core restart while the q
   const owners = new OwnerSwitch(new RetainedBudget(), watchBaseline(endpoint, request), new WatchClock());
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
-  const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
+  const answers = new EnrolledAnswers(() => remote, () => owners.session.value?.data,
     () => owners.enableAwaiting(remote), request, () => {}, () => "nonce");
   const stop = answers.observe();
   try {
@@ -77,7 +77,7 @@ it("keeps the enrolled question on the screen, blocked, with its half-written an
   const owners = new OwnerSwitch(new RetainedBudget(), watchBaseline(endpoint, request), clock);
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
-  const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
+  const answers = new EnrolledAnswers(() => remote, () => owners.session.value?.data,
     () => owners.enableAwaiting(remote), request, () => {}, () => "nonce");
   const stop = answers.observe();
   try {
@@ -124,7 +124,7 @@ it("reads the enrolled questions again at the first Refresh after Read only and 
   const owners = new OwnerSwitch(new RetainedBudget(), watchBaseline(endpoint, request), clock);
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
-  const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
+  const answers = new EnrolledAnswers(() => remote, () => owners.session.value?.data,
     () => owners.enableAwaiting(remote), request, () => {}, () => "nonce");
   const stop = answers.observe();
   try {
@@ -175,7 +175,7 @@ function enrolled() {
   const owners = new OwnerSwitch(new RetainedBudget(), watchBaseline(endpoint, request), new WatchClock());
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
-  const model = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
+  const model = new EnrolledAnswers(() => remote, () => owners.session.value?.data,
     () => owners.enableAwaiting(remote), owners.request, () => {}, () => "nonce");
   const settled = async () => { for (let i = 0; i < 20; i++) await flush(); };
   const readAt = (index: number) => signalArrival(() => readCount.value > index ? reads[index] : undefined).promise;

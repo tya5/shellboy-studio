@@ -38,7 +38,7 @@ it("marks unreachable, back and sign-in needed in the heading's slot and moves n
   const owners = new OwnerSwitch(new RetainedBudget(), watchBaseline(endpoint, request), new WatchClock());
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
-  const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
+  const answers = new EnrolledAnswers(() => remote, () => owners.session.value?.data,
     intent => owners.enableAwaiting(remote, intent), owners.request, owner => { for (const notify of denials) notify(owner); }, () => "");
   const t = translator("en");
   const host = document.body.appendChild(document.createElement("div"));
@@ -136,7 +136,7 @@ function watchedInbox(nextCursor: string | null = null) {
   }, clock);
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
-  const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
+  const answers = new EnrolledAnswers(() => remote, () => owners.session.value?.data,
     intent => owners.enableAwaiting(remote, intent), owners.request, () => {}, () => "");
   const t = translator("en");
   const host = document.body.appendChild(document.createElement("div"));
