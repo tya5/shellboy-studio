@@ -8,7 +8,7 @@ import type { OwnSend } from '../../../ui-core/src/model';
 import { ownSendPresentation } from '../../../ui-core/src/own-send-presentation';
 import { ConversationItems } from '../screens/ConversationItems';
 
-const pending: OwnSend = { thread: 'thread', instance: 'i1', operationId: 'send', text: 'own', kind: 'plain', state: 'sending' };
+const pending: OwnSend = { thread: 'thread', instance: 'i1', place: "tail", operationId: 'send', text: 'own', kind: 'plain', state: 'sending' };
 const node = (id: string, kind: 'user' | 'event', provenance?: HistoryItem['provenance']): HistoryItem => ({
   node_id: id, kind, provenance,
   items: [{ kind: 'text', item_identity: id, text: id, text_complete: true }],

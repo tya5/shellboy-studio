@@ -11,6 +11,17 @@ export function ownSendRow(record: OwnSendEntry | undefined, threadId: string | 
   return record?.state === "unconfirmed" && record.thread === threadId ? { kind: "unconfirmed", text: record.text, operationId: record.operationId } : { kind: "none" };
 }
 
+export function ownSendAtTail(row: OwnSend): boolean {
+  return row.state === "refused" || !row.preparing && row.state !== "unconfirmed" && row.place === "tail";
+}
+
+export function ownSendInPending(rows: readonly OwnSend[]): OwnSend | undefined {
+  for (let i = rows.length - 1; i >= 0; --i) {
+    const row = rows[i]!;
+    if (row.state === "unconfirmed" || !row.preparing && row.place === "pending" && row.state !== "refused") return row;
+  }
+}
+
 export type OwnSendTailRow = Readonly<{ kind: "own"; row: OwnSend }>
   | Readonly<{ kind: "live"; inputThroughNodeId?: string | null; inputOperationId?: string; item: ProjectedSavedItem; outputLimit?: import("../../data/src/protocol").AttemptOutputLimit }>;
 export type PositionedOwnSendRow = OwnSendTailRow & { readonly afterSequenceIndex: number };
@@ -22,7 +33,6 @@ export interface OwnSendLocalRegion {
 }
 
 interface PlacementIndex {
-  readonly saved: ReadonlySet<string | undefined>;
   readonly positions: ReadonlyMap<string | undefined, number>;
   readonly last: number;
   readonly afterByPosition: readonly number[];
@@ -31,7 +41,6 @@ const byProjection = new WeakMap<SavedItemProjection, WeakMap<readonly HistoryIt
 function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProjection): PlacementIndex {
   const cached = projection && byProjection.get(projection)?.get(rows);
   if (cached) return cached;
-  const saved = new Set(rows.flatMap(row => row.kind === "user" ? [row.provenance?.client_operation_id] : []));
   // Only saved path membership qualifies an input boundary; ordinals are not path positions.
   const positions = new Map(rows.map((row, i) => [row.node_id, i]));
   const items = new Map(projection?.items.map(item => [item.key, item]));
@@ -50,7 +59,7 @@ function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProj
   const afterByPosition = new Array<number>(rows.length).fill(-1);
   emitted.forEach((position, index) => { if (position !== undefined) afterByPosition[position] = index; });
   for (let i = 1; i < afterByPosition.length; i++) afterByPosition[i] = Math.max(afterByPosition[i - 1]!, afterByPosition[i]!);
-  const result = { saved, positions, last, afterByPosition };
+  const result = { positions, last, afterByPosition };
   if (projection) {
     let byRows = byProjection.get(projection);
     if (!byRows) { byRows = new WeakMap(); byProjection.set(projection, byRows); }
@@ -60,26 +69,19 @@ function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProj
 }
 
 export function ownSendPresentation(cohort: readonly OwnSend[], rows: readonly HistoryItem[], live: readonly OwnSendTailRow[], projection?: SavedItemProjection, placement?: import("../../data/src/protocol").HistoryWindowPlacement, ownerPlacement = placement !== undefined): OwnSendLocalRegion {
-  if (ownerPlacement) {
-    const positions = new Map(placement?.outstanding_inputs.map(input => [input.client_operation_id, input.position]));
-    const retire = cohort.filter(row => {
-      const position = positions.get(row.operationId);
-      return !!position && (row.messageId === undefined || row.messageId === position.node_id);
-    });
-    const retired = new Set(retire);
-    return Object.freeze({ cohort: Object.freeze(cohort), retire: Object.freeze(retire),
-      localRows: Object.freeze(cohort.filter(row => !retired.has(row))), tailRows: Object.freeze([]) });
+  const { positions, last, afterByPosition } = placementIndex(rows, projection);
+  const operations = new Map(rows.flatMap(row => row.kind === "user" && row.node_id && row.provenance?.client_operation_id
+    ? [[row.node_id, row.provenance.client_operation_id] as const] : []));
+  for (const input of placement?.outstanding_inputs ?? []) {
+    if (input.position && !operations.has(input.position.node_id)) operations.set(input.position.node_id, input.client_operation_id);
   }
-  const { saved, positions, last, afterByPosition } = placementIndex(rows, projection);
-  // The send's operation ID in History ends it in any state; Core saves it for every kind (#618).
-  const retire = cohort.filter(row => saved.has(row.operationId));
-  // An accepted image draft is also known by its exact saved node.
-  const savedAttachmentNodes = new Set(rows.filter(row => row.kind === "user").map(row => row.node_id));
-  for (const row of cohort) if (row.kind === "files" && !saved.has(row.operationId) && row.state === "accepted" && row.messageId && savedAttachmentNodes.has(row.messageId)) retire.push(row);
+  const painted = projection?.items.filter(item => item.source.nodeId && (item.source.kind === "user" && item.source.text.length > 0 || item.source.kind === "attachment")) ?? [];
+  const retire = cohort.filter(row => !row.preparing && painted.some(({ source }) =>
+    (source.kind === "user" || row.kind === "files" && row.text.trim() === "") && (row.messageId === source.nodeId || operations.get(source.nodeId!) === row.operationId)));
   const retiring = new Set(retire.map(row => row.operationId));
   const localRows = cohort.filter(row => !retiring.has(row.operationId));
   const tailRows: PositionedOwnSendRow[] = [];
-  const byInput = new Map(localRows.flatMap(row => row.kind !== "files" ? [[row.operationId, row] as const] : []));
+  const byInput = new Map(localRows.filter(ownSendAtTail).flatMap(row => row.kind !== "files" ? [[row.operationId, row] as const] : []));
   const legacyPlaced = new Set<OwnSend>();
   const placeOwn = (row: OwnSend, afterSequenceIndex: number) => {
     if (legacyPlaced.has(row)) return;
@@ -88,7 +90,7 @@ export function ownSendPresentation(cohort: readonly OwnSend[], rows: readonly H
   };
   // A Turn start identifies the initiating input, not its admission. Keep
   // unsaved input after the selected path until the exact saved user appears.
-  for (const row of live) {
+  for (const row of ownerPlacement ? [] : live) {
     if (row.kind !== "live") continue;
     const input = row.inputOperationId;
     const own = input === undefined ? undefined : byInput.get(input);
@@ -101,7 +103,7 @@ export function ownSendPresentation(cohort: readonly OwnSend[], rows: readonly H
     if (own) placeOwn(own, last);
     tailRows.push({ ...row, afterSequenceIndex });
   }
-  for (const row of localRows) placeOwn(row, last);
+  for (const row of localRows) if (ownSendAtTail(row)) placeOwn(row, last);
   return Object.freeze({ cohort: Object.freeze(cohort), localRows: Object.freeze(localRows),
     retire: Object.freeze(retire), tailRows: Object.freeze(tailRows) });
 }

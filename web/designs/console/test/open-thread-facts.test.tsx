@@ -464,7 +464,12 @@ describe("Open Thread's own hint (#103, defect seen on main in #111)", () => {
 for (const lang of ['en', 'ja'] as const) {
   it.each(['failed', 'bridge_refusal', 'held', 'recovery_wait'] as const)(`keeps %s diagnostics stable in ${lang}`, async state => {
     const thread = state === 'recovery_wait' ? 'broken' : 'lead';
-    const { model, t, db } = await fixtureModel({ lang, route: 'conversation', threadId: thread });
+    const { model, t, db } = await fixtureModel({ lang, route: 'conversation', threadId: thread, configure(db) {
+      if (state === 'held') {
+        db.threads[thread] = summary(thread);
+        db.messages['fixture-held'] = { message_id: 'fixture-held', thread_id: thread, delivery_status: 'held' };
+      }
+    } });
     try {
       const el = draw(model);
       await act(async () => { await settle(t, db); });

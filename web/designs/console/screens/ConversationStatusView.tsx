@@ -43,20 +43,20 @@ export function ConversationStatusView({ t, lang, activity, status, interruptedB
 }
 
 /** The held-message summary: the newest held message, the exact count, and the way to the Work pending list. */
-export function ConversationHeldView({ t, lang, work, open, send, unconfirmedActions }: {
+export function ConversationHeldView({ t, lang, work, open, send, ownText, unconfirmedActions }: {
   t: AppModel["t"]["value"]; lang: AppModel["lang"]["value"]; work: AppModel["work"]["value"]; open(): void;
   /** An own send whose acceptance is unconfirmed: the same row takes its text and actions in place (#547). */
-  send: OwnSendRow; unconfirmedActions?: RowActions | undefined;
+  send: OwnSendRow; ownText?: string | undefined; unconfirmedActions?: RowActions | undefined;
 }) {
   if (send.kind === "unconfirmed") return <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")}
     text={send.text} rowActions={unconfirmedActions} open={{ label: t("work.pending"), run: open }} />;
   // The held messages of the Thread's one Work projection: the same rows and count as the Work tab's Pending.
   const { rows, count } = work.held;
   const newest = rows.at(-1);
-  const none = count?.exact === true && !newest;
+  const none = ownText === undefined && count?.exact === true && !newest;
   return <ConversationRow kind="held" whole character={heldCharacter(rows.length)}
     word={newest ? deliveryStateLabel(t, newest.state) : none ? t("work.pendingNone") : ""}
-    text={newest ? newest.label || t("work.textUnavailable") : none ? t("work.pendingNone") : undefined} muted={!newest}
+    text={ownText ?? (newest ? newest.label || t("work.textUnavailable") : none ? t("work.pendingNone") : undefined)} muted={ownText === undefined && !newest}
     facts={<CountValue fact={count && countFact(count)} locale={lang} />}
     open={{ label: t("work.pending"), run: open }} />;
 }

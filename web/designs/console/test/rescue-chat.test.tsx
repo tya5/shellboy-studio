@@ -155,7 +155,7 @@ it("keeps one always-present held row in Rescue that changes in place, with no n
   expect(lead.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(t("rescue.pendingNone"));
   expect(row.querySelector("[data-state-word]")?.textContent).toBe(t("rescue.pendingNone"));
   expect(row.querySelector("button")).toBeNull();
-  act(() => { model.ownSends.value = [{ thread: "lead", instance: "i1", operationId: "epoch-1:op", text: "My question", kind: "plain", state: "unconfirmed" }]; });
+  act(() => { model.ownSends.value = [{ thread: "lead", instance: "i1", operationId: "epoch-1:op", place: "tail", text: "My question", kind: "plain", state: "unconfirmed" }]; });
   expect(root.querySelector('[data-conversation-row="held"]')).toBe(row);
   expect(row.firstElementChild).toBe(lead);
   expect(lead.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(t("composer.pending.unconfirmed"));

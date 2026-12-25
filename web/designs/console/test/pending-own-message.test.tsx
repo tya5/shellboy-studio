@@ -175,7 +175,10 @@ it('asks one receipt question per send and connection; an inconclusive answer ke
 });
 
 it('publishes typed receipt acceptance while canonical History is still held', async () => {
- const f = await fixtureModel({ route:'conversation', threadId:'lead' });
+ const f = await fixtureModel({ route:'conversation', threadId:'lead', configure(db) {
+  const answer = db.answer.bind(db);
+  db.answer = call => call.command === 'message.get' ? { ok: true, result: { thread_id: 'lead', message_id: 'not-in-history-yet', delivery_status: 'held' } } : answer(call);
+ } });
  try {
   const send = f.model.send('Held until canonical History'), call = f.t.calls('message.send').at(-1)!;
   const id = sentId(call)!;
@@ -288,7 +291,7 @@ for(const outcome of ['ack first','late ACK','late error','lost ACK'] as const)i
   expect(f.model.acceptedSends.peek()).toHaveLength(2);
   expect(composer.value).toBe('Third draft');
   const equalText:HistoryItem={node_id:'canonical-own',kind:'user',items:[{item_identity:'wrong',kind:'text',text:'Own submitted message',text_complete:true}],provenance:{sender:{kind:'human'}}};
-  rows=[{...equalText,selection:{ordinal:0},provenance:{client_operation_id:sentId(next)!+'-unrelated'}}];f.db.history.t=rows;
+  rows=[{...equalText,node_id:'unrelated-node',selection:{ordinal:0},provenance:{client_operation_id:sentId(next)!+'-unrelated'}}];f.db.history.t=rows;
   await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['t'],list:false});await settle(f.t,f.db);});
   expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(2);
   expect(f.model.acceptedSends.peek().map(row=>row.operationId)).toEqual([sentId(call)!,sentId(next)!]);
@@ -515,7 +518,7 @@ for (const renderMode of ['app','ordered'] as const) it(`actual own cohort diffe
   await act(async()=>{if(renderMode==='app')render(<App context={context}/>,host);else {await settle(f.t,f.db);const handle=f.model.handle.peek()!,win=f.model.longReader.peek()!;render(<OrderedHistory model={f.model} handle={handle} win={win} t={f.model.t.peek()}/>,host);}await settle(f.t,f.db);});
   await sendAndAck('Original A','a');await sendAndAck('Original B','b');
   expect(f.model.acceptedSends.peek().map(row=>row.messageId)).toEqual(['a','b']);expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(2);
-  f.db.history.t=[node('a'),node('b','Saved B',true)];await act(paint);expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(0);expect(f.model.acceptedSends.peek()).toEqual([]);expect(host.textContent).toContain('Saved B');
+  f.db.history.t=[node('a'),node('b','Saved B',true)];await act(paint);expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(1);expect(f.model.acceptedSends.peek().map(send=>send.messageId)).toEqual(['a']);expect(host.textContent).toContain('Saved B');
   f.db.history.t=[node('a','Saved A',true),node('b','Saved B',true)];await act(paint);expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(0);expect(host.querySelectorAll('.msg')).toHaveLength(2);expect([...host.querySelectorAll('.message-markdown')].map(x=>x.textContent?.trim())).toEqual(['Saved A','Saved B']);
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
@@ -571,7 +574,7 @@ for(const withPrefix of [false,true])for(const ids of [['2'],['2','3','4','5']])
 });
 it('recomputes local byte hint from the edited draft without reservation or clearing text',async()=>{
  const f=await fixtureModel(),host=document.createElement('div');document.body.append(host);
- f.model.ownSends.value=[{thread:'lead',instance:'i1',operationId:'epoch-1:retained',text:'x'.repeat(4194301),kind:'plain',state:'accepted'}];
+ f.model.ownSends.value=[{thread:'lead',instance:'i1',operationId:'epoch-1:retained',place: "tail", text:'x'.repeat(4194301),kind:'plain',state:'accepted'}];
  const show=()=>render(<Drafted stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Draft" placeholder="" sendLabel="Send" send={{ state: READY }} draftStatus={text=>{const reason=f.model.localSendAdmission(text);return {blocked:reason!=='ready',feedback:reason};}} onSend={text=>f.model.send(text)}/>,host);
  try{
   await act(async()=>show());const input=host.querySelector('textarea')!;
@@ -978,7 +981,7 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
   provenance: attempt ? {attempt_id:attempt, sender:{kind:'assistant'}} : {sender:{kind:'human'},...(operationIds.has(id)?{client_operation_id:operationIds.get(id)!}:{})} });
  const scheduled: (() => void)[] = [];
  const history = [saved('H', 0)];
- const f = await fixtureConversation({nodes:history, schedule: fn => scheduled.push(fn), lang:'ja'});
+ const f = await fixtureConversation({nodes:history, idleAtPress:true, schedule: fn => scheduled.push(fn), lang:'ja'});
  const host = document.createElement('div'); document.body.append(host);
  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), updatePrefs() {}, designs: [], submitToken: async () => false };
  const r0 = canonicalAttemptId(71), r1 = canonicalAttemptId(72);
@@ -1041,9 +1044,8 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
   const p = saved('P', streaming ? 2 : 1);
   if (scenario === 'deferred') {
    await adopt({...p, items:null, items_unavailable_reason:'response_budget', excerpt:'P deferred'});
-   expect(pendingRow('P')).toBeUndefined();
-   expect(f.model.acceptedSends.peek()).toEqual([]);
-   expect(pRow?.isConnected).toBe(false);
+   expect(pendingRow('P')).toBeDefined();
+   expect(f.model.acceptedSends.peek().map(send=>send.messageId)).toEqual(['P']);
    return;
   }
   if (scenario === 'multi-item') p.items = [...p.items!, {kind:'text', item_identity:JSON.stringify(['P','/content/1']), text:'extra', text_complete:true}];
@@ -1067,7 +1069,7 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
 }
 
 it.each(['streaming', 'two sends', 'held', 'multi-item'] as const)('keeps the acknowledged DOM row through mounted publications: %s', witnessOwnSendPublication);
-it('retires a deferred saved send without promising DOM continuity', () => witnessOwnSendPublication('deferred'));
+it('keeps the own-send text when the matching saved body is deferred', () => witnessOwnSendPublication('deferred'));
 it('Studio #61: a delayed exact terminal removes only the fenced attempt after the saved send', () => witnessOwnSendPublication('partial cut'));
 
 
@@ -1237,7 +1239,8 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
  });
  const history = [node('base', 'Earlier instruction', 0)];
  const scheduled: (() => void)[] = [];
- const f = await fixtureConversation({ nodes: history, schedule: fn => scheduled.push(fn) });
+ const f = await fixtureConversation({ nodes: history, idleAtPress:true, schedule: fn => scheduled.push(fn) });
+ f.db.messages['held-input'] = { thread_id: 'lead', message_id: 'held-input', delivery_status: 'held' };
  const host = document.body.appendChild(document.createElement('div'));
  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), updatePrefs() {}, designs: [], submitToken: async () => false };
  const attempt = canonicalAttemptId(100);
@@ -1290,8 +1293,8 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
     f.t.ok(firstCall.id, {});
     await flush();
    });
-   expect(rowFor(first)?.textContent).toContain(f.model.t.value('composer.pending.unconfirmed'));
-   expect(order()).toEqual(['Earlier instruction', first, reply]);
+   expect(host.querySelector('[data-conversation-row="held"]')?.textContent).toContain(first);
+   expect(order()).toEqual(['Earlier instruction', reply]);
    await save(savedInput);
    expect(rowFor(first)?.textContent).not.toContain(f.model.t.value('composer.pending.unconfirmed'));
   } else {
@@ -1325,12 +1328,48 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
 });
 
 
-it.each(['idle', 'during a Run'] as const)('owner placement shows a send %s only at its History row, with a fixed footer', async state => {
+it.each(['cancelled', 'target_unavailable', 'cancel here'] as const)('#642 requires exact proof of a held cancellation: %s', async terminal => {
+ const f = await fixtureModel({ route:'conversation', threadId:'lead', ownerResponds: () => true });
+ const ready = signalArrival(() => f.model.selectedRow.value?.status === "running" && f.model.handle.value?.work.value.value ? true : undefined);
+ const id = 'exact-held-send';
+ const readWork = () => f.t.request('status', call => (call.args as {thread_id?:string}).thread_id === 'lead');
+ const readExact = () => f.t.request('message.get', call => (call.args as {message_id?:string}).message_id === id);
+ const hint = () => f.t.push({t:'changed', thread_ids:['lead'], list:false, config_changed:false});
+ const message = {message_id:id, thread_id:'lead', delivery_status:'held'};
+ const rows = [{kind:'message', id, message_id:id, thread_id:'lead', state:'held', excerpt:'short preview'}];
+ try {
+  await ready.promise;
+  const send = f.t.request('message.send', () => true);
+  const sending = f.model.send('The complete own text while held');
+  const beforeAck = readWork(); hint(); f.t.ok((await beforeAck).id, {items:rows});
+  expect(f.model.ownSendPending('lead')?.text).toBe('The complete own text while held');
+  f.t.ok((await send).id, message);
+  expect(await sending).toBe(true);
+  if (terminal === 'cancel here') {
+   const operation = f.t.request('message.cancel', () => true);
+   const cancelled = f.model.runPanelOperation(id, {kind:'cancel', target:'pending'});
+   f.t.ok((await operation).id, {items:[{message_id:id, outcome:'cancelled'}]});
+   await cancelled;
+  } else {
+   for (const status of ['applied', 'temporarily_unavailable', terminal]) {
+    const work = readWork(), exact = readExact(); hint(); f.t.ok((await work).id, {items:[]});
+    const call = await exact;
+    expect(f.model.ownSendPending('lead')?.text).toBe('The complete own text while held');
+    if (status === 'applied' || status === 'cancelled') f.t.ok(call.id, {...message, delivery_status:status});
+    else f.t.ownerError(call.id, status, status);
+    await flush();
+   }
+  }
+  expect(f.model.ownSendPending('lead')).toBeUndefined();
+ } finally { ready.dispose(); f.model.dispose(); f.data.stop(); }
+});
+
+it.each(['idle', 'during a Run'] as const)('owner placement keeps send text once from %s press through canonical History', async state => {
  let operation = '';
  const thread = 't', text = 'Write this once', node = 'owner-placement-node', reply = '00000000-0000-4000-8000-000000000001';
  const host = document.createElement('div'); document.body.append(host);
  const f = await fixtureModel({ capabilities: ['history.window', 'history.window.placement'], route: 'analytics', announceMutations: false, ownerResponds: call => call.command !== 'history.window', configure(db) {
-   db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread, state === 'during a Run' ? { run_id: 'active-run', turn_id: 'active-turn' } : {});
+   db.threads = { [thread]: summary(thread, state === 'during a Run' ? { state:'running', activity:'preparing' } : {}) }; db.details[thread] = details(thread, state === 'during a Run' ? { run_id: 'active-run', turn_id: 'active-turn' } : {});
  } });
  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), updatePrefs: () => {}, designs: [], submitToken: async () => false };
  const window = (ids: string[], terminal?: string) => f.t.request('history.window', call => {
@@ -1358,11 +1397,11 @@ it.each(['idle', 'during a Run'] as const)('owner placement shows a send %s only
      const call = await send;
      operation = call.operation_id!; f.t.ok(call.id, { thread_id: thread, message_id: node });
    });
-   // Without a Core position the send is not shown in History, and nothing is added above the composer (#539).
+   // Before canonical text, the press-time place owns the text, not the position.
    const chrome = () => [...host.querySelector('.conversation-column-chrome')!.children];
    const footer = chrome();
-   expect(host.querySelector('.scroll')?.textContent ?? '').not.toContain(text);
-   expect(host.querySelector('[data-conversation-row="held"]')).not.toBeNull();
+   const places = () => [host.querySelector('.scroll')?.textContent?.includes(text), host.querySelector('[data-conversation-row="held"]')?.textContent?.includes(text)];
+   expect(places()).toEqual(state === 'idle' ? [true, false] : [false, true]);
    expect(host.querySelector(`[data-node="${node}"]`)).toBeNull();
    const row = (id: string) => host.querySelector(`[data-node="${id}"]`);
    const writing = (id: string) => row(id)?.querySelector('[data-live-overlay]');
@@ -1408,7 +1447,8 @@ it.each(['idle', 'during a Run'] as const)('owner placement shows a send %s only
    expect(userShell!.compareDocumentPosition(liveShell!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
    const replyRow = { node_id: reply, kind: 'assistant_response', selection: { ordinal: 1 }, provenance: { sender: { kind: 'assistant' } } } as const;
    const successor = '00000000-0000-4000-8000-000000000002';
-   const saved = window([], reply);
+   expect(places()).toEqual(state === 'idle' ? [true, false] : [false, true]);
+   const saved = window([operation], reply);
    const successorVisible = mounted(() => !!row(node)?.textContent?.includes(text));
    await act(async () => {
      hint();
@@ -1418,11 +1458,13 @@ it.each(['idle', 'during a Run'] as const)('owner placement shows a send %s only
      ], placement: { instance_id: 'i1', read_sequence: 4,
        terminal: { reply_id: reply, state: 'saved', position: { revision: 1, ordinal: 1 } },
        live: { reply_id: successor, position: { revision: 1, ordinal: 2 } },
+       outstanding_inputs: [{ client_operation_id: operation, position: { node_id: node, ordinal: 0 } }],
      } });
    });
    try { await successorVisible.promise; } finally { successorVisible.stop(); }
    expect(row(node)).toBe(userShell);
    expect(row(node)?.textContent).toContain(text);
+   expect(places()).toEqual([true, false]);
    expect(row(reply)).toBe(liveShell);
    expect(liveShell?.textContent).toContain(draft);
    expect(writing(reply)).toBeTruthy();
