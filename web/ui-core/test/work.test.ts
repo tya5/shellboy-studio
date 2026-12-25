@@ -111,7 +111,7 @@ describe("bounded conversation work", () => {
     expect(call.args).toEqual({ message_ids: ["m"] });
     t.ok(call.id, { items: [{ message_id: "m", outcome: "already_admitted" }] });
     await result;
-    expect(model.panelOperations.peek().get("m")).toMatchObject({ disposition: "failed", error: "already_admitted" });
+    expect(model.panelOperations.peek().get("m")).toMatchObject({ disposition: "failed", error: { key: "inbox.withdrawNotAccepted" } });
     model.dispose();
   });
 });

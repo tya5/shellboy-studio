@@ -190,14 +190,14 @@ it("works again after an outage once one request is answered, without a press of
     await failed;
     expect([f.mark(), f.button(rows[0]!.excerpt), shown!.getAttribute("aria-disabled")]).toEqual([f.t("owners.unavailable"), shown, "true"]);
     const presses = f.sent.length;
-    // One request (an answer check) is answered: re-entry brings every page back, and the group works again.
+    // One request (an answer) is answered: re-entry brings every page back, and the group works again.
     f.down(false);
     const back = f.until(() => f.answers.state.value?.unavailable === false && !!f.answers.state.value.loaded);
-    await act(async () => { await f.owners.request("check-answer", {}); });
+    await act(async () => { await f.owners.request("answer", {}); });
     await back;
     expect([f.mark(), f.button(rows[0]!.excerpt), shown!.getAttribute("aria-disabled")]).toEqual([undefined, shown, null]);
     // Nothing but that one request and the re-entered reads (the page and its watch) was sent.
-    expect(f.sent.slice(presses).filter(path => path !== "questions" && path !== "changes")).toEqual(["check-answer"]);
+    expect(f.sent.slice(presses).filter(path => path !== "questions" && path !== "changes")).toEqual(["answer"]);
   } finally {
     await f.close();
   }
@@ -256,7 +256,7 @@ it("marks a folded group only by the Studio's last answer, not by a page failure
     expect(f.mark()).toBe(f.t("owners.unavailable"));
     // The Studio answers elsewhere: the folded group's page failure marks nothing.
     f.down(false);
-    await act(async () => { await f.owners.request("check-answer", {}); });
+    await act(async () => { await f.owners.request("answer", {}); });
     expect([f.owners.state.value, f.answers.state.value?.unavailable, f.mark()]).toEqual([undefined, true, undefined]);
   } finally {
     await f.close();

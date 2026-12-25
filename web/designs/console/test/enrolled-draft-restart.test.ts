@@ -152,9 +152,9 @@ it("reads the enrolled questions again at the first Refresh after Read only and 
 });
 
 // Studio issue 602, decision 8027030980: on the enrolled page too, the answer is the draft of its question, and no reply
-// closes or frees it. The bridge maps each of Core's invalid_state answers (shutting down, capacity at admission, a
-// terminal reply_state) to "stale"; whatever comes back, the question waits, blocked with its draft, and the next read
-// that began after the reply decides.
+// closes or frees it. The bridge answers only "answered" or "not_answered", whatever Core refused with (Studio issue 625);
+// either way the question waits, blocked with its draft and with no failure said, and the next read that began after
+// the reply decides. A question that read leaves open shows the one failure.
 function enrolled() {
   const endpoint = "https://remote.example";
   const row = (id: string) => ({ thread_id: "remote-thread", message_id: id, excerpt: `Question ${id}`, text_answer: true });
@@ -190,16 +190,16 @@ it("keeps a draft per enrolled question, blocks a waiting one with its failure, 
     const lists = e.reads.length;
     void model.send(); await e.settled();
     expect([model.running.value, model.canSend.value]).toEqual([true, false]);
-    e.reply("unconfirmed"); await e.settled();
-    // Waiting: blocked, with its draft and failure; the reply started a read.
-    expect([model.draft.value, model.failure.value, model.running.value, model.canSend.value]).toEqual(["draft q", "unconfirmed", true, false]);
+    e.reply("not_answered"); await e.settled();
+    // Waiting: blocked, with its draft and nothing said yet; the reply started a read.
+    expect([model.draft.value, model.failure.value, model.running.value, model.canSend.value]).toEqual(["draft q", undefined, true, false]);
     expect(e.reads).toHaveLength(lists + 1);
     model.pick("r");
     expect([model.draft.value, model.failure.value, model.running.value]).toEqual(["draft r", undefined, false]);
     model.pick("q");
     e.reads.at(-1)!.resolve(e.page([e.row("q"), e.row("r")])); await e.settled();
-    // Listed by that read: free again, the failure of the last press kept.
-    expect([model.draft.value, model.failure.value, model.canSend.value]).toEqual(["draft q", "unconfirmed", true]);
+    // Listed by that read: free again, with the failure of the last press.
+    expect([model.draft.value, model.failure.value, model.canSend.value]).toEqual(["draft q", "not_answered", true]);
     void model.send(); await e.settled(); e.reply("answered"); await e.settled();
     expect(model.answered.value?.question).toBe("Question q");
     expect([model.current.value?.message_id, model.failure.value, model.canSend.value]).toEqual(["q", undefined, false]);
@@ -211,20 +211,20 @@ it("keeps a draft per enrolled question, blocks a waiting one with its failure, 
   } finally { stop(); e.close(); }
 });
 
-it.each(["shutting down", "capacity", "terminal"] as const)("waits after Core's %s answer (stale at the bridge, not sent here), and the next read decides", async refusal => {
+it.each(["shutting down", "capacity", "terminal"] as const)("waits after Core's %s answer (not answered at the bridge), and the next read decides", async refusal => {
   const e = enrolled(), { model } = e;
   const stop = model.observe();
   try {
     await e.settled(); e.reads.at(-1)!.resolve(e.page([e.row("q")])); await e.settled();
     model.pick("q"); model.edit("draft q");
-    void model.send(); await e.settled(); e.reply("stale"); await e.settled();
-    // "stale" is no proof the question is closed: it waits with its draft, and the press was not sent.
-    expect([model.draft.value, model.failure.value, model.running.value]).toEqual(["draft q", "not_sent", true]);
+    void model.send(); await e.settled(); e.reply("not_answered"); await e.settled();
+    // "not_answered" is no proof the question is closed: it waits with its draft, and nothing is said yet.
+    expect([model.draft.value, model.failure.value, model.running.value]).toEqual(["draft q", undefined, true]);
     const closed = refusal === "terminal";
     e.reads.at(-1)!.resolve(e.page(closed ? [] : [e.row("q")])); await e.settled();
     if (closed) expect([model.current.value, model.draft.value]).toEqual([undefined, ""]);
     else {
-      expect([model.draft.value, model.failure.value, model.canSend.value]).toEqual(["draft q", "not_sent", true]);
+      expect([model.draft.value, model.failure.value, model.canSend.value]).toEqual(["draft q", "not_answered", true]);
       void model.send(); await e.settled();
       expect(e.answers).toHaveLength(2);
     }
@@ -241,7 +241,7 @@ it("lets no enrolled read that began before the reply decide, and keeps a draft 
     // A read that begins while the answer is on its way.
     model.refresh(); await e.settled();
     const older = e.reads.at(-1)!;
-    e.reply("not_sent"); await e.settled();
+    e.reply("not_answered"); await e.settled();
     // The reply's read replaced the older one; the older page, without the question, does not count.
     older.resolve(e.page([])); await e.settled();
     expect([model.draft.value, model.running.value]).toEqual(["draft q", true]);
@@ -250,7 +250,7 @@ it("lets no enrolled read that began before the reply decide, and keeps a draft 
     expect(model.current.value).toBeUndefined();
     model.refresh(); await e.settled();
     e.reads.at(-1)!.resolve(e.page([e.row("q")])); await e.settled();
-    expect([model.current.value?.message_id, model.draft.value, model.failure.value, model.canSend.value]).toEqual(["q", "draft q", "not_sent", true]);
+    expect([model.current.value?.message_id, model.draft.value, model.failure.value, model.canSend.value]).toEqual(["q", "draft q", "not_answered", true]);
   } finally { stop(); e.close(); }
 });
 
@@ -262,12 +262,12 @@ it("keeps a waiting enrolled question over leaving the list and reads again on r
     model.pick("q"); model.edit("draft q");
     void model.send(); await e.settled();
     stop();
-    e.reply("unconfirmed"); await e.settled();
+    e.reply("not_answered"); await e.settled();
     const lists = e.reads.length;
     stop = model.observe(); await e.settled();
     expect(e.reads.length).toBeGreaterThan(lists);
     e.reads.at(-1)!.resolve(e.page([e.row("q")])); await e.settled();
-    expect([model.current.value?.message_id, model.draft.value, model.failure.value, model.canSend.value]).toEqual(["q", "draft q", "unconfirmed", true]);
+    expect([model.current.value?.message_id, model.draft.value, model.failure.value, model.canSend.value]).toEqual(["q", "draft q", "not_answered", true]);
   } finally { stop(); e.close(); }
 });
 
