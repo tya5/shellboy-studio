@@ -360,7 +360,7 @@ export function ConnectionActionSurface({ model, intent, opener, onClose, getSur
   const cleared = clear && outcome?.outcome === "confirmed";
   useLayoutEffect(() => { if (cleared) close(); }, [cleared]);
   // Closing the sheet does not stop a sent action: a failure that arrives once the sheet is gone goes to the band in the
-  // sheet's own words (Studio 635). The claim at press supersedes older results there. An action the close withdrew before
+  // sheet's own words (Studio 635). The press clears the line, not other pending failures. An action the close withdrew before
   // it was sent also ends expired; that is the person's own act, not a failure.
   const words = clear ? { unconfirmed: "config.keyRemovalUnconfirmed", failed: "config.keyNotRemoved" } as const
     : { unconfirmed: "config.connectionRemovalUnconfirmed", failed: "config.connectionNotRemoved" } as const;
