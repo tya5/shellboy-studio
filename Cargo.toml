@@ -44,8 +44,8 @@ next-cwds = ["next-tags"]
 [dependencies]
 # Core main f24d576 (IPC 136): index.status `inventory`, agent context occupancy (Core #743, #745).
 # Services main 2a26be5 (tools/services-pin.toml) is built against this Core (CLI contract 2); move them together.
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "f24d576290d211b1d14ee184f32ac78f326eae03" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "f24d576290d211b1d14ee184f32ac78f326eae03" }
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "fed81c93130110ea05d0c42c0f97d6a021c16351" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "fed81c93130110ea05d0c42c0f97d6a021c16351" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }
