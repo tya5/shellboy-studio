@@ -8,8 +8,9 @@ import { useReducer, useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { activityLabel, statusLabel, threadControls, threadWork, translator } from "../../../ui-core/src";
-import { fixtureConversation } from "../../../ui-core/test/fixture";
-import { SavedConversationItems } from "../screens/Conversation";
+import { fixtureConversation, fixtureModel } from "../../../ui-core/test/fixture";
+import { Conversation, SavedConversationItems } from "../screens/Conversation";
+import { render as drawMounted } from "../../../test/mounted-render";
 import { conversationViewport } from "../screens/conversationViewport";
 import { ConversationComposerView } from "../screens/ConversationComposer";
 import { ConversationHeldView, ConversationStatusView } from "../screens/ConversationStatusView";
@@ -23,7 +24,7 @@ import { PanelTabs } from "../system/components/PanelTabs";
 import { ThreadHeader } from "../screens/ThreadHeader";
 import { domPublication } from "../../../test-support/dom-publication";
 import { CurrentSavedView } from "./conversation-fixture";
-import { details, summary } from "../../../data/test/harness";
+import { details, settle, summary } from "../../../data/test/harness";
 import { ConversationHeader } from "../system/components/ConversationHeader";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { ShellToggleSlot } from "../system/components/ShellToggle";
@@ -337,6 +338,42 @@ it("renders no selection, loading, and unsupported History without a fallback re
   showHistory({ kind: "unsupported" });
   expect(host.querySelector("[data-accepted-item]")).toBeNull();
   expect(host.textContent).toContain(t("convo.unsupportedOwner"));
+});
+
+// Studio #633: the status row carries only the admitted Thread's facts, so it mounts with the held row and the composer.
+it("mounts the status row only for an admitted Thread", () => {
+  const rows = () => [...host.querySelectorAll("[data-conversation-row]")].map(row => row.getAttribute("data-conversation-row"));
+  const surface = (admitted: boolean, openError?: string) => act(() => render(<ConversationSurfaceView {...baseSurface} admitted={admitted} openError={openError}
+    status={<div data-conversation-row="status" />} held={<div data-conversation-row="held" />} composer={<textarea />} />, host));
+  surface(false);
+  expect(host.textContent).toContain(t("convo.noThread"));
+  expect(rows()).toEqual([]);
+  surface(true, "Thread belongs to a different owner context");
+  expect(host.textContent).toContain(t("convo.openFailed"));
+  expect(rows()).toEqual([]);
+  surface(true);
+  expect(rows()).toEqual(["status", "held"]);
+});
+
+it("keeps the same status row in place when another open Thread is chosen", async () => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], configure(db) {
+    db.threads = { lead: summary("lead", { title: "Lead" }), child: summary("child", { title: "Child" }) };
+    db.details.lead = details("lead", { title: "Lead" });
+    db.details.child = details("child", { title: "Child" });
+  } });
+  const View = () => <Conversation model={f.model} panelView={useConversationPanel({ placement: "dock", admittedThread: f.model.handle.value?.threadId,
+    requestedThread: undefined, open: noop, close: noop })} />;
+  const status = () => host.querySelectorAll<HTMLElement>('[data-conversation-row="status"]');
+  try {
+    await act(async () => { drawMounted(<OverlayHost><View /></OverlayHost>, host); await settle(f.t, f.db); });
+    expect(f.model.handle.value?.threadId).toBe("lead");
+    expect(status()).toHaveLength(1);
+    const row = status()[0]!;
+    await act(async () => { f.model.openThread("child"); await settle(f.t, f.db); });
+    expect(f.model.handle.value?.threadId).toBe("child");
+    expect(status()).toHaveLength(1);
+    expect(status()[0]).toBe(row);
+  } finally { act(() => drawMounted(null, host)); f.model.dispose(); f.data.stop(); }
 });
 
 it("shows the destination's saved History without a previous Thread's live text or a scope diagnostic", async () => {

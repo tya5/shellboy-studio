@@ -74,8 +74,7 @@ export function ConversationSurfaceView({ t, root, admitted: handleAdmitted, ope
           : pending ? null : <EmptyState role="empty.noThread" title={t("convo.noThread")} body={t("convo.noThreadBody")}>
             <Button variant="primary" onClick={createThread}>{t("action.new")}</Button>
           </EmptyState>}
-        {status}
-        {admitted ? <>{held}<div class="dock">{composer}</div></> : null}
+        {admitted ? <>{status}{held}<div class="dock">{composer}</div></> : null}
       </div>
     </div>
     {panelView.kind === "docked" && resizePanel && panelBounds ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
