@@ -10,13 +10,13 @@ type Coverage = "complete" | "partial";
 type LoadedPage<T, H> = { page: Page<T>; header?: H; coverage?: Coverage };
 type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease) => Promise<Outcome<LoadedPage<T, H>>>;
 import { ReadLifecycle, readActivity, type Accepted, type NamedDisplayLease, type ReadResult, type ReadIntent, type Request } from "./read-lifecycle";
+/** `paged` holds the keys continuation pages delivered; other rows came from exact edits. */
+type Cut<T, H> = { items: T[]; header?: H; coverage?: Coverage; cursors: Set<string>; paged: Set<string | number> };
 /**
- * `paged` holds the keys continuation pages delivered; other rows came from exact edits. `brought` holds the keys this
- * read's own pages delivered: a read proves only those rows (Studio issue 602).
+ * What one accepted read delivered: a first page, and the keys of the rows its own pages brought. A read proves only
+ * those rows (Studio issue 602); it is evidence of that acceptance, passed with it and not kept in the cut (Studio issue 628).
  */
-type Cut<T, H> = { items: T[]; header?: H; coverage?: Coverage; cursors: Set<string>; paged: Set<string | number>; brought: ReadonlySet<string | number>; firstPage: boolean };
-/** What one accepted read delivered: a first page, and the keys of the rows its own pages brought. */
-export type AcceptedRead = Pick<Cut<unknown, unknown>, "firstPage" | "brought">;
+export type AcceptedRead = { firstPage: boolean; brought: ReadonlySet<string | number> };
 /**
  * `keep`: an owner-wide run (`observeOwner`, or the Inbox's `observe` with `keep`). Its cut stays over a new
  * instance of the same data directory and over a rebinding of the run, published as `stale` (unconfirmed)
@@ -46,7 +46,7 @@ export class PageRun<T, H = never> {
   private session?: Session<T, H>;
   private crossing?: ReadCharge;
 
-  private readonly lifecycle = new ReadLifecycle<Cut<T, H>>((state, accepted) => {
+  private readonly lifecycle = new ReadLifecycle<Cut<T, H>>(state => {
     const activity = readActivity(state, value => value.coverage !== "partial" && this.isEmpty(value.items)), cut = state.cut, session = this.session;
     const section: Section<T, H> = { ...activity, context: session?.context, items: cut?.value.items ?? [],
       header: cut?.value.header, coverage: cut?.value.coverage, cursor: cut?.cursor, complete: cut?.complete, loaded: !!cut, error: state.error,
@@ -55,7 +55,6 @@ export class PageRun<T, H = never> {
       transportReady: session ? state.mode.readiness === "ready" : undefined, signInNeeded: state.mode.readiness === "denied",
       stale: cut?.unconfirmed === true };
     this.stateSignal.value = section;
-    if (accepted) this.onAccepted?.(section, accepted);
   });
 
   constructor(private readonly data: PageRunStore, private readonly key: (row: T) => string | number,
@@ -250,7 +249,8 @@ export class PageRun<T, H = never> {
         if (cursor === undefined) break;
       }
       transferred = !this.retainOnRelease;
-      const value = { items, header, coverage, cursors, paged, brought, firstPage: !append };
+      const value = { items, header, coverage, cursors, paged };
+      const read: AcceptedRead = { firstPage: !append, brought };
       const displayed = cut?.namedDisplay;
       const namedDisplay = displayed ?? (this.retainOnRelease ? this.retainedCutLease(value) : undefined);
       return { kind: "accepted", value, cursor, complete: cursor === undefined,
@@ -258,7 +258,8 @@ export class PageRun<T, H = never> {
         namedDisplay,
         leases: namedDisplay ? (displayed ? [] : [namedDisplay]) : [lease],
         replace: append || displayed ? "none" : "all",
-        commit: displayed && (() => { displayed.warm(); displayed.resize(value); }) };
+        commit: displayed && (() => { displayed.warm(); displayed.resize(value); }),
+        afterPublish: this.onAccepted && (() => this.onAccepted?.(this.stateSignal.peek(), read)) };
     } finally { off(); if (!transferred) lease.close(); }
   }
 }

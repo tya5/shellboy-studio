@@ -893,7 +893,9 @@ question by absence, and the question's own exact read proving it gone or the
 owner's terminal named fact closes it with its draft, also while it is being
 sent (the reply then finds nothing to wait for). Absence says nothing about a
 question being sent. A partial first page without it proves nothing: its exact
-read decides. A pending fact frees nothing. While the list's read has failed,
+read decides. A question opened from the cut kept over a restart shows that row,
+unconfirmed (its actions held), so the card, draft and focus stay through that
+read; only a question never shown with a row is "Reading" (#628). A pending fact frees nothing. While the list's read has failed,
 Show more is blocked and names that failure, so neither its old rows nor its
 success can stand in for Retry. A failed read, a lost connection, a restart, or
 leaving the list and coming back leave the question waiting; coming back reads
