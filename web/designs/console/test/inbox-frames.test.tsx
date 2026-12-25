@@ -126,9 +126,28 @@ it.each([["sending", { sending: "answer" as const }, false], ["waiting for the r
   draw({ ...view, actions: new Map([[question.id, { failure: { action: "answer" as const, error: failed } }]]) }, onIntent);
   expect(root.querySelector("textarea")).toBe(box);
   expect(box.value).toBe("kept draft");
-  expect(root.querySelector('.q [role="alert"]')?.textContent).toBe(t("inbox.answerFailed", { message: failed.message }));
+  expect(root.querySelector('.q [role="alert"]')?.textContent).toBe(t("inbox.answerNotAccepted"));
   expect(button(root, t("inbox.answerResume"))!.hasAttribute("aria-disabled")).toBe(false);
   for (const gone of [t("branches.tryAgain"), t("composer.discard"), t("composer.checkReceipt")]) expect(button(root, gone)).toBeUndefined();
+});
+
+// Studio issue 625: what one press proves. While the read after it runs nothing is said; once that read leaves the
+// question open, Core holds no reply for it: one sentence, whatever the failure was, never Core's or the link's words.
+// Only a too long answer is said, because the person can act on it.
+it.each([
+  ["answer", { kind: "unconfirmed", message: "connection lost after sending; the mutation may have been applied" }, "inbox.answerNotAccepted"],
+  ["answer", { kind: "owner", code: "invalid_state", message: "Core is shutting down" }, "inbox.answerNotAccepted"],
+  ["decline", { kind: "owner", code: "busy", message: "capacity" }, "inbox.answerNotAccepted"],
+  ["answer", { kind: "owner", code: "input_limit", message: "reply text exceeds the limit" }, "inbox.answerTooLong"],
+  ["withdraw", { kind: "unconfirmed", message: "connection lost after sending; the mutation may have been applied" }, "inbox.withdrawNotAccepted"],
+  ["withdraw", { kind: "invalid_response", message: "already_admitted" }, "inbox.withdrawNotAccepted"],
+] as const)("says nothing during the wait after a failed %s, then only what is known (%j)", (action, error, key) => {
+  const view = { ...empty, human: humanPage([question]), local: visible({}, question.id), editDraft: () => true, drafts: new Map([[question.id, { text: "kept draft" }]]) };
+  const root = draw({ ...view, actions: new Map([[question.id, { waiting: true as const, failure: { action, error } }]]) }, vi.fn());
+  expect(root.querySelector('.q [role="alert"]')).toBeNull();
+  draw({ ...view, actions: new Map([[question.id, { failure: { action, error } }]]) }, vi.fn());
+  expect(root.querySelector('.q [role="alert"]')?.textContent).toBe(t(key));
+  expect(root.textContent).not.toContain(error.message);
 });
 
 // Studio issue 602, decision 8028744707 point 4: a waiting question whose deciding read is not running gives the true

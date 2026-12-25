@@ -24,6 +24,7 @@ import { useThreadRows } from "./thread-rows";
 import { dispatchInboxAction, inboxAges, transitionInbox, type InboxIntent, type InboxState } from "./inbox-state";
 import { ownerScope, peekOwnerScope } from "../../../ui-core/src/owner-connection";
 import { answerErrorPointer } from "../../../data/src/typed-answer";
+import { openFailureKey } from "../../../ui-core/src/reply-failure";
 
 // Show more keeps its place over a loss: a lost connection names the status bar's connection status, a failed read names
 // that failure. Its caption shows only while the person's own Show more runs; a reread blocks it with no caption, so
@@ -157,8 +158,11 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
   const blockedReason = running ? t("activity.actionPending") : undefined;
   const reading = !running && !pending.canAct && pending.connected && !pending.error;
   const blockedBy = current ? blockerOf(current.id) : undefined;
-  const failure = action?.failure && { message: t(action.failure.action === "withdraw" ? "work.cancelFailed" : "inbox.answerFailed", { message: errorMessage(action.failure.error) }),
-    field: answerErrorPointer(action.failure.error) };
+  // The failure of the last press shows once its wait ends with the question open; a typed answer's field error stays at its
+  // field with Core's words (Studio issue 625).
+  const failed = action?.failure && !action.waiting ? action.failure : undefined;
+  const field = failed && answerErrorPointer(failed.error);
+  const failure = failed && { message: field ? errorMessage(failed.error) : t(openFailureKey(failed.action === "withdraw" ? "withdraw" : "answer", failed.error)), field };
   const threadTitle = (id: string | null, sender?: string) => id ? rows.get(id)?.summary.title : sender || t("inbox.unknownSender");
   const renderRow = (p: typeof visible[number]) => {
     const row = p.threadId && p.recipient === "human" ? rows.get(p.threadId) : undefined;

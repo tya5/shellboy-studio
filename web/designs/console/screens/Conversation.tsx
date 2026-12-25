@@ -885,7 +885,7 @@ type PanelOperation = NonNullable<ReturnType<AppModel["panelOperations"]["value"
 
 function operationError(t: AppModel["t"]["value"], state: PanelOperation | undefined) {
   if (!state || state.disposition === "pending") return undefined;
-  return typeof state.error === "string" ? t(state.kind === "answer" ? "inbox.answerFailed" : "work.cancelFailed", { message: state.error }) : t(state.error.key);
+  return state.field ? state.field.message : t(state.error.key);
 }
 
 function panelOperationError(model: AppModel, id: string) {
@@ -1158,8 +1158,8 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const answerBlock = answer && "reason" in answer ? answer.reason : undefined;
   const answerControl = controlBlock(blocked(answerBlock, t), connectionStatus);
   return <div class="panel-detail" data-panel-detail="" role="region" aria-label={t("panel.requestDetail")}><div class="panel-detail-head">{back}</div>
-    {reply && answer && answer.kind !== "absent" ? <QuestionCard key={reply.message_id} id={`panel-${reply.message_id}`} typed={reply.answer_schema ? { schema: reply.answer_schema, t, field: operation && operation.disposition !== "pending" ? operation.field : undefined } : undefined} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} busy={!!answerBlock} disabledReason={answerControl.disabledReason || undefined} blockedBy={answerControl.blockedBy} reasonSlot emptyReason={t("inbox.answerEmpty")} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
-      : <>{parties}<p>{body?.text ?? reply?.excerpt ?? t("work.textUnavailable")}</p></>}
+    {reply && answer && answer.kind !== "absent" ? <QuestionCard key={reply.message_id} id={`panel-${reply.message_id}`} typed={reply.answer_schema ? { schema: reply.answer_schema, t, field: operation && operation.disposition !== "pending" ? operation.field?.pointer : undefined } : undefined} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} busy={!!answerBlock} disabledReason={answerControl.disabledReason || undefined} blockedBy={answerControl.blockedBy} reasonSlot emptyReason={t("inbox.answerEmpty")} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
+      : <>{parties}<p>{body?.text ?? reply?.excerpt ?? t("work.textUnavailable")}</p>{error ? <p role="alert">{error}</p> : null}</>}
     {side === "asked_by" && reply?.recipient.kind === "name" && reply.recipient.name === "human" ?
       <Button variant="ghost" onClick={() => model.openSentQuestionInInbox(reply.message_id)}>{t("panel.openInbox")}</Button> : null}
     {replyCancel ? <PanelActionButton action={replyCancel} /> : null}

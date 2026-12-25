@@ -173,7 +173,6 @@ it('refuses a stale Pending cancel without admitting a command and shows one pla
  try {
   act(() => render(<PendingDetail t={t} operation={decision.failure} />, host));
   expect([...host.querySelectorAll('[role="alert"]')].map(node => node.textContent)).toEqual([t('activity.actionRefused')]);
-  expect(host.textContent).not.toContain(t('work.cancelFailed', { message: t('activity.actionRefused') }));
  } finally { act(() => render(null, host)); }
 });
 
@@ -1883,9 +1882,29 @@ describe('right panel purpose',()=>{
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    await act(async()=>{void f.model.runPanelOperation('owed-human',{kind:'cancel',target:'reply'});});
    await act(async()=>{f.t.ownerError(call.id,'synthetic','fixture cancellation failed'); await operation;});
-   expect(f.host.querySelector('#panel-page-decisions [role=alert]')?.textContent).toContain('fixture cancellation failed');
+   expect(f.host.querySelector('#panel-page-decisions [role=alert]')?.textContent).toContain(f.model.t.value('inbox.withdrawNotAccepted'));
    await act(async()=>row.querySelector('button')!.click());
-   expect(f.host.querySelector('[data-panel-detail] [role=alert]')?.textContent).toContain('fixture cancellation failed');
+   expect(f.host.querySelector('[data-panel-detail] [role=alert]')?.textContent).toContain(f.model.t.value('inbox.withdrawNotAccepted'));
+   expect(f.host.textContent).not.toContain('fixture cancellation failed');
+  } finally {f.model.dispose();f.data.stop();}
+ });
+
+ it('says the refused withdrawal in the detail of a request asked of another Thread', async () => {
+  const f=await setup(undefined, {configure(db) {
+   const answer=db.answer.bind(db);
+   db.answer=call=>call.command==='message.cancel' ? {ok:false,code:'invalid_state',message:'Core is shutting down'} : answer(call);
+  }});
+  try {
+   act(() => f.model.setPanelTab('decisions'));
+   await observePublication(f.host, () => !!f.host.querySelector('[data-panel-row-id=asked-remote]'));
+   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-row-id="asked-remote"] button')!.click());
+   const panel=()=>f.host.querySelector('[data-panel-detail]')!;
+   expect(panel().querySelector('form')).toBeNull();
+   await act(async()=>[...panel().querySelectorAll('button')].find(button => button.textContent === f.model.t.value('work.cancel'))!.click());
+   // The Thread's request has no answer form; the refusal is said where it was pressed (Studio issue 625).
+   await observePublication(f.host, () => !!panel().querySelector('[role=alert]'));
+   expect(panel().querySelector('[role=alert]')?.textContent).toBe(f.model.t.value('inbox.withdrawNotAccepted'));
+   expect(f.host.textContent).not.toContain('Core is shutting down');
   } finally {f.model.dispose();f.data.stop();}
  });
 
@@ -2046,6 +2065,10 @@ describe('right panel purpose',()=>{
    if (lifetime==='left') expect(f.model.panelOperations.peek().size).toBe(0);
    else {
     expect(f.model.panelOperations.peek().get('owed-human')).toMatchObject({disposition:'unconfirmed'});
+    // Unknown, said as unknown: no operation ID, no link words, no "not accepted" (Studio issue 625).
+    await observePublication(f.host, () => f.host.textContent?.includes(f.model.t.value('inbox.withdrawUnconfirmed')) === true);
+    expect(f.host.textContent).not.toContain('original-cancel');
+    expect(f.host.textContent).not.toContain(f.model.t.value('inbox.withdrawNotAccepted'));
     await act(async()=>{await f.model.runPanelOperation('owed-human',{kind:'cancel',target:'reply'});});
     expect(cancel).toHaveBeenCalledTimes(1);
    }

@@ -879,12 +879,16 @@ editor stays as it was before it, and the card shows `inbox.draftCapacity`
 until an edit is accepted.
 No reply closes a question or frees it. Each question has at most one send in
 flight; after its reply, whatever came back, the question waits: blocked with
-its draft kept and editable, and the failure of that press on its card (none if
-accepted). The reply starts a read with the page run's `replace` (the
+its draft kept and editable, and nothing said about that press, because whether
+an unconfirmed press was applied is not known yet. The reply starts a read with the page run's `replace` (the
 depth-keeping `rereadKept`), which cancels any read that began before it, so
 the next accepted read began after the reply, and it decides. A read proves
 only the rows it brought (`AcceptedRead.brought`): one that brings the question
-frees it, keeping the failure; only an accepted complete first page closes a
+frees it, and its card then says the press was not accepted (Core holds no
+reply for an open question): one sentence for an answer or a Withdraw, whatever
+the failure was, never Core's or the link's message; only Core's `input_limit`
+shows `inbox.answerTooLong`, and a typed answer's field error stays at its field
+(#625). Only an accepted complete first page closes a
 question by absence, and the question's own exact read proving it gone or the
 owner's terminal named fact closes it with its draft, also while it is being
 sent (the reply then finds nothing to wait for). Absence says nothing about a
@@ -902,10 +906,10 @@ unreachable (the question stays on the screen, blocked; a failed remote wait
 does not rebuild its page run) and when the remote Core restarts under the same
 grant; it goes when the remote's page says the question is closed (a complete
 page no longer holds it, or a terminal named fact), or with another enrollment.
-A reply belongs to the owner and grant it was sent under. Whatever the bridge
-answers (`answered`, `refused`, `not_sent`, `unconfirmed`; its `stale` means the
-press was not delivered and shows as `not_sent`), the question waits for the
-next read, as above; a partial page without it keeps its draft off screen until
+A reply belongs to the owner and grant it was sent under. The bridge answers
+`answered` or `not_answered`, whatever the other Core refused with (#625); either
+way the question waits for the next read, as above, and a question that read
+leaves open shows the same one sentence; a partial page without it keeps its draft off screen until
 a read brings it or a complete first page lacks it. Text over the remote's size
 is kept; Send is blocked with `inbox.answerTooLong`. A blocked card points
 at the group's state mark in its heading (#608).
@@ -915,7 +919,10 @@ it; pending, failed, or partial list reads cannot establish absence.
 Answer and Cancel target only accepted human message IDs in the current scope:
 ordinary retained rows or the one verified handoff question.
 A second press while a send on the same question is in flight sends nothing.
-Neither reply nor cancel results remove rows; the confirmed page does. Thread-directed duties remain in
+Neither reply nor cancel results remove rows; the confirmed page does. The right
+panel's request cards have no read after their press: an outcome they cannot
+read (`unconfirmed`, `invalid_response`) says it cannot be confirmed, without an
+operation ID, and any other failure says it was not accepted (#625). Thread-directed duties remain in
 their per-Thread surface.
 
 ### Branch Excerpt Admission
