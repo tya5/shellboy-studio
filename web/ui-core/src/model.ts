@@ -853,31 +853,25 @@ export class AppModel {
       const owner = this.source.owner.value;
       if (!handle || this.route.value.view !== "conversation" || owner.state !== "connected" || !owner.info.instance_id) return;
       const instance = owner.info.instance_id;
-      let previous = handle.work.peek().value;
-      let candidates: readonly OwnSend[] = [];
-      let reading = false;
-      let check: Cancel | undefined;
+      const asked = new WeakMap<OwnSend, object>();
+      const cancel = new Cancel();
       const stop = effect(() => {
         const work = handle.work.value;
-        if (work.loading && !reading) {
-          candidates = this.ownSends.peek().filter((row): row is OwnSend => row.thread === handle.threadId
-            && row.state === "accepted" && !!row.heldAtAcceptance && !!row.messageId);
+        const rows = this.ownSends.value;
+        const page = work.value;
+        if (!page || work.stale || work.error) return;
+        // Either the held acknowledgement or the Work page can arrive first. Omission only asks for exact proof.
+        for (const row of rows) {
+          if (row.thread !== handle.threadId || row.state !== "accepted" || !row.heldAtAcceptance || !row.messageId
+            || asked.get(row) === page || page.items.some(item => item.kind === "message" && item.message_id === row.messageId)) continue;
+          asked.set(row, page);
+          void this.ops.messageReceipt(handle.context, row.messageId, { cancel, selectedInstance: instance }).then(out => {
+            if (cancel.cancelled || this.handle.peek() !== handle || this.source.owner.peek() !== owner || !this.ownSends.peek().includes(row)) return;
+            if (out.ok ? out.value.delivery_status === "cancelled" : out.error.kind === "owner" && out.error.code === "target_unavailable") this.endSend(row);
+          });
         }
-        reading = work.loading;
-        if (!work.value || work.value === previous || work.stale || work.error) return;
-        previous = work.value;
-        check?.cancel();
-        const missing = candidates.filter(row => this.ownSends.peek().includes(row)
-          && !work.value!.items.some(item => item.kind === "message" && item.message_id === row.messageId));
-        candidates = [];
-        if (!missing.length) return;
-        const cancel = check = new Cancel();
-        for (const row of missing) void this.ops.messageReceipt(handle.context, row.messageId!, { cancel, selectedInstance: instance }).then(out => {
-          if (cancel.cancelled || this.handle.peek() !== handle || this.source.owner.peek() !== owner || !this.ownSends.peek().includes(row)) return;
-          if (out.ok ? out.value.delivery_status === "cancelled" : out.error.kind === "owner" && out.error.code === "target_unavailable") this.endSend(row);
-        });
       });
-      return () => { stop(); check?.cancel(); };
+      return () => { stop(); cancel.cancel(); };
     }));
   }
 
