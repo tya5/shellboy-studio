@@ -482,9 +482,9 @@ it("closes nested and later sibling continuations at their own branch boundaries
   addBranch("parent", 51, "nested");
   addBranch("nested", 51);
   addBranch("sibling", 51);
-  const f = await fixtureModel({ route: "conversation", threadId: "parent", configure(db) {
+  // The case looks only at the sidebar. On Settings no Thread is open, so no Conversation or right panel reads or draws (Studio #596).
+  const f = await fixtureModel({ route: "settings", configure(db) {
     db.threads = { parent: summary("parent", { has_children: true }), sibling: summary("sibling", { has_children: true }), ...children };
-    for (const id of Object.keys(db.threads)) db.details[id] = details(id);
   } });
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarOpenParents: [] as string[] });
