@@ -114,7 +114,7 @@ export class EnrolledAnswers {
   });
 
   constructor(private readonly endpoint: () => string | undefined, private readonly store: () => EnrolledStore | undefined,
-    private readonly enable: () => void, private readonly request: EnrolledRequest, private readonly denyOwner: (endpoint: string) => void,
+    private readonly enable: (intent?: "recheck") => void, private readonly request: EnrolledRequest, private readonly denyOwner: (endpoint: string) => void,
     private readonly nonce: () => string) {}
 
   observe(): () => void {
@@ -238,7 +238,7 @@ export class EnrolledAnswers {
 
   refresh(): void {
     const binding = this.binding.peek();
-    if (!binding) { this.enable(); return; }
+    if (!binding) { this.enable("recheck"); return; }
     // A Read only reply closed the questions run. An explicit check rebinds it to recheck the grant.
     if (this.access.peek()) this.readGeneration.value++;
     else void binding.pages.refresh();

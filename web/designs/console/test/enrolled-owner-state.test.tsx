@@ -38,7 +38,7 @@ it("marks unreachable, back and sign-in needed in the heading's slot and moves n
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
-    () => owners.enableAwaiting(remote), owners.request, owner => { for (const notify of denials) notify(owner); }, () => "");
+    intent => owners.enableAwaiting(remote, intent), owners.request, owner => { for (const notify of denials) notify(owner); }, () => "");
   const t = translator("en");
   const host = document.body.appendChild(document.createElement("div"));
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node).endsWith(name));
@@ -96,6 +96,14 @@ it("marks unreachable, back and sign-in needed in the heading's slot and moves n
     expect(slot()?.dataset.ownerState).toBe("sign_in_needed");
     expect(host.textContent).not.toContain(t("owners.signIn"));
     expect(placed().slice(0, heading.length)).toEqual(heading);
+    expect(button(rows[0]!.excerpt)).toBeUndefined();
+    const requests = sent.length;
+    await act(async () => { toggle().click(); });
+    await act(async () => { toggle().click(); });
+    expect(sent).toHaveLength(requests);
+    await refresh("ok", () => !!answers.state.value?.loaded && !owners.signInNeeded.value);
+    expect(mark()).toBeUndefined();
+    expect(button(rows[0]!.excerpt)).toBeDefined();
   } finally {
     await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); });
     host.remove();
@@ -127,7 +135,7 @@ function watchedInbox(nextCursor: string | null = null) {
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
-    () => owners.enableAwaiting(remote), owners.request, () => {}, () => "");
+    intent => owners.enableAwaiting(remote, intent), owners.request, () => {}, () => "");
   const t = translator("en");
   const host = document.body.appendChild(document.createElement("div"));
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node).endsWith(name));

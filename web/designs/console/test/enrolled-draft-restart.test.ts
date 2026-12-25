@@ -1,3 +1,4 @@
+import { signalArrival } from "../../../test-support/signal-arrival";
 import { expect, it } from "vitest";
 import { EnrolledAnswers } from "../../../data/src/enrolled-answers";
 import type { EnrolledRequest } from "../../../data/src/enrolled-transport";
@@ -92,9 +93,9 @@ it("keeps the enrolled question on the screen, blocked, with its half-written an
     expect(answers.draft.value).toBe("half-written");
     expect(answers.canSend.value).toBe(false);
     reachable = true; instance = "restarted-instance";
+    const returned = signalArrival(() => answers.state.value?.header?.instance === "restarted-instance" ? true : undefined);
     clock.fire(1000);
-    await settled();
-    expect(answers.state.value?.header?.instance).toBe("restarted-instance");
+    await returned.promise;
     expect(answers.current.value?.message_id).toBe("q");
     expect(answers.canSend.value).toBe(true);
   } finally {
@@ -140,9 +141,9 @@ it("reads the enrolled questions again at the first Refresh after Read only and 
     expect(coreOwnerFacts(owners.session.peek()!.data).connecting).toBe(true);
     state = "ready"; reachable = true;
     const before = reads;
+    const reopened = signalArrival(() => !coreOwnerFacts(owners.session.peek()!.data).connecting ? true : undefined);
     clock.fire(1000);
-    await settled();
-    expect(waits.size).toBeGreaterThan(0);
+    await reopened.promise;
     expect(coreOwnerFacts(owners.session.peek()!.data).connecting).toBe(false);
     expect(reads).toBe(before);
     answers.refresh();

@@ -100,7 +100,7 @@ async function main(): Promise<void> {
   enrolledRequest.watchDenial = notify => { denials.add(notify); return () => denials.delete(notify); };
   const owners = standalone ? undefined : new OwnerSwitch(data.retainedBudget, enrolledRequest);
   const enrolledAnswers = owners && new EnrolledAnswers(() => owners.remote.value?.endpoint,
-    () => owners.session.value?.data, () => { const owner = owners.remote.peek(); if (owner) owners.enableAwaiting(owner); },
+    () => owners.session.value?.data, intent => { const owner = owners.remote.peek(); if (owner) owners.enableAwaiting(owner, intent); },
     owners.request, endpoint => { for (const deny of denials) deny(endpoint); },
     () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""));
   effect(() => { if (bridgeOpen(data)) void showAuthMode(); });
