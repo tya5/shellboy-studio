@@ -261,7 +261,10 @@ export class HumanInbox implements PendingAdapter {
 
   retryHandoff(): void { if (!this.closed && this.shown !== undefined) this.readQuestion(this.shown); }
 
-  /** The shown question as the rows list it, or by its own read when they do not. */
+  /**
+   * The shown question as the rows list it, or by its own read when they do not. A row of an unconfirmed cut shows the
+   * question unconfirmed, so a later page without it keeps the card while the question's own read runs (Studio issue 628).
+   */
   private showListed(items: readonly PendingItem[]): void {
     const id = this.shown, held = id === undefined ? undefined : this.held.get(id);
     if (!held) return;
@@ -269,7 +272,7 @@ export class HumanInbox implements PendingAdapter {
     if (!row) return this.readQuestion(id!);
     held.item = row;
     if (!this.actionsSig.peek().get(id!)?.waiting) this.stopRead(id!);
-    if (!this.pages.state.peek().stale) this.exactSig.value = { id: id!, item: row };
+    this.exactSig.value = this.pages.state.peek().stale ? { id: id!, item: row, unconfirmed: true, ...held.read && { reading: true } } : { id: id!, item: row };
   }
 
   private readHeld(): void { for (const id of [...this.held.keys()]) this.readQuestion(id); }
