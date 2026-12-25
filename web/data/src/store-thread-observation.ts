@@ -91,13 +91,14 @@ type SavedSettingsReceipt = { ownerEpoch: number; token: object; source: ThreadD
 
 export function qualifyObservedSettings(s: ObservationState, epoch: number, revision: number | undefined): ObservationState {
   const source = s.detail.value;
+  // A previous epoch can still supply display, but cannot qualify an action or outrank a fresh revision.
   const retained = s.savedSettings?.ownerEpoch === epoch ? s.savedSettings : undefined;
   const certified = !!source && s.detailEpoch === epoch && !s.detail.stale && revision !== undefined
     && Number.isSafeInteger(revision) && revision >= 0 && source.detail_revision === revision;
   // A committed answer can be newer than the certified read; an older read never replaces it.
   const savedSettingsCurrent = certified && !(retained && retained.source.detail_revision > revision);
   const savedSettings = savedSettingsCurrent && retained?.source !== source
-    ? { ownerEpoch: epoch, token: retained?.source.detail_revision === revision ? retained.token : {}, source: source as SavedSettingsReceipt["source"] } : retained;
+    ? { ownerEpoch: epoch, token: retained?.source.detail_revision === revision ? retained.token : {}, source: source as SavedSettingsReceipt["source"] } : s.savedSettings;
   return savedSettings === s.savedSettings && savedSettingsCurrent === s.savedSettingsCurrent ? s : { ...s, savedSettings, savedSettingsCurrent };
 }
 

@@ -1225,12 +1225,12 @@ export class ShellboyData {
     const captureSavedSettings = () => {
       const receipt = this.entryScope(e);
       const { savedSettings: saved, savedSettingsCurrent } = e.observation.value;
-      if (!saved || !saved.committed && !savedSettingsCurrent) return undefined;
+      if (!saved || saved.ownerEpoch !== receipt.ownerEpoch || !saved.committed && !savedSettingsCurrent) return undefined;
       const { detail_revision: revision, connection } = saved.source;
       const { token: qualified, committed } = saved;
       const isCurrent = () => {
         const state = e.observation.peek(), now = this.entryScope(e);
-        if (state.savedSettings?.token !== qualified) return false;
+        if (state.savedSettings?.token !== qualified || saved.ownerEpoch !== now.ownerEpoch) return false;
         if (!committed) return currentDetail(state, receipt, now, !closed) && state.detail.value?.detail_revision === revision
           && this.savedSettingsRevision(threadId) === revision;
         // The committed answer needs no re-read of its own. A pending hint's re-read is awaited as for a read
@@ -1757,6 +1757,10 @@ export class ShellboyData {
     // disqualifies old receipts and requires fresh counts.
     if (moved) {
       this.directoryEpoch = this.readQualificationEpoch;
+      for (const entry of this.entries.values()) {
+        const state = entry.observation.peek();
+        entry.publishDetail({ ...state, savedSettings: undefined, savedSettingsCurrent: false }, this.readQualificationEpoch);
+      }
       // Another data directory: no row is this one's. The IDs screens hold stay as demand, and the resync
       // after this reads their rows; clearing drops the holds, so select them again.
       this.retainedRows.clear();
