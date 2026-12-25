@@ -2,7 +2,7 @@ Shellboy Studio for Windows x64 (unsigned)
 See the release notes or candidate handoff for real-device check status.
 
 Extract the entire ZIP first. Keep the extracted files and folders together.
-In v0.9.1, open THIRD-PARTY-NOTICES.html at the extracted root for Studio
+Open THIRD-PARTY-NOTICES.html at the extracted root for Studio
 and links to the bundled Core and Services notices.
 The bundled service tools are on the PATH of Core when Studio starts it.
 Recipes are available through the studio-recipes Docs source when Studio

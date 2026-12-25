@@ -114,8 +114,7 @@ paths into a link or claim a remote read succeeded.
 
 ## Protocol compatibility
 
-Studio v0.9.1 pairs with Core v0.23.0 (IPC 85); its desktop packages
-include Services v0.5.1. For other versions, check the exact pairing in the
+Each Studio release names the Core and Services it pairs with in its
 [release notes](https://github.com/tya5/shellboy-studio/releases). There is no
 protocol downgrade or ownership alias. Never restart Core while it is running work or change its data to resolve a
 version mismatch without explicit approval.

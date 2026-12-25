@@ -812,10 +812,12 @@ sidebar's page or search still shows its title; counts are absent without a
 summary, and an inexact count is displayed with `+`.
 
 Show more appends the next page using its opaque cursor and keeps the earlier
-questions. List change and resync hints re-read the number of pages loaded, from
-the first page, and publish them together; the displayed rows stay until that
-read succeeds, so the selected question and its half-written answer survive a
-hint. A failed read keeps the rows and reports the error; only `cursor_expired`
+questions. Once the first page is accepted, the named units
+(`events.named_request_fence`) carry every change of a question, so a list hint
+reads nothing (Studio #620). A gap in those units reads again from the first
+page; the displayed rows stay until that read succeeds, so the selected question
+and its half-written answer survive it. A failed first page is read again by
+Retry or a new connection. A failed read keeps the rows and reports the error; only `cursor_expired`
 drops the continuation. At the retention bound Show more stops and the screen
 says so. A new owner value of the same data directory (other instance,
 same-instance restart, reconnect) ends the request in flight and revokes every
@@ -846,8 +848,8 @@ issue 602, decisions 8028744707 and 8028885890): HumanInbox holds a question's
 item and its running read by ID while it is on screen, being sent, or waiting
 after a reply, and one function starts the read. It runs when the question is
 not closed, no accepted row lists it, and it waits or is on screen without the
-current owner's confirmation; a running read is kept. Retry, coming back, a
-list hint, an owner change and a reply's partial page all call it. Pending: its
+current owner's confirmation; a running read is kept. Retry, coming back, an
+owner change and a reply's partial page all call it. Pending: its
 item is current and its wait ends, keeping the failure of the last press. Any
 other definite answer, or not found: the question closes with its draft, and on
 screen says it is unavailable. Any other failure keeps item, draft and wait; on
