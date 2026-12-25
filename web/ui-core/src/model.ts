@@ -254,9 +254,8 @@ export class AppModel {
   readonly retainedBodies: RetainedBodies;
   readonly ops: Operations;
   readonly threadActions = computed(() => new ThreadActions(this.ops, this.source.threadActionScope.value));
-  /** The bottom band's error slot, under the same owner scope as the Thread actions (Studio 635). */
-  readonly bandFeedback = computed(() => new BandFeedback(this.source.threadActionScope.value));
-  private reportClaim?: FeedbackClaim;
+  /** The page-owned error slot outlives same-directory Core replacement (Studio 641). */
+  readonly bandFeedback = signal(new BandFeedback());
   readonly pending: PendingAdapter;
   readonly enrolledAnswers?: EnrolledAnswers | undefined;
   private readonly emptyPanelReads: ThreadPanelReads;
@@ -659,6 +658,9 @@ export class AppModel {
       const values = localCopyValues(this.pageDrafts.all(), this.ownSends.value, this.pending.drafts?.value);
       untracked(() => mirror.sync(directory === undefined ? undefined : localCopyScope(directory), values));
     }));
+    this.disposers.push(effect(() => {
+      if (this.source.ownerConnection.value?.identity === "moved") this.bandFeedback.peek().reset();
+    }));
     let ownerConnection: number | undefined;
     this.disposers.push(effect(() => {
       this.source.owner.value; // Redraw held actions on disconnect as well as on connect.
@@ -985,6 +987,7 @@ export class AppModel {
   dispose(): void {
     // A page that ends is not the person clearing what they typed: its copy stays for the next page (#650).
     this.reloadCopy?.suspend();
+    this.bandFeedback.peek().reset();
     this.releaseOwnSends();
     this.config.leave();
     this.emptyPanelReads.close();
@@ -1026,7 +1029,10 @@ export class AppModel {
       const id = requestedOpen(this.selection.peek(), route);
       if (id && !this.activateThread(id)) return false;
       const next = applySelectionRoute(this.selection.peek(), route);
-      if (next.clearFocus) this.pendingSettingFocus.value = undefined;
+      if (next.clearFocus) {
+        this.pendingSettingFocus.value = undefined;
+        this.bandFeedback.peek().dismiss();
+      }
       this.pending.keepHandoff?.(route.view === "inbox" ? route.messageId : undefined);
       this.selection.value = next.state;
       return true;
@@ -1272,7 +1278,6 @@ export class AppModel {
     this.shellActivity.releaseOutputWatches();
     this.openToolGroups.value = new Set();
     this.toolStepChoices.value = new Map();
-    this.endReportFeedback();
     this.selection.value = settled.state;
     return true;
   }
@@ -1922,12 +1927,13 @@ export class AppModel {
   /** Explicit Thread retry reads the named Thread's current Run. */
   async retry(threadId: string): Promise<void> {
     const claim = this.claimReport();
+    const scope = this.source.threadActionScope.peek();
     const details = await this.ops.threadGet(this.source.threadContext(threadId));
     if (!details.ok) return claim.settle(this.failure("action.retry", details));
     if (isRefusal(recoveryFacts(details.value))) return claim.settle(this.t.value("recovery.agentFailure.refused"));
     const runId = details.value.run_id;
     if (runId === undefined) return claim.settle(this.t.value("action.retryNoRun"));
-    await this.retryRun(runId, claim);
+    await scope.admit(() => this.retryRun(runId, claim));
   }
 
   private async retryRun(runId: string, claim: FeedbackClaim): Promise<void> {
@@ -1940,13 +1946,13 @@ export class AppModel {
       && owner.info.instance_id === target.instance && owner.info.operation_epoch === target.epoch
       && this.connection.peek() === "connected" && this.source.coreManagement.peek() && this.source.rescue.peek() === null);
     if (!current()) return;
-    const claim = this.claimReport();
+    const claim = target ? undefined : this.claimReport();
     // Children follow their parent into Archive (Studio issue 587, rule 3).
     const result = await this.ops.threadArchive([threadId], { descendants: true }, undefined, target ? {
       selectedInstance: target.instance, canSend: current, onSent() {},
     } : undefined);
     if (!current()) return;
-    if (!target || result.ok) claim.settle(this.failure("action.archive", result));
+    claim?.settle(this.failure("action.archive", result));
     return result;
   }
 
@@ -1958,20 +1964,7 @@ export class AppModel {
     if (out.ok) this.openThread(out.value.thread_id);
   }
 
-  /**
-   * Stop, Interrupt, Retry, Archive, New and the shell actions claim the band when pressed. Their words do not name the
-   * Thread, so a route change or a Thread switch ends this claim; a claim of another operation is never touched (Studio 635).
-   */
-  private claimReport(): FeedbackClaim {
-    const claim = this.bandFeedback.peek().claim();
-    this.reportClaim = claim;
-    return claim;
-  }
-
-  endReportFeedback(): void {
-    this.reportClaim?.withdraw();
-    this.reportClaim = undefined;
-  }
+  private claimReport(): FeedbackClaim { return this.bandFeedback.peek().claim(); }
 
   private failure(action: "action.stop" | "action.interrupt" | "action.retry" | "action.archive" | "action.new" | "action.shellBackground" | "action.shellStop", out: { ok: true } | { ok: false; error: OpError }): string | undefined {
     return out.ok ? undefined : this.t.value("action.failed", { action: this.t.value(action), message: errorMessage(out.error) });

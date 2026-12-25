@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
 import { loadPrefs } from '../../../ui-core/src/prefs';
 import { BandFeedback } from '../../../ui-core/src/band-feedback';
-import { ThreadActionScope } from '../../../data/src/thread-action-scope';
 import type { DesignContext, Prefs } from '../../../ui-core/src';
 import { App } from '../screens/App';
 import { bandNotice } from '../screens/app-connection-state';
@@ -173,7 +172,7 @@ describe('an error replacing a status is announced', () => {
 describe('errors persist without a timer', () => {
   it('keeps a claimed error until dismissal or the next claim', () => {
     vi.useFakeTimers();
-    const band = new BandFeedback(new ThreadActionScope());
+    const band = new BandFeedback();
     band.claim().settle('Fixture error');
     vi.advanceTimersByTime(24 * 60 * 60 * 1000);
     expect(vi.getTimerCount()).toBe(0);
@@ -183,6 +182,43 @@ describe('errors persist without a timer', () => {
     band.claim().settle('Second error');
     band.dismiss();
     expect(band.feedback.value).toBeUndefined();
+  });
+
+  it('shows the newest arriving failure even across attempts of the same action', () => {
+    const band = new BandFeedback();
+    const older = band.claim(), newer = band.claim(), success = band.claim();
+    newer.settle('Newer attempt failed first');
+    success.settle(undefined);
+    expect(band.feedback.peek()).toBe('Newer attempt failed first');
+    older.settle('Older attempt failed last');
+    expect(band.feedback.peek()).toBe('Older attempt failed last');
+  });
+
+  it('clears and rejects old failures on a directory move, not replacement', async () => {
+    const f = await fixtureModel();
+    const { step, slot } = await mount(f);
+    const band = f.model.bandFeedback.peek(), late = band.claim();
+    await step(() => band.claim().settle('Current failure'));
+    const replacement = { state: 'connected', info: { protocol_version: 5, instance_id: 'replacement', capabilities: [] } } as const;
+    await step(() => f.t.push({ t: 'owner', event: 'restarted', owner: { ...replacement, info: { ...replacement.info, capabilities: [] } } }));
+    expect(f.data.ownerConnection.peek()?.identity).toBe('replaced');
+    expect(slot()[0]!.textContent).toContain('Current failure');
+    await step(() => f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: '0.0.1', data_dir: '/temp/owner-b', owner: { ...replacement, info: { ...replacement.info, capabilities: [] } } }));
+    expect(f.data.ownerConnection.peek()?.identity).toBe('moved');
+    await step(() => late.settle('Must not arrive in the new directory'));
+    expect(f.model.bandFeedback.peek()).toBe(band);
+    expect(band.feedback.peek()).toBeUndefined();
+  });
+
+  it('leaves Large Threads Archive failures to its review', async () => {
+    const { model, data } = await fixtureModel({ desktop: true });
+    try {
+      const band = model.bandFeedback.peek();
+      band.claim().settle('Existing band failure');
+      model.ops.threadArchive = vi.fn(async () => ({ ok: false, error: { kind: 'owner', code: 'invalid_state', message: 'Local refusal' } })) as never;
+      expect(await model.archive('lead', { instance: 'i1', epoch: 'epoch-1' })).toMatchObject({ ok: false, error: { message: 'Local refusal' } });
+      expect(band.feedback.peek()).toBe('Existing band failure');
+    } finally { model.dispose(); data.stop(); }
   });
 
   it('keeps an App action error in the band until dismissed, and a success shows no text', async () => {

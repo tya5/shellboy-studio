@@ -15,12 +15,11 @@ chosen by the single priority function `bandNotice` in `app-connection-state`:
 
 1. an action error: `AppModel.bandFeedback`, the one owner for every action
    (Thread menu, header, delete dialog, Stop, Interrupt, Retry, Archive, New,
-   shell actions), under the owner's Thread action scope. Each action claims the
-   slot when it starts, which clears it; only the latest claim may set it, so a
-   late result of an older claim is dropped, and a success publishes no text.
-   The error persists until the person dismisses it, the next claim, or an owner
-   change. `AppModel`'s own actions (Stop, Interrupt, Retry, Archive, New,
-   shell actions) also end their claim on a route change or a Thread switch. No timer retires it.
+   shell actions). An action that reports here clears the line when it starts;
+   the newest arriving failure replaces it. Success, previews, and actions with
+   their own error surface do not change it. Dismissal and navigation clear the
+   line; a directory move or page reload also retires old results. A reconnect
+   or new Core instance on the same data directory does not clear the line.
 2. the launcher setup warning (while connected),
 3. the desktop diagnostic,
 4. a newer release the person has not dismissed.

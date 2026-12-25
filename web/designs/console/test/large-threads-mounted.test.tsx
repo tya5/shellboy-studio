@@ -81,7 +81,7 @@ it("separates export receipts and opens an independent Delete review", async () 
     actions.reviewSelectedDelete(session, true);
     return true;
   } }, renderDelete: (row, close, returnFocus) => <ThreadDeleteDialog model={model} actions={actions}
-    target={{ threadIds: [row.thread_id], session: actions.selection.value.session, titleOf: () => row.title, closedFailure: () => { throw new Error("no closed failure"); } }}
+    target={{ threadIds: [row.thread_id], session: actions.selection.value.session, titleOf: () => row.title, claimClosedFailure: () => () => { throw new Error("no closed failure"); } }}
     getReturnFocusTarget={returnFocus} onClose={close} /> });
   try {
     view.paint();
@@ -335,7 +335,7 @@ it("keeps a reopened Delete review unavailable while the Delete sent before Clos
     },
     retire: () => { actions.closeSelection(actions.selection.peek().session); },
   }, renderDelete: (row, close, returnFocus) => <ThreadDeleteDialog model={model} actions={actions}
-    target={{ threadIds: [row.thread_id], session: actions.selection.value.session, titleOf: () => row.title, closedFailure: () => { throw new Error("no closed failure"); } }}
+    target={{ threadIds: [row.thread_id], session: actions.selection.value.session, titleOf: () => row.title, claimClosedFailure: () => () => { throw new Error("no closed failure"); } }}
     getReturnFocusTarget={returnFocus} onClose={close} /> });
   const openDelete = async () => {
     click(view.rowAction("largeThreads.delete"));
