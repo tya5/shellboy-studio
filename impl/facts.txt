@@ -1,0 +1,422 @@
+{
+ "01-general-effort-dark-1280-impl": {
+  "lines": [],
+  "busy": 8,
+  "names": [
+   "c / example-model",
+   "既定",
+   "low",
+   "medium",
+   "high",
+   "その他",
+   "en",
+   "ja"
+  ]
+ },
+ "01-general-effort-dark-390-impl": {
+  "lines": [],
+  "busy": 8,
+  "names": [
+   "c / example-model",
+   "既定",
+   "low",
+   "medium",
+   "high",
+   "その他",
+   "en",
+   "ja"
+  ]
+ },
+ "02-index-chooser-dark-1280-impl": {
+  "lines": [],
+  "busy": 3,
+  "names": [
+   "このスレッドの設定",
+   "オン",
+   "オフ"
+  ]
+ },
+ "02-index-chooser-dark-390-impl": {
+  "lines": [],
+  "busy": 3,
+  "names": [
+   "このスレッドの設定",
+   "オン",
+   "オフ"
+  ]
+ },
+ "03-storage-limits-dark-1280-impl": {
+  "lines": [],
+  "busy": 0,
+  "names": []
+ },
+ "03-storage-limits-dark-390-impl": {
+  "lines": [],
+  "busy": 0,
+  "names": []
+ },
+ "04-connection-detail-dark-1280-impl": {
+  "lines": [],
+  "busy": 12,
+  "names": [
+   "responses",
+   "chat_completions",
+   "anthropic_messages",
+   "確認",
+   "オン",
+   "オフ",
+   "継承",
+   "追加"
+  ]
+ },
+ "04-connection-detail-dark-390-impl": {
+  "lines": [],
+  "busy": 12,
+  "names": [
+   "responses",
+   "chat_completions",
+   "anthropic_messages",
+   "確認",
+   "オン",
+   "オフ",
+   "継承",
+   "追加"
+  ]
+ },
+ "05-instructions-dark-1280-impl": {
+  "lines": [],
+  "busy": 3,
+  "names": [
+   "指示を追加",
+   "回答は日本語で、結論から書く",
+   "style.md"
+  ]
+ },
+ "05-instructions-dark-390-impl": {
+  "lines": [],
+  "busy": 3,
+  "names": [
+   "指示を追加",
+   "回答は日本語で、結論から書く",
+   "style.md"
+  ]
+ }
+}{
+ "01-general-effort-light-1280-impl": {
+  "lines": [],
+  "busy": 8,
+  "names": [
+   "c / example-model",
+   "既定",
+   "low",
+   "medium",
+   "high",
+   "その他",
+   "en",
+   "ja"
+  ]
+ },
+ "01-general-effort-light-390-impl": {
+  "lines": [],
+  "busy": 8,
+  "names": [
+   "c / example-model",
+   "既定",
+   "low",
+   "medium",
+   "high",
+   "その他",
+   "en",
+   "ja"
+  ]
+ },
+ "02-index-chooser-light-1280-impl": {
+  "lines": [],
+  "busy": 3,
+  "names": [
+   "このスレッドの設定",
+   "オン",
+   "オフ"
+  ]
+ },
+ "02-index-chooser-light-390-impl": {
+  "lines": [],
+  "busy": 3,
+  "names": [
+   "このスレッドの設定",
+   "オン",
+   "オフ"
+  ]
+ },
+ "03-storage-limits-light-1280-impl": {
+  "lines": [],
+  "busy": 0,
+  "names": []
+ },
+ "03-storage-limits-light-390-impl": {
+  "lines": [],
+  "busy": 0,
+  "names": []
+ },
+ "04-connection-detail-light-1280-impl": {
+  "lines": [],
+  "busy": 12,
+  "names": [
+   "responses",
+   "chat_completions",
+   "anthropic_messages",
+   "確認",
+   "オン",
+   "オフ",
+   "継承",
+   "追加"
+  ]
+ },
+ "04-connection-detail-light-390-impl": {
+  "lines": [],
+  "busy": 12,
+  "names": [
+   "responses",
+   "chat_completions",
+   "anthropic_messages",
+   "確認",
+   "オン",
+   "オフ",
+   "継承",
+   "追加"
+  ]
+ },
+ "05-instructions-light-1280-impl": {
+  "lines": [],
+  "busy": 3,
+  "names": [
+   "指示を追加",
+   "回答は日本語で、結論から書く",
+   "style.md"
+  ]
+ },
+ "05-instructions-light-390-impl": {
+  "lines": [],
+  "busy": 3,
+  "names": [
+   "指示を追加",
+   "回答は日本語で、結論から書く",
+   "style.md"
+  ]
+ }
+}{
+ "01-general-effort-light-1280-impl": {
+  "lines": [
+   "読み込み中"
+  ],
+  "busy": 8,
+  "names": [
+   "c / example-model現在の操作が終わるまでお待ちください。",
+   "既定現在の操作が終わるまでお待ちください。",
+   "low現在の操作が終わるまでお待ちください。",
+   "medium現在の操作が終わるまでお待ちください。",
+   "high現在の操作が終わるまでお待ちください。",
+   "その他現在の操作が終わるまでお待ちください。",
+   "en現在の操作が終わるまでお待ちください。",
+   "ja現在の操作が終わるまでお待ちください。"
+  ]
+ },
+ "01-general-effort-light-390-impl": {
+  "lines": [
+   "読み込み中"
+  ],
+  "busy": 8,
+  "names": [
+   "c / example-model現在の操作が終わるまでお待ちください。",
+   "既定現在の操作が終わるまでお待ちください。",
+   "low現在の操作が終わるまでお待ちください。",
+   "medium現在の操作が終わるまでお待ちください。",
+   "high現在の操作が終わるまでお待ちください。",
+   "その他現在の操作が終わるまでお待ちください。",
+   "en現在の操作が終わるまでお待ちください。",
+   "ja現在の操作が終わるまでお待ちください。"
+  ]
+ }
+}{
+ "06-thread-settings-dark-1280-impl": {
+  "lines": [],
+  "busy": 11,
+  "names": [
+   "タイトルを変更",
+   "作業フォルダを変更",
+   "接続先を変更",
+   "モデルを変更",
+   "推論の強さ（任意）を変更",
+   "出力の最大トークン数を変更",
+   "自動要約の閾値（トークン）を変更",
+   "要約の後に残す割合を変更",
+   "要約の最大文字数を変更",
+   "キャンセル",
+   "保存"
+  ]
+ },
+ "06-thread-settings-dark-390-impl": {
+  "lines": [],
+  "busy": 11,
+  "names": [
+   "タイトルを変更",
+   "作業フォルダを変更",
+   "接続先を変更",
+   "モデルを変更",
+   "推論の強さ（任意）を変更",
+   "出力の最大トークン数を変更",
+   "自動要約の閾値（トークン）を変更",
+   "要約の後に残す割合を変更",
+   "要約の最大文字数を変更",
+   "キャンセル",
+   "保存"
+  ]
+ },
+ "07-studio-storage-delete-dark-1280-impl": {
+  "lines": [],
+  "busy": 1,
+  "names": [
+   "削除"
+  ]
+ },
+ "07-studio-storage-delete-dark-390-impl": {
+  "lines": [],
+  "busy": 1,
+  "names": [
+   "削除"
+  ]
+ },
+ "08-thread-trim-dark-1280-impl": {
+  "lines": [],
+  "busy": 1,
+  "names": [
+   "この範囲を解放"
+  ]
+ },
+ "08-thread-trim-dark-390-impl": {
+  "lines": [],
+  "busy": 1,
+  "names": [
+   "この範囲を解放"
+  ]
+ },
+ "09-setup-embeddings-dark-1280-impl": {
+  "lines": [],
+  "busy": 1,
+  "names": [
+   "埋め込みをオンにする保存中"
+  ]
+ },
+ "09-setup-embeddings-dark-390-impl": {
+  "lines": [],
+  "busy": 1,
+  "names": [
+   "埋め込みをオンにする保存中"
+  ]
+ },
+ "10-remote-owner-list-dark-1280-impl": {
+  "lines": [],
+  "busy": 1,
+  "names": [
+   "更新読み込み中"
+  ]
+ },
+ "10-remote-owner-list-dark-390-impl": {
+  "lines": [],
+  "busy": 1,
+  "names": [
+   "更新読み込み中"
+  ]
+ }
+}{
+ "06-thread-settings-light-1280-impl": {
+  "lines": [],
+  "busy": 11,
+  "names": [
+   "タイトルを変更",
+   "作業フォルダを変更",
+   "接続先を変更",
+   "モデルを変更",
+   "推論の強さ（任意）を変更",
+   "出力の最大トークン数を変更",
+   "自動要約の閾値（トークン）を変更",
+   "要約の後に残す割合を変更",
+   "要約の最大文字数を変更",
+   "キャンセル",
+   "保存"
+  ]
+ },
+ "06-thread-settings-light-390-impl": {
+  "lines": [],
+  "busy": 11,
+  "names": [
+   "タイトルを変更",
+   "作業フォルダを変更",
+   "接続先を変更",
+   "モデルを変更",
+   "推論の強さ（任意）を変更",
+   "出力の最大トークン数を変更",
+   "自動要約の閾値（トークン）を変更",
+   "要約の後に残す割合を変更",
+   "要約の最大文字数を変更",
+   "キャンセル",
+   "保存"
+  ]
+ },
+ "07-studio-storage-delete-light-1280-impl": {
+  "lines": [],
+  "busy": 1,
+  "names": [
+   "削除"
+  ]
+ },
+ "07-studio-storage-delete-light-390-impl": {
+  "lines": [],
+  "busy": 1,
+  "names": [
+   "削除"
+  ]
+ },
+ "08-thread-trim-light-1280-impl": {
+  "lines": [],
+  "busy": 1,
+  "names": [
+   "この範囲を解放"
+  ]
+ },
+ "08-thread-trim-light-390-impl": {
+  "lines": [],
+  "busy": 1,
+  "names": [
+   "この範囲を解放"
+  ]
+ },
+ "09-setup-embeddings-light-1280-impl": {
+  "lines": [],
+  "busy": 1,
+  "names": [
+   "埋め込みをオンにする保存中"
+  ]
+ },
+ "09-setup-embeddings-light-390-impl": {
+  "lines": [],
+  "busy": 1,
+  "names": [
+   "埋め込みをオンにする保存中"
+  ]
+ },
+ "10-remote-owner-list-light-1280-impl": {
+  "lines": [],
+  "busy": 1,
+  "names": [
+   "更新読み込み中"
+  ]
+ },
+ "10-remote-owner-list-light-390-impl": {
+  "lines": [],
+  "busy": 1,
+  "names": [
+   "更新読み込み中"
+  ]
+ }
+}
