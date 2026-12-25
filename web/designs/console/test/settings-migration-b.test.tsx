@@ -17,6 +17,8 @@ import { SettingsShareBinding, SettingsShareView } from "../screens/SettingsShar
 import { coreWorkState, transitionCoreSettings, type CoreSettingsFacts } from "../screens/core-settings-state";
 import { initShare, projectShare, transitionShare, type ShareFacts } from "../screens/settings-share-state";
 import { OverlayHost } from "../system/components/OverlayHost";
+import { BandFeedback } from "../../../ui-core/src/band-feedback";
+import { ThreadActionScope } from "../../../data/src/thread-action-scope";
 import { accessibleDescription, buttonAccessibleName } from "./fixtures/accessible-name";
 
 const t = translator("en");
@@ -382,7 +384,7 @@ it("applies the exact preview and sends the credential only from the confirmed k
   const credentialsSet = vi.fn<AppModel["ops"]["credentialsSet"]>(() => new Promise(resolve => { stored = resolve; }));
   let admit!: (result: Awaited<ReturnType<typeof applyChanges>>) => void;
   applyChanges.mockImplementation(() => new Promise(resolve => { admit = resolve; }));
-  draw(<SettingsShareBinding facts={() => currentFacts.value} applyChanges={applyChanges} ops={{ credentialsSet }} t={t} firstRun onStart={nothing} />);
+  draw(<SettingsShareBinding facts={() => currentFacts.value} applyChanges={applyChanges} ops={{ credentialsSet }} t={t} firstRun onStart={nothing} claim={() => new BandFeedback(new ThreadActionScope()).claim()} />);
   const picker = host.querySelector<HTMLInputElement>('input[type="file"]')!;
   const text = 'default_connection = "proxy"\ndefault_model = "chat"\n[connections.proxy]\napi = "responses"\nbase_url = "https://fixture.test/v1"';
   const file = new File([text], "team.toml");
@@ -411,6 +413,26 @@ it("applies the exact preview and sends the credential only from the confirmed k
   act(() => { currentFacts.value = { ...shareFacts("saved", profile, { proxy: "stored" }), saved: currentFacts.peek().saved }; });
   expect(host.querySelector('input[type="password"]')).toBeNull();
   expect(host.querySelector('a[href="#/conversation"]')?.textContent).toBe(t("share.start"));
+}));
+
+it("hands a refusal that arrives after the share form is gone to the band, in its own words (Studio 635)", () => mount(async (host, draw) => {
+  const band = new BandFeedback(new ThreadActionScope());
+  const applyChanges = vi.fn<AppModel["config"]["applyChanges"]>();
+  let refuse!: (result: Awaited<ReturnType<typeof applyChanges>>) => void;
+  applyChanges.mockImplementation(() => new Promise(resolve => { refuse = resolve; }));
+  draw(<SettingsShareBinding facts={() => shareFacts("fresh")} applyChanges={applyChanges} ops={{ credentialsSet: vi.fn() }} t={t} firstRun onStart={nothing} claim={() => band.claim()} />);
+  const picker = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const text = '[connections.proxy]\napi = "responses"\nbase_url = "https://fixture.test/v1"';
+  const file = new File([text], "team.toml");
+  const bytes = Promise.resolve(new TextEncoder().encode(text).buffer);
+  Object.defineProperty(file, "arrayBuffer", { value: () => bytes });
+  Object.defineProperty(picker, "files", { value: [file] });
+  await act(async () => { picker.dispatchEvent(new Event("change", { bubbles: true })); await bytes; });
+  click(button(host, t("share.apply")));
+  expect(applyChanges).toHaveBeenCalledOnce();
+  draw(null);
+  await act(async () => { refuse({ kind: "refused", error: { kind: "owner", code: "config_invalid", message: "Core is busy" } }); });
+  expect(band.feedback.value).toBe(t("action.failed", { action: t("share.title"), message: "Core is busy" }));
 }));
 
 it("applies refusals to the submitted scope, even when a new config regroups the preview", () => mount((host, draw) => {

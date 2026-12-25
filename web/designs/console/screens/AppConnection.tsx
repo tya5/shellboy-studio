@@ -75,7 +75,7 @@ export function AppConnectionFooter({ view: { status, refusal }, t, coreStatus, 
           <span>{connected ? t("conn.live") : guidance}</span>
           {setup(follow)}
           {status === "mismatch" && releaseNotes(follow)}
-          {fact ? <><span>{text}</span>{slotActions(close)}</> : null}
+          {fact ? <><span data-tone={fact.kind === "error" ? "bad" : undefined}>{text}</span>{slotActions(close)}</> : null}
         </div>
       </Popover>
       {sheet}

@@ -8,6 +8,7 @@ import type { StartupProgressRecord } from "../../../data/src/startup-progress";
 import { manualScheduler } from "../../../test-support/manual-scheduler";
 import { translator } from "../../../ui-core/src/i18n";
 import { AppConnectionFooter, AppStartupChrome } from "../screens/AppConnection";
+import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { isDatabaseStage, projectAppConnection, runQuit, transitionAppConnection, type AppConnectionFacts, type AppConnectionState } from "../screens/app-connection-state";
 import type { CallReply } from "../../../data/src/link";
 import { OverlayHost } from "../system/components/OverlayHost";
@@ -274,4 +275,19 @@ it("shows the band slot's text only on phone and keeps its actions in the status
   expect(details.querySelector("a[href$='/releases/tag/v9.9.9']")).not.toBeNull();
   act(() => details.querySelector<HTMLButtonElement>(`button[aria-label="${t("studio.updates.dismiss")}"]`)!.click());
   expect(dismiss).toHaveBeenCalledOnce();
+});
+
+it("makes the whole phone band one target, and the popover's failure line has the failure tone (Studio 635)", () => {
+  document.body.append(el);
+  act(() => render(<OverlayHost><AppConnectionFooter phone view={projectAppConnection({ wasConnected: true }, { ...desktop, connection: "connected" })} t={t}
+    band={{ fact: { kind: "error", text: "Fixture failure with a long reason" }, dismiss: vi.fn() }} /></OverlayHost>, el));
+  const footer = el.querySelector("footer")!;
+  const alert = footer.querySelector<HTMLElement>('[data-band-notice] [role="alert"]')!;
+  expect(alert.closest("button")).toBeNull();
+  const trigger = footer.querySelector<HTMLButtonElement>(".status-phone-trigger")!;
+  expect(buttonAccessibleName(trigger)).toBe(t("conn.connected"));
+  act(() => trigger.click());
+  const details = document.querySelector(".status-phone-details")!;
+  const line = [...details.querySelectorAll<HTMLElement>("span")].find(span => span.textContent === "Fixture failure with a long reason")!;
+  expect(line.dataset.tone).toBe("bad");
 });

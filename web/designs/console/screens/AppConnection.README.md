@@ -34,9 +34,13 @@ until the person closes it, even if the band fact changes underneath, and it
 never reopens on its own. The App binding (`appBandNotice` in App.tsx) supplies the facts and the
 dismiss/details bindings; the footer owns only layout and the sheet's open state.
 
-At phone width the slot shows the short text only, after the connection
-trigger. Its actions (release link, Dismiss, Startup details) and the full text
-live in the status popover (`status-phone-details`).
+At phone width the slot shows the short text only, at the end of the band. The
+whole band is one target (Studio 635): a tap on the mark or on the cut text opens
+the status popover (`status-phone-details`), which holds the full text and the
+slot's actions (release link, Dismiss, Startup details). An error's line there
+has the same failure tone as in the band. The slot stays outside the Button, so
+its alert or status is announced and the Button is named by the connection word
+only; the Button's hit area stretches over the band.
 
 At phone width the same App footer reserves one fixed-height touch line between
 route content (below the Conversation composer) and bottom navigation. The line
