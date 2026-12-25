@@ -2148,11 +2148,13 @@ describe("pinned set", () => {
     db.threads.inbox = summary("inbox", { title: "Needs a reply" });
     db.replies = [{ message_id: "duty", asked_by: "inbox", sender: { kind: "model", thread_id: "inbox" }, recipient: { kind: "name", name: "human" }, excerpt: "Question", created_at: "2026-01-01T00:00:00Z" }];
     const inbox = new HumanInbox(data);
+    inbox.observe();
     await settle(t, db);
     expect(data.threadRows.value.get("inbox")?.title).toBe("Needs a reply");
     expect(data.activePartial.value).toBe(false);
     db.replies = [];
-    t.push({ t: "changed", config_changed: false, thread_ids: [], list: false, index_changed: true });
+    // Retry reads the list again; a list hint no longer does (Studio issue 620).
+    inbox.retry();
     await settle(t, db);
     expect(inbox.items.value).toEqual([]);
     expect(data.threadRows.value.has("inbox")).toBe(false);
@@ -2276,24 +2278,20 @@ it("publishes a joined sidebar image without a list read and reconciles a lost s
   } finally { stop(); children.close(); list.close(); data.stop(); }
 });
 
-it("reconciles human and named requests even when Main admits the Thread image", async () => {
+// Human questions follow their named units, not the keyed change (Studio issue 620); named groups still read again on it.
+it("reconciles named requests even when Main admits the Thread image", async () => {
   const { data, t, db } = await setup({ capabilities: ["events.thread_summary"], flat: true });
   const row = summary("lead", { activity: "idle" });
   db.threads.lead = row;
-  db.replies = ["human", "reviewer"].map(name => ({
-    ...pendingReply(name, "lead", { kind: "name", name }, `Question for ${name}`),
-  }));
+  db.replies = [pendingReply("reviewer", "lead", { kind: "name", name: "reviewer" }, "Question for reviewer")];
   respondAsOwner(t, db);
   const baseline = t.request("thread.list", call => (call.args as { thread_ids?: string[] }).thread_ids?.includes("lead") === true);
   const sidebar = data.trackThreadList();
-  const human = new HumanInbox(data);
   const named = new NamedInbox(data);
   const closeNamed = named.observe();
-  const before = signalArrival(() => human.items.value.some(item => item.id === "human") &&
-    named.group("reviewer")?.state.value.items.some(item => item.message_id === "reviewer") ? true : undefined);
+  const before = signalArrival(() => named.group("reviewer")?.state.value.items.some(item => item.message_id === "reviewer") ? true : undefined);
   const sidebarUpdated = signalArrival(() => data.threadList.value.items[0]?.activity === "running" ? true : undefined);
-  const after = signalArrival(() => human.loaded.value && !human.items.value.length &&
-    named.group("reviewer")?.state.value.items[0]?.message_id === "next-review" ? true : undefined);
+  const after = signalArrival(() => named.group("reviewer")?.state.value.items[0]?.message_id === "next-review" ? true : undefined);
   try {
     t.ok((await baseline).id, { items: [row], change_cursor: activeCursor(1) });
     await before.promise;
@@ -2305,7 +2303,7 @@ it("reconciles human and named requests even when Main admits the Thread image",
       summaries: { from: activeCursor(1), to: activeCursor(2), changes: [{ seq: 2, thread_id: "lead", summary: { ...next, active: true } }] } });
     await Promise.all([sidebarUpdated.promise, after.promise]);
     expect(t.calls("thread.list").filter(indexBand("main"))).toEqual(mainReads);
-  } finally { before.dispose(); after.dispose(); sidebarUpdated.dispose(); closeNamed(); human.close(); sidebar.close(); data.stop(); }
+  } finally { before.dispose(); after.dispose(); sidebarUpdated.dispose(); closeNamed(); sidebar.close(); data.stop(); }
 });
 
 it("reconciles filtered membership when an image has the same truncated title", async () => {

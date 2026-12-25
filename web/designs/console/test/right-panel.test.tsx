@@ -226,16 +226,17 @@ it('keeps an emptied For you card unchanged while the human list re-reads (#530)
   const tab = [...f.host.querySelectorAll<HTMLButtonElement>('[role=tab]')]
    .find(button => button.getAttribute('aria-label')?.startsWith(t('panel.tab.decisions')))!;
   const forYou = () => namedRegion(f.host, t('panel.forYou'));
-  const hint = () => f.t.push({ t: 'changed', thread_ids: ['lead'], list: false, index_changed: true, config_changed: false });
+  // Retry reads the human list again; a list hint no longer does (Studio issue 620).
+  const reread = () => f.model.pending.retry?.();
   await act(async () => tab.click());
   await observePublication(f.host, () => !!forYou()?.textContent?.includes(own.excerpt));
   expect(f.model.pending.complete?.value).toBe(false);
   f.db.replies = f.db.replies.filter(row => row.message_id !== own.message_id);
-  await interact(hint);
+  await interact(reread);
   await observePublication(f.host, () => !!forYou() && !forYou()!.textContent?.includes(own.excerpt) && f.model.pending.loading?.value === false);
   const accepted = forYou()!.outerHTML;
   const held = f.t.request('message.list', call => (call.args as { to?: string }).to === 'human');
-  act(hint);
+  act(reread);
   const read = await held;
   await act(async () => {});
   expect(f.model.pending.loading?.value).toBe(true);
@@ -291,7 +292,8 @@ it.each(['pending', 'replied', 'different-recipient', 'retired', 'later-complete
   if (outcome === 'later-complete') {
    const refresh = () => {
     const next = f.t.request('message.list', call => (call.args as { to?: string } | undefined)?.to === 'human');
-    f.t.push({ t: 'changed', list: false, index_changed: true, config_changed: false, thread_ids: [] });
+    // Retry reads the human list again; a list hint no longer does (Studio issue 620).
+    f.model.pending.retry?.();
     return next;
    };
    const partial = await refresh();
