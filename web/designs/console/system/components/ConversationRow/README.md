@@ -92,14 +92,20 @@ lane keeps the character at one x in both states, and the phone side gutter is
 the Conversation's (12 px, `HelpChat/style.css`).
 
 **Held row.** Otherwise the whole row is one button to the right panel's Work tab, where
-each held message has its full text, state and Cancel. Text is the newest held
-message; the count sits directly before ›, exact when the Work read is
-complete and a lower bound otherwise. It is the held count of the Thread's one
-Work projection (`threadWork`), the same count as the Work tab's Pending rows and
-its badge; a retained complete read stays exact after a disconnect (#558). With a complete read and nothing held the
-row shows the neutral character, muted 「保留なし」 ("None pending") and 0. A held
-message has no History position until Core delivers it; it never appears in
-the conversation before its saved row does.
+each held message has its full text, state and Cancel. Normally the line shows the
+newest Work message and its state. A send pressed while the Thread was running
+or preparing uses the line for its own text, with no state word borrowed from
+Work; the count and opener still come from Work. A send pressed while idle stays
+in the conversation even if Core holds it. A textless matched History row is not
+a handoff: it shows the own text in the tail place or stays out of History if the
+footer owns the text. Canonical content takes over in the accepted update.
+
+The count sits directly before the chevron, exact when the Work read is complete
+and a lower bound otherwise. It is the held count of the Thread's one Work
+projection (`threadWork`), the same as the Work tab's Pending rows and badge; a
+retained complete read stays exact after a disconnect (#558). With a complete
+read, no own send and nothing held, the row shows the neutral character, muted
+"None pending" and 0.
 
 Do not mount another instance in an accepted row, add rows beside these two, or
 infer Thread activity from the window's content. The screen binding supplies the

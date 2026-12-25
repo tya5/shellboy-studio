@@ -37,7 +37,7 @@ interface Props<Group extends WorkGroup> {
   renderItem: (item: ConversationItem) => ComponentChildren;
   renderBefore?: (item: ConversationItem) => ComponentChildren;
   trailing?: ComponentChildren;
-  localRegion?: { readonly kind: "unqualified"; readonly tailRows: readonly PositionedOwnSendRow[]; readonly renderRow: (row: OwnSend | Extract<PositionedOwnSendRow, { kind: "live" }>) => ComponentChildren };
+  localRegion?: { readonly kind: "unqualified"; readonly tailRows: readonly PositionedOwnSendRow[]; readonly deferredInputs?: ReadonlyMap<string, OwnSend | undefined>; readonly renderRow: (row: OwnSend | Extract<PositionedOwnSendRow, { kind: "live" }>) => ComponentChildren };
   paintsBranchMark?: (item: ConversationItem) => boolean;
   isItemAbsent?: (item: ConversationItem) => boolean;
   isItemHidden?: (item: ConversationItem) => boolean;
@@ -96,6 +96,7 @@ export function ConversationItems<Group extends WorkGroup>({ items, toolSummarie
   }, [normalizedSequence, items]);
   const grouped = useMemo(() => new Map(normalizedGroups.map(group => [group.key, group])), [workGroups]);
   const tailRows = localRegion?.tailRows;
+  const deferredInputs = localRegion?.deferredInputs;
   const localByPosition = useMemo(() => {
     const positions = new Map<number, PositionedOwnSendRow[]>();
     for (const tail of tailRows ?? []) {
@@ -125,11 +126,18 @@ export function ConversationItems<Group extends WorkGroup>({ items, toolSummarie
       }
       const group = grouped.get(entry.groupKey);
       if (!group) { appendLocal(position, container); continue; }
+      // Matched deferred inputs are not Work items while Studio still owns their text.
+      const members = deferredInputs ? group.memberKeys.filter(key => !deferredInputs.has(key)) : group.memberKeys;
+      for (const key of group.memberKeys) {
+        const item = deferredInputs?.get(key) && indexed.byKey.get(key);
+        if (item) result.push({ key: `item:${key}`, item, container });
+      }
+      if (members.length !== group.memberKeys.length && !members.length) { appendLocal(position, container); continue; }
       const open = groupOpen?.get(group.key) ?? standalone;
-      const first = indexed.byKey.get(group.firstMemberKey);
+      const first = indexed.byKey.get(deferredInputs?.has(group.firstMemberKey) ? members[0]! : group.firstMemberKey);
       const headingIndex = result.length;
       result.push({ key: `heading:${group.key}`, group, container, item: first, heading: true });
-      if (open || standalone) for (const key of group.memberKeys) {
+      if (open || standalone) for (const key of members) {
         const item = indexed.byKey.get(key);
         if (item && isItemAbsent?.(item)) continue;
         result.push({ key: `item:${key}`, item, group, container, headingIndex });
@@ -137,7 +145,7 @@ export function ConversationItems<Group extends WorkGroup>({ items, toolSummarie
       appendLocal(position, container);
     }
     return result;
-  }, [indexed, normalizedSequence, grouped, groupOpen, localByPosition, standalone, isItemAbsent]);
+  }, [indexed, normalizedSequence, grouped, groupOpen, localByPosition, standalone, isItemAbsent, deferredInputs]);
   const acceptedCount = Math.max(items.length, savedById?.size ?? 0);
   const cut = useMemo<ViewportCut | undefined>(() => !viewport || !indexed ? undefined : ({
     keys: slots.map(slot => slot.key), scope: viewport.scope, measurementContext: viewport.measurementContext ?? viewport.scope,

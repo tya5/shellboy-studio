@@ -311,6 +311,17 @@ it("maps every send state through the one own-send projection, as Rescue's held 
   }
 });
 
+it.each([0, 1])("#642 own Pending text does not borrow a Work state word (%s Work rows)", count => {
+  const open = vi.fn();
+  act(() => render(<ConversationHeldView t={t} lang="en" work={workOf(count)} open={open} send={{ kind: "none" }} ownText="My full message" />, host));
+  const held = host.querySelector('[data-conversation-row="held"]')!;
+  expect(held.querySelector('[data-status-description]')?.textContent).toBe("My full message");
+  expect(held.querySelector('[data-state-word]')).toBeNull();
+  expect(held.querySelector('[data-count-slot]')?.textContent ?? held.textContent).toContain(String(count));
+  act(() => (held.querySelector('button') ?? held as HTMLElement).click());
+  expect(open).toHaveBeenCalledOnce();
+});
+
 it("renders the History fallback in the History viewport, never in the chrome (#547)", () => {
   for (const kind of ["loading", "unsupported"] as const) {
     act(() => render(<ConversationSurfaceView {...baseSurface} admitted historyFallback={<ConversationHistoryView t={t} history={{ kind }} />}

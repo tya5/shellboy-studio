@@ -269,9 +269,11 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
   return <ConversationItems items={planItems} savedById={savedById} groupOpen={groupOpen} sequence={sequence} workGroups={workGroups} paintsBranchMark={markOwner}
     isItemAbsent={item => {
       const planned = planByKey.get(item.key);
-      return planned?.membership === "empty-saved";
+      return planned?.membership === "empty-saved" || !!localRegion?.deferredInputs?.has(item.key) && !localRegion.deferredInputs.get(item.key);
     }} localRegion={localRegion} renderWorkGroup={renderWorkGroup} trailing={trailing}
     renderItem={item => {
+      const own = localRegion?.deferredInputs?.get(item.key);
+      if (own) return localRegion?.renderRow(own);
       if (item.source.kind === "attachment") return <SavedAttachmentImage model={model} snapshot={snapshot} attachment={item.source.attachmentId}
         siblings={savedById.get(item.source.nodeId ?? "")?.items?.flatMap(part => part.kind === "attachment" ? [part.attachment_id] : [])} />;
       const presentation = planByKey.get(item.key);
@@ -404,9 +406,15 @@ export function SavedWindowContent({ model, snapshot, openThreadSettings }: { mo
       if (current) { tailRows.push({ ...slot, row: current }); remaining.delete(current.operationId); }
     }
   }
+  const currentSends = model.ownSends.value;
+  const deferredInputs = new Map<string, import("../../../ui-core/src/model").OwnSend | undefined>();
+  for (const [key, operation] of acceptedPlan.localRegion.deferredInputs ?? []) {
+    if (currentSends.some(row => row.operationId === operation && row.state !== "returned")) deferredInputs.set(key, remaining.get(operation));
+    remaining.delete(operation);
+  }
   for (const row of remaining.values()) tailRows.push({ kind: "own", row, afterSequenceIndex: acceptedPlan.sequence.length - 1 });
   return <SavedConversationItems model={model} snapshot={snapshot} nodes={snapshot.rows} displayPlan={acceptedPlan}
-    localRegion={tailRows.length ? { kind: "unqualified", tailRows, renderRow: row => renderOwnSend(model, row, openThreadSettings) } : undefined}
+    localRegion={tailRows.length || deferredInputs.size ? { kind: "unqualified", tailRows, deferredInputs, renderRow: row => renderOwnSend(model, row, openThreadSettings) } : undefined}
     openThreadSettings={openThreadSettings} trailing={overflow} />;
 }
 

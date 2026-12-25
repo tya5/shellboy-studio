@@ -30,6 +30,7 @@ export interface OwnSendLocalRegion {
   readonly localRows: readonly OwnSend[];
   readonly retire: readonly OwnSend[];
   readonly tailRows: readonly PositionedOwnSendRow[];
+  readonly deferredInputs?: ReadonlyMap<string, string>;
 }
 
 interface PlacementIndex {
@@ -83,8 +84,18 @@ export function ownSendPresentation(cohort: readonly OwnSend[], rows: readonly H
   const tailRows: PositionedOwnSendRow[] = [];
   const byInput = new Map(localRows.filter(ownSendAtTail).flatMap(row => row.kind !== "files" ? [[row.operationId, row] as const] : []));
   const legacyPlaced = new Set<OwnSend>();
+  const deferredInputs = new Map<string, string>();
+  const deferredNodes = new Set(rows.filter(node => node.kind === "user" && node.items === null).map(node => node.node_id));
+  const replacements = new Set<OwnSend>();
+  for (const { key, source } of projection?.items ?? []) {
+    if (!source.nodeId || !deferredNodes.has(source.nodeId) || (source.kind !== "unavailable" && source.kind !== "unknown")) continue;
+    const row = localRows.find(row => !row.preparing && (row.messageId === source.nodeId || operations.get(source.nodeId!) === row.operationId));
+    if (!row) continue;
+    deferredInputs.set(key, row.operationId);
+    if (ownSendAtTail(row)) replacements.add(row);
+  }
   const placeOwn = (row: OwnSend, afterSequenceIndex: number) => {
-    if (legacyPlaced.has(row)) return;
+    if (legacyPlaced.has(row) || replacements.has(row)) return;
     legacyPlaced.add(row);
     tailRows.push({ kind: "own", row, afterSequenceIndex });
   };
@@ -103,7 +114,13 @@ export function ownSendPresentation(cohort: readonly OwnSend[], rows: readonly H
     if (own) placeOwn(own, last);
     tailRows.push({ ...row, afterSequenceIndex });
   }
-  for (const row of localRows) if (ownSendAtTail(row)) placeOwn(row, last);
+  for (const row of localRows) if (ownSendAtTail(row)) {
+    const position = placement?.outstanding_inputs?.find(input => input.client_operation_id === row.operationId)?.position;
+    const previous = position && rows.reduce((index, node, i) => (node.selection?.ordinal ?? Infinity) < position.ordinal ? i : index, -1);
+    const after = position && rows.some(node => (node.selection?.ordinal ?? -1) >= position.ordinal)
+      ? afterByPosition[previous ?? -1] ?? -1 : last;
+    placeOwn(row, after);
+  }
   return Object.freeze({ cohort: Object.freeze(cohort), localRows: Object.freeze(localRows),
-    retire: Object.freeze(retire), tailRows: Object.freeze(tailRows) });
+    retire: Object.freeze(retire), tailRows: Object.freeze(tailRows), ...(deferredInputs.size && { deferredInputs }) });
 }

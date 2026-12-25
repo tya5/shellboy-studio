@@ -11,7 +11,7 @@ import { expect, it, vi } from "vitest";
 import { Conversation } from "../screens/Conversation";
 import { ConversationComposer } from "../screens/ConversationComposer";
 import { RescueHeldRow } from "../screens/app-rescue";
-import { details, respondAsOwner } from "../../../data/test/harness";
+import { details, respondAsOwner, summary } from "../../../data/test/harness";
 import { fixtureModel, settle } from "../../../ui-core/test/fixture";
 
 const encodedPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP476DwHwAGAAJfNM1AwAAAAABJRU5ErkJggg==";
@@ -143,6 +143,47 @@ it("sends an image with no text through one draft submission (#525)", async () =
       draft: { text: "\ufffc", attachments: [{ id: "managed-1", position: 0 }] } } });
     expect(t.calls("message.send")).toHaveLength(0);
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
+});
+
+it("#642 retires an actual files-only send only when its attachment is in accepted History", async () => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, configure(db) {
+    db.threads.lead = summary("lead");
+    db.history.lead = [];
+  } });
+  const { model, data, t } = f;
+  transfers(f);
+  respondAsOwner(t, f.db, call => call.command !== "draft.submit");
+  const host = document.body.appendChild(document.createElement("div"));
+  const accepted = signalArrival(() => model.acceptedSends.value.find(row => row.messageId === "image-node"));
+  const readRevision = (revision:number) => signalArrival(() => model.longReader.value?.acceptedView.current.revision === revision ? true : undefined);
+  const deferred = readRevision(2), painted = readRevision(3);
+  try {
+    act(() => render(<ConversationComposer model={model} allowImages />, host));
+    act(() => pick(host, [png("only.png")]));
+    const pending = t.request("draft.submit", leadSubmit);
+    const commit = t.request("draft.image", call => (call.args as DraftUpload).action.type === "commit");
+    act(() => button(host, "Send").click());
+    const upload = await commit;
+    expect(model.ownSendTail("lead")).toEqual([]);
+    expect(model.ownSendPending("lead")).toBeUndefined();
+    t.ok(upload.id, {type:"committed",attachment:{id:"managed-1",path:"/core/managed/clipboard/managed-1.png"}});
+    const submit = await pending;
+    expect(submit).toMatchObject({args:{draft:{text:"\ufffc"}}});
+    t.ok(submit.id,{thread_id:"lead",message_id:"image-node"});
+    expect(await accepted.promise).toMatchObject({kind:"files",text:""});
+    const node = {node_id:"image-node",kind:"user",selection:{ordinal:0},provenance:{client_operation_id:submit.operation_id}};
+    f.db.historyRevisions.lead = 2;
+    f.db.history.lead = [{...node,items:null,items_unavailable_reason:"response_budget"}];
+    t.push({t:"changed",thread_ids:["lead"],config_changed:false,list:false});
+    await deferred.promise;
+    expect(model.acceptedSends.value).toHaveLength(1);
+    f.db.historyRevisions.lead = 3;
+    f.db.history.lead = [{...node,items:[{kind:"attachment",item_identity:"image-item",attachment_id:"managed-1"}]}];
+    t.push({t:"changed",thread_ids:["lead"],config_changed:false,list:false});
+    await painted.promise;
+    expect(model.longReader.value?.acceptedView.current.displayPlan?.entries).toEqual(expect.arrayContaining([expect.objectContaining({item:expect.objectContaining({source:expect.objectContaining({kind:"attachment",attachmentId:"managed-1"})})})]));
+    expect(model.acceptedSends.value).toEqual([]);
+  } finally {accepted.dispose(); deferred.dispose(); painted.dispose(); act(() => render(null,host)); host.remove(); model.dispose(); data.stop();}
 });
 
 it.each([
