@@ -11,7 +11,7 @@ import type { MenuEntry } from "./Menu";
  * thread.get); another row has only its summary and reads its Run when pressed. Retry is never offered after
  * a policy refusal, whether the projection already knows it or the read at press finds it.
  */
-export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "controls">, row: ThreadSummary, onDelete: (row: ThreadSummary, opener: HTMLElement | null) => void, actions: Pick<ThreadActions, "run" | "claimFeedback"> & { scope: Pick<ThreadActions["scope"], "admit"> }, opts?: { onEditTags?: (opener: HTMLElement | null) => void; onMove?: (opener: HTMLElement | null) => void }): MenuEntry[] {
+export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "controls" | "bandFeedback">, row: ThreadSummary, onDelete: (row: ThreadSummary, opener: HTMLElement | null) => void, actions: Pick<ThreadActions, "run"> & { scope: Pick<ThreadActions["scope"], "admit"> }, opts?: { onEditTags?: (opener: HTMLElement | null) => void; onMove?: (opener: HTMLElement | null) => void }): MenuEntry[] {
   const archived = row.archived_at !== undefined;
   const controls = (model.selectedId.value === row.thread_id ? model.controls.value : undefined) ?? threadControls({ threadId: row.thread_id, summary: row, ownerId: undefined });
   const refused = "reason" in controls.retry && controls.retry.reason === "recovery.continue";
@@ -19,12 +19,12 @@ export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "co
   // A success publishes nothing: the row, list or status shows the result (Studio 552).
   const feedback = (action: string, result: Result) => result.ok ? undefined : result.error?.message ?? model.t.value("action.failed", { action });
   const report = (action: string, work: (ops: Operations) => Promise<Result>) => {
-    const publish = actions.claimFeedback();
+    const publish = model.bandFeedback.peek().claim().settle;
     return actions.run(work, result => publish(feedback(action, result)));
   };
   const runAction = (verb: "stop" | "retry") => {
     const action = model.t.value(verb === "stop" ? "action.stop" : "action.retry");
-    const publish = actions.claimFeedback();
+    const publish = model.bandFeedback.peek().claim().settle;
     void actions.run(ops => ops.threadGet(ops.threadContext(row.thread_id)), details => {
       if (verb === "retry" && details.ok && isRefusal(recoveryFacts(details.value))) {
         publish(feedback(action, { ok: false, error: { message: model.t.value("recovery.agentFailure.refused") } }));

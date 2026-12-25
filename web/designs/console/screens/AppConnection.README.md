@@ -13,13 +13,14 @@ line high, and changes in place: a fact arriving or leaving never mounts or
 unmounts footer layout or anything above the column. It shows one fact at a time,
 chosen by the single priority function `bandNotice` in `app-connection-state`:
 
-1. an action error: `ThreadActions.feedback` (Thread menu, header, delete dialog)
-   before `AppModel.actionError` (Stop, Interrupt, Retry, Archive, New, shell
-   actions). It persists until the person dismisses it or it is replaced by the
-   next action's result from the same owner (a success clears it;
-   `ThreadActions` already clears it when it claims the next action), and is
-   cleared by the owner's existing scope or route reset. No timer retires it.
-   A success publishes no text.
+1. an action error: `AppModel.bandFeedback`, the one owner for every action
+   (Thread menu, header, delete dialog, Stop, Interrupt, Retry, Archive, New,
+   shell actions), under the owner's Thread action scope. Each action claims the
+   slot when it starts, which clears it; only the latest claim may set it, so a
+   late result of an older claim is dropped, and a success publishes no text.
+   The error persists until the person dismisses it, the next claim, or an owner
+   change. `AppModel`'s own actions (Stop, Interrupt, Retry, Archive, New,
+   shell actions) also end their claim on a route change or a Thread switch. No timer retires it.
 2. the launcher setup warning (while connected),
 3. the desktop diagnostic,
 4. a newer release the person has not dismissed.

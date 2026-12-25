@@ -7,7 +7,7 @@ import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
 import { loadPrefs } from '../../../ui-core/src/prefs';
-import { ThreadActions } from '../../../ui-core/src/branching';
+import { BandFeedback } from '../../../ui-core/src/band-feedback';
 import { ThreadActionScope } from '../../../data/src/thread-action-scope';
 import type { DesignContext, Prefs } from '../../../ui-core/src';
 import { App } from '../screens/App';
@@ -58,8 +58,7 @@ describe('header-to-view invariant and the always-present band slot', () => {
       ['release', () => f.t.push({ t: 'release_notice', state: { enabled: true, version: 'v9.9.9' } })],
       ['diagnostic', () => f.t.push({ t: 'launcher_diagnostic', message: 'Fixture diagnostic' })],
       ['setup', () => f.t.push({ t: 'launcher_state', state: launcher('Fixture setup warning') })],
-      ['thread error', () => f.model.threadActions.value.claimFeedback()('Fixture thread error')],
-      ['action error', () => { f.model.actionError.value = 'Fixture action error'; }],
+      ['action error', () => f.model.bandFeedback.value.claim().settle('Fixture action error')],
       ['open error', () => refuseOpen(f)],
       ['owner down', () => f.t.push({ t: 'owner', event: 'unreachable', owner: { state: 'unreachable' } })],
     ];
@@ -97,10 +96,9 @@ describe('header-to-view invariant and the always-present band slot', () => {
 
 describe('band slot priority', () => {
   it('orders action error > setup warning > desktop diagnostic > release', () => {
-    const all = { threadError: 'thread', actionError: 'action', setupWarning: 'setup', diagnostic: 'diag', release: 'v1' };
-    expect(bandNotice(all)).toEqual({ kind: 'error', text: 'thread', source: 'thread' });
-    expect(bandNotice({ ...all, threadError: undefined })).toEqual({ kind: 'error', text: 'action', source: 'model' });
-    expect(bandNotice({ ...all, threadError: undefined, actionError: undefined })).toEqual({ kind: 'setup', text: 'setup' });
+    const all = { actionError: 'action', setupWarning: 'setup', diagnostic: 'diag', release: 'v1' };
+    expect(bandNotice(all)).toEqual({ kind: 'error', text: 'action' });
+    expect(bandNotice({ ...all, actionError: undefined })).toEqual({ kind: 'setup', text: 'setup' });
     expect(bandNotice({ diagnostic: 'diag', release: 'v1' })).toEqual({ kind: 'diagnostic', text: 'diag' });
     expect(bandNotice({ release: 'v1' })).toEqual({ kind: 'release', version: 'v1' });
     expect(bandNotice({})).toBeUndefined();
@@ -120,11 +118,11 @@ describe('band slot priority', () => {
     expect(kind()).toBe('setup');
     await step(() => button(f.model.t.value('desktop.failure.details')).click());
     expect(document.querySelector('dialog[open]')?.textContent).toContain('Fixture setup warning');
-    await step(() => { f.model.actionError.value = 'Fixture action error'; });
+    await step(() => f.model.bandFeedback.value.claim().settle('Fixture action error'));
     expect(kind()).toBe('error');
     expect(slot()[0]!.textContent).toContain('Fixture action error');
     await step(() => button(f.model.t.value('conn.noticeDismiss')).click());
-    expect(f.model.actionError.value).toBeUndefined();
+    expect(f.model.bandFeedback.value.feedback.value).toBeUndefined();
     expect(kind()).toBe('setup');
     expect(host.querySelectorAll('footer.status')).toHaveLength(1);
   });
@@ -140,7 +138,7 @@ describe('the details sheet belongs to the person', () => {
     await step(() => button(f.model.t.value('desktop.failure.details')).click());
     const opened = sheet()!;
     expect(opened.textContent).toContain('Fixture setup warning');
-    await step(() => { f.model.actionError.value = 'Fixture action error'; });
+    await step(() => f.model.bandFeedback.value.claim().settle('Fixture action error'));
     expect(slot()[0]!.dataset.bandNotice).toBe('error');
     expect(sheet()).toBe(opened);
     expect(opened.textContent).toContain('Fixture setup warning');
@@ -164,7 +162,7 @@ describe('an error replacing a status is announced', () => {
     expect(release.getAttribute('role')).toBe('status');
     await step(() => f.t.push({ t: 'launcher_diagnostic', message: 'Fixture diagnostic' }));
     expect(textNode()).toBe(release);
-    await step(() => { f.model.actionError.value = 'Fixture action error'; });
+    await step(() => f.model.bandFeedback.value.claim().settle('Fixture action error'));
     const alert = textNode()!;
     expect(alert.getAttribute('role')).toBe('alert');
     expect(alert).not.toBe(release);
@@ -173,19 +171,18 @@ describe('an error replacing a status is announced', () => {
 });
 
 describe('errors persist without a timer', () => {
-  it('keeps a Thread action error until dismissal or the next action', () => {
+  it('keeps a claimed error until dismissal or the next claim', () => {
     vi.useFakeTimers();
-    const ops = {} as ConstructorParameters<typeof ThreadActions>[0];
-    const actions = new ThreadActions(ops, new ThreadActionScope());
-    actions.claimFeedback()('Fixture error');
+    const band = new BandFeedback(new ThreadActionScope());
+    band.claim().settle('Fixture error');
     vi.advanceTimersByTime(24 * 60 * 60 * 1000);
     expect(vi.getTimerCount()).toBe(0);
-    expect(actions.feedback.value).toBe('Fixture error');
-    actions.claimFeedback();
-    expect(actions.feedback.value).toBeUndefined();
-    actions.claimFeedback()('Second error');
-    actions.dismissFeedback();
-    expect(actions.feedback.value).toBeUndefined();
+    expect(band.feedback.value).toBe('Fixture error');
+    band.claim();
+    expect(band.feedback.value).toBeUndefined();
+    band.claim().settle('Second error');
+    band.dismiss();
+    expect(band.feedback.value).toBeUndefined();
   });
 
   it('keeps an App action error in the band until dismissed, and a success shows no text', async () => {
@@ -202,7 +199,7 @@ describe('errors persist without a timer', () => {
     expect(slot()[0]!.textContent).toContain('no such thread');
     outcome = { ok: true };
     await step(() => void f.model.archive('lead'));
-    expect(f.model.actionError.value).toBeUndefined();
+    expect(f.model.bandFeedback.value.feedback.value).toBeUndefined();
     expect(slot()[0]!.textContent).toBe('');
   });
 });

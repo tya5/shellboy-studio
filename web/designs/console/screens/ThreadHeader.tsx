@@ -20,8 +20,8 @@ import { running } from "../system/connection-status";
 
 type RenameAdmission = () => SavedSettingsAction | undefined;
 
-type HeaderModel = Pick<AppModel, "t" | "selectedRow" | "selectedId" | "controls"> & { data: Pick<AppModel["data"], "capabilities"> };
-type HeaderActions = Pick<ThreadActions, "run" | "claimFeedback"> & { scope: Pick<ThreadActions["scope"], "key" | "admit"> };
+type HeaderModel = Pick<AppModel, "t" | "selectedRow" | "selectedId" | "controls" | "bandFeedback"> & { data: Pick<AppModel["data"], "capabilities"> };
+type HeaderActions = Pick<ThreadActions, "run"> & { scope: Pick<ThreadActions["scope"], "key" | "admit"> };
 
 export function ThreadHeader({ model, trimModel, actions, fallback, settings, onSettings, onList, listButtonRef, phonePanelToggle, onDelete, onEditTags, onMove, renameRef }: {
   renameRef?: Ref<(admit: RenameAdmission) => void>; phonePanelToggle?: ComponentChildren; model: HeaderModel; trimModel?: AppModel; actions: HeaderActions; fallback: () => HTMLElement | null; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string, opener: HTMLElement | null) => void; onEditTags: (id: string, opener: HTMLElement | null) => void; onMove: (id: string, title: string | undefined, parent: string | undefined, opener: HTMLElement | null) => void;

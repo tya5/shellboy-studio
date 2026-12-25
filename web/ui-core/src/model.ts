@@ -47,6 +47,7 @@ import { pressFailureKey } from "./reply-failure";
 import { AppsModel } from "./apps";
 import { observeHistoryBranchMarks } from "./history-branch-marks";
 import { Branches, ThreadActions } from "./branching"
+import { BandFeedback, type FeedbackClaim } from "./band-feedback";
 import { CAPABILITY_CONFIG, ConfigEditor } from "./config";
 import { Insights } from "./insights";
 import { EmbeddingSetup } from "./embedding";
@@ -246,6 +247,9 @@ export class AppModel {
   readonly retainedBodies: RetainedBodies;
   readonly ops: Operations;
   readonly threadActions = computed(() => new ThreadActions(this.ops, this.source.threadActionScope.value));
+  /** The bottom band's error slot, under the same owner scope as the Thread actions (Studio 635). */
+  readonly bandFeedback = computed(() => new BandFeedback(this.source.threadActionScope.value));
+  private reportClaim?: FeedbackClaim;
   readonly pending: PendingAdapter;
   readonly enrolledAnswers?: EnrolledAnswers | undefined;
   private readonly emptyPanelReads: ThreadPanelReads;
@@ -368,8 +372,6 @@ export class AppModel {
   /** The receipt question in flight per connection and operation. */
   private readonly receiptQuestions = new Map<string, Promise<boolean>>();
   readonly threadOpenError = computed(() => this.selection.value.error);
-  /** The last action's error text; a success clears it, so the visible effect is the result (#552). */
-  readonly actionError: Signal<string | undefined> = signal(undefined);
   readonly storageConsult: AppRequests;
   private readonly appRequests: AppRequests;
   readonly appRequestState: AppRequests["view"];
@@ -1203,7 +1205,7 @@ export class AppModel {
     this.shellActivity.releaseOutputWatches();
     this.openToolGroups.value = new Set();
     this.toolStepChoices.value = new Map();
-    this.actionError.value = undefined;
+    this.endReportFeedback();
     this.selection.value = settled.state;
     return true;
   }
@@ -1755,11 +1757,13 @@ export class AppModel {
   }
 
   async stopModel(turnId: string): Promise<void> {
-    this.report("action.interrupt", await this.ops.turnInterrupt(turnId));
+    const claim = this.claimReport();
+    claim.settle(this.failure("action.interrupt", await this.ops.turnInterrupt(turnId)));
   }
 
   async stopRun(runId: string): Promise<void> {
-    this.report("action.stop", await this.ops.runStop(runId));
+    const claim = this.claimReport();
+    claim.settle(this.failure("action.stop", await this.ops.runStop(runId)));
   }
 
   /** A shell is shown as running, so its menu has its place (#603); `canActOnShell` decides whether it may act. */
@@ -1773,12 +1777,14 @@ export class AppModel {
 
   async backgroundShell(executionId: string): Promise<void> {
     if (!this.canActOnShell(executionId)) return;
-    this.report("action.shellBackground", await this.ops.shellBackground(executionId));
+    const claim = this.claimReport();
+    claim.settle(this.failure("action.shellBackground", await this.ops.shellBackground(executionId)));
   }
 
   async stopShell(executionId: string): Promise<void> {
     if (!this.canActOnShell(executionId)) return;
-    this.report("action.shellStop", await this.ops.shellStop(executionId));
+    const claim = this.claimReport();
+    claim.settle(this.failure("action.shellStop", await this.ops.shellStop(executionId)));
   }
 
   async stopRecovery(target: RecoveryRunTarget): Promise<void> {
@@ -1792,21 +1798,22 @@ export class AppModel {
 
   async retryRecovery(target: RecoveryRunTarget): Promise<void> {
     const retry = this.recovery.peek()?.retry;
-    if (retry && "target" in retry && sameRecoveryRun(retry.target, target)) await this.retryRun(target.runId);
+    if (retry && "target" in retry && sameRecoveryRun(retry.target, target)) await this.retryRun(target.runId, this.claimReport());
   }
 
   /** Explicit Thread retry reads the named Thread's current Run. */
   async retry(threadId: string): Promise<void> {
+    const claim = this.claimReport();
     const details = await this.ops.threadGet(this.source.threadContext(threadId));
-    if (!details.ok) return this.report("action.retry", details);
-    if (isRefusal(recoveryFacts(details.value))) { this.actionError.value = this.t.value("recovery.agentFailure.refused"); return; }
+    if (!details.ok) return claim.settle(this.failure("action.retry", details));
+    if (isRefusal(recoveryFacts(details.value))) return claim.settle(this.t.value("recovery.agentFailure.refused"));
     const runId = details.value.run_id;
-    if (runId === undefined) { this.actionError.value = this.t.value("action.retryNoRun"); return; }
-    await this.retryRun(runId);
+    if (runId === undefined) return claim.settle(this.t.value("action.retryNoRun"));
+    await this.retryRun(runId, claim);
   }
 
-  private async retryRun(runId: string): Promise<void> {
-    this.report("action.retry", await this.ops.runRetry(runId));
+  private async retryRun(runId: string, claim: FeedbackClaim): Promise<void> {
+    claim.settle(this.failure("action.retry", await this.ops.runRetry(runId)));
   }
 
   async archive(threadId: string, target?: { instance: string; epoch: string }): Promise<Outcome<ArchiveResult> | undefined> {
@@ -1815,23 +1822,40 @@ export class AppModel {
       && owner.info.instance_id === target.instance && owner.info.operation_epoch === target.epoch
       && this.connection.peek() === "connected" && this.source.coreManagement.peek() && this.source.rescue.peek() === null);
     if (!current()) return;
+    const claim = this.claimReport();
     // Children follow their parent into Archive (Studio issue 587, rule 3).
     const result = await this.ops.threadArchive([threadId], { descendants: true }, undefined, target ? {
       selectedInstance: target.instance, canSend: current, onSent() {},
     } : undefined);
     if (!current()) return;
-    if (!target || result.ok) this.report("action.archive", result);
+    if (!target || result.ok) claim.settle(this.failure("action.archive", result));
     return result;
   }
 
   async createThread(): Promise<void> {
     const cwd = this.details.value?.cwd;
+    const claim = this.claimReport();
     const out = await this.ops.threadCreate(cwd !== undefined ? { cwd } : {});
-    this.report("action.new", out);
+    claim.settle(this.failure("action.new", out));
     if (out.ok) this.openThread(out.value.thread_id);
   }
 
-  private report(action: "action.stop" | "action.interrupt" | "action.retry" | "action.archive" | "action.new" | "action.shellBackground" | "action.shellStop", out: { ok: true } | { ok: false; error: OpError }): void {
-    this.actionError.value = out.ok ? undefined : this.t.value("action.failed", { action: this.t.value(action), message: errorMessage(out.error) });
+  /**
+   * Stop, Interrupt, Retry, Archive, New and the shell actions claim the band when pressed. Their words do not name the
+   * Thread, so a route change or a Thread switch ends this claim; a claim of another operation is never touched (Studio 635).
+   */
+  private claimReport(): FeedbackClaim {
+    const claim = this.bandFeedback.peek().claim();
+    this.reportClaim = claim;
+    return claim;
+  }
+
+  endReportFeedback(): void {
+    this.reportClaim?.withdraw();
+    this.reportClaim = undefined;
+  }
+
+  private failure(action: "action.stop" | "action.interrupt" | "action.retry" | "action.archive" | "action.new" | "action.shellBackground" | "action.shellStop", out: { ok: true } | { ok: false; error: OpError }): string | undefined {
+    return out.ok ? undefined : this.t.value("action.failed", { action: this.t.value(action), message: errorMessage(out.error) });
   }
 }
