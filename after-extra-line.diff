@@ -1,0 +1,10 @@
+diff --git a/web/designs/console/system/layout.css b/web/designs/console/system/layout.css
+index 035df71b34..6dbdcbabce 100644
+--- a/web/designs/console/system/layout.css
++++ b/web/designs/console/system/layout.css
+@@ -336,4 +336,5 @@ html:has(dialog:modal){overflow:hidden}
+ .apps-toolbar{position:relative}
+ .apps-tab-actions{display:flex;flex:none;align-items:center;gap:var(--space-4);width:max-content}
+ .apps-toolbar-compact .apps-tab-actions{position:absolute;z-index:3;inset-inline-end:var(--space-16);inset-block-start:100%;background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);padding:var(--space-4);flex-direction:column;align-items:stretch}
++.apps-toolbar-compact .apps-tab-actions>.btn{inline-size:auto}
+ .apps-toolbar-compact .apps-tab-actions-closed{visibility:hidden;pointer-events:none}
