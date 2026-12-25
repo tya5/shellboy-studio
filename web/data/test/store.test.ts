@@ -1099,6 +1099,53 @@ describe("resync, restart and loss", () => {
     } finally { data.stop(); }
   });
 
+  it.each([false, true])("#642 retains the model while qualifying a new owner (committed=%s)", async (committed) => {
+    const { t, data, db } = await setup();
+    db.threads.a = summary("a", { detail_revision: 1 });
+    db.details.a = details("a", { detail_revision: 1, model: "first model" });
+    const h = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
+    let seen = () => {};
+    try {
+      await settle(t, db);
+      const initial = h.captureSavedSettings();
+      expect(initial?.isCurrent()).toBe(true);
+      if (committed) initial!.commit(details("a", { detail_revision: 2, model: "committed model" }));
+      const old = h.captureSavedSettings();
+      expect(old?.isCurrent()).toBe(true);
+      const prior = h.savedSettings.value;
+      const values: (string | undefined)[] = [];
+      seen = effect(() => { values.push(h.savedSettings.value?.model); });
+      const detail = t.request("thread.get", call => (call.args as { thread_id?: string }).thread_id === "a");
+      const row = t.request("thread.list", call => (call.args as { thread_ids?: string[] }).thread_ids?.join() === "a");
+      const owner = { state: "connected" as const, info: { protocol_version: 5, instance_id: "i2", capabilities: [] } };
+      t.push({ t: "owner", event: "restarted", owner });
+      expect(h.savedSettings.value).toBe(prior);
+      expect(old?.isCurrent()).toBe(false);
+      expect(h.captureSavedSettings()).toBeUndefined();
+      old!.commit(details("a", { detail_revision: 99, model: "late commit" }));
+      const detailAccepted = signalArrival(() => h.detail.value.value?.model === "new model" ? true : undefined);
+      try {
+        t.ok((await detail).id, details("a", { detail_revision: 0, model: "new model" }));
+        await detailAccepted.promise;
+      } finally { detailAccepted.dispose(); }
+      expect(h.savedSettings.value).toBe(prior);
+      expect(h.captureSavedSettings()).toBeUndefined();
+      const published = signalArrival(() => h.savedSettings.value?.model === "new model" ? true : undefined);
+      try {
+        t.ok((await row).id, { items: [summary("a", { detail_revision: 0 })] });
+        await published.promise;
+      } finally { published.dispose(); }
+      expect(values).toEqual([prior?.model, "new model"]);
+      expect(h.captureSavedSettings()?.isCurrent()).toBe(true);
+      expect(old?.isCurrent()).toBe(false);
+      t.drop(); t.open();
+      t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.1.0", data_dir: "/other",
+        owner: { ...owner, info: { ...owner.info, instance_id: "i3" } } });
+      expect(h.savedSettings.value).toBeUndefined();
+      expect(h.captureSavedSettings()).toBeUndefined();
+    } finally { seen(); h.close(); data.stop(); }
+  });
+
   it("owner unreachable keeps values but marks them stale; recovery re-reads", async () => {
     const { t, data, db } = await setup();
     db.details.a = details("a");

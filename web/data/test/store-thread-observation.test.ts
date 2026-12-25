@@ -53,6 +53,17 @@ describe("Thread observation transitions", () => {
     expect(qualifyObservedSettings(settleDetail(initial, scope, scope, missing)!.state, scope.ownerEpoch, 2).savedSettings).toBe(initial.savedSettings);
   });
 
+  it("keeps the displayed settings on a failed new-epoch read and ignores a late old-epoch read (#642)", () => {
+    const initial = qualifyObservedSettings(settleDetail(opened(), scope, scope, detail)!.state, scope.ownerEpoch, 0);
+    const successor = { ...scope, ownerEpoch: scope.ownerEpoch + 1 };
+    const reading = beginDetail(initial);
+    expect(settleDetail(reading, scope, successor, detail)).toBeUndefined();
+    const failed = settleDetail(reading, successor, successor, refusal)!.state;
+    const retained = qualifyObservedSettings(failed, successor.ownerEpoch, 0);
+    expect(retained.savedSettings).toBe(initial.savedSettings);
+    expect(retained.savedSettingsCurrent).toBe(false);
+  });
+
   it("cannot settle a successor's pending definition with the retired demand's success or refusal", () => {
     const observing = transitionObservation(opened(), "observeDefinitions");
     expect(definitionsNeeded(observing)).toEqual(["schedule", "service"]);
