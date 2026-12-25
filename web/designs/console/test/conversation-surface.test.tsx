@@ -4,7 +4,6 @@ import { ViewportPlanner, type ViewportCut } from "../../../ui-core/src/viewport
 import { screenData } from "./fixtures/screen-data";
 import { signal } from "@preact/signals-core";
 import { BandFeedback } from "../../../ui-core/src/band-feedback";
-import { ThreadActionScope } from "../../../data/src/thread-action-scope";
 import { render } from "preact";
 import { useReducer, useState } from "preact/hooks";
 import { act } from "preact/test-utils";
@@ -114,7 +113,7 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
     </>;
   }
   const headerModel: Parameters<typeof ThreadHeader>[0]["model"] = {
-    t: model.t, lang: model.lang, data: model.data, bandFeedback: signal(new BandFeedback(new ThreadActionScope())), selectedId: signal("lead"), controls: signal(threadControls({ threadId: "lead", summary: summary("lead", { title: "Lead" }), ownerId: undefined })),
+    t: model.t, lang: model.lang, data: model.data, bandFeedback: signal(new BandFeedback()), selectedId: signal("lead"), controls: signal(threadControls({ threadId: "lead", summary: summary("lead", { title: "Lead" }), ownerId: undefined })),
     selectedRow: signal({ summary: summary("lead", { title: "Lead" }), status: undefined, category: undefined, depth: 0, childCount: 0,
       parentTitle: undefined, attention: undefined, awaiting: undefined }),
   };

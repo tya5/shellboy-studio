@@ -86,7 +86,7 @@ export type BandNotice =
   | { kind: "diagnostic"; text: string }
   | { kind: "release"; version: string };
 export type BandNoticeFacts = {
-  /** AppModel.bandFeedback: the latest claimed action's error (Studio 635). */
+  /** AppModel.bandFeedback: the newest arriving action failure (Studio 641). */
   actionError?: string | undefined;
   setupWarning?: string | null | undefined;
   diagnostic?: string | null | undefined;

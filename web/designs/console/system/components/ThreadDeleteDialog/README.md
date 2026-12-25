@@ -18,6 +18,7 @@ confirmation, drawn held until the preview allows it; the heading's close icon a
 A refusal is the sheet's outcome, a bad Notice directly above the footer. The sheet draws nothing
 in the body while the first preview is read. Delete closes synchronously before starting the
 request. The request result updates only the notice and never moves focus.
+A preview read neither clears nor writes the page band.
 
 When a row is removed, the list that renders it owns focus recovery while it still
 holds a focus claim for that row. The claim is set on row focus and cleared when focus
@@ -42,7 +43,8 @@ Styles: none of its own; the WorkSheet sheet parts draw it.
 For a selected set (#36), one atomic request is sent from the same footer confirmation; while it
 runs that confirmation is `running`, Cancel keeps its word and stands `running` beside it, and the
 heading's close icon still closes the sheet (#640, replacing #635's "reads Close"). A failure that arrives once the sheet closed goes to its target's owner (the band for the
-sidebar selection, the Large Threads review's error there), and an accepted delete still removes
+sidebar selection, the Large Threads review's error there). The caller captures that reporter
+at confirmation; Large Threads does not claim the band. An accepted delete still removes
 its rows, whenever it arrives. It re-reads the exact set when its selection or saved owner targets
 change and never commits a refreshed preview automatically: the shown list stays until the next
 preview replaces it, and only that new preview can be confirmed (#640). Rows of Threads that left

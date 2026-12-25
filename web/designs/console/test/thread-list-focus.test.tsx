@@ -1,3 +1,4 @@
+import { domPublication } from "../../../test-support/dom-publication";
 // @vitest-environment happy-dom
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
@@ -28,8 +29,8 @@ function preview(threadCount: number, idsHash: string): PreviewResult {
   } };
 }
 
-async function mount(screen: Screen, capabilities?: string[], configure?: (db: Awaited<ReturnType<typeof fixtureModel>>["db"]) => void): Promise<Rig> {
-  const rig = await fixtureModel({ route: "conversation", threadId: "lead", capabilities, configure });
+async function mount(screen: Screen, capabilities?: string[], configure?: (db: Awaited<ReturnType<typeof fixtureModel>>["db"]) => void, desktop = false): Promise<Rig> {
+  const rig = await fixtureModel({ route: "conversation", threadId: "lead", capabilities, configure, desktop });
   const host = document.createElement("div");
   document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: "console", themes: [{ name: "light" }] }]));
@@ -205,6 +206,72 @@ describe("screen-owned thread-list focus", () => {
       expect(rig.model.ops.threadDelete).toHaveBeenCalledWith(idB, { thread_count: 22, ids_hash: "marker-B" });
     } finally { await unmount(rig); }
   });
+  it.each(["restart", "delete preview"])("keeps a closed Trim failure through %s", async order => {
+    const rig = await mount("sidebar", undefined, undefined, true);
+    const { t, model, db } = rig;
+    try {
+      const prune = (dry: boolean) => t.request("thread.prune", call => !!(call.args as { dry_run?: boolean }).dry_run === dry);
+      const previewCall = prune(true);
+      await act(async () => { model.openThreadTrim("lead", "i1", "epoch-1"); });
+      expect(t.calls("thread.prune")).toHaveLength(1);
+      const read = await previewCall;
+      db.answered.add(read.id);
+      await act(async () => { t.ok(read.id, { thread_id:"lead",before_node_id:null,dry_run:true,gc_job_id:null,
+        preview_marker:"a".repeat(64),releasable_payload_bytes:10,protected_source_nodes_kept:0,spill_retrieval_lost:false,
+        replacements:{summaries:1,spills:0},shared_replacements_kept:{summaries:0,spills:0},source_node_ids:["original"],
+        source_nodes:1,source_time_span:{first:"2026-01-01",last:"2026-01-02"} }); await settle(t,db); });
+      const trim = rig.host.querySelector<HTMLDialogElement>('dialog[open][role="alertdialog"]')!;
+      const button = (label: "thread.trimConfirm" | "common.close") => [...trim.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === model.t.peek()(label))!;
+      const announce = t.onCall;
+      t.onCall = call => {
+        announce?.(call);
+        if (call.command === "thread.prune") t.announce(call.id, "i1:trim");
+      };
+      const commit = prune(false);
+      await act(async () => { button("thread.trimConfirm").click(); });
+      expect(t.calls("thread.prune")).toHaveLength(2);
+      const sent = await commit;
+      await act(async () => { button("common.close").click(); });
+      expect(trim.open).toBe(false);
+      const slot = rig.host.querySelector("footer.status [data-band-notice]")!;
+      if (order === "delete preview") {
+        model.ops.threadDeletePreview = vi.fn(() => new Promise(() => {})) as never;
+        const dialog = await openDelete(rig, rowLinks(rig)[0]!);
+        expect(dialog.textContent).toContain("Loading");
+        const painted = domPublication(slot, () => slot.textContent?.includes("Trim refused after Close") === true);
+        try { await act(async () => { t.ownerError(sent.id, "invalid_state", "Trim refused after Close"); }); await painted.promise; }
+        finally { painted.dispose(); }
+        expect(slot.textContent).toContain("Trim refused after Close");
+      } else {
+        await act(async () => { t.drop(); });
+        const failure = model.bandFeedback.peek().feedback.peek();
+        expect(failure).toMatch(/Trim.*(?:confirm|connection)/i);
+        db.answered.add(read.id); db.answered.add(sent.id);
+        await act(async () => {
+          t.open();
+          t.push({ t:"hello", enrolled_owner:null, bridge_version:"0.0.1", desktop:true, core_management:true,
+            data_dir:"/temp/owner-a", owner:{ state:"connected", info:{protocol_version:5,instance_id:"i2",operation_epoch:"epoch-2",capabilities:["history.window","events.named_request_fence"]} } });
+          await settle(t,db);
+        });
+        expect(rig.data.ownerConnection.peek()?.identity).toBe("replaced");
+        expect(slot.textContent).toContain(failure);
+      }
+      expect(t.calls("thread.prune").filter(call => !(call.args as {dry_run?:boolean}).dry_run)).toHaveLength(1);
+    } finally { await unmount(rig); }
+  });
+
+  it("shows a Delete preview refusal in its sheet, without touching the band", async () => {
+    const rig = await mount("sidebar");
+    try {
+      const band = rig.model.bandFeedback.peek();
+      band.claim().settle("Earlier action failed");
+      rig.model.ops.threadDeletePreview = vi.fn(async () => ({ ok:false, error:{ message:"Preview refused" } })) as never;
+      const dialog = await openDelete(rig, rowLinks(rig)[0]!);
+      expect(dialog.querySelector('[role="alert"]')?.textContent).toBe("Preview refused");
+      expect(dialog.textContent).not.toContain("Loading");
+      expect(band.feedback.peek()).toBe("Earlier action failed");
+    } finally { await unmount(rig); }
+  });
   it("rejects a held single Delete preview after accepted owner replacement", async () => {
     const rig = await mount("sidebar");
     try {
@@ -297,12 +364,12 @@ describe("sidebar exact-set delete", () => {
     } finally { await unmount(rig); }
   });
 
-  it("discards an earlier Stop error once a newer bulk Delete is claimed", async () => {
+  it("shows an earlier Stop failure that arrives after a newer bulk Delete starts", async () => {
     const { rig, open, button, click } = await setup(true);
     try {
       rig.model.ops.threadGet = vi.fn(async () => ({ ok: true, value: { thread_id: "lead", run_id: "held-run" } })) as never;
       let finishStop!: () => void;
-      const stop = vi.fn(() => new Promise(resolve => { finishStop = () => resolve({ ok: false, error: { message: "stale Stop result" } }); }));
+      const stop = vi.fn(() => new Promise(resolve => { finishStop = () => resolve({ ok: false, error: { message: "late Stop failure" } }); }));
       rig.model.ops.runStop = stop as never;
       const lead = rowLinks(rig).find(link => threadIdOf(link) === "lead")!;
       await click(lead.closest('[data-thread-row]')!.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!);
@@ -315,24 +382,34 @@ describe("sidebar exact-set delete", () => {
       const slot = rig.host.querySelector("footer.status [data-band-notice]")!;
       expect(slot.textContent).toBe("");
       await act(async () => finishStop());
-      expect(slot.textContent).not.toContain("stale Stop result");
+      expect(slot.textContent).toContain("late Stop failure");
     } finally { await unmount(rig); }
   });
 
-  it("closes while the sent Delete runs, and its failure after close shows in the band (Studio 635)", async () => {
-    const { rig, open, button, refuse } = await setup();
+  it("shows a sent Delete refusal exactly once in the sidebar band after Close", async () => {
+    const { rig, open, button } = await setup();
+    const message = "Late selected Delete refusal";
+    const slot = () => rig.host.querySelector("footer.status [data-band-notice]")!;
     try {
       await open();
-      refuse("invalid_state");
+      const write = rig.t.request("thread.delete_set", () => true);
       await act(async () => { button("Delete selected Threads")!.click(); });
+      const sent = await write;
       expect(rig.t.calls("thread.delete_set")).toHaveLength(1);
       const close = button("Close")!;
       expect(close.getAttribute("aria-disabled")).toBeNull();
       expect(button("Cancel")).toBeUndefined();
       await act(async () => { close.click(); });
       expect(rig.host.querySelector("dialog[open][role=alertdialog]")).toBeNull();
-      await act(async () => { await settle(rig.t, rig.db); });
-      expect(rig.host.querySelector("footer.status [data-band-notice]")!.getAttribute("data-band-notice")).toBe("error");
+      expect(rig.host.textContent).not.toContain(message);
+      const painted = domPublication(rig.host, () => slot().textContent?.includes(message) === true);
+      try {
+        await act(async () => { rig.t.ownerError(sent.id, "invalid_state", message); });
+        await painted.promise;
+      } finally { painted.dispose(); }
+      expect(slot().getAttribute("data-band-notice")).toBe("error");
+      expect(rig.host.textContent!.split(message)).toHaveLength(2);
+      expect(rig.host.querySelector("dialog[open][role=alertdialog]")).toBeNull();
       expect(rig.db.threads).toHaveProperty("lead");
     } finally { await unmount(rig); }
   });
