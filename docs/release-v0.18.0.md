@@ -14,7 +14,7 @@ Changes since Studio v0.17.0.
 
 - While the page stays open, the composer keeps what you typed, the images you attached and the path you chose when Core restarts.
 - You can keep typing while a plain-text message is sending.
-- From the moment you press Send, your message stays visible until its saved row takes its place, even if Core restarts in the meantime.
+- From the moment you press Send, your message stays visible while Studio waits for the result, even if Core restarts. If the message is saved, the saved row takes its place. If Core refuses it, the text goes back into the composer, or the row says “Not sent” and offers “Send again” and “Discard”.
 - After reconnecting, Studio checks unconfirmed messages, including messages with attachments. If Studio still cannot confirm a message, use “Check outcome” on its row to check again without resending. You can still send in another Thread unless Studio has no room to hold another message.
 - The conversation now shows supported image files attached by a model if the files are still on disk. A paired phone can show them if it has permission to view files. Windows image paths with underscores now work in Markdown.
 - Branch marks no longer disappear for a moment and come back when the page redraws.
@@ -85,7 +85,7 @@ Studio v0.17.0 からの変更点です。
 
 - ページを開いたままなら、Core が再起動しても、入力欄に書いた文、添付した画像、選んだパスは残ります。
 - テキストだけのメッセージを送信している間も、入力を続けられます。
-- 「送信」を押してから保存済みの行に切り替わるまで、メッセージは表示されたままです。途中で Core が再起動しても消えません。
+- 「送信」を押してから結果がわかるまで、途中で Core が再起動しても、メッセージは表示されたままです。保存されると、保存済みの行に切り替わります。Core が受け付けなかった場合は、文が入力欄に戻るか、その行に「送信できませんでした」と表示され、「もう一度送る」と「破棄」が出ます。
 - 再接続後、Studio は添付の有無にかかわらず、未確認のメッセージの送信結果を調べます。それでも結果がわからなければ、その行の「結果を確認」で、送り直さずに再確認できます。Studio にもう 1 件のメッセージを保持する空きがあれば、別のスレッドでも送信できます。
 - モデルが添付した画像ファイルは、対応する形式でディスクに残っていれば、会話に表示します。ペアリングしたスマートフォンでも、ファイルを表示する権限があれば見ることができます。アンダースコアを含む Windows の画像パスを Markdown で使えるようになりました。
 - 枝分かれの印が、ページを描き直したときに一瞬消えて戻ることはなくなりました。
