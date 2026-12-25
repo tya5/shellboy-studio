@@ -7,6 +7,8 @@
 Changes since Studio v0.17.0.
 
 - Update Core, Services and Studio together. The desktop package includes all three. If you install them separately, pair Studio v0.18.0 with Core CORE_VERSION and Services SERVICES_VERSION. Core v0.30.x does not connect.
+- After the update, reload every open Studio tab. A tab that was open before the update cannot show saved images.
+- If another Studio is enrolled, update both. Before you update, settle any answer that is still unconfirmed with “Check outcome”. Between the old and new versions, “Check outcome” does not work.
 
 ### Conversation
 
@@ -73,6 +75,8 @@ CLI archives and desktop bundles include the [third-party notices](https://githu
 Studio v0.17.0 からの変更点です。
 
 - Core、Services、Studio は一緒に更新してください。デスクトップ版には 3 つとも含まれています。個別にインストールする場合は、Studio v0.18.0 を Core CORE_VERSION と Services SERVICES_VERSION と組み合わせてください。Core v0.30.x には接続できません。
+- 更新したら、開いている Studio のタブをすべて読み込み直してください。更新前から開いていたタブは、保存した画像を表示できません。
+- ほかの Studio を登録している場合は、両方を更新してください。更新の前に、結果が未確認の回答は「結果を確認」で決着させてください。古い版と新しい版の間では、「結果を確認」が使えません。
 
 ### 会話
 
