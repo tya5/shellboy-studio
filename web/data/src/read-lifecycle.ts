@@ -50,7 +50,7 @@ type ImageOffer<C> = { type: "offer-summary-image"; prepare: (value: C) => Image
 type Event<C> =
   | { type: "demand"; request: Request<C>; replace?: boolean; newScope?: boolean; keep?: boolean; available?: boolean; warm?: boolean }
   | { type: "reply"; demand: Demand<C>; result: ReadResult<C> }
-  | { type: "cancel"; unavailable?: boolean }
+  | { type: "cancel"; unavailable?: boolean; unconfirm?: boolean }
   /** `keep`: an owner-wide display run keeps its cut, unconfirmed, over a replaced instance (Studio issue 590). */
   | { type: "ready"; request?: Request<C>; replaced?: boolean; keep?: boolean }
   | { type: "cool"; request?: Request<C> }
@@ -162,6 +162,7 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
     }
     case "cancel":
       detach();
+      if (event.unconfirm && next.cut && !next.cut.unconfirmed) keep(next.cut);
       if (event.unavailable && next.mode.readiness === "ready") update({ mode: stepMode(next.mode, "lost") });
       break;
     case "ready":

@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { WatchClock } from "../../../test-support/enrolled-watch";
+
 // Studio issue 609: the Awaiting section of an enrolled Studio stands below the Thread tools, so its arrival with the
 // first hello moves nothing already drawn. A layout that omits it gets it after the tools; an authored place is kept.
 import "@preact/signals";
@@ -18,7 +20,7 @@ import defaultLayout from "../layout/default.json";
 
 it("keeps the Thread tools and everything above them in place when the first hello brings the Awaiting section", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true, unopened: true });
-  const owners = new OwnerSwitch(f.data.retainedBudget, async path => path === "changes" ? new Promise(() => {}) : undefined);
+  const owners = new OwnerSwitch(f.data.retainedBudget, async path => path === "changes" ? new Promise(() => {}) : undefined, new WatchClock());
   const stop = followEnrolledOwner(f.data, owners);
   const context: DesignContext = { model: f.model, owners, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, submitToken: async () => false, updatePrefs() {} };
   const host = document.body.appendChild(document.createElement("div"));

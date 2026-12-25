@@ -3,6 +3,7 @@ import { EnrolledAnswers } from "../../../data/src/enrolled-answers";
 import type { EnrolledRequest } from "../../../data/src/enrolled-transport";
 import { RetainedBudget } from "../../../data/src/retained-budget";
 import { flush } from "../../../data/test/harness";
+import { WatchClock, watchBaseline } from "../../../test-support/enrolled-watch";
 import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { coreOwnerFacts } from "../../../ui-core/src/owner-connection";
 
@@ -21,7 +22,7 @@ it("keeps an enrolled half-written answer over a remote Core restart while the q
     return new Promise(resolve => signal?.addEventListener("abort", () => resolve(undefined), { once: true }));
   };
   request.watchDenial = () => () => {};
-  const owners = new OwnerSwitch(new RetainedBudget(), request);
+  const owners = new OwnerSwitch(new RetainedBudget(), watchBaseline(endpoint, request), new WatchClock());
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
@@ -63,6 +64,7 @@ it("keeps an enrolled half-written answer over a remote Core restart while the q
 it("keeps the enrolled question on the screen, blocked, with its half-written answer when the remote's change wait fails", async () => {
   const endpoint = "https://remote.example";
   const question = { thread_id: "remote-thread", message_id: "q", excerpt: "Question from remote", text_answer: true };
+  const clock = new WatchClock();
   let reachable = true, instance = "first-instance";
   const waits = new Set<(value: unknown) => void>();
   const request: EnrolledRequest = async (path, _body, signal) => {
@@ -71,7 +73,7 @@ it("keeps the enrolled question on the screen, blocked, with its half-written an
     return new Promise(resolve => { waits.add(resolve); signal?.addEventListener("abort", () => resolve(undefined), { once: true }); });
   };
   request.watchDenial = () => () => {};
-  const owners = new OwnerSwitch(new RetainedBudget(), request);
+  const owners = new OwnerSwitch(new RetainedBudget(), watchBaseline(endpoint, request), clock);
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
@@ -90,7 +92,7 @@ it("keeps the enrolled question on the screen, blocked, with its half-written an
     expect(answers.draft.value).toBe("half-written");
     expect(answers.canSend.value).toBe(false);
     reachable = true; instance = "restarted-instance";
-    answers.refresh();
+    clock.fire(1000);
     await settled();
     expect(answers.state.value?.header?.instance).toBe("restarted-instance");
     expect(answers.current.value?.message_id).toBe("q");
@@ -118,14 +120,13 @@ it("reads the enrolled questions again at the first Refresh after Read only and 
     return new Promise(resolve => { waits.add(resolve); signal?.addEventListener("abort", () => resolve(undefined), { once: true }); });
   };
   request.watchDenial = () => () => {};
-  const owners = new OwnerSwitch(new RetainedBudget(), request);
+  const clock = new WatchClock();
+  const owners = new OwnerSwitch(new RetainedBudget(), watchBaseline(endpoint, request), clock);
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
     () => owners.enableAwaiting(remote), request, () => {}, () => "nonce");
   const stop = answers.observe();
-  // The App's awaiting list keeps the remote link's change wait, as the sidebar does.
-  const awaiting = owners.session.peek()!.data.trackAwaitingHuman();
   const settled = async () => { for (let i = 0; i < 20; i++) await flush(); };
   try {
     await settled();
@@ -139,13 +140,17 @@ it("reads the enrolled questions again at the first Refresh after Read only and 
     expect(coreOwnerFacts(owners.session.peek()!.data).connecting).toBe(true);
     state = "ready"; reachable = true;
     const before = reads;
+    clock.fire(1000);
+    await settled();
+    expect(waits.size).toBeGreaterThan(0);
+    expect(coreOwnerFacts(owners.session.peek()!.data).connecting).toBe(false);
+    expect(reads).toBe(before);
     answers.refresh();
     await settled();
     expect(reads).toBeGreaterThan(before);
     expect(answers.permission.value).toBeUndefined();
     expect(answers.state.value?.items.map(row => row.message_id)).toEqual(["q"]);
   } finally {
-    awaiting.close();
     stop();
     owners.session.peek()?.data.retireReadOwner();
   }
@@ -168,7 +173,7 @@ function enrolled() {
     else signal?.addEventListener("abort", () => resolve(undefined), { once: true });
   });
   request.watchDenial = () => () => {};
-  const owners = new OwnerSwitch(new RetainedBudget(), request);
+  const owners = new OwnerSwitch(new RetainedBudget(), watchBaseline(endpoint, request), new WatchClock());
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const model = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,

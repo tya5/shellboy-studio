@@ -60,6 +60,42 @@ interface BrowserGlobals {
 }
 const g = globalThis as unknown as BrowserGlobals;
 
+const browserTimers: TimerApi = { set: (fn, ms) => g.setTimeout?.(fn, ms), clear: h => g.clearTimeout?.(h) };
+
+export class Reconnect {
+  private pending?: { handle?: unknown };
+  private delay: number;
+
+  constructor(readonly timers: TimerApi = browserTimers,
+    private readonly bounds = { initialMs: 1000, maxMs: 10000 }) {
+    this.delay = bounds.initialMs;
+  }
+
+  cancel(): void {
+    const pending = this.pending;
+    this.pending = undefined;
+    if (pending) this.timers.clear(pending.handle);
+  }
+
+  reset(): void {
+    this.cancel();
+    this.delay = this.bounds.initialMs;
+  }
+
+  schedule(attempt: () => void): void {
+    if (this.pending) return;
+    const ticket: { handle?: unknown } = {};
+    this.pending = ticket;
+    const wait = this.delay;
+    this.delay = Math.min(wait * 2, this.bounds.maxMs);
+    ticket.handle = this.timers.set(() => {
+      if (this.pending !== ticket) return;
+      this.pending = undefined;
+      attempt();
+    }, wait);
+  }
+}
+
 /** `ws(s)://<host>/ws` for the page that served the app. Browser-only helper. */
 export function defaultBridgeUrl(): string {
   if (!g.location) throw new Error("no location: pass an explicit bridge url");
@@ -69,21 +105,17 @@ export function defaultBridgeUrl(): string {
 export class WebSocketTransport implements Transport {
   private handlers: TransportHandlers | undefined;
   private socket: SocketLike | undefined;
-  private timer: unknown;
-  private delay: number;
+  private readonly reconnect: Reconnect;
   private stopped = false;
-  private readonly opts: Required<Pick<WebSocketTransportOptions, "backoff">> &
-    WebSocketTransportOptions;
-
-  constructor(options: WebSocketTransportOptions) {
-    this.opts = { backoff: { initialMs: 1000, maxMs: 10000 }, ...options };
-    this.delay = this.opts.backoff.initialMs;
+  constructor(private readonly opts: WebSocketTransportOptions) {
+    this.reconnect = new Reconnect(opts.timers, opts.backoff);
   }
 
   start(handlers: TransportHandlers): void {
     if (this.handlers) throw new Error("transport already started");
     this.handlers = handlers;
     this.stopped = false;
+    this.reconnect.reset();
     this.connect();
   }
 
@@ -95,8 +127,7 @@ export class WebSocketTransport implements Transport {
 
   stop(): void {
     this.stopped = true;
-    this.timers().clear(this.timer);
-    this.timer = undefined;
+    this.reconnect.reset();
     const socket = this.socket;
     this.socket = undefined;
     if (socket) {
@@ -105,15 +136,6 @@ export class WebSocketTransport implements Transport {
       this.handlers?.onClose();
     }
     this.handlers = undefined;
-  }
-
-  private timers(): TimerApi {
-    return (
-      this.opts.timers ?? {
-        set: (fn, ms) => g.setTimeout?.(fn, ms),
-        clear: (h) => g.clearTimeout?.(h),
-      }
-    );
   }
 
   private connect(): void {
@@ -128,7 +150,7 @@ export class WebSocketTransport implements Transport {
     this.socket = socket;
     socket.onopen = () => {
       if (this.stopped || this.socket !== socket) return;
-      this.delay = this.opts.backoff.initialMs;
+      this.reconnect.reset();
       this.handlers?.onOpen();
     };
     let quarantined = false;
@@ -163,12 +185,9 @@ export class WebSocketTransport implements Transport {
         this.handlers?.onClose();
       } finally {
         if (!this.stopped && this.socket === undefined) {
-          const wait = this.delay;
-          this.delay = Math.min(this.delay * 2, this.opts.backoff.maxMs);
-          this.timer = this.timers().set(() => {
-            this.timer = undefined;
+          this.reconnect.schedule(() => {
             if (!this.stopped && this.socket === undefined) this.connect();
-          }, wait);
+          });
         }
       }
     };

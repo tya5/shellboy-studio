@@ -1,7 +1,10 @@
 import { expect, test } from "vitest";
 import { RetainedBudget } from "../../data/src/retained-budget";
 import { signalArrival } from "../../test-support/signal-arrival";
+import { WatchClock, watchBaseline, watchReady } from "../../test-support/enrolled-watch";
 import { OwnerSwitch } from "../src/owner-switch";
+import { flush } from "../../data/test/harness";
+
 
 const owner = { endpoint: "https://configured.example" };
 const reply = (page: object) => ({ owner: owner.endpoint, state: "ready", page });
@@ -14,14 +17,14 @@ const history = (thread_id: string) => reply({ thread_id, revision: 1, total: 1,
 async function fixture() {
   const budget = new RetainedBudget();
   let failHistory = false, revoked = false, revision = 1;
-  const model = new OwnerSwitch(budget, async (path, args) => {
+  const model = new OwnerSwitch(budget, watchBaseline(owner.endpoint, async (path, args) => {
     if (path === "changes") return new Promise(() => {});
     if (revoked && path === "history" && "thread_id" in args && args.thread_id === "first")
       return { owner: owner.endpoint, state: "sign_in_needed" };
     if (path === "thread-list") return "cursor" in args && args.cursor === "next" ? page("second") : page("first", "next");
     if (path === "history" && "thread_id" in args && typeof args.thread_id === "string") return failHistory ? undefined : revision === 1 ? history(args.thread_id) : reply({ thread_id: args.thread_id, revision, total: 1,
         items: [{ node_id: "saved", kind: "user", excerpt: `Updated remote text for ${args.thread_id}`, selection: { ordinal: 0 } }] });
-  });
+  }), new WatchClock());
   const section = await openSection(model);
   return { model, budget, fail: () => { failHistory = true; }, revoke: () => { revoked = true; },
     update: () => { revision++; }, ...section };
@@ -36,7 +39,7 @@ async function openSection(model: OwnerSwitch) {
   return { enrolled, session, demand };
 }
 
-test("shared refresh keeps a later-page selection and accepted History after failure", async () => {
+test("list refresh keeps the later-page selection without requesting History", async () => {
   const { model, session, enrolled, demand, update, fail } = await fixture();
   const { data, historyView } = session;
   const listed = signalArrival(() => data.threadList.value.loaded ? true : undefined);
@@ -49,13 +52,13 @@ test("shared refresh keeps a later-page selection and accepted History after fai
     expect(await saved.promise).toBe("Saved remote text for second");
     update();
     await model.refreshSection(enrolled);
-    expect(historyView.value.items[0]?.excerpt).toBe("Updated remote text for second");
+    expect(historyView.value.items[0]?.excerpt).toBe("Saved remote text for second");
     fail();
     await model.refreshSection(enrolled);
-    await failed.promise;
+    expect(historyView.value.error).toBeUndefined();
     expect(data.threadList.value.items.some(item => item.thread_id === "second")).toBe(true);
     expect(model.thread.value?.threadId).toBe("second");
-    expect(historyView.value.items[0]?.excerpt).toBe("Updated remote text for second");
+    expect(historyView.value.items[0]?.excerpt).toBe("Saved remote text for second");
   } finally { listed.dispose(); saved.dispose(); failed.dispose(); model.selectLocal(); demand.close(); data.retireReadOwner(); }
 });
 
@@ -114,7 +117,7 @@ test.each([{ total: 0, empty: true }, { total: 3, empty: false }])(
   "zero returned rows with Core total $total publish Empty=$empty", async ({ total, empty }) => {
     let deliver!: (reply: unknown) => void;
     const held = new Promise(resolve => { deliver = resolve; });
-    const model = new OwnerSwitch(new RetainedBudget(), async path => path === "changes" ? new Promise(() => {}) : path === "thread-list" ? page("first") : held);
+    const model = new OwnerSwitch(new RetainedBudget(), watchBaseline(owner.endpoint, async path => path === "changes" ? new Promise(() => {}) : path === "thread-list" ? page("first") : held), new WatchClock());
     const { session: { data, historyView }, demand } = await openSection(model);
     const listed = signalArrival(() => data.threadList.value.items.find(row => row.thread_id === "first"));
     const accepted = signalArrival(() => historyView.value.loaded ? historyView.value : undefined);
@@ -131,7 +134,7 @@ test.each([{ total: 0, empty: true }, { total: 3, empty: false }])(
 
 test("awaiting observers share one enrolled cut, and only that cut authorizes its exact History", async () => {
   let unavailable = false, revalidated = false, resumedOld = false, openingLater = false;
-  const model = new OwnerSwitch(new RetainedBudget(), async (path, args) => {
+  const model = new OwnerSwitch(new RetainedBudget(), watchBaseline(owner.endpoint, async (path, args) => {
     if (path === "changes") return new Promise(() => {});
     if (path === "history" && "thread_id" in args) {
       if (openingLater && args.thread_id === "ordinary") resumedOld = true;
@@ -141,7 +144,7 @@ test("awaiting observers share one enrolled cut, and only that cut authorizes it
     if (!("awaiting_human" in args)) return page("ordinary");
     if (unavailable) return;
     return "cursor" in args && args.cursor === "awaiting-next" ? page(revalidated ? "revalidated-later-duty" : "later-duty") : page("first-duty", "awaiting-next");
-  });
+  }), new WatchClock());
   model.follow(owner.endpoint);
   model.enableAwaiting(model.remote.peek()!);
   const { data, historyView: reader } = model.session.peek()!;
@@ -185,13 +188,13 @@ test("awaiting observers share one enrolled cut, and only that cut authorizes it
 });
 
 test("the exact target title follows the list that admitted navigation", async () => {
-  const model = new OwnerSwitch(new RetainedBudget(), async (path, args) => {
+  const model = new OwnerSwitch(new RetainedBudget(), watchBaseline(owner.endpoint, async (path, args) => {
     if (path === "changes") return new Promise(() => {});
     if (path === "history") return history("shared");
     if (path === "thread-list") return reply({ limit: 50, filters: {}, items: [
       { ...row("shared"), title: "awaiting_human" in args ? "Awaiting title" : "Renamed ordinary title" },
     ] });
-  });
+  }), new WatchClock());
   model.follow(owner.endpoint);
   model.enableAwaiting(model.remote.peek()!);
   const { data } = model.session.peek()!;
@@ -213,7 +216,7 @@ test("the exact target title follows the list that admitted navigation", async (
 
 
 test("an admitted list Thread selects its exact owner and History together", async () => {
-  const model = new OwnerSwitch(new RetainedBudget(), async path => path === "changes" ? new Promise(() => {}) : path === "thread-list" ? page("first") : history("first"));
+  const model = new OwnerSwitch(new RetainedBudget(), watchBaseline(owner.endpoint, async path => path === "changes" ? new Promise(() => {}) : path === "thread-list" ? page("first") : history("first")), new WatchClock());
   model.follow(owner.endpoint);
   model.enableAwaiting(model.remote.peek()!);
   const session = model.session.peek()!;
@@ -255,7 +258,7 @@ test("the enrolled state is the Studio's last answer, whichever read gave it", a
   const owners = new OwnerSwitch(new RetainedBudget(), (_path, _body, signal) => new Promise(resolve => {
     replies.push(resolve);
     signal?.addEventListener("abort", () => resolve(undefined), { once: true });
-  }));
+  }), new WatchClock());
   owners.follow(endpoint);
   const ask = (path: string, signal?: AbortSignal) => { const read = owners.request(path, {}, signal); return { read, reply: replies.at(-1)! }; };
   const ready = { owner: endpoint, state: "ready" };
@@ -294,7 +297,7 @@ test.each([
   ["questions", { owner: ENDPOINT, state: "ready", result: {} }, undefined],
   ["thread-list", { owner: ENDPOINT, state: "sign_in_needed" }, "sign_in_needed"],
   ["thread-list", undefined, "unavailable"],
-  ["changes", { owner: "https://other.example", state: "ready", page: {} }, "unavailable"],
+  ["changes", { owner: "https://other.example", state: "ready", page: {} }, "unchanged"],
   ["answer", { owner: ENDPOINT, state: "unavailable" }, "unavailable"],
   ["answer", { owner: ENDPOINT, state: "not_answered" }, "unavailable"],
   ["history", undefined, "unchanged"],
@@ -303,7 +306,7 @@ test.each([
 ] as const)("a %s reply %j writes %s", async (path, reply, expected) => {
   const prior = expected === "sign_in_needed" ? "unavailable" : "sign_in_needed";
   const answers: unknown[] = [{ owner: ENDPOINT, state: prior }, reply];
-  const owners = new OwnerSwitch(new RetainedBudget(), async () => answers.shift());
+  const owners = new OwnerSwitch(new RetainedBudget(), async () => answers.shift(), new WatchClock());
   owners.follow(ENDPOINT);
   await owners.request("questions", {});
   expect(owners.state.value).toBe(prior);
@@ -314,7 +317,7 @@ test.each([
 // Audit of ba2a242, item 2: an answer to an earlier enrollment of the same endpoint (A, then B, then A again) writes nothing.
 test("an answer to an earlier enrollment of the same endpoint writes nothing", async () => {
   const replies: ((value: unknown) => void)[] = [];
-  const owners = new OwnerSwitch(new RetainedBudget(), () => new Promise(resolve => { replies.push(resolve); }));
+  const owners = new OwnerSwitch(new RetainedBudget(), () => new Promise(resolve => { replies.push(resolve); }), new WatchClock());
   owners.follow(ENDPOINT);
   const old = owners.request("questions", {});
   owners.follow("https://other.example");
@@ -326,4 +329,45 @@ test("an answer to an earlier enrollment of the same endpoint writes nothing", a
   replies[1]!(undefined);
   await current;
   expect(owners.state.value).toBe("unavailable");
+});
+
+test("watch return reads list and selected History once; only the accepted list unlocks Open and More", async () => {
+  const clock = new WatchClock();
+  const endpoint = owner.endpoint;
+  const changes: ((value: unknown) => void)[] = [];
+  const lists: ((value: unknown) => void)[] = [];
+  let histories = 0;
+  const model = new OwnerSwitch(new RetainedBudget(), async (path, body) => {
+    if (path === "changes") return new Promise(resolve => changes.push(resolve));
+    if (path === "thread-list") return new Promise(resolve => lists.push(resolve));
+    if (path === "history") { histories++; return history(String((body as { thread_id: string }).thread_id)); }
+  }, clock);
+  const { session: { data }, demand } = await openSection(model);
+  const cut = signalArrival(() => data.threadList.value.acceptedRows?.[0]);
+  try {
+    await flush();
+    expect(lists).toHaveLength(0);
+    changes[0]!(watchReady(endpoint)); await flush();
+    lists[0]!(page("first", "next")); await cut.promise;
+    const first = data.threadContext("first");
+    expect(model.open(first)).toBe(true); await flush();
+    expect(histories).toBe(1);
+    changes[1]!(undefined); await flush();
+    expect(data.threadList.value.acceptedRows?.[0]?.thread_id).toBe("first");
+    expect(model.open(first)).toBe(false);
+    clock.fire(1000);
+    changes[2]!(watchReady(endpoint, "return")); await flush();
+    expect(histories).toBe(2);
+    expect(lists).toHaveLength(2);
+    expect(model.open(first)).toBe(false);
+    await data.loadMoreThreads();
+    expect(lists).toHaveLength(2);
+    const changed = watchReady(endpoint, "new"); changed.page.thread_ids = ["new"];
+    changes[3]!(changed); await flush();
+    lists[1]!(page("superseded")); await flush();
+    expect(model.open(first)).toBe(false);
+    expect(lists).toHaveLength(3);
+    lists[2]!(page("first")); await flush();
+    expect(model.open(first)).toBe(true);
+  } finally { cut.dispose(); demand.close(); data.retireReadOwner(); }
 });

@@ -144,7 +144,7 @@ export class Link implements BridgeActions {
     this.conn.value = "closed";
   }
 
-  /** Replace this tab's subscription. Dropped if not open: the store re-sends on open. */
+  /** Replace this tab's subscription. WebSocket drops while down; enrolled transport retains current demand. */
   watch(threadIds: string[], list: boolean, named?: NamedWatch): boolean {
     return this.transport.send({ t: "watch", thread_ids: threadIds, list, ...(named && { named }) });
   }

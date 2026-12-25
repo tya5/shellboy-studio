@@ -10,6 +10,7 @@ import { RetainedBudget } from "../../../data/src/retained-budget";
 import { render } from "../../../test/mounted-render";
 import { domPublication } from "../../../test-support/dom-publication";
 import { signalArrival } from "../../../test-support/signal-arrival";
+import { WatchClock, watchBaseline, watchReady } from "../../../test-support/enrolled-watch";
 import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { EnrolledInbox } from "../screens/EnrolledInbox";
@@ -32,7 +33,7 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
   };
   const firstChanges = reserve(), change = reserve(), removal = reserve(), idle = reserve(), failure = reserve(), denial = reserve();
   const changes = new Map([[undefined, firstChanges], ["baseline", change], ["next", removal], ["removed", idle]]);
-  const firstQuestions = reserve(), baselineQuestions = reserve(), revisedQuestions = reserve(), removalQuestions = reserve(), warmQuestions = reserve(), recoveryQuestions = reserve();
+  const firstQuestions = reserve(), revisedQuestions = reserve(), removalQuestions = reserve(), warmQuestions = reserve(), recoveryQuestions = reserve();
   let questions = firstQuestions;
   const denials = new Set<(owner: string) => void>();
   const request: EnrolledRequest = async (path, body, signal) => {
@@ -41,7 +42,8 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
     if (path === "questions" && cursor === undefined) return questions.admit(signal);
   };
   request.watchDenial = notify => { denials.add(notify); return () => { denials.delete(notify); }; };
-  const owners = new OwnerSwitch(new RetainedBudget(), request);
+  const clock = new WatchClock();
+  const owners = new OwnerSwitch(new RetainedBudget(), request, clock);
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
@@ -64,15 +66,9 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
     await act(async () => { toggle().click(); });
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
-    const first = await firstQuestions.arrival;
-    questions = baselineQuestions;
     await act(async () => {
-      first.release(reply([]));
-      (await firstChanges.arrival).release(ready({ cursor: "baseline", reset: false, reconcile: false, thread_ids: [] }));
-    });
-    const baseline = await baselineQuestions.arrival;
-    await act(async () => {
-      baseline.release(reply([]));
+      (await firstChanges.arrival).release(watchReady(endpoint));
+      (await firstQuestions.arrival).release(reply([]));
     });
     questions = revisedQuestions;
     await act(async () => {
@@ -138,7 +134,9 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
       expect(host.textContent).toContain(warmedQuestion.excerpt);
       expect(warmedButton()?.getAttribute("aria-disabled")).toBe("true");
     } finally { unavailable.dispose(); }
-    changes.set(undefined, denial);
+    const returning = reserve();
+    changes.set(undefined, returning);
+    changes.set("back", denial);
     questions = recoveryQuestions;
     const recovered = domPublication(host, () => !!warmedButton() && !warmedButton()!.hasAttribute("aria-disabled"));
     try {
@@ -146,7 +144,8 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
         const refresh = namedButton("Refresh")!;
         const headingControls = [...(refresh.closest("header")?.querySelectorAll("button") ?? [])].map(buttonAccessibleName);
         expect(headingControls).toContain(buttonAccessibleName(toggle()));
-        refresh.click();
+        clock.fire(1000);
+        (await returning.arrival).release(watchReady(endpoint, "back"));
         expect(toggle().getAttribute("aria-expanded")).toBe("true");
         (await recoveryQuestions.arrival).release(reply([warmedQuestion]));
       });
@@ -192,7 +191,7 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
     page.admit();
     return page.response;
   };
-  const owners = new OwnerSwitch(new RetainedBudget(), request);
+  const owners = new OwnerSwitch(new RetainedBudget(), watchBaseline(endpoint, request), new WatchClock());
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
@@ -249,7 +248,7 @@ it("withdraws the retained Inbox count when the enrolled owner changes while fol
     admit();
     return response;
   };
-  const owners = new OwnerSwitch(new RetainedBudget(), request);
+  const owners = new OwnerSwitch(new RetainedBudget(), watchBaseline(endpoint, request), new WatchClock());
   owners.follow(endpoint);
   const answers = new EnrolledAnswers(() => owners.remote.value?.endpoint, () => owners.session.value?.data,
     () => { const owner = owners.remote.peek(); if (owner) owners.enableAwaiting(owner); }, owners.request, () => {}, () => "");
@@ -323,7 +322,7 @@ async function namedEnrolledOwner(seed: readonly Record<string, unknown>[], budg
     if (!take()) watchers.add(take);
   });
   const ready = (cursor: string, named?: object) => ({ owner: endpoint, state: "ready", page: { cursor, reset: false, reconcile: false, thread_ids: [], named } });
-  const owners = new OwnerSwitch(budget, request);
+  const owners = new OwnerSwitch(budget, request, new WatchClock());
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
@@ -339,11 +338,13 @@ async function namedEnrolledOwner(seed: readonly Record<string, unknown>[], budg
     const visible = signalArrival(() => answers.state.value?.items.length ? true : undefined);
     try {
       await act(async () => { button(label)!.click(); });
+      const first = await nextWait(wait => wait.path === "changes" && wait.body.cursor === undefined);
+      await act(async () => { first.resolve(ready("ordinary")); });
       await visible.promise;
     } finally { visible.dispose(); }
-    const first = await nextWait(wait => wait.path === "changes" && wait.body.cursor === undefined);
-    await act(async () => { first.resolve(ready("ordinary")); });
-    const join = await nextWait(wait => wait.body.cursor === "ordinary" && wait.body.named?.fence?.page_cursor === "page-fence");
+    const ordinary = await nextWait(wait => wait.body.cursor === "ordinary");
+    await act(async () => { ordinary.resolve(ready("joining")); });
+    const join = await nextWait(wait => wait.body.cursor === "joining" && wait.body.named?.fence?.page_cursor === "page-fence");
     await act(async () => { join.resolve(ready("joined", named({ fence: { position: "at", coverage: "covered" } }))); });
   };
   const close = async () => { await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); }); host.remove(); };

@@ -1,73 +1,121 @@
 import type { NamedWatch } from "./named-request-cut";
 import type { ClientFrame } from "./protocol";
-import type { Transport, TransportHandlers } from "./transport";
+import { Reconnect, type TimerApi, type Transport, type TransportHandlers } from "./transport";
 
 export type EnrolledRequest = ((path: string, body: object, signal?: AbortSignal) => Promise<unknown>) & {
   watchDenial?: (notify: (owner: string) => void) => () => void;
 };
 
-export function enrolledTransport(endpoint: string, request: EnrolledRequest, denied: () => void): Transport {
+type Attempt = { controller: AbortController; deadline?: unknown };
+type Watch = Extract<ClientFrame, { t: "watch" }>;
+const WATCH_DEADLINE_MS = 12_000; // Above the relay's 10 s request budget.
+
+export function enrolledTransport(endpoint: string, request: EnrolledRequest, denied: () => void,
+  reached: (reachable: boolean) => void = () => {}, timers?: TimerApi): Transport {
   const reads = new Map<number, AbortController>();
+  const reconnect = new Reconnect(timers);
   let unwatchDenial: (() => void) | undefined;
   let sink: TransportHandlers | undefined;
-  let watch: AbortController | undefined;
+  let attempt: Attempt | undefined;
+  let wanted: Watch | undefined;
   let cursor: string | undefined;
-  let named: NamedWatch | undefined;
   let open = false;
-  const unavailable = (handlers: TransportHandlers, controller: AbortController) => {
-    if (watch !== controller || sink !== handlers) return;
+  let stoppedByDenial = false;
+  let lost = false;
+
+  const abort = (id: number) => { reads.get(id)?.abort(); reads.delete(id); };
+  function endAttempt() {
+    const old = attempt;
+    attempt = undefined;
+    if (!old) return;
+    reconnect.timers.clear(old.deadline);
+    old.controller.abort();
+  }
+  function deny() {
+    stoppedByDenial = true;
+    for (const id of reads.keys()) abort(id);
+    endAttempt();
+    reconnect.reset();
+    denied();
+  }
+  function failed(handlers: TransportHandlers) {
+    endAttempt();
+    cursor = undefined;
+    const hadLink = open;
     open = false;
     for (const id of reads.keys()) abort(id);
-    handlers.onClose();
-  };
-  const follow = async (handlers: TransportHandlers, controller: AbortController) => {
+    if (hadLink) handlers.onClose();
+    if (sink !== handlers || stoppedByDenial) return;
+    if (!lost) { lost = true; reached(false); }
+    if (sink === handlers && wanted && !stoppedByDenial) reconnect.schedule(begin);
+  }
+  function begin() {
+    const handlers = sink;
+    if (!handlers || !wanted || attempt || stoppedByDenial) return;
+    const current: Attempt = { controller: new AbortController() };
+    attempt = current;
+    void follow(handlers, current);
+  }
+  async function follow(handlers: TransportHandlers, current: Attempt) {
+    const active = () => attempt === current && sink === handlers && !!wanted && !stoppedByDenial;
     try {
-      while (watch === controller && sink === handlers) {
-        const demand = named?.grant ? { grant: named.grant, ...(cursor && named.fence && { fence: named.fence }) } : undefined;
-        const raw = await request(demand ? "question-changes" : "changes", { cursor, ...(demand && { named: demand }) }, controller.signal) as {
+      while (active()) {
+        const named = cursor ? wanted?.named : undefined;
+        const demand = named?.grant ? { grant: named.grant, ...(named.fence && { fence: named.fence }) } : undefined;
+        current.deadline = reconnect.timers.set(() => { if (active()) failed(handlers); }, WATCH_DEADLINE_MS);
+        const raw = await request(demand ? "question-changes" : "changes", { cursor, ...(demand && { named: demand }) }, current.controller.signal) as {
           owner?: string; state?: string; page?: { cursor?: string; reset?: boolean; reconcile?: boolean; thread_ids?: string[]; named?: unknown };
         } | undefined;
-        if (watch !== controller || sink !== handlers) return;
-        if (raw?.owner !== endpoint) return unavailable(handlers, controller);
-        if (raw.state === "sign_in_needed") { denied(); return; }
+        if (!active()) return;
+        reconnect.timers.clear(current.deadline);
+        current.deadline = undefined;
+        if (raw?.owner !== endpoint) { failed(handlers); return; }
+        if (raw.state === "sign_in_needed") { deny(); return; }
         const page = raw.page;
         if (raw.state !== "ready" || typeof page?.cursor !== "string" || !page.cursor || page.cursor.length > 1024
           || typeof page.reset !== "boolean" || typeof page.reconcile !== "boolean" || !Array.isArray(page.thread_ids) || page.thread_ids.length > 64
-          || page.thread_ids.some(id => typeof id !== "string" || !id || id.length > 128)) return unavailable(handlers, controller);
+          || page.thread_ids.some(id => typeof id !== "string" || !id || id.length > 128)) { failed(handlers); return; }
         const baseline = cursor === undefined;
+        const opening = !open;
         cursor = page.cursor;
-        if (baseline || page.reset || page.reconcile || page.thread_ids.length || demand) {
-          handlers.onEnrolledChanges?.({ baseline, reset: page.reset, reconcile: page.reconcile, threadIds: page.thread_ids,
+        if (opening) {
+          reconnect.reset();
+          open = true;
+          lost = false;
+          handlers.onOpen();
+          if (!active()) return;
+          handlers.onFrame({ t: "hello", enrolled_owner: null, bridge_version: "", owner: { state: "connected", info: {
+            instance_id: endpoint, protocol_version: 0, capabilities: ["history.window"],
+          } } });
+          if (!active()) return;
+        }
+        reached(true);
+        if (!active()) return;
+        if (!opening && !baseline && (page.reset || page.reconcile || page.thread_ids.length || demand)) {
+          handlers.onEnrolledChanges?.({ baseline: false, reset: page.reset, reconcile: page.reconcile, threadIds: page.thread_ids,
             ...(demand && { named: { request: demand, result: page.named } }) });
         }
       }
     } catch {
-      unavailable(handlers, controller);
-    } finally {
-      if (watch === controller) watch = undefined;
+      if (active()) failed(handlers);
     }
-  };
-  const abort = (id: number) => { reads.get(id)?.abort(); reads.delete(id); };
+  }
   return {
     authorizeEachRead: true,
     flatThreadList: true,
     start(handlers) {
       sink = handlers;
-      unwatchDenial = request.watchDenial?.(owner => { if (owner === endpoint && sink === handlers) denied(); });
-      open = true;
-      handlers.onOpen();
-      // The relay never grants the local IPC protocol or a reusable Core read cut.
-      handlers.onFrame({ t: "hello", enrolled_owner: null, bridge_version: "", owner: { state: "connected", info: {
-        instance_id: endpoint, protocol_version: 0, capabilities: ["history.window"],
-      } } });
+      stoppedByDenial = false;
+      lost = false;
+      unwatchDenial = request.watchDenial?.(owner => { if (owner === endpoint && sink === handlers) deny(); });
     },
     stop() {
       const handlers = sink;
       sink = undefined;
-      watch?.abort();
-      watch = undefined;
+      wanted = undefined;
       cursor = undefined;
-      named = undefined;
+      endAttempt();
+      reconnect.reset();
       unwatchDenial?.();
       unwatchDenial = undefined;
       for (const id of reads.keys()) abort(id);
@@ -76,18 +124,17 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
     },
     send(frame: ClientFrame) {
       const handlers = sink;
-      if (!handlers || !open) return false;
+      if (!handlers || stoppedByDenial) return false;
       if (frame.t === "watch") {
-        named = frame.named;
-        if (!frame.list && frame.thread_ids.length === 0 && !named?.grant) {
-          watch?.abort();
-          watch = undefined;
-        } else if (!watch) {
-          watch = new AbortController();
-          void follow(handlers, watch);
-        }
+        const hadDemand = !!wanted;
+        wanted = frame.list || frame.thread_ids.length > 0 || frame.named?.grant ? frame : undefined;
+        if (!wanted) {
+          endAttempt();
+          reconnect.reset();
+        } else if (!hadDemand) begin();
         return true;
       }
+      if (!open) return false;
       if (frame.t === "cancel") { abort(frame.id); return true; }
       if (frame.t !== "call") return false;
       const args = frame.args as Record<string, unknown> | undefined;
@@ -98,7 +145,7 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
         : frame.command === "history.window" && typeof args?.thread_id === "string" && args.before === 49 && args.after === 0 && args.excerpt_chars === 4000
           ? { path: "history", body: { thread_id: args.thread_id } } : undefined;
       if (!route) {
-        queueMicrotask(() => handlers.onFrame({ t: "result", id: frame.id, error: { code: "unsupported", message: "Not available on the enrolled read route" } }));
+        queueMicrotask(() => { if (sink === handlers && open && !stoppedByDenial) handlers.onFrame({ t: "result", id: frame.id, error: { code: "unsupported", message: "Not available on the enrolled read route" } }); });
         return true;
       }
       const controller = new AbortController();
@@ -107,7 +154,7 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
         if (reads.get(frame.id) !== controller) return;
         reads.delete(frame.id);
         const reply = raw as { owner?: string; state?: string; page?: unknown } | undefined;
-        if (reply?.owner === endpoint && reply.state === "sign_in_needed") denied();
+        if (reply?.owner === endpoint && reply.state === "sign_in_needed") { deny(); return; }
         else if (reply?.owner === endpoint && reply.state === "ready") {
           handlers.onFrame({ t: "result", id: frame.id, response: { protocol_version: 0, operation_id: "", ok: true, result: reply.page } });
           return;
