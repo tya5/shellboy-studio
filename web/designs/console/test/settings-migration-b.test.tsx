@@ -18,7 +18,6 @@ import { coreWorkState, transitionCoreSettings, type CoreSettingsFacts } from ".
 import { initShare, projectShare, transitionShare, type ShareFacts } from "../screens/settings-share-state";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { BandFeedback } from "../../../ui-core/src/band-feedback";
-import { ThreadActionScope } from "../../../data/src/thread-action-scope";
 import { accessibleDescription, buttonAccessibleName } from "./fixtures/accessible-name";
 
 const t = translator("en");
@@ -384,7 +383,7 @@ it("applies the exact preview and sends the credential only from the confirmed k
   const credentialsSet = vi.fn<AppModel["ops"]["credentialsSet"]>(() => new Promise(resolve => { stored = resolve; }));
   let admit!: (result: Awaited<ReturnType<typeof applyChanges>>) => void;
   applyChanges.mockImplementation(() => new Promise(resolve => { admit = resolve; }));
-  draw(<SettingsShareBinding facts={() => currentFacts.value} applyChanges={applyChanges} ops={{ credentialsSet }} t={t} firstRun onStart={nothing} claim={() => new BandFeedback(new ThreadActionScope()).claim()} />);
+  draw(<SettingsShareBinding facts={() => currentFacts.value} applyChanges={applyChanges} ops={{ credentialsSet }} t={t} firstRun onStart={nothing} claim={() => new BandFeedback().claim()} />);
   const picker = host.querySelector<HTMLInputElement>('input[type="file"]')!;
   const text = 'default_connection = "proxy"\ndefault_model = "chat"\n[connections.proxy]\napi = "responses"\nbase_url = "https://fixture.test/v1"';
   const file = new File([text], "team.toml");
@@ -416,7 +415,7 @@ it("applies the exact preview and sends the credential only from the confirmed k
 }));
 
 it("hands a refusal that arrives after the share form is gone to the band, in its own words (Studio 635)", () => mount(async (host, draw) => {
-  const band = new BandFeedback(new ThreadActionScope());
+  const band = new BandFeedback();
   const applyChanges = vi.fn<AppModel["config"]["applyChanges"]>();
   let refuse!: (result: Awaited<ReturnType<typeof applyChanges>>) => void;
   applyChanges.mockImplementation(() => new Promise(resolve => { refuse = resolve; }));

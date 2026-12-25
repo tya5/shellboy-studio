@@ -192,7 +192,6 @@ function AppSurface({ context }: { context: DesignContext }) {
   };
   const t = model.t.value;
   const route = model.route.value;
-  useEffect(() => { model.endReportFeedback(); }, [model, route]);
   const [frame, frameIntent] = useReducer(transitionFrame, initialFrame);
   const { settings, query, filters } = frame;
   const setDrawer = (open: boolean) => frameIntent({ type: "drawer", open });

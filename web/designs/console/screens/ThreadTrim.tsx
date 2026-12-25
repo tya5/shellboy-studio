@@ -37,7 +37,7 @@ export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusT
   return <ThreadTrimSheet t={model.t.value} locale={model.lang.value} state={state} ask={review.askView.value} exportView={review.exportView}
     confirmation={review.confirmation} extracting={extracting} onClose={onClose} getReturnFocusTarget={getReturnFocusTarget}
     onConfirm={preview => {
-      // A failure after the sheet closed goes to the band (Studio 635); the claim at press supersedes older results there.
+      // A failure after the sheet closed goes to the band (Studio 635); the press clears the visible line, not other pending results.
       const claim = model.bandFeedback.peek().claim();
       void review.confirm(preview, error => claim.settle(model.t.peek()("action.failed", { action: model.t.peek()("thread.trim"), message: errorMessage(error) })));
     }} onExport={() => void review.export()} onPreview={() => void review.preview()}

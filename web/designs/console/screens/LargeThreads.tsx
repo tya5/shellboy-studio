@@ -77,7 +77,7 @@ function LargeThreadsBinding({ model, instance, epoch, onBack }: { model: AppMod
       },
     }} renderDelete={(target, onClose, getReturnFocusTarget) => <ThreadDeleteDialog model={model} actions={actions}
       target={{ threadIds: [target.thread_id], session: actions.selection.value.session, titleOf: () => target.title,
-        closedFailure: message => { review.error.value = message; } }}
+        claimClosedFailure: () => message => { review.error.value = message; } }}
       onClose={onClose} onMissing={missing} onAccepted={ids => ids.forEach(id => review.remove(id))} getReturnFocusTarget={getReturnFocusTarget} />} />;
 }
 

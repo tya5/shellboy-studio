@@ -615,7 +615,7 @@ describe("AppModel over the fake transport", () => {
     expect(model.bandFeedback.value.feedback.value).toBe("Archive failed: no such thread");
   });
 
-  it("a Thread switch ends the model's own claim and leaves another operation's claim (Studio 635)", async () => {
+  it("navigation clears the visible band without revoking a pending failure (Studio 641)", async () => {
     const { model, t, db } = await fixtureModel();
     const archived = model.archive("done");
     await flush();
@@ -624,10 +624,13 @@ describe("AppModel over the fake transport", () => {
     model.openThread("broken");
     await settle(t, db);
     expect(model.bandFeedback.value.feedback.value).toBeUndefined();
-    model.bandFeedback.value.claim().settle("Delete failed");
+    const pending = model.bandFeedback.value.claim();
+    model.bandFeedback.value.claim().settle("Another action failed");
     model.openThread("lead");
     await settle(t, db);
-    expect(model.bandFeedback.value.feedback.value).toBe("Delete failed");
+    expect(model.bandFeedback.value.feedback.value).toBeUndefined();
+    pending.settle("Delete failed late");
+    expect(model.bandFeedback.value.feedback.value).toBe("Delete failed late");
   });
 
   it("recovery shows the owner's reason only in that state", async () => {
