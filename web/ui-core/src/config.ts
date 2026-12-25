@@ -252,6 +252,10 @@ export type ConnectionReceipt = Readonly<{
   hash?: string;
   undo?: ConfigWrite;
 }>;
+/** How a receipt stands: still settling, or settled with its outcome (Studio issue 629). Only a settled receipt has words. */
+export type ReceiptOutcome = "notSent" | "expired" | "rejected" | "unconfirmed" | "written" | "confirmed";
+export type SettledReceipt = Readonly<{ kind: "settled"; outcome: ReceiptOutcome; receipt: ConnectionReceipt }>;
+export type ReceiptProgress = Readonly<{ kind: "settling"; receipt: ConnectionReceipt }> | SettledReceipt;
 
 type ConnectionAttempt = { intent: ConnectionIntent };
 type AttemptSlot = { attempt: ConnectionAttempt; pending: boolean };
@@ -492,11 +496,11 @@ export class ConfigEditor {
 
   confirmationPhase(intent: ConnectionIntent): "open" | "expired" | "settling" | "settled" {
     const receipt = intent.receipt.value;
-    const state = receipt && this.connectionReceiptState(receipt);
+    const progress = receipt && this.receiptProgress(receipt);
     const presented = this.presentedConfirmation.value;
-    if (presented?.intent === intent && presented.expired || state === "expired") return "expired";
-    if (state === "queued" || state === "sent" || state === "readback") return "settling";
-    return state && state !== "notSent" ? "settled" : "open";
+    if (presented?.intent === intent && presented.expired || progress?.kind === "settled" && progress.outcome === "expired") return "expired";
+    if (progress?.kind === "settling") return "settling";
+    return progress && progress.outcome !== "notSent" ? "settled" : "open";
   }
 
   observeSettingsOwner(context?: { instance: string; epoch: string }): void {
@@ -608,6 +612,15 @@ export class ConfigEditor {
     if (this.settingsPublishedOwner === owner && read.value?.file.contentHash === receipt.hash) return "confirmed";
     if (this.settingsPublishedOwner === owner && read.value?.file.contentHash !== receipt.intent.stamp.hash) return "written";
     return "readback";
+  }
+
+  /** The one classification of a receipt: queued, sent and an unread write are settling; every other state is an outcome. */
+  receiptProgress(receipt: ConnectionReceipt): ReceiptProgress {
+    const state = this.connectionReceiptState(receipt);
+    switch (state) {
+      case "queued": case "sent": case "readback": return { kind: "settling", receipt };
+      default: return { kind: "settled", outcome: state, receipt };
+    }
   }
 
   async submitConnectionAction(intent: ConnectionIntent, edit?: { raw: string; kind: ConfigKind | "secret" | "secret-json" }, consume?: () => void, agentArgv?: string[]): Promise<void> {
