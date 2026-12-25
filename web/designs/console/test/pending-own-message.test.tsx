@@ -1368,6 +1368,90 @@ it.each(['cancelled', 'target_unavailable', 'cancel here'] as const)('#642 requi
  } finally { terminalWitness?.dispose(); ready.dispose(); f.model.dispose(); f.data.stop(); }
 });
 
+describe.each(['accepted cut', 'before first cut', 'after leaving and returning'] as const)('#642 placement refusal with a newer draft: %s', order => {
+ it.each(['discard', 'retry'] as const)('%s acts on A without changing draft B', async action => {
+  const thread = 'lead', first = 'Refused original A', newer = 'Newer draft B';
+  let holdHistory = order === 'before first cut', sequence = 0;
+  const { model, t, data } = await fixtureModel({route:'conversation',threadId:thread,announceMutations:false,
+   capabilities:['history.window','history.window.placement'],
+   ownerResponds: call => call.command !== 'message.send' && !(holdHistory && call.command === 'history.window'),
+   configure(db) {
+    db.threads[thread] = summary(thread);
+    db.history[thread] = [{node_id:'saved-before',kind:'user',items:[{kind:'text',item_identity:'text',text:'Earlier saved message',text_complete:true}]}];
+    const answer = db.answer.bind(db);
+    db.answer = call => {
+     const result = answer(call);
+     return call.command === 'history.window' && result.ok ? {...result,result:{...(result.result as object),placement:{instance_id:'i1',read_sequence:++sequence,outstanding_inputs:(call.args as HistoryWindowArgs).outstanding_operation_ids?.map(client_operation_id=>({client_operation_id,position:null})) ?? []}}} : result;
+    };
+   }});
+  const host = document.body.appendChild(document.createElement('div'));
+  const ui = model.t.peek();
+  const cut = () => model.longReader.value?.acceptedView.current.placement?.instance_id === 'i1' ? true : undefined;
+  const ready = signalArrival(() => model.selectedRow.value?.status === 'idle' && model.handle.value?.work.value.value && (!holdHistory ? cut() : true) ? true : undefined);
+  const composer = () => host.querySelector<HTMLTextAreaElement>('textarea')!;
+  const type = (text:string) => { const box = composer(); box.value = text; box.dispatchEvent(new Event('input',{bubbles:true})); };
+  const sendButton = () => host.querySelector<HTMLButtonElement>(`button[aria-label="${ui('composer.send')}"]`)!;
+  const nextSend = (text:string) => t.request('message.send', call => (call.args as {text?:string}).text === text);
+  const rows = () => [...host.querySelectorAll<HTMLElement>('[data-pending-own-message][data-send-state="refused"]')];
+  const has = (row:HTMLElement, label:'composer.discard'|'composer.retry') => [...row.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.trim() === ui(label))!;
+  try {
+   await act(async () => {render(<Conversation model={model} panelCollapsed/>,host); await ready.promise;});
+   expect(!!cut()).toBe(!holdHistory);
+   const requested = nextSend(first);
+   await act(async () => {type(first);});
+   await act(async () => {sendButton().click();});
+   const original = await requested;
+   await act(async () => {type(newer);});
+   expect(model.pageDrafts.get({thread}).text).toBe(newer);
+   if (order === 'after leaving and returning') {
+    await act(async () => {model.applyRoute({view:'conversation',threadId:'child'});});
+    expect(model.selectedId.peek()).toBe('child');
+   }
+   await act(async () => {t.ownerError(original.id,'invalid_argument','Definite refusal of A');});
+   if (order === 'after leaving and returning') {
+    const back = signalArrival(() => model.selectedId.value === thread && model.handle.value?.work.value.value ? true : undefined);
+    try {await act(async () => {model.applyRoute({view:'conversation',threadId:thread});}); await back.promise;}
+    finally {back.dispose();}
+   }
+   if (holdHistory) expect(cut()).toBeUndefined();
+   expect(model.ownSends.peek()).toMatchObject([{text:first,state:'refused',place:'tail'}]);
+   const painted = domPublication(host, () => rows().length === 1);
+   try {await painted.promise;} finally {painted.dispose();}
+   expect(rows()).toHaveLength(1);
+   const [row] = rows();
+   expect(row!.textContent).toContain(first);
+   const saved = host.querySelector('[data-node="saved-before"]');
+   if (order === 'accepted cut' || saved) {
+    expect(saved).not.toBeNull();
+    expect(saved!.compareDocumentPosition(row!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+   }
+   expect(has(row!,'composer.discard')).toBeDefined();
+   expect(has(row!,'composer.retry')).toBeDefined();
+   expect(composer().value).toBe(newer);
+   expect(t.calls('message.send')).toHaveLength(1);
+   expect(sendButton().getAttribute('aria-disabled')).toBe('true');
+   if (action === 'discard') {
+    await act(async () => {has(row!,'composer.discard').click();});
+    expect(rows()).toHaveLength(0);
+    expect(composer().value).toBe(newer);
+    expect(t.calls('message.send')).toHaveLength(1);
+    const sent = nextSend(newer);
+    await act(async () => {sendButton().click();});
+    expect((await sent).args).toMatchObject({thread_id:thread,text:newer});
+   } else {
+    const sent = nextSend(first);
+    await act(async () => {has(row!,'composer.retry').click();});
+    const retried = await sent;
+    expect(retried.operation_id).toBeTruthy();
+    expect(retried.operation_id).not.toBe(original.operation_id);
+    expect(retried.args).toEqual(original.args);
+    expect(composer().value).toBe(newer);
+   }
+   expect(t.calls('message.send')).toHaveLength(2);
+  } finally { holdHistory = false; ready.dispose(); render(null,host);host.remove();model.dispose();data.stop(); }
+ });
+});
+
 it.each(['Turn ended', 'held restart', 'two running sends', 'applied before History', 'refusal', 'hydrate tail after append', 'hydrate Pending', 'retry on publication', 'late after leaving'] as const)(
  '#642 retains the press-time place: %s', async scenario => {
   const thread = 'lead', first = 'First own message', second = 'Second own message', newer = 'A newer draft';
