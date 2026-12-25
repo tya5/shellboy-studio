@@ -15,10 +15,12 @@ export type MenuEntry = MenuItem | { key: string; separator: true };
  * A menu-sized row outside a menu. With `option` it is one choice of a listbox whose search field keeps the focus:
  * `checked` marks the saved choice in the trailing slot, `active` the row the arrow keys reached. Otherwise it is an action.
  */
-export function MenuRow({ label, name, icon, option, blocked, reason, onClick }: { label: string; name?: string; icon?: IconRole; option?: { id: string; checked: boolean; active: boolean }; blocked?: boolean; reason?: string | undefined; onClick: () => void }) {
-  return <Button variant="plain" class={`menu-item menu-row${option?.active ? " menu-row-active" : ""}`} {...(option ? { id: option.id, role: "option", tabIndex: -1, "aria-selected": option.checked } : {})} state={blocked ? HELD : undefined} label={blocked && reason ? `${name ?? label}: ${reason}` : name} onClick={onClick}>
+export function MenuRow({ label, detail, name, icon, option, blocked, reason, onClick }: { label: string; detail?: string | undefined; name?: string; icon?: IconRole; option?: { id: string; checked: boolean; active: boolean }; blocked?: boolean; reason?: string | undefined; onClick: () => void }) {
+  const spoken = name && detail ? `${name}, ${detail}` : name;
+  return <Button variant="plain" class={`menu-item menu-row${option?.active ? " menu-row-active" : ""}`} {...(option ? { id: option.id, role: "option", tabIndex: -1, "aria-selected": option.checked } : {})} state={blocked ? HELD : undefined} label={blocked && reason ? `${spoken ?? label}: ${reason}` : spoken} onClick={onClick}>
     {icon && <span class="menu-item-icon"><Icon role={icon} size="menu" /></span>}
     <span class="menu-row-label" data-icon-label="">{label}</span>
+    {detail && <span class="menu-row-detail">{detail}</span>}
     {option && <span class="menu-item-icon">{option.checked && <Icon role="menu.checked" size="menu" />}</span>}
   </Button>;
 }

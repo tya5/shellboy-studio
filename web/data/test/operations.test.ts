@@ -706,6 +706,14 @@ describe("Reads for Analytics and Settings", () => {
     t.ok(t.calls()[0]!.id, { models: "nope" });
     expect(await p).toMatchObject({ ok: false, error: { kind: "invalid_response" } });
   });
+
+  it("model.list names only listed values, with one line of text each (#597)", async () => {
+    const { t, ops } = setup();
+    const answers = [{ opus: "Opus 5.5" }, { haiku: "Haiku" }, { opus: "Opus\n5.5" }, { opus: "" }];
+    const outcomes = await Promise.all(answers.map((names, i) => { const p = ops.modelList(); t.ok(t.calls()[i]!.id, { connection: "coder", models: ["opus"], names }); return p; }));
+    expect(outcomes.map(out => out.ok)).toEqual([true, false, false, false]);
+    expect(outcomes[0]).toMatchObject({ ok: true, value: { names: { opus: "Opus 5.5" } } });
+  });
 });
 
 describe("Reads and mutations for Branches and Threads", () => {

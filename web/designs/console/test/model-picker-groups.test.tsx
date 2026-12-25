@@ -62,6 +62,13 @@ it("shows one group per connection in the configured order, with its own count, 
   expect([alert.getAttribute("aria-label"), alert.querySelector(".model-picker-failure-name")?.textContent]).toEqual([null, "alpha: "]);
 });
 
+it("draws the agent's name in the row's own slot and says it with the row (#597)", () => {
+  open({}, { connections: [{ connection: "coder", kind: "agent", state: "listed", models: ["opus", "sonnet"], names: { opus: "Opus 5.5" } }], kinds: new Map([["coder", "agent"]]) });
+  const rows = [...host.querySelectorAll(".model-picker-list button")];
+  expect(rows.map(row => [row.querySelector(".menu-row-label")?.textContent, row.querySelector(".menu-row-detail")?.textContent, row.getAttribute("aria-label")]))
+    .toEqual([["opus", "Opus 5.5", "coder / opus, Opus 5.5"], ["sonnet", undefined, "coder / sonnet"]]);
+});
+
 it("offers a typed ID as one row that does what Enter does, on HTTP only (#589)", () => {
   const calls = open();
   type(search(), " my-model ");

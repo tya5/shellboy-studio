@@ -772,6 +772,8 @@ export interface ModelListArgs {
 export interface ModelListResult {
   connection: string;
   models: string[];
+  /** The agent's own name for a model value, only for the values it named (Core #739). */
+  names?: Record<string, string>;
   api?: string;
   unavailable_features?: string[];
   [extra: string]: unknown;

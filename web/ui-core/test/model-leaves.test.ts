@@ -220,9 +220,9 @@ it("lets an answer enter the accepted lists once, at the transition that receive
   const listing = picker(picker(closedPicker, { type: "open", scope: live }).state, { type: "list", scope: live, demand }).state;
   const receipt = (connection: string) => listing.listings!.get(connection)!.receipt;
   const older = picker(listing, { type: "listed", scope: live, demand, receipt: receipt("x"), outcome: { ids: ["old"] } }).state;
-  const newer = picker(older, { type: "accepted", demand, connection: "x", definition: "x-def", ids: ["new"] }).state;
+  const newer = picker(older, { type: "accepted", demand, connection: "x", definition: "x-def", list: { ids: ["new"] } }).state;
   const after = picker(newer, { type: "listed", scope: live, demand, receipt: receipt("y"), outcome: { ids: ["y1"] } }).state;
-  expect(Object.fromEntries([...after.accepted!.lists].map(([connection, { ids }]) => [connection, ids]))).toEqual({ x: ["new"], y: ["y1"] });
+  expect(Object.fromEntries([...after.accepted!.lists].map(([connection, { list }]) => [connection, list.ids]))).toEqual({ x: ["new"], y: ["y1"] });
 });
 
 it("settles an empty agent catalogue separately from refusal and keeps declared order", () => {

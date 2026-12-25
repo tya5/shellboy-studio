@@ -33,6 +33,13 @@ it("searches model names, keeps a matching connection whole and never hides a fa
   expect(shape(projectModelList(thread({ query: "coder" }))).find(([connection]) => connection === "coder")).toEqual(["coder", 1, "", ["sonnet"]]);
 });
 
+it("gives a row the agent's own name for its model and finds it by that name too (#597)", () => {
+  const coder: ConnectionCatalogue = { connection: "coder", kind: "agent", state: "listed", models: ["opus", "sonnet"], names: { opus: "Opus 5.5" } };
+  const named = (query: string) => projectModelList(thread({ connections: [CONNECTIONS[0]!, coder], query })).options.map(option => [option.model, option.name]);
+  expect(named("")).toEqual([["shared", undefined], ["large", undefined], ["opus", "Opus 5.5"], ["sonnet", undefined]]);
+  expect(named("5.5")).toEqual([["opus", "Opus 5.5"]]);
+});
+
 it("offers the search text on an HTTP Thread's connection and commits it where Enter would", () => {
   const typed = projectModelList(thread({ query: " my-model " }));
   expect(typed.groups[0]!.options).toMatchObject([{ connection: "zeta", model: "my-model", typed: true, selected: false }]);
