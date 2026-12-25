@@ -76,11 +76,31 @@ undecodable result): tabs get `owner: unreachable` once, the cursor is dropped, 
 retries with backoff, and the first success is `owner: connected` (or `restarted` if the
 instance ID in that same successful `events.wait` connection's Welcome differs) followed by `resync`.
 The loop publishes that Welcome instance on owner events; it does not read a separate status snapshot.
-A wait's failure belongs to whoever supplied its arguments (Studio #604): when Core answers and refuses a
-wait that carried one tab's named request fence, only that tab loses the fence (`lost`, it takes a new
-baseline) and the loop waits again at once from the same cursor without it; the owner state does not
-change. The bridge checks no fence field and reads no error code. The same fence offered again is not
-joined; a new fence is. Only a wait made of the bridge's own arguments, or no answer, makes tabs unreachable.
+A wait's failure belongs to whoever supplied its arguments (Studio #604): when a running Core answers and
+refuses a wait that carried one tab's named request fence, only that tab loses the fence (`lost`, it takes a
+new baseline) and the loop waits again at once from the same cursor without it; the owner state does not
+change. The bridge checks no fence field. The one error code it reads is `app_not_running`, by code and never
+by message: a fenced wait refused with it found no Core, so it is the owner's loss, not the tab's. The same
+fence offered again is not joined; a new fence is.
+
+A call relayed to this bridge's own Core that comes back `app_not_running` is the same fact (Studio #645), and
+the hub's report of it is the only change to the owner state outside the loop:
+
+- The relay takes the hub's count of validated waits right before each attempt. The report counts only if the
+  owner is `connected`, that count is unchanged and the attempt's selected instance, if any, is the connected
+  one, all checked under the hub lock. A report from before a return changes nothing.
+- A counted report makes the owner `unreachable` once and writes no startup stage. The loop retires its open
+  wait (a wait that succeeds at the same moment is not published), takes its failure path without announcing
+  the loss again and keeps its backoff; its next success is `connected` or `restarted` as above.
+- Only the relay to this bridge's own Core reports. A rescue bridge's relay does not, and launcher and
+  `apps.*` calls take other paths. The call's own result, a mutation's included, is delivered unchanged.
+
+So tabs become unreachable only through a wait made of the bridge's own arguments, no answer, a Core that
+answers `app_not_running`, or a counted report.
+
+Each tab's socket has one order: every exit that sends a call result first sends the tab's pending owner event
+and hints (`ws::publish_pending`). A tab therefore learns that the owner is unreachable before it sees a call
+that failed for that reason.
 The loop never reads Thread facts and there is no polling fallback.
 
 ## Live text
