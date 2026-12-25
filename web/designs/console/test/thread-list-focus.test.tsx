@@ -313,6 +313,24 @@ describe("sidebar exact-set delete", () => {
     } finally { await unmount(rig); }
   });
 
+  it("closes while the sent Delete runs, and its failure after close shows in the band (Studio 635)", async () => {
+    const { rig, open, button, refuse } = await setup();
+    try {
+      await open();
+      refuse("invalid_state");
+      await act(async () => { button("Delete selected Threads")!.click(); });
+      expect(rig.t.calls("thread.delete_set")).toHaveLength(1);
+      const close = button("Close")!;
+      expect(close.getAttribute("aria-disabled")).toBeNull();
+      expect(button("Cancel")).toBeUndefined();
+      await act(async () => { close.click(); });
+      expect(rig.host.querySelector("dialog[open][role=alertdialog]")).toBeNull();
+      await act(async () => { await settle(rig.t, rig.db); });
+      expect(rig.host.querySelector("footer.status [data-band-notice]")!.getAttribute("data-band-notice")).toBe("error");
+      expect(rig.db.threads).toHaveProperty("lead");
+    } finally { await unmount(rig); }
+  });
+
   it.each(["preview_stale", "invalid_state"] as const)("keeps both Threads and requests a new preview after %s", async code => {
     const { rig, open, button, click, refuse } = await setup();
     try {

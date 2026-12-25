@@ -807,14 +807,15 @@ function useAttachmentRemoval(model: AppModel, live: boolean) {
     setPending(true); setRefusal(undefined);
     const out = await ops.attachmentRemove(target.thread, target.id, { selectedInstance: target.instance, canSend: current, onSent() {} });
     if (!out.ok) committedRemoval.current = undefined;
-    setPending(false); select(undefined);
+    // The sheet may have closed, or another removal opened, meanwhile: only this removal's own sheet closes (Studio 635).
+    setPending(false); select(open => open === target ? undefined : open);
     if (!out.ok && current()) setRefusal({ instance: target.instance, thread: target.thread, error: out.error });
     // The existing Thread watch publishes the updated attachment selection.
   }
   const controls = managed && thread ? { attachmentHeading, instance, thread, pending, lost,
     request: (target: AttachmentRemoval) => { committedRemoval.current = undefined; select(target); },
   } : undefined;
-  const overlay = { model, live, refusal, thread, instance, target, pending, description, committedRemoval, attachmentHeading, cancel: () => { if (!pending) select(undefined); }, remove };
+  const overlay = { model, live, refusal, thread, instance, target, pending, description, committedRemoval, attachmentHeading, cancel: () => select(undefined), remove };
   return { controls, attachmentHeading, overlay };
 }
 
@@ -825,7 +826,8 @@ function AttachmentRemovalOverlay({ model, live, refusal, thread, instance, targ
       {live && refusal && refusal.thread === thread && refusal.instance === instance && <Notice tone="bad"><OwnerDiagnostic t={t} message={refusal.error.message}
         code={"code" in refusal.error ? refusal.error.code : undefined} hint={refusal.error.kind === "owner" ? refusal.error.hint : undefined} /></Notice>}
       {target && <WorkSheet open committedReturn role="alertdialog" title={t("attachment.removeNamed", { name: target.name })}
-        dismissOnOutside={false} describedBy={description} close={{ label: t("thread.deleteCancel"), placement: "compact-footer", focus: "initial" }}
+        dismissOnOutside={false} describedBy={description}
+        close={{ label: t(pending && committedRemoval.current === target.id ? "common.close" : "thread.deleteCancel"), placement: "compact-footer", focus: "initial" }}
         onClose={cancel} getReturnFocusTarget={() => {
           if (committedRemoval.current !== target.id && target.opener.isConnected) return target.opener;
           return attachmentHeading.current?.closest("section")?.querySelector<HTMLElement>(`[data-panel-row-id="${CSS.escape(target.id)}"] [data-panel-row-trigger]`) ?? attachmentHeading.current;

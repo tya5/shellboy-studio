@@ -2173,6 +2173,34 @@ it.each([false, true])('returns focus to the retained attachment when hint arriv
  } finally { f.model.dispose(); f.data.stop(); }
 });
 
+it('closes the attachment removal sheet while its removal runs; a refusal then shows outside the sheet (Studio 635)', async () => {
+ const f = await setupExposedPanelWithCapabilities(['attachment.list.page']);
+ const row = { attachment_id:'managed', source_node_id:'source', thread_id:'lead', path:'/fixture/photo.png', kind:'image', delivery_status:'applied', selected:true, managed:true };
+ const answer = f.db.answer.bind(f.db);
+ f.db.answer = call => call.command === 'attachment.list' ? {ok:true, result:{items:[row]}} : answer(call);
+ try {
+  await act(async () => {
+   f.t.push({t:'hello',enrolled_owner:null, bridge_version:'test', core_management:true, owner:{state:'connected',info:{protocol_version:85,instance_id:'i1',capabilities:['attachment.list.page']}}});
+  });
+  await act(async () => { f.host.querySelector<HTMLButtonElement>('[data-panel-tab="outputs"]')!.click(); });
+  const t = f.model.t.value;
+  await observePublication(f.host, () => !!f.host.querySelector('[data-panel-row-id=managed]'));
+  await act(async () => [...f.host.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === t('attachment.removeNamed', {name:'photo.png'}))!.click());
+  const dialog = f.host.querySelector('dialog[role="alertdialog"]')!;
+  const remove = vi.spyOn(f.model.ops, 'attachmentRemove');
+  const removal = f.t.request('attachment.remove', () => true);
+  await act(async () => { [...dialog.querySelectorAll('button')].find(b => b.textContent === t('attachment.remove'))!.click(); });
+  const call = await removal;
+  const close = [...dialog.querySelectorAll('button')].find(b => b.textContent === t('common.close'))!;
+  expect(close.getAttribute('aria-disabled')).toBeNull();
+  await act(async () => close.click());
+  expect(f.host.querySelector('dialog[open][role="alertdialog"]')).toBeNull();
+  await act(async () => { f.t.ownerError(call.id, 'attachment_in_use', 'The attachment is still in use'); await remove.mock.results[0]!.value; });
+  expect(f.host.querySelector('dialog[open][role="alertdialog"]')).toBeNull();
+  expect([...f.host.querySelectorAll('.notice[role="alert"]')].some(notice => notice.textContent?.includes('The attachment is still in use'))).toBe(true);
+ } finally { f.model.dispose(); f.data.stop(); }
+});
+
 // Studio 558 test 5: for the selected Thread, the sidebar menu's Stop/Retry, the status row's Retry/Stop and the
 // Work tab's Stop everything are the same decision, read in the mounted App from one model.controls.
 describe('selected Thread Stop and Retry agree across the menu, the status row and Work', () => {

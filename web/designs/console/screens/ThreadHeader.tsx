@@ -97,7 +97,10 @@ function HeaderEditor({ handle, cwd, title, model, actions, titleButton, fallbac
   const value = edit?.value ?? "";
   const error = edit?.error;
   const busy = edit?.busy;
-  const close = () => setDraft(undefined);
+  // The draft the sheet shows now; a result for another one (the sheet closed, or reopened) goes to the band (Studio 635).
+  const shown = useRef(edit);
+  shown.current = edit;
+  const close = () => { shown.current = undefined; setDraft(undefined); };
   useImperativeHandle(handle, () => ({ open: (kind, threadId, value, opener, admit) => setDraft({ kind, threadId, value, opener, admit }) }), []);
   const submit = async (reset = false) => {
     if (!edit || edit.busy || edit.kind !== "title" || (!reset && !edit.value.trim())) return;
@@ -108,15 +111,23 @@ function HeaderEditor({ handle, cwd, title, model, actions, titleButton, fallbac
     }
     if (!reset && edit.value.trim() === title.trim()) { close(); return; }
     const attempt = { ...edit, busy: true, error: undefined };
+    const claim = model.bandFeedback.peek().claim();
     await actions.run(ops => {
+      shown.current = attempt;
       setDraft(attempt);
       const title = reset ? "" : attempt.value.trim();
       return ops.threadSetTitle(attempt.threadId, title, undefined, receipt && { canSend: receipt.isCurrent, onSent() {} });
-    }, result => setDraft(current => current !== attempt ? current : result.ok ? undefined : { ...attempt, busy: false, error: result.error.message }));
+    }, result => {
+      if (shown.current === attempt) {
+        const next = result.ok ? undefined : { ...attempt, busy: false, error: result.error.message };
+        shown.current = next;
+        setDraft(next);
+      } else if (!result.ok) claim.settle(model.t.peek()("action.failed", { action: model.t.peek()("header.rename"), message: result.error.message }));
+    });
   };
   const opener = edit?.opener;
   const editorLabel = t(editor === "cwd" ? "header.directory" : "header.rename");
-  return editor ? <WorkSheet open committedReturn title={editorLabel} close={{ label: t("common.close") }} onClose={() => { if (!busy) close(); }} getReturnFocusTarget={() => visibleFocusTarget(opener) ?? visibleFocusTarget(titleButton.current) ?? fallback()}>
+  return editor ? <WorkSheet open committedReturn title={editorLabel} close={{ label: t("common.close") }} onClose={close} getReturnFocusTarget={() => visibleFocusTarget(opener) ?? visibleFocusTarget(titleButton.current) ?? fallback()}>
     {editor === "cwd" ? <code>{cwd}</code> : <form class="stack" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <Field autoFocus ariaLabel={editorLabel} value={value} disabled={busy} onInput={event => { if (edit) setDraft({ ...edit, value: event.currentTarget.value }); }} />
       {error ? <Notice tone="bad">{error}</Notice> : null}

@@ -2,7 +2,7 @@ import type { ComponentChildren, Ref } from "preact";
 import type { GuideSource } from "../../../data/src";
 import type { Translate } from "../../../ui-core/src/i18n";
 import { subjectState } from "../../../ui-core/src/accepted-page";
-import { guideCanSave, type GuideSourceIntent, type GuideSourcesState } from "./guide-registration-state";
+import { guideCanSave, guideSheetError, guideSheetPending, type GuideSourceIntent, type GuideSourcesState } from "./guide-registration-state";
 import { Field } from "../system/components/Field";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { Button } from "../system/components/Button";
@@ -22,8 +22,10 @@ export function GuideSourcesView({ view, add, browseButton, returnFocus, picker,
 }) {
   const { t, state, rows, readError, canBrowse } = view;
   const { editor, path, name } = state;
-  const pending = !!state.request;
-  const error = state.error && ("changed" in state.error ? t("guide.sourceChanged") : state.error.message);
+  const pending = guideSheetPending(state);
+  const sheetError = guideSheetError(state);
+  const sectionError = sheetError ? undefined : state.error;
+  const words = (error: NonNullable<GuideSourcesState["error"]>) => "changed" in error ? t("guide.sourceChanged") : error.message;
   return <>
     <div data-setting-id="guide.sources">
       <Section t={t} subject="guide-sources" spec={{ title: t("guide.sources"),
@@ -39,9 +41,10 @@ export function GuideSourcesView({ view, add, browseButton, returnFocus, picker,
         })),
       }} />
       {readError && <Notice tone="bad">{readError}</Notice>}
+      {sectionError && <Notice tone="bad">{"changed" in sectionError ? words(sectionError) : t("action.failed", { action: t(sectionError.action === "add" ? "guide.addSource" : "guide.removeSource"), message: words(sectionError) })}</Notice>}
     </div>
     {editor && <WorkSheet open title={t(editor.kind === "add" ? "guide.addSource" : "guide.removeSource")}
-      close={{ placement: "footer", label: t("threadSettings.cancel") }} onClose={() => onIntent({ type: "close" })} role={editor.kind === "remove" ? "alertdialog" : "dialog"} dismissOnOutside={!pending}
+      close={{ placement: "footer", label: t(pending ? "common.close" : "threadSettings.cancel") }} onClose={() => onIntent({ type: "close" })} role={editor.kind === "remove" ? "alertdialog" : "dialog"}
       getReturnFocusTarget={returnFocus} committedReturn
       footerActions={<Button variant={editor.kind === "remove" ? "stop-confirm" : "primary"}
         state={pending ? running(t(ACTION_PENDING)) : !guideCanSave(state) ? UNAVAILABLE : undefined} onClick={() => onIntent({ type: "save" })}>{t(editor.kind === "add" ? "threadSettings.save" : "guide.removeSource")}</Button>}>
@@ -51,7 +54,7 @@ export function GuideSourcesView({ view, add, browseButton, returnFocus, picker,
           : <p class="muted caption">{t("guide.manualPath")}</p>}
         <Field label={t("guide.sourceName")} value={name} disabled={pending} onInput={event => onIntent({ type: "name", value: event.currentTarget.value })} />
       </> : <p>{editor.source.name}: <code>{editor.source.path}</code></p>}
-      {error && <Notice tone="bad">{error}</Notice>}
+      {sheetError && <Notice tone="bad">{words(sheetError)}</Notice>}
     </WorkSheet>}
     {picker}
   </>;

@@ -40,7 +40,21 @@ Use `footerActions` to put the provided action beside the sheet's Cancel
 button in a confirmation. Cancel replaces the heading control and remains
 the focus target when `close.focus` requests it. Keep these actions compact and
 right-aligned. While the sheet's action runs, that action is `running`; no line comes and goes under the
-action row (#629), and Cancel stays available.
+action row (#629).
+
+The close control, Escape and an allowed outside press always close the sheet (#635); WorkSheet takes no
+running state and no caller guards its close. Closing never claims to stop a sent action: while one runs,
+the control reads Close, and it reads Cancel only where closing really stops the work (nothing sent yet,
+an export, an app launch). While the sheet is open, its result shows in it. Once it closed, a success shows
+only in the changed row or list, and a failure goes to the operation's owner outside the sheet: the bottom
+band (`AppModel.bandFeedback`, claimed when the action was pressed) or the page's own existing place for
+that operation. A late result never reopens a sheet, moves focus or closes a newer sheet.
+
+A result belongs to the sheet it was sent from, not to whichever sheet is open when it arrives: closed and
+then opened again for another target (or the same one) is a different sheet. That sheet's owner compares
+the identity it sent from (the draft, the editor, the selection, the move attempt, the mount) and treats any
+other sheet as closed. Running, Close and the in-sheet error read only the open sheet's own action; while an
+action sent from an earlier sheet still runs, a newer sheet's action is `unavailable` until it ends.
 
 `footerActions` and `confirmation` render only in the footer, so the props type admits them only with `close.placement` `footer` or `compact-footer` (and `footerNote`, `pickerLayout`, `previewLayout` only with the Picker layout). A sheet with the default header placement cannot be given them: the compiler refuses the call instead of the sheet dropping the action (#537). Header sheets put their actions in the body.
 

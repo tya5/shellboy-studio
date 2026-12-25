@@ -2,18 +2,25 @@ import type { ThreadActions } from "../../../../../ui-core/src/branching";
 import { DELETE_SET_LIMIT, type ThreadDeleteSetPreview, type ThreadDeletePreview } from "../../../../../data/src";
 import type { ComponentChildren } from "preact";
 import type { AppModel } from "../../../../../ui-core/src";
+import type { FeedbackClaim } from "../../../../../ui-core/src/band-feedback";
 import { Button } from "../Button";
 import { WorkSheet } from "../WorkSheet";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 export type ThreadDeleteTarget = { threadId: string };
 
 type SheetProps = { model: AppModel; actions: ThreadActions; getReturnFocusTarget: () => HTMLElement | null; onClose: () => void };
-function DeleteSheet({ model, getReturnFocusTarget, onClose, children }: SheetProps & { children: ComponentChildren }) {
+/** `sent`: a delete request is out; closing no longer stops it, so the close control reads Close (Studio 635). */
+function DeleteSheet({ model, getReturnFocusTarget, onClose, sent = false, children }: SheetProps & { sent?: boolean; children: ComponentChildren }) {
   const t = model.t.value;
-  return <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false} title={t("thread.deletePreview")} close={{ label: t("thread.deleteCancel"), focus: "initial" }} describedBy="thread-delete-description" getReturnFocusTarget={getReturnFocusTarget} onClose={onClose}>{children}</WorkSheet>;
+  return <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false} title={t("thread.deletePreview")} close={{ label: t(sent ? "common.close" : "thread.deleteCancel"), focus: "initial" }} describedBy="thread-delete-description" getReturnFocusTarget={getReturnFocusTarget} onClose={onClose}>{children}</WorkSheet>;
 }
 
-type SetTarget = { threadIds: readonly string[]; session: object | undefined; titleOf: (id: string) => string | undefined };
+/**
+ * `closedFailure`: the owner outside the sheet that shows a delete failure arriving after the sheet closed (Studio 635).
+ * `claim` is the band claim taken when Delete was pressed.
+ */
+type SetTarget = { threadIds: readonly string[]; session: object | undefined; titleOf: (id: string) => string | undefined;
+  closedFailure: (message: string, claim: FeedbackClaim) => void };
 export function ThreadDeleteDialog({ target, model, actions, getReturnFocusTarget, onClose, onAccepted, onMissing }: { actions: ThreadActions; target: ThreadDeleteTarget | SetTarget; model: AppModel; getReturnFocusTarget: (id: string) => HTMLElement | null; onClose: () => void; onAccepted?: (ids: readonly string[]) => void; onMissing?: (id: string, message: string) => void }) {
   if ("threadIds" in target) return <SetDeleteDialog model={model} actions={actions} target={target} onAccepted={onAccepted} onMissing={onMissing} getReturnFocusTarget={() => getReturnFocusTarget(target.threadIds[0] ?? "")} onClose={onClose} />;
   return <SingleDeleteDialog model={model} actions={actions} target={target} getReturnFocusTarget={getReturnFocusTarget} onClose={onClose} />;
@@ -78,13 +85,15 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
     ready.current = undefined;
     setPending(true);
     setError(undefined);
-    // Claiming supersedes an earlier action's late error; this dialog shows its own refusal (Studio 552).
-    model.bandFeedback.peek().claim();
+    // Claiming supersedes an earlier action's late error; this dialog shows its own refusal while open (Studio 552),
+    // and its target's owner shows one that arrives after it closed (Studio 635).
+    const claim = model.bandFeedback.peek().claim();
     void actions.run(ops => ops.threadDeleteSet(ids, observed.preview_marker), out => {
       committing.current = false;
       if (out.ok) {
         if (settle()) { model.onThreadSetDeleted(ids); onAccepted?.(ids); }
-      } else if (alive.current) {
+      } else if (!alive.current) target.closedFailure(out.error.message, claim);
+      else {
         setPending(false);
         if (out.error.kind === "owner" && ["preview_stale", "invalid_state", "thread_not_found"].includes(out.error.code)) {
           setError(out.error.message);
@@ -100,7 +109,7 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
       }
     });
   };
-  return <DeleteSheet {...sheet} onClose={() => { if (!pending) onClose(); }}>
+  return <DeleteSheet {...sheet} sent={pending} onClose={onClose}>
     <div class="delete-preview delete-preview-set">
       <p id="thread-delete-description">{t("thread.deleteSetScope", { n: ids.length })}</p>
       {error ? <p role="alert">{error}</p> : null}

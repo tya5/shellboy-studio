@@ -6,8 +6,8 @@ import type { OpError, StudioStorageTotals } from "../../../data/src";
 import { formatBytes, translator } from "../../../ui-core/src";
 import { GuideSourcesView } from "../screens/GuideRegistrationContent";
 import { StudioStorageView } from "../screens/StudioStorageView";
-import { guideCanSave, initGuideSources, transitionGuideSources } from "../screens/guide-registration-state";
-import { initStudioStorage, studioStorageReturnToOpener, transitionStudioStorage } from "../screens/studio-storage-state";
+import { type GuideSourcesState, guideCanSave, initGuideSources, transitionGuideSources } from "../screens/guide-registration-state";
+import { initStudioStorage, studioStorageReturnToOpener, transitionStudioStorage, type StudioStorageState } from "../screens/studio-storage-state";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 
@@ -47,7 +47,7 @@ it("keeps published Studio totals independent of refusal or acknowledgement and 
   draw(removing, remaining);
   const deleteButton = button(dialog(host), t("studioStorage.delete"))!;
   expect(deleteButton.getAttribute("aria-disabled")).toBe("true");
-  const cancel = button(dialog(host), t("core.cancel"))!;
+  const cancel = button(dialog(host), t("common.close"))!;
   expect(cancel.disabled).toBe(false);
   expect(cancel.hasAttribute("aria-disabled")).toBe(false);
   const description = deleteButton.getAttribute("aria-describedby")?.split(/\s+/)
@@ -81,7 +81,7 @@ it("keeps published Studio totals independent of refusal or acknowledgement and 
 it("rejects stale Studio Storage results after reconnect or a newer list and does not reread on removal", () => {
   const first = openStudio();
   const second = transitionStudioStorage(first, initial, { type: "list" });
-  expect(transitionStudioStorage(second, initial, { type: "result", request: first.list!, error: refusal("busy", "old") }).feedback).toBe("");
+  expect(transitionStudioStorage(second, initial, { type: "result", request: first.list!, error: refusal("busy", "old") }).feedback).toBeUndefined();
   const listed = transitionStudioStorage(second, initial, { type: "result", request: second.list! });
   const selected = transitionStudioStorage(listed, initial, { type: "select", group: "rescue" });
   const pending = transitionStudioStorage(selected, initial, { type: "delete" });
@@ -93,6 +93,42 @@ it("rejects stale Studio Storage results after reconnect or a newer list and doe
   expect(late.list).toEqual(reconnected.list);
   expect(transitionStudioStorage(pending, remaining, { type: "result", request: pending.deletion! }).list).toBeUndefined();
 });
+
+it("closes while a delete runs, and a failure after close keeps its title in the page's Notice (Studio 635)", () => mount((host, show) => {
+  const listed = transitionStudioStorage(openStudio(), initial, { type: "result", request: openStudio().list! });
+  const pending = transitionStudioStorage(transitionStudioStorage(listed, initial, { type: "select", group: "rescue" }), initial, { type: "delete" });
+  const draw = (state: StudioStorageState) => show(<StudioStorageView view={{ state, totals: initial, t }} onIntent={nothing} returnFocus={noFocus} />);
+  draw(pending);
+  expect(button(dialog(host), t("common.close"))?.getAttribute("aria-disabled")).toBeNull();
+  const closed = transitionStudioStorage(pending, initial, { type: "close" });
+  const failed = transitionStudioStorage(closed, initial, { type: "result", request: pending.deletion!, error: refusal("inventory_partially_removed", "Some items remain") });
+  expect(failed.feedback).toEqual({ title: "studioStorage.partial", reason: "Some items remain" });
+  draw(failed);
+  expect(dialog(host)).toBeNull();
+  const notice = host.querySelector('.notice[role="alert"]')!;
+  expect(notice.querySelector("strong")?.textContent).toBe(t("studioStorage.partial"));
+  expect(notice.textContent).toContain("Some items remain");
+}));
+
+it("acts on a Storage sheet only from that sheet's own delete once another group's sheet was opened (Studio 635)", () => mount((host, show) => {
+  const totals = { ...initial, logs: { count: 1, bytes: 10 } };
+  const listed = transitionStudioStorage(openStudio(), totals, { type: "result", request: openStudio().list! });
+  const sent = transitionStudioStorage(transitionStudioStorage(listed, totals, { type: "select", group: "rescue" }), totals, { type: "delete" });
+  const reopened = transitionStudioStorage(transitionStudioStorage(sent, totals, { type: "close" }), totals, { type: "select", group: "logs" });
+  const draw = (state: StudioStorageState) => show(<StudioStorageView view={{ state, totals, t }} onIntent={nothing} returnFocus={noFocus} />);
+  draw(reopened);
+  expect(button(dialog(host), t("core.cancel"))).toBeDefined();
+  expect(button(dialog(host), t("studioStorage.delete"))?.getAttribute("aria-busy")).toBeNull();
+  expect(transitionStudioStorage(reopened, totals, { type: "result", request: sent.deletion! }).selection).toBe(reopened.selection);
+  const failed = transitionStudioStorage(reopened, totals, { type: "result", request: sent.deletion!, error: refusal("inventory_failed", "Disk busy") });
+  expect(failed.failure).toBeUndefined();
+  expect(failed.feedback).toEqual({ title: "studioStorage.failed", reason: "Disk busy" });
+  draw(failed);
+  expect(dialog(host).textContent).not.toContain("Disk busy");
+  expect(button(dialog(host), t("studioStorage.delete"))?.hasAttribute("aria-disabled")).toBe(false);
+  draw(transitionStudioStorage(failed, totals, { type: "close" }));
+  expect(host.querySelector('.notice[role="alert"] strong')?.textContent).toBe(t("studioStorage.failed"));
+}));
 
 const core = "core-a";
 const company = { name: "company", path: "/guides/company", readOnly: true };
@@ -147,8 +183,44 @@ it("keeps picked Guide paths local until Save and qualifies add/remove receipts"
   expect(transitionGuideSources(pending, core, accepted).request).toEqual(pending.request);
   const mismatch = transitionGuideSources(pending, core, { type: "result", request: pending.request!, result: { ok: true, value: { kind: "changed" } } });
   expect(mismatch.editor).toEqual(remove.editor);
-  expect(mismatch.error).toEqual({ changed: true });
+  expect(mismatch.error).toEqual({ changed: true, action: "remove", editor: remove.editor });
 });
+
+it("closes while a Guide submission runs; its failure after close shows in the Guides section (Studio 635)", () => mount((host, show) => {
+  const draw = (state: GuideSourcesState) => show(<GuideSourcesView view={{ t, state, rows: [company, team], canBrowse: false }} onIntent={nothing} returnFocus={noFocus} />);
+  const pending = transitionGuideSources(transitionGuideSources(guideStart, core, { type: "open", editor: { kind: "remove", source: team } }), core, { type: "save" });
+  draw(pending);
+  expect(button(dialog(host), t("common.close"))?.getAttribute("aria-disabled")).toBeNull();
+  const closed = transitionGuideSources(pending, core, { type: "close" });
+  expect(closed.editor).toBeUndefined();
+  expect(closed.request).toEqual(pending.request);
+  const failed = transitionGuideSources(closed, core, { type: "result", request: pending.request!,
+    result: { ok: false, error: { kind: "owner", code: "target_unavailable", message: "Docs folder is unavailable" } } });
+  draw(failed);
+  expect(dialog(host)).toBeNull();
+  expect(host.querySelector('.notice[role="alert"]')?.textContent).toBe(t("action.failed", { action: t("guide.removeSource"), message: "Docs folder is unavailable" }));
+  draw(transitionGuideSources(failed, core, { type: "open", editor: { kind: "add" } }));
+  expect(host.querySelector('.notice[role="alert"]')).toBeNull();
+}));
+
+it("acts on a Guide sheet only from that sheet's own submission once another sheet was opened (Studio 635)", () => mount((host, show) => {
+  const draw = (state: GuideSourcesState) => show(<GuideSourcesView view={{ t, state, rows: [company, team], canBrowse: false }} onIntent={nothing} returnFocus={noFocus} />);
+  const sent = transitionGuideSources(transitionGuideSources(edit(), core, { type: "path", value: team.path }), core, { type: "save" });
+  const reopened = transitionGuideSources(transitionGuideSources(sent, core, { type: "close" }), core, { type: "open", editor: { kind: "remove", source: team } });
+  draw(reopened);
+  expect(button(dialog(host), t("threadSettings.cancel"))).toBeDefined();
+  expect(button(dialog(host), t("guide.removeSource"))?.getAttribute("aria-busy")).toBeNull();
+  const accepted = transitionGuideSources(reopened, core, { type: "result", request: sent.request!, result: { ok: true, value: { kind: "accepted" } } });
+  expect(accepted.editor).toBe(reopened.editor);
+  const failed = transitionGuideSources(reopened, core, { type: "result", request: sent.request!,
+    result: { ok: false, error: { kind: "owner", code: "target_unavailable", message: "Docs folder is unavailable" } } });
+  draw(failed);
+  expect(dialog(host).textContent).not.toContain("Docs folder is unavailable");
+  const outside = t("action.failed", { action: t("guide.addSource"), message: "Docs folder is unavailable" });
+  expect(host.querySelector('[data-setting-id="guide.sources"] .notice[role="alert"]')?.textContent).toBe(outside);
+  draw(transitionGuideSources(failed, core, { type: "close" }));
+  expect(host.querySelector('.notice[role="alert"]')?.textContent).toBe(outside);
+}));
 
 it("renders the published storage count compactly without changing the byte amount", () => mount((host, show) => {
   const large = { count: 12_345, bytes: 256 };

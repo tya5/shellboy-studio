@@ -17,7 +17,7 @@ export type TrimAskSettlement =
   | { kind: "failed"; error: OpError };
 
 export type TrimExtractionState =
-  | { kind: "sending" }
+  | { kind: "sending"; sent: boolean }
   | { kind: "awaiting"; id: string }
   | TrimAskSettlement;
 
@@ -128,13 +128,13 @@ export class ThreadTrimReview {
       || !accepted.sourceIds.length || prior?.kind === "sending" || prior?.kind === "awaiting") return;
     this.invalidate();
     const generation = this.generation;
-    const sending: TrimExtractionState = { kind: "sending" };
+    let sending: TrimExtractionState = { kind: "sending", sent: false };
     this.extraction.value = sending;
     const text = `Before any history trim, extract durable project knowledge from these exact original node IDs: ${JSON.stringify(accepted.sourceIds)}. Write notes only in the selected Docs source ${JSON.stringify({ name: source.name, path: source.path })}. Reply with what you wrote and any source nodes you could not read. Do not trim history.`;
     const result = await this.ops.askThread(this.context.threadId, text, {
       selectedInstance: this.instance,
       canSend: () => this.current() && this.generation === generation && sourceIsCurrent() && this.extraction.peek() === sending,
-      onSent() {},
+      onSent: () => { if (this.extraction.peek() === sending) this.extraction.value = sending = { kind: "sending", sent: true }; },
     });
     if (!this.current() || this.extraction.peek() !== sending) return;
     if (!result.ok) { this.extraction.value = { kind: "failed", error: result.error }; return; }
@@ -146,18 +146,27 @@ export class ThreadTrimReview {
     });
   }
 
-  async confirm(accepted: ThreadTrimPreview): Promise<void> {
+  /**
+   * `closed` receives a failure that arrives after the sheet closed with the Trim already sent: closing hid it but
+   * did not stop it, so its owner outside the sheet shows it (Studio 635). An unsent Trim is never sent after close.
+   */
+  async confirm(accepted: ThreadTrimPreview, closed: (error: OpError) => void): Promise<void> {
     const decision = this.confirmation;
     if (decision.kind !== "ready" || decision.preview !== accepted) return;
-    const committing: TrimReviewState = { kind: "confirming", sent: false };
+    let committing: Extract<TrimReviewState, { kind: "confirming" }> = { kind: "confirming", sent: false };
     const generation = this.generation;
     this.state.value = committing;
     const result = await this.ops.confirmThreadTrim(accepted, {
       selectedInstance: this.instance,
       canSend: () => this.current() && this.generation === generation && this.state.peek() === committing,
-      onSent: () => { if (this.state.peek() === committing) committing.sent = true; },
+      onSent: () => { if (this.state.peek() === committing) this.state.value = committing = { kind: "confirming", sent: true }; },
     });
-    if (!this.current() || this.state.peek() !== committing) return;
+    if (this.state.peek() !== committing) return;
+    if (this.retired) {
+      if (committing.sent && !result.ok) closed(result.error);
+      return;
+    }
+    if (!this.current()) return;
     this.state.value = result.ok ? { kind: "queued", jobId: result.value.gcJobId }
       : { kind: "failed", error: result.error };
   }

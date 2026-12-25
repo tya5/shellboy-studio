@@ -1820,7 +1820,7 @@ it.each(["Stop", "Retry"] as const)("retires Set parent and blocks held %s and A
     expect(host.querySelector('.side-search input')).toBe(search);
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Thread row menu");
     expect(staleConfirm.isConnected).toBe(false);
-    await act(async () => { void originatingActions.confirmMove(confirmation); await flush(); });
+    await act(async () => { void originatingActions.confirmMove(confirmation, () => { throw new Error("no closed failure"); }); await flush(); });
     expect(f.t.calls("thread.set")).toHaveLength(0);
     expect(picker?.isConnected).toBe(false);
     expect(host.querySelector('dialog[data-picker-sheet][open]')).toBeNull();
@@ -1865,6 +1865,40 @@ it.each(["settings", "drawer"] as const)("preserves header controls on owner rep
     await act(async () => { render(null, host); });
     host.remove(); style.remove(); f.model.dispose(); f.data.stop();
   }
+});
+
+it.each(["closed", "reopened"] as const)("closes the rename sheet while its save runs; a failure after close shows in the band, the sheet %s (Studio 635)", async after => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.settings"], ownerResponds: call => call.command !== "thread.set", configure(db) {
+    db.threads = { lead: summary("lead") };
+    db.details.lead = details("lead", { detail_revision: 1 });
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
+    updatePrefs(change) { prefs.value = { ...prefs.peek(), ...change(prefs.peek()) }; } };
+  const t = f.model.t.value;
+  try {
+    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+    act(() => f.model.setPanelTab("thread"));
+    await act(async () => { host.querySelector<HTMLButtonElement>('[data-setting-id="thread.title"] button')!.click(); await flush(); });
+    const field = host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${t("header.rename")}"]`)!;
+    await act(async () => { field.value = "Renamed lead"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { field.form!.requestSubmit(); await flush(); });
+    const write = f.t.calls("thread.set").at(-1)!;
+    expect(write.args).toMatchObject({ thread_id: "lead", title: "Renamed lead" });
+    const close = [...host.querySelectorAll<HTMLButtonElement>("dialog[open] button")].find(b => b.getAttribute("aria-label") === t("common.close"))!;
+    await act(async () => { close.click(); await flush(); });
+    expect(host.querySelector(`dialog[open] input[aria-label="${t("header.rename")}"]`)).toBeNull();
+    if (after === "reopened") await act(async () => { host.querySelector<HTMLButtonElement>('[data-setting-id="thread.title"] button')!.click(); await flush(); });
+    await act(async () => { f.t.ownerError(write.id, "conflict", "Title changed elsewhere"); await flush(); });
+    expect(host.querySelector("footer.status [data-band-notice]")?.textContent).toContain(t("action.failed", { action: t("header.rename"), message: "Title changed elsewhere" }));
+    const reopened = host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${t("header.rename")}"]`);
+    expect(reopened === null).toBe(after === "closed");
+    if (reopened) {
+      expect(reopened.disabled).toBe(false);
+      expect(reopened.closest("dialog")!.textContent).not.toContain("Title changed elsewhere");
+    }
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
 it.each(["rename", "move", "rail", "target", "moved focus"] as const)("keeps the %s draft and focus with its own surface", async intent => {
