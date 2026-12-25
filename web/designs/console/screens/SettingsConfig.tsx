@@ -58,7 +58,8 @@ export function settingFeedbackSpec({ model, paths }: { model: AppModel; paths: 
   const differs = facts?.differing?.some((name) => paths.some((path) => fieldOf(path) === name));
   const restart = saved?.restartRequired ?? (differs === true ? true : undefined);
   const errorText = error === "number" ? t("config.badNumber") : error === "json" ? t("config.badJson") : error === "placeholder" ? t("config.badPlaceholder") : error;
-  const text = config.pendingField.value === field ? t("common.loading") : errorText ?? (config.changedElsewhere.value === field ? t("config.changedElsewhere") : restart === undefined ? null : t(restart ? "config.restartOwner" : "config.applyNow"));
+  // While the save runs the row's controls are running; no wait line comes and goes under it (Studio issue 629).
+  const text = errorText ?? (config.changedElsewhere.value === field ? t("config.changedElsewhere") : restart === undefined ? null : t(restart ? "config.restartOwner" : "config.applyNow"));
   return text === null ? undefined : { kind: errorText ? "error" : "status", message: text,
     undo: saved?.undo.length && !errorText ? { run: () => void config.undoLast(), control: { state: config.fieldSaving.value ? running(t(ACTION_PENDING)) : READY } } : undefined };
 }
@@ -101,7 +102,7 @@ function HiddenControl({ model, path, label, json, t, name }: { model: AppModel;
     {intent && <ConnectionSecretField model={model} intent={intent} label={t("config.newValue") + ": " + label} json={json} onClose={() => { config.closeConnectionAction(intent); setIntent(undefined); }} />}</div>;
 }
 
-function connectionEditor(model: AppModel, path: readonly string[], spec: typeof CONNECTION_FIELDS[number], describedBy: string | undefined): Pick<PropertyRowSpec, "editor" | "feedback" | "sharedBlocker"> {
+function connectionEditor(model: AppModel, path: readonly string[], spec: typeof CONNECTION_FIELDS[number], describedBy: string | undefined): Pick<PropertyRowSpec, "editor" | "feedback"> {
   const t = model.t.value, config = model.config, name = path[1]!, field = fieldOf(path);
   const current = valueAt(config.read.value.value?.file.values, path);
   const admission = config.connectionAdmission(name, "edit");
@@ -111,10 +112,12 @@ function connectionEditor(model: AppModel, path: readonly string[], spec: typeof
   const remove = () => { const intent = open(); if (intent) void config.submitConnectionAction(intent); };
   const receipt = config.settingsReceipt.value;
   const shown = receipt && receipt.intent.kind !== "check" && fieldOf(receipt.intent.path) === field && config.connectionReceiptBelongs(receipt) ? receipt : undefined;
-  const undo = shown?.undo && config.connectionReceiptState(shown) === "confirmed" ? shown : undefined;
+  const state = shown && config.connectionReceiptState(shown);
+  const undo = shown?.undo && state === "confirmed" ? shown : undefined;
+  // While the write runs the row's controls are running; only its outcome is a line (Studio issue 629).
+  const outcome = shown && state !== "queued" && state !== "sent" && state !== "readback" ? shown : undefined;
   const issue = config.fieldError.value;
   return {
-    sharedBlocker: admission === "busy" ? { edit: spec.kind === "bool" || spec.kind === "choice", undo: !!undo } : undefined,
     editor: spec.kind === "bool" ? { kind: "config-boolean", current: typeof current === "boolean" ? current : undefined, control: own, change: on => save(String(on)), inherit: "inherit" in spec ? remove : undefined }
       : spec.kind === "choice" ? { kind: "config-choice", current: typeof current === "string" ? current : undefined, choices: spec.options, control: own, change: save }
       : { kind: "connection-input", numeric: spec.kind === "int", describedBy, saved: current == null ? "" : showConfigValue(current), disabled,
@@ -129,7 +132,7 @@ function connectionEditor(model: AppModel, path: readonly string[], spec: typeof
           };
         },
       },
-    feedback: shown ? { kind: "status", message: receiptLabel(model, shown), undo: undo ? { control: own, run: () => {
+    feedback: outcome ? { kind: "status", message: receiptLabel(model, outcome), undo: undo ? { control: own, run: () => {
       const intent = config.openConnectionAction(name, "undo", path, undo);
       if (intent) void config.submitConnectionAction(intent);
     } } : undefined } : undefined,
@@ -236,8 +239,6 @@ function ConnectionDetailRows({ model, name, facts, rows, secrets, toolbar, onCo
 }) {
   const t = model.t.value;
   const config = model.config;
-  const editAdmission = config.connectionAdmission(name, "edit");
-  const blockedActions = editAdmission === "busy" ? { reason: t(ACTION_PENDING) } : undefined;
   const checkButton = useRef<HTMLButtonElement>(null);
   const source = facts?.loaded.credentialSource?.[name];
   const credential = source === "env" || source === "stored" || source === "none" ? source : "unknown";
@@ -275,7 +276,7 @@ function ConnectionDetailRows({ model, name, facts, rows, secrets, toolbar, onCo
   };
   return <>
     <PageHeader title={name} toolbar={toolbar} titleAction={menu.length ? <DetailActionMenu label={t("config.connectionActions", { name })} entries={menu} captureIntent /> : undefined} />
-    <Section t={t} subject="connection-properties" blockedActions={blockedActions} language={model.lang.value} spec={{ title: t("set.section.connections"), state: subjectState({ loaded: !!facts, firstLoading: !facts, readiness: "ready" }), rows: [
+    <Section t={t} subject="connection-properties" language={model.lang.value} spec={{ title: t("set.section.connections"), state: subjectState({ loaded: !!facts, firstLoading: !facts, readiness: "ready" }), rows: [
       ...rows.main,
       ...(valueAt(values, ["default_connection"]) === name ? [{ family: "property" as const, id: "default-model", label: t("set.models.defaultModel"),
         value: { kind: "scope" as const, name: typeof defaultModel === "string" ? defaultModel : t("config.noDefaultModel") },
@@ -288,7 +289,7 @@ function ConnectionDetailRows({ model, name, facts, rows, secrets, toolbar, onCo
       {checkError ? <Notice tone="bad">{checkFeedback}</Notice> : <span role="status" aria-label={t("config.connectionCheck")}>{checkFeedback}</span>}
     </div>}
     <Disclosure touchTarget><summary>{t("config.connectionsAdvanced")}</summary>
-      <Section t={t} subject="connection-properties" blockedActions={blockedActions} language={model.lang.value} spec={{ title: t("config.connectionsAdvanced"), state: subjectState({ loaded: !!facts, firstLoading: !facts, readiness: "ready" }), rows: rows.advanced }} />
+      <Section t={t} subject="connection-properties" language={model.lang.value} spec={{ title: t("config.connectionsAdvanced"), state: subjectState({ loaded: !!facts, firstLoading: !facts, readiness: "ready" }), rows: rows.advanced }} />
       {secrets.map(({ settingId, path, label, field }) => "json" in field && <div key={settingId} role="group" aria-label={t(label)} data-setting-id={settingId} class="stack">
         <strong>{t(label)}</strong><SecretEntries model={model} path={path} label={t(label)} json={field.json} />
       </div>)}

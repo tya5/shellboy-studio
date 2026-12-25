@@ -1,12 +1,10 @@
 import type { Ref } from "preact";
-import { useId } from "preact/hooks";
 import { studioStorageGroups, type StudioStorageTotal as Total, type StudioStorageTotals } from "../../../data/src";
 import { formatBytes } from "../../../ui-core/src";
 import type { Translate } from "../../../ui-core/src/i18n";
 import { deleteAction, type DeletableGroup, type StudioStorageIntent, type StudioStorageState } from "./studio-storage-state";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
-import { BlockedActionNotice } from "../system/components/Notice/BlockedActionNotice";
 import { Section } from "../system/section/Section";
 import type { ListRowSpec } from "../system/section/spec";
 import { countFact } from "../system/components/StableValue";
@@ -21,7 +19,6 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
   const { state, totals, t } = view;
   const { feedback, selection, failure } = state;
   const pending = !!state.deletion;
-  const deleteNotice = useId();
   const amount = (total: Total) => t("studioStorage.amount", { count: total.count, size: formatBytes(total.bytes) });
   const rows = studioStorageGroups.map((group): ListRowSpec => {
     const total = totals?.[group];
@@ -43,8 +40,7 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
     onClose={() => onIntent({ type: "close" })} getReturnFocusTarget={() => returnFocus(selection.group)}
     footerActions={failure
       ? <Button variant="retry" state={pending ? running(t(ACTION_PENDING)) : undefined} onClick={() => onIntent({ type: "delete" })}>{t("studioStorage.retry")}</Button>
-      : <Button variant="stop-confirm" state={pending ? running(t(ACTION_PENDING)) : undefined} onClick={() => onIntent({ type: "delete" })}>{t("studioStorage.delete")}</Button>}
-    afterFooterActions={<BlockedActionNotice id={deleteNotice} reason={pending ? t("activity.actionPending") : undefined} />}>
+      : <Button variant="stop-confirm" state={pending ? running(t(ACTION_PENDING)) : undefined} onClick={() => onIntent({ type: "delete" })}>{t("studioStorage.delete")}</Button>}>
     {failure ? <Notice tone="bad">{failure.reason}</Notice> : <p>{t("studioStorage.confirmBody", { amount: amount(selection.total) })}</p>}
   </WorkSheet>}</>;
 }

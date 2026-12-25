@@ -1022,10 +1022,16 @@ describe("Conversation", () => {
     act(() => [...row().querySelectorAll("button")].find(b => b.textContent === "Reset to default")!.click());
     const call = t.calls("thread.set").at(-1)!;
     expect(call.args).toEqual({ thread_id: "lead", max_tokens: "" });
+    // While one setting saves, every other row's trigger is running too (Studio issue 629).
+    const others = [...el.querySelectorAll<HTMLElement>('[data-setting-id^="thread."]')].filter(other => other !== row())
+      .flatMap(other => [...other.querySelectorAll('button[aria-label^="Change "]')]);
+    expect(others.length).toBeGreaterThan(1);
+    expect(others.map(button => button.getAttribute("aria-busy"))).not.toContain(null);
     const readback = { ...db.details.lead!, detail_revision: 2, max_tokens: null, effective_max_tokens: 32768 };
     db.answered.add(call.id);
     await act(async () => { t.ok(call.id, readback); });
-    expect(row().querySelector('[role="status"]')?.textContent).toBe(model.t.value("common.loading"));
+    // The row's standing line stays while the readback is pending; no wait line replaces it (Studio issue 629).
+    expect(row().querySelector('[role="status"]')?.textContent).toBe(model.t.value("config.applyNow"));
     expect(row().textContent).not.toContain("32.8k");
     db.details.lead = readback;
     db.threads.lead = { ...db.threads.lead!, detail_revision: 2 };
@@ -2099,6 +2105,9 @@ describe("Settings controls previously colocated with Threads", () => {
     act(() => high.click());
     await act(async () => { await settle(made.t, made.db); });
     expect(high.getAttribute("aria-pressed")).toBe("false");
+    // Until the write is confirmed the chips are running and the row draws no wait line (Studio issue 629).
+    expect([...effort.querySelectorAll("button")].map((button) => button.getAttribute("aria-busy"))).not.toContain(null);
+    expect(effort.querySelector('[role="status"]')).toBeNull();
     await act(async () => { void made.model.config.configChanged(); await settle(made.t, made.db); });
     expect(made.t.calls("config.set")).toHaveLength(1);
     expect(made.t.calls("config.set")[0]!.args).toEqual({ expected_hash: "effort-hash", changes: [{ field: "connections.proxy.default_effort", value: "high" }] });

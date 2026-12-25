@@ -20,7 +20,7 @@ type UnsupportedEmbedding = { key: "setup.embed.noApi"; slots: { name: { kind: "
 
 export type EmbeddingBlock =
   | UnsupportedEmbedding
-  | { key: "activity.actionPending" | "setup.embed.alreadySaved" | "setup.embed.model.wait" | "setup.save.chooseModel" };
+  | { key: "setup.embed.alreadySaved" | "setup.embed.model.wait" | "setup.save.chooseModel" };
 
 type ReasonPart = { kind: "text" | "code"; text: string };
 
@@ -79,13 +79,13 @@ export class EmbeddingSetup {
     });
     this.saveBlock = computed<EmbeddingBlock | undefined>(() => {
       const state = this.saveState.value.kind;
-      if (state === "saving") return { key: "activity.actionPending" };
       if (state === "saved") return { key: "setup.embed.alreadySaved" };
       const name = this.connection.value;
       if (name === undefined) return { key: "setup.embed.model.wait" };
       return this.unsupportedReason.value ?? (this.modelDraft.value.trim() === "" ? { key: "setup.save.chooseModel" } : undefined);
     });
-    this.canSave = computed(() => this.saveBlock.value === undefined);
+    // Saving is the Save button's own `running` state, not a reason under it (Studio issue 629).
+    this.canSave = computed(() => this.saveState.value.kind !== "saving" && this.saveBlock.value === undefined);
   }
 
   /** The dialect of a connection, for showing beside its name. */

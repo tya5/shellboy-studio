@@ -7,7 +7,7 @@ const action = <button type="button">Do</button>;
 export const accepted = [
   <WorkSheet {...common} close={{ label: "Close" }}>body</WorkSheet>,
   <WorkSheet {...common} close={{ label: "Cancel", placement: "footer" }} footerActions={action}>body</WorkSheet>,
-  <WorkSheet {...common} close={{ label: "Cancel", placement: "compact-footer" }} footerActions={action} afterFooterActions={action}>body</WorkSheet>,
+  <WorkSheet {...common} close={{ label: "Cancel", placement: "compact-footer" }} footerActions={action}>body</WorkSheet>,
 ];
 
 export const refused = [

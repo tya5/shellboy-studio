@@ -61,7 +61,6 @@ export function ThreadTrimSheet({ t, locale, state, ask, exportView, confirmatio
     <div class="stack">
       <p>{t("thread.trimEffect")}</p>
       <p id={description}>{t("thread.trimLoss")}</p>
-      {state.kind === "reading" || busy ? <p role="status">{t("activity.actionPending")}</p> : null}
       {state.kind === "queued" ? <Notice>{t("thread.trimQueued")}</Notice> : null}
       {state.kind === "failed" ? <Notice tone="bad">{state.error.message}</Notice> : null}
       {state.kind === "stale" ? <p role="status">{t("thread.trimStale")}</p> : null}

@@ -53,7 +53,7 @@ it("keeps published Studio totals independent of refusal or acknowledgement and 
   const description = deleteButton.getAttribute("aria-describedby")?.split(/\s+/)
     .map(id => document.getElementById(id)?.textContent).join(" ");
   expect(description).toBe(t("activity.actionPending"));
-  expect(dialog(host).querySelector('[role="status"]')?.textContent).toBe(t("activity.actionPending"));
+  expect(dialog(host).querySelector('[role="status"]')).toBeNull();
   const partial = transitionStudioStorage(removing, remaining, { type: "result", request: removing.deletion!, error: refusal("inventory_partially_removed", "Some items remain") });
   draw(partial, remaining);
   expect(name(dialog(host))).toBe(t("studioStorage.partial"));

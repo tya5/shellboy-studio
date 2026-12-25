@@ -1,6 +1,4 @@
 import { Heading } from "../heading-level";
-import { BlockedActionNotice } from "../components/Notice/BlockedActionNotice";
-import { Notice } from "../components/Notice";
 import { ByteSizeValue, ClockTimeValue, CountPhrase, CountValue, countFact, hiddenCount, StableValue, type CountFact } from "../components/StableValue";
 import { AnalyticsTable } from "./analytics-table";
 import { displayPath, Elapsed, formatProperty, instructionState, valueNote } from "./values";
@@ -9,7 +7,7 @@ import { EffortControl } from "../components/ModelPicker/EffortControl";
 import { ConnectionModelBinding } from "../components/ModelPicker/ConnectionModelBinding";
 import { PairingQr } from "../components/PairingQr";
 import type { ComponentChildren, ComponentProps } from "preact";
-import { useContext, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type ReadonlySignal } from "@preact/signals";
 import { deliveryStateLabel } from "../../../../ui-core/src/status";
 import type { Translate } from "../../../../ui-core/src/i18n";
@@ -152,8 +150,8 @@ function ConnectionInput({ editor, label, t }: { editor: Extract<NonNullable<Pro
 }
 
 /**
- * A control under the region's shared wait Notice `by` (Studio issue 590): unavailable, named by that Notice, unless its own
- * action runs (running wins). The Notice says what a reason would say, so no reason is shown with it.
+ * A control while the connection is lost: unavailable, named by the status bar's connection status `by` (Studio issue 603),
+ * unless its own action runs (running wins). A region whose action runs gives its controls `running` itself (Studio issue 629).
  */
 function shared(own: Control, by: string | undefined): Control {
   return by === undefined || own.state.kind === "running" ? own : { state: { kind: "unavailable", by } };
@@ -164,10 +162,10 @@ function PropertyEditor({ editor, label, value, t, blockedBy }: { blockedBy?: st
   if (editor.kind === "copy") return <>{value}<CopyButton text={editor.text} label={editor.label} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></>;
   if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} browse={editor.browse} t={t} label={editor.chooserLabel} saving={editor.disabled} readChoice={editor.readChoice} onSave={editor.change} />;
   if (editor.kind === "config-effort") {
-    // Its own save runs: the segments are running; the shared wait Notice stays until Studio issue 629 decides it.
-    return <div class="stack">{editor.disabled && <Notice tone="wait">{t(ACTION_PENDING)}</Notice>}<EffortControl label={label} value={editor.current} reset={editor.rejection}
+    // Its own save runs: the segments are running, and no line comes and goes under them (Studio issue 629).
+    return <EffortControl label={label} value={editor.current} reset={editor.rejection}
       labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }}
-      state={editor.disabled ? running(t(ACTION_PENDING)) : undefined} onSelect={editor.change} onCommit={editor.change} /></div>;
+      state={editor.disabled ? running(t(ACTION_PENDING)) : undefined} onSelect={editor.change} onCommit={editor.change} />;
   }
   if (editor.kind === "connection-input") return <ConnectionInput editor={editor} label={label} t={t} />;
   if (editor.kind === "config-choice") {
@@ -274,9 +272,9 @@ function EmbeddedView({ view, title, t, language }: { view: ViewSpec; title: str
 }
 
 /** Components and formatters are private to this typed entry point. */
-type SectionProps = { t: Translate; subject: string; clock?: ReadonlySignal<number>; language?: string; blockedActions?: { reason: string; heading?: boolean }; continuationBlocker?: string }
+type SectionProps = { t: Translate; subject: string; clock?: ReadonlySignal<number>; language?: string; hiddenPagingStatus?: boolean }
   & ({ spec: SectionSpec; labelOnly?: undefined } | { spec: LabelOnlySectionSpec; labelOnly: true });
-export function Section({ spec, labelOnly, t, subject, clock, blockedActions, continuationBlocker, language: formatterLanguage }: SectionProps) {
+export function Section({ spec, labelOnly, t, subject, clock, hiddenPagingStatus, language: formatterLanguage }: SectionProps) {
   const modelLanguage = useContext(SectionLanguage)?.value;
   const connectionStatus = useContext(ConnectionStatus);
   const language = modelLanguage ?? formatterLanguage ?? "en";
@@ -297,14 +295,9 @@ export function Section({ spec, labelOnly, t, subject, clock, blockedActions, co
     else if (restore.current) { restore.current = false; opener.current?.focus(); }
   }, [full]);
   const values = active && !list ? spec.rows : undefined;
-  const noticeId = useId();
-  const hasSettingsBlocker = active && spec.rows?.some(row => row.family === "property" && row.sharedBlocker?.by !== "connection" &&
-    (row.sharedBlocker?.edit && row.editor || row.sharedBlocker?.undo && row.feedback?.undo));
-  const noticeReason = blockedActions && (blockedActions.heading || hasSettingsBlocker) ? blockedActions.reason : undefined;
-  const blockedBy = noticeReason ? noticeId : undefined;
-  // A row blocked only by the lost connection names the status bar's connection status, not this Section's Notice (Studio issue 603).
-  const rowBlocker = (row: PropertyRowSpec) => row.sharedBlocker?.by === "connection" ? connectionStatus : blockedBy;
-  const pagingAnnouncement = state === "ready" && !capped && !!continuationBlocker && more && !more.owner;
+  // A row blocked by the lost connection names the status bar's connection status (Studio issue 603).
+  const rowBlocker = (row: PropertyRowSpec) => row.sharedBlocker ? connectionStatus : undefined;
+  const pagingAnnouncement = state === "ready" && !capped && !!hiddenPagingStatus && more && !more.owner;
   const status = state === "ready" ? (!pagingAnnouncement && more?.pending && !more.owner ? t(stateLabel.loading) : undefined)
     : state === "empty" ? undefined : t(stateLabel[state]);
   const statusLine = <p class="section-status" role="status" data-section-slot="status">{status}</p>;
@@ -326,7 +319,7 @@ export function Section({ spec, labelOnly, t, subject, clock, blockedActions, co
   const action = headingAction?.kind === "icon" ? <IconButton glyph={headingAction.icon} label={headingAction.label}
     compactIcon={headingAction.compact} {...controlOf(headingAction.block, connectionStatus)} onClick={event => headingAction.run(event.currentTarget)} /> : headingAction?.kind === "action"
     ? headingAction.href === undefined
-      ? <Button {...shared(headingControl!, blockedActions?.heading ? blockedBy : undefined)} variant="ghost" buttonRef={headingAction.buttonRef} onClick={event => headingAction.run(event.currentTarget)}>{headingAction.label}</Button>
+      ? <Button {...headingControl!} variant="ghost" buttonRef={headingAction.buttonRef} onClick={event => headingAction.run(event.currentTarget)}>{headingAction.label}</Button>
       : <Button variant="ghost" href={headingAction.href}>{headingAction.label}</Button>
     : headingAction?.kind === "menu" ? <span data-row-menu-owner=""><RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></span> : undefined;
   if (page?.active && !full) return null;
@@ -351,6 +344,5 @@ export function Section({ spec, labelOnly, t, subject, clock, blockedActions, co
       </Button></div>}
       {!capped && continuation}
     </div>
-    <BlockedActionNotice section id={noticeId} reason={noticeReason} />
   </section>;
 }
