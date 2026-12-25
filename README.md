@@ -19,7 +19,7 @@ Studio is the browser and desktop interface for [Shellboy](https://github.com/ty
 
 ## Start
 
-**Studio v0.9.1 pairing:** [Core v0.23.0](https://github.com/tya5/shellboy/releases/tag/v0.23.0) (IPC 85) and, in desktop packages, [Shellboy Services v0.5.1](https://github.com/tya5/shellboy-services/releases/tag/v0.5.1). See the [v0.9.1 release notes](docs/release-v0.9.1.md). The screenshot and feature list describe current source, which may be ahead of the download.
+**Current release:** [Studio v0.17.0](docs/release-v0.17.0.md). Its notes name the Core and, for desktop packages, the Shellboy Services it pairs with. The screenshot and feature list describe current source, which may be ahead of the download.
 
 Download the matching archive from [Releases](https://github.com/tya5/shellboy-studio/releases) and verify it against `SHA256SUMS`. If upgrading, [back up before starting the new Core](#upgrading-and-connecting).
 
@@ -73,4 +73,4 @@ Move the Core pin with `tools/pin-core.sh <full Core commit SHA>`. It rewrites t
 
 The bridge embeds the built frontend; plain Vite runs only the frontend. See [AGENTS.md](AGENTS.md), the [architecture](docs/design/architecture.md), and the [terminology glossary](docs/README.md). Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` from the root, and `npm run check` from `web/`. The explicit `real-owner-tests` suite uses the exact paired Core and temporary data in CI; owner-free checks are not integration evidence.
 
-MIT. See [LICENSE](LICENSE). For dependency notices in Studio v0.9.1 packages, see [Third-party notices](docs/guides/user-guide.md#third-party-notices).
+MIT. See [LICENSE](LICENSE). For dependency notices in Studio packages, see [Third-party notices](docs/guides/user-guide.md#third-party-notices).

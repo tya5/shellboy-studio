@@ -4,7 +4,7 @@
 
 ## Install and open Studio
 
-Download Studio for your platform from the [published releases](https://github.com/tya5/shellboy-studio/releases) and verify the archive against that release’s `SHA256SUMS`. Use the Core version listed in the notes for your Studio release, especially if you start Core separately or attach to one already running. [Studio v0.13.0](../release-v0.13.0.md) pairs with Core v0.27.0 (IPC 111); its desktop packages include Shellboy Services v0.9.0. Before upgrading an existing installation, quit Studio and shut down Core, then back up the entire Core data directory and any config outside it. Core applies migrations on startup; there is no automatic downgrade.
+Download Studio for your platform from the [published releases](https://github.com/tya5/shellboy-studio/releases) and verify the archive against that release’s `SHA256SUMS`. Use the Core version listed in the notes for your Studio release, especially if you start Core separately or attach to one already running. The [current release](../../README.md#start) links its notes. Before upgrading an existing installation, quit Studio and shut down Core, then back up the entire Core data directory and any config outside it. Core applies migrations on startup; there is no automatic downgrade.
 
 - **macOS 14 or later, Apple silicon:** Extract the desktop ZIP and open **Shellboy Studio.app**. It is unsigned and not notarized. If Gatekeeper blocks it, review the warning and use **Open Anyway** in System Settings > Privacy & Security only if you trust the download.
 - **Windows x64:** Extract the entire desktop ZIP, keep all extracted files and folders together, and open `Shellboy Studio.exe`. See the [Windows desktop guide](windows-desktop.txt) for security warnings and shortcut arguments. The executable is unsigned; follow your organization's policy.
@@ -22,7 +22,7 @@ The AppImage includes `shellboy-acp`, `shellboy-editor`, `shellboy-mcp`, and Ser
 
 ### Third-party notices
 
-Open `THIRD-PARTY-NOTICES.html` for Studio’s dependency notices and links to the separate Core and Services notices. In Studio v0.13.0 packages, these files are at the CLI archive root, in `Shellboy Studio.app/Contents/Resources` on macOS, at the extracted ZIP root on Windows, and at the AppImage’s internal root on Linux.
+Open `THIRD-PARTY-NOTICES.html` for Studio’s dependency notices and links to the separate Core and Services notices. In Studio packages, these files are at the CLI archive root, in `Shellboy Studio.app/Contents/Resources` on macOS, at the extracted ZIP root on Windows, and at the AppImage’s internal root on Linux.
 
 ### Use bundled Shellboy in Zed
 
@@ -191,7 +191,7 @@ Open global **Settings** and search by setting name. **General** and **Connectio
 
 In desktop Studio, **Settings > Storage & capacity > Files Studio leaves on disk** shows measured counts and sizes for startup failure reports, rescue history and leftover folders, rotated logs, and generated Docs copies. Choose **Delete** for startup failure reports, rescue history and leftover folders, or rotated logs, and review the count and size before confirming. If removal stops early, Studio distinguishes a partial removal from a refusal and shows what remains. Read the reason before retrying. Active logs and rescue folders are excluded. Generated Docs copies are listed for information only. Studio refreshes them in place; there is no Delete action. This section does not change Core data or delete anything automatically.
 
-In a desktop-backed conversation (including a paired phone), choose **Attach images**, paste a PNG, or drop it into the composer. Unsent images stay only in this page: reloading or closing it clears them, and they do not appear on other devices. Use a thumbnail’s Remove button before sending. Core validates and stores the original PNG and keeps the sent image with the conversation; Studio keeps no separate copy. If Core refuses a transfer, the draft stays in place and Studio shows the reason. Retrying skips already accepted transfers. Studio does not repeat an unconfirmed transfer or submission. At this Core version, History does not expose image references for thumbnails; use **Outputs > Attachments** to inspect saved attachments.
+In a desktop-backed conversation (including a paired phone), choose **Attach images**, paste a PNG, or drop it into the composer. Unsent images stay only in this page: reloading or closing it clears them, and they do not appear on other devices. Use a thumbnail’s Remove button before sending. Core validates and stores the original PNG and keeps the sent image with the conversation; Studio keeps no separate copy. If Core refuses a transfer, the draft stays in place and Studio shows the reason. Retrying skips already accepted transfers. Studio does not repeat an unconfirmed transfer or submission. After sending, the conversation shows each image from the file Core saved.
 
 Studio counts and deletes only published startup failure reports. It leaves unfinished `.part` files alone because another launcher may still be writing them. Startup failure reports in the system temporary folder, including legacy reports and reports from failures that prevent Studio from using its storage, are left for the operating system to clean up. Studio does not sweep them.
 
@@ -358,7 +358,7 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 
 ### インストールと起動
 
-[リリース一覧](https://github.com/tya5/shellboy-studio/releases)からお使いの環境向けの Studio をダウンロードし、そのリリースの `SHA256SUMS` でアーカイブを照合してください。Core を別に起動する場合や稼働中の Core に接続する場合は、使う Studio のリリースノートにある Core のバージョンを確認してください。[Studio v0.13.0](../release-v0.13.0.md) は Core v0.27.0（IPC 111）と組み合わせます。デスクトップ版には Shellboy Services v0.9.0 が同梱されています。更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core は起動時にデータを移行し、自動では元に戻せません。
+[リリース一覧](https://github.com/tya5/shellboy-studio/releases)からお使いの環境向けの Studio をダウンロードし、そのリリースの `SHA256SUMS` でアーカイブを照合してください。Core を別に起動する場合や稼働中の Core に接続する場合は、使う Studio のリリースノートにある Core のバージョンを確認してください。[現在のリリース](../../README.md#start)からそのリリースノートを開けます。更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core は起動時にデータを移行し、自動では元に戻せません。
 
 - **Apple シリコン搭載 Mac（macOS 14 以降）：** デスクトップ ZIP を展開し、**Shellboy Studio.app** を開きます。署名・公証はありません。Gatekeeper に止められた場合は警告を確認し、入手元を信頼できる場合だけ「システム設定」>「プライバシーとセキュリティ」から開いてください。
 - **Windows x64：** デスクトップ ZIP をすべて展開し、展開したファイルとフォルダをまとめて保管し、 `Shellboy Studio.exe` を開きます。署名はありません。警告やショートカットの設定は [Windows デスクトップガイド](windows-desktop.txt)を参照し、所属組織の方針に従ってください。
@@ -376,7 +376,7 @@ AppImage には `shellboy-acp`、`shellboy-editor`、`shellboy-mcp` と Services
 
 #### サードパーティのライセンス通知
 
-`THIRD-PARTY-NOTICES.html` には Studio の依存関係の通知と、Core・Services それぞれの通知へのリンクがあります。Studio v0.13.0 では、CLI アーカイブの直下、macOS の `Shellboy Studio.app/Contents/Resources`、Windows の ZIP の展開先直下、Linux の AppImage 内のルートに収録されています。
+`THIRD-PARTY-NOTICES.html` には Studio の依存関係の通知と、Core・Services それぞれの通知へのリンクがあります。Studio のパッケージでは、CLI アーカイブの直下、macOS の `Shellboy Studio.app/Contents/Resources`、Windows の ZIP の展開先直下、Linux の AppImage 内のルートに収録されています。
 
 ### 同梱の Shellboy を Zed で使う
 
@@ -511,7 +511,7 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 デスクトップ版の **設定 > 保存と容量 > Studio がディスクに残したファイル** で、起動失敗レポート、レスキュー履歴と残存フォルダー、ローテーション済みログ、生成された Docs のコピーの実測件数とサイズを確認できます。起動失敗レポート、レスキュー履歴と残存フォルダー、ローテーション済みログは、**削除** を選び、件数とサイズを確認してから削除できます。途中で停止した場合は、一部を削除したのか、何も削除しなかったのかと、残っている量が表示されます。再試行の前に理由を確認してください。使用中のログとレスキューフォルダーは対象外です。生成された Docs のコピーは表示のみです。Studio が同じ場所で更新するため、削除操作はありません。Core のデータは変更されず、自動削除も行いません。
 
-デスクトップ版 Studio に接続した会話（ペアリングしたスマートフォンを含む）では、**画像を添付** を選ぶか、PNG を貼り付けるか、入力欄にドロップします。未送信の画像は開いているページにのみあり、再読み込みやページを閉じると消え、ほかの端末には表示されません。送信前はサムネイルの取り除くボタンを使えます。Core が元の PNG を検証・保存し、送信済み画像を会話に保持します。Studio は別のコピーを保存しません。Core が転送を拒否すると、下書きと理由が表示されます。再試行では受理済みの転送をスキップし、結果が未確認の転送や送信は繰り返しません。このバージョンの Core は履歴にサムネイル用の画像参照を公開しません。保存済みの添付は**スレッド > 出力と添付**で確認できます。
+デスクトップ版 Studio に接続した会話（ペアリングしたスマートフォンを含む）では、**画像を添付** を選ぶか、PNG を貼り付けるか、入力欄にドロップします。未送信の画像は開いているページにのみあり、再読み込みやページを閉じると消え、ほかの端末には表示されません。送信前はサムネイルの取り除くボタンを使えます。Core が元の PNG を検証・保存し、送信済み画像を会話に保持します。Studio は別のコピーを保存しません。Core が転送を拒否すると、下書きと理由が表示されます。再試行では受理済みの転送をスキップし、結果が未確認の転送や送信は繰り返しません。送信後は、Core が保存したファイルから画像が会話に表示されます。
 
 Studio は公開済みの起動失敗レポートだけを集計・削除します。別のランチャーがまだ書き込んでいる可能性があるため、作成途中の `.part` ファイルには触れません。システムの一時フォルダーにある起動失敗レポート（以前のレポートや、Studio の保存先が使えないときのレポートなど）は、OS のクリーンアップに任せます。Studio は一括削除しません。
 

@@ -1,7 +1,7 @@
 import { applyNamedUnit, decodeNamedWait, namedFenceOf, NamedPageJoin, type NamedRow, type NamedUnit } from "./named-request-cut";
 import type { AnswerSchema, ReplyInput } from "./typed-answer";
 // Human inbox: the shared PageRun over `message.list {to: human}`. Show more appends a
-// page; a list hint re-reads the loaded pages (#105). Owned by AppModel; close cancels
+// page; the named units carry each change, and a list hint reads nothing (#620). Owned by AppModel; close cancels
 // reads/subscriptions. No polling.
 import { batch, computed, effect, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
 import type { ThreadContext } from "./owner-context";
