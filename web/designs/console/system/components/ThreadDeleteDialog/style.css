@@ -9,4 +9,3 @@
   list-style: disc inside;
 }
 .delete-preview-set code { font: var(--type-code); }
-.delete-preview-set > button { justify-self: start; }
