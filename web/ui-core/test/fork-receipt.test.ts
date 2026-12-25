@@ -11,29 +11,20 @@ import { Branches } from "../src/branching";
 function fixture(budget = new RetainedBudget()) {
   const t = new FakeTransport(), link = new Link(t); link.start(); t.open();
   let owner: string | undefined = "a", seq = 0;
-  const b = new Branches(new Operations(link, () => `${owner}:${++seq}`, () => true, undefined, fixtureReadSession), budget, () => owner);
+  const b = new Branches(new Operations(link, () => `op-${++seq}`, () => true, undefined, fixtureReadSession), budget, () => owner);
   b.ownerChanged(owner);
-  const priorCall = t.send.bind(t);
-  t.send = frame => {
-    const sent = priorCall(frame);
-    if (sent && frame.t === "call" && ["thread.fork", "thread.rewind", "message.send"].includes(frame.command)) {
-      t.announce(frame.id, `${owner}:${++seq}`);
-    }
-    return sent;
-  };
   const target = { threadId: "parent", nodeId: "point" }; b.target.value = target;
   return { t, link, b, target, change(next: string | undefined) { owner = next; b.ownerChanged(next); } };
 }
 const child = { thread_id: "child", title: "child" };
 const recover = (f: ReturnType<typeof fixture>, kind: "fork" | "rewind", discard = false) => {
-  const row = f.b.heldActions().find(row => row.kind === kind);
+  const row = f.b.heldActions().find(row => row.type === "action" && row.kind === kind);
   return row && f.b.recover(row.id, discard);
 };
-const receiptId = (t: FakeTransport, call: { id: number; operation_id?: string }) => t.announcedIds.get(call.id) ?? call.operation_id;
 describe("fork receipt repair", () => {
   it("known-ID lost fork reply performs only a read-only receipt lookup", async () => {
     const f=fixture();const first=f.b.forkAt(f.target);const one=f.t.calls("thread.fork")[0]!;
-    const id=receiptId(f.t,one)!;expect(one.operation_id).toBeUndefined();
+    const id=one.operation_id!;expect(one.operation_id).toMatch(/^a:/);
     f.t.drop();await first;f.t.open();const checked=recover(f, "fork");await flush();
     const lookup=f.t.calls("operation.get")[0]!;
     expect(lookup.args).toEqual({operation_id:id});
@@ -69,7 +60,7 @@ describe("fork receipt repair", () => {
   it("a known-ID uncertain follow-up checks its receipt and never sends again",async()=>{
     const f=fixture();const p=f.b.forkAt(f.target,"fixed");f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await p;
     const sending=recover(f,"fork");
-    const send=f.t.calls("message.send")[0]!;const id=receiptId(f.t,send)!;
+    const send=f.t.calls("message.send")[0]!;const id=send.operation_id!;
     f.t.drop();await sending;f.t.open();const check=recover(f, "fork");await flush();
     const lookup=f.t.calls("operation.get")[0]!;expect(lookup.args).toEqual({operation_id:id});
     f.t.ownerError(lookup.id,"temporary_failure");await check;
@@ -79,8 +70,8 @@ describe("fork receipt repair", () => {
 
 });
 
-it("an old-owner receipt cannot prove success or authorize another mutation",async()=>{
-  const f=fixture();const p=f.b.forkAt(f.target,"fixed");const sent=f.t.calls("thread.fork")[0]!;const id=receiptId(f.t,sent)!;f.t.drop();await p;f.t.open();f.change("b");
+it("a failed receipt question after replacement keeps the attempt and does not authorize another mutation",async()=>{
+  const f=fixture();const p=f.b.forkAt(f.target,"fixed");const sent=f.t.calls("thread.fork")[0]!;const id=sent.operation_id!;f.t.drop();await p;f.t.open();f.change("b");
   const lookup=recover(f, "fork");await flush();const check=f.t.calls("operation.get")[0]!;expect(check.args).toEqual({operation_id:id});
   f.t.ownerError(check.id,"unavailable");await lookup;expect(f.t.calls("thread.fork")).toHaveLength(1);
   f.change("a");const again=recover(f, "fork");await flush();const checkAgain=f.t.calls("operation.get")[1]!;expect(checkAgain.args).toEqual({operation_id:id});
@@ -108,7 +99,7 @@ it("synchronous transport reentry joins before the first fork send",async()=>{
   const first=f.b.forkAt(f.target);expect(f.t.calls("thread.fork")).toHaveLength(1);f.t.drop();await first;await joined;f.link.stop();
 });
 it("expired receipts remain uncertain and repeated checks never resend",async()=>{
-  const f=fixture();const first=f.b.forkAt(f.target,"fixed");const sent=f.t.calls("thread.fork")[0]!;const id=receiptId(f.t,sent)!;f.t.ownerError(sent.id,"operation_expired");await first;
+  const f=fixture();const first=f.b.forkAt(f.target,"fixed");const sent=f.t.calls("thread.fork")[0]!;const id=sent.operation_id!;f.t.ownerError(sent.id,"operation_expired");await first;
   const check=recover(f, "fork");await flush();const lookup=f.t.calls("operation.get")[0]!;expect(lookup.args).toEqual({operation_id:id});f.t.ownerError(lookup.id,"temporary_failure");await check;
   const again=recover(f, "fork");await flush();const lookupAgain=f.t.calls("operation.get")[1]!;expect(lookupAgain.args).toEqual({operation_id:id});f.t.ownerError(lookupAgain.id,"temporary_failure");await again;
   expect(f.t.calls("thread.fork")).toHaveLength(1);f.link.stop();
@@ -181,7 +172,7 @@ it.each(["fork", "rewind"] as const)("%s joins an in-flight mutation and explici
     f.t.open();
     await flush();
     expect(mutations()).toHaveLength(1);
-    const id = receiptId(f.t, original)!;
+    const id = original.operation_id!;
     expect(f.t.calls("operation.get")).toHaveLength(0);
     const retry = recover(f, action);
     await flush();
@@ -194,14 +185,13 @@ it.each(["fork", "rewind"] as const)("%s joins an in-flight mutation and explici
   } finally { f.link.stop(); }
 });
 
-it("discards an unannounced fork locally after owner replacement and allows another target", async () => {
+it("discards an unknown fork locally after owner replacement and allows another target", async () => {
   const f = fixture();
-  f.t.announce = () => {};
   const lost = f.b.forkAt(f.target, "held text");
   f.t.drop(); await lost; f.t.open(); f.change("replacement");
   const next = { ...f.target, nodeId: "next-point" };
   f.b.target.value = next;
-  expect(f.b.heldActions()).toMatchObject([{ kind: "fork", text: "held text", choice: undefined }]);
+  expect(f.b.heldActions()).toMatchObject([{ kind: "fork", text: "held text", choice: "check" }]);
   recover(f, "fork", true);
   expect(f.b.heldActions()).toEqual([]);
   const fresh = f.b.forkAt(next);
@@ -216,7 +206,7 @@ it("checks a follow-up receipt against the fork's destination, not any accepted 
   const fork = f.b.forkAt(f.target, "held follow-up");
   f.t.ok(f.t.calls("thread.fork")[0]!.id, child); await fork;
   const sending = recover(f, "fork");
-  const send = f.t.calls("message.send")[0]!, id = receiptId(f.t, send)!;
+  const send = f.t.calls("message.send")[0]!, id = send.operation_id!;
   f.t.drop(); await sending; f.t.open();
   for (const destination of ["wrong-thread", child.thread_id]) {
     expect(f.b.heldActions()).toMatchObject([{ kind: "fork", choice: "check" }]);
@@ -250,7 +240,7 @@ it.each(["fork", "rewind"] as const)("keeps the unsent %s follow-up after checki
     }
     const submit = () => kind === "fork" ? f.b.forkAt(f.target, "held draft") : f.b.confirmRewind("held draft");
     const lost = submit();
-    const original = f.t.calls(command).at(-1)!, id = receiptId(f.t, original)!;
+    const original = f.t.calls(command).at(-1)!, id = original.operation_id!;
     const branchCalls = f.t.calls(command).length;
     f.t.drop(); await lost; f.t.open();
     const checking = recover(f, kind);
@@ -305,13 +295,13 @@ it.each(["fork", "rewind"] as const)("keeps the unsent %s follow-up after checki
   f.link.stop();
  });
 
-it("row 3: a restart interrupted before dispatch retains the original no-ID request", async () => {
+it("a Restart interrupted before dispatch retains the definitively refused request", async () => {
   const f = fixture();
   try {
-    f.t.announce = () => {};
-    f.b.setRequestDraft("fork", f.target, "Keep the original");
+      f.b.setRequestDraft("fork", f.target, "Keep the original");
     const first = f.b.forkAt(f.target);
-    f.t.drop(); await first; f.t.open();
+    f.t.push({ t: "result", id: f.t.calls("thread.fork")[0]!.id, error: { code: "busy", message: "Busy" } });
+    await first;
     const stop = effect(() => {
       if (f.b.fork.value.kind === "forking") { f.change("b"); f.change("a"); }
     });
@@ -334,7 +324,7 @@ it.each(["not applied", "discard"] as const)("row 6: known Send receipt %s", asy
     f.t.ok(f.t.calls("thread.fork")[0]!.id, child); await fork;
     const sending = recover(f, "fork");
     const send = f.t.calls("message.send")[0]!;
-    const id = receiptId(f.t, send)!;
+    const id = send.operation_id!;
     f.t.drop(); await sending; f.t.open();
     expect(f.b.heldActions()).toMatchObject([{ choice: "check", text: "Original follow-up" }]);
     if (result === "discard") {
@@ -355,14 +345,14 @@ it.each(["not applied", "discard"] as const)("row 6: known Send receipt %s", asy
   } finally { f.link.stop(); }
 });
 
-it.each(["resend", "discard"] as const)("row 7: a queued Send again cancelled before dispatch can still %s", async action => {
+it.each(["resend", "discard"] as const)("row 7: a queued Send cancelled before dispatch can still %s", async action => {
   const f = fixture();
   try {
     const fork = f.b.forkAt(f.target, "Original follow-up");
     f.t.ok(f.t.calls("thread.fork")[0]!.id, child); await fork;
-    f.t.announce = () => {};
-    const sent = recover(f, "fork");
-    f.t.drop(); await sent; f.t.open();
+      const sent = recover(f, "fork");
+    f.t.push({ t: "result", id: f.t.calls("message.send")[0]!.id, error: { code: "busy", message: "Busy" } });
+    await sent;
     const reads = Array.from({ length: MAX_IN_FLIGHT }, () => f.link.call("status", {}));
     const retry = recover(f, "fork");
     f.change("b"); f.change("a");
@@ -370,7 +360,7 @@ it.each(["resend", "discard"] as const)("row 7: a queued Send again cancelled be
     await Promise.all(reads.map(r => r.promise));
     await retry;
     expect(f.t.calls("message.send")).toHaveLength(1);
-    expect(f.b.heldActions()).toMatchObject([{ choice: "restart", followUp: true, text: "Original follow-up" }]);
+    expect(f.b.heldActions()).toMatchObject([{ choice: "send", followUp: true, text: "Original follow-up" }]);
     if (action === "discard") await recover(f, "fork", true);
     else {
       const resending = recover(f, "fork");

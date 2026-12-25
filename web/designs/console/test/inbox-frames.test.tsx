@@ -132,7 +132,7 @@ it.each([["sending", { sending: "answer" as const }, false], ["waiting for the r
   expect(box.value).toBe("kept draft");
   expect(root.querySelector('.q [role="alert"]')?.textContent).toBe(t("inbox.answerNotAccepted"));
   expect(button(root, t("inbox.answerResume"))!.hasAttribute("aria-disabled")).toBe(false);
-  for (const gone of [t("branches.tryAgain"), t("composer.discard"), t("composer.checkReceipt")]) expect(button(root, gone)).toBeUndefined();
+  for (const gone of [t("composer.discard"), t("composer.checkReceipt")]) expect(button(root, gone)).toBeUndefined();
 });
 
 // Studio issue 625: what one press proves. While the read after it runs nothing is said; once that read leaves the

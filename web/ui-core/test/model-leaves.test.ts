@@ -331,7 +331,7 @@ it("does not navigate after an accepted Send from the previous Core", async () =
     () => owner, () => translator("en"), navigate);
   const pending = tool.create("Reviewed", "/work");
   await started.promise;
-  const [args, , , dispatch] = messageSend.mock.calls[0]!;
+  const [args, , dispatch] = messageSend.mock.calls[0]!;
   expect(args).toEqual({ thread_id: "lead", text: "Reviewed" });
   expect(dispatch?.selectedInstance).toBe("a");
   owner = connected("b");

@@ -8,7 +8,8 @@ import { options } from "preact";
 import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { activeCursor, settle } from "../../../data/test/harness";
+import { activeCursor, respondAsOwner, settle } from "../../../data/test/harness";
+import { domPublication } from "../../../test-support/dom-publication";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { AppModel, DesignContext, Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
@@ -634,10 +635,10 @@ describe("Branches screen", () => {
     await act(async () => { button("New branch from here")!.click(); });
     if (scenario === "restart") {
       const first = t.calls("thread.fork").at(-1)!;
-      await act(async () => { t.ownerError(first.id, "lost_reply", "Lost reply", { request_may_have_been_applied: true }); });
+      await act(async () => { t.push({ t: "result", id: first.id, error: { code: "busy", message: "Busy" } }); });
       await flush();
-      await act(async () => { button("Start a new attempt")!.click(); });
-      expect(t.calls("thread.fork").at(-1)?.id).not.toBe(first.id);
+      await act(async () => { button("Retry")!.click(); });
+      expect(t.calls("thread.fork").at(-1)!.operation_id).not.toBe(first.operation_id);
     } else await act(async () => { other(); });
     const refused = t.calls("thread.fork").at(-1)!;
     await act(async () => { t.push({t:"result",id:refused.id,error:{code:"busy",message:"Busy"}}); });
@@ -700,7 +701,7 @@ describe("Branches screen", () => {
     const fork = t.calls("thread.fork");
     expect(fork).toHaveLength(1);
     expect(fork[0]!.args).toEqual({ thread_id: "stream", node_id: "s10" });
-    expect(t.announcedIds.has(fork[0]!.id)).toBe(true);
+    expect(fork[0]!.operation_id).toMatch(/^epoch-1:/);
     expect(t.calls("message.send")).toEqual([]);
     await act(async () => { button("Send")!.click(); });
     await flush();
@@ -759,9 +760,8 @@ describe("Branches screen", () => {
     };
     await click("New branch from here");
     const fork = t.calls("thread.fork").at(-1)!;
-    const id = "known-fork";
+    const id = fork.operation_id!;
     await act(async () => {
-      t.announce(fork.id, id);
       t.ownerError(fork.id, "lost_reply", "Lost reply", { request_may_have_been_applied: true });
     });
     await flush();
@@ -792,7 +792,149 @@ describe("Branches screen", () => {
     }
     expect(t.calls("thread.fork")).toHaveLength(1);
     expect(t.calls("message.send")).toEqual([]);
-    if (result === "discard") expect(el.textContent).not.toContain(request);
+    if (result === "discard") {
+      expect(el.textContent).not.toContain(request);
+      expect(button("Check outcome")).toBeUndefined();
+      expect(button("Discard")).toBeUndefined();
+    }
+  });
+
+  it("hides a held Send during a Core outage and restores it on reconnect", async () => {
+    const { el, point, button, t, db } = await open();
+    respondAsOwner(t, db);
+    const request = "Keep this request across the outage";
+    await act(async () => { point("Retries drop the chunks")!.click(); });
+    const editor = el.querySelector<HTMLInputElement>(".lanes-actions input")!;
+    act(() => { editor.value = request; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    const send = () => [...el.querySelectorAll<HTMLButtonElement>("button")].find(b => text(b).trim() === "Send");
+    const ready = domPublication(el, () => !!send());
+    try {
+      await act(async () => { button("New branch from here")!.click(); });
+      await ready.promise;
+    } finally { ready.dispose(); }
+    const down = domPublication(el, () => !send());
+    try {
+      await act(async () => t.drop());
+      expect(send()).toBeUndefined();
+      await down.promise;
+    } finally { down.dispose(); }
+    expect(el.textContent).toContain(request);
+    expect(button("Discard")).toBeDefined();
+    const up = domPublication(el, () => !!send());
+    try {
+      await act(async () => {
+        t.open();
+        t.push({ t: "hello", bridge_version: "0.0.1", enrolled_owner: null, data_dir: "/temp/owner-a",
+          owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", operation_epoch: "epoch-2", capabilities: ["history.window"] } } });
+      });
+      await up.promise;
+    } finally { up.dispose(); }
+    expect(send()?.disabled).toBe(false);
+    expect(el.textContent).toContain(request);
+    expect(t.calls("thread.fork")).toHaveLength(1);
+    expect(t.calls("message.send")).toEqual([]);
+    expect(t.calls("operation.get")).toEqual([]);
+  });
+
+  it.each(["fork", "fork follow-up: Open", "fork follow-up: Discard", "rewind", "rewind with another point selected", "rewind follow-up: Open", "moved", "no saved outcome"] as const)("Check after Core restart: %s", async scenario => {
+    const { el, point, button, t, db, model } = await open();
+    const click = (name: string) => act(async () => { button(name)!.click(); });
+    respondAsOwner(t, db);
+    const rewind = scenario.startsWith("rewind");
+    const dismiss = scenario.endsWith(": Open") ? "open" : scenario.endsWith(": Discard") ? "discard" : undefined;
+    const holdsRequest = dismiss || scenario === "moved";
+    await act(async () => { point(rewind ? "Compare provider behavior" : "Retries drop the chunks")!.click(); });
+    const followUp = "Keep my unsent follow-up";
+    if (holdsRequest && rewind) {
+      // Seed an existing rewind draft; the screen only shows its field when there is one.
+      act(() => model.branches.setRequestDraft("rewind", { threadId: "rel", nodeId: "r6" }, followUp));
+    } else if (holdsRequest) {
+      const field = el.querySelector<HTMLInputElement>(".lanes-actions input")!;
+      act(() => { field.value = followUp; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    }
+    if (rewind) {
+      const preview = domPublication(el, () => button("Rewind Release notes")?.textContent === "Rewind Release notes");
+      try { await click("Rewind Release notes to here"); await preview.promise; } finally { preview.dispose(); }
+    }
+    const command = rewind ? "thread.rewind" : "thread.fork";
+    const pending = t.request(command, call => !(call.args as { dry_run?: boolean }).dry_run);
+    await click(rewind ? "Rewind Release notes" : "New branch from here");
+    const write = await pending;
+    const id = write.operation_id ?? t.announcedIds.get(write.id)!;
+    const held = domPublication(el, () => !!button("Check outcome"));
+    try { await act(async () => t.drop()); await held.promise; } finally { held.dispose(); }
+    if (holdsRequest) expect(el.textContent).toContain(followUp);
+    const offPoint = rewind && scenario !== "rewind";
+    const nextPoint = offPoint ? "Draft the v0.15 release notes" : "Compare provider behavior";
+    const ready = domPublication(el, () => !!point(nextPoint));
+    await act(async () => {
+      t.open();
+      t.push({ t: "hello", bridge_version: "0.0.1", enrolled_owner: null,
+        data_dir: scenario === "moved" ? "/temp/owner-b" : "/temp/owner-a",
+        owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", operation_epoch: "epoch-2", capabilities: ["history.window"] } } });
+    });
+    try { await ready.promise; } finally { ready.dispose(); }
+    expect(t.calls("operation.get")).toEqual([]);
+    if (scenario === "moved") {
+      expect(button("Check outcome")).toBeUndefined();
+      expect(button("Discard")).toBeUndefined();
+      expect(button("Send")).toBeUndefined();
+      expect(el.textContent).not.toContain(followUp);
+      expect(t.calls("message.send")).toEqual([]);
+      return;
+    }
+    await act(async () => { point(nextPoint)!.click(); });
+    const receipt = t.request("operation.get", () => true);
+    await click("Check outcome");
+    expect(t.calls("operation.get")).toHaveLength(1);
+    const read = await receipt;
+    expect(read.args).toEqual({ operation_id: id });
+    const destination = () => el.querySelector(rewind ? '[href="#/conversation/removed-part"]' : '[href="#/conversation/recovered-child"]');
+    const done = domPublication(el, () => !!button("Check outcome") || !!destination()
+      || (offPoint && !el.textContent!.includes("Destination: rel")));
+    try {
+      await act(async () => {
+        if (scenario === "no saved outcome") t.ownerError(read.id, "not_found", "No receipt");
+        else t.okRaw(read.id, { operation_id: id, instance_id: "i1", current_instance: false,
+          created_at: "date", state: "completed", replay_policy: "return_saved_outcome", result_expired: false, result_uncertain: false, targets: {},
+          outcome: { result: rewind ? { thread_id: "rel", node_id: "r6", title: "Release notes", removed: { nodes: 2 }, branch_thread_id: "removed-part" } : { thread_id: "recovered-child", title: "Recovered child" } } });
+      });
+      await done.promise;
+    } finally { done.dispose(); }
+    if (scenario === "no saved outcome") {
+      expect(button("Check outcome")?.disabled).toBe(false);
+      expect(button("Discard")).toBeDefined();
+      expect([...el.querySelectorAll("button")].some(b => text(b).trim() === "Retry")).toBe(false);
+      expect(destination()).toBeNull();
+    } else {
+      expect(button("Check outcome")).toBeUndefined();
+      if (rewind) {
+        expect(el.textContent).toContain("Rewound Release notes. 2 messages left it");
+        expect(destination()?.textContent).toBe("Open the removed part");
+      } else expect(destination()?.textContent).toBe("Open in Conversation");
+      if (dismiss) {
+        expect(button("Send")).toBeUndefined();
+        expect(el.textContent).not.toContain(followUp);
+        if (dismiss === "open") {
+          const link = destination() as HTMLAnchorElement;
+          // This mounted App fixture does not install the entry point's hash router.
+          link.addEventListener("click", event => event.preventDefault(), { once: true });
+          await act(async () => link.click());
+        } else await click("Discard");
+        expect(destination()).toBeNull();
+        expect(el.textContent).toContain(followUp);
+        expect(button("Send")?.disabled).toBe(false);
+        expect(t.calls("message.send")).toEqual([]);
+        await click("Discard");
+        expect(el.textContent).not.toContain(followUp);
+      }
+      if (scenario === "rewind with another point selected") {
+        await click("Discard");
+        expect(destination()).toBeNull();
+      }
+    }
+    expect(t.calls(command).filter(call => !(call.args as { dry_run?: boolean }).dry_run)).toHaveLength(1);
+    expect(write.operation_id).toMatch(/^epoch-1:/);
   });
 
   it("rows 3 and 4: fresh fork uses a new draft without taking another attempt's text", async () => {
@@ -841,12 +983,12 @@ describe("Branches screen", () => {
     };
     await act(async () => { button("New branch from here")!.click(); });
     const fork = t.calls("thread.fork").at(-1)!;
-    await act(async () => { t.announce(fork.id, "older"); t.ownerError(fork.id, "lost_reply", "Lost reply", { request_may_have_been_applied: true }); });
+    await act(async () => { t.ownerError(fork.id, "lost_reply", "Lost reply", { request_may_have_been_applied: true }); });
     await flush();
     await act(async () => { type("Newer draft"); button("Check outcome")!.click(); });
     const check = t.calls("operation.get").at(-1)!;
     await act(async () => { t.okRaw(check.id, {
-      operation_id:"older", instance_id:"a", current_instance:true, created_at:"date", state:"failed",
+      operation_id:fork.operation_id!, instance_id:"a", current_instance:true, created_at:"date", state:"failed",
       replay_policy:"return_saved_outcome", result_uncertain:false, result_expired:false, targets:{}, outcome:{error:{code:"invalid_state",message:"Refused"}},
     }); });
     await flush();
@@ -910,7 +1052,7 @@ describe("Branches screen", () => {
     const real = t.calls("thread.rewind");
     expect(real).toHaveLength(2);
     expect(real[1]!.args).toEqual({ thread_id: "rel", node_id: "r6" });
-    expect(t.announcedIds.has(real[1]!.id)).toBe(true);
+    expect(real[1]!.operation_id).toMatch(/^epoch-1:/);
     expect(text(el.querySelector(".lanes-actions"))).toContain("Rewound Release notes. 8 messages left it and stay in a new branch.");
     expect(el.querySelector<HTMLAnchorElement>(".lanes-actions a.nav-link")!.getAttribute("href")).toBe("#/conversation/rel-rewound");
     expect(el.querySelector(".branch-lanes > li[data-leaving]")).toBeNull();

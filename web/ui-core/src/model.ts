@@ -507,7 +507,10 @@ export class AppModel {
     this.appRequests = new AppRequests(this.ops, () => this.source.owner.peek(), () => this.t.peek(), thread => this.openThread(thread));
     this.storageConsult = new AppRequests(this.ops, () => this.source.owner.peek(), () => this.t.peek(), thread => this.openThread(thread));
     this.appRequestState = this.appRequests.view;
-    this.branches = new Branches(this.ops, this.source.retainedBudget, () => { const owner = this.source.owner.peek(); return owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined; }, () => this.selectedId.peek(), () => this.source.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW));
+    this.branches = new Branches(this.ops, this.source.retainedBudget, () => { const owner = this.source.owner.peek(); return owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined; }, () => this.selectedId.peek(), () => this.source.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW), () => {
+      const owner = this.source.owner.peek();
+      return owner.state === "connected" ? owner.info.operation_epoch ?? undefined : undefined;
+    });
     this.branchCompare = new BranchCompare(this.ops, this.source.ownerContext);
     this.disposers.push(effect(() => {
       const owner = this.source.owner.value;
@@ -636,10 +639,14 @@ export class AppModel {
     this.observeReceivedAsks();
     let ownerConnection: number | undefined;
     this.disposers.push(effect(() => {
+      this.source.owner.value; // Redraw held actions on disconnect as well as on connect.
       const connection = this.source.ownerConnection.value;
-      if (!connection || connection.serial === ownerConnection) return;
-      ownerConnection = connection.serial;
-      untracked(() => this.draftsOverConnection(connection.identity));
+      const fresh = connection && connection.serial !== ownerConnection;
+      if (fresh) ownerConnection = connection.serial;
+      untracked(() => {
+        this.branches.overConnection(fresh ? connection.identity : undefined);
+        if (fresh) this.draftsOverConnection(connection.identity);
+      });
     }));
     this.disposers.push(effect(() => {
       this.route.value; this.selectedId.value;
@@ -1657,7 +1664,7 @@ export class AppModel {
     if (kind === "plain" && draftTarget) this.pageDrafts.clear(draftTarget);
     const out: Outcome<MessageAccepted> = payload.command === "draft.submit" && withImages
       ? await this.ops.submitAttachmentDraft(payload.thread, instance, payload.draft, dispatchCurrent, operationId)
-      : payload.command === "message.send" ? await this.ops.messageSend(payload.args, operationId, undefined, selected)
+      : payload.command === "message.send" ? await this.ops.messageSend(payload.args, operationId, selected)
       : { ok: false, error: { kind: "not_applied", message: "Image draft is no longer available" } };
     if (!live()) return false;
     if (out.ok) {
