@@ -95,22 +95,25 @@ export class OwnerSwitch {
     data.start();
   }
 
-  enableAwaiting(owner: OwnerContext) {
-    if (this.remote.peek() !== owner || this.session.peek() || this.signInNeeded.peek()) return;
-    batch(() => this.start(owner));
+  enableAwaiting(owner: OwnerContext, intent?: "recheck") {
+    if (this.remote.peek() !== owner || this.session.peek() || (this.signInNeeded.peek() && intent !== "recheck")) return;
+    batch(() => {
+      this.signInNeeded.value = false;
+      this.start(owner);
+    });
   }
 
   refreshAwaiting(owner: OwnerContext): void {
     if (this.remote.peek() !== owner) return;
     const data = this.session.peek()?.data;
-    if (!data) { this.enableAwaiting(owner); return; }
+    if (!data) { this.enableAwaiting(owner, "recheck"); return; }
     if (data.ownerContext === owner) void data.awaitingHuman.refreshPrefix();
   }
 
   async refreshSection(owner: OwnerContext): Promise<void> {
     if (this.remote.peek() !== owner) return;
     const session = this.session.peek();
-    if (!session) { this.enableAwaiting(owner); return; }
+    if (!session) { this.enableAwaiting(owner, "recheck"); return; }
     if (session.data.ownerContext === owner) await session.data.refreshThreadList();
   }
 
