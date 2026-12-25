@@ -12,7 +12,8 @@
 @media (any-pointer:coarse){.menu-item:is(button,a){min-height:var(--size-touch)}}
 .menu-item.menu-row{white-space:normal;overflow-wrap:anywhere}
 .menu-row-label{flex:1;min-width:0}
-.menu-row-detail{flex:0 1 auto;min-width:0;max-inline-size:60%;font:var(--type-label);color:var(--muted);text-align:end}
+.menu-item.menu-row:has(>.menu-row-detail)>.menu-row-label{flex:1 1 auto;min-width:auto;overflow-wrap:break-word}
+.menu-row-detail{flex:0 1 auto;font:var(--type-label);color:var(--muted);text-align:end;overflow-wrap:break-word}
 .menu-item.menu-row.menu-row-active{background:var(--hover);outline:2px solid var(--accent);outline-offset:-2px}
 .menu-item.menu-row[aria-selected=true]{background:var(--accent-bg)}
 .menu-item.menu-row[aria-selected=true] .menu-item-icon{color:var(--fg)}
