@@ -335,7 +335,7 @@ describe("the Inbox over a disconnect and a Core restart", () => {
       // Whether it was applied is not known while the read after it is pending: nothing is said (Studio issue 625).
       expect(el.querySelector('.q [role="alert"]')).toBeNull();
       expect(answer().getAttribute("aria-disabled")).toBe("true");
-      for (const gone of ["branches.tryAgain", "composer.discard", "composer.checkReceipt"] as const) {
+      for (const gone of ["composer.discard", "composer.checkReceipt"] as const) {
         expect(buttons(el).some(b => b.textContent?.trim() === model.t.value(gone))).toBe(false);
       }
       respondAsOwner(t, db, call => !human(call));

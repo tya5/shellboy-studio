@@ -76,7 +76,7 @@ export class AppRequests {
     if (!created.ok) return this.settlement(this.advance({ type: "refused", request, error: created.error }).state);
     const { state: pending } = this.advance({ type: "created", request, thread: created.value.thread_id, owner: this.owner(), ownerChanged: this.translate()("apps.createOwnerChanged") });
     if (pending.kind !== "sending" || pending.request !== request) return this.settlement(pending);
-    const sent = await this.ops.messageSend({ thread_id: pending.thread, text: request.text }, undefined, undefined, dispatch);
+    const sent = await this.ops.messageSend({ thread_id: pending.thread, text: request.text }, undefined, dispatch);
     if (!sent.ok) return this.settlement(this.advance({ type: "refused", request, error: sent.error }).state);
     return batch(() => {
       const { state, accepted } = this.advance({ type: "sent", request, owner: this.owner() });

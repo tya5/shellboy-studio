@@ -574,8 +574,7 @@ const decodeMessageDetailsFor = (messageId: string): Decoder<MessageDetails> => 
 function receiptOutcome<T>(receipt: OperationReceiptDetails, operationId: string, decode: Decoder<T>): Outcome<T> {
   const saved = receipt.outcome;
   // A saved outcome is the same proof whichever instance wrote it: Core replays it on any later instance
-  // (`current_instance` only compares instances). So a composer send and an Inbox reply or cancel settle over a
-  // restart (Studio #613); a fork or rewind does not yet, because Branches keeps its attempt to its instance (#617).
+  // (`current_instance` only compares instances).
   if (!receipt.result_uncertain && !receipt.result_expired
     && receipt.replay_policy === "return_saved_outcome" && isObject(saved)) {
     if (receipt.state === "completed" && saved.error == null && Object.hasOwn(saved, "result")) {
@@ -717,7 +716,7 @@ export type InstructionPage = { text: string; offset: number; bytes: number; has
 
 export type ListQuery = Omit<ThreadListArgs, "parent"> & { parent?: never };
 
-type Mutation = { operationId?: string; onOperationId?: (id: string) => void; dispatch?: DispatchHooks };
+type Mutation = { operationId?: string; dispatch?: DispatchHooks };
 
 export class Operations {
   constructor(
@@ -784,7 +783,7 @@ export class Operations {
     mutation: Mutation | undefined, { cancel, ...options }: Omit<ReadOptions, "retain">,
     finish: (out: Outcome<T>) => R): Promise<R> {
     let announcedId = mutation?.operationId;
-    const handle = this.link.call(command, args, mutation ? { ...(announcedId ? { operationId: announcedId } : {}), mutation: true, ...mutation.dispatch, onOperationId: id => { announcedId = id; mutation.onOperationId?.(id); } } : options);
+    const handle = this.link.call(command, args, mutation ? { ...(announcedId ? { operationId: announcedId } : {}), mutation: true, ...mutation.dispatch, onOperationId: id => { announcedId = id; } } : options);
     const forget = cancel?.add(() => handle.cancel());
     const reply = await handle.promise;
     forget?.();
@@ -1266,10 +1265,10 @@ export class Operations {
     const sourceThreadId = context.threadId;
     return this.read("message.get", { message_id: messageId, source_thread_id: sourceThreadId }, outcomeDecoder(forThread(context.threadId, decodeMessageDetailsFor(messageId))), read, context);
   }
-  addPathAttachment(thread_id: string, path: string, kind: "image" | "file", dispatch: DispatchHooks, operationId?: string, onOperationId?: (id: string) => void): Promise<Outcome<boolean>> {
+  addPathAttachment(thread_id: string, path: string, kind: "image" | "file", dispatch: DispatchHooks, operationId?: string): Promise<Outcome<boolean>> {
     return this.mutate("attachment.add", { thread_id, paths: [path], kind }, outcomeDecoder(raw =>
       Array.isArray(raw) && raw.length === 1 && isObject(raw[0]) && typeof raw[0].attachment_id === "string"
-        ? { ok: true, value: true } : { ok: false, reason: "Core did not confirm the attachment" }), { dispatch, operationId, onOperationId });
+        ? { ok: true, value: true } : { ok: false, reason: "Core did not confirm the attachment" }), { dispatch, operationId });
   }
   browsePath(instance_id: string, path: string | undefined, hidden: boolean): Promise<Outcome<PathListing>> {
     return this.mutate("bridge.path_browse", { instance_id, path, hidden }, outcomeDecoder(raw => {
@@ -1301,8 +1300,8 @@ export class Operations {
         ? body : { ok: false, reason: "Unexpected Ask reply node" };
     }), { selectedInstance, cancel }, context);
   }
-  messageSend(args: MessageSendArgs, operationId?: string, onOperationId?: (id: string) => void, dispatch?: DispatchHooks): Promise<Outcome<MessageAccepted>> {
-    return this.mutate("message.send", args, outcomeDecoder(decodeSendFor(args.thread_id)), { operationId, onOperationId, dispatch });
+  messageSend(args: MessageSendArgs, operationId?: string, dispatch?: DispatchHooks): Promise<Outcome<MessageAccepted>> {
+    return this.mutate("message.send", args, outcomeDecoder(decodeSendFor(args.thread_id)), { operationId, dispatch });
   }
   messageRecipients(cursor?: string, read?: ReadOptions): Promise<AdmittedRead<Page<NamedRecipient, NameListFilters>, OwnerReadProvenance>> {
     return this.read("message.recipients", { limit: REPLY_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(raw => {
@@ -1353,8 +1352,8 @@ export class Operations {
   runRetry(runId: string, operationId?: string): Promise<Outcome<MutationResult>> {
     return this.mutate("run.retry", { run_id: runId }, outcomeDecoder(decodeRecord), { operationId });
   }
-  threadFork(args: ThreadForkArgs, operationId?: string, onOperationId?: (id: string) => void, dispatch?: DispatchHooks): Promise<Outcome<ThreadDetails>> {
-    return this.mutate("thread.fork", args, outcomeDecoder(decodeDetails), { operationId, onOperationId, dispatch });
+  threadFork(args: ThreadForkArgs, operationId?: string, dispatch?: DispatchHooks): Promise<Outcome<ThreadDetails>> {
+    return this.mutate("thread.fork", args, outcomeDecoder(decodeDetails), { operationId, dispatch });
   }
   guideSources(read: ReadOptions): Promise<AdmittedRead<readonly GuideSource[], OwnerReadProvenance>> {
     return this.read("docs.source.list", {}, outcomeDecoder(raw => {
@@ -1429,8 +1428,8 @@ export class Operations {
   threadTag(args: ThreadTagArgs, operationId?: string): Promise<Outcome<TagResult>> {
     return this.mutate("thread.tag", args, outcomeDecoder(decodeTagResult), { operationId });
   }
-  threadRewind(args: ThreadRewindArgs, operationId?: string, onOperationId?: (id: string) => void, dispatch?: DispatchHooks): Promise<Outcome<MutationResult>> {
-    return this.mutate("thread.rewind", args, outcomeDecoder(decodeRewind(args)), { operationId, onOperationId, dispatch });
+  threadRewind(args: ThreadRewindArgs, operationId?: string, dispatch?: DispatchHooks): Promise<Outcome<MutationResult>> {
+    return this.mutate("thread.rewind", args, outcomeDecoder(decodeRewind(args)), { operationId, dispatch });
   }
   threadUnarchive(
     threadIds: string[],

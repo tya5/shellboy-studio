@@ -254,15 +254,24 @@ export function Branches({ model }: { model: AppModel }) {
   }, [phoneView]);
 
   const heldActions = b.heldActions().map(action => {
+    if (action.type === "result") {
+      const { result } = action;
+      const fork = "threadId" in result;
+      const child = fork ? result.threadId : result.facts.branchThreadId;
+      const message = fork ? t("branches.forkDone", { title: result.title })
+        : t("branches.rewoundLane", { lane: result.facts.title ?? action.target.threadId, nodes: result.facts.removedNodes ?? 0 });
+      const dismiss = () => b.dismissResult(action.id);
+      return <Notice key={action.id} actions={action.running ? undefined : <>
+        {child && <a class="nav-link" href={conversation(child)} onClick={dismiss}>{t(fork ? "branches.openConversation" : "branches.openRemoved")}</a>}
+        <Button variant="ghost" onClick={dismiss}>{t("composer.discard")}</Button>
+      </>}>{message}</Notice>;
+    }
     const destination = action.destination ?? action.target.threadId;
     const address = action.destinationTitle ? `${action.destinationTitle} (${destination})` : destination;
     const context = action.kind === "fork" && !action.destination
       ? t("branches.pendingDestination", { thread: address, node: action.target.nodeId }) : t("branches.destination", { thread: address });
-    // One decision of form and label: sending again after a definite refusal (not sent) is a safe repeat, a Retry; after an
-    // unknown outcome it is "Send again" or a new attempt in warn (Studio issue 624).
-    const retry = action.choice !== "check" && action.choice !== "send" && !!action.notSent;
-    const label = retry ? t("action.retry") : action.choice === "check" ? t("composer.checkReceipt") : action.choice === "send" ? t("composer.send")
-      : action.followUp ? t("composer.retry") : t("branches.tryAgain");
+    const retry = action.choice === "restart";
+    const label = retry ? t("action.retry") : action.choice === "check" ? t("composer.checkReceipt") : t("composer.send");
     return <Notice key={action.id} tone="wait" actions={<>
       {action.choice && !action.running ? retry
         ? <Button variant="retry" aria-label={`${label}: ${context}`} onClick={() => void b.recover(action.id)}>{t("action.retry")}</Button>

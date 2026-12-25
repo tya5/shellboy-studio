@@ -142,7 +142,7 @@ describe("Branches over the fake transport", () => {
     await settle(t, db);
     const real = t.calls("thread.rewind")[1]!;
     expect(real.args).toEqual({ thread_id: "lead", node_id: "n100" });
-    expect(t.announcedIds.has(real.id)).toBe(true);
+    expect(real.operation_id).toMatch(/^epoch-1:/);
     expect(b.rewind.value).toMatchObject({ kind: "done", facts: { branchThreadId: "kept" } });
   });
   it("choosing another point withdraws the preview", async () => {
@@ -184,7 +184,7 @@ describe("Branches over the fake transport", () => {
     void model.branches.forkAt({ threadId: "lead", nodeId: "n100" });
     await settle(t, db);
     expect(model.branches.fork.value).toMatchObject({ kind: "done", threadId: "forked" });
-    expect(t.announcedIds.has(t.calls("thread.fork")[0]!.id)).toBe(true);
+    expect(t.calls("thread.fork")[0]!.operation_id).toMatch(/^epoch-1:/);
     expect(t.calls("thread.branches").length).toBe(before + 1);
   });
   it("only family hints re-read while open, and not after leaving", async () => {
