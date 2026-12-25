@@ -4,4 +4,6 @@ Display an owner-reported location inside a read-only Settings row (#384). Prese
 
 Patterns: [WAI-ARIA APG Disclosure](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/) for the expandable value and Chrome Downloads' Show in folder for the separate row action. Uses Console Button and existing spacing and typography tokens.
 
+`PathText` is the same shortening without the disclosure, for a row that is not a Settings value: a Menu entry with a `path` (#643). It renders the prefix and the last component as two parts; the row that holds them owns their widths.
+
 Styles: style.css in this directory.

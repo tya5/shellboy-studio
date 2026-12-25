@@ -405,7 +405,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const selectedTags = filters.tags ?? [];
   const filterEntries = ({ tags, directories, moreTags, moreDirectories }: Parameters<Parameters<typeof FilterMenu>[0]["entries"]>[0]) => [
     { key: "awaiting", icon: "panel.reply_needed" as const, label: t("sidebar.needsYou"), onSelect: () => changeFilters({ awaiting: filters.awaiting ? undefined : "human" }) },
-    ...(canCwd ? directories.map(cwd => ({ key: `cwd:${cwd}`, icon: "thread.directory" as const, label: t("sidebar.directory", { name: cwd }), onSelect: () => changeFilters({ cwd }) })) : []),
+    ...(canCwd ? directories.map(cwd => ({ key: `cwd:${cwd}`, icon: "thread.directory" as const, label: t("sidebar.directory", { name: cwd }), path: cwd, onSelect: () => changeFilters({ cwd }) })) : []),
     ...(canTag ? tags.map(tag => ({
       key: `tag:${tag}`, icon: "action.editTags" as const, label: t("sidebar.tag", { name: tag }),
       disabled: selectedTags.includes(tag) || selectedTags.length >= MAX_SELECTED_TAGS,

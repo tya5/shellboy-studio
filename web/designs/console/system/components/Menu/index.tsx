@@ -5,8 +5,10 @@ import { Popover } from "../Popover";
 import { Button } from "../Button";
 import { Icon, type IconRole } from "../Icon";
 import { HELD, UNAVAILABLE } from "../../connection-status";
+import { PathText } from "../LocationPath";
 
-type Item = { key: string; label: string; onSelect?: (focusReturn: HTMLElement | null, placementAnchor: HTMLElement | null) => void; destructive?: boolean; establish?: (opener: HTMLElement | null) => boolean; focusAfterSelect?: (opener: HTMLElement | null) => void; modalHandoff?: boolean; disabled?: boolean; disabledReason?: string; keepOpen?: boolean };
+/** `path`: a path that appears in `label`; the row shortens that part from its start when it is too narrow (Studio issue 643). */
+type Item = { key: string; label: string; path?: string; onSelect?: (focusReturn: HTMLElement | null, placementAnchor: HTMLElement | null) => void; destructive?: boolean; establish?: (opener: HTMLElement | null) => boolean; focusAfterSelect?: (opener: HTMLElement | null) => void; modalHandoff?: boolean; disabled?: boolean; disabledReason?: string; keepOpen?: boolean };
 export type ActionMenuItem = Item & { icon: IconRole; checked?: never; href?: string };
 export type MenuItem = ActionMenuItem | (Item & { checked: boolean; icon?: never; href?: never });
 export type MenuEntry = MenuItem | { key: string; separator: true };
@@ -26,6 +28,11 @@ export function MenuRow({ label, detail, name, icon, option, blocked, reason, on
 }
 
 export const isMenuOpenKey = (key: string): boolean => key === "ArrowDown" || key === "Enter" || key === " ";
+
+function pathLabel(label: string, path: string) {
+  const at = label.lastIndexOf(path);
+  return <span class="menu-item-path-row"><span>{label.slice(0, at)}</span><PathText path={path} /><span>{label.slice(at + path.length)}</span></span>;
+}
 
 function isSeparator(entry: MenuEntry): entry is { key: string; separator: true } { return "separator" in entry; }
 
@@ -86,7 +93,7 @@ export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, i
       {available.map(entry => {
         if (isSeparator(entry)) return <div key={entry.key} class="menu-separator" role="separator" />;
         const className = entry.destructive ? "menu-item menu-item-destructive" : "menu-item";
-        const content = <>{lead(entry)}<span data-icon-label="">{entry.label}</span></>;
+        const content = <>{lead(entry)}<span data-icon-label="">{entry.path ? pathLabel(entry.label, entry.path) : entry.label}</span></>;
         const close = () => { onClose(); document.getElementById(labelledBy)?.focus(); };
         if (entry.href) return <a key={entry.key} role="menuitem" tabIndex={-1} class={className} href={entry.href} onClick={close}>{content}</a>;
         const role = entry.checked === undefined ? "menuitem" : "menuitemcheckbox";

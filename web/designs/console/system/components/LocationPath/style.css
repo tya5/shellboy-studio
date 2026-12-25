@@ -5,3 +5,7 @@
 .location-full{min-inline-size:0;text-align:start;overflow-wrap:anywhere;white-space:normal}
 .location-actions{display:flex;flex-wrap:wrap;justify-content:end;max-inline-size:100%;gap:var(--space-4)}
 @container (max-width:40rem){.location-value{justify-items:start}.location-actions,.location-path.btn{justify-content:start}}
+/* PathText in a row (a Menu entry, Studio issue 643): the start gives way first, down to its first character and an ellipsis; the last component keeps its width while it fits. */
+.path-text{display:flex;min-inline-size:0}
+.path-text>.location-prefix{flex-shrink:1000;min-inline-size:1.5em}
+.path-text>.location-prefix:empty{display:none}
