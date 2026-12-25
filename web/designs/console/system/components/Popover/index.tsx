@@ -59,25 +59,30 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
     if (!anchor && !pointerPosition) { setPoint(undefined); return; }
     const base = layer.current;
     if (!base) return;
-    const place = () => {
+    // The panel's own size change (entries that arrive after open) moves it only along the row: it keeps the side and
+    // the edge it hangs from, and is clamped back inside the layer (Studio 643).
+    const place = (along = false) => {
       const panelRect = panel.current?.getBoundingClientRect();
       if (!panelRect) return;
       const margin = tokenPixels("--space-12");
       // The fixed layer is the box the panel is positioned in; the window can differ from it (an open phone keyboard).
       const box = base.getBoundingClientRect();
-      if (pointerPosition) {
-        setPoint(placePointerMenu({ x: pointerPosition.x - box.left, y: pointerPosition.y - box.top }, panelRect, box, margin));
-        return;
-      }
-      if (!anchor) return;
-      const rect = anchor.getBoundingClientRect();
-      setPoint(placePanel({ left: rect.left - box.left, right: rect.right - box.left, top: rect.top - box.top, bottom: rect.bottom - box.top }, panelRect, box, margin, align));
+      let next: PanelPlacement;
+      if (pointerPosition) next = placePointerMenu({ x: pointerPosition.x - box.left, y: pointerPosition.y - box.top }, panelRect, box, margin);
+      else if (anchor) {
+        const rect = anchor.getBoundingClientRect();
+        next = placePanel({ left: rect.left - box.left, right: rect.right - box.left, top: rect.top - box.top, bottom: rect.bottom - box.top }, panelRect, box, margin, align);
+      } else return;
+      setPoint(current => along && current ? { ...current, left: next.left } : next);
     };
     place();
-    const resized = new ResizeObserver(place);
+    const resized = new ResizeObserver(() => place());
     resized.observe(base);
-    document.addEventListener("scroll", place, true);
-    return () => { resized.disconnect(); document.removeEventListener("scroll", place, true); };
+    const grown = new ResizeObserver(() => place(true));
+    if (panel.current) grown.observe(panel.current);
+    const scrolled = () => place();
+    document.addEventListener("scroll", scrolled, true);
+    return () => { resized.disconnect(); grown.disconnect(); document.removeEventListener("scroll", scrolled, true); };
   }, [open, slot, anchor, pointerPosition?.x, pointerPosition?.y, align]);
 
   const placed = point !== undefined;

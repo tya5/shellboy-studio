@@ -212,3 +212,49 @@ it("exposes toggle items as checked or unchecked menu checkboxes", async () => {
   expect(items.find(item => item.textContent === "Unread only")?.getAttribute("aria-checked")).toBe("false");
   render(null, host); host.remove(); anchor.remove();
 });
+
+it("moves a panel that grows after it opened back inside its layer, keeping its side and edge (#643)", () => {
+  const observers: { targets: Element[]; fire: () => void }[] = [];
+  vi.stubGlobal("ResizeObserver", class {
+    readonly targets: Element[] = [];
+    constructor(callback: () => void) { observers.push({ targets: this.targets, fire: () => callback() }); }
+    observe(target: Element) { this.targets.push(target); }
+    disconnect() {}
+  });
+  const host = document.createElement("div");
+  const anchor = document.createElement("button");
+  document.body.append(anchor, host);
+  let width = 168;
+  const rects = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this === anchor ? new DOMRect(180, 100, 32, 32) : this.matches(".popover-dismiss-layer") ? new DOMRect(0, 0, 390, 844) : new DOMRect(0, 0, width, 200);
+  });
+  try {
+    act(() => render(<Popover open anchor={anchor} onClose={() => {}}>content</Popover>, host));
+    const gutter = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--space-12")) || 0;
+    const placed = (side: string) => host.querySelector<HTMLElement>(".popover-panel")!.style.getPropertyValue(`--popover-${side}`);
+    expect([placed("left"), placed("top")]).toEqual([`${212 - 168}px`, "132px"]);
+    width = 340;
+    const panel = host.querySelector(".popover-panel")!;
+    act(() => observers.filter(o => o.targets.includes(panel)).forEach(o => o.fire()));
+    expect([placed("left"), placed("top"), placed("bottom")]).toEqual([`${Math.max(gutter, Math.min(212 - 340, 390 - gutter - 340))}px`, "132px", "auto"]);
+  } finally { rects.mockRestore(); vi.unstubAllGlobals(); }
+  act(() => render(null, host));
+  anchor.remove(); host.remove();
+});
+
+it("keeps the whole label as the name of an entry that names a path (#643)", async () => {
+  const host = document.createElement("div");
+  const anchor = document.createElement("button");
+  anchor.id = "filter-trigger";
+  document.body.append(host, anchor);
+  const path = "/Users/me/Workspace/clients/northwind-logistics/shipment-tracking-dashboard";
+  act(() => render(<Menu open anchor={anchor} id="filter-menu" labelledBy="filter-trigger" onClose={() => {}} entries={[
+    { key: "cwd", label: `Directory: ${path}`, path, icon: "thread.directory" },
+    { key: "tag", label: "Tag: pin", icon: "action.editTags" },
+  ]} />, host));
+  await act(async () => { await Promise.resolve(); });
+  const [directory, tag] = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  expect(directory!.getAttribute("aria-label")).toBe(`Directory: ${path}`);
+  expect(tag!.querySelector(".menu-item-path-row")).toBeNull();
+  render(null, host); host.remove(); anchor.remove();
+});

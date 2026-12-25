@@ -19,7 +19,9 @@ closes and lets focus move naturally. The panel opens below its anchor when it f
 below has more room, otherwise above, and is never higher than the room on that side:
 taller content scrolls inside it. It hangs from the anchor edge it opens at, so a height
 change moves only its far edge. `align` picks the anchor edge the panel lines up with
-(default `end`). Room is measured in the panel's own fixed layer ([OverlayHost](../OverlayHost/README.md)), not in the window. A panel class may replace this placement with a phone sheet. While open, the transparent viewport layer consumes outside
+(default `end`). When the panel itself changes size after it opened (entries that arrive later, such as a filter
+catalog), it keeps its side and the edge it hangs from and moves only along the row, back inside the layer, so
+it never stands past the window (#643). Room is measured in the panel's own fixed layer ([OverlayHost](../OverlayHost/README.md)), not in the window. A panel class may replace this placement with a phone sheet. While open, the transparent viewport layer consumes outside
 pointerdown and closes on click, auxclick, or contextmenu without activating the page.
 
 For Menu, pointer opening focuses the panel and keyboard opening focuses the first

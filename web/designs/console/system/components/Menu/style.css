@@ -22,3 +22,7 @@
 
 .menu-popover [role=menu] > :has(> .menu-item){display:flex;align-items:stretch;min-inline-size:0}
 .menu-popover [role=menu] > :has(> .menu-item) > .caption{padding-inline:var(--space-8)}
+
+/* Inside the capped panel a row gives way: its label wraps, and a path it names is shortened from its start (Studio issue 643). */
+.menu-item [data-icon-label]{min-inline-size:0;white-space:normal;overflow-wrap:anywhere}
+.menu-item-path-row{display:flex;min-inline-size:0;white-space:pre}
