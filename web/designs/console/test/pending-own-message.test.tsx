@@ -310,10 +310,10 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
   node_id:id, kind, items:[{kind:'text', item_identity:`item-${id}`, text:id, text_complete:true}],
   ...(operationId ? {provenance:{client_operation_id:operationId}} : {}),
  });
- const history = Array.from({length:480}, (_, i) => node(`old-${i}`));
+ // Just over two windows: the newest window stays unread at the top while the reader is scrolled up (Studio #596).
+ const history = Array.from({length:201}, (_, i) => node(`old-${i}`));
  const f = await fixtureConversation({nodes:history});
  const host=document.createElement('div');document.body.append(host);
- const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  const mark = async () => { await act(async () => {
   f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}); await settle(f.t,f.db);
  }); };
@@ -324,7 +324,7 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
   return this.matches('.conversation-height-token, [data-viewport-key]') ? new DOMRect(rect.x, rect.y, rect.width, 40) : rect;
  };
  try {
-  await act(async () => { render(<App context={context}/>,host); await settle(f.t,f.db); });
+  await act(async () => { render(<Conversation model={f.model} panelCollapsed/>,host); await settle(f.t,f.db); });
   const box=host.querySelector<HTMLElement>('.scroll-frame > .scroll')!;
   const rect=box.getBoundingClientRect();
   box.querySelector<HTMLElement>('.vspace')!.getBoundingClientRect=()=>new DOMRect(rect.x, -box.scrollTop, rect.width, rect.height);
@@ -336,7 +336,7 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
   });
   const win = f.model.longReader.peek()!;
   expect(win.following.peek()).toBe(false);
-  expect(host.querySelector('[data-node="old-479"]')).toBeNull();
+  expect(host.querySelector('[data-node="old-200"]')).toBeNull();
   const windowReads = f.t.calls('history.window').length;
   let sent!:Promise<boolean>;
   await act(async () => { sent=f.model.send('sent off-screen'); await flush(); });

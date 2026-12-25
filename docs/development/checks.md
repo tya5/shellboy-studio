@@ -4,6 +4,9 @@ Frontend tests use the same hang watchdog locally and in CI on every platform.
 `web/test/hang-watchdog.ts` owns the 15 s bound for Vitest.
 It detects a witness that does not finish; it is not a speed assertion or a delay
 for readiness. Wait for observable DOM or owner state instead.
+A case mounts the whole App only if it checks something across regions (navigation,
+shell placement, focus moving between regions, two regions agreeing); otherwise it
+mounts the owner it tests, with no more data than its assertions need (#596).
 
 Chores runs `gh workflow run Checks --ref BRANCH` for review rounds. This runs
 both Checks and exact-pair owner acceptance on Ubuntu only.
