@@ -14,7 +14,7 @@ import { OwnerBinding, type BoundThread, type OwnerAvailability, type OwnerConte
 import { EMPTY_WORK_BODIES, beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, projectCoreWork, retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type CoreWorkState, type WorkReceipt, type WorkScope } from "./store-work";
 export { coreWorkKey } from "./store-work";
 import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, commitSavedSettings, currentDetail, definitionsNeeded, initObservation, qualifyObservedSettings, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope, type ObservationState, type SavedThreadSettings } from "./store-thread-observation";
-import { INDEX_RETENTION_REFUSAL, applyCommittedRows as commitRows, listedMember, sameMembers, type ListedMember, rowDecidesMembership, sameRow, type CutExact, admitsChildTotals, settleChildTotals, admitsRow, admitsDisplayRow, exactFacts, nextListPage, observeCut, projectRows, rowShape, qualifiedRows, qualifiesBoundary, settleDisplayedObservation, sortsBefore, sameListFilter, settleCut, startList, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type RowFence, type RowProof, type PagedState, type PendingMember, type ThreadListState, type IndexValue, type IndexPage } from "./store-index";
+import { INDEX_RETENTION_REFUSAL, applyCommittedRows as commitRows, listedMember, sameMembers, type ListedMember, rowDecidesMembership, sameRow, type CutExact, admitsChildTotals, settleChildTotals, admitsRow, admitsDisplayRow, exactFacts, nextListPage, observeCut, projectRows, rowShape, qualifiedRows, qualifiesBoundary, newerPlacement, removeOccurrence, settleDisplayedObservation, sortsBefore, sameListFilter, settleCut, startList, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type RowFence, type RowProof, type PagedState, type PendingMember, type ThreadListState, type IndexValue, type IndexPage, type PlacementReceipt } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
 export { MAX_WATCHED_THREADS, type OwnerView } from "./store-session";
@@ -2539,7 +2539,12 @@ export class ShellboyData {
       }
       if (source === "image" && cut.boundary && (cut.boundary.epoch !== epoch || cut.boundary.hint !== target.hint.peek())) return;
       // In a roots list no key moved: each listed row is replaced where it is, its place being the one Core gave it.
-      const listed = roots ? new Map([...facts].filter(([id]) => cut.items.includes(id))) : facts;
+      const scoped = this.placementScope(target, filter);
+      const listed = new Map([...facts].filter(([id, fact]) => {
+        if (roots && !cut.items.includes(id)) return false;
+        const prior = scoped && this.occurrencePlacement(cut, id);
+        return !fact || !prior || newerPlacement(this.exactPlacement(fact.receipt, epoch), prior);
+      }));
       const next = commitRows(cut, args, target.parent?.threadId, listed, source === "read" || roots);
       if (next.kind === "reread") return;
       answer = { deferred: next.deferred };
@@ -2648,6 +2653,64 @@ export class ShellboyData {
     return pages.map(page => ({ ...page, rows: page.rows.filter(row => rows.has(row.thread_id)) }));
   }
 
+  private placementScope(target: ListPages, filter: ListFilter | undefined): "only" | "exclude" | undefined {
+    if (!filter) return;
+    const args = target.args(filter);
+    if (target.parent || args.roots) return args.archived === "only" ? "only" : "exclude";
+  }
+
+  private exactPlacement(exact: ExactReceipt, epoch: number): PlacementReceipt {
+    return { epoch: exact.fence?.epoch ?? epoch, hint: 0, sequence: exact.sequence, position: this.heldPosition(exact)?.at };
+  }
+
+  private occurrencePlacement(cut: IndexValue, id: string): PlacementReceipt | undefined {
+    const page = cut.pages?.find(page => page.rows.some(row => row.thread_id === id))?.placement;
+    const exact = cut.exactRows?.get(id)?.receipt;
+    if (!exact) return page;
+    const positioned = this.exactPlacement(exact, cut.ownerEpoch ?? 0);
+    return !page || newerPlacement(positioned, page) ? positioned : page;
+  }
+
+  private removePlacedOccurrences(target: ListPages, ids: ReadonlySet<string>): void {
+    target.machine.dispatch({ type: "revise", revise: cut => {
+      for (const id of ids) cut = removeOccurrence(cut, id);
+      return cut;
+    }, edits: new Map([...ids].map(id => [id, undefined])) });
+  }
+
+  /** Decide only the place of rows this page actually brought, never the previous append prefix. */
+  private settlePlacement(target: ListPages, value: IndexValue, incoming: readonly IndexPage[]) {
+    const scope = this.placementScope(target, value.filter);
+    const edits = new Map<ListPages, Set<string>>();
+    if (!scope) return { value, edits };
+    const brought = new Set(incoming.flatMap(page => page.rows.map(row => row.thread_id)));
+    const competitors = new Map<string, { target: ListPages; proof: PlacementReceipt }[]>();
+    for (const other of this.indexEntries()) {
+      const cut = other.machine.state.cut?.value;
+      if (other === target || !cut || this.placementScope(other, cut.filter) !== scope) continue;
+      for (const id of cut.items) {
+        if (!brought.has(id)) continue;
+        const proof = this.occurrencePlacement(cut, id);
+        if (!proof) continue;
+        const matches = competitors.get(id) ?? [];
+        matches.push({ target: other, proof });
+        competitors.set(id, matches);
+      }
+    }
+    for (const id of brought) {
+      const matches = competitors.get(id);
+      const proof = this.occurrencePlacement(value, id);
+      if (!matches || !proof) continue;
+      if (matches.some(other => !newerPlacement(proof, other.proof))) { value = removeOccurrence(value, id); continue; }
+      for (const other of matches) {
+        const ids = edits.get(other.target) ?? new Set<string>();
+        ids.add(id);
+        edits.set(other.target, ids);
+      }
+    }
+    return { value, edits };
+  }
+
   private indexAcceptance(previous: Accepted<IndexValue> | undefined, value: IndexValue,
     pending: ReturnType<ShellboyData["beginIndexCut"]>, qualified: NonNullable<ReturnType<typeof qualifiedRows>>, generation: number) {
     const edits = new Map<string, ReadCharge | undefined>();
@@ -2746,7 +2809,7 @@ export class ShellboyData {
       for (; roots || pins ? !reached : depth < limit; depth++) {
         if (cursor !== undefined) seen.add(cursor);
         const lease = new ReadLease(true);
-        const contribution = { rows: [] as readonly ThreadSummary[], lease };
+        const contribution: IndexPage = { rows: [], lease, placement: { epoch, hint, sequence: ++this.exactReadSequence } };
         pages.push(contribution);
         const want = !roots ? undefined : toEnd ? PAGE_LIMIT : Math.min(PAGE_LIMIT, Math.max(1, end ? missing.size : PAGE_LIMIT - rows));
         const args = { ...target.args(filter), ...(want !== undefined && { limit: want }), ...(cursor ? { cursor } : {}) };
@@ -2762,6 +2825,8 @@ export class ShellboyData {
         if (page.kind !== "page") return page.kind === "refused" ? { kind: "failed", error: page.error } : { kind: "cancelled" };
         cursor = page.cursor;
         contribution.rows = page.rows;
+        const instance = this.connectedInstance();
+        if (instance && out.ok && out.value.change_cursor) contribution.placement!.position = activePosition(out.value.change_cursor, instance);
         this.collectIndexPage(observation.cut, page.rows);
         rows += page.rows.length;
         for (const row of page.rows) missing.delete(row.thread_id);
@@ -2771,15 +2836,25 @@ export class ShellboyData {
       const qualified = !observation.cut.disqualified && qualifiedRows(observation.cut.members);
       if (!qualified) return { kind: "failed", error: INDEX_RETENTION_REFUSAL };
       const latest = target.machine.state.cut;
-      const cut = settleCut(latest?.value ?? previous, receipt, this.qualifiedPages(pages, qualified.rows), append ? "append" : "replace", cursor, qualified.exactRows);
-      const acceptance = this.indexAcceptance(latest, cut.state, observation, qualified, generation);
+      const incoming = this.qualifiedPages(pages, qualified.rows);
+      const cut = settleCut(latest?.value ?? previous, receipt, incoming, append ? "append" : "replace", cursor, qualified.exactRows);
+      const placed = this.settlePlacement(target, cut.state, incoming);
+      for (const id of qualified.rows.keys()) if (!placed.value.items.includes(id)) {
+        qualified.rows.delete(id);
+        qualified.exactRows.delete(id);
+      }
+      const acceptance = this.indexAcceptance(latest, placed.value, observation, qualified, generation);
       transferred = true;
-      return { kind: "accepted", value: cut.state, leases: pages.map(page => page.lease), replace: cut.release,
+      return { kind: "accepted", value: placed.value, leases: pages.map(page => page.lease), replace: cut.release,
         depth: (append ? accepted?.depth ?? 0 : 0) + depth,
         cursor, complete: cursor === undefined,
         ...acceptance,
+        afterPublish: () => {
+          for (const [other, ids] of placed.edits) this.removePlacedOccurrences(other, ids);
+          acceptance.afterPublish();
+        },
         afterNotify: () => {
-          this.qualifySummaryBaseline(target, cut.state, qualified.rows.keys(), epoch, generation);
+          this.qualifySummaryBaseline(target, placed.value, qualified.rows.keys(), epoch, generation);
           if (main && (!sameScope || !accepted)) {
             this.ensureBandDemand("archive");
             if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) this.ensureBandDemand("pinned");

@@ -81,7 +81,8 @@ export function sameMembers(a: readonly ListedMember[] | undefined, b: readonly 
   return a === b || !!a && !!b && a.length === b.length && a.every((member, index) => sameMember(member, b[index]!));
 }
 
-export type IndexPage = { rows: readonly ThreadSummary[]; lease: DisplayLease };
+export type IndexPage = { rows: readonly ThreadSummary[]; lease: DisplayLease; placement?: PlacementReceipt };
+export type PlacementReceipt = { epoch: number; hint: number; sequence: number; position?: number };
 
 export interface IndexValue {
   pages?: readonly IndexPage[];
@@ -166,17 +167,26 @@ export const INDEX_RETENTION_REFUSAL: OpError = { kind: "busy", message: "Thread
 export type CutExact = { receipt: ExactReceipt; row: ThreadSummary; shape?: RowShape };
 export type CutObservation = { kind: "absent" } | { kind: "refused" } | { kind: "present"; fact: CutExact };
 
-export function settleDisplayedObservation(cut: IndexValue, id: string, observation: Exclude<CutObservation, { kind: "refused" }>): IndexValue {
+export function removeOccurrence(cut: IndexValue, id: string): IndexValue {
   if (!cut.items.includes(id)) return cut;
   const exactRows = new Map(cut.exactRows);
-  if (observation.kind === "present") {
-    exactRows.set(id, observation.fact);
-    return { ...cut, exactRows };
-  }
   exactRows.delete(id);
-  const pages = cut.pages?.map(page => ({ ...page, rows: page.rows.filter(row => row.thread_id !== id) }));
+  const pages = cut.pages?.map(page => page.rows.some(row => row.thread_id === id)
+    ? { ...page, rows: page.rows.filter(row => row.thread_id !== id) } : page);
   return { ...cut, pages, items: cut.items.filter(item => item !== id), shape: cut.shape?.filter(row => row.thread_id !== id),
     exactRows, leasedRows: cut.leasedRows && new Map([...cut.leasedRows].filter(([key]) => key !== id)) };
+}
+
+export function settleDisplayedObservation(cut: IndexValue, id: string, observation: Exclude<CutObservation, { kind: "refused" }>): IndexValue {
+  if (observation.kind === "absent") return removeOccurrence(cut, id);
+  if (!cut.items.includes(id)) return cut;
+  return { ...cut, exactRows: new Map(cut.exactRows).set(id, observation.fact) };
+}
+
+export function newerPlacement(next: PlacementReceipt, prior: PlacementReceipt): boolean {
+  if (next.epoch !== prior.epoch) return next.epoch > prior.epoch;
+  if (next.position !== undefined && prior.position !== undefined) return next.position > prior.position;
+  return next.sequence > prior.sequence;
 }
 
 export type PendingMember = { row?: ThreadSummary; exact?: ExactReceipt; observation?: CutObservation | { kind: "page" } };
@@ -303,11 +313,7 @@ export function applyCommittedRows(cut: IndexValue, args: Omit<ThreadListArgs, "
       held.push(id);
     } else if (present) {
       if (relative) return { kind: "reread" };
-      items = items.filter(item => item !== id);
-      pages = pages?.map(page => page.rows.some(row => row.thread_id === id) ? { ...page, rows: page.rows.filter(row => row.thread_id !== id) } : page);
-      shape = shape?.filter(entry => entry.thread_id !== id);
-      exactRows = exactRows && new Map([...exactRows].filter(([key]) => key !== id));
-      leasedRows = leasedRows && new Map([...leasedRows].filter(([key]) => key !== id));
+      ({ items, pages, shape, exactRows, leasedRows } = removeOccurrence({ ...cut, items, pages, shape, exactRows, leasedRows }, id));
       released.push(id);
     } else if (member) {
       if (relative) return { kind: "reread" };
