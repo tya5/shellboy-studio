@@ -10,12 +10,15 @@ import tarfile
 import tempfile
 import tomllib
 
+import notice_packages
 import notice_payload
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = ('aarch64-apple-darwin', 'x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu')
 RECIPES = 'shellboy-services-recipes.tar.gz'
 NOTICE = 'THIRD-PARTY-NOTICES.html'
+# The notice and the package list beside it (Services #109): checked here, read from the published assets.
+NOTICES = (NOTICE, notice_packages.FILE)
 REPO = 'tya5/shellboy-services'
 REMOTE = f'https://github.com/{REPO}'
 CARGO = ('cargo', '+1.99.1')
@@ -44,7 +47,7 @@ def checksums(path):
 
 def extract(archive, destination, target=None):
     files = set()
-    notice_seen = False
+    notices_seen = set()
     with tarfile.open(archive, 'r:gz') as tar:
         for item in tar:
             path = PurePosixPath(item.name)
@@ -53,10 +56,10 @@ def extract(archive, destination, target=None):
             ):
                 raise ValueError(f'unsafe services archive path: {item.name}')
             name = path.as_posix()
-            if name == NOTICE:
-                if notice_seen or not item.isfile() or item.size == 0:
+            if name in NOTICES:
+                if name in notices_seen or not item.isfile() or item.size == 0:
                     raise ValueError(f'invalid services notice member: {item.name}')
-                notice_seen = True
+                notices_seen.add(name)
                 continue  # Release notices are obtained independently from published assets.
             if item.isdir():
                 continue
