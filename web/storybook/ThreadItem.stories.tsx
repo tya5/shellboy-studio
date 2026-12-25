@@ -4,7 +4,7 @@ import { OverlayHost } from '../designs/console/system/components/OverlayHost';
 import { useState } from 'preact/hooks';
 import { RowCheckbox } from '../designs/console/system/components/ListRow';
 import { countFact } from '../designs/console/system/components/StableValue';
-import { ThreadItem, ThreadItemContinuation, ThreadItemLoadingRows } from '../designs/console/system/components/ThreadItem';
+import { ThreadItem, ThreadItemContinuation, ThreadItemGroupStatus, ThreadItemLoadingRows } from '../designs/console/system/components/ThreadItem';
 
 export default { title: 'Console/ThreadItem', component: ThreadItem } satisfies Meta<typeof ThreadItem>;
 type Story = StoryObj;
@@ -19,8 +19,8 @@ export const SidebarLeaf: Story = { render: () => sidebar(<><ThreadItem {...row}
 export const Folded: Story = { render: () => sidebar(<ThreadItem {...row} sidebar age="12m" childrenFold={{ ...fold, open: false }} menu={menu} />) };
 export const Expanded: Story = { render: () => sidebar(<div role="tree" aria-label="Threads"><ThreadItem {...row} sidebar linkId="parent" treePosition={{ setsize: 1, posinset: 1 }} childrenFold={{ ...fold, open: true }} group={<div role="group"><ThreadItem {...row} sidebar depth={1} linkId="child" treePosition={{ setsize: 1, posinset: 1 }} title="Child: compare model rows at phone width" /><ThreadItemContinuation retry={false}>Load more child Threads</ThreadItemContinuation></div>} /></div>) };
 export const Loading: Story = { render: () => sidebar(<><ThreadItem {...row} sidebar childrenFold={{ ...fold, open: true }} /><div role="group" aria-busy="true" aria-label="Loading child Threads"><ThreadItemLoadingRows rows={3} /></div></>) };
-export const Refused: Story = { render: () => sidebar(<div role="tree" aria-label="Threads"><ThreadItem {...row} sidebar linkId="refused-parent" treePosition={{ setsize: 1, posinset: 1 }} childrenFold={{ ...fold, open: true }} group={<div role="group" aria-label={row.title}><div role="status">Could not load more child Threads.</div><ThreadItemContinuation retry tabIndex={-1} aria-level={2} aria-setsize={-1} aria-posinset={1}>Retry</ThreadItemContinuation></div>} /></div>) };
-export const Reconnecting: Story = { render: () => sidebar(<><ThreadItem {...row} sidebar childrenFold={{ ...fold, open: true }} /><div role="status">Waiting for Core to reconnect.</div></>) };
+export const Refused: Story = { render: () => sidebar(<div role="tree" aria-label="Threads"><ThreadItem {...row} sidebar linkId="refused-parent" treePosition={{ setsize: 1, posinset: 1 }} childrenFold={{ ...fold, open: true }} group={<div role="group" aria-label={row.title}><ThreadItemGroupStatus>Could not load more child Threads.</ThreadItemGroupStatus><ThreadItemContinuation retry tabIndex={-1} aria-level={2} aria-setsize={-1} aria-posinset={1}>Retry</ThreadItemContinuation></div>} /></div>) };
+export const Reconnecting: Story = { render: () => sidebar(<div role="tree" aria-label="Threads"><ThreadItem {...row} sidebar linkId="reconnecting-parent" treePosition={{ setsize: 1, posinset: 1 }} childrenFold={{ ...fold, open: true }} group={<div role="group" aria-label={row.title}><ThreadItemGroupStatus>Waiting for Core to reconnect.</ThreadItemGroupStatus></div>} /></div>) };
 
 export const Uncounted: Story = { render: () => sidebar(<ThreadItem {...row} sidebar age="12m" childrenFold={{ ...fold, count: undefined, running: undefined, awaiting: undefined, urgency: undefined, open: false }} />) };
 function ThreadSelection() {

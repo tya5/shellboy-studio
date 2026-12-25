@@ -21,6 +21,12 @@ export function ThreadItemContinuation({ retry, ...props }: ContinuationProps & 
     : <Button {...props} variant="list-action" role="treeitem" class="thread-tree-continuation" />;
 }
 
+/** An expanded group's status line (its child read failed, or waits for the connection): its words start where the
+ * continuation's words start, whether or not a Retry is shown (Studio issue 634). */
+export function ThreadItemGroupStatus({ children }: { children: ComponentChildren }) {
+  return <div role="status" class="thread-tree-group-status">{children}</div>;
+}
+
 export function ThreadItemLoadingRows({ rows }: { rows: number }) {
   return <div aria-hidden="true">{Array.from({ length: rows }, (_, i) => <div key={i} class="thread-loading-skeleton"><LoadingCount rowPlaceholder /></div>)}</div>;
 }

@@ -39,7 +39,7 @@ import { MoreMenu } from "../system/components/MoreMenu";
 import { NavItem } from "../system/components/NavItem";
 import { Notice } from "../system/components/Notice";
 import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
-import { ThreadItemContinuation, ThreadItemLoadingAnnouncement, ThreadItemLoadingRows } from "../system/components/ThreadItem";
+import { ThreadItemContinuation, ThreadItemGroupStatus, ThreadItemLoadingAnnouncement, ThreadItemLoadingRows } from "../system/components/ThreadItem";
 import { ThreadTagEditor } from "../system/components/ThreadTagEditor";
 import { ThreadMovePicker } from "../system/components/ThreadMovePicker";
 import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
@@ -111,9 +111,9 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
   const group = node.expanded ? <div role="group" aria-label={presentation?.summary.title} aria-busy={node.busy || undefined}>
     {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} present={present} scope={scope} instance={instance} requestPage={requestPage} node={child} renderRow={renderRow} labels={labels} />)}
     {placeholderRows ? <ThreadItemLoadingRows rows={placeholderRows} /> : null}
-    {action === "offline" || (node.page?.error && !node.busy) ? <div role="status">
+    {action === "offline" || (node.page?.error && !node.busy) ? <ThreadItemGroupStatus>
       {node.page?.error ? labels.failure : null}{node.page?.error && action === "offline" ? " " : null}{action === "offline" ? labels.offline : null}
-    </div> : null}
+    </ThreadItemGroupStatus> : null}
     {node.footer || handoff.kind !== "idle" || focused ? <ThreadItemContinuation key="continuation" retry={retrying} id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`}
       buttonRef={opener} aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={node.children.length + 1} tabIndex={-1}
       state={continuationState} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); revoke(); }} onClick={() => {
