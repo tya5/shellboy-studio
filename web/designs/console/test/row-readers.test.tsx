@@ -12,7 +12,7 @@ import type { DesignContext, Prefs, Route, ViewName } from "../../../ui-core/src
 import { fixtureModel, settle, usageItem, usagePage } from "../../../ui-core/test/fixture";
 import { Analytics } from "../screens/Analytics";
 import { ConversationInspectorParts } from "../screens/Conversation";
-import { Inbox } from "../screens/Inbox";
+import { HeldInbox } from "./held-inbox";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 
 const SHOWN = "Shown Thread";
@@ -80,7 +80,7 @@ async function readsByRow(f: Awaited<ReturnType<typeof mounted>>, component: str
 }
 
 it("the Inbox renders on a commit of an asking Thread it shows, not of another Thread", async () => {
-  const f = await mounted({ view: "inbox" }, context => <Inbox model={context.model} owners={undefined} />,
+  const f = await mounted({ view: "inbox" }, context => <HeldInbox model={context.model} />,
     db => { db.replies.push(pendingReply("question", "shown", { kind: "name", name: "human" }, "Which plan?")); });
   try { await readsByRow(f, "InboxView", () => f.host.querySelector(".inbox")?.textContent); } finally { f.done(); }
 });

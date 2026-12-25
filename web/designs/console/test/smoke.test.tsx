@@ -3183,10 +3183,13 @@ it("joins named changes only from a first page of the current owner, keeping the
     expect(el.textContent).toContain(first.excerpt);
     // The watch in force (the last one sent) no longer carries the old owner's fence.
     expect((t.watches().at(-1)?.named as { fence?: { page_cursor?: string } } | undefined)?.fence?.page_cursor).not.toBe("first-fence");
-    // The first page fails; with the cut unconfirmed, a list hint reads it again although the named watch is attached.
+    // The first page fails; Retry reads it again, never a list hint (Studio issue 620).
     await act(async () => { t.ownerError(page.id, "busy"); });
-    const again = t.request("message.list", exactPage);
+    const hinted = t.calls("message.list").filter(exactPage).length;
     await act(async () => { t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false }); });
+    expect(t.calls("message.list").filter(exactPage)).toHaveLength(hinted);
+    const again = t.request("message.list", exactPage);
+    await act(async () => { model.pending.retry?.(); });
     const retry = await again;
     expect(model.pending.canAct.value).toBe(false);
     await act(async () => { t.okRaw(retry.id, { items: [first], limit: 16, filters: { reply_state: "awaiting" }, change_cursor: "replacement-fence" }); });
@@ -3365,14 +3368,13 @@ it("real HumanInbox reread does not transiently unmount or lose the message draf
   const { model, t, db } = await fixtureModel({ route:"inbox", realPending:true });
   try {
     db.replies = [pendingReply("stable-human", "lead", {kind:"name",name:"human"}, "Stable question"), pendingReply("claude-only", "lead", {kind:"name",name:"claude"}, "Claude-only question")];
-    t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false }); await settle(t,db);
-    expect(model.pending.items.value, JSON.stringify({error:model.pending.error?.value,calls:t.calls("thread.get").map(x=>x.args)})).not.toEqual([]);
-    expect(model.pending.items.value.map(row => row.id)).toEqual(["stable-human"]);
     const el=draw(model); await act(async () => { await settle(t, db); });
+    expect(model.pending.items.value.map(row => row.id)).toEqual(["stable-human"]);
     const box=el.querySelector("textarea")!; expect(box).toBeTruthy();
     expect(el.querySelector('.qlist [aria-label="You"]')?.textContent).not.toContain("Claude-only question");
     act(()=>{box.value="kept draft";box.dispatchEvent(new Event("input",{bubbles:true}));});
-    act(()=>{t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });});
+    // Retry reads the list again; a list hint no longer does (Studio issue 620).
+    act(()=>{model.pending.retry?.();});
     expect(el.querySelector("textarea")).toBe(box);expect(box.value).toBe("kept draft");expect(el.querySelector(".qdetail .empty-state-root")).toBeNull();
     expect(el.querySelector("textarea")).toBe(box); await act(async()=>settle(t,db));
     expect(el.querySelector("textarea")).toBe(box);expect(box.value).toBe("kept draft");

@@ -6,20 +6,23 @@ import { Cancel } from "../src/operations";
 import { HumanInbox, HUMAN_PAGE_LIMIT, HUMAN_RETAINED, questionActable } from "../src/human-inbox";
 import { FakeTransport, connected, flush, pendingReply, summary } from "./harness";
 
-const ownerB = { ...connected, info: { ...(connected.state === "connected" ? connected.info : {}), instance_id: "owner-b" } } as typeof connected;
+/** Every owner Studio can connect to offers the named request fence (Studio issue 620). */
+const fenced = { ...connected, info: { ...(connected.state === "connected" ? connected.info : {}), capabilities: ["events.named_request_fence"] } } as typeof connected;
+const ownerB = { ...fenced, info: { ...(fenced.state === "connected" ? fenced.info : {}), instance_id: "owner-b" } } as typeof connected;
 
-async function fixture(owner: typeof connected = connected) {
+async function fixture(owner: typeof connected = fenced) {
   const t = new FakeTransport(); let seq = 0;
   // #96 row reads (active `status`, `thread.list(thread_ids)`) and the #126 Archive band page are not under test here; answer them so they free their slots.
   t.onCall = c => { if (c.command === "status" || (c.command === "thread.list" && ((c.args as { thread_ids?: string[] }).thread_ids || (c.args as { archived?: string }).archived === "only"))) queueMicrotask(() => { if (t.handlers) t.ok(c.id, { items: [] }); }); };
   const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, newId: () => `uuid-${++seq}` });
   // The Cancel of each human-page read, as the shared page owner hands it to the operation.
-  const reads: Cancel[] = []; const messageList = data.operations.namedReplyList.bind(data.operations);
-  data.operations.namedReplyList = (args, cursor, read) => { if (read?.cancel) reads.push(read.cancel); return messageList(args, cursor, read); };
-  const inbox = new HumanInbox(data); const list = data.trackThreadList(); data.start(); t.open();
+  const reads: Cancel[] = []; const humanPage = data.operations.namedHumanPage.bind(data.operations);
+  data.operations.namedHumanPage = (cursor, read) => { if (read?.cancel) reads.push(read.cancel); return humanPage(cursor, read); };
+  // The App holds the human questions' named demand while it is mounted.
+  const inbox = new HumanInbox(data); const unobserve = inbox.observe(); const list = data.trackThreadList(); data.start(); t.open();
   t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/synthetic", owner });
   await flush(); t.ok(t.calls("thread.list").find(c => !(c.args as Record<string, unknown>).awaiting)!.id, { items: [] }); await flush();
-  const close = () => { inbox.close(); list.close(); data.stop(); };
+  const close = () => { unobserve(); inbox.close(); list.close(); data.stop(); };
   return { t, data, inbox, close, lastRead: () => reads.at(-1)! };
 }
 const human = (id: string, thread = "a") => ({ message_id: id, asked_by: thread, sender: { kind: "model", thread_id: thread }, recipient: { kind: "name", name: "human" }, excerpt: `Question ${id}`, created_at: "2026-01-01T00:00:00Z" });
@@ -29,27 +32,21 @@ const replyResult = (call: { args?: unknown }) => {
 };
 async function fill(f: Awaited<ReturnType<typeof fixture>>, cursor?: string) {
   const list = f.t.calls("message.list").at(-1)!;
-  expect(list.args).toEqual({ to: "human", limit: HUMAN_PAGE_LIMIT, ...(cursor ? { cursor } : {}) });
+  expect(list.args).toEqual({ to: "human", limit: HUMAN_PAGE_LIMIT, reply_state: "awaiting", ...(cursor ? { cursor } : { include_change_cursor: true }) });
   f.t.ok(list.id, { items: [human("h")], next_cursor: "next-key" }); await flush();
 }
 describe("bounded named reply inbox", () => {
-  it("refreshes its global page on a list hint without Thread detail fan-out", async () => {
+  it("reads no question again and no Thread details on a list hint (Studio issue 620)", async () => {
     const f = await fixture();
-    await fill(f);
-    const before = f.t.calls("message.list").length;
-    f.t.push({ t: "changed", thread_ids: ["unrelated-thread"], list: true, config_changed: false });
-    await flush();
-    expect(f.t.calls("message.list").length).toBeGreaterThan(before);
-    const threadList = f.t.calls("thread.list").at(-1)!;
-    f.t.ok(threadList.id, { items: [] });
-    await flush();
-    const latest = f.t.calls("message.list").at(-1)!;
-    expect(latest.args).toEqual({ to: "human", limit: HUMAN_PAGE_LIMIT });
-    expect(f.t.calls("thread.get")).toHaveLength(0);
-    f.t.ok(latest.id, { items: [] });
-    await flush();
-    expect(f.inbox.items.value).toEqual([]);
-    f.close();
+    try {
+      await fill(f);
+      const before = f.t.calls("message.list").length;
+      f.t.push({ t: "changed", thread_ids: ["unrelated-thread"], list: true, config_changed: false });
+      await flush();
+      expect(f.t.calls("message.list")).toHaveLength(before);
+      expect(f.t.calls("thread.get")).toHaveLength(0);
+      expect(f.inbox.items.value.map(item => item.id)).toEqual(["h"]);
+    } finally { f.close(); }
   });
   it.each([0, 1500])("reads two cross-Thread pages and no Thread details with %i known Threads", async count => {
     const f = await fixture();
@@ -129,8 +126,9 @@ it("retains displayed questions during same-owner list invalidation and failed r
 });
 
 const humanCalls = (f: Awaited<ReturnType<typeof fixture>>) => f.t.calls("message.list");
+/** Retry reads the list again; a list hint no longer does (Studio issue 620). */
 async function reread(f: Awaited<ReturnType<typeof fixture>>) {
-  f.t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });
+  f.inbox.retry();
   await flush(); return humanCalls(f).at(-1)!;
 }
 it("replaces only a complete page, applies changed same-ID content and canonical order, accepts empty success", async () => {
@@ -200,7 +198,7 @@ it.each(["loading","success","error","finally"].flatMap(boundary=>["B","ABA","un
   else expect(f.inbox.items.value[0]!.question).toBe("updated");
  }finally{stop();f.close();}
 });
-it("coalesces hints during a page reread and keeps loadingMore specific to append", async () => {
+it("coalesces Retry during a page reread and keeps loadingMore specific to append", async () => {
   const f = await fixture(); await fill(f);
   expect(f.inbox.loadingMore.value).toBe(false);
   const previous = f.inbox.items.value;
@@ -208,7 +206,7 @@ it("coalesces hints during a page reread and keeps loadingMore specific to appen
   expect(f.inbox.loading.value).toBe(true);
   expect(f.inbox.loadingMore.value).toBe(false);
   for (let i = 0; i < 3; i++) {
-    f.t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });
+    f.inbox.retry();
     await flush();
   }
   expect(humanCalls(f)).toHaveLength(2);
@@ -336,12 +334,12 @@ for (const transition of ["unknown-same", "ABA"] as const) it(`confirms empty on
   expect(f.inbox.stale.peek()).toBe(false); expect(f.inbox.items.peek()).toEqual([]); expect(f.t.calls("message.reply")).toHaveLength(0); f.close();
 });
 it("new scope is unconfirmed before an old read cancellation callback can inspect it", async () => {
-  const f = await fixture(); await fill(f); const original = f.data.operations.namedReplyList.bind(f.data.operations); let observed: boolean | undefined;
-  f.data.operations.namedReplyList = (args, cursor, read) => {
+  const f = await fixture(); await fill(f); const original = f.data.operations.namedHumanPage.bind(f.data.operations); let observed: boolean | undefined;
+  f.data.operations.namedHumanPage = (cursor, read) => {
     read?.cancel?.add(() => { observed = f.inbox.stale.peek() && f.inbox.items.peek().length === 1; });
-    return original(args, cursor, read);
+    return original(cursor, read);
   };
-  const page = await reread(f); f.t.push({ t: "owner", event: "restarted", owner: connected }); await flush();
+  const page = await reread(f); f.t.push({ t: "owner", event: "restarted", owner: fenced }); await flush();
   expect(observed).toBe(true); expect(f.inbox.stale.peek()).toBe(true);
   f.t.ok(page.id, { items: [] }); await flush(); expect(f.inbox.stale.peek()).toBe(true);
   expect(f.inbox.items.peek().map(item => item.id)).toEqual(["h"]); f.close();
@@ -465,8 +463,12 @@ describe("a half-written answer over a disconnect (Studio issue 602)", () => {
       expect(retried.id).not.toBe(busy.id);
       expect(f.inbox.exact.value).toMatchObject({ reading: true, error: { code: "busy" } });
       f.t.ownerError(retried.id, "busy", "busy"); await flush();
-      // The next list hint reads it again too; a definite "not found" removes it.
+      // A list hint reads nothing (Studio issue 620). The unresolved question still ends: a new connection reads it
+      // again, and a definite "not found" removes it.
       f.data.listHint.value = (f.data.listHint.peek() ?? 0) + 1; await flush();
+      expect(f.t.calls("message.get").at(-1)!.id).toBe(retried.id);
+      f.t.drop(); await flush();
+      f.t.open(); f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/synthetic", owner: ownerB }); await flush();
       const again = f.t.calls("message.get").at(-1)!;
       expect(again.id).not.toBe(retried.id);
       f.t.ownerError(again.id, "target_unavailable", "gone"); await flush();
@@ -616,7 +618,7 @@ describe("an answer is the draft of its question (Studio issue 602)", () => {
         expect((await presses[kind].press(f)).ok).toBe(false);
         expect(sends(f, kind)).toHaveLength(1);
         expect(humanCalls(f)).toHaveLength(lists + 1);
-        expect(humanCalls(f).at(-1)!.args).toEqual({ to: "human", limit: HUMAN_PAGE_LIMIT });
+        expect(humanCalls(f).at(-1)!.args).toEqual({ to: "human", limit: HUMAN_PAGE_LIMIT, reply_state: "awaiting", include_change_cursor: true });
         const open = refusal !== "terminal";
         if (kind === "handoff") {
           // A partial page without it proves nothing: its own read decides.

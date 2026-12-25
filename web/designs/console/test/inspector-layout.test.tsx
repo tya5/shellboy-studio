@@ -93,6 +93,8 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
       return answer(call);
     };
   } });
+  // The App holds the human questions' named demand while it is mounted; these parts are drawn without it.
+  if (part === "for-you") f.model.pending.observe?.();
   const host = document.createElement("div");
   const runtime = { model: f.model, visible: true, shown: true, jumpQueued() { return false; }, artifactPlatform: undefined,
     disclosure: { kind: "info" as const, key: 1 } };
@@ -139,6 +141,8 @@ it.each([
       pendingReply("ask-b", "childB", { kind: "name", name: "human" }, "Question from B child"),
     ];
   } });
+  // The App holds the human questions' named demand while it is mounted; these parts are drawn without it.
+  if (part === "for-you") f.model.pending.observe?.();
   const host = document.createElement("div");
   const runtime = { model: f.model, shown: true, visible: true, jumpQueued() { return false; }, artifactPlatform: undefined };
   const context = f.data.threadContext("other");

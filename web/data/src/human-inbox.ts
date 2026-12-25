@@ -137,7 +137,6 @@ export class HumanInbox implements PendingAdapter {
   readonly exact: ReadonlySignal<ExactQuestion | undefined> = this.exactSig;
   private hint: (() => void) | undefined;
   private closed = false;
-  private stop: () => void;
   private stopSession: () => void;
   private stopRows: () => void;
   private stopTitles: () => void;
@@ -199,15 +198,9 @@ export class HumanInbox implements PendingAdapter {
     // Another data directory is another set of questions: the handoff and every held answer go with the old rows;
     // an answer is never offered to another set of data (Studio issues 590, 602).
     this.stopMoved = data.observePageTransport(event => { if (event === "owner-moved") { this.leave(); this.forget(() => true); } });
+    // The named units carry every change of a question once the first page is accepted; a failed first page is read
+    // again by Retry or a new connection, never by a list hint (Studio issue 620).
     this.scope = this.currentScope();
-    this.request();
-    let listHint = data.listHint.peek();
-    this.stop = effect(() => {
-      const next = data.listHint.value;
-      if (next === listHint) return;
-      listHint = next;
-      untracked(() => { if (this.listRereads()) this.request(); this.readHeld(); });
-    });
     // The handed-off question's Thread name is held with the question, as the rows' names are (Studio issues 590, 602).
     const exact = this.exactSig;
     this.stopTitles = data.trackThreadRows(function* () {
@@ -329,11 +322,6 @@ export class HumanInbox implements PendingAdapter {
     return this.items.peek().find(row => row.id === id) ?? this.held.get(id)?.item;
   }
 
-  /** A list hint rereads unless the named watch keeps the page current; an unconfirmed page always rereads. */
-  private listRereads(): boolean { return !this.namedWatch || this.pages.state.peek().stale === true; }
-
-  private capable(): boolean { return this.data.capabilities.peek().includes("events.named_request_fence"); }
-
   observe(): () => void {
     this.observed = true;
     if (!this.hint) this.request();
@@ -387,32 +375,26 @@ export class HumanInbox implements PendingAdapter {
   }
 
   private request(): void {
-    if (this.closed || !this.scope || this.scope !== this.currentScope()) return;
-    const exact = this.capable();
-    if (exact && !this.observed) return;
-    if (this.hint) { if (this.listRereads()) this.hint(); return; }
-    this.bind(exact);
+    if (this.closed || !this.observed || this.hint || !this.scope || this.scope !== this.currentScope()) return;
+    this.bind();
   }
   /** Bind the run for the current owner; a run bound before keeps its rows, stale, until this one reads. */
   private rebind(): void {
-    const exact = this.capable();
     if (this.closed || !this.scope || this.scope !== this.currentScope()) return;
-    if (exact && !this.observed) { this.pages.close(); return; }
-    this.bind(exact);
+    if (!this.observed) { this.pages.close(); return; }
+    this.bind();
   }
-  private bind(exact: boolean): void {
+  private bind(): void {
     this.pages.observe(notify => {
       this.hint = notify;
-      this.join = exact ? new NamedPageJoin<ExactRow>(fence => this.namedWatch?.replace({ fence }), units => this.applyUnits(units), () => this.pages.reread(), unit => this.pages.holdCrossing(unit)) : undefined;
+      this.join = new NamedPageJoin<ExactRow>(fence => this.namedWatch?.replace({ fence }), units => this.applyUnits(units), () => this.pages.reread(), unit => this.pages.holdCrossing(unit));
       this.attachNamed();
       return { close: () => { this.namedWatch?.close(); this.namedWatch = undefined; this.join?.close(); this.join = undefined; this.hint = undefined; } };
     }, async (cursor, cancel) => {
-      const page = exact ? await this.data.operations.namedHumanPage(cursor, { cancel })
-        : await this.data.operations.namedReplyList("human", cursor, { cancel });
+      const page = await this.data.operations.namedHumanPage(cursor, { cancel });
       if (!page.ok) return page;
       if (page.value.items.some(duty => !duty.asked_by)) return { ok: false, error: { kind: "invalid_response", message: "named reply lacks its asking Thread" } };
-      const header = "changeCursor" in page.value && typeof page.value.changeCursor === "string" ? page.value.changeCursor : undefined;
-      return { ok: true, value: { page: page.value, header } };
+      return { ok: true, value: { page: page.value, header: page.value.changeCursor } };
     }, { keep: true, rebinds: true });
   }
   more(): Promise<void> {
@@ -507,5 +489,5 @@ export class HumanInbox implements PendingAdapter {
     this.stopRead(id);
     this.release(id);
   }
-  close(): void { this.closed = true; this.scope = undefined; this.stop(); this.stopSession(); this.stopMoved(); this.stopRows(); this.stopTitles(); this.leave(); this.pages.close(); this.forget(() => true); }
+  close(): void { this.closed = true; this.scope = undefined; this.stopSession(); this.stopMoved(); this.stopRows(); this.stopTitles(); this.leave(); this.pages.close(); this.forget(() => true); }
 }
