@@ -173,6 +173,9 @@ pub struct EventUpdate<'a> {
     pub history_changes: &'a [shellboy_protocol::event_reply::EventChange],
     /// Requested History keys whose changes in this page did not move the selected path.
     pub history_unchanged: BTreeSet<String>,
+    /// The events loop's wait: the count of reported losses it opened against. A wait opened before a
+    /// newer report is retired, not published (Studio #645).
+    pub losses_seen: Option<u64>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -199,6 +202,8 @@ struct Session {
 struct Inner {
     next: u64,
     owner: OwnerState,
+    /// Validated waits published, with or without an owner transition (Studio #645).
+    waits: u64,
     #[cfg(unix)]
     owner_observed: bool,
     desktop_readiness: Option<oneshot::Sender<()>>,
@@ -233,6 +238,8 @@ pub struct Hub {
         Option<shellboy::shared::startup::StartupStage>,
         Option<serde_json::Value>,
     )>,
+    /// Losses reported by relayed calls that no Core served; changed only under `inner` (Studio #645).
+    losses: tokio::sync::watch::Sender<u64>,
 }
 
 /// Removes the session when dropped.
@@ -274,9 +281,11 @@ impl Hub {
             history_demand: tokio::sync::watch::channel(Vec::new()).0,
             execution_demand: tokio::sync::watch::channel(None).0,
             named_demand: tokio::sync::watch::channel(()).0,
+            losses: tokio::sync::watch::channel(0).0,
             inner: Mutex::new(Inner {
                 next: 0,
                 owner: OwnerState::Unreachable,
+                waits: 0,
                 #[cfg(unix)]
                 owner_observed: false,
                 desktop_readiness: None,
@@ -741,6 +750,42 @@ impl Hub {
         });
     }
 
+    /// The count of validated waits, taken right before each relayed IPC attempt (Studio #645).
+    pub(crate) fn waits(&self) -> u64 {
+        self.lock().waits
+    }
+
+    /// The reported losses; the events loop retires its open wait when this moves (Studio #645).
+    pub(crate) fn losses(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.losses.subscribe()
+    }
+
+    /// A relayed call that no Core served (`owner::no_core_served`, Studio #645). It counts only while the
+    /// hub says Connected, no wait was validated since `waits` was taken before the attempt, and an attempt
+    /// that selected an instance selected the connected one. Then every tab gets the owner event at once,
+    /// before any later call result (`ws::publish_pending`), and the events loop retires its open wait and
+    /// takes its failure path, which writes the startup stage and the observed bit. Only the loop announces
+    /// `Connected` and `Restarted`.
+    pub(crate) fn report_no_core(&self, waits: u64, selected: Option<&str>) -> bool {
+        let mut inner = self.lock();
+        let OwnerState::Connected { info } = &inner.owner else {
+            return false;
+        };
+        if inner.waits != waits
+            || selected.is_some_and(|id| info.instance_id.as_deref() != Some(id))
+        {
+            return false;
+        }
+        inner.owner = OwnerState::Unreachable;
+        for session in inner.sessions.values_mut() {
+            Self::supersede_with_resync(session);
+            session.pending.owner = Some(OwnerEvent::Unreachable);
+            session.wake.notify_one();
+        }
+        self.losses.send_modify(|losses| *losses += 1);
+        true
+    }
+
     pub(crate) fn owner_unreachable(
         &self,
         stage: Option<shellboy::shared::startup::StartupStage>,
@@ -843,8 +888,9 @@ impl Hub {
             history_unchanged,
             shell_placements,
             named,
+            losses_seen,
         }: EventUpdate<'_>,
-    ) {
+    ) -> bool {
         const MAX_PENDING_ENDS: usize = 256;
         use shellboy_protocol::event_reply::{EventAttemptOutcome, EventChange};
         // Core marks the Thread after settling its reply. Classify terminal
@@ -897,6 +943,11 @@ impl Hub {
             })
             .collect();
         let mut inner = self.lock();
+        // A report accepted while this wait was open retires it: the loop takes its failure path (Studio #645).
+        if losses_seen.is_some_and(|seen| seen != *self.losses.borrow()) {
+            return false;
+        }
+        inner.waits += 1;
         let changed = if reset || text.is_some() {
             inner.live.apply(text.unwrap_or_default(), reset)
         } else {
@@ -1081,6 +1132,7 @@ impl Hub {
                 session.wake.notify_one();
             }
         }
+        true
     }
 
     /// Slot-only input for scripted bridge fixtures.
@@ -1752,6 +1804,55 @@ mod tests {
         hub.live_apply(vec![entry("y", 0)], false);
         hub.live_clear();
         assert!(hub.take_live(&a).is_empty());
+    }
+
+    #[test]
+    fn a_report_counts_only_for_the_connected_owner_with_no_wait_since_the_attempt() {
+        let hub = Hub::new();
+        let (tab, _) = hub.register().unwrap();
+        assert!(
+            !hub.report_no_core(hub.waits(), None),
+            "cold start: nothing to lose"
+        );
+        hub.apply_events(
+            Some((connected(Some("a".into()), 1, None), OwnerEvent::Connected)),
+            [],
+            None,
+            Vec::new(),
+            EventUpdate::default(),
+        );
+        hub.take(&tab);
+        let waits = hub.waits();
+        assert!(
+            !hub.report_no_core(waits, Some("b")),
+            "another instance's absence"
+        );
+        assert!(
+            !hub.report_no_core(waits - 1, None),
+            "a wait succeeded since the attempt"
+        );
+        assert_eq!(hub.take(&tab).0.owner, None);
+        assert!(hub.report_no_core(waits, Some("a")));
+        let (pending, owner) = hub.take(&tab);
+        assert_eq!(pending.owner, Some(OwnerEvent::Unreachable));
+        assert!(pending.resync);
+        assert_eq!(owner, OwnerState::Unreachable);
+        assert_eq!(*hub.losses().borrow(), 1);
+        assert!(!hub.report_no_core(waits, None), "once");
+        // A wait opened before the report is retired, not published.
+        assert!(!hub.apply_events(
+            Some((connected(Some("a".into()), 1, None), OwnerEvent::Connected)),
+            [],
+            None,
+            Vec::new(),
+            EventUpdate {
+                losses_seen: Some(0),
+                ..EventUpdate::default()
+            },
+        ));
+        assert_eq!(hub.owner_state(), OwnerState::Unreachable);
+        assert_eq!(hub.waits(), waits);
+        assert_eq!(hub.take(&tab).0.owner, None);
     }
 }
 

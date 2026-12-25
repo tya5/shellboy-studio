@@ -2847,3 +2847,252 @@ async fn every_dispatched_call_settles_under_its_own_id() {
     assert_eq!(ok["response"]["result"], json!({"items": []}));
     cancel.cancel();
 }
+
+// ---- Studio #645: a call that no Core served is the connection's fact, sent before its result ----
+
+/// Every frame up to and including the result of `id`.
+async fn frames_until_result(ws: &mut Ws, id: u64) -> Vec<Value> {
+    let mut frames = Vec::new();
+    loop {
+        let frame = next(ws).await;
+        let done = frame["t"] == "result" && frame["id"] == id;
+        frames.push(frame);
+        if done {
+            return frames;
+        }
+    }
+}
+
+fn owner_events(frames: &[Value]) -> Vec<&str> {
+    frames
+        .iter()
+        .filter(|frame| frame["t"] == "owner")
+        .map(|frame| frame["event"].as_str().unwrap())
+        .collect()
+}
+
+fn no_core() -> Reply {
+    Err(shellboy::protocol::ApiError::new(
+        shellboy::protocol::ErrorCode::AppNotRunning,
+        "Cannot connect to the owner of this data directory",
+    ))
+}
+
+/// A tab that watches the list, on a bridge whose events loop has published `inst1`.
+async fn connected_list_tab(
+    owner: std::sync::Arc<MockOwner>,
+    events_tx: &tokio::sync::mpsc::UnboundedSender<EventReply>,
+) -> (
+    Ws,
+    shellboy_studio::server::AppState<MockOwner>,
+    tokio_util::sync::CancellationToken,
+) {
+    let (addr, state, cancel) = start(owner, false).await;
+    let cookie = login(addr, &state).await;
+    let mut ws = connect(addr, Some(&cookie), Some(&format!("http://{addr}")))
+        .await
+        .unwrap();
+    next_t(&mut ws, "hello").await;
+    put(&mut ws, json!({"t":"watch","thread_ids":[],"list":true})).await;
+    events_tx
+        .send(events("inst1", "baseline", 1, &[], false))
+        .unwrap();
+    assert_eq!(next_t(&mut ws, "owner").await["event"], "connected");
+    (ws, state, cancel)
+}
+
+#[tokio::test]
+async fn a_call_no_core_served_after_a_heartbeat_during_its_admission_retry_sends_the_owner_event_first()
+ {
+    use shellboy::protocol::{ApiError, Command, ErrorCode, Response};
+    let attempts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = attempts.clone();
+    let (owner, events_tx) = mock_requests(false, move |request| {
+        let Command::ThreadList(args) = &request.command else {
+            return None;
+        };
+        if args.limit != Some(3) {
+            return Some(Ok(Response::success(
+                request.operation_id.clone(),
+                json!({"items":[]}),
+            )));
+        }
+        if seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            Some(Ok(Response::failure(request.operation_id.clone(), ApiError::new(ErrorCode::InvalidState, "busy").details(json!({
+                "phase": "admission", "request_may_have_been_applied": false, "retry_after_ms": 250,
+            })))))
+        } else {
+            Some(no_core())
+        }
+    });
+    let (armed, mut retry) = tokio::sync::mpsc::unbounded_channel();
+    *owner.retry_wait.lock().unwrap() = Some(armed);
+    let (mut ws, state, cancel) = connected_list_tab(owner, &events_tx).await;
+    put(&mut ws, json!({"t":"call","id":1,"command":"thread.list","args":{"limit":3},"operation_id":"inst1.0:heartbeat"})).await;
+    let (_, _, release) = crate::common::hang::guard("the admission retry", retry.recv())
+        .await
+        .unwrap();
+    // A routine wait succeeds while the call waits to retry: no owner event, only a change.
+    events_tx
+        .send(events("inst1", "changed", 2, &["t1"], false))
+        .unwrap();
+    next_t(&mut ws, "changed").await;
+    release.send(()).unwrap();
+    let frames = frames_until_result(&mut ws, 1).await;
+    // The count is taken before each attempt, so the heartbeat before the retry does not make it late.
+    // `frames` ends with the result, so the owner event came before it.
+    assert_eq!(owner_events(&frames), ["unreachable"]);
+    let result = frames.last().unwrap();
+    assert_eq!(result["error"]["code"], "owner_call_failed");
+    assert_eq!(result["error"]["owner_error"]["code"], "app_not_running");
+    assert!(matches!(
+        state.hub.owner_state(),
+        shellboy_studio::envelope::OwnerState::Unreachable
+    ));
+    assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 2);
+    cancel.cancel();
+}
+
+#[tokio::test]
+async fn a_call_to_an_old_selected_instance_that_no_core_served_leaves_the_published_one() {
+    use shellboy::protocol::Command;
+    let (owner, events_tx) = mock_replies(|command| match command {
+        Command::ThreadList(args) if args.limit == Some(3) => Some(no_core()),
+        Command::ThreadList(_) => ok_reply(json!({"items":[]})),
+        _ => None,
+    });
+    let (mut ws, state, cancel) = connected_list_tab(owner, &events_tx).await;
+    // Core restarted: the events loop has published inst2.
+    events_tx
+        .send(events("inst2", "baseline", 1, &[], false))
+        .unwrap();
+    assert_eq!(next_t(&mut ws, "owner").await["event"], "restarted");
+    // A call that still selects inst1 finds no Core: that is inst1's absence, not inst2's.
+    put(&mut ws, json!({"t":"call","id":1,"command":"thread.list","selected_instance":"inst1","args":{"limit":3}})).await;
+    let frames = frames_until_result(&mut ws, 1).await;
+    assert!(owner_events(&frames).is_empty(), "{frames:?}");
+    assert_eq!(
+        frames.last().unwrap()["error"]["owner_error"]["code"],
+        "app_not_running"
+    );
+    assert!(matches!(
+        state.hub.owner_state(),
+        shellboy_studio::envelope::OwnerState::Connected { info } if info.instance_id.as_deref() == Some("inst2")
+    ));
+    cancel.cancel();
+}
+
+/// Each round: Core goes away, a read finds no Core, then Core is back. The session loop takes a
+/// finished task's result either from the channel or from the task-join drain; both go through
+/// the pending cut first, so in every round the owner event precedes the result, and the next
+/// good wait announces the return once.
+#[tokio::test]
+async fn in_every_restart_the_owner_event_precedes_the_failed_result_and_the_return_is_announced_once()
+ {
+    use shellboy::protocol::Command;
+    let (owner, events_tx) = mock_replies(|command| match command {
+        Command::ThreadList(args) if args.limit == Some(3) => Some(no_core()),
+        Command::ThreadList(_) => ok_reply(json!({"items":[]})),
+        _ => None,
+    });
+    let (mut ws, _state, cancel) = connected_list_tab(owner, &events_tx).await;
+    for round in 0..16u64 {
+        let id = 10 + round;
+        put(
+            &mut ws,
+            json!({"t":"call","id":id,"command":"thread.list","args":{"limit":3}}),
+        )
+        .await;
+        let frames = frames_until_result(&mut ws, id).await;
+        assert_eq!(owner_events(&frames), ["unreachable"], "round {round}");
+        assert_eq!(
+            frames.last().unwrap()["error"]["owner_error"]["code"],
+            "app_not_running"
+        );
+        // Core answers whichever wait is open. The wait the report retired may still take the
+        // first answer; it is not a recovery (Studio #645), so the next wait takes the second.
+        for _ in 0..2 {
+            events_tx
+                .send(events("inst1", "baseline", 2 + round, &[], false))
+                .unwrap();
+        }
+        assert_eq!(
+            next_t(&mut ws, "owner").await["event"],
+            "connected",
+            "round {round}"
+        );
+        // A routine wait after the return: a change, no second owner event.
+        events_tx
+            .send(events("inst1", "changed", 100 + round, &["t1"], false))
+            .unwrap();
+        let mut seen = Vec::new();
+        loop {
+            let frame = next(&mut ws).await;
+            if frame["t"] == "changed" {
+                break;
+            }
+            seen.push(frame);
+        }
+        assert!(owner_events(&seen).is_empty(), "round {round}: {seen:?}");
+    }
+    cancel.cancel();
+}
+
+#[tokio::test]
+async fn a_send_no_core_served_is_delivered_unchanged_after_the_owner_event() {
+    use shellboy::protocol::Command;
+    let (owner, events_tx) = mock_replies(|command| match command {
+        Command::MessageSend(_) => Some(no_core()),
+        Command::ThreadList(_) => ok_reply(json!({"items":[]})),
+        _ => None,
+    });
+    let (mut ws, _state, cancel) = connected_list_tab(owner, &events_tx).await;
+    put(&mut ws, json!({"t":"call","id":1,"command":"message.send","args":{"thread_id":"t1","text":"hello"}})).await;
+    let frames = frames_until_result(&mut ws, 1).await;
+    assert_eq!(owner_events(&frames), ["unreachable"]);
+    // The same definite refusal as before: nothing says the send may have been applied.
+    let result = frames.last().unwrap();
+    assert!(result["response"].is_null());
+    assert_eq!(
+        result["error"],
+        json!({
+            "code": "owner_call_failed",
+            "message": "Cannot connect to the owner of this data directory",
+            "owner_error": {"code": "app_not_running", "message": "Cannot connect to the owner of this data directory"},
+        })
+    );
+    cancel.cancel();
+}
+
+#[tokio::test]
+async fn a_refusal_by_a_connected_core_stays_the_readers_failure() {
+    use shellboy::protocol::{ApiError, Command, ErrorCode, Response};
+    let (owner, events_tx) = mock_requests(false, |request| match &request.command {
+        Command::ThreadList(args) if args.limit == Some(3) => Some(Ok(Response::failure(
+            request.operation_id.clone(),
+            ApiError::new(ErrorCode::InvalidState, "refused by a connected Core"),
+        ))),
+        Command::ThreadList(_) => Some(Ok(Response::success(
+            request.operation_id.clone(),
+            json!({"items":[]}),
+        ))),
+        _ => None,
+    });
+    let (mut ws, state, cancel) = connected_list_tab(owner, &events_tx).await;
+    put(
+        &mut ws,
+        json!({"t":"call","id":1,"command":"thread.list","args":{"limit":3}}),
+    )
+    .await;
+    let frames = frames_until_result(&mut ws, 1).await;
+    assert!(owner_events(&frames).is_empty(), "{frames:?}");
+    assert_eq!(
+        frames.last().unwrap()["response"]["error"]["code"],
+        "invalid_state"
+    );
+    assert!(matches!(
+        state.hub.owner_state(),
+        shellboy_studio::envelope::OwnerState::Connected { .. }
+    ));
+    cancel.cancel();
+}

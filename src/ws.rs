@@ -99,12 +99,10 @@ pub async fn session<O: Owner>(
     local_reveal: bool,
     enrolled_owner: Option<String>,
 ) {
-    let mut embedded_scope = crate::apps::EmbeddedScope::new();
-    let instance_of = |owner: &OwnerState| match owner {
-        OwnerState::Connected { info } => info.instance_id.clone(),
-        _ => None,
+    let mut embedded = Embedded {
+        scope: crate::apps::EmbeddedScope::new(),
+        instance: instance_of(&owner_state),
     };
-    let mut embedded_instance = instance_of(&owner_state);
     let hello = ServerFrame::Hello {
         bridge_version: env!("CARGO_PKG_VERSION"),
         listen: state.config.listen.to_string(),
@@ -249,6 +247,7 @@ pub async fn session<O: Owner>(
                             || error_frame("invalid_frame", &message),
                             |id| result_error(id, BridgeError::new("invalid_call", "cannot decode call frame")),
                         );
+                        if !publish_pending(&mut socket, &state, &guard, &mut embedded).await { break }
                         if !send(&mut socket, &reply).await { break; }
                         continue;
                     }
@@ -270,90 +269,45 @@ pub async fn session<O: Owner>(
                         let state = rx.borrow_and_update().clone();
                         if !send(&mut socket, &ServerFrame::ReleaseNotice { state }).await { break; }
                     }
+                    if !publish_pending(&mut socket, &state, &guard, &mut embedded).await { break }
                     if !send(&mut socket, &reply).await { break; }
                     continue;
                 }
                 if let ClientFrame::Call { id, command, .. } = &frame
                     && matches!(command.as_str(), "bridge.studio_storage" | "bridge.managed_maintenance") && !has_origin
                 {
+                    if !publish_pending(&mut socket, &state, &guard, &mut embedded).await { break }
                     if !send(&mut socket, &result_error(*id, BridgeError::new("not_allowed", "This desktop command requires a trusted origin"))).await { break; }
                     continue;
                 }
                 let reply = handle_frame(
-                    frame, &state, &guard, &embedded_scope, &in_flight, &outstanding,
+                    frame, &state, &guard, &embedded.scope, &in_flight, &outstanding,
                     &results_tx, &mut tasks, &mut handles, &mut measures,
                 );
                 if let Some(frame) = reply
-                    && !send(&mut socket, &frame).await
+                    && !(publish_pending(&mut socket, &state, &guard, &mut embedded).await
+                        && send(&mut socket, &frame).await)
                 {
                     break;
                 }
             }
             Some(frame) = results_rx.recv() => {
+                if !publish_pending(&mut socket, &state, &guard, &mut embedded).await { break }
                 if !deliver(&mut socket, &mut handles, &mut measures, frame).await { break; }
             }
             _ = guard.wake.notified() => {
-                let (pending, owner, live) = state.hub.take_delivery(&guard);
-                if let Some(event) = pending.owner {
-                    let next = instance_of(&owner);
-                    if embedded_instance != next {
-                        state.apps.close_embedded_scope(&embedded_scope);
-                        embedded_scope = crate::apps::EmbeddedScope::new();
-                        embedded_instance = next;
-                    }
-                    let frame = ServerFrame::Owner { event, owner };
-                    if !send(&mut socket, &frame).await { break }
-                } else if pending.locations
-                    && let OwnerState::Connected { info } = owner
-                    && let (Some(instance_id), Some(operation_epoch), Some(locations)) =
-                        (info.instance_id, info.operation_epoch, info.locations)
-                {
-                    let frame = ServerFrame::OwnerLocations { instance_id, operation_epoch, locations };
-                    if !send(&mut socket, &frame).await { break }
-                }
-                // Replay precedes any result from this tab's ensuing history read.
-                if let Some((selection, owned)) = pending.execution_selection
-                    && !send(&mut socket, &ServerFrame::ExecutionSelection { selection, owned }).await { break }
-                if pending.resync && !send(&mut socket, &ServerFrame::Resync).await { break }
-                if let Some(frame) = pending.changed() && !send(&mut socket, &frame).await { break }
-                if let Some((_, offer)) = pending.pending_hold
-                    && socket.send(Message::Text(offer.as_ref().into())).await.is_err() { break }
-                if !pending.pending_hold_lost.is_empty()
-                    && !send(&mut socket, &ServerFrame::PendingHoldLost {
-                        thread_ids: pending.pending_hold_lost.into_iter().collect(),
-                    }).await { break }
-                if let Some((selection, execution)) = pending.execution
-                    && !send(&mut socket, &ServerFrame::Execution { selection, execution }).await { break }
-                if let Some(offer) = pending.named && !send(&mut socket, &ServerFrame::NamedRequests { offer }).await { break }
-                let mut open = true;
-                for fact in pending.attempt_ends {
-                    open = send(&mut socket, &ServerFrame::AttemptEnd { fact }).await;
-                    if !open { break }
-                }
-                if !open { break }
-                for fact in pending.shell_placements.into_values() {
-                    if !send(&mut socket, &ServerFrame::ShellPlacement { fact }).await { open = false; break }
-                }
-                if !open { break }
-                for fact in pending.output.into_values() {
-                    if !send(&mut socket, &ServerFrame::ShellOutput { fact }).await { open = false; break }
-                }
-                if !open { break }
-                for out in live {
-                    open = send(&mut socket, &out.into()).await;
-                    if !open { break }
-                }
-                if !open { break }
+                if !publish_pending(&mut socket, &state, &guard, &mut embedded).await { break }
             }
             Some(joined) = tasks.join_next_with_id(), if !tasks.is_empty() => {
                 let task = match &joined {
                     Ok((task, ())) => *task,
                     Err(error) => error.id(),
                 };
-                // A task queues its frames before it ends: publish them first.
+                // A task queues its frames before it ends: publish them first, each after the pending cut.
                 let mut open = true;
                 while let Ok(frame) = results_rx.try_recv() {
-                    open = deliver(&mut socket, &mut handles, &mut measures, frame).await;
+                    open = publish_pending(&mut socket, &state, &guard, &mut embedded).await
+                        && deliver(&mut socket, &mut handles, &mut measures, frame).await;
                     if !open { break }
                 }
                 if !open { break }
@@ -363,14 +317,140 @@ pub async fn session<O: Owner>(
                     handles.remove(&call);
                     let stop = measures.remove(&call).and_then(|measure| measure.stop_id);
                     let error = || BridgeError::new("call_lost", "the call ended without a result");
+                    if !publish_pending(&mut socket, &state, &guard, &mut embedded).await { break }
                     if let Some(stop) = stop && !send(&mut socket, &result_error(stop, error())).await { break }
                     if !send(&mut socket, &result_error(call, error())).await { break }
                 }
             }
         }
     }
-    state.apps.close_embedded_scope(&embedded_scope);
+    state.apps.close_embedded_scope(&embedded.scope);
     // Dropping `tasks` aborts every outstanding call and closes its owner connection.
+}
+
+/// The embedded App scope this tab holds, and the owner instance it belongs to.
+struct Embedded {
+    scope: crate::apps::EmbeddedScope,
+    instance: Option<String>,
+}
+
+fn instance_of(owner: &OwnerState) -> Option<String> {
+    match owner {
+        OwnerState::Connected { info } => info.instance_id.clone(),
+        _ => None,
+    }
+}
+
+/// Send this tab's pending cut of the hub, embedded scope included. Every exit that sends a call
+/// result goes through this first, so an owner event the hub holds always reaches the page before
+/// a later call result (Studio #645). False when the socket failed.
+async fn publish_pending<O: Owner>(
+    socket: &mut WebSocket,
+    state: &AppState<O>,
+    guard: &SessionGuard,
+    embedded: &mut Embedded,
+) -> bool {
+    let (pending, owner, live) = state.hub.take_delivery(guard);
+    if let Some(event) = pending.owner {
+        let next = instance_of(&owner);
+        if embedded.instance != next {
+            state.apps.close_embedded_scope(&embedded.scope);
+            embedded.scope = crate::apps::EmbeddedScope::new();
+            embedded.instance = next;
+        }
+        let frame = ServerFrame::Owner { event, owner };
+        if !send(socket, &frame).await {
+            return false;
+        }
+    } else if pending.locations
+        && let OwnerState::Connected { info } = owner
+        && let (Some(instance_id), Some(operation_epoch), Some(locations)) =
+            (info.instance_id, info.operation_epoch, info.locations)
+    {
+        let frame = ServerFrame::OwnerLocations {
+            instance_id,
+            operation_epoch,
+            locations,
+        };
+        if !send(socket, &frame).await {
+            return false;
+        }
+    }
+    // Replay precedes any result from this tab's ensuing history read.
+    if let Some((selection, owned)) = pending.execution_selection
+        && !send(
+            socket,
+            &ServerFrame::ExecutionSelection { selection, owned },
+        )
+        .await
+    {
+        return false;
+    }
+    if pending.resync && !send(socket, &ServerFrame::Resync).await {
+        return false;
+    }
+    if let Some(frame) = pending.changed()
+        && !send(socket, &frame).await
+    {
+        return false;
+    }
+    if let Some((_, offer)) = pending.pending_hold
+        && socket
+            .send(Message::Text(offer.as_ref().into()))
+            .await
+            .is_err()
+    {
+        return false;
+    }
+    if !pending.pending_hold_lost.is_empty()
+        && !send(
+            socket,
+            &ServerFrame::PendingHoldLost {
+                thread_ids: pending.pending_hold_lost.into_iter().collect(),
+            },
+        )
+        .await
+    {
+        return false;
+    }
+    if let Some((selection, execution)) = pending.execution
+        && !send(
+            socket,
+            &ServerFrame::Execution {
+                selection,
+                execution,
+            },
+        )
+        .await
+    {
+        return false;
+    }
+    if let Some(offer) = pending.named
+        && !send(socket, &ServerFrame::NamedRequests { offer }).await
+    {
+        return false;
+    }
+    for fact in pending.attempt_ends {
+        if !send(socket, &ServerFrame::AttemptEnd { fact }).await {
+            return false;
+        }
+    }
+    for fact in pending.shell_placements.into_values() {
+        if !send(socket, &ServerFrame::ShellPlacement { fact }).await {
+            return false;
+        }
+    }
+    for fact in pending.output.into_values() {
+        if !send(socket, &ServerFrame::ShellOutput { fact }).await {
+            return false;
+        }
+    }
+    for out in live {
+        if !send(socket, &out.into()).await {
+            return false;
+        }
+    }
+    true
 }
 
 impl From<crate::live::Out> for ServerFrame {
@@ -1241,6 +1321,9 @@ fn handle_frame<O: Owner>(
                 results_tx.clone(),
             );
             let hub = state.hub.clone();
+            // Only the relay to this bridge's own Core reports a call no Core served (Studio #645); a rescue
+            // session's calls go to its own isolated profile.
+            let reports = state.rescue_thread.is_none();
             let handle = tasks.spawn(async move {
                 let _slot = slot;
                 #[cfg(feature = "next-shellboy")]
@@ -1305,6 +1388,8 @@ fn handle_frame<O: Owner>(
                     }
                     let operation_to_send = operation.clone();
                     let attempt_instance = selected.clone();
+                    // Taken right before each attempt, after its permits and its instance (Studio #645).
+                    let waits = hub.waits();
                     let selected_for_attempt = attempt_instance.as_deref();
                     let announce_now = announce_id && operation_to_send.is_none();
                     let attempt = async {
@@ -1337,6 +1422,9 @@ fn handle_frame<O: Owner>(
                         result = attempt => result,
                     };
                     drop(permits);
+                    if reports && crate::owner::no_core_served(outcome.as_ref()) {
+                        hub.report_no_core(waits, attempt_instance.as_deref());
+                    }
                     let response = match outcome {
                         Ok(response) => response,
                         Err(error) => break owner_result(id, Err(error)),
