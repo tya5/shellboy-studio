@@ -1368,6 +1368,72 @@ it.each(['cancelled', 'target_unavailable', 'cancel here'] as const)('#642 requi
  } finally { terminalWitness?.dispose(); ready.dispose(); f.model.dispose(); f.data.stop(); }
 });
 
+it.each(['ack during Work read', 'ack after Work', 'ack after recovery Work', 'older Work while still held', 'another own send while checking'] as const)(
+ '#642 reconciles held acceptance against the current Work: %s', async order => {
+  const thread = 'lead', id = 'own-held-after-work', text = 'Keep the complete own text';
+  const f = await fixtureModel({route:'conversation',threadId:thread,ownerResponds:() => true});
+  const readWork = () => f.t.request('status', call => (call.args as {thread_id?:string}).thread_id === thread);
+  const matches = (call: {args?:unknown}) => (call.args as {message_id?:string}).message_id === id;
+  const publish = (event: 'changed' | 'resync') => event === 'resync' ? f.t.push({t:'resync'})
+   : f.t.push({t:'changed',thread_ids:[thread],list:false,config_changed:false});
+  const pending = () => f.model.ownSendPending(thread)?.text;
+  const probes = vi.spyOn(f.data.operations,'messageReceipt');
+  const witnesses: {dispose():void}[] = [];
+  const watch = <T,>(select:()=>T|undefined) => { const witness=signalArrival(select); witnesses.push(witness); return witness.promise; };
+  try {
+   await watch(() => f.model.selectedRow.value?.status === 'running' && f.model.handle.value?.work.value.value ? true : undefined);
+   const requested = f.t.request('message.send', () => true);
+   const sending = f.model.send(text), original = await requested;
+   const message = {message_id:id,thread_id:thread,delivery_status:'held'};
+   const ack = async () => { f.t.ok(original.id,message); expect(await sending).toBe(true); expect(pending()).toBe(text); };
+   const previous = f.model.handle.peek()!.work.peek().value;
+   const accepted = watch(() => {
+    const work = f.model.handle.value?.work.value;
+    return work?.value && work.value !== previous && !work.stale && !work.error ? true : undefined;
+   });
+   const work = readWork();
+   publish(order === 'ack after recovery Work' ? 'resync' : 'changed');
+   const status = await work;
+   const exact = f.t.request('message.get', matches);
+   if (order === 'ack during Work read') await ack();
+   f.t.ok(status.id,{items:[]});
+   await accepted;
+   if (order !== 'ack during Work read') await ack();
+   const receipt = await exact;
+   expect(pending()).toBe(text);
+   const result = () => probes.mock.results[probes.mock.calls.findIndex(call => call[1] === id)]!.value;
+   if (order === 'another own send while checking') {
+    const next = f.t.request('message.send', () => true);
+    const nextSending = f.model.send('Another own send');
+    const secondId = 'other-held-send';
+    const secondExact = f.t.request('message.get', call => (call.args as {message_id?:string}).message_id === secondId);
+    f.t.ok((await next).id,{...message,message_id:secondId});
+    expect(await nextSending).toBe(true);
+    await secondExact;
+    expect(f.t.calls('message.get').filter(matches)).toHaveLength(1);
+   }
+   if (order === 'older Work while still held') {
+    f.t.ok(receipt.id,message);
+    expect((await result()).ok).toBe(true);
+    expect(pending()).toBe(text);
+    expect(f.t.calls('message.get').filter(matches)).toHaveLength(1);
+    const nextWork = readWork(), nextExact = f.t.request('message.get',matches);
+    publish('changed'); f.t.ok((await nextWork).id,{items:[]});
+    const failed = await nextExact;
+    f.t.ownerError(failed.id,'temporarily_unavailable','try later');
+    const second = probes.mock.calls.map(call => call[1]).lastIndexOf(id);
+    expect((await probes.mock.results[second]!.value).ok).toBe(false);
+    expect(f.t.calls('message.get').filter(matches)).toHaveLength(2);
+    expect(pending()).toBe(text);
+   } else {
+    const removed = watch(() => f.model.acceptedSends.value.some(row => row.messageId === id) ? undefined : true);
+    f.t.ok(receipt.id,{...message,delivery_status:'cancelled'});
+    await removed;
+    expect(pending()).toBe(order === 'another own send while checking' ? 'Another own send' : undefined);
+   }
+  } finally { for (const witness of witnesses) witness.dispose(); f.model.dispose(); f.data.stop(); }
+ });
+
 describe.each(['accepted cut', 'before first cut', 'after leaving and returning'] as const)('#642 placement refusal with a newer draft: %s', order => {
  it.each(['discard', 'retry'] as const)('%s acts on A without changing draft B', async action => {
   const thread = 'lead', first = 'Refused original A', newer = 'Newer draft B';
