@@ -562,7 +562,7 @@ export class ConversationWindow {
   }
 
   /** Ask for the full typed node in isolation; a whole window can defer it again. */
-  demandDeferredInputs(snapshot: WindowAcceptedSnapshot): void {
+  private demandDeferredInputs(snapshot: WindowAcceptedSnapshot): void {
     if (this.disposed || !this.ownerReadReady || !this.acceptedView.isCurrent(snapshot)) return;
     const inputs = [...(snapshot.displayPlan?.localRegion.deferredInputs?.values() ?? [])];
     const keys = new Set(inputs.map(({ nodeId, row }) => JSON.stringify([nodeId, row.operationId])));
@@ -585,11 +585,16 @@ export class ConversationWindow {
         const own = [...(current.displayPlan?.localRegion.deferredInputs?.values() ?? [])]
           .some(input => input.nodeId === nodeId && input.row.operationId === row.operationId);
         const [node] = page.items;
-        if (!own || !this.acceptedView.isCurrent(current) || page.revision !== current.revision || page.total !== current.total
+        const resident = this.itemAt(ordinal);
+        if (!own || !this.acceptedView.isCurrent(current)
+          || !current.rows.some(row => row.node_id === nodeId && row.selection?.ordinal === ordinal)
           || page.items.length !== 1 || node?.node_id !== nodeId || node.selection?.ordinal !== ordinal || node.kind !== "user"
-          || !node.items?.length || this.itemAt(ordinal)?.node_id !== nodeId) return;
+          || !node.items?.length || resident?.node_id !== nodeId || resident.items !== null) return;
         // A targeted read qualifies this body, not the selected cut's placement facts.
-        this.installBucketPage(stageBucketPage(this.bucketPageState(), [node]), () => this.bump(capability));
+        const { items_unavailable_reason: _deferred, ...metadata } = resident;
+        this.installBucketPage(stageBucketPage(this.bucketPageState(), [{ ...metadata, items: node.items }]), () => this.bump(capability));
+      }).finally(() => {
+        if (this.deferredInputReads.get(key) === cancel) this.deferredInputReads.delete(key);
       });
     }
   }
@@ -708,6 +713,7 @@ export class ConversationWindow {
       if (published && ref === publication.snapshot && publication.inputIdentity) this.acceptedInput = { ref, identity: publication.inputIdentity };
       if (!published) this.diagnostic.value = Object.freeze({ reason: 'publication-rejected', generation: ref.generation, revision: ref.revision, ownerEpoch: this.epoch, at: Date.now() });
     });
+    if (published) this.demandDeferredInputs(publication.snapshot);
     return published;
   }
 

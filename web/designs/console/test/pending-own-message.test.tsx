@@ -1368,13 +1368,13 @@ it.each(['cancelled', 'target_unavailable', 'cancel here'] as const)('#642 requi
  } finally { terminalWitness?.dispose(); ready.dispose(); f.model.dispose(); f.data.stop(); }
 });
 
-it.each(['Turn ended', 'held restart', 'two running sends', 'applied before History', 'refusal', 'hydrate tail', 'hydrate Pending', 'failed hydration'] as const)(
+it.each(['Turn ended', 'held restart', 'two running sends', 'applied before History', 'refusal', 'hydrate tail after append', 'hydrate Pending', 'retry on publication', 'late after leaving'] as const)(
  '#642 retains the press-time place: %s', async scenario => {
   const thread = 'lead', first = 'First own message', second = 'Second own message', newer = 'A newer draft';
   const capabilities = ['history.window', 'history.window.placement'];
-  const idleAtPress = scenario === 'refusal' || scenario === 'hydrate tail';
-  const hydrate = scenario === 'hydrate tail' || scenario === 'hydrate Pending' || scenario === 'failed hydration';
-  const exact = (args: HistoryWindowArgs) => args.expect_node_id === 'first' && args.before === 0 && args.after === 0 && args.items === true;
+  const idleAtPress = scenario === 'refusal' || scenario === 'hydrate tail after append';
+  const hydrate = scenario === 'hydrate tail after append' || scenario === 'hydrate Pending' || scenario === 'retry on publication' || scenario === 'late after leaving';
+  const exact = (args: HistoryWindowArgs) => args.expect_node_id === 'first' && args.before === 0 && args.after === 0 && args.items === true && args.excerpt_chars === undefined;
   let manualHistory = false, instance = 'i1', sequence = 0;
   const f = await fixtureModel({route:'conversation', threadId:thread, capabilities, announceMutations:false,
    ownerResponds: call => call.command !== 'message.send' && !(scenario === 'applied before History' && call.command === 'message.get') && !(call.command === 'history.window' && (manualHistory || hydrate && exact(call.args as HistoryWindowArgs))),
@@ -1437,24 +1437,53 @@ it.each(['Turn ended', 'held restart', 'two running sends', 'applied before Hist
     expect(plan()?.localRegion.deferredInputs?.size).toBe(1);
     expect(plan()?.entries.some(entry => entry.own?.text === first)).toBe(idleAtPress);
     expect(plan()?.entries.some(entry => entry.item.source.nodeId === 'first')).toBe(idleAtPress);
-    if (scenario === 'failed hydration') {
-     t.ownerError(request.id,'io_failed','Exact body unavailable');
-     const republished = watch(() => plan()?.cohortVersion.pending?.state === 'sending' ? true : undefined);
-     const another = press(second);
-     const anotherCall = await another.call;
-     await republished;
-     expect(model.acceptedSends.value).toMatchObject([{text:first,place:'pending'}]);
-     t.ownerError(anotherCall.id,'invalid_argument','Second send refused');
-     expect(await another.outcome).toBe(false);
-     expect(model.ownSendPending(thread)?.text).toBe(first);
-     expect(t.calls('history.window').filter(next=>exact(next.args as HistoryWindowArgs))).toHaveLength(1);
+    const exactCalls = () => t.calls('history.window').filter(next=>exact(next.args as HistoryWindowArgs));
+    const reply = (id:number) => t.ok(id,{thread_id:thread,revision:2,total:1,placement:{instance_id:instance,read_sequence:++sequence,outstanding_inputs:[{client_operation_id:call.operation_id,position:{node_id:'first',ordinal:0}}]},items:[{...node,items:[{kind:'text',item_identity:'text',text:first,text_complete:true}]}]});
+    if (scenario === 'late after leaving') {
+     const reader = model.longReader.peek()!;
+     const successor = watch(() => model.handle.value?.threadId === 'child' && model.longReader.value?.acceptedView.current.displayPlan ? true : undefined);
+     model.applyRoute({view:'conversation',threadId:'child'});
+     await successor;
+     expect(t.cancels()).toContain(request.id);
+     const cut = model.longReader.peek()!.acceptedView.peek();
+     const sends = model.ownSends.peek();
+     await act(async () => {reply(request.id);});
+     expect(reader.acceptedView.peek().disposed).toBe(true);
+     expect(model.longReader.peek()!.acceptedView.peek()).toBe(cut);
+     expect(model.ownSends.peek()).toBe(sends);
      return;
     }
+    let bodyRead = request;
+    if (scenario === 'retry on publication') {
+     await act(async () => {t.ownerError(request.id,'io_failed','Exact body unavailable');});
+     expect(exactCalls()).toHaveLength(1);
+     expect(model.ownSendPending(thread)?.text).toBe(first);
+     const secondRead = t.request('history.window', next => exact(next.args as HistoryWindowArgs));
+     model.longReader.peek()!.jumpToEnd();
+     bodyRead = await secondRead;
+     expect(exactCalls()).toHaveLength(2);
+    }
+    if (scenario === 'hydrate tail after append') {
+     const appended = watch(() => {
+      const current = model.longReader.value?.acceptedView.current;
+      return current?.revision === 3 && current.total === 2 ? true : undefined;
+     });
+     db.historyRevisions[thread] = 3;
+     db.history[thread].push({node_id:'appended',kind:'user',items:null,items_unavailable_reason:'response_budget',provenance:{sender:{kind:'human'}}});
+     model.longReader.peek()!.jumpToEnd();
+     await appended;
+     expect(exactCalls()).toHaveLength(1);
+    }
     const retired = watch(() => !model.acceptedSends.value.length ? true : undefined);
-    t.ok(request.id,{thread_id:thread,revision:2,total:1,placement:{instance_id:instance,read_sequence:++sequence,outstanding_inputs:[{client_operation_id:call.operation_id,position:{node_id:'first',ordinal:0}}]},items:[{...node,items:[{kind:'text',item_identity:'text',text:first,text_complete:true}]}]});
+    reply(bodyRead.id);
     await retired;
     expect(plan()?.entries.filter(entry=>entry.item.source.nodeId === 'first')).toMatchObject([{item:{source:{kind:'user',text:first}}}]);
     expect(model.ownSendPending(thread)).toBeUndefined();
+    if (scenario === 'hydrate tail after append') {
+     expect(model.longReader.peek()!.acceptedView.peek()).toMatchObject({revision:3,total:2});
+     expect(plan()?.entries.some(entry=>entry.item.source.nodeId === 'appended')).toBe(true);
+    }
+    expect(exactCalls()).toHaveLength(scenario === 'retry on publication' ? 2 : 1);
     expect(model.ownSendTail(thread)).toEqual([]);
     return;
    }

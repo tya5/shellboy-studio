@@ -1172,7 +1172,6 @@ export class AppModel {
     // The newest prose prefix, and every held reply the tail planner keeps until its body is complete.
     const demand = new Set(currentSnapshot.replyBodies);
     if (candidate?.node_id && bodyHydrates(candidate)) demand.add(candidate.node_id);
-    reader.demandDeferredInputs(currentSnapshot);
     for (const node of demand) {
       const key = HistoryBodies.key(node);
       // Body cleanup is not new demand. A later accepted-view observation can resume an abandoned prefix.
