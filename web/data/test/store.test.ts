@@ -3366,9 +3366,9 @@ describe("summary chain (Studio issue 593)", () => {
           const view = places(f.data);
           try {
             expect(view.last()).toBe("main=p,pin1,lead archive=arch pinned=p,pin1 p=c");
-            // Pinned drops the parent by the image; All takes its child as a root, Archive takes the parent: one step.
+            // Pinned drops the parent; All takes its child as a root and removes the old occurrence in one step.
             expect(await moveInOneStep(f, view, [{ id: "p", row: { ...f.db.threads.p!, archived_at: f.at(8) } }], order))
-              .toBe("main=c,pin1,lead archive=p,arch pinned=pin1 p=c");
+              .toBe("main=c,pin1,lead archive=p,arch pinned=pin1 p=");
           } finally { view.stop(); }
         } finally { f.close(); }
       });
@@ -3458,4 +3458,86 @@ describe("summary chain (Studio issue 593)", () => {
       } finally { view.stop(); f.close(); }
     });
   });
+});
+
+it.each(["refused", "late"])("keeps a moved child only in the destination when the source is %s (#654 rule 7)", async sourceKind => {
+  const { data, t, db } = await setup({ capabilities: [] });
+  const moving = summary("moving", { parent_thread_id: "a" });
+  const resident = summary("resident", { parent_thread_id: "a" });
+  const other = summary("other-child", { parent_thread_id: "b" });
+  db.threads = { a: summary("a", { has_children: true }), b: summary("b", { has_children: true }), moving, resident, "other-child": other };
+  const parent = (id: string) => (call: { args?: unknown }) => {
+    const args = call.args as (ThreadListArgs & { count_only?: boolean }) | undefined;
+    return args?.parent === id && !args.count_only;
+  };
+  let hold = false;
+  respondAsOwner(t, db, call => !hold || !(parent("a")(call) || parent("b")(call) || (call.args as ThreadListArgs & { count_only?: boolean }).count_only));
+  const list = data.trackThreadList();
+  const count = data.trackChildTotals(data.threadContext("a"), "exclude");
+  const a = data.trackParentChildren(data.threadContext("a"), "exclude");
+  const b = data.trackParentChildren(data.threadContext("b"), "exclude");
+  const page = (id: string) => data.childLists.value.get(childPageKey(id, "exclude"));
+  try {
+    await flush();
+    expect(page("a")?.items).toEqual(expect.arrayContaining(["moving", "resident"]));
+    expect(page("b")?.items).toEqual(["other-child"]);
+    expect(data.childTotals.value.get(childPageKey("a", "exclude"))?.count).toBe(2);
+    hold = true;
+    db.threads.moving = { ...moving, parent_thread_id: "b" };
+    const source = t.request("thread.list", parent("a"));
+    const destination = t.request("thread.list", parent("b"));
+    t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });
+    const old = await source, next = await destination;
+    if (sourceKind === "refused") t.ownerError(old.id, "io_failed");
+    t.ok(next.id, { items: [other, db.threads.moving] });
+    if (sourceKind === "late") {
+      await flush();
+      t.ok(old.id, { items: [moving, resident], next_cursor: "old-a-more" });
+    }
+    await flush();
+    if (sourceKind === "refused") expect(page("a")?.error).toMatchObject({ code: "io_failed" });
+    else expect(page("a")?.error).toBeUndefined();
+    expect(page("b")?.items).toContain("moving");
+    expect(page("a")?.items).toEqual(["resident"]);
+    if (sourceKind === "late") expect(page("a")?.nextCursor).toBe("old-a-more");
+    expect(data.childTotals.value.get(childPageKey("a", "exclude"))?.count).toBe(2);
+    b.close();
+    expect(page("b")).toBeUndefined();
+    expect(page("a")?.items).toEqual(["resident"]);
+  } finally { a.close(); b.close(); count.close(); list.close(); data.stop(); }
+});
+
+
+it("does not renew an older placement from a late appended page (#654 rule 7)", async () => {
+  const { data, t, db } = await setup({ capabilities: [] });
+  const old = summary("moving", { parent_thread_id: "a" });
+  const current = { ...old, parent_thread_id: "b" };
+  const resident = summary("resident", { parent_thread_id: "a" });
+  db.threads = { a: summary("a", { has_children: true }), b: summary("b", { has_children: true }), resident };
+  const matches = (id: string, cursor?: string) => (call: { args?: unknown }) => {
+    const args = call.args as (ThreadListArgs & { count_only?: boolean }) | undefined;
+    return args?.parent === id && !args.count_only && args.cursor === cursor;
+  };
+  respondAsOwner(t, db);
+  const list = data.trackThreadList();
+  const first = t.request("thread.list", matches("a"));
+  const a = data.trackParentChildren(data.threadContext("a"), "exclude");
+  let b: ReturnType<typeof data.trackParentChildren> | undefined;
+  const page = (id: string) => data.childLists.value.get(childPageKey(id, "exclude"));
+  try {
+    t.ok((await first).id, { items: [resident], next_cursor: "a-more" });
+    const ready = signalArrival(() => page("a")?.nextCursor);
+    await ready.promise;
+    const late = t.request("thread.list", matches("a", "a-more"));
+    const more = data.loadMoreParentChildren(data.threadContext("a"), "exclude");
+    const pending = await late;
+    const next = t.request("thread.list", matches("b"));
+    b = data.trackParentChildren(data.threadContext("b"), "exclude");
+    t.ok((await next).id, { items: [current] });
+    await signalArrival(() => page("b")?.loaded ? true : undefined).promise;
+    t.ok(pending.id, { items: [old], next_cursor: "a-tail" });
+    expect(await more).toEqual([]);
+    expect(page("a")).toMatchObject({ items: ["resident"], nextCursor: "a-tail" });
+    expect(page("b")?.items).toEqual(["moving"]);
+  } finally { a.close(); b?.close(); list.close(); data.stop(); }
 });
