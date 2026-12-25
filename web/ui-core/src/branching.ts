@@ -840,14 +840,15 @@ type SelectedThread = { title: string; archived: boolean };
 type SelectionArchive = { kind: "pending" } | { kind: "error"; message: string } | { kind: "result"; verb: "archive" | "unarchive"; result: { archived?: string[]; unarchived?: string[]; already?: string[]; not_found?: string[] } };
 type SelectionState = {
   session?: object;
-  reviewing: boolean;
+  /** The open review's identity; closing and reopening the review makes a new one (Studio 640). */
+  reviewing: object | undefined;
   descendants: boolean;
   selected: ReadonlyMap<string, SelectedThread>;
   archive?: SelectionArchive;
 };
 
 function emptySelection(): SelectionState {
-  return { reviewing: false, descendants: true, selected: new Map() };
+  return { reviewing: undefined, descendants: true, selected: new Map() };
 }
 
 function subtractSubmitted(selected: SelectionState["selected"], submitted: SelectionState["selected"], ids: readonly string[]) {
@@ -914,7 +915,7 @@ export class ThreadActions {
   }
 
   reviewSelectedDelete(session: object | undefined, reviewing: boolean): void {
-    this.changeSelection(session, current => ({ ...current, reviewing: reviewing && current.selected.size > 0 }));
+    this.changeSelection(session, current => ({ ...current, reviewing: reviewing && current.selected.size > 0 ? current.reviewing ?? {} : undefined }));
   }
 
   selectedDeleteIds(session: object | undefined): string[] {
@@ -924,15 +925,26 @@ export class ThreadActions {
     }) ?? [];
   }
 
-  captureSelectedDelete(session: object | undefined, ids: readonly string[]): (() => boolean) | undefined {
+  /**
+   * Marks the open review's delete as out (on the owner scope, so no selection or sheet change ends it) and returns
+   * its settlement. Accepted, the deleted Threads leave the selection; only the opening that sent the delete stops
+   * reviewing, and the selection ends once nothing is left.
+   */
+  captureSelectedDelete(session: object | undefined, ids: readonly string[]): ((accepted: boolean) => void) | undefined {
     return this.scope.admit(() => {
       const current = this.selectionFor(session);
-      if (!current?.reviewing || current.selected.size !== ids.length || ids.some(id => !current.selected.has(id))) return;
+      const opening = current?.reviewing;
+      if (!current || !opening || current.selected.size !== ids.length || ids.some(id => !current.selected.has(id))) return;
+      const end = this.scope.sendSetDelete();
+      if (!end) return;
       const submitted = current.selected;
-      return () => this.changeSelection(session, state => {
-        const selected = subtractSubmitted(state.selected, submitted, ids);
-        return selected.size ? { ...state, selected, reviewing: false } : emptySelection();
-      });
+      return (accepted: boolean) => {
+        end();
+        if (accepted) this.changeSelection(session, state => {
+          const selected = subtractSubmitted(state.selected, submitted, ids);
+          return selected.size ? { ...state, selected, reviewing: state.reviewing === opening ? undefined : state.reviewing } : emptySelection();
+        });
+      };
     });
   }
 

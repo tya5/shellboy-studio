@@ -6,7 +6,7 @@ import { summary } from "../../../data/test/harness";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { translator } from "../../../ui-core/src/i18n";
-import { fixtureModel } from "../../../ui-core/test/fixture";
+import { fixtureModel, settle } from "../../../ui-core/test/fixture";
 import { render } from "../../../test/mounted-render";
 import { LargeThreadsView, type LargeThreadsSnapshot, type LargeThreadsViewProps } from "../screens/LargeThreads";
 import type { ThreadTrimPreview } from "../../../data/src";
@@ -310,4 +310,62 @@ it("selects a row from a press on its title, opens nothing, and names each Revie
     click(view.archivedRow()!.querySelector("[data-row-text-action] button")!);
     expect(names()).toEqual([t("thread.trim"), t("largeThreads.delete"), t("largeThreads.exportDelete")].map(title => `${t("largeThreads.review")} ${title}`));
   } finally { act(() => render(null, host)); host.remove(); }
+});
+
+it("keeps a reopened Delete review unavailable while the Delete sent before Close still runs (Studio 640)", async () => {
+  const marker = { thread_count: 1, ids_hash: "b".repeat(64) };
+  const { model, t: wire, db } = await fixtureModel({ desktop: true, operationEpoch: "epoch", configure: db => {
+    const answer = db.answer.bind(db);
+    db.answer = call => call.command === "thread.delete_set_preview" ? { ok: true, result: { thread_ids: ["two"], preview_marker: marker, deletable_now: true,
+      targets: [{ thread_id: "two", live_run_count: 0, stopping_run_count: 0, runs: [], runs_more: false, scheduled_execution_count: 0, scheduled_execution_ids: [], scheduled_executions_more: false }] } }
+      : call.command === "thread.delete_set" ? { ok: true, result: { accepted: true } } : answer(call);
+  } });
+  const actions = model.threadActions.value;
+  const host = document.body.appendChild(document.createElement("div"));
+  const drain = () => act(async () => { await settle(wire, db); });
+  // As the Large Threads binding: each Delete review is its own selection, closed when the review is dismissed.
+  const view = fixture(host, { commands: {
+    startDelete: row => {
+      if (!actions.startSelection()) return false;
+      const session = actions.selection.peek().session;
+      actions.toggleSelectedThread(session, row.thread_id, row.title, row.archived);
+      actions.reviewSelectedDelete(session, true);
+      return true;
+    },
+    retire: () => { actions.closeSelection(actions.selection.peek().session); },
+  }, renderDelete: (row, close, returnFocus) => <ThreadDeleteDialog model={model} actions={actions}
+    target={{ threadIds: [row.thread_id], session: actions.selection.value.session, titleOf: () => row.title, closedFailure: () => { throw new Error("no closed failure"); } }}
+    getReturnFocusTarget={returnFocus} onClose={close} /> });
+  const openDelete = async () => {
+    click(view.rowAction("largeThreads.delete"));
+    view.paint();
+    await drain();
+    view.paint();
+    return dialog().querySelector<HTMLButtonElement>(".work-sheet-confirmation")!;
+  };
+  try {
+    view.paint();
+    click(view.archivedRow()!.querySelector("button")!);
+    const first = await openDelete();
+    await act(async () => { first.click(); });
+    const sent = wire.calls("thread.delete_set")[0]!;
+    db.answered.add(sent.id);
+    await drain();
+    click(dialog().querySelector<HTMLButtonElement>(".work-sheet-actions button")!);
+    view.paint();
+    expect(dialog()).toBeNull();
+    expect(actions.selection.peek().session).toBeUndefined();
+
+    const again = await openDelete();
+    expect(wire.calls("thread.delete_set_preview")).toHaveLength(2);
+    expect(again.disabled || again.hasAttribute("aria-disabled")).toBe(true);
+    await act(async () => { again.click(); });
+    expect(wire.calls("thread.delete_set")).toHaveLength(1);
+
+    db.answered.delete(sent.id);
+    await drain();
+    view.paint();
+    expect(wire.calls("thread.delete_set")).toHaveLength(1);
+    expect(again.disabled || again.hasAttribute("aria-disabled")).toBe(false);
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); }
 });

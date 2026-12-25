@@ -89,7 +89,7 @@ describe("screen-owned thread-list focus", () => {
       await act(async () => { target!.closest<HTMLElement>('[role="treeitem"]')!.focus(); });
       expect(document.activeElement).toBe(target!.closest('[role="treeitem"]'));
       const dialog = await openDelete(rig, target!);
-      const confirm = dialog.querySelector<HTMLButtonElement>(".delete-preview button");
+      const confirm = dialog.querySelector<HTMLButtonElement>(".work-sheet-confirmation:not([aria-disabled])");
       if (!confirm) throw new Error("Confirm missing after preview: " + dialog.textContent);
       await act(async () => { confirm.click(); await Promise.resolve(); });
       expect(dialog.open).toBe(false);
@@ -115,7 +115,7 @@ describe("screen-owned thread-list focus", () => {
       rig.model.ops.threadDeletePreview = vi.fn(async () => preview(1, "cancel-row-b")) as never;
       outside.focus();
       const dialog = await openDelete(rig, rowB!);
-      const cancel = dialog.querySelector<HTMLButtonElement>(".work-sheet-head button")!;
+      const cancel = dialog.querySelector<HTMLButtonElement>(".work-sheet-actions button")!;
       await act(async () => { cancel.click(); await Promise.resolve(); });
       expect(dialog.isConnected).toBe(false);
       expect(document.activeElement).toBe(rowB!.closest('[role="treeitem"]'));
@@ -136,7 +136,7 @@ describe("screen-owned thread-list focus", () => {
       const removedId = threadIdOf(rowB!);
       await resolveListWithout(rig, removedId);
       expect(rig.list.contains(rowB!)).toBe(false);
-      const cancel = dialog.querySelector<HTMLButtonElement>(".work-sheet-head button")!;
+      const cancel = dialog.querySelector<HTMLButtonElement>(".work-sheet-actions button")!;
       await act(async () => { cancel.click(); await Promise.resolve(); });
       expect(dialog.isConnected).toBe(false);
       expect(document.activeElement).toBe(rowC!.closest('[role="treeitem"]'));
@@ -179,8 +179,9 @@ describe("screen-owned thread-list focus", () => {
 
       const dialogA = await openDelete(rig, rowA!);
       expect(pending.has(idA)).toBe(true);
-      expect(dialogA.textContent).toContain("Loading");
-      await act(async () => { dialogA.querySelector<HTMLButtonElement>(".work-sheet-head button")!.click(); });
+      expect(dialogA.querySelector(".delete-preview")).toBeNull();
+      expect(dialogA.querySelector(".work-sheet-confirmation")?.getAttribute("aria-disabled")).toBe("true");
+      await act(async () => { dialogA.querySelector<HTMLButtonElement>(".work-sheet-actions button")!.click(); });
       expect(dialogA.isConnected).toBe(false);
       expect(document.activeElement).toBe(rowA!.closest('[role="treeitem"]'));
 
@@ -193,7 +194,7 @@ describe("screen-owned thread-list focus", () => {
       expect(dialogB.textContent).toContain("22");
       expect(dialogB.textContent).not.toContain("111");
 
-      const confirm = dialogB.querySelector<HTMLButtonElement>(".delete-preview button");
+      const confirm = dialogB.querySelector<HTMLButtonElement>(".work-sheet-confirmation:not([aria-disabled])");
       if (!confirm) throw new Error("Confirm B missing after preview: " + dialogB.textContent);
       await act(async () => { confirm.click(); await Promise.resolve(); });
       expect(rig.model.ops.threadDelete).toHaveBeenCalledTimes(1);
@@ -207,7 +208,7 @@ describe("screen-owned thread-list focus", () => {
       rig.model.ops.threadDeletePreview = vi.fn(() => new Promise<PreviewResult>(done => { resolve = done; })) as never;
       rig.model.ops.threadDelete = vi.fn(async () => ({ ok: true, value: {} })) as never;
       const dialog = await openDelete(rig, rowLinks(rig)[0]!);
-      expect(dialog.textContent).toContain("Loading");
+      expect(dialog.querySelector(".delete-preview")).toBeNull();
       await act(async () => {
         rig.t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "replacement", capabilities: [] } } });
         resolve(preview(111, "old-owner"));
@@ -263,7 +264,8 @@ describe("sidebar exact-set delete", () => {
       rig.t.push({ t: "changed", config_changed: false, thread_ids: [id], list: true });
       await settle(rig.t, rig.db);
     }); };
-    return { rig, open, button, click, hint, select, block: () => { blocker = true; }, wrongSet: () => { wrongSet = true; }, refuse: (code: typeof refusal) => { refusal = code; } };
+    const confirmable = () => { const b = button("Delete selected Threads"); return !!b && !b.disabled && !b.hasAttribute("aria-disabled"); };
+    return { rig, open, button, click, hint, select, confirmable, block: () => { blocker = true; }, wrongSet: () => { wrongSet = true; }, refuse: (code: typeof refusal) => { refusal = code; } };
   }
 
   it("does not mutate on preview or Cancel, then sends one exact commit on explicit confirmation", async () => {
@@ -332,7 +334,7 @@ describe("sidebar exact-set delete", () => {
   });
 
   it.each(["preview_stale", "invalid_state"] as const)("keeps both Threads and requests a new preview after %s", async code => {
-    const { rig, open, button, click, refuse } = await setup();
+    const { rig, open, button, click, refuse, confirmable } = await setup();
     try {
       await open();
       refuse(code);
@@ -342,12 +344,12 @@ describe("sidebar exact-set delete", () => {
       expect(rig.db.threads).toHaveProperty("lead");
       expect(rig.db.threads).toHaveProperty("broken");
       expect(rig.t.calls("thread.delete_set_preview")).toHaveLength(2);
-      expect(button("Delete selected Threads")).toBeDefined();
+      expect(confirmable()).toBe(true);
     } finally { await unmount(rig); }
   });
 
   it("re-previews a changed target and prevents confirmation when one Thread has a stopping Run", async () => {
-    const { rig, open, hint, block, button } = await setup();
+    const { rig, open, hint, block, confirmable } = await setup();
     try {
       await open();
       await hint("child");
@@ -356,13 +358,13 @@ describe("sidebar exact-set delete", () => {
       await hint("lead");
       expect(rig.t.calls("thread.delete_set_preview")).toHaveLength(2);
       expect(rig.host.querySelector(".delete-preview")?.textContent).toContain("synthetic-run");
-      expect(button("Delete selected Threads")).toBeUndefined();
+      expect(confirmable()).toBe(false);
       expect(rig.t.calls("thread.delete_set")).toHaveLength(0);
     } finally { await unmount(rig); }
   });
 
   it("discards the old scope and requires explicit confirmation after selection changes", async () => {
-    const { rig, open, click, button, select } = await setup();
+    const { rig, open, click, button, select, confirmable } = await setup();
     try {
       await open();
       await click(button("Cancel")!);
@@ -373,19 +375,82 @@ describe("sidebar exact-set delete", () => {
         { thread_ids: ["broken", "lead"] }, { thread_ids: ["broken"] },
       ]);
       expect(rig.host.querySelector(".delete-preview")?.textContent).not.toContain("Improve history search");
-      expect(button("Delete selected Threads")).toBeDefined();
+      expect(confirmable()).toBe(true);
       expect(rig.t.calls("thread.delete_set")).toHaveLength(0);
     } finally { await unmount(rig); }
   });
 
   it("rejects a response that substitutes an unselected descendant", async () => {
-    const { rig, open, wrongSet, button } = await setup();
+    const { rig, open, wrongSet, confirmable } = await setup();
     try {
       wrongSet();
       await open();
       expect(rig.host.querySelector(".delete-preview")?.textContent).toContain("mismatched exact-set deletion preview");
-      expect(button("Delete selected Threads")).toBeUndefined();
+      expect(confirmable()).toBe(false);
       expect(rig.t.calls("thread.delete_set")).toHaveLength(0);
+    } finally { await unmount(rig); }
+  });
+  // Holds the sent set Delete: the owner has not answered it until `release`.
+  const holdDelete = async (rig: Rig, press: () => void) => {
+    await act(async () => { press(); });
+    const sent = rig.t.calls("thread.delete_set").at(-1)!;
+    rig.db.answered.add(sent.id);
+    await act(async () => { await settle(rig.t, rig.db); });
+    return async () => { rig.db.answered.delete(sent.id); await act(async () => { await settle(rig.t, rig.db); }); };
+  };
+
+
+  it("keeps the shown list while the sent Delete runs, and the confirmation itself runs (Studio 640)", async () => {
+    const { rig, open, button } = await setup();
+    try {
+      await open();
+      const list = rig.host.querySelector(".delete-preview-set ul");
+      expect(list).not.toBeNull();
+      const release = await holdDelete(rig, () => button("Delete selected Threads")!.click());
+      const confirm = rig.host.querySelector<HTMLButtonElement>("dialog[open] .work-sheet-confirmation")!;
+      expect(confirm.getAttribute("aria-busy")).toBe("true");
+      const described = (confirm.getAttribute("aria-describedby") ?? "").split(" ").map(id => document.getElementById(id)?.textContent).join(" ");
+      expect(described).toContain(rig.model.t.value("activity.actionPending"));
+      expect(rig.host.querySelector("dialog[open] [role=status]")).toBeNull();
+      expect(rig.host.querySelector(".delete-preview-set ul")).toBe(list);
+      await release();
+      expect(rig.host.querySelector("dialog[open][role=alertdialog]")).toBeNull();
+    } finally { await unmount(rig); }
+  });
+
+  it("an accepted Delete from a closed review leaves a newer review open over the remaining Thread (Studio 640)", async () => {
+    const { rig, open, button, click, select, confirmable } = await setup();
+    try {
+      await open();
+      const release = await holdDelete(rig, () => button("Delete selected Threads")!.click());
+      const close = rig.host.querySelector<HTMLButtonElement>("dialog[open] .work-sheet-actions button")!;
+      expect(close.textContent).toBe("Close");
+      await click(close);
+      expect(rig.host.querySelector("dialog[open][role=alertdialog]")).toBeNull();
+      await click(select("Wait for the nightly build"));
+      await click(button("Delete")!);
+      expect(rig.t.calls("thread.delete_set_preview").at(-1)!.args).toEqual({ thread_ids: ["broken", "hold", "lead"] });
+      // The earlier opening's Delete still runs, so this opening cannot confirm yet (WorkSheet README).
+      expect(confirmable()).toBe(false);
+      // The re-read of the remaining Thread is held until the test answers it.
+      const ops = rig.model.ops;
+      const read = ops.threadDeleteSetPreview.bind(ops);
+      let answerReread: (() => Promise<void>) | undefined;
+      ops.threadDeleteSetPreview = ((ids: string[]) => ids.join() !== "hold" ? read(ids)
+        : new Promise(done => { answerReread = async () => done(await read(ids)); })) as never;
+      await release();
+      const sheet = rig.host.querySelector("dialog[open][role=alertdialog]");
+      expect(sheet).not.toBeNull();
+      expect(answerReread).toBeDefined();
+      // Before that preview answers, the deleted Threads' rows are gone, the remaining row stays, and nothing can be confirmed.
+      const codes = () => [...sheet!.querySelectorAll(".delete-preview-set > ul > li")].map(li => li.querySelector("code")?.textContent);
+      expect(codes()).toEqual(["hold"]);
+      expect(confirmable()).toBe(false);
+      await act(async () => { const answered = answerReread!(); await settle(rig.t, rig.db); await answered; });
+      expect(rig.t.calls("thread.delete_set_preview").at(-1)!.args).toEqual({ thread_ids: ["hold"] });
+      expect(codes()).toEqual(["hold"]);
+      expect(confirmable()).toBe(true);
+      expect(rig.t.calls("thread.delete_set")).toHaveLength(1);
     } finally { await unmount(rig); }
   });
 });
