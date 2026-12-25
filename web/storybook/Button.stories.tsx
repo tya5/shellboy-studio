@@ -17,7 +17,7 @@ export const Links: Story = { render: () => <div class="band"><Button variant="p
 export const PickerValue: Story = { render: () => <Button variant="picker-value" aria-haspopup="dialog" aria-expanded={false}>Local connection / a longer saved model identifier</Button> };
 export const Icons: Story = { render: () => <div class="band"><IconButton glyph="action.retry" label="Refresh catalogue" /><IconButton glyph="action.archive" label="Archive selected thread" compactIcon /></div> };
 export const Blocked: Story = { render: () => <div class="band"><Button variant="primary" reasonSlot reason="Wait for the owner to confirm the connection.">Save connection settings</Button><Button state={UNAVAILABLE}>Cancel</Button><IconButton glyph="action.retry" label="Refresh catalogue" reason="The owner is still refreshing." /></div> };
-export const Busy: Story = { render: () => <div class="stack"><Button variant="primary" state={running('Saving connection settings')}>Save connection settings</Button></div> };
+export const Busy: Story = { render: () => <div class="stack"><div class="band"><Button variant="primary" state={running('Saving connection settings')}>Save connection settings</Button></div></div> };
 
 function FocusedBlockedIcon() {
   const button = useRef<HTMLButtonElement>(null);

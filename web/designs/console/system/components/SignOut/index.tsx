@@ -9,6 +9,6 @@ export function SignOut({ onSignOut, label, retry, pendingReason }: { onSignOut(
     setState("pending");
     if (!await onSignOut()) setState("refused");
   };
-  return state === "refused" ? <Button variant="retry" onClick={run}>{retry}</Button>
-    : <Button variant="ghost" state={state === "pending" ? running(pendingReason) : undefined} onClick={run}>{label}</Button>;
+  return <div class="band">{state === "refused" ? <Button variant="retry" onClick={run}>{retry}</Button>
+    : <Button variant="ghost" state={state === "pending" ? running(pendingReason) : undefined} onClick={run}>{label}</Button>}</div>;
 }

@@ -18,7 +18,7 @@ export function AuthPrompt({ context }: { context: DesignContext }) {
           <Button
             variant="primary"
  reason={token.trim() === "" ? t("auth.enterToken") : undefined}
-            reasonSlot 
+            reasonSlot
             onClick={() => {
               void context.submitToken(token).then((ok) => {
                 setRejected(!ok);
