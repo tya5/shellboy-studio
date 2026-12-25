@@ -1,3 +1,4 @@
+import type { OwnSend } from "./model";
 import type { OwnSendLocalRegion } from "./own-send-presentation";
 import { captureWorkElement, type CapturedWorkElement } from "./work-element-display";
 import type { AcceptedCapability } from './accepted-view';
@@ -21,6 +22,7 @@ export type DisplayLifetime = Readonly<{
 }>;
 export interface ConversationDisplayPlanEntry {
   readonly item: ProjectedSavedItem;
+  readonly own?: OwnSend;
   readonly presentationContainer?: string;
   readonly body: DisplayBodySource;
   readonly work?: CapturedWorkElement;
@@ -103,7 +105,7 @@ export function createConversationDisplayPlan(input: AcceptedPublicationInput, r
   const announcement = replyAnnouncement(input, prior);
   // The window supplies this only for the same immutable saved inputs.
   // Entry cuts describe the retained proof, not the generation of a new live tail.
-  if (retained && retained.capability === input.capability && retained.revision === revision && retained.scope === input.scope)
+  if (retained && !retained.localRegion.deferredInputs && !input.userDecision.localRegion.deferredInputs && retained.capability === input.capability && retained.revision === revision && retained.scope === input.scope)
     return Object.freeze({ ...retained, exactReply: input.exactReply, announcement, acceptedGeneration: generation, coverage: input.coverage, cohortKey, cohortVersion: version, localRegion: input.userDecision.localRegion });
   const cut: DisplayCut = Object.freeze({ generation, revision, capability: input.capability, scope: input.scope });
   const work = new Map<string, CapturedWorkElement>();
@@ -152,7 +154,8 @@ export function createConversationDisplayPlan(input: AcceptedPublicationInput, r
         : unavailable(source.kind);
     const lifetime = lifetimeFor(human ? 'canonical-human' : 'retained');
     const captured = work.get(item.key);
-    return Object.freeze({ item, body, lifetime, ...(captured ? { work: captured } : {}) });
+    const own = input.userDecision.localRegion.deferredInputs?.get(item.key)?.row;
+    return Object.freeze({ item, body, lifetime, ...(own && { own }), ...(captured ? { work: captured } : {}) });
   });
   const workGroups = Object.freeze((input.projection.workGroups ?? []).map((group, index): AcceptedWorkGroup => Object.freeze({
     ...group, openOlderEdge: index === 0 && (input.firstOrdinal ?? 0) > 0 && group.continuationBefore !== "closed",

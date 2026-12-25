@@ -152,11 +152,12 @@ it("#642 retires an actual files-only send only when its attachment is in accept
   } });
   const { model, data, t } = f;
   transfers(f);
-  respondAsOwner(t, f.db, call => call.command !== "draft.submit");
+  const exact = (args: unknown) => (args as {expect_node_id?:string}).expect_node_id === "image-node";
+  respondAsOwner(t, f.db, call => call.command !== "draft.submit" && !(call.command === "history.window" && exact(call.args)));
   const host = document.body.appendChild(document.createElement("div"));
   const accepted = signalArrival(() => model.acceptedSends.value.find(row => row.messageId === "image-node"));
   const readRevision = (revision:number) => signalArrival(() => model.longReader.value?.acceptedView.current.revision === revision ? true : undefined);
-  const deferred = readRevision(2), painted = readRevision(3);
+  const deferred = readRevision(2), painted = signalArrival(() => model.acceptedSends.value.length ? undefined : model.longReader.value?.acceptedView.current.rows.some(row => row.node_id === "image-node" && row.items?.some(item => item.kind === "attachment")) ? true : undefined);
   try {
     act(() => render(<ConversationComposer model={model} allowImages />, host));
     act(() => pick(host, [png("only.png")]));
@@ -172,14 +173,13 @@ it("#642 retires an actual files-only send only when its attachment is in accept
     t.ok(submit.id,{thread_id:"lead",message_id:"image-node"});
     expect(await accepted.promise).toMatchObject({kind:"files",text:""});
     const node = {node_id:"image-node",kind:"user",selection:{ordinal:0},provenance:{client_operation_id:submit.operation_id}};
+    const read = t.request("history.window", call => exact(call.args));
     f.db.historyRevisions.lead = 2;
     f.db.history.lead = [{...node,items:null,items_unavailable_reason:"response_budget"}];
     t.push({t:"changed",thread_ids:["lead"],config_changed:false,list:false});
     await deferred.promise;
     expect(model.acceptedSends.value).toHaveLength(1);
-    f.db.historyRevisions.lead = 3;
-    f.db.history.lead = [{...node,items:[{kind:"attachment",item_identity:"image-item",attachment_id:"managed-1"}]}];
-    t.push({t:"changed",thread_ids:["lead"],config_changed:false,list:false});
+    t.ok((await read).id,{thread_id:"lead",revision:2,total:1,items:[{...node,items:[{kind:"attachment",item_identity:"image-item",attachment_id:"managed-1"}]}]});
     await painted.promise;
     expect(model.longReader.value?.acceptedView.current.displayPlan?.entries).toEqual(expect.arrayContaining([expect.objectContaining({item:expect.objectContaining({source:expect.objectContaining({kind:"attachment",attachmentId:"managed-1"})})})]));
     expect(model.acceptedSends.value).toEqual([]);

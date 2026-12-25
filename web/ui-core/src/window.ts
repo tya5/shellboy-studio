@@ -17,7 +17,7 @@ import { composeConversationDisplayPlan, conversationCohortKey, type Conversatio
 import { batch, signal } from "@preact/signals-core";
 import { Cancel, type HistoryItem, type HistoryWindowArgs, type HistoryWindowResult, type Outcome, HISTORY_WINDOW_EXCERPT_CHARS } from "../../data/src";
 
-import { admitsBucketPlacement, Bucket, ordinalOf, projectResidentViewport, residentRange, stageBucketPage, transitionOlderPage, WINDOW_NODES } from "./window-bucket-page";
+import { admitsBucketPlacement, Bucket, mergeHistoryItem, ordinalOf, projectResidentViewport, residentRange, stageBucketPage, transitionOlderPage, WINDOW_NODES } from "./window-bucket-page";
 export { WINDOW_NODES };
 /** Window reads running at once (a tail or verify read is one more). */
 export const READS_IN_FLIGHT = 2;
@@ -140,6 +140,7 @@ export class ConversationWindow {
   private inflight = new Map<number, { cancel: Cancel }>();
   private failed = new Set<number>();
   private tailCancel: Cancel | undefined;
+  private readonly deferredInputReads = new Map<string, Cancel>();
   private tailAgain = false;
   private tailFailed = false;
   private verifying = false;
@@ -524,6 +525,8 @@ export class ConversationWindow {
   // ---- reads ----
 
   private cancelAll(): void {
+    for (const read of this.deferredInputReads.values()) read.cancel();
+    this.deferredInputReads.clear();
     for (const r of this.inflight.values()) r.cancel.cancel();
     this.inflight.clear();
     this.tailCancel?.cancel();
@@ -556,6 +559,39 @@ export class ConversationWindow {
     this.stopTimer = undefined;
     this.cancelAll();
     this.bodies.reconcile(() => undefined);
+  }
+
+  /** Ask for the full typed node in isolation; a whole window can defer it again. */
+  demandDeferredInputs(snapshot: WindowAcceptedSnapshot): void {
+    if (this.disposed || !this.ownerReadReady || !this.acceptedView.isCurrent(snapshot)) return;
+    const inputs = [...(snapshot.displayPlan?.localRegion.deferredInputs?.values() ?? [])];
+    const keys = new Set(inputs.map(({ nodeId, row }) => JSON.stringify([nodeId, row.operationId])));
+    for (const [key, read] of this.deferredInputReads) if (!keys.has(key)) {
+      read.cancel();
+      this.deferredInputReads.delete(key);
+    }
+    for (const { nodeId, row } of inputs) {
+      const key = JSON.stringify([nodeId, row.operationId]);
+      if (this.deferredInputReads.has(key)) continue;
+      const ordinal = snapshot.rows.find(node => node.node_id === nodeId)?.selection?.ordinal;
+      if (ordinal === undefined) continue;
+      const cancel = new Cancel();
+      this.deferredInputReads.set(key, cancel);
+      const epoch = this.epoch, capability = this.acceptedView.currentCapability;
+      void this.reader.read({ ordinal, expect_node_id: nodeId, before: 0, after: 0, items: true }, cancel).then(out => {
+        if (!out.ok || cancel.cancelled || this.disposed || this.ownerNeedsCut || epoch !== this.epoch
+          || capability !== this.acceptedView.currentCapability) return;
+        const current = this.acceptedView.peek(), page = out.value;
+        const own = [...(current.displayPlan?.localRegion.deferredInputs?.values() ?? [])]
+          .some(input => input.nodeId === nodeId && input.row.operationId === row.operationId);
+        const [node] = page.items;
+        if (!own || !this.acceptedView.isCurrent(current) || page.revision !== current.revision || page.total !== current.total
+          || page.items.length !== 1 || node?.node_id !== nodeId || node.selection?.ordinal !== ordinal || node.kind !== "user"
+          || !node.items?.length || this.itemAt(ordinal)?.node_id !== nodeId) return;
+        // A targeted read qualifies this body, not the selected cut's placement facts.
+        this.installBucketPage(stageBucketPage(this.bucketPageState(), [node]), () => this.bump(capability));
+      });
+    }
   }
 
   get ownerReadReady(): boolean { return !this.ownerNeedsCut; }
@@ -882,7 +918,10 @@ export class ConversationWindow {
         return;
       }
       // Validate and compose from the one bounded plain capture, then retain those exact rows.
-      const selected=Object.freeze(rows);
+      const selected=Object.freeze(this.ownerNeedsCut ? rows : rows.map(row => {
+        const ordinal = ordinalOf(row);
+        return mergeHistoryItem(ordinal === undefined ? undefined : this.itemAt(ordinal), row);
+      }));
       if (selected.length !== Math.max(0, lastOrdinal - firstOrdinal + 1)) return;
       const positions = new Map<string, number>();
       for (const [index, row] of selected.entries()) {
