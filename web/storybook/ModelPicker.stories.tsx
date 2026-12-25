@@ -19,8 +19,9 @@ const models = [{ connection: 'Local', model: 'Small' }, { connection: 'Local', 
 const listed: readonly ConnectionCatalogue[] = [{ connection: 'Local', kind: 'http', state: 'listed', models: ['Small', 'A longer model identifier for workspace reasoning'] }, { connection: 'Agent', kind: 'agent', state: 'listed', models: ['Thread specialist'] }];
 const kinds: ReadonlyMap<string, 'http' | 'agent'> = new Map([['Local', 'http'], ['Agent', 'agent']]);
 /** An agent that names some of its values (Studio issue 597): a short name, a long one, and a value without a name. */
-const named: ConnectionCatalogue = { connection: 'Agent', kind: 'agent', state: 'listed', models: ['opus', 'sonnet', 'haiku'],
-  names: { opus: 'Opus 5.5', sonnet: 'Sonnet 5.6 with the extended context window for long workspace sessions' } };
+const named: ConnectionCatalogue = { connection: 'Agent', kind: 'agent', state: 'listed', models: ['opus', 'sonnet', 'haiku', 'claude-opus-5-5-extended-context-20261201'],
+  names: { opus: 'Opus 5.5', sonnet: 'Sonnet 5.6 with the extended context window for long workspace sessions',
+    'claude-opus-5-5-extended-context-20261201': 'Opus 5.5 long context' } };
 const noop = () => {};
 
 function ComposerPicker({ state }: { state: 'ready' | 'named' | 'closed' | 'loading' | 'failed' | 'empty' | 'refused' | 'blocked' | 'unavailable' }) {
