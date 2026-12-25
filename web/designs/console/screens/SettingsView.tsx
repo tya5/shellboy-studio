@@ -20,7 +20,7 @@ import { StudioUpdates } from "./StudioUpdates";
 import { LoginStartup } from "./LoginStartup";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { SettingsShare } from "./SettingsShare";
-import { connectionSettings, ConnectionDetail, ConnectionActionSurface, ConfigPanel, settingFeedbackSpec, receiptLabel, type ConnectionConfirmation } from "./SettingsConfig";
+import { connectionSettings, ConnectionDetail, ConnectionActionSurface, ConfigPanel, settingFeedbackSpec, receiptLabel, settledReceipt, type ConnectionConfirmation } from "./SettingsConfig";
 
 import { settingSearch, type SettingSearch } from "./setting-search";
 import { ownerInfo } from "../../../ui-core/src/owner-connection";
@@ -188,8 +188,8 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         const share = search("connections.share", "share.title", ["share.intro"]);
         const add = search("connections.add", "setup.add", ["setup.intro"]);
         for (const setting of settings) search(setting.settingId, setting.label, setting.notes, setting.name);
-        const detached = model.config.detachedConnectionReceipt();
-        const retiredCurrent = model.config.currentConnectionNotice();
+        const detached = settledReceipt(model, model.config.detachedConnectionReceipt());
+        const retiredCurrent = settledReceipt(model, model.config.currentConnectionNotice());
         const detailName = activeConnection;
         const detail = detailName ? <ConnectionDetail key={detailName} model={model} {...(activeConnection === detailName && facts ? { facts } : {})} name={detailName} settings={settings}
           toolbar={<Button variant="ghost" buttonRef={backToConnections} onClick={() => { model.pendingSettingFocus.value = undefined; selectConnection(undefined); }}><Icon role="panel.back" size="small" />{t("panel.backToTab", { tab: title })}</Button>}
@@ -199,8 +199,8 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
               <Button variant="primary" buttonRef={addConnection} data-setting-id={add.settingId} onClick={() => { model.setup.beginAdd(); model.navigate({ view: "setup" }); }}>{t("setup.add")}</Button>
               <Button variant="ghost" buttonRef={shareConnection} data-setting-id={share.settingId} onClick={() => setShareOpen(true)}>{t("share.title")}</Button>
             </>} />}
-          {detached && detached.intent !== confirmation?.intent && <Notice><strong>{detached.intent.name}</strong>: {receiptLabel(model, detached)}</Notice>}
-          {retiredCurrent && retiredCurrent.intent !== confirmation?.intent && <Notice><strong>{retiredCurrent.intent.name}</strong>: {receiptLabel(model, retiredCurrent)}</Notice>}
+          {detached && detached.receipt.intent !== confirmation?.intent && <Notice><strong>{detached.receipt.intent.name}</strong>: {receiptLabel(model, detached)}</Notice>}
+          {retiredCurrent && retiredCurrent.receipt.intent !== confirmation?.intent && <Notice><strong>{retiredCurrent.receipt.intent.name}</strong>: {receiptLabel(model, retiredCurrent)}</Notice>}
           <div ref={connectionsHost}><ConfigPanel model={model}>{detail ?? (canEdit && facts && !model.config.read.value.error &&
             <TypedSection t={t} subject="settings-connections" spec={{ title, state: subjectState({ loaded: true, firstLoading: false, emptyAllowed: !connectionNames.length, readiness: "ready" }),
               rows: connectionNames.map((name): ListRowSpec => {

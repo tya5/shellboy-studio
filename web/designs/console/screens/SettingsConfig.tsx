@@ -3,7 +3,7 @@ import { AgentCommandEditor, AgentConnectionCheck, agentLaunchExplanation, type 
 import type { ComponentChildren } from "preact";
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { SUBJECT_READY, subjectState } from "../../../ui-core/src/accepted-page";
-import { isImeKeydown, CAPABILITY_CONFIG, formatRoute, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConnectionAdmission, type ConnectionIntent, type ConnectionReceipt, type MessageKey } from "../../../ui-core/src";
+import { isImeKeydown, CAPABILITY_CONFIG, formatRoute, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConnectionAdmission, type ConnectionIntent, type ConnectionReceipt, type SettledReceipt, type MessageKey } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Section } from "../system/section/Section";
 import { Field } from "../system/components/Field";
@@ -64,18 +64,24 @@ export function settingFeedbackSpec({ model, paths }: { model: AppModel; paths: 
     undo: saved?.undo.length && !errorText ? { run: () => void config.undoLast(), control: { state: config.fieldSaving.value ? running(t(ACTION_PENDING)) : READY } } : undefined };
 }
 
-export function receiptLabel(model: AppModel, receipt: ConnectionReceipt): string {
+/** A settled receipt's words. A settling receipt has none: its controls are `running` (Studio issue 629). */
+export function receiptLabel(model: AppModel, { outcome, receipt }: SettledReceipt): string {
   const t = model.t.value;
   if (receipt.validation) return t(receipt.validation === "json" ? "config.badJson" : receipt.validation === "number" ? "config.badNumber" : "config.badPlaceholder");
-  switch (model.config.connectionReceiptState(receipt)) {
+  switch (outcome) {
     case "expired": return t("config.targetExpired");
     case "written": return t("config.writtenNotVerified");
     case "notSent": return t("config.notSent");
     case "unconfirmed": return t("config.sentUnconfirmed");
     case "rejected": return receipt.error?.message ?? t("config.action.failed");
     case "confirmed": return t(receipt.intent.kind === "clear" ? "config.action.cleared" : "config.saved");
-    default: return t("activity.actionPending");
   }
+}
+
+/** The receipt when it has settled; a settling receipt draws nothing. */
+export function settledReceipt(model: AppModel, receipt: ConnectionReceipt | undefined): SettledReceipt | undefined {
+  const progress = receipt && model.config.receiptProgress(receipt);
+  return progress?.kind === "settled" ? progress : undefined;
 }
 
 function ConnectionSecretField({ model, intent, label, json, onClose }: { model: AppModel; intent: ConnectionIntent; label: string; json: boolean; onClose(): void }) {
@@ -87,10 +93,11 @@ function ConnectionSecretField({ model, intent, label, json, onClose }: { model:
   const receipt = intent.receipt.value;
   const expired = receipt?.state === "expired" || admission === "expired" && (!receipt || receipt.state === "notSent" || receipt.state === "queued");
   const busy = receipt !== undefined && receipt.state !== "notSent";
+  const settled = settledReceipt(model, receipt);
   useLayoutEffect(() => { if (expired) setRaw(""); }, [expired]);
   const submit = () => { if (raw && !expired) void config.submitConnectionAction(intent, { raw, kind: json ? "secret-json" : "secret" }, () => setRaw("")); };
   return <>{!expired && <Field ariaLabel={label} type="password" autoComplete="new-password" placeholder={json ? t("config.enterJson") : t("config.newValue")} value={raw} disabled={admission !== "ready" || busy} onInput={e => { submittedByEnter.current = false; setRaw(e.currentTarget.value); }} onKeyDown={e => { if (!isImeKeydown(e) && e.key === "Enter") { submittedByEnter.current = true; submit(); } }} onBlur={() => { if (!submittedByEnter.current) submit(); submittedByEnter.current = false; }} />}
-    {expired ? <Notice tone="wait">{t("config.targetExpired")}</Notice> : receipt ? <span role="status">{receiptLabel(model, receipt)}</span> : null}{(expired || busy) && <Button variant="ghost" onClick={onClose}>{t("common.close")}</Button>}</>;
+    {expired ? <Notice tone="wait">{t("config.targetExpired")}</Notice> : settled ? <span role="status">{receiptLabel(model, settled)}</span> : null}{(expired || busy) && <Button variant="ghost" onClick={onClose}>{t("common.close")}</Button>}</>;
 }
 
 function HiddenControl({ model, path, label, json, t, name }: { model: AppModel; path: readonly string[]; label: string; json: boolean; t: T; name: string }) {
@@ -112,16 +119,15 @@ function connectionEditor(model: AppModel, path: readonly string[], spec: typeof
   const remove = () => { const intent = open(); if (intent) void config.submitConnectionAction(intent); };
   const receipt = config.settingsReceipt.value;
   const shown = receipt && receipt.intent.kind !== "check" && fieldOf(receipt.intent.path) === field && config.connectionReceiptBelongs(receipt) ? receipt : undefined;
-  const state = shown && config.connectionReceiptState(shown);
-  const undo = shown?.undo && state === "confirmed" ? shown : undefined;
-  // While the write runs the row's controls are running; only its outcome is a line (Studio issue 629).
-  const outcome = shown && state !== "queued" && state !== "sent" && state !== "readback" ? shown : undefined;
+  // While the write settles the row's controls are running; only its outcome is a line (Studio issue 629).
+  const outcome = settledReceipt(model, shown);
+  const undo = shown?.undo && outcome?.outcome === "confirmed" ? shown : undefined;
   const issue = config.fieldError.value;
   return {
     editor: spec.kind === "bool" ? { kind: "config-boolean", current: typeof current === "boolean" ? current : undefined, control: own, change: on => save(String(on)), inherit: "inherit" in spec ? remove : undefined }
       : spec.kind === "choice" ? { kind: "config-choice", current: typeof current === "string" ? current : undefined, choices: spec.options, control: own, change: save }
       : { kind: "connection-input", numeric: spec.kind === "int", describedBy, saved: current == null ? "" : showConfigValue(current), disabled,
-        rejection: shown?.state === "rejected" || shown?.state === "expired" ? { field, reason: receiptLabel(model, shown) } : issue?.field === field ? issue : undefined,
+        rejection: outcome?.outcome === "rejected" || outcome?.outcome === "expired" ? { field, reason: receiptLabel(model, outcome) } : issue?.field === field ? issue : undefined,
         begin: () => {
           const intent = open();
           if (!intent) return undefined;
@@ -187,8 +193,8 @@ export function ConnectionDetail({ model, facts, name, settings, onConfirm, tool
   const values = facts?.file.values ?? facts?.loaded.values;
   if (facts && valueAt(values, ["connections", name, "kind"]) === "agent") {
     const save = model.config.settingsReceipt.value;
-    const saveFeedback = save?.intent.kind === "agent-save" && save.intent.name === name && model.config.connectionReceiptBelongs(save)
-      ? <Notice tone={save.state === "rejected" || save.state === "unconfirmed" ? "bad" : undefined}>{receiptLabel(model, save)}</Notice> : undefined;
+    const saved = save?.intent.kind === "agent-save" && save.intent.name === name && model.config.connectionReceiptBelongs(save) ? settledReceipt(model, save) : undefined;
+    const saveFeedback = saved ? <Notice tone={saved.outcome === "rejected" || saved.outcome === "unconfirmed" ? "bad" : undefined}>{receiptLabel(model, saved)}</Notice> : undefined;
     const hash = facts.file.contentHash;
     const { check, reply } = model.config.agentReceipts(name);
     const receipt = check?.agentCheck;
@@ -208,8 +214,8 @@ export function ConnectionDetail({ model, facts, name, settings, onConfirm, tool
       ] }} />
       <AgentCommandEditor model={model} name={name} accepted={command} hash={hash} feedback={saveFeedback} />
       <AgentConnectionCheck t={t} state={state} reply={replyState}
-        checkFeedback={check?.state === "expired" ? <Notice tone="wait">{receiptLabel(model, check)}</Notice> : undefined}
-        replyFeedback={reply?.state === "expired" ? <Notice tone="wait">{receiptLabel(model, reply)}</Notice> : undefined}
+        checkFeedback={expiredFeedback(model, check)}
+        replyFeedback={expiredFeedback(model, reply)}
         disabled={model.config.connectionAdmission(name, "agent-check") !== "ready"} onCheck={() => void model.config.checkAgent(name)} onTryReply={() => void model.config.tryAgentReply(name)} />
     </>;
   }
@@ -297,6 +303,11 @@ function ConnectionDetailRows({ model, name, facts, rows, secrets, toolbar, onCo
   </>;
 }
 
+function expiredFeedback(model: AppModel, receipt: ConnectionReceipt | undefined) {
+  const settled = settledReceipt(model, receipt);
+  return settled?.outcome === "expired" ? <Notice tone="wait">{receiptLabel(model, settled)}</Notice> : undefined;
+}
+
 /** The opening intent owns the confirmation, independently of the selected row. */
 export function ConnectionActionSurface({ model, intent, opener, onClose, getSurvivingFocusTarget }: ConnectionConfirmation & { model: AppModel; onClose: () => void; getSurvivingFocusTarget: () => HTMLElement | null }) {
   const t = model.t.value;
@@ -317,9 +328,12 @@ export function ConnectionActionSurface({ model, intent, opener, onClose, getSur
   const submit = () => void model.config.submitConnectionAction(intent);
   const action = clear ? <Button buttonRef={confirm} hidden={retired} variant="ghost" {...actionControl} reasonSlot onClick={submit}>{t("config.confirmClear")}</Button>
     : <Button buttonRef={confirm} hidden={retired} variant="stop-confirm" {...actionControl} reasonSlot onClick={submit}>{t("config.removeConnection")}</Button>;
-  const feedback = <Notice tone={phase === "expired" ? "wait" : receipt?.state === "rejected" || receipt?.state === "unconfirmed" ? "bad" : undefined}>
+  // A settling receipt keeps the standing words until its outcome replaces them (Studio issue 629).
+  const settled = settledReceipt(model, receipt);
+  const outcome = settled && (phase !== "expired" || settled.outcome !== "notSent" && settled.outcome !== "expired") ? settled : undefined;
+  const feedback = <Notice tone={phase === "expired" ? "wait" : outcome?.outcome === "rejected" || outcome?.outcome === "unconfirmed" ? "bad" : undefined}>
     {phase === "expired" && t("config.targetExpired")}
-    {receipt && (phase !== "expired" || receipt.state !== "queued" && receipt.state !== "notSent" && receipt.state !== "expired") ? receiptLabel(model, receipt)
+    {outcome ? receiptLabel(model, outcome)
       : phase !== "expired" ? t(clear ? "config.clearKeyWarning" : "config.removeConnectionBody", { name: intent.name }) : null}
   </Notice>;
   if (clear) return <div role="region" aria-label={`${t("config.clearKey")}: ${intent.name}`} class="stack">
