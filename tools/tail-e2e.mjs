@@ -29,6 +29,20 @@ const savedItems = new Map();
 const MIXED_TEXT = 'e2e mixed ' + Array.from({ length: 3500 }, (_, i) => `m${String(i).padStart(5, '0')}`).join(' ') + ' MIXED_END';
 const bodyReads = new Set();
 let historyReadCount = 0;
+// What can move the Thread's History, and every history.window the page sent for it, in the order seen (Studio #639).
+// Printed only when covered adoption sent a read, so the next hit names its path.
+const historyJournal = [];
+let journalSeq = 0;
+function journal(entry) {
+  historyJournal.push({ n: ++journalSeq, at: performance.now(), ...entry });
+  if (historyJournal.length > 1024) historyJournal.shift();
+}
+function printJournal(mark) {
+  // One write: separate asynchronous writes to stderr may land out of order.
+  diagnostic([`History journal for ${thread} (+ms from the release; release after entry ${mark.n}):`,
+    ...historyJournal.filter(entry => entry.n > mark.n - 16).map(({ n, at, ...entry }) =>
+      `  ${String(n).padStart(4)} ${n <= mark.n ? 'before' : 'after '} ${String(Math.round(at - mark.at)).padStart(6)}ms ${JSON.stringify(entry)}`)].join('\n'));
+}
 let tailCut;
 let savedReceipt;
 let documentLoader;
@@ -117,6 +131,33 @@ const browser = launchChrome(chromeBin, profile, response => {
     if (response.method === 'Network.webSocketFrameSent' && message.t === 'call' && message.command === 'history.window' && message.args?.thread_id === thread) {
       historyCalls.add(key);
       historyReadCount++;
+      journal({ sent: 'history.window', id: message.id, args: message.args });
+    }
+    if (response.method === 'Network.webSocketFrameReceived' && thread) {
+      if (message.t === 'result' && historyCalls.has(key)) {
+        const cut = message.response?.ok ? message.response.result : undefined;
+        journal({ result: message.id, ok: !!cut, ...(cut ? { revision: cut.revision, total: cut.total, fenced: !!cut.change_cursor,
+          last: cut.items?.at(-1)?.node_id, placement: cut.placement && { read_sequence: cut.placement.read_sequence,
+            outstanding_inputs: cut.placement.outstanding_inputs, live: cut.placement.live, terminal: cut.placement.terminal } }
+          : { error: message.response?.error?.code ?? message.error?.code }) });
+      } else if (message.t === 'changed' && message.thread_ids?.includes(thread)) {
+        journal({ changed: {
+          unchanged: message.history_unchanged?.includes(thread) ?? false,
+          images: (message.history ?? []).filter(offer => offer.thread_id === thread).map(({ seq, history: image }) => ({ seq,
+            base_revision: image?.base_revision, revision: image?.revision, total: image?.total,
+            predecessor: image?.predecessor_node_id, node: image?.row?.node_id, kind: image?.row?.kind })),
+          ends: (message.history_ends ?? []).filter(end => end.thread_id === thread)
+            .map(({ seq, attempt_id, reply_id, outcome }) => ({ seq, attempt_id, reply_id, outcome })),
+          ...(message.retention_changed && { retention_changed: true }), ...(message.index_changed && { index_changed: true }),
+        } });
+      } else if (message.t === 'live' && message.thread_id === thread) {
+        const { attempt_id, reply_id, position, position_superseded, input_through_node_id, input_operation_id, gap, deltas } = message;
+        journal({ live: { attempt_id, reply_id, position, position_superseded, input_through_node_id, input_operation_id, gap,
+          deltas: deltas?.length ?? 0, end: deltas?.length ? Math.max(...deltas.map(delta => delta.offset + (delta.text?.length ?? 0))) : undefined } });
+      } else if ((message.t === 'attempt_end' || message.t === 'live_end') && message.thread_id === thread) {
+        const { t: kind, attempt_id, reply_id, outcome, seq } = message;
+        journal({ [kind]: { attempt_id, reply_id, outcome, seq } });
+      }
     }
     const record = (path, source) => {
       const receipt = savedReceipt;
@@ -568,6 +609,7 @@ try {
       await capture('01-commentary-writing');
     }
     const readsBeforeRelease = historyReadCount;
+    const releaseMark = { n: journalSeq, at: performance.now() };
     if (scenario !== 'idle') {
       enter(`${scenario}: release held completion`);
       await fixture(`/release/${scenario}`, 'POST');
@@ -645,6 +687,7 @@ try {
     const { view: live, slots: liveSlots } = await published();
     if (scenario === 'stream' && !toolPreviewRepro) {
       assert.equal(saved.source, 'image', 'the held send must adopt from the committed History image');
+      if (historyReadCount !== readsBeforeRelease) printJournal(releaseMark);
       assert.equal(historyReadCount, readsBeforeRelease, 'covered adoption must not send a History window request');
     }
     enter(`${scenario}: reload and render the same saved nodes`);
