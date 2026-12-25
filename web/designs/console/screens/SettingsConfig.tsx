@@ -317,6 +317,8 @@ export function ConnectionActionSurface({ model, intent, opener, onClose, getSur
   const admission = model.config.connectionAdmission(intent.name, intent.kind, intent);
   const confirm = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const shown = useRef(true);
+  useLayoutEffect(() => () => { shown.current = false; }, []);
   const retired = phase === "expired" || phase === "settled";
   const focusReturn = () => visibleFocusTarget(opener) ?? getSurvivingFocusTarget();
   const close = () => { model.config.closeConnectionAction(intent); onClose(); };
@@ -336,13 +338,24 @@ export function ConnectionActionSurface({ model, intent, opener, onClose, getSur
     {outcome ? receiptLabel(model, outcome)
       : phase !== "expired" ? t(clear ? "config.clearKeyWarning" : "config.removeConnectionBody", { name: intent.name }) : null}
   </Notice>;
+  // Closing the sheet does not stop a sent removal: a failure that arrives once the sheet is gone goes to the band in the
+  // sheet's own words (Studio 635). The claim at press supersedes older results there.
+  const removeConnection = () => {
+    const claim = model.bandFeedback.peek().claim();
+    void model.config.submitConnectionAction(intent).then(() => {
+      const settled = settledReceipt(model, intent.receipt.peek());
+      if (shown.current || (settled?.outcome !== "rejected" && settled?.outcome !== "unconfirmed")) return;
+      const title = model.t.peek()(settled.outcome === "unconfirmed" ? "config.connectionRemovalUnconfirmed" : "config.connectionNotRemoved", { name: intent.name });
+      claim.settle(`${title}: ${receiptLabel(model, settled)}`);
+    });
+  };
   if (clear) return <div role="region" aria-label={`${t("config.clearKey")}: ${intent.name}`} class="stack">
     <strong>{t("config.clearKey")}: {intent.name}</strong>{feedback}{action}
     <Button buttonRef={closeButton} variant="ghost" onClick={() => { focusReturn()?.focus(); close(); }}>{t("common.close")}</Button>
   </div>;
   return <WorkSheet open role="alertdialog" dismissOnOutside={false} committedReturn
     close={{ label: t(phase === "open" ? "core.cancel" : "common.close"), placement: "compact-footer", focus: "initial" }}
-    title={t(receipt?.state === "unconfirmed" ? "config.connectionRemovalUnconfirmed" : receipt?.state === "rejected" ? "config.connectionNotRemoved" : "config.confirmRemoveConnection", { name: intent.name })} onClose={close} getReturnFocusTarget={focusReturn} confirmation={{ label: t("config.removeConnection"), visible: !retired, state: actionControl.reason ? HELD : actionControl.state, activate: () => { void model.config.submitConnectionAction(intent); } }}>
+    title={t(receipt?.state === "unconfirmed" ? "config.connectionRemovalUnconfirmed" : receipt?.state === "rejected" ? "config.connectionNotRemoved" : "config.confirmRemoveConnection", { name: intent.name })} onClose={close} getReturnFocusTarget={focusReturn} confirmation={{ label: t("config.removeConnection"), visible: !retired, state: actionControl.reason ? HELD : actionControl.state, activate: removeConnection }}>
     {feedback}
   </WorkSheet>;
 }

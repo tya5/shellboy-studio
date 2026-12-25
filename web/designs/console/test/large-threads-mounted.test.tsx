@@ -80,7 +80,7 @@ it("separates export receipts and opens an independent Delete review", async () 
     actions.reviewSelectedDelete(session, true);
     return true;
   } }, renderDelete: (row, close, returnFocus) => <ThreadDeleteDialog model={model} actions={actions}
-    target={{ threadIds: [row.thread_id], session: actions.selection.value.session, titleOf: () => row.title }}
+    target={{ threadIds: [row.thread_id], session: actions.selection.value.session, titleOf: () => row.title, closedFailure: () => { throw new Error("no closed failure"); } }}
     getReturnFocusTarget={returnFocus} onClose={close} /> });
   try {
     view.paint();

@@ -966,13 +966,16 @@ export class ThreadActions {
     this.scope.admit(() => { if (this.move.peek() === expected) { this.moveOpener = null; this.move.value = { kind: "idle" }; } });
   }
 
-  async confirmMove(expected: MoveState): Promise<void> {
+  /** `closed` receives a failure that arrives after the picker closed: closing hid the move, not stopped it (Studio 635). */
+  async confirmMove(expected: MoveState, closed: (error: OpError) => void): Promise<void> {
     const m = this.move.peek();
     if (m !== expected || m.kind !== "preview") return;
     const attempt: MoveState = { kind: "moving", threadId: m.threadId, parent: m.parent };
     await this.run(ops => { this.move.value = attempt; return ops.threadSetParent(m.threadId, m.parent); }, out => {
-      // Closing dismisses this result without undoing the owner operation.
-      if (this.move.peek() !== attempt) return;
+      if (this.move.peek() !== attempt) {
+        if (!out.ok) closed(out.error);
+        return;
+      }
       if (!out.ok) {
         this.move.value = { kind: "refused", threadId: m.threadId, parent: m.parent, message: out.error.message };
         return;
@@ -1028,7 +1031,9 @@ export class ThreadActions {
     this.tagDraft.value = { ...draft, add: draft.add.filter((t) => t !== tag), remove };
   }
 
-  async applyTags(draftId: number): Promise<void> {
+  /** A result belongs to the draft that sent it. `closed` receives its failure when that draft is no longer the open one
+   *  (another Thread's draft, or closed); the same draft still keeps it for a reopen (Studio 635). */
+  async applyTags(draftId: number, closed: (error: OpError) => void): Promise<void> {
     const draft = this.editableTags(draftId);
     const id = draft?.target;
     if (!draft || !id || (draft.add.length === 0 && draft.remove.size === 0)) return;
@@ -1038,6 +1043,7 @@ export class ThreadActions {
       return ops.threadTag({ thread_ids: [id], ...(draft.add.length > 0 && { add: draft.add }), ...(remove.length > 0 && { remove }) });
     }, out => {
       const current = this.tagDraft.peek();
+      if (!out.ok && !(current.id === draft.id && current.open)) closed(out.error);
       if (current.id !== draft.id) return;
       if (!out.ok) {
         this.tagDraft.value = { ...current, action: { kind: "failed", limit: out.error.kind === "owner" && out.error.code === "input_limit", message: out.error.message } };

@@ -18,7 +18,7 @@ function focusAt(node: HTMLElement) {
   return new Promise<void>(resolve => node.addEventListener("focus", () => resolve(), { once: true }));
 }
 
-it.each(["refused", "error", "lost receipt", "removed", "close while pending", "escape while pending"] as const)("unsets only the confirmed connection and honors the owner result: %s", async (outcome) => {
+it.each(["refused", "error", "lost receipt", "removed", "close while pending", "escape while pending", "refused after close"] as const)("unsets only the confirmed connection and honors the owner result: %s", async (outcome) => {
   const name = "my.proxy";
   let removed = false;
   const hint = () => ({ t: "changed" as const, thread_ids: [], list: false, config_changed: true });
@@ -63,7 +63,7 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
     const survivingControl = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === tr("panel.backToTab", { tab: tr("set.section.connections") }));
     expect(survivingControl).toBeDefined();
 
-    if (outcome === "close while pending" || outcome === "escape while pending") {
+    if (outcome === "close while pending" || outcome === "escape while pending" || outcome === "refused after close") {
       expect(button(opened!, "config.removeConnection")?.getAttribute("aria-disabled")).toBe("true");
       expect(button(opened!, "config.removeConnection")?.getAttribute("aria-busy")).toBe("true");
       const close = button(opened!, "common.close")!;
@@ -77,8 +77,14 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
       expect(dialog()).toBeNull();
       expect(document.activeElement).toBe(trigger);
       const settled = signalArrival(() => !model.config.fieldSaving.value ? true : undefined);
-      t.ok(write.id, { written: true });
+      // A failure after close shows in the band in the sheet's own words (Studio 635).
+      const band = () => root.querySelector("footer.status [data-band-notice]")?.textContent ?? "";
+      const shown = domPublication(root, () => band().includes(`${tr("config.connectionNotRemoved")}: Cannot remove the default or embedding connection`));
+      if (outcome === "refused after close") t.ownerError(write.id, "config_invalid", "Cannot remove the default or embedding connection", { written: false });
+      else t.ok(write.id, { written: true });
       await settled.promise;
+      if (outcome === "refused after close") await shown.promise;
+      else expect(band()).toBe("");
       expect(dialog()).toBeNull();
       expect(document.activeElement).toBe(trigger);
     } else {

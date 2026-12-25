@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { ThreadTrimPreview } from "../../../data/src";
-import type { TrimConfirmation, TrimExportView } from "../../../ui-core/src/thread-trim";
+import type { TrimConfirmation, TrimExportView, TrimExtractionState, TrimReviewState } from "../../../ui-core/src/thread-trim";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
@@ -139,6 +139,36 @@ it.each(["saved", "handedOff", "cancelled", "failed", "retired"] as const)("rend
         outcome === "saved" ? saved : outcome === "handedOff" ? handedOff : undefined);
       act(() => trim.click());
       expect(confirm).toHaveBeenCalledWith(preview);
+    }
+  } finally {
+    act(() => render(null, host));
+    host.remove();
+  }
+});
+
+it("closes while its action runs; the close control says Close once a sent Trim or Ask runs (Studio 635)", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const close = vi.fn();
+  const paint = (state: TrimReviewState, ask?: TrimExtractionState) => act(() => render(<OverlayHost>
+    <ThreadTrimSheet t={t} state={state} ask={ask} exportView={{ available: true }} confirmation={{ kind: "confirming" }}
+      extracting={false} onClose={close} getReturnFocusTarget={() => null} onPreview={() => {}} onConfirm={() => {}} onExport={() => {}} />
+  </OverlayHost>, host));
+  const closeControl = () => host.querySelector<HTMLButtonElement>("dialog[open] .work-sheet-actions button")!;
+  try {
+    const cases: [TrimReviewState, TrimExtractionState | undefined, string][] = [
+      [{ kind: "confirming", sent: false }, undefined, t("thread.deleteCancel")],
+      [{ kind: "confirming", sent: true }, undefined, t("common.close")],
+      [{ kind: "idle" }, { kind: "sending", sent: false }, t("thread.deleteCancel")],
+      [{ kind: "idle" }, { kind: "sending", sent: true }, t("common.close")],
+      [{ kind: "idle" }, { kind: "awaiting", id: "ask" }, t("common.close")],
+    ];
+    for (const [state, ask, label] of cases) {
+      paint(state, ask);
+      expect(buttonAccessibleName(closeControl())).toBe(label);
+      expect(closeControl().getAttribute("aria-disabled")).toBeNull();
+      close.mockClear();
+      act(() => closeControl().click());
+      expect(close).toHaveBeenCalledOnce();
     }
   } finally {
     act(() => render(null, host));

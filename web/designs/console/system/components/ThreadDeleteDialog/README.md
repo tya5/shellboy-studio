@@ -31,8 +31,10 @@ Dialog pattern.
 
 Styles: style.css in this directory
 
-For a selected set (#36), the sheet retains focus while a single atomic request
-is pending. It re-reads the exact set when its selection or saved owner targets
+For a selected set (#36), one atomic request is sent; while it runs the close control reads
+Close and still closes the sheet (#635). A failure that arrives once the sheet closed goes to
+its target's owner (the band for the sidebar selection, the Large Threads review's error there),
+and an accepted delete still removes its rows. It re-reads the exact set when its selection or saved owner targets
 change and never commits a refreshed preview automatically. It displays the
 requested IDs, per-target blockers and scheduled stops. Cancel returns focus
 to the selection bar Delete control or the sidebar heading if it is gone.

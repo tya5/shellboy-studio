@@ -35,9 +35,12 @@ export function ThreadMovePicker({ model, actions: org, opener, fallback }: { mo
       <p class="muted caption">{t("org.previewNote")}</p>
       {move.kind === "refused" ? <Notice tone="bad">{t("org.moveRefused", { message: move.message })}</Notice> : null}
     </>,
-    actions: move.kind === "moved" || move.kind === "refused" ? undefined : <Button variant="primary" state={move.kind === "moving" ? running(t("activity.actionPending")) : undefined} onClick={() => void org.confirmMove(move)}>{t("org.confirmMove")}</Button>,
+    actions: move.kind === "moved" || move.kind === "refused" ? undefined : <Button variant="primary" state={move.kind === "moving" ? running(t("activity.actionPending")) : undefined} onClick={() => {
+      const claim = model.bandFeedback.peek().claim();
+      void org.confirmMove(move, error => claim.settle(model.t.peek()("org.moveRefused", { message: error.message })));
+    }}>{t("org.confirmMove")}</Button>,
   };
-  return <Picker title={t("org.moveTitle", { title })} cancelLabel={t(move.kind === "moved" ? "common.close" : "thread.deleteCancel")}
+  return <Picker title={t("org.moveTitle", { title })} cancelLabel={t(move.kind === "moved" || move.kind === "moving" ? "common.close" : "thread.deleteCancel")}
     chooseLabel={t("picker.choose")} chooseDisabled={parent === undefined || (move.kind === "picking" && parent !== "" && parent === move.parentId)}
     onClose={() => org.cancelMove(move)} onChoose={() => { if (move.kind === "picking" && parent !== undefined && (parent === "" || parent !== move.parentId)) org.previewMove(move, parent); }}
     returnFocus={() => opener() ?? fallback()} preview={preview} committedReturn

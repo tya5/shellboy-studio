@@ -9,7 +9,7 @@ import { Section } from "../system/section/Section";
 import type { ListRowSpec } from "../system/section/spec";
 import { countFact } from "../system/components/StableValue";
 import { WorkSheet } from "../system/components/WorkSheet";
-import { ACTION_PENDING, running } from "../system/connection-status";
+import { ACTION_PENDING, running, UNAVAILABLE } from "../system/connection-status";
 export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
   view: { state: StudioStorageState; totals?: StudioStorageTotals | null; t: Translate };
   heading?: Ref<HTMLHeadingElement>;
@@ -18,7 +18,9 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
 }) {
   const { state, totals, t } = view;
   const { feedback, selection, failure } = state;
-  const pending = !!state.deletion;
+  // Only this sheet's own delete runs in it; a delete sent from an earlier sheet holds its button (Studio 635).
+  const pending = !!selection && state.deletion?.selection === selection;
+  const sheetAction = pending ? running(t(ACTION_PENDING)) : state.deletion ? UNAVAILABLE : undefined;
   const amount = (total: Total) => t("studioStorage.amount", { count: total.count, size: formatBytes(total.bytes) });
   const rows = studioStorageGroups.map((group): ListRowSpec => {
     const total = totals?.[group];
@@ -32,15 +34,15 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
     };
   });
   return <>
-  {feedback && <Notice tone="bad" actions={<Button variant="retry" onClick={() => onIntent({ type: "list" })}>{t("studioStorage.retry")}</Button>}>{feedback}</Notice>}
+  {feedback && <Notice tone="bad" title={feedback.title && t(feedback.title)} actions={<Button variant="retry" onClick={() => onIntent({ type: "list" })}>{t("studioStorage.retry")}</Button>}>{feedback.reason}</Notice>}
   <Section t={t} subject="studio-storage" spec={{ title: t("studioStorage.title"), headingRef: heading, state: "ready", rows }} />
   {selection && <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false}
     title={failure ? t(failure.title) : t("studioStorage.confirm", { group: t(`studioStorage.${selection.group}`) })}
-    close={{ label: t(failure ? "common.close" : "core.cancel"), placement: "compact-footer", focus: { transition: failure ? "failure" : "confirm" } }}
+    close={{ label: t(failure || pending ? "common.close" : "core.cancel"), placement: "compact-footer", focus: { transition: failure ? "failure" : "confirm" } }}
     onClose={() => onIntent({ type: "close" })} getReturnFocusTarget={() => returnFocus(selection.group)}
     footerActions={failure
-      ? <Button variant="retry" state={pending ? running(t(ACTION_PENDING)) : undefined} onClick={() => onIntent({ type: "delete" })}>{t("studioStorage.retry")}</Button>
-      : <Button variant="stop-confirm" state={pending ? running(t(ACTION_PENDING)) : undefined} onClick={() => onIntent({ type: "delete" })}>{t("studioStorage.delete")}</Button>}>
+      ? <Button variant="retry" state={sheetAction} onClick={() => onIntent({ type: "delete" })}>{t("studioStorage.retry")}</Button>
+      : <Button variant="stop-confirm" state={sheetAction} onClick={() => onIntent({ type: "delete" })}>{t("studioStorage.delete")}</Button>}>
     {failure ? <Notice tone="bad">{failure.reason}</Notice> : <p>{t("studioStorage.confirmBody", { amount: amount(selection.total) })}</p>}
   </WorkSheet>}</>;
 }

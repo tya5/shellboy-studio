@@ -14,6 +14,7 @@ const cut = (marker: string): ThreadTrimPreview => ({
   threadId: "thread", marker, sourceIds: ["original"], timeSpan: null, logicalBytes: 1,
   summaries: 1, spills: 0, protectedSources: 0, sharedSummaries: 0, sharedSpills: 0, spillRetrievalLost: false,
 });
+const unexpectedClosed = (): never => { throw new Error("a failure after close was published"); };
 const source: GuideSource = { name: "notes", path: "/project/notes", readOnly: false };
 
 function deferred<T>() {
@@ -54,14 +55,14 @@ it.each(["answered", "failed"] as const)("qualifies the exact marker after a del
   held.settle({ ok: true, source: trimSource, value: retired });
   await inflight;
   expect(review.view.value.kind).toBe("stale");
-  await review.confirm(retired);
+  await review.confirm(retired, unexpectedClosed);
   const before = cut("before-ask");
   next = Promise.resolve({ ok: true, source: trimSource, value: before });
   await review.preview();
   await review.extract(before, source, () => true);
   expect(bound).toBe("ask-id");
   expect(review.askView.value?.kind).toBe("awaiting");
-  await review.confirm(before);
+  await review.confirm(before, unexpectedClosed);
   expect(commits).toHaveLength(0);
   observed!(kind === "answered" ? { kind, text: "response", partial: true }
     : { kind, error: { kind: "invalid_response", message: "fixture refusal" } });
@@ -69,8 +70,8 @@ it.each(["answered", "failed"] as const)("qualifies the exact marker after a del
   const fresh = cut("fresh");
   next = Promise.resolve({ ok: true, source: trimSource, value: fresh });
   await review.preview();
-  await review.confirm(before);
-  await review.confirm(fresh);
+  await review.confirm(before, unexpectedClosed);
+  await review.confirm(fresh, unexpectedClosed);
   expect(commits).toEqual(["fresh"]);
   expect(review.view.value.kind).toBe("queued");
   review.retire();
@@ -144,7 +145,7 @@ it.each(["saved", "handedOff", "cancelled", "failed", "retired"] as const)("owns
   const exportDone = review.export();
   const abort = await called.result;
   expect(review.confirmation).toEqual({ kind: "exportPending", preview: before });
-  await review.confirm(before);
+  await review.confirm(before, unexpectedClosed);
   expect(commits).toEqual([]);
   if (outcome === "retired") {
     owner.value = connected("replacement");
@@ -153,7 +154,7 @@ it.each(["saved", "handedOff", "cancelled", "failed", "retired"] as const)("owns
     held.settle("saved");
     await exportDone;
     expect(review.exportView).toEqual({ available: true, kind: undefined });
-    await review.confirm(before);
+    await review.confirm(before, unexpectedClosed);
     expect(commits).toEqual([]);
     preview = fresh;
     await review.preview();
@@ -164,7 +165,7 @@ it.each(["saved", "handedOff", "cancelled", "failed", "retired"] as const)("owns
   }
   expect(commits).toEqual([]);
   expect(review.confirmation).toEqual({ kind: "ready", preview });
-  await review.confirm(preview);
+  await review.confirm(preview, unexpectedClosed);
   expect(commits).toEqual([preview]);
   review.retire();
 });
@@ -190,7 +191,7 @@ it.each([true, false])("settles a sent Trim after a same-instance epoch roll (ac
   review.observeOwner({ owner } as unknown as ScreenData);
   try {
     await review.preview();
-    const confirming = review.confirm(preview);
+    const confirming = review.confirm(preview, unexpectedClosed);
     await sent.result;
     owner.value = connected("replacement");
     expect(review.confirmation.kind).toBe("confirming");
@@ -230,7 +231,7 @@ it("retires an unsent Trim on epoch roll without overwriting the fresh review", 
   review.observeOwner({ owner } as unknown as ScreenData);
   try {
     await review.preview();
-    const confirming = review.confirm(before);
+    const confirming = review.confirm(before, unexpectedClosed);
     await entered.result;
     expect(review.confirmation.kind).toBe("confirming");
     owner.value = connected("replacement");
@@ -245,4 +246,37 @@ it("retires an unsent Trim on epoch roll without overwriting the fresh review", 
   } finally {
     review.retire();
   }
+});
+
+it.each([true, false])("a closed sheet hands a sent Trim's failure to its owner, and never sends an unsent one (Studio 635): sent %s", async sentBeforeClose => {
+  const release = deferred<void>();
+  const entered = deferred<void>();
+  const failure = { kind: "owner", code: "conflict", message: "fixture prune refusal" } as const;
+  const sends: string[] = [];
+  const closed: string[] = [];
+  const review = new ThreadTrimReview({
+    async previewThreadTrim() { return { ok: true, source: trimSource, value: cut("reviewed") }; },
+    async askThread() { throw new Error("Unexpected Ask"); },
+    async confirmThreadTrim(preview, dispatch) {
+      if (sentBeforeClose) { sends.push(preview.marker); dispatch.onSent(); }
+      entered.settle(undefined);
+      await release.result;
+      if (!sentBeforeClose) {
+        if (!dispatch.canSend()) return { ok: false, error: { kind: "cancelled", message: "fixture pre-send cancellation" } };
+        sends.push(preview.marker);
+      }
+      return { ok: false, error: failure };
+    },
+  }, "core", { owner: { endpoint: "test" }, threadId: "thread" }, () => true, () => () => {});
+  await review.preview();
+  const ready = review.view.value;
+  if (ready.kind !== "ready") throw new Error("no preview");
+  const confirming = review.confirm(ready.preview, error => closed.push(error.message));
+  await entered.result;
+  expect(review.view.value).toEqual({ kind: "confirming", sent: sentBeforeClose });
+  review.retire();
+  release.settle(undefined);
+  await confirming;
+  expect(sends).toEqual(sentBeforeClose ? ["reviewed"] : []);
+  expect(closed).toEqual(sentBeforeClose ? ["fixture prune refusal"] : []);
 });

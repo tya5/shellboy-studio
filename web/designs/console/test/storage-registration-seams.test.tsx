@@ -72,7 +72,7 @@ it.each<{ outcome: string; reply: CallReply }>([
     click(opener);
     click(findButton(sheet(host), t("studioStorage.delete")));
     expect(studioStorage).toHaveBeenCalledWith({ action: "delete", group: "rescue" });
-    click(findButton(sheet(host), t("core.cancel")));
+    click(findButton(sheet(host), t("common.close")));
     expect(sheet(host)).toBeNull();
     click(findButton(host, t("studioStorage.deleteGroup", { group: t("studioStorage.logs") })));
     click(findButton(sheet(host), t("studioStorage.delete")));

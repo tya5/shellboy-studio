@@ -1,7 +1,7 @@
 import { CountPhrase, countFact } from "../system/components/StableValue";
 import type { ComponentChildren } from "preact";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { formatBytes, type AppModel } from "../../../ui-core/src";
+import { errorMessage, formatBytes, type AppModel } from "../../../ui-core/src";
 import type { GuideSource, ThreadTrimPreview } from "../../../data/src";
 import { guideDestinationKey, writableGuideDestination } from "../../../ui-core/src/guide-sources";
 import type { Translate } from "../../../ui-core/src/i18n";
@@ -36,7 +36,11 @@ export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusT
   const state = review.view.value;
   return <ThreadTrimSheet t={model.t.value} locale={model.lang.value} state={state} ask={review.askView.value} exportView={review.exportView}
     confirmation={review.confirmation} extracting={extracting} onClose={onClose} getReturnFocusTarget={getReturnFocusTarget}
-    onConfirm={preview => void review.confirm(preview)} onExport={() => void review.export()} onPreview={() => void review.preview()}
+    onConfirm={preview => {
+      // A failure after the sheet closed goes to the band (Studio 635); the claim at press supersedes older results there.
+      const claim = model.bandFeedback.peek().claim();
+      void review.confirm(preview, error => claim.settle(model.t.peek()("action.failed", { action: model.t.peek()("thread.trim"), message: errorMessage(error) })));
+    }} onExport={() => void review.export()} onPreview={() => void review.preview()}
     extraction={<TrimExtraction model={model} instance={instance} review={review}
       preview={state.kind === "ready" ? state.preview : undefined} open={extracting} setOpen={setExtracting} />} />;
 }
@@ -51,10 +55,11 @@ export function ThreadTrimSheet({ t, locale, state, ask, exportView, confirmatio
   const description = useId();
   const { kind: exportResult, available: exportAvailable } = exportView;
   const askBusy = ask?.kind === "sending" || ask?.kind === "awaiting";
-  const busy = state.kind === "confirming" || ask?.kind === "sending";
+  // Closing always closes; it says Cancel only while it stops the work (nothing sent yet, or an export), Close once a sent Trim or Ask runs (Studio 635).
+  const sentRunning = (state.kind === "confirming" && state.sent) || ask?.kind === "awaiting" || (ask?.kind === "sending" && ask.sent);
   return <WorkSheet open committedReturn role="alertdialog" title={t("thread.trim")} dismissOnOutside={false} describedBy={description}
-    close={{ label: t("thread.deleteCancel"), placement: "compact-footer", focus: "initial" }}
-    onClose={() => { if (!busy) onClose(); }} getReturnFocusTarget={getReturnFocusTarget}
+    close={{ label: t(sentRunning ? "common.close" : "thread.deleteCancel"), placement: "compact-footer", focus: "initial" }}
+    onClose={onClose} getReturnFocusTarget={getReturnFocusTarget}
     confirmation={{ label: t("thread.trimConfirm"), visible: confirmation.kind === "confirming" || (!extracting && confirmation.kind !== "hidden"),
       state: confirmation.kind === "confirming" || confirmation.kind === "exportPending" ? running(t(ACTION_PENDING)) : undefined,
       activate: () => { if (confirmation.kind === "ready" && !extracting) onConfirm(confirmation.preview); } }}>

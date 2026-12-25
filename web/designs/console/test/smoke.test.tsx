@@ -152,7 +152,7 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
     for (const reopen of [false, true]) {
       await pick("Review query path");
       button("Move", alerts());
-      button("Cancel", alerts());
+      button("Close", alerts());
       if (reopen) openPicker();
       await act(async () => settle(t, db));
       expect(alerts()?.querySelector('[role="alert"]') ?? null).toBeNull();
