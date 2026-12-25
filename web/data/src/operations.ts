@@ -531,8 +531,12 @@ export function memoryReadIssue(error: import("./errors").OpError | undefined): 
   return undefined;
 }
 
+/** A name belongs to a listed value and is one line of text (Core #739 bounds the rest). */
+const modelNames = (names: unknown, models: readonly unknown[]) => names === undefined || isObject(names)
+  && Object.entries(names).every(([value, name]) => models.includes(value) && typeof name === "string" && name.length > 0 && !/[\x00-\x1f\x7f]/.test(name));
 const decodeModelList: Decoder<ModelListResult> = (v) =>
   isObject(v) && typeof v.connection === "string" && Array.isArray(v.models) && v.models.every((m) => typeof m === "string" && m.length > 0 && !/[\s\x00-\x1f\x7f]/.test(m))
+    && modelNames(v.names, v.models)
     ? { ok: true, value: v as unknown as ModelListResult }
     : { ok: false, reason: "model.list result lacks connection or models" };
 

@@ -163,7 +163,7 @@ describe("accepted lists across openings (#589)", () => {
     expect(closed.view.connections).toEqual([]);
     return transitionModelPicker(transitionModelPicker(closed, { type: "open", scope: at }).state, { type: "list", scope: at, demand: next, settings }).state;
   };
-  const answer = (state: State, outcome: { ids: string[] } | { error: string }) => transitionModelPicker(state,
+  const answer = (state: State, outcome: { ids: string[]; names?: Record<string, string> } | { error: string }) => transitionModelPicker(state,
     { type: "listed", scope, demand: demand({ provider: "http" }), receipt: state.listings!.get("provider")!.receipt, settings, outcome }).state;
   const shown = (state: State) => ({ rows: modelChoices(state.view.connections).map(row => row.model), states: state.view.connections.map(entry => entry.state) });
 
@@ -173,6 +173,14 @@ describe("accepted lists across openings (#589)", () => {
     expect(reopened.listings!.get("provider")!.outcome).toBeUndefined();
     expect(shown(answer(reopened, { ids: ["later"] }))).toEqual({ rows: ["later"], states: ["listed"] });
     expect(shown(answer(reopened, { error: "refused" }))).toEqual({ rows: ["next"], states: ["failed"] });
+  });
+
+  it("keeps the agent's names with the accepted rows, also under a failure, until an answer replaces them (#597)", () => {
+    const named = (state: State) => state.view.connections.map(entry => "names" in entry ? entry.names : undefined);
+    const reopened = reopen(answer(reopen(listed()), { ids: ["opus", "plain"], names: { opus: "Opus 5.5" } }));
+    expect(named(reopened)).toEqual([{ opus: "Opus 5.5" }]);
+    expect(named(answer(reopened, { error: "refused" }))).toEqual([{ opus: "Opus 5.5" }]);
+    expect(named(answer(reopened, { ids: ["opus"] }))).toEqual([undefined]);
   });
 
   it("drops them for a replaced definition, a removed connection and another Core instance", () => {
@@ -206,12 +214,12 @@ describe("accepted lists across openings (#589)", () => {
     const reread = robot(open(kept, http), http, []);
     expect(shown(reread).rows).toEqual(["Sonnet"]);
     expect(shown(open(reread, agent)).rows).toEqual(["Sonnet"]);
-    expect(transitionModelPicker(kept, { type: "accepted", demand: both, connection: "robot", definition: "robot-id", ids: [] }).state).toBe(kept);
+    expect(transitionModelPicker(kept, { type: "accepted", demand: both, connection: "robot", definition: "robot-id", list: { ids: [] } }).state).toBe(kept);
   });
 
   it("uses a list Settings accepted, and keeps an agent's rows while its empty answer is checked", () => {
     const agent = demand({ provider: "agent" });
-    const accepted = transitionModelPicker(closedPicker, { type: "accepted", demand: agent, connection: "provider", definition: "provider-id", ids: ["Zulu", "Alpha"] }).state;
+    const accepted = transitionModelPicker(closedPicker, { type: "accepted", demand: agent, connection: "provider", definition: "provider-id", list: { ids: ["Zulu", "Alpha"] } }).state;
     const opened = reopen(accepted, agent);
     expect(shown(opened).rows).toEqual(["Zulu", "Alpha"]);
     const checking = transitionModelPicker(opened, { type: "listed", scope, demand: agent, receipt: opened.listings!.get("provider")!.receipt, settings, outcome: { ids: [] } }).state;
@@ -219,6 +227,6 @@ describe("accepted lists across openings (#589)", () => {
     expect(shown(checking).rows).toEqual(["Zulu", "Alpha"]);
     const refused = transitionModelPicker(checking, { type: "discovered", scope, demand: agent, discovery: checking.discovery!, settings, outcome: { error: "refused" } }).state;
     expect(shown(refused)).toEqual({ rows: ["Zulu", "Alpha"], states: ["failed"] });
-    expect(transitionModelPicker(closedPicker, { type: "accepted", demand: agent, connection: "provider", definition: "old", ids: ["stale"] }).state).toBe(closedPicker);
+    expect(transitionModelPicker(closedPicker, { type: "accepted", demand: agent, connection: "provider", definition: "old", list: { ids: ["stale"] } }).state).toBe(closedPicker);
   });
 });

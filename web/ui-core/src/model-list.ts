@@ -4,8 +4,8 @@ import { catalogueCount, modelChoices, type ConnectionCatalogue } from "./model-
 type Choice = { connection: string; model: string };
 type Kind = "agent" | "http";
 type Failure = Extract<ConnectionCatalogue, { state: "failed" }>["error"];
-/** One row of the list. Its key is the pair, so a list arriving elsewhere does not change it. */
-export type ModelOption = { readonly key: string; readonly connection: string; readonly model: string; readonly selected: boolean; readonly typed: boolean };
+/** One row of the list. Its key is the pair, so a list arriving elsewhere does not change it. `name` is the agent's own name for the model, when it gave one (Core #739). */
+export type ModelOption = { readonly key: string; readonly connection: string; readonly model: string; readonly name?: string | undefined; readonly selected: boolean; readonly typed: boolean };
 /** One connection's part of the list. An agent that declares no model is one option without a heading. */
 export type ModelListGroup = {
   readonly connection: string; readonly heading: boolean; readonly count: CountEvidence; readonly reading: boolean;
@@ -37,7 +37,7 @@ const optionKey = ({ connection, model }: Choice) => JSON.stringify([connection,
 
 /**
  * The grouped list both pickers draw (#589). Connections keep the configured order and models the owner's. Search
- * matches the model name; a matching connection name keeps all its rows; a connection that failed or has not
+ * matches the model and the agent's name for it (#597); a matching connection name keeps all its rows; a connection that failed or has not
  * answered stays. Without a match, an HTTP Thread's own connection offers the search text as a typed option.
  */
 export function projectModelList(input: ModelListInput): ModelListView {
@@ -45,9 +45,11 @@ export function projectModelList(input: ModelListInput): ModelListView {
   const id = query.trim(), wanted = id.toLocaleLowerCase();
   const matches = (name: string) => name.toLocaleLowerCase().includes(wanted);
   const offered = input.connections.filter(entry => thread ? !(thread.catalogueUnavailable && reading(entry)) : !bareAgent(entry));
-  const option = (choice: Choice, typed = false): ModelOption => ({ ...choice, key: optionKey(choice), typed,
+  const option = (choice: Choice & { name?: string | undefined }, typed = false): ModelOption => ({ ...choice, key: optionKey(choice), typed,
     selected: !typed && choice.connection === selected.connection && choice.model === selected.model });
-  const found = offered.map(entry => ({ entry, options: modelChoices([entry]).filter(choice => matches(entry.connection) || matches(choice.model)).map(choice => option(choice)) }));
+  const named = (entry: ConnectionCatalogue) => "names" in entry ? entry.names : undefined;
+  const found = offered.map(entry => ({ entry, options: modelChoices([entry]).map(choice => ({ ...choice, name: named(entry)?.[choice.model] }))
+    .filter(choice => matches(entry.connection) || matches(choice.model) || (choice.name !== undefined && matches(choice.name))).map(choice => option(choice)) }));
   const matching = found.filter(group => group.options.length);
   const typedTo = thread && !thread.locked && thread.selectedKind === "http" && id && !matching.length ? selected.connection : undefined;
   const groups = found.flatMap<ModelListGroup>(({ entry, options }) => {

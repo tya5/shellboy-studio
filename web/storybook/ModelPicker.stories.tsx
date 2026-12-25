@@ -18,14 +18,17 @@ const t = translator('en');
 const models = [{ connection: 'Local', model: 'Small' }, { connection: 'Local', model: 'A longer model identifier for workspace reasoning' }, { connection: 'Agent', model: 'Thread specialist' }] as const;
 const listed: readonly ConnectionCatalogue[] = [{ connection: 'Local', kind: 'http', state: 'listed', models: ['Small', 'A longer model identifier for workspace reasoning'] }, { connection: 'Agent', kind: 'agent', state: 'listed', models: ['Thread specialist'] }];
 const kinds: ReadonlyMap<string, 'http' | 'agent'> = new Map([['Local', 'http'], ['Agent', 'agent']]);
+/** An agent that names some of its values (Studio issue 597): a short name, a long one, and a value without a name. */
+const named: ConnectionCatalogue = { connection: 'Agent', kind: 'agent', state: 'listed', models: ['opus', 'sonnet', 'haiku'],
+  names: { opus: 'Opus 5.5', sonnet: 'Sonnet 5.6 with the extended context window for long workspace sessions' } };
 const noop = () => {};
 
-function ComposerPicker({ state }: { state: 'ready' | 'closed' | 'loading' | 'failed' | 'empty' | 'refused' | 'blocked' | 'unavailable' }) {
+function ComposerPicker({ state }: { state: 'ready' | 'named' | 'closed' | 'loading' | 'failed' | 'empty' | 'refused' | 'blocked' | 'unavailable' }) {
   const [open, setOpen] = useState(state !== 'closed');
   const [choice, select] = useState<(typeof models)[number] | { connection: string; model: string }>(models[0]);
   const [effort, setEffort] = useState('medium');
   return <ModelPickerView t={t} picker={{ open, qualified: true, configStatus: state === 'unavailable' ? 'unavailable' : 'ready', kinds,
-    connections: state === 'loading' ? [{ connection: 'Local', kind: 'http', state: 'waiting' }] : state === 'failed' ? [{ connection: 'Local', kind: 'http', state: 'failed', error: 'Could not reach the connection' }, listed[1]!] : state === 'empty' ? [] : listed,
+    connections: state === 'loading' ? [{ connection: 'Local', kind: 'http', state: 'waiting' }] : state === 'failed' ? [{ connection: 'Local', kind: 'http', state: 'failed', error: 'Could not reach the connection' }, listed[1]!] : state === 'empty' ? [] : state === 'named' ? [listed[0]!, named] : listed,
     error: state === 'refused' ? { kind: 'owner', message: 'The owner refused the requested model.' } : undefined }}
     details={{ ...choice, effort }} kind={kinds.get(choice.connection)} disabled={state === 'blocked'} disabledReason="Thread settings are not ready."
     onToggle={() => setOpen(!open)} onClose={() => setOpen(false)} onSelect={select}
@@ -40,6 +43,7 @@ function SettingsPicker() {
 }
 
 export const ComposerListed: Story = { render: () => <ComposerPicker state="ready" /> };
+export const ComposerAgentNames: Story = { render: () => <ComposerPicker state="named" /> };
 export const SettingsListed: Story = { render: () => <SettingsPicker /> };
 export const Closed: Story = { render: () => <ComposerPicker state="closed" /> };
 export const Loading: Story = { render: () => <ComposerPicker state="loading" /> };

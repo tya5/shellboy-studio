@@ -106,7 +106,7 @@ export function ConnectionModelList({ t, list: input, canCommit = true, disabled
           {group.heading && <ListDivider label={group.connection} count={countFact(group.count)} counting={group.reading} locale={locale} />}
           {group.failure !== undefined && <Notice tone="bad"><span class="model-picker-failure-name">{group.connection}: </span>{typeof group.failure === "string" ? group.failure : t(group.failure.reason)}</Notice>}
           {group.reading && <div class="model-picker-waiting" {...(group === firstReading ? { role: "status", "aria-label": t("common.loading") } : {})}><LoadingCount rowPlaceholder onRaised /></div>}
-          {group.options.map(option => <MenuRow key={option.key} label={option.model || option.connection} name={modelLabel(option)} blocked={!canCommit} reason={disabledReason}
+          {group.options.map(option => <MenuRow key={option.key} label={option.model || option.connection} detail={option.name} name={modelLabel(option)} blocked={!canCommit} reason={disabledReason}
             option={{ id: idOf(option.key), active: option.key === active, checked: option.selected }} onClick={() => choose(option)} />)}
         </section>)}
         {view.empty && <span class="model-picker-text" role="status">{t("model.empty")}</span>}
