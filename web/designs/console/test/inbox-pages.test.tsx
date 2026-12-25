@@ -374,7 +374,6 @@ describe("the Inbox over a disconnect and a Core restart", () => {
       const firstPage = t.request("message.list", human);
       act(() => { t.open(); t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: owner("i2") }); });
       const page = await firstPage;
-      await act(async () => {});
       act(() => { model.openInboxQuestion("q19"); });
       const box = el.querySelector<HTMLTextAreaElement>(".qdetail textarea")!;
       expect(box).not.toBeNull();
@@ -382,11 +381,10 @@ describe("the Inbox over a disconnect and a Core restart", () => {
       // The new Core lists newer questions first, so its first pages are partial and do not reach the question.
       db.replies = [...Array.from({ length: 20 }, (_, i) => pendingReply(`n${String(i).padStart(2, "0")}`, "lead", { kind: "name", name: "human" }, `Newer question ${i}`)), ...questions(20)];
       respondAsOwner(t, db, call => call.command !== "message.get");
-      db.answered.add(page.id);
-      await act(async () => { const out = db.answer(page); if (out.ok) t.ok(page.id, out.result); });
-      for (let i = 0; i < 5; i++) await act(async () => {});
       // Its own read runs (held here): for the length of that read the card stays.
-      expect(t.calls("message.get").some(call => (call.args as { message_id?: string }).message_id === "q19")).toBe(true);
+      const read = t.request("message.get", call => (call.args as { message_id?: string }).message_id === "q19");
+      db.answered.add(page.id);
+      await act(async () => { const out = db.answer(page); if (out.ok) t.ok(page.id, out.result); await read; });
       expect(rows(el).some(row => row.textContent?.includes("Question 19"))).toBe(false);
       expect(el.querySelector(".qdetail textarea")).toBe(box);
       expect(box.value).toBe("half-written");
