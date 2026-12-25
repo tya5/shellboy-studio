@@ -1927,13 +1927,12 @@ export class AppModel {
   /** Explicit Thread retry reads the named Thread's current Run. */
   async retry(threadId: string): Promise<void> {
     const claim = this.claimReport();
-    const scope = this.source.threadActionScope.peek();
     const details = await this.ops.threadGet(this.source.threadContext(threadId));
     if (!details.ok) return claim.settle(this.failure("action.retry", details));
     if (isRefusal(recoveryFacts(details.value))) return claim.settle(this.t.value("recovery.agentFailure.refused"));
     const runId = details.value.run_id;
     if (runId === undefined) return claim.settle(this.t.value("action.retryNoRun"));
-    await scope.admit(() => this.retryRun(runId, claim));
+    await this.retryRun(runId, claim);
   }
 
   private async retryRun(runId: string, claim: FeedbackClaim): Promise<void> {
