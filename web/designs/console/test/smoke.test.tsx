@@ -1,3 +1,4 @@
+import { WatchClock, watchBaseline } from "../../../test-support/enrolled-watch";
 import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
@@ -3315,10 +3316,10 @@ it("keeps the cold-start Inbox badge live and reads a new baseline only when it 
   const badge = (el: HTMLElement) => el.querySelector('a[href="#/inbox"]')?.getAttribute("aria-label");
   const endpoint = "https://enrolled.example";
   const remoteId = "remote-thread";
-  const owners = new OwnerSwitch(model.data.retainedBudget, async path => {
+  const owners = new OwnerSwitch(model.data.retainedBudget, watchBaseline(endpoint, async path => {
     if (path === "changes") return new Promise(() => {});
     if (path === "thread-list") return { owner: endpoint, state: "ready", page: { limit: 50, filters: {}, items: [{ thread_id: remoteId, title: "Remote Thread", state: "active", has_children: false, awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true }] } };
-  });
+  }), new WatchClock());
   owners.follow(endpoint);
   owners.enableAwaiting(owners.remote.peek()!);
   const session = owners.session.peek()!;

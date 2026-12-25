@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { WatchClock, watchBaseline } from "../../../test-support/enrolled-watch";
+
 // Studio issue 600: the owner level comes only from the bridge's hello. One mounted sequence from a socket that has
 // not opened, with the page's own binding (followEnrolledOwner, as main.ts): Loading, a failed connection -> the
 // list's own note, the first hello -> the final form, a reconnect with the same hello -> the same disclosure and rows.
@@ -27,11 +29,11 @@ it.each([
   const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true, unopened: true });
   // An offline enrolled Studio answers no read; a pending one never answers.
   const sent: string[] = [], watches: ((reply: unknown) => void)[] = [];
-  const owners = new OwnerSwitch(f.data.retainedBudget, async path => {
+  const owners = new OwnerSwitch(f.data.retainedBudget, watchBaseline(endpoint, async path => {
     sent.push(path);
     if (path === "changes") return new Promise(resolve => watches.push(resolve));
     return list === "pending" ? new Promise(() => {}) : undefined;
-  });
+  }), new WatchClock());
   const stop = followEnrolledOwner(f.data, owners);
   const context: DesignContext = { model: f.model, owners, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, submitToken: async () => false, updatePrefs() {} };
   const host = document.body.appendChild(document.createElement("div"));
@@ -95,11 +97,10 @@ it.each([
         // The first answer is the watch's baseline, which reads the list once by its ordinary way (it fails again).
         const changes = (cursor: string) => ({ owner: endpoint, state: "ready", page: { cursor, reset: false, reconcile: false, thread_ids: [] } });
         const listText = () => shownLevels[1]!.parentElement!.textContent!.replace(shownLevels[1]!.textContent!, "");
-        await act(async () => { watches[0]!(changes("c1")); await flush(); });
         const reads = sent.filter(path => path === "thread-list").length, note = listText();
         expect(note).not.toBe("");
         for (const [answer, cursor] of [[1, "c2"], [2, "c3"]] as const) {
-          await act(async () => { watches[answer]!(changes(cursor)); await flush(); });
+          await act(async () => { watches[answer - 1]!(changes(cursor)); await flush(); });
           expect(mark()).toBeUndefined();
           expect(listText()).toBe(note);
         }

@@ -11,6 +11,7 @@ import { RetainedBudget } from "../../../data/src/retained-budget";
 import { render } from "../../../test/mounted-render";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { translator } from "../../../ui-core/src/i18n";
+import { WatchClock, watchBaseline, watchReady } from "../../../test-support/enrolled-watch";
 import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { EnrolledInbox } from "../screens/EnrolledInbox";
 import { accessibleDescription, buttonAccessibleName } from "./fixtures/accessible-name";
@@ -33,7 +34,7 @@ it("marks unreachable, back and sign-in needed in the heading's slot and moves n
   };
   const denials = new Set<(owner: string) => void>();
   request.watchDenial = notify => { denials.add(notify); return () => { denials.delete(notify); }; };
-  const owners = new OwnerSwitch(new RetainedBudget(), request);
+  const owners = new OwnerSwitch(new RetainedBudget(), watchBaseline(endpoint, request), new WatchClock());
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
@@ -104,6 +105,7 @@ it("marks unreachable, back and sign-in needed in the heading's slot and moves n
 // One fixture for the two cases below: the watch is answered by the test, the Inbox page by the mode.
 // `hold`: a `questions` request waits until the test answers it (`held`).
 function watchedInbox(nextCursor: string | null = null) {
+  const clock = new WatchClock();
   let mode: "ok" | "down" | "hold" = "ok";
   const sent: string[] = [], watches: ((reply: unknown) => void)[] = [], held: ((reply: unknown) => void)[] = [];
   const request: EnrolledRequest = async (path, _body, signal) => {
@@ -117,7 +119,11 @@ function watchedInbox(nextCursor: string | null = null) {
     if (path === "questions") return { owner: endpoint, state: "ready", result: { grant: "a".repeat(64), instance: "remote-1", epoch: "remote-1.1", items: rows, next_cursor: nextCursor } };
     return { owner: endpoint, state: "ready", result: {} };
   };
-  const owners = new OwnerSwitch(new RetainedBudget(), request);
+  let firstWatch = true;
+  const owners = new OwnerSwitch(new RetainedBudget(), (path, body, signal) => {
+    if (firstWatch && path === "changes") { firstWatch = false; return Promise.resolve(watchReady(endpoint)); }
+    return request(path, body, signal);
+  }, clock);
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
@@ -142,7 +148,7 @@ function watchedInbox(nextCursor: string | null = null) {
     await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); });
     host.remove();
   };
-  return { owners, answers, t, sent, watches, held, button, mark, until, changes, open, close, host,
+  return { clock, owners, answers, t, sent, watches, held, button, mark, until, changes, open, close, host,
     down: (next: boolean) => { mode = next ? "down" : "ok"; }, hold: () => { mode = "hold"; } };
 }
 
@@ -150,8 +156,6 @@ it("marks the group whose page failed while the watch answers, and reads nothing
   const f = watchedInbox();
   try {
     await f.open();
-    // The watch's baseline answer reads the page once by its ordinary way.
-    await act(async () => { f.watches[0]!(f.changes("c1")); await flush(); });
     f.down(true);
     const failed = f.until(() => f.answers.state.value?.unavailable === true);
     await act(async () => { f.button("Refresh")!.click(); });
@@ -163,8 +167,8 @@ it("marks the group whose page failed while the watch answers, and reads nothing
     observer.observe(f.host, { subtree: true, childList: true, attributes: true });
     const reads = f.sent.filter(path => path === "questions").length;
     for (const [answer, cursor] of [[1, "c2"], [2, "c3"]] as const) {
-      await act(async () => { f.watches[answer]!(f.changes(cursor)); await flush(); });
-      expect(f.watches.length).toBe(answer + 2);
+      await act(async () => { f.watches[answer - 1]!(f.changes(cursor)); await flush(); });
+      expect(f.watches.length).toBe(answer + 1);
       // The Studio answered: its last answer is none (the sidebar level's mark), the group keeps its own.
       expect(f.owners.state.value).toBeUndefined();
       expect([f.mark(), f.button(rows[0]!.excerpt)!.getAttribute("aria-disabled")]).toEqual([f.t("owners.unavailable"), "true"]);
@@ -178,7 +182,7 @@ it("marks the group whose page failed while the watch answers, and reads nothing
   }
 });
 
-it("works again after an outage once one request is answered, without a press of its own", async () => {
+it("reconnects an ended watch without a press of its own", async () => {
   const f = watchedInbox();
   try {
     await f.open();
@@ -193,11 +197,11 @@ it("works again after an outage once one request is answered, without a press of
     // One request (an answer) is answered: re-entry brings every page back, and the group works again.
     f.down(false);
     const back = f.until(() => f.answers.state.value?.unavailable === false && !!f.answers.state.value.loaded);
-    await act(async () => { await f.owners.request("answer", {}); });
+    await act(async () => { f.clock.fire(1000); f.watches[1]!(f.changes("back")); });
     await back;
     expect([f.mark(), f.button(rows[0]!.excerpt), shown!.getAttribute("aria-disabled")]).toEqual([undefined, shown, null]);
     // Nothing but that one request and the re-entered reads (the page and its watch) was sent.
-    expect(f.sent.slice(presses).filter(path => path !== "questions" && path !== "changes")).toEqual(["answer"]);
+    expect(f.sent.slice(presses).filter(path => path !== "questions" && path !== "changes")).toEqual([]);
   } finally {
     await f.close();
   }
@@ -223,6 +227,9 @@ it("keeps the same rows and Show more blocked in every step of a Refresh while t
     observer.observe(f.host, { subtree: true, childList: true, attributes: true });
     f.hold();
     await act(async () => { f.button("Refresh")!.click(); await flush(); });
+    expect(f.held).toHaveLength(0);
+    await act(async () => { f.clock.fire(1000); f.watches[1]!({ owner: endpoint, state: "ready" }); await flush(); });
+    await act(async () => { f.clock.fire(2000); f.watches[2]!(f.changes("back")); await flush(); });
     expect(f.held).toHaveLength(1);
     // The page is read again, its reply still open: nothing can be pressed.
     await act(async () => { shown[0]!.click(); more.click(); });

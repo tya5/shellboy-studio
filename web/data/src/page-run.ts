@@ -36,7 +36,7 @@ export function pageContinuationBlock(page: Pick<Section<unknown, unknown>, "tra
 export type HintSource = ThreadContext | ((notify: () => void) => Handle);
 
 /** The store members a page run reads through (Studio 558 step 12: a screen-typed store passes). */
-export type PageRunStore = Pick<ShellboyData, "binding" | "reads" | "watchHints" | "observePageTransport" | "retainedBudget">;
+export type PageRunStore = Pick<ShellboyData, "binding" | "reads" | "watchHints" | "observePageTransport" | "retainedBudget"> & Partial<Pick<ShellboyData, "authorizeEachRead">>;
 
 /** One visible section. Each hint rebuilds the loaded prefix before publishing it. */
 export class PageRun<T, H = never> {
@@ -51,7 +51,7 @@ export class PageRun<T, H = never> {
     const section: Section<T, H> = { ...activity, context: session?.context, items: cut?.value.items ?? [],
       header: cut?.value.header, coverage: cut?.value.coverage, cursor: cut?.cursor, complete: cut?.complete, loaded: !!cut, error: state.error,
       // Keep the accepted cut visible on failure; only lifecycle retirement drops it.
-      unavailable: state.error !== undefined || state.mode.readiness === "unavailable",
+      unavailable: state.error !== undefined || state.mode.readiness === "unavailable" || this.data.authorizeEachRead === true && cut?.unconfirmed === true,
       transportReady: session ? state.mode.readiness === "ready" : undefined, signInNeeded: state.mode.readiness === "denied",
       stale: cut?.unconfirmed === true };
     this.stateSignal.value = section;
@@ -116,7 +116,7 @@ export class PageRun<T, H = never> {
       if (binding) {
         binding = false;
         this.lifecycle.dispatch({ type: "demand", newScope: true, keep: session.keep, available: event !== "unavailable", request: this.plan(session, "hint") });
-      } else if (event === "unavailable") this.lifecycle.dispatch({ type: "cancel", unavailable: true });
+      } else if (event === "unavailable") this.lifecycle.dispatch({ type: "cancel", unavailable: true, unconfirm: this.data.authorizeEachRead });
       else if (session.rebinds) { if (event === "owner-moved") this.close(); }
       else if (event === "owner-replaced" && session.keep) this.lifecycle.dispatch({ type: "ready", replaced: true, keep: true, request: this.plan(session, "hint") });
       else if ((event === "owner-replaced" || event === "owner-moved") && !session.resumable) this.close();

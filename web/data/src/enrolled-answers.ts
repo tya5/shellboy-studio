@@ -8,7 +8,7 @@ import type { ShellboyData } from "./store";
 import type { PageRunStore } from "./page-run";
 
 /** The operations the enrolled Inbox uses from the selected owner's store; never the full store (Studio 558 step 12). */
-export type EnrolledStore = PageRunStore & Pick<ShellboyData, "ownerContext" | "observeNamedRequests" | "reenterEnrolledReads" | "watchEnrolledQuestions">;
+export type EnrolledStore = PageRunStore & Pick<ShellboyData, "ownerContext" | "observeNamedRequests" | "watchEnrolledQuestions">;
 
 const TEXT_LIMIT = 64 * 1024;
 const unavailable = (kind: "cancelled" | "invalid_response" = "invalid_response"): Outcome<never> => ({ ok: false, error: {
@@ -120,9 +120,12 @@ export class EnrolledAnswers {
   observe(): () => void {
     this.observing = true;
     this.enable();
-    this.store()?.reenterEnrolledReads();
     // The binding follows only a refresh request and the store; the link's state is the PageRun's, so a lost
     // remote never rebuilds the run and drops its accepted cut (Studio issue 602).
+    const stopWatch = effect(() => {
+      const watch = this.store()?.watchEnrolledQuestions(() => {});
+      return () => watch?.close();
+    });
     const stop = effect(() => {
       this.readGeneration.value;
       const data = this.store();
@@ -195,7 +198,13 @@ export class EnrolledAnswers {
             });
             join.baseline(header.fence);
           };
-          return { close: () => { startJoin = undefined; watch?.close(); join.close(); legacy.close(); } };
+          const stopTransport = data.observePageTransport(event => {
+            if (event !== "unavailable") return;
+            watch?.close(); watch = undefined;
+            identity = undefined;
+            join.close();
+          });
+          return { close: () => { startJoin = undefined; stopTransport(); watch?.close(); join.close(); legacy.close(); } };
         }, async (cursor, cancel) => {
           const next = cursor === undefined ? undefined : JSON.parse(cursor) as Cursor;
           const controller = new AbortController();
@@ -220,6 +229,7 @@ export class EnrolledAnswers {
     if ([...this.actions.peek().values()].some(action => "waiting" in action)) this.binding.peek()?.pages.rereadKept();
     return () => {
       this.observing = false;
+      stopWatch();
       stop();
       this.settled.value = undefined;
       this.binding.peek()?.pages.cool();
@@ -229,11 +239,9 @@ export class EnrolledAnswers {
   refresh(): void {
     const binding = this.binding.peek();
     if (!binding) { this.enable(); return; }
-    const reentered = binding.data.reenterEnrolledReads();
-    // A "Read only" reply closed the run; a re-entered link alone binds nothing, so the run is built again at the
-    // first press (Studio issue 602).
+    // A Read only reply closed the questions run. An explicit check rebinds it to recheck the grant.
     if (this.access.peek()) this.readGeneration.value++;
-    else if (!reentered) void binding.pages.refresh();
+    else void binding.pages.refresh();
   }
   more(): void { void this.binding.peek()?.pages.more(); }
   pick(messageId: string): void {

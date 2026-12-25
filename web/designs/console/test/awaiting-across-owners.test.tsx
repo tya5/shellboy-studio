@@ -7,6 +7,7 @@ import { summary } from "../../../data/test/harness";
 import { render } from "../../../test/mounted-render";
 import { domPublication } from "../../../test-support/dom-publication";
 import { translator } from "../../../ui-core/src/i18n";
+import { WatchClock, watchBaseline, watchReady } from "../../../test-support/enrolled-watch";
 import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { AwaitingSection } from "../screens/Awaiting";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
@@ -20,12 +21,15 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
   };
   const reads = new Map([[undefined, held()], ["next-duty", held()]] as const);
   let wait = held();
+  const clock = new WatchClock();
+  let recovering = false;
   const owners = new OwnerSwitch(new RetainedBudget(), async (path, body) => {
+    if (path === "changes" && !(body as { cursor?: string }).cursor && !recovering) return watchReady(endpoint);
     if (path === "changes") return new Promise(resolve => wait.arrive(resolve));
     const { awaiting_human, cursor } = body as { awaiting_human?: boolean; cursor?: string };
     if (path !== "thread-list" || awaiting_human !== true || (cursor !== undefined && cursor !== "next-duty")) return;
     return new Promise(resolve => reads.get(cursor as "next-duty" | undefined)?.arrive(resolve));
-  });
+  }, clock);
   owners.follow(endpoint);
   const owner = owners.remote.peek()!;
   owners.enableAwaiting(owner);
@@ -42,7 +46,9 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
   const published = (title: string) => domPublication(host, () => host.textContent?.includes(title) === true);
   const first = published("First duty"), later = published("Later duty"), refreshed = published("Updated duty");
   try {
-    act(() => render(<AwaitingSection t={t} binding={{ owner, data, label: "Studio B", open() {}, refresh: () => owners.refreshAwaiting(owner) }} />, host));
+    await act(async () => render(<AwaitingSection t={t} binding={{ owner, data, label: "Studio B", open() {}, refresh: () => owners.refreshAwaiting(owner) }} />, host));
+    await reads.get(undefined)!.arrival;
+    await act(async () => {});
     expect(host.querySelector("[role=status]")?.textContent).toBe(t("common.loading"));
     await act(async () => { await reply(undefined, "first", "First duty", "next-duty"); });
     await first.promise;
@@ -78,11 +84,12 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
     expect(button("More from Studio B")).toBeUndefined();
     expect(owners.signInNeeded.peek()).toBe(false);
     wait = held();
+    recovering = true;
     const recovered = published("Recovered duty");
     try {
       await act(async () => {
-        button("Refresh Studio B").click();
-        await wait.arrival;
+        clock.fire(1000);
+        (await wait.arrival)(watchReady(endpoint, "back"));
         await reply(undefined, "first", "Recovered duty");
       });
       await recovered.promise;
@@ -108,11 +115,11 @@ it("keeps Refresh as it was while a hint re-reads the accepted list (#530)", asy
     };
   };
   const changes = queue(), reads = queue();
-  const owners = new OwnerSwitch(new RetainedBudget(), async (path, body) => {
+  const owners = new OwnerSwitch(new RetainedBudget(), watchBaseline(endpoint, async (path, body) => {
     if (path === "changes") return changes.take();
     if (path !== "thread-list" || (body as { awaiting_human?: boolean }).awaiting_human !== true) return;
     return reads.take();
-  });
+  }), new WatchClock());
   owners.follow(endpoint);
   const owner = owners.remote.peek()!;
   owners.enableAwaiting(owner);

@@ -1,5 +1,6 @@
 import { batch, computed, effect, signal } from "@preact/signals-core";
 import { enrolledTransport, type EnrolledRequest } from "../../data/src/enrolled-transport";
+import type { TimerApi } from "../../data/src/transport";
 import { PageRun } from "../../data/src/page-run";
 import type { HistoryItem } from "../../data/src/protocol";
 import type { RetainedBudget } from "../../data/src/retained-budget";
@@ -45,26 +46,18 @@ export class OwnerSwitch {
   /** Every enrolled request goes through this function; the session's transport and the Inbox both use it. */
   readonly request: EnrolledRequest;
 
-  constructor(private readonly budget: RetainedBudget, request: EnrolledRequest) {
+  constructor(private readonly budget: RetainedBudget, request: EnrolledRequest, private readonly timers?: TimerApi) {
     const answered: EnrolledRequest = async (path, body, signal) => {
       const enrollment = this.remote.peek();
       const reply = await request(path, body, signal);
       // Aborted by us, or sent to an earlier enrollment (also of the same endpoint): the value is unchanged.
       if (signal?.aborted || !enrollment || this.remote.peek() !== enrollment) return reply;
       const next = answerState(path, reply, enrollment.endpoint);
-      if (next !== "unchanged") this.answer(next);
+      if (path !== "changes" && path !== "question-changes" && next !== "unchanged") this.state.value = next;
       return reply;
     };
     if (request.watchDenial) answered.watchDenial = request.watchDenial;
     this.request = answered;
-  }
-
-  private answer(next: EnrolledState): void {
-    const back = this.state.peek() === "unavailable" && next === undefined;
-    this.state.value = next;
-    // Back after an outage: the outage ended the watch and closed the link; re-entry brings every page back.
-    // A page that failed while the link stayed open is read again by its ordinary ways, never by this answer.
-    if (back) this.session.peek()?.data.reenterEnrolledReads();
   }
 
   /** Follow the hello's enrolled Studio. The same value changes nothing; another value (a bridge restarted with another flag) retires the old one. */
@@ -93,35 +86,32 @@ export class OwnerSwitch {
     const data = new ShellboyData({ ownerContext: owner, retainedBudget: this.budget,
       connect: endpoint => enrolledTransport(endpoint, this.request, () => {
         if (this.session.peek()?.data !== data) return;
-        batch(() => { this.deny(); this.signInNeeded.value = true; });
-      }),
+        batch(() => { this.state.value = "sign_in_needed"; this.deny(); this.signInNeeded.value = true; });
+      }, reachable => {
+        if (this.session.peek()?.data === data) this.state.value = reachable ? undefined : "unavailable";
+      }, this.timers),
     });
     this.session.value = { data, ...enrolledHistory(data), sidebar: this.selected.peek() === owner ? data.trackThreadList() : undefined };
     data.start();
   }
 
   enableAwaiting(owner: OwnerContext) {
-    if (this.remote.peek() !== owner || this.session.peek()) return;
-    batch(() => {
-      this.signInNeeded.value = false;
-      this.start(owner);
-    });
+    if (this.remote.peek() !== owner || this.session.peek() || this.signInNeeded.peek()) return;
+    batch(() => this.start(owner));
   }
 
   refreshAwaiting(owner: OwnerContext): void {
     if (this.remote.peek() !== owner) return;
     const data = this.session.peek()?.data;
     if (!data) { this.enableAwaiting(owner); return; }
-    if (data.ownerContext === owner && !data.reenterEnrolledReads()) void data.awaitingHuman.refreshPrefix();
+    if (data.ownerContext === owner) void data.awaitingHuman.refreshPrefix();
   }
 
   async refreshSection(owner: OwnerContext): Promise<void> {
     if (this.remote.peek() !== owner) return;
     const session = this.session.peek();
     if (!session) { this.enableAwaiting(owner); return; }
-    if (session.data.ownerContext !== owner || session.data.reenterEnrolledReads()) return;
-    const refreshHistory = this.selected.peek() === owner && this.thread.peek()?.owner === owner;
-    await Promise.all([session.data.refreshThreadList(), refreshHistory ? session.history.refresh() : undefined]);
+    if (session.data.ownerContext === owner) await session.data.refreshThreadList();
   }
 
   openAwaiting(thread: ThreadContext): boolean {
@@ -147,9 +137,7 @@ export class OwnerSwitch {
 
   open(thread: ThreadContext): boolean {
     const session = this.session.peek();
-    if (!session || session.data.ownerContext !== thread.owner) return false;
-    const list = session.data.threadList.peek();
-    if (list.error || !list.acceptedRows?.some(row => row.thread_id === thread.threadId)) return false;
+    if (!session?.data.acceptsListedThread(thread)) return false;
     batch(() => {
       const switching = this.selected.peek() !== thread.owner;
       this.selected.value = thread.owner;

@@ -706,7 +706,7 @@ export class ShellboyData {
 
   readonly retainedBudget: RetainedBudget;
   readonly reads: ReadCache;
-  private readonly authorizeEachRead: boolean;
+  readonly authorizeEachRead: boolean;
   /** The sidebar is a tree whose top-level rows are the roots read; a flat-only route reads the plain list. */
   private readonly treeList: boolean;
 
@@ -807,16 +807,9 @@ export class ShellboyData {
 
   start(): void {
     this.link.start();
+    if (this.authorizeEachRead) this.applyWatch(deliverWatch(this.session.peek(), this.watchDemand(), true));
   }
   stop(): void { this.runLifecycle({ kind: "stop" }); }
-
-  /** Explicit enrolled demand may re-enter an unavailable transport, never a denial. */
-  reenterEnrolledReads(): boolean {
-    if (!this.authorizeEachRead || this.link.connection.peek() !== "connecting") return false;
-    this.link.stop();
-    this.link.start();
-    return true;
-  }
 
   /** Retire the selected store after an explicit grant denial. */
   retireReadOwner(): void {
@@ -967,9 +960,15 @@ export class ShellboyData {
 
   private awaitingHumanRefs = 0;
 
+  acceptsListedThread(thread: ThreadContext): boolean {
+    if (thread.owner !== this.ownerContext || !this.canRead() || this.listPages.machine.state.cut?.unconfirmed) return false;
+    const list = this.threadList.peek();
+    return !list.error && !!list.acceptedRows?.some(row => row.thread_id === thread.threadId);
+  }
+
   acceptedAwaitingThread(thread: ThreadContext): ThreadSummary | undefined {
     const page = this.awaitingHuman.state.peek();
-    if (thread.owner !== this.ownerContext || this.awaitingHumanRefs === 0 || page.error || !page.transportReady) return;
+    if (thread.owner !== this.ownerContext || this.awaitingHumanRefs === 0 || page.unavailable || !page.transportReady) return;
     return page.items.find(row => row.thread_id === thread.threadId);
   }
 
@@ -1888,7 +1887,7 @@ export class ShellboyData {
   }
 
   private markListsStale(): void {
-    for (const pages of [this.listPages, this.archivePages, this.pinnedPages]) pages.machine.dispatch({ type: "cancel", unavailable: true });
+    for (const pages of [this.listPages, this.archivePages, this.pinnedPages]) pages.machine.dispatch({ type: "cancel", unavailable: true, unconfirm: this.authorizeEachRead });
   }
 
   private markAllStale(): void {
@@ -2608,7 +2607,7 @@ export class ShellboyData {
       state.value = { ...rows, continuation: boundary?.epoch === this.readQualificationEpoch && cut?.cursor !== undefined ? { cursor: cut.cursor, receipt: boundary } : undefined,
         loaded: !!cut, complete: cut?.complete, emptyAllowed: activity.emptyAllowed,
         loading: activity.loading && !activity.loadingMore, loadingMore: activity.loadingMore,
-        stale: !!cut && (life.mode.readiness !== "ready" || !!life.error || !!life.invalidated), error: life.error };
+        stale: !!cut && (cut.unconfirmed || life.mode.readiness !== "ready" || !!life.error || !!life.invalidated), error: life.error };
       if (parent) this.publishChildLists();
       if (this.round?.targets.some(target => target.machine === machine)) this.settleRound();
     });
@@ -2661,6 +2660,7 @@ export class ShellboyData {
     const filter = applied();
     if (!this.listRefs || !this.canRead() || !filter || target.parent && this.childPages.get(target.key!) !== target) return;
     const life = target.machine.state, prior = life.cut;
+    if (this.authorizeEachRead && action === "more" && prior?.unconfirmed) return;
     const sameScope = sameListFilter(prior?.value.filter, filter);
     const intent = action === "more" ? "extend" : action ? "reconcile" : "hint";
     // A roots list's or the pin set's read of the same filter is not replaced by a change: it finishes, then one read follows (Studio issue 587).
