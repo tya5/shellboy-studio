@@ -20,14 +20,13 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use shellboy::protocol::{
-    Command, DeliveryStatus, ErrorCode, MessageDetails, MessageReplyArgs, MessageTarget,
+    Command, DeliveryStatus, MessageDetails, MessageReplyArgs, MessageTarget,
 };
 use shellboy_protocol::sender::SenderKind;
 use std::future::Future;
 
 const QUESTIONS: &str = "/enrolled-read/human-questions";
 const ANSWER: &str = "/enrolled-read/answer-human";
-const CHECK: &str = "/enrolled-read/check-human-answer";
 const TEXT_LIMIT: usize = 64 * 1024;
 const REQUEST_LIMIT: usize = 6 * TEXT_LIMIT + 4096; // worst-case JSON escaping
 
@@ -44,8 +43,7 @@ pub(super) fn routes<O: Owner>(
             .route(
                 ANSWER,
                 post(answer::<O>).layer(DefaultBodyLimit::max(REQUEST_LIMIT)),
-            )
-            .route(CHECK, post(check::<O>).layer(DefaultBodyLimit::max(4096)));
+            );
     }
     if enrolled.upstream.is_some() {
         router = router
@@ -56,10 +54,6 @@ pub(super) fn routes<O: Owner>(
             .route(
                 "/enrolled-read/answer",
                 post(relay::<O, Answer>).layer(DefaultBodyLimit::max(REQUEST_LIMIT)),
-            )
-            .route(
-                "/enrolled-read/check-answer",
-                post(relay::<O, Target>).layer(DefaultBodyLimit::max(4096)),
             );
     }
     router
@@ -100,14 +94,13 @@ struct Answer {
     text: String,
 }
 
+/// What one press proves: Core holds this attempt's reply, or not. Whether the question is still open is decided by the
+/// next read, never by the failure (Studio issue 625).
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Outcome {
     Answered,
-    Stale,
-    Refused,
-    NotSent,
-    Unconfirmed,
+    NotAnswered,
 }
 
 async fn bounded<O: Owner, T>(
@@ -161,17 +154,16 @@ async fn answer<O: Owner>(
 ) -> Result<Response, StatusCode> {
     let bearer = bearer(&headers)?;
     let Ok(_permit) = state.global.try_acquire() else {
-        return Ok(json_response(Outcome::NotSent));
+        return Ok(json_response(Outcome::NotAnswered));
     };
     let target = &request.target;
     if !target.valid() || request.text.trim().is_empty() || request.text.len() > TEXT_LIMIT {
-        return Ok(json_response(Outcome::Refused));
+        return Ok(json_response(Outcome::NotAnswered));
     }
-    let mut admitted = false;
     let result = bounded(&state, async {
         let (_, key) = answer_grant(&state, bearer, Some(&target.grant)).await?;
         let operation = receipt::operation(&key, target);
-        if receipt::check(state.owner.as_ref(), target, &operation).await == Outcome::Answered {
+        if receipt::answered(state.owner.as_ref(), target, &operation).await {
             answer_grant(&state, bearer, Some(&target.grant)).await?;
             return Ok::<_, StatusCode>(Outcome::Answered);
         }
@@ -191,25 +183,13 @@ async fn answer<O: Owner>(
             Ok(response) if response.ok => response
                 .result
                 .and_then(|result| serde_json::from_value::<MessageDetails>(result).ok()),
-            Ok(response)
-                if response
-                    .error
-                    .as_ref()
-                    .is_some_and(|err| err.code == ErrorCode::TargetUnavailable) =>
-            {
-                return Ok(Outcome::Stale);
-            }
-            _ => return Ok(Outcome::NotSent),
+            _ => None,
         };
-        let Some(details) = details else {
-            return Ok(Outcome::NotSent);
-        };
-        if !eligible(&details, target) {
-            return Ok(Outcome::Stale);
+        if !details.is_some_and(|details| eligible(&details, target)) {
+            return Ok(Outcome::NotAnswered);
         }
         // The exact message's recipient is immutable. Core owns the final pending-state race.
         answer_grant(&state, bearer, Some(&target.grant)).await?;
-        admitted = true;
         let reply = state
             .owner
             .call_selected(
@@ -231,57 +211,22 @@ async fn answer<O: Owner>(
             {
                 Outcome::Answered
             }
-            Ok(reply) if reply.operation_id == operation && !reply.ok => {
-                match reply.error.map(|e| e.code) {
-                    Some(ErrorCode::TargetUnavailable | ErrorCode::InvalidState) => Outcome::Stale,
-                    Some(ErrorCode::InputLimit | ErrorCode::InvalidArgument) => Outcome::Refused,
-                    _ => Outcome::Unconfirmed,
-                }
-            }
-            _ => Outcome::Unconfirmed,
+            _ => Outcome::NotAnswered,
         })
     })
     .await;
     Ok(json_response(match result {
         Ok(outcome) => outcome?,
-        Err(_) if admitted => Outcome::Unconfirmed,
-        Err(_) => Outcome::NotSent,
+        Err(_) => Outcome::NotAnswered,
     }))
 }
 
-async fn check<O: Owner>(
-    State(state): State<AppState<O>>,
-    headers: HeaderMap,
-    Json(target): Json<Target>,
-) -> Result<Response, StatusCode> {
-    let bearer = bearer(&headers)?;
-    let _permit = state
-        .global
-        .try_acquire()
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    if !target.valid() {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    bounded(&state, async {
-        let (_, key) = answer_grant(&state, bearer, Some(&target.grant)).await?;
-        Ok(json_response(
-            receipt::check(
-                state.owner.as_ref(),
-                &target,
-                &receipt::operation(&key, &target),
-            )
-            .await,
-        ))
-    })
-    .await?
-}
-
-// Each fixed request binds its route, response shape and failure at both relay edges.
+// Each fixed request binds its route, response shape and one failure state at either relay edge.
 trait RelayOperation: Serialize {
     type Reply: serde::de::DeserializeOwned + Serialize;
     const PATH: &'static str;
-    const BEFORE_FORWARD: &'static str;
-    const AFTER_FORWARD: &'static str;
+    /// The state when the request does not reach the remote or its reply does not come back.
+    const FAILED: &'static str;
     fn grant(&self) -> Option<&str> {
         None
     }
@@ -290,27 +235,15 @@ trait RelayOperation: Serialize {
 impl RelayOperation for QuestionsRequest {
     type Reply = Questions;
     const PATH: &'static str = QUESTIONS;
-    const BEFORE_FORWARD: &'static str = "unavailable";
-    const AFTER_FORWARD: &'static str = "unavailable";
+    const FAILED: &'static str = "unavailable";
 }
 
 impl RelayOperation for Answer {
     type Reply = Outcome;
     const PATH: &'static str = ANSWER;
-    const BEFORE_FORWARD: &'static str = "not_sent";
-    const AFTER_FORWARD: &'static str = "unconfirmed";
+    const FAILED: &'static str = "not_answered";
     fn grant(&self) -> Option<&str> {
         Some(&self.target.grant)
-    }
-}
-
-impl RelayOperation for Target {
-    type Reply = Outcome;
-    const PATH: &'static str = CHECK;
-    const BEFORE_FORWARD: &'static str = "unconfirmed";
-    const AFTER_FORWARD: &'static str = "unconfirmed";
-    fn grant(&self) -> Option<&str> {
-        Some(&self.grant)
     }
 }
 
@@ -324,11 +257,11 @@ async fn relay<O: Owner, R: RelayOperation>(
     let owner = upstream.origin.origin().ascii_serialization();
     let response = |state| json_response(serde_json::json!({"state": state, "owner": owner}));
     let Ok(_permit) = state.global.try_acquire() else {
-        return Ok(response(R::BEFORE_FORWARD));
+        return Ok(response(R::FAILED));
     };
     let mut slot = match bounded(&state, upstream.session.lock()).await {
         Ok(slot) => slot,
-        Err(_) => return Ok(response(R::BEFORE_FORWARD)),
+        Err(_) => return Ok(response(R::FAILED)),
     };
     let Some(session) = slot.as_ref().filter(|s| auth::same(&s.browser, &browser)) else {
         return Ok(response("sign_in_needed"));
@@ -346,7 +279,7 @@ async fn relay<O: Owner, R: RelayOperation>(
         upstream.request(R::PATH).bearer_auth(&session.bearer),
         &request,
     ) else {
-        return Ok(response(R::BEFORE_FORWARD));
+        return Ok(response(R::FAILED));
     };
     match upstream_request::<R::Reply>(request, &state.cancel, super::BODY_LIMIT).await {
         Ok(result) => Ok(json_response(
@@ -358,6 +291,6 @@ async fn relay<O: Owner, R: RelayOperation>(
         }
         Err(StatusCode::FORBIDDEN) => Ok(response("read_only")),
         Err(StatusCode::CONFLICT) => Ok(response("grant_changed")),
-        Err(_) => Ok(response(R::AFTER_FORWARD)),
+        Err(_) => Ok(response(R::FAILED)),
     }
 }

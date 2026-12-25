@@ -6,7 +6,7 @@ use crate::{
 };
 use axum::{body::to_bytes, http::header};
 use serde_json::{Value, json};
-use shellboy::protocol::{ApiError, Origin, Response as OwnerResponse};
+use shellboy::protocol::{ApiError, ErrorCode, Origin, Response as OwnerResponse};
 use std::{sync::Arc, time::Instant};
 use tokio::sync::Notify;
 
@@ -141,24 +141,35 @@ async fn wrong_recipient_and_wrong_instance_cannot_admit_reply() {
     let (state, headers, request) = setup("other", None, None).await;
     assert_eq!(
         read(answer(State(state), headers, Json(request)).await).await,
-        Ok(Outcome::Stale)
+        Ok(Outcome::NotAnswered)
     );
     let (state, headers, mut request) = setup("human", None, None).await;
     request.target.instance = "a".into();
     request.target.epoch = "a.0".into();
     assert_eq!(
         read(answer(State(state), headers, Json(request)).await).await,
-        Ok(Outcome::NotSent)
+        Ok(Outcome::NotAnswered)
     );
 }
 
+/// Core owns the final pending-state race; whatever it refuses with, the press is only "not answered", and the next
+/// read decides whether the question is still open (Studio issue 625).
 #[tokio::test]
-async fn core_owns_terminal_race_after_exact_qualification() {
-    let (state, headers, request) = setup("human", None, Some(ErrorCode::InvalidState)).await;
-    assert_eq!(
-        read(answer(State(state), headers, Json(request)).await).await,
-        Ok(Outcome::Stale)
-    );
+async fn every_refusal_after_exact_qualification_is_not_answered() {
+    for code in [
+        ErrorCode::InvalidState,
+        ErrorCode::TargetUnavailable,
+        ErrorCode::InputLimit,
+        ErrorCode::InvalidArgument,
+        ErrorCode::IoFailed,
+    ] {
+        let (state, headers, request) = setup("human", None, Some(code)).await;
+        assert_eq!(
+            read(answer(State(state), headers, Json(request)).await).await,
+            Ok(Outcome::NotAnswered),
+            "{code:?}"
+        );
+    }
 }
 
 #[tokio::test]

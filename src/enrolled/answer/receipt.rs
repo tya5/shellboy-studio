@@ -1,6 +1,6 @@
 use base64::Engine;
 
-use super::{Outcome, Owner, Target};
+use super::{Owner, Target};
 use hmac::{Hmac, KeyInit, Mac};
 use serde_json::Value;
 use sha2::Sha256;
@@ -29,8 +29,9 @@ pub(super) fn matches_reply(result: Option<&Value>, target: &Target) -> bool {
         })
 }
 
-fn classify(receipt: OperationReceiptDetails, target: &Target, operation: &str) -> Outcome {
-    if receipt.operation_id == operation
+/// The saved receipt proves this exact attempt's reply; anything else proves nothing.
+fn answered_by(receipt: OperationReceiptDetails, target: &Target, operation: &str) -> bool {
+    receipt.operation_id == operation
         && receipt.instance_id == target.instance
         && receipt.current_instance
         && !receipt.result_expired
@@ -39,14 +40,9 @@ fn classify(receipt: OperationReceiptDetails, target: &Target, operation: &str) 
         && receipt.state == "completed"
         && receipt.outcome["error"].is_null()
         && matches_reply(receipt.outcome.get("result"), target)
-    {
-        Outcome::Answered
-    } else {
-        Outcome::Unconfirmed
-    }
 }
 
-pub(super) async fn check(owner: &impl Owner, target: &Target, operation: &str) -> Outcome {
+pub(super) async fn answered(owner: &impl Owner, target: &Target, operation: &str) -> bool {
     owner
         .call_selected(
             &target.instance,
@@ -61,9 +57,7 @@ pub(super) async fn check(owner: &impl Owner, target: &Target, operation: &str) 
         .filter(|reply| reply.ok)
         .and_then(|reply| reply.result)
         .and_then(|value| serde_json::from_value(value).ok())
-        .map_or(Outcome::Unconfirmed, |receipt| {
-            classify(receipt, target, operation)
-        })
+        .is_some_and(|receipt| answered_by(receipt, target, operation))
 }
 
 #[cfg(test)]
@@ -87,13 +81,14 @@ mod tests {
         let mut saved = serde_json::json!({"operation_id": id, "instance_id": "b", "created_at": "now", "current_instance": true,
             "state": "completed", "outcome": {"result": {"reply_to": "q", "message_id": "answer"}}, "result_uncertain": false,
             "result_expired": false, "replay_policy": "return_saved_outcome", "targets": {}});
-        let read =
-            |value: &Value| classify(serde_json::from_value(value.clone()).unwrap(), &target, &id);
-        assert_eq!(read(&saved), Outcome::Answered);
+        let read = |value: &Value| {
+            answered_by(serde_json::from_value(value.clone()).unwrap(), &target, &id)
+        };
+        assert!(read(&saved));
         saved["outcome"]["result"]["reply_to"] = "unrelated".into();
-        assert_eq!(read(&saved), Outcome::Unconfirmed);
+        assert!(!read(&saved));
         saved["outcome"]["result"]["reply_to"] = "q".into();
         saved["result_expired"] = true.into();
-        assert_eq!(read(&saved), Outcome::Unconfirmed);
+        assert!(!read(&saved));
     }
 }

@@ -332,7 +332,8 @@ describe("the Inbox over a disconnect and a Core restart", () => {
       await act(async () => {});
       expect(el.querySelector("textarea")).toBe(box);
       expect(box.value).toBe("half-written");
-      expect(el.querySelector('.q [role="alert"]')).not.toBeNull();
+      // Whether it was applied is not known while the read after it is pending: nothing is said (Studio issue 625).
+      expect(el.querySelector('.q [role="alert"]')).toBeNull();
       expect(answer().getAttribute("aria-disabled")).toBe("true");
       for (const gone of ["branches.tryAgain", "composer.discard", "composer.checkReceipt"] as const) {
         expect(buttons(el).some(b => b.textContent?.trim() === model.t.value(gone))).toBe(false);
@@ -350,6 +351,8 @@ describe("the Inbox over a disconnect and a Core restart", () => {
       db.answered.add(page.id);
       await act(async () => { const out = db.answer(page); if (out.ok) t.ok(page.id, out.result); await settle(t, db); });
       expect(answer().hasAttribute("aria-disabled")).toBe(false);
+      // The new owner's page lists the question: Core holds no reply for it, so the answer was not accepted.
+      expect(el.querySelector('.q [role="alert"]')?.textContent).toBe(model.t.value("inbox.answerNotAccepted"));
       act(() => { answer().click(); answer().click(); });
       expect(replies()).toBe(before + 1);
       expect(t.calls("message.reply").at(-1)!.operation_id).not.toBe("owner-a:reply");

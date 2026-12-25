@@ -43,7 +43,8 @@ import { ThreadPanelReads, CAPABILITY_HISTORY_WINDOW, CAPABILITY_HISTORY_WINDOW_
 import { threadWork, type ThreadWork } from "./work";
 import { ConversationWindow, type WindowAcceptedSnapshot } from "./window";
 import { collectExecutionSteps, materializeHistoryPresentation, type ConversationRow, type StepRow } from "./conversation";
-import { translator, type Lang, type Translate } from "./i18n";
+import { translator, type Lang, type MessageKey, type Translate } from "./i18n";
+import { pressFailureKey } from "./reply-failure";
 import { AppsModel } from "./apps";
 import { observeHistoryBranchMarks } from "./history-branch-marks";
 import { Branches, ThreadActions } from "./branching"
@@ -74,7 +75,7 @@ export type SendState =
 export type { RightPanelTab, RightPanelTarget, RightPanelDetail } from "./right-panel";
 type PanelAction = { kind: "cancel"; target: "pending" | "reply" } | { kind: "answer"; side?: ReplySide };
 type PanelOperation = Readonly<{ kind: "cancel" | "answer" } & (
-  { disposition: "pending"; source: "pending" | ReplySide; state: string } | { disposition: "failed" | "unconfirmed"; error: string | { key: "activity.actionRefused" }; field?: string | undefined }
+  { disposition: "pending"; source: "pending" | ReplySide; state: string } | PanelFailure
 )>;
 export function admitPanelIntent(id: string, action: PanelAction, source: "pending" | ReplySide,
   pending: ReturnType<AppModel["panelOperationFacts"]>["pending"], hasReply: boolean) {
@@ -86,7 +87,8 @@ export function admitPanelIntent(id: string, action: PanelAction, source: "pendi
     : { kind: "ready", source, state } as const;
 }
 
-type PanelFailure = { disposition: "failed" | "unconfirmed"; error: string; field?: string | undefined };
+/** One sentence by key; a typed answer's field error carries Core's words to its field (Studio issue 625). */
+type PanelFailure = { disposition: "failed" | "unconfirmed"; error: { key: MessageKey }; field?: { pointer: string; message: string } | undefined };
 
 
 
@@ -1728,9 +1730,12 @@ export class AppModel {
     this.panelOperations.value = new Map(this.panelOperations.peek()).set(id, { kind: action.kind, ...result });
   }
 
+  /** The panel has no read after its press: an unreadable outcome is unknown, any other failure was not accepted. */
   private panelFailure(error: OpError, cancel = false): PanelFailure {
-    return error.kind === "unconfirmed" ? { disposition: "unconfirmed", error: cancel ? this.t.peek()("work.cancelUnconfirmed", { id: error.operationId ?? "unknown" }) : errorMessage(error) }
-      : { disposition: "failed", error: errorMessage(error), field: answerErrorPointer(error) };
+    const key = pressFailureKey(cancel ? "withdraw" : "answer", error);
+    if (error.kind === "unconfirmed" || error.kind === "invalid_response") return { disposition: "unconfirmed", error: { key } };
+    const pointer = cancel ? undefined : answerErrorPointer(error);
+    return { disposition: "failed", error: { key }, ...pointer && { field: { pointer, message: errorMessage(error) } } };
   }
 
   private async submitReply(id: string, text: ReplyInput): Promise<PanelFailure | undefined> {
@@ -1742,7 +1747,7 @@ export class AppModel {
     const out = await this.ops.messageCancel(messageId);
     if (!out.ok) return this.panelFailure(out.error, true);
     const failure = messageCancelFailure(out.value, messageId, kind);
-    if (failure !== undefined) return { disposition: "failed", error: failure };
+    if (failure !== undefined) return { disposition: "failed", error: { key: "inbox.withdrawNotAccepted" } };
   }
 
   async stopModel(turnId: string): Promise<void> {
