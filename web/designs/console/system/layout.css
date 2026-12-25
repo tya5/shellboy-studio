@@ -254,8 +254,9 @@
   /* The first pane row uses the phone header's fit height and inline inset. It sits below .top, which already clears the top safe area, so it adds none. */
   .subview .secnav-toolbar{box-sizing:border-box;display:flex;flex:none;flex-wrap:nowrap;align-items:center;min-block-size:var(--header-fit-narrow);block-size:var(--header-fit-narrow);gap:var(--space-8);padding-block:0;padding-inline:max(var(--space-8),env(safe-area-inset-left)) max(var(--space-8),env(safe-area-inset-right))}
   .secnav-leading{display:flex;flex:none}
-  /* The toolbar slot and its enclosing wrappers stay full width; sibling body slots are inset. */
-  :where(.subview-main,.apps-list,.subview-main :has(.secnav-toolbar)) > :not(.secnav-toolbar,:has(.secnav-toolbar)){margin-inline:var(--space-12)}
+  /* The toolbar slot and its enclosing wrappers stay full width; sibling body slots are inset. The inset outranks a slot's own
+     margin (`.card-subheading` sets `margin`), so every body slot stands on the page's margin line (Studio issue 644). */
+  :is(.subview-main,.apps-list,.subview-main :has(.secnav-toolbar)) > :not(.secnav-toolbar,:has(.secnav-toolbar)){margin-inline:var(--space-12)}
   .apps-list>.secnav-toolbar h2{flex:1;min-inline-size:0;margin:0}
   .apps-toolbar.secnav-toolbar>strong{margin-inline-end:auto}
   .charts{grid-template-columns:minmax(0,1fr)}
