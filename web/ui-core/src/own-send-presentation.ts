@@ -1,5 +1,5 @@
 import type { HistoryItem } from "../../data/src/protocol";
-import type { ProjectedSavedItem, SavedItemProjection } from "./conversation-items";
+import { projectSelectedItems, type ProjectedSavedItem, type SavedItemProjection } from "./conversation-items";
 import type { OwnSend, OwnSendEntry } from "./model";
 
 /**
@@ -30,7 +30,7 @@ export interface OwnSendLocalRegion {
   readonly localRows: readonly OwnSend[];
   readonly retire: readonly OwnSend[];
   readonly tailRows: readonly PositionedOwnSendRow[];
-  readonly deferredInputs?: ReadonlyMap<string, string>;
+  readonly deferredInputs?: ReadonlyMap<string, { readonly nodeId: string; readonly row: OwnSend }>;
 }
 
 interface PlacementIndex {
@@ -69,7 +69,7 @@ function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProj
   return result;
 }
 
-export function ownSendPresentation(cohort: readonly OwnSend[], rows: readonly HistoryItem[], live: readonly OwnSendTailRow[], projection?: SavedItemProjection, placement?: import("../../data/src/protocol").HistoryWindowPlacement, ownerPlacement = placement !== undefined): OwnSendLocalRegion {
+export function ownSendPresentation(cohort: readonly OwnSend[], rows: readonly HistoryItem[], live: readonly OwnSendTailRow[], projection?: SavedItemProjection, placement?: import("../../data/src/protocol").HistoryWindowPlacement, ownerPlacement = placement !== undefined, matched?: OwnSendLocalRegion["deferredInputs"]): OwnSendLocalRegion {
   const { positions, last, afterByPosition } = placementIndex(rows, projection);
   const operations = new Map(rows.flatMap(row => row.kind === "user" && row.node_id && row.provenance?.client_operation_id
     ? [[row.node_id, row.provenance.client_operation_id] as const] : []));
@@ -84,16 +84,15 @@ export function ownSendPresentation(cohort: readonly OwnSend[], rows: readonly H
   const tailRows: PositionedOwnSendRow[] = [];
   const byInput = new Map(localRows.filter(ownSendAtTail).flatMap(row => row.kind !== "files" ? [[row.operationId, row] as const] : []));
   const legacyPlaced = new Set<OwnSend>();
-  const deferredInputs = new Map<string, string>();
+  const deferredInputs = new Map(matched);
   const deferredNodes = new Set(rows.filter(node => node.kind === "user" && node.items === null).map(node => node.node_id));
-  const replacements = new Set<OwnSend>();
-  for (const { key, source } of projection?.items ?? []) {
+  for (const { key, source } of matched ? [] : projection?.items ?? []) {
     if (!source.nodeId || !deferredNodes.has(source.nodeId) || (source.kind !== "unavailable" && source.kind !== "unknown")) continue;
     const row = localRows.find(row => !row.preparing && (row.messageId === source.nodeId || operations.get(source.nodeId!) === row.operationId));
     if (!row) continue;
-    deferredInputs.set(key, row.operationId);
-    if (ownSendAtTail(row)) replacements.add(row);
+    deferredInputs.set(key, { nodeId: source.nodeId, row });
   }
+  const replacements = new Set([...deferredInputs.values()].map(input => input.row));
   const placeOwn = (row: OwnSend, afterSequenceIndex: number) => {
     if (legacyPlaced.has(row) || replacements.has(row)) return;
     legacyPlaced.add(row);
@@ -123,4 +122,15 @@ export function ownSendPresentation(cohort: readonly OwnSend[], rows: readonly H
   }
   return Object.freeze({ cohort: Object.freeze(cohort), localRows: Object.freeze(localRows),
     retire: Object.freeze(retire), tailRows: Object.freeze(tailRows), ...(deferredInputs.size && { deferredInputs }) });
+}
+
+/** Re-run the existing partitioner so own rows never contribute to Work membership or counts. */
+export function projectDeferredOwnInputs(projection: SavedItemProjection, inputs: NonNullable<OwnSendLocalRegion["deferredInputs"]>): SavedItemProjection {
+  const byKey = new Map(projection.items.map(item => [item.canonicalKey, item]));
+  return projectSelectedItems(projection.items.map(item => item.source), (_, canonicalKey) => {
+    const item = byKey.get(canonicalKey);
+    if (!item) return undefined;
+    const own = inputs.get(item.key);
+    return { key: item.key, placedReply: item.placedReply, ...(own && { presentation: ownSendAtTail(own.row) ? "own" : "omit" }) };
+  });
 }

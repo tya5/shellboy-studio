@@ -1368,15 +1368,18 @@ it.each(['cancelled', 'target_unavailable', 'cancel here'] as const)('#642 requi
  } finally { terminalWitness?.dispose(); ready.dispose(); f.model.dispose(); f.data.stop(); }
 });
 
-it.each(['Turn ended', 'held restart', 'two running sends', 'applied before History', 'refusal'] as const)(
+it.each(['Turn ended', 'held restart', 'two running sends', 'applied before History', 'refusal', 'hydrate tail', 'hydrate Pending', 'failed hydration'] as const)(
  '#642 retains the press-time place: %s', async scenario => {
   const thread = 'lead', first = 'First own message', second = 'Second own message', newer = 'A newer draft';
   const capabilities = ['history.window', 'history.window.placement'];
+  const idleAtPress = scenario === 'refusal' || scenario === 'hydrate tail';
+  const hydrate = scenario === 'hydrate tail' || scenario === 'hydrate Pending' || scenario === 'failed hydration';
+  const exact = (args: HistoryWindowArgs) => args.expect_node_id === 'first' && args.before === 0 && args.after === 0 && args.items === true;
   let manualHistory = false, instance = 'i1', sequence = 0;
   const f = await fixtureModel({route:'conversation', threadId:thread, capabilities, announceMutations:false,
-   ownerResponds: call => call.command !== 'message.send' && !(scenario === 'applied before History' && call.command === 'message.get') && !(call.command === 'history.window' && manualHistory),
+   ownerResponds: call => call.command !== 'message.send' && !(scenario === 'applied before History' && call.command === 'message.get') && !(call.command === 'history.window' && (manualHistory || hydrate && exact(call.args as HistoryWindowArgs))),
    configure(db) {
-    db.threads[thread] = summary(thread, scenario === 'refusal' ? {} : {state:'running',activity:'preparing'});
+    db.threads[thread] = summary(thread, idleAtPress ? {} : {state:'running',activity:'preparing'});
     db.history[thread] = [];
     db.messages.first = {thread_id:thread,message_id:'first',delivery_status:scenario === 'applied before History' ? 'applied' : 'held'};
     const answer = db.answer.bind(db);
@@ -1400,7 +1403,7 @@ it.each(['Turn ended', 'held restart', 'two running sends', 'applied before Hist
    return {call,outcome};
   };
   try {
-   await watch(() => model.selectedRow.value?.status === (scenario === 'refusal' ? 'idle' : 'running') && model.handle.value?.work.value.value && model.longReader.value?.acceptedView.current.displayPlan ? true : undefined);
+   await watch(() => model.selectedRow.value?.status === (idleAtPress ? 'idle' : 'running') && model.handle.value?.work.value.value && model.longReader.value?.acceptedView.current.displayPlan ? true : undefined);
    if (scenario === 'refusal') {
     model.pageDrafts.text({thread},first);
     const send = press(first,true);
@@ -1415,15 +1418,46 @@ it.each(['Turn ended', 'held restart', 'two running sends', 'applied before Hist
    }
    const send = press(first);
    const call = await send.call;
-   expect(model.ownSendPending(thread)?.text).toBe(first);
+   expect((idleAtPress ? model.ownSendTail(thread)[0] : model.ownSendPending(thread))?.text).toBe(first);
    if (scenario === 'Turn ended') {
     db.threads[thread] = summary(thread);
     const idle = watch(() => model.selectedRow.value?.status === 'idle' ? true : undefined);
     hint(true); await idle;
     expect(model.ownSendPending(thread)?.text).toBe(first);
    }
-   t.ok(call.id,{thread_id:thread,message_id:'first',...(scenario !== 'Turn ended' && {delivery_status:'held'})});
+   t.ok(call.id,{thread_id:thread,message_id:'first',...(scenario !== 'Turn ended' && !hydrate && {delivery_status:'held'})});
    expect(await send.outcome).toBe(true);
+   if (hydrate) {
+    const typed = t.request('history.window', next => exact(next.args as HistoryWindowArgs));
+    const node = {node_id:'first',kind:'user',selection:{ordinal:0},provenance:{client_operation_id:call.operation_id,sender:{kind:'human'}}} as const;
+    db.historyRevisions[thread] = 2;
+    db.history[thread] = [{...node,items:null,items_unavailable_reason:'response_budget'}];
+    hint(); const request = await typed;
+    const plan = () => model.longReader.value?.acceptedView.current.displayPlan;
+    expect(plan()?.localRegion.deferredInputs?.size).toBe(1);
+    expect(plan()?.entries.some(entry => entry.own?.text === first)).toBe(idleAtPress);
+    expect(plan()?.entries.some(entry => entry.item.source.nodeId === 'first')).toBe(idleAtPress);
+    if (scenario === 'failed hydration') {
+     t.ownerError(request.id,'io_failed','Exact body unavailable');
+     const republished = watch(() => plan()?.cohortVersion.pending?.state === 'sending' ? true : undefined);
+     const another = press(second);
+     const anotherCall = await another.call;
+     await republished;
+     expect(model.acceptedSends.value).toMatchObject([{text:first,place:'pending'}]);
+     t.ownerError(anotherCall.id,'invalid_argument','Second send refused');
+     expect(await another.outcome).toBe(false);
+     expect(model.ownSendPending(thread)?.text).toBe(first);
+     expect(t.calls('history.window').filter(next=>exact(next.args as HistoryWindowArgs))).toHaveLength(1);
+     return;
+    }
+    const retired = watch(() => !model.acceptedSends.value.length ? true : undefined);
+    t.ok(request.id,{thread_id:thread,revision:2,total:1,placement:{instance_id:instance,read_sequence:++sequence,outstanding_inputs:[{client_operation_id:call.operation_id,position:{node_id:'first',ordinal:0}}]},items:[{...node,items:[{kind:'text',item_identity:'text',text:first,text_complete:true}]}]});
+    await retired;
+    expect(plan()?.entries.filter(entry=>entry.item.source.nodeId === 'first')).toMatchObject([{item:{source:{kind:'user',text:first}}}]);
+    expect(model.ownSendPending(thread)).toBeUndefined();
+    expect(model.ownSendTail(thread)).toEqual([]);
+    return;
+   }
    expect(model.ownSendPending(thread)).toMatchObject({text:first,state:'accepted',place:'pending'});
    if (scenario === 'two running sends') {
     const next = press(second);

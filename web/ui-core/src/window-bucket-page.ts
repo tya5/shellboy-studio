@@ -6,7 +6,7 @@ export const WINDOW_NODES = 100;
 export const ordinalOf = (item: HistoryItem): number | undefined => item.selection?.ordinal;
 
 // A response-budget omission is a transport downgrade, not a deletion of a known body.
-const mergeHistoryItem = (previous: HistoryItem | undefined, incoming: HistoryItem): HistoryItem => {
+export const mergeHistoryItem = (previous: HistoryItem | undefined, incoming: HistoryItem): HistoryItem => {
   if (previous?.node_id !== undefined && previous.node_id === incoming.node_id
     && previous.selection?.ordinal === incoming.selection?.ordinal
     && incoming.items == null && incoming.items_unavailable_reason === "response_budget"

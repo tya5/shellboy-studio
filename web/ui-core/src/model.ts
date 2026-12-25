@@ -28,7 +28,7 @@ import { firstSidebarThread, threadAncestry } from "./sidebar";
 import { listedMember, sameMembers, type ListedMember } from "../../data/src/store-index";
 import { captureConversationInput, createConversationIdentity, type ConversationSemanticInput } from "./conversation-input";
 import {localSendAdmission} from "./local-send-admission";
-import { ownSendPresentation, ownSendAtTail, ownSendInPending } from "./own-send-presentation";
+import { ownSendPresentation, ownSendAtTail, ownSendInPending, projectDeferredOwnInputs } from "./own-send-presentation";
 import { SenderTitles } from "./sender-titles";
 import { senderFact } from "../../data/src/sender";
 import { BranchCompare } from "./branch-compare";
@@ -1151,8 +1151,13 @@ export class AppModel {
     const input = captureConversationInput(snapshot, { scope, threadId: handle.threadId, records, current, retiring });
     const cohortAccepted = accepted, cohortPending = pending;
     const localRows = [...cohortAccepted, ...(cohortPending ? [cohortPending] : [])];
-    const decision = ownSendPresentation(current() ? localRows : [], snapshot.rows, input.liveTail ?? [], input.projection, snapshot.placement, snapshot.ownerPlacement);
-    return { ...input, identity,
+    const cohort = current() ? localRows : [];
+    const decide = (projection: typeof input.projection, matched?: ReturnType<typeof ownSendPresentation>["deferredInputs"]) =>
+      ownSendPresentation(cohort, snapshot.rows, input.liveTail ?? [], projection, snapshot.placement, snapshot.ownerPlacement, matched);
+    const base = decide(input.projection);
+    const projection = base.deferredInputs ? projectDeferredOwnInputs(input.projection, base.deferredInputs) : input.projection;
+    const decision = base.deferredInputs ? decide(projection, base.deferredInputs) : base;
+    return { ...input, identity, projection,
       decision: { cohortVersion: { accepted: cohortAccepted, pending: cohortPending }, localRegion: decision },
       isCurrent: () => current() && (replacement !== undefined || handle.handoff.peek() === input.identity.records) };
   }
@@ -1167,6 +1172,7 @@ export class AppModel {
     // The newest prose prefix, and every held reply the tail planner keeps until its body is complete.
     const demand = new Set(currentSnapshot.replyBodies);
     if (candidate?.node_id && bodyHydrates(candidate)) demand.add(candidate.node_id);
+    reader.demandDeferredInputs(currentSnapshot);
     for (const node of demand) {
       const key = HistoryBodies.key(node);
       // Body cleanup is not new demand. A later accepted-view observation can resume an abandoned prefix.

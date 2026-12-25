@@ -201,7 +201,7 @@ export function projectSavedItems(input: readonly NormalizedSavedItem[]) {
 export function projectSelectedItems(input: readonly NormalizedSavedItem[], identify: SelectedItemIdentity): SavedItemProjection {
   return projectSavedItemsCore(input, false, identify);
 }
-type SelectedItemIdentity = (source: NormalizedSavedItem) => { key: string; placedReply?: ProjectedSavedItem['placedReply'] } | undefined;
+type SelectedItemIdentity = (source: NormalizedSavedItem, canonicalKey: string) => { key: string; placedReply?: ProjectedSavedItem['placedReply']; presentation?: 'own' | 'omit' } | undefined;
 
 function projectSavedItemsCore(rawInput: readonly NormalizedSavedItem[], decodedLegacy = false, identify?: SelectedItemIdentity): SavedItemProjection & { readonly workGroups: readonly WorkGroup[]; readonly sequence: readonly ConversationSequence[] } {
   const input = normalizeConversationFacts(rawInput);
@@ -258,7 +258,8 @@ function projectSavedItemsCore(rawInput: readonly NormalizedSavedItem[], decoded
     const canonicalKey = "domain" in source ? JSON.stringify([source.domain, source.namespace ?? "work", source.scope, source.recordId]) : source.identityDomain === "spill" ? JSON.stringify(["spill", source.nodeId, source.itemIdentity]) : source.identityDomain === "node" ? JSON.stringify(["node", source.nodeId, source.itemIdentity === source.nodeId ? undefined : source.itemIdentity].filter(value => value !== undefined)) : canonicalSavedItemKey(source.nodeId, source.itemIdentity);
     const a = association(source);
     const proven = a && !conflicts.has(a.key) ? a : undefined;
-    const selected = identify?.(source);
+    const selected = identify?.(source, canonicalKey);
+    if (selected?.presentation === "omit") continue;
     const key = selected?.key ?? (canonicalItemCase(source).keyPolicy === "association" && proven ? proven.key : canonicalKey);
     if (seen.has(canonicalKey)) throw new Error("Duplicate normalized saved item identity");
     seen.add(canonicalKey);
@@ -299,7 +300,7 @@ function projectSavedItemsCore(rawInput: readonly NormalizedSavedItem[], decoded
     else if (source.kind === "attachment") copy = { ...scopedIdentity, kind: source.kind, attachmentId: source.attachmentId };
     else copy = { ...scopedIdentity, kind: source.kind, ...(source.kind === "unavailable" && source.reason ? { reason: source.reason } : {}) } as NormalizedSavedItem;
     preserveDisplayMetadata(source, copy);
-    if (selected?.placedReply || classifyConversationItem(source) === "conversation") {
+    if (selected?.presentation === "own" || selected?.placedReply || classifyConversationItem(source) === "conversation") {
       flush(); before = "closed";
       sequence.push(Object.freeze({ kind: "conversation", itemKey: key }));
     } else {
