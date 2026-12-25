@@ -3,6 +3,8 @@
 Use `ConversationSurfaceView` as the screen-local Conversation layout. Supply
 one status row for the surface, outside the scrolling History slot. Supply
 History, the held row, Composer and panel content for the admitted Thread only.
+The surface mounts the status row under the same admission as the held row and
+Composer; a switch to another open Thread keeps the same row in place.
 The status and held rows ([ConversationRow](../system/components/ConversationRow/README.md)) are the only rows
 between History and the composer, in that order. Without admission, the
 surface renders the no-selection action instead of mounting those slots.
