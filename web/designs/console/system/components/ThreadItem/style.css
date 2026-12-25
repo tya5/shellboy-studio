@@ -1,7 +1,9 @@
 .thread-item-root{container:thread-row / inline-size;box-sizing:border-box;width:100%;content-visibility:auto;contain-intrinsic-size:auto var(--size-control);gap:var(--space-4);min-height:var(--size-control);padding:0 var(--space-row-inset) 0 var(--space-12);border-radius:0;color:var(--fg);text-decoration:none;font:var(--type-label)}
 .thread-item-root.thread-item-child{padding-inline-start:calc(var(--space-12) + var(--thread-visual-depth, 0) * var(--size-row-action))}
-.thread-tree-continuation,.thread-loading-skeleton{--thread-child-indent:calc(min(var(--thread-visual-depth, 0) + 1, 3) * var(--size-row-action))}
+.thread-tree-continuation,.thread-tree-group-status,.thread-loading-skeleton{--thread-child-indent:calc(min(var(--thread-visual-depth, 0) + 1, 3) * var(--size-row-action))}
 .thread-tree-continuation{margin-inline-start:var(--thread-child-indent)}
+/* The group's status line starts at the continuation's content: its indent plus its inline padding (Studio issue 634). */
+.thread-tree-group-status{margin-inline-start:calc(var(--thread-child-indent) + var(--space-8))}
 .thread-item-root .thread-item-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .thread-item-root:hover{background:var(--hover)}
 .thread-item-root:has(> .tree-link[aria-current=true]){background:var(--accent-bg);color:var(--fg)}
