@@ -82,15 +82,17 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
   const percent = useThreadSetting({ ...options, row: compactPercent });
   const summary = useThreadSetting({ ...options, row: maxChars });
   const spillover = useThreadSetting({ ...options, row: spill });
+  // While one setting saves, every control of the panel is running with the same words; no line comes and goes (#629).
+  const formBusy = [directory, tokens, threshold, percent, summary, spillover].some(setting => setting.busy);
   const routed = (row: Row<RoutedThreadSetting>): PropertyRowSpec => ({
     family: "property", id: row.field, label: t(row.label), settingId: settingId(row.field), highlighted: highlight === row.field, sharedBlocker: lost,
     value: { kind: "scope", name: (typeof row.own === "string" && row.own) || t(row.field === "title" ? "threadSettings.automatic" : "config.notSet") },
-    editor: { kind: "update", label: t("threadSettings.changeNamed", { field: t(row.label) }), control: { state: enabled && onChangeOwner ? READY : UNAVAILABLE }, open: () => { if (enabled) onChangeOwner?.(row.field); } },
+    editor: { kind: "update", label: t("threadSettings.changeNamed", { field: t(row.label) }), control: { state: formBusy ? running(t(ACTION_PENDING)) : enabled && onChangeOwner ? READY : UNAVAILABLE }, open: () => { if (enabled) onChangeOwner?.(row.field); } },
   });
-  const section: ComponentProps<typeof Section> = { t, language: model.lang.value, subject: "thread-settings", blockedActions: { reason: t("activity.actionPending") }, spec: {
+  const section: ComponentProps<typeof Section> = { t, language: model.lang.value, subject: "thread-settings", spec: {
     title: t("threadSettings.tab"), headingRef: heading, state: "ready",
-    rows: [routed(title), directory.spec, routed(connection), routed(chosenModel), routed(effort), tokens.spec,
-      ...coreSummaryApplies(model.config.connectionKind(details.connection)) ? [threshold.spec, percent.spec, summary.spec] : [], spillover.spec],
+    rows: [routed(title), directory.spec(formBusy), routed(connection), routed(chosenModel), routed(effort), tokens.spec(formBusy),
+      ...coreSummaryApplies(model.config.connectionKind(details.connection)) ? [threshold.spec(formBusy), percent.spec(formBusy), summary.spec(formBusy)] : [], spillover.spec(formBusy)],
   } };
   return { section, picker: directory.picker };
 }
@@ -100,7 +102,7 @@ export function ThreadSettingsPanel(props: Parameters<typeof useThreadSettingsPa
   return <><Section {...section} /><SettingPathPicker picker={picker} /></>;
 }
 
-function useThreadSetting({ model, row, details, saved, action, enabled, unavailable, connected, cwdSupported, highlight }: { model: ThreadSettingsModel; row: Row<InlineField>; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; enabled: boolean; unavailable?: string; connected: boolean; cwdSupported?: boolean; highlight?: FieldName | "instructions" }): { spec: PropertyRowSpec; picker?: SettingPathPick } {
+function useThreadSetting({ model, row, details, saved, action, enabled, unavailable, connected, cwdSupported, highlight }: { model: ThreadSettingsModel; row: Row<InlineField>; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; enabled: boolean; unavailable?: string; connected: boolean; cwdSupported?: boolean; highlight?: FieldName | "instructions" }): { busy: boolean; spec: (formBusy: boolean) => PropertyRowSpec; picker?: SettingPathPick } {
   const thread = details.thread_id;
   const t = model.t.value;
   const label = t(row.label);
@@ -173,14 +175,14 @@ function useThreadSetting({ model, row, details, saved, action, enabled, unavail
     : shown === undefined || shown === "" ? t("config.notSet") : String(shown);
   const undoReceipt = undo && Object.is(undo.expected, row.own) ? undo : undefined;
   const undoValue = undoReceipt && undoReceipt.previous !== unreadable && !Object.is(undoReceipt.expected, undoReceipt.previous) ? undoReceipt : undefined;
-  const own: Control = busy ? { state: running(t(ACTION_PENDING)) } : enabled ? { state: READY } : unavailable ? { state: READY, reason: unavailable } : { state: UNAVAILABLE };
+  const control = (formBusy: boolean): Control => busy || formBusy ? { state: running(t(ACTION_PENDING)) } : enabled ? { state: READY } : unavailable ? { state: READY, reason: unavailable } : { state: UNAVAILABLE };
   const value: PropertyValue = row.field === "max_tokens" && typeof shown === "number" ? { kind: "tokens", known: shown, lowerBound: false }
     : pathField && typeof shown === "string" && shown ? { kind: "path", path: shown }
     : { kind: "scope", name: displayed };
-  const spec: PropertyRowSpec = { family: "property", id: row.field, label, settingId: settingId(row.field), highlighted: highlight === row.field, value,
-    sharedBlocker: busy ? { edit: !cwdReadOnly, undo: !!undoValue } : connected ? undefined : { edit: !cwdReadOnly, undo: !!undoValue, by: "connection" },
+  const spec = (formBusy: boolean): PropertyRowSpec => { const own = control(formBusy); return { family: "property", id: row.field, label, settingId: settingId(row.field), highlighted: highlight === row.field, value,
+    sharedBlocker: connected ? undefined : { edit: !cwdReadOnly, undo: !!undoValue, by: "connection" },
     help: cwdReadOnly ? { id: `${settingId(row.field)}-help`, text: t("agentConnection.cwdUnsupported") } : undefined,
-    feedback: busy || error || saved ? { kind: error ? "error" : "status", message: busy ? t("common.loading") : error ?? t("config.applyNow"),
+    feedback: error || saved ? { kind: error ? "error" : "status", message: error ?? t("config.applyNow"),
       undo: undoValue ? { control: own, run: () => void save(wireValue(undoValue.previous)) } : undefined } : undefined,
     editor: cwdReadOnly ? undefined : { kind: "update", label: t("threadSettings.changeNamed", { field: label }), trigger: change,
       control: own, open: () => { if (!busy) { setError(undefined); setEdit(wireValue(shown)); } },
@@ -190,8 +192,8 @@ function useThreadSetting({ model, row, details, saved, action, enabled, unavail
         browse: pathField && local ? { trigger: picker, open: () => setPicking(true) } : undefined,
         browseUnavailable: pathField && !local ? t(pathBrowseUnavailable(model.data)) : undefined, pickerOpen: picking },
     },
-  };
-  return { spec, picker: pathField && picking && editing ? { model, initial: edit, choose: setEdit, close: () => setPicking(false), returnFocus: () => picker.current } : undefined };
+  }; };
+  return { busy, spec, picker: pathField && picking && editing ? { model, initial: edit, choose: setEdit, close: () => setPicking(false), returnFocus: () => picker.current } : undefined };
 }
 
 type SettingPathPick = { model: ThreadSettingsModel; initial: string; choose(path: string): void; close(): void; returnFocus(): HTMLButtonElement | null };

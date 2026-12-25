@@ -32,6 +32,6 @@ For a title containing a count, pass CountPhrase as title content; the Notice st
 
 ## Blocked actions
 
-The approved owner supplies one active blocker and its Notice ID. Render `BlockedActionNotice` after its controls and pass the ID only to participating blocked Buttons. It uses the existing wait tone and waiting icon and takes no space when enabled. Do not collect reasons from descendants, merge distinct reasons, or enroll unrelated owners (#510). Remote paging retains the visually hidden Reading status and the continuation's busy state.
+The approved owner supplies one standing blocker and its Notice ID. Render `BlockedActionNotice` after its controls and pass the ID only to participating blocked Buttons. It uses the existing wait tone and waiting icon and takes no space when enabled. A running action is never its reason: the action's controls are `running` and no line comes and goes (#629). Do not collect reasons from descendants, merge distinct reasons, or enroll unrelated owners (#510). Remote paging keeps the visually hidden Reading status through Section's `hiddenPagingStatus` and the continuation's busy state.
 
 An inline-formatted reason is passed as already rendered content. The Notice does not parse Markdown. Setup Embeddings renders the same code slot in the connection diagnostic and the Turn on blocker (#511).

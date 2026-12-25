@@ -102,7 +102,7 @@ function useInstructionList({ model, instance, thread, focus, rows, error = fals
       menu: items.length ? { label: t('instructions.actions', { name }), items } : undefined,
       feedback: failure?.target === id ? { kind: 'error', message: failureText } : undefined };
   }) ?? [] : [];
-  const section: ComponentProps<typeof Section> = { t, subject: 'instructions', blockedActions: !thread && pending ? { reason: t('activity.actionPending'), heading: true } : undefined, spec: { title: t('instructions.title'), headingRef: heading, rows: list,
+  const section: ComponentProps<typeof Section> = { t, subject: 'instructions', spec: { title: t('instructions.title'), headingRef: heading, rows: list,
     // No instance is no readable owner (or no config.edit): not a failed read (#603).
     state: subjectState({ loaded: !!rows, firstLoading: !rows, error: error || undefined, emptyAllowed: !list.length, readiness: instance ? 'ready' : 'unavailable' }),
     headingAction: thread ? undefined : { kind: 'action', label: t('instructions.add'), buttonRef: add,

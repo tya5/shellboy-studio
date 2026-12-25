@@ -39,11 +39,10 @@ Conversation panel placement: when the sheet body directly contains the Conversa
 Use `footerActions` to put the provided action beside the sheet's Cancel
 button in a confirmation. Cancel replaces the heading control and remains
 the focus target when `close.focus` requests it. Keep these actions compact and
-right-aligned. In a non-Picker footer, use `afterFooterActions` for an approved
-action-owned Notice rather than putting a blocked caption inside the action row.
-Only the blocked action refers to that Notice; Cancel stays available.
+right-aligned. While the sheet's action runs, that action is `running`; no line comes and goes under the
+action row (#629), and Cancel stays available.
 
-`footerActions`, `afterFooterActions` and `confirmation` render only in the footer, so the props type admits them only with `close.placement` `footer` or `compact-footer` (and `footerNote`, `pickerLayout`, `previewLayout` only with the Picker layout). A sheet with the default header placement cannot be given them: the compiler refuses the call instead of the sheet dropping the action (#537). Header sheets put their actions in the body.
+`footerActions` and `confirmation` render only in the footer, so the props type admits them only with `close.placement` `footer` or `compact-footer` (and `footerNote`, `pickerLayout`, `previewLayout` only with the Picker layout). A sheet with the default header placement cannot be given them: the compiler refuses the call instead of the sheet dropping the action (#537). Header sheets put their actions in the body.
 
 The `close` control describes its label, placement, and focus.
 Use `compact-footer` when confirmation and refusal share the compact title,

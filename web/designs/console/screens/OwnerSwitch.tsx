@@ -1,11 +1,10 @@
-import { BlockedActionNotice } from "../system/components/Notice/BlockedActionNotice";
 import type { OwnerContext } from "../../../data/src";
 import { INDEX_RETENTION_REFUSAL } from "../../../data/src/store-index";
 import type { DesignContext } from "../../../ui-core/src";
 import { panelPageState } from "../../../ui-core/src/accepted-page";
 import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { Button } from "../system/components/Button";
-import { useId, useEffect } from "preact/hooks";
+import { useEffect } from "preact/hooks";
 import { Composer } from "../system/components/Composer";
 import { Section } from "../system/section/Section";
 import { Message } from "../system/components/Message";
@@ -28,13 +27,11 @@ export function RemoteThreadList({ context, owners, owner, close }: RemoteProps 
   }, [owners, owner, data, denied]);
   const unavailable = list?.error || (data && data.availability.value === "ownerDown");
   const selected = owners.selected.value === owner ? owners.thread.value : undefined;
-  const noticeId = useId();
   const refreshing = list?.loading || list?.loadingMore || list?.actionBusy;
-  const loading = !!(refreshing && list?.loaded && !denied && !unavailable);
   return <div class="side-list" data-remote-list="">
     <div class="band"><Button variant="ghost" state={refreshing ? running(t("common.loadingRows")) : undefined} onClick={() => void owners.refreshSection(owner)}>{t("owners.reload")}</Button></div>
     {denied || unavailable ? <div class="side-note" role="status">{t(denied ? "owners.signIn" : list?.error === INDEX_RETENTION_REFUSAL ? "owners.bounded" : "owners.unavailable")}</div> :
-      <Section continuationBlocker={list?.loaded && !unavailable ? noticeId : undefined} t={t} subject="remote-threads" spec={{ title: t("threads.title"),
+      <Section hiddenPagingStatus={!!list?.loaded && !unavailable} t={t} subject="remote-threads" spec={{ title: t("threads.title"),
         state: panelPageState(list, false),
         rows: (list?.items ?? []).map(row => ({ family: "list", id: row.thread_id, title: row.title || row.thread_id,
           mark: { kind: "icon", icon: "nav.conversation" }, selected: selected?.owner === owner && selected.threadId === row.thread_id,
@@ -43,7 +40,6 @@ export function RemoteThreadList({ context, owners, owner, close }: RemoteProps 
         more: list?.action === "more" ? { hidden: "unknown", pending: list.loadingMore, blocked: list.actionBusy ? "busy" : undefined,
           open: () => { void data?.loadMoreThreads(); } } : undefined,
       }} />}
-    <BlockedActionNotice id={noticeId} reason={loading ? t("common.loadingRows") : undefined} />
   </div>;
 }
 

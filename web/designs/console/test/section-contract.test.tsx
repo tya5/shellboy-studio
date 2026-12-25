@@ -148,9 +148,9 @@ it("describes named settings actions with their own blocker and refuses activati
   const change = vi.fn(), inherit = vi.fn(), undo = vi.fn();
   const reason = t("activity.actionPending");
   try {
-    act(() => render(<Section t={t} subject="connection-settings" blockedActions={{ reason }} spec={{
+    act(() => render(<Section t={t} subject="connection-settings" spec={{
       title: "Connection settings", state: "ready", rows: [{ family: "property", id: "flag", label: "Connection option",
-        value: { kind: "scope", name: "Inherited" }, sharedBlocker: { edit: true, undo: true },
+        value: { kind: "scope", name: "Inherited" },
         editor: { kind: "config-boolean", control: { state: running(reason) }, change, inherit },
         feedback: { kind: "status", message: t("config.applyNow"), undo: { control: { state: running(reason) }, run: undo } },
       }],

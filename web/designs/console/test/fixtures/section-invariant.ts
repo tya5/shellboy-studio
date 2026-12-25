@@ -22,7 +22,7 @@ export function expectSectionAnatomy(scope: ParentNode, minimum: number) {
     expect(section.matches("section[data-section][data-section-state]")).toBe(true);
     for (const child of section.childNodes) {
       if (child.nodeType === 3 && !child.textContent?.trim()) continue;
-      expect(child instanceof Element && child.matches('[data-section-body], [data-section-slot="heading"], button[data-section-slot="back"], [data-section-slot="blocked-notice"]')).toBe(true);
+      expect(child instanceof Element && child.matches('[data-section-body], [data-section-slot="heading"], button[data-section-slot="back"]')).toBe(true);
     }
     expect(section.getAttribute("aria-label")).toBeTruthy();
     expect(section.querySelectorAll(':scope > [data-section-slot="heading"] :is(h2,h3)')).toHaveLength(1);
@@ -51,7 +51,7 @@ export function expectSectionAnatomy(scope: ParentNode, minimum: number) {
       }
       expect(row.querySelectorAll("[data-row-control]").length).toBeLessThanOrEqual(1);
     }
-    for (const slot of ["continuation", "show-all", "back", "empty", "status", "blocked-notice"]) {
+    for (const slot of ["continuation", "show-all", "back", "empty", "status"]) {
       expect(section.querySelectorAll(`[data-section-slot="${slot}"]`).length).toBeLessThanOrEqual(1);
     }
     const actions = section.querySelectorAll('[data-section-slot="continuation"], [data-section-slot="show-all"]');

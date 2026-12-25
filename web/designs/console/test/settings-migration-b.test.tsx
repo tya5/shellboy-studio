@@ -142,7 +142,8 @@ it("names the blocked Settings chooser without adding a trigger caption", () => 
     expect([trigger.getAttribute("aria-disabled"), trigger.getAttribute("aria-busy")]).toEqual(["true", saving ? "true" : null]);
     act(() => trigger.focus());
     expect(document.activeElement).toBe(trigger);
-    expect([...host.querySelectorAll('[role="status"]')].some(status => status.textContent === (saving ? t("activity.actionPending") : reason))).toBe(true);
+    // The standing reason stays while a save runs; no wait line comes and goes (Studio issue 629).
+    expect([...host.querySelectorAll('[role="status"]')].map(status => status.textContent)).toEqual([reason]);
     click(trigger);
     expect(host.querySelector('[role="dialog"][aria-label="Default model"]')).toBeNull();
   }
