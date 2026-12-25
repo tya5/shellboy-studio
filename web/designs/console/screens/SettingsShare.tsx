@@ -161,7 +161,7 @@ export function SettingsShareView({ state, facts, t, firstRun, settingId, restar
         {firstRun ? <div>{t("share.firstDefault", { connection: defaultConnection ?? t("share.unset"), model: defaultModel ?? t("share.unset") })}</div> : null}
         {firstRun && defaultConnection ? <div>{t(defaultSource === "env" || defaultSource === "stored" ? "share.keyAvailable" : skipped.includes(defaultConnection) ? "share.keySkipped" : "share.keyUnconfirmed")}</div> : null}
       </Notice>{firstRun ? <a class="nav-link" href={formatRoute({ view: "conversation" })} onClick={() => onIntent({ type: "start" })}>{t("share.start")}</a> : null}</> : null}
-      {hash && (invalidated || (confirmed && !next)) ? <Button variant="ghost" state={pending} onClick={() => onIntent({ type: "reset" })}>{t("share.cancel")}</Button> : null}
+      {hash && (invalidated || (confirmed && !next)) ? <div class="band"><Button variant="ghost" state={pending} onClick={() => onIntent({ type: "reset" })}>{t("share.cancel")}</Button></div> : null}
     </> : null}
   </div>;
 }

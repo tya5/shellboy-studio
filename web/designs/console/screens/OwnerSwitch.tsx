@@ -32,7 +32,7 @@ export function RemoteThreadList({ context, owners, owner, close }: RemoteProps 
   const refreshing = list?.loading || list?.loadingMore || list?.actionBusy;
   const loading = !!(refreshing && list?.loaded && !denied && !unavailable);
   return <div class="side-list" data-remote-list="">
-    <Button variant="ghost" state={refreshing ? running(t("common.loadingRows")) : undefined} onClick={() => void owners.refreshSection(owner)}>{t("owners.reload")}</Button>
+    <div class="band"><Button variant="ghost" state={refreshing ? running(t("common.loadingRows")) : undefined} onClick={() => void owners.refreshSection(owner)}>{t("owners.reload")}</Button></div>
     {denied || unavailable ? <div class="side-note" role="status">{t(denied ? "owners.signIn" : list?.error === INDEX_RETENTION_REFUSAL ? "owners.bounded" : "owners.unavailable")}</div> :
       <Section continuationBlocker={list?.loaded && !unavailable ? noticeId : undefined} t={t} subject="remote-threads" spec={{ title: t("threads.title"),
         state: panelPageState(list, false),
