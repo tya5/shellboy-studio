@@ -237,7 +237,8 @@ describe("screen-owned thread-list focus", () => {
       if (order === "delete preview") {
         model.ops.threadDeletePreview = vi.fn(() => new Promise(() => {})) as never;
         const dialog = await openDelete(rig, rowLinks(rig)[0]!);
-        expect(dialog.textContent).toContain("Loading");
+        expect(model.ops.threadDeletePreview).toHaveBeenCalledTimes(1);
+        expect(dialog.querySelector(".delete-preview")).toBeNull();
         const painted = domPublication(slot, () => slot.textContent?.includes("Trim refused after Close") === true);
         try { await act(async () => { t.ownerError(sent.id, "invalid_state", "Trim refused after Close"); }); await painted.promise; }
         finally { painted.dispose(); }
@@ -408,7 +409,8 @@ describe("sidebar exact-set delete", () => {
         await painted.promise;
       } finally { painted.dispose(); }
       expect(slot().getAttribute("data-band-notice")).toBe("error");
-      expect(rig.host.textContent!.split(message)).toHaveLength(2);
+      expect([...rig.host.querySelectorAll('[role="alert"]')].filter(node => node.textContent?.includes(message)))
+        .toEqual([slot().querySelector('[role="alert"]')]);
       expect(rig.host.querySelector("dialog[open][role=alertdialog]")).toBeNull();
       expect(rig.db.threads).toHaveProperty("lead");
     } finally { await unmount(rig); }
