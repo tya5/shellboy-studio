@@ -81,14 +81,12 @@ export function runQuit(link: { studioExit(): Promise<CallReply>; stop(): void }
 
 /** The one fact the bottom band slot shows (Studio 552). */
 export type BandNotice =
-  | { kind: "error"; text: string; source: "thread" | "model" }
+  | { kind: "error"; text: string }
   | { kind: "setup"; text: string }
   | { kind: "diagnostic"; text: string }
   | { kind: "release"; version: string };
 export type BandNoticeFacts = {
-  /** ThreadActions.feedback: an error from a Thread menu, header or delete dialog action. */
-  threadError?: string | undefined;
-  /** AppModel.actionError: an error from Stop, Interrupt, Retry, Archive, New or a shell action. */
+  /** AppModel.bandFeedback: the latest claimed action's error (Studio 635). */
   actionError?: string | undefined;
   setupWarning?: string | null | undefined;
   diagnostic?: string | null | undefined;
@@ -97,9 +95,8 @@ export type BandNoticeFacts = {
 };
 
 /** The band slot's single priority: action error > setup warning > desktop diagnostic > release. */
-export function bandNotice({ threadError, actionError, setupWarning, diagnostic, release }: BandNoticeFacts): BandNotice | undefined {
-  if (threadError) return { kind: "error", text: threadError, source: "thread" };
-  if (actionError) return { kind: "error", text: actionError, source: "model" };
+export function bandNotice({ actionError, setupWarning, diagnostic, release }: BandNoticeFacts): BandNotice | undefined {
+  if (actionError) return { kind: "error", text: actionError };
   if (setupWarning) return { kind: "setup", text: setupWarning };
   if (diagnostic) return { kind: "diagnostic", text: diagnostic };
   if (release) return { kind: "release", version: release };

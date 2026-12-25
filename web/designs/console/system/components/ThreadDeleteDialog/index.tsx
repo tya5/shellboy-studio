@@ -79,7 +79,7 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
     setPending(true);
     setError(undefined);
     // Claiming supersedes an earlier action's late error; this dialog shows its own refusal (Studio 552).
-    actions.claimFeedback();
+    model.bandFeedback.peek().claim();
     void actions.run(ops => ops.threadDeleteSet(ids, observed.preview_marker), out => {
       committing.current = false;
       if (out.ok) {
@@ -126,7 +126,7 @@ function SingleDeleteDialog({ model, actions, target, getReturnFocusTarget, onCl
   const preview = observed?.target === target ? observed.value : undefined;
   useEffect(() => {
     let closed = false;
-    const publish = actions.claimFeedback();
+    const publish = model.bandFeedback.peek().claim().settle;
     void actions.run(ops => ops.threadDeletePreview(ops.threadContext(target.threadId)), outcome => {
       if (closed || actions.deletion.peek() !== target) return;
       if (outcome.ok) setPreview({ target, value: outcome.value });
@@ -138,7 +138,7 @@ function SingleDeleteDialog({ model, actions, target, getReturnFocusTarget, onCl
     if (!preview?.deletable_now || !preview.preview_marker || actions.deletion.peek() !== target) return;
     const threadId = target.threadId;
     const marker = preview.preview_marker;
-    const publish = actions.claimFeedback();
+    const publish = model.bandFeedback.peek().claim().settle;
     void actions.run(ops => {
       onClose();
       return ops.threadDelete(threadId, marker);

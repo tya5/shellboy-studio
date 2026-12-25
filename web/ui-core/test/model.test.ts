@@ -603,7 +603,7 @@ describe("AppModel over the fake transport", () => {
     await settle(t, db);
     await retried;
     expect(t.calls("run.retry")).toHaveLength(0);
-    expect(model.actionError.value).toBe(model.t.value("recovery.agentFailure.refused"));
+    expect(model.bandFeedback.value.feedback.value).toBe(model.t.value("recovery.agentFailure.refused"));
   });
 
   it("a failed action says which one and why", async () => {
@@ -612,7 +612,22 @@ describe("AppModel over the fake transport", () => {
     await flush();
     t.ownerError(t.calls("thread.archive")[0]!.id, "not_found", "no such thread");
     await archived;
-    expect(model.actionError.value).toBe("Archive failed: no such thread");
+    expect(model.bandFeedback.value.feedback.value).toBe("Archive failed: no such thread");
+  });
+
+  it("a Thread switch ends the model's own claim and leaves another operation's claim (Studio 635)", async () => {
+    const { model, t, db } = await fixtureModel();
+    const archived = model.archive("done");
+    await flush();
+    t.ownerError(t.calls("thread.archive")[0]!.id, "not_found", "no such thread");
+    await archived;
+    model.openThread("broken");
+    await settle(t, db);
+    expect(model.bandFeedback.value.feedback.value).toBeUndefined();
+    model.bandFeedback.value.claim().settle("Delete failed");
+    model.openThread("lead");
+    await settle(t, db);
+    expect(model.bandFeedback.value.feedback.value).toBe("Delete failed");
   });
 
   it("recovery shows the owner's reason only in that state", async () => {

@@ -1,8 +1,10 @@
 import { countFact } from "../system/components/StableValue";
 import { ThreadActionScope } from "../../../data/src/thread-action-scope";
 import { ThreadActions } from "../../../ui-core/src/branching";
+import { BandFeedback } from "../../../ui-core/src/band-feedback";
 // @vitest-environment happy-dom
 import "@preact/signals";
+import { signal } from "@preact/signals-core";
 // @ts-expect-error Node file reads are used to verify media-scoped source CSS under Vitest.
 import { readFileSync } from "node:fs";
 import "../system/tokens/console.css";
@@ -43,7 +45,7 @@ function expectModalLayerStack() {
 const row = { thread_id: "t1", title: "One", cwd: "/tmp", state: "idle", activity: "idle", updated_at: "now", excerpt: "" } as ThreadSummary;
 const rowMenu = { label: "Thread row menu", entries: [{ key: "archive", label: "Archive", icon: "action.archive" }] satisfies MenuEntry[] };
 function menuModel() {
-  return { t: { value: (key: string) => key }, actionError: { value: undefined }, selectedId: { value: undefined }, controls: { value: undefined }, ops: { threadContext: (threadId: string) => ({ owner: { endpoint: "test" }, threadId }), threadArchive: vi.fn(async () => ({ ok: true })), threadUnarchive: vi.fn(async () => ({ ok: true })) } } as unknown as AppModel;
+  return { t: { value: (key: string) => key }, bandFeedback: signal(new BandFeedback(new ThreadActionScope())), selectedId: { value: undefined }, controls: { value: undefined }, ops: { threadContext: (threadId: string) => ({ owner: { endpoint: "test" }, threadId }), threadArchive: vi.fn(async () => ({ ok: true })), threadUnarchive: vi.fn(async () => ({ ok: true })) } } as unknown as AppModel;
 }
 function expectVisibleMenu() {
   const popover = document.body.querySelector<HTMLElement>(".popover-panel");
@@ -92,7 +94,7 @@ describe("Thread row menu and delete", () => {
       const actions = new ThreadActions(model.ops, new ThreadActionScope());
       const entry = threadMenuEntries(model, { ...row, activity: "recovery" }, vi.fn(), actions).find((item) => item.key === "retry") as Exclude<MenuEntry, { separator: true }>;
       await act(async () => { await entry.onSelect!(null, null); });
-      return actions.feedback.value;
+      return model.bandFeedback.peek().feedback.value;
     };
     expect(await retry(async () => ({ ok: true, value: { thread_id: "t1" } }))).toBe("action.retryNoRun");
     expect(await retry(async () => ({ ok: false, error: { kind: "owner", message: "thread not found" } }))).toBe("thread not found");
@@ -115,13 +117,13 @@ describe("Thread row menu and delete", () => {
     const entry = retryEntry(actions);
     expect(entry.disabled).toBe(false);
     await act(async () => { await entry.onSelect!(null, null); });
-    expect(actions.feedback.value).toBe("recovery.agentFailure.refused");
+    expect(model.bandFeedback.peek().feedback.value).toBe("recovery.agentFailure.refused");
     expect(ops.runRetry).not.toHaveBeenCalled();
     // Core's typed `refused` is the same refusal.
     ops.threadGet = vi.fn(async () => ({ ok: true, value: { thread_id: "t1", run_id: "run-1", recovery_reason: JSON.stringify({ message: "The agent refused the request.", details: { agent_failure_reason: "refused" } }) } }));
     const typed = new ThreadActions(model.ops, new ThreadActionScope());
     await act(async () => { await retryEntry(typed).onSelect!(null, null); });
-    expect(typed.feedback.value).toBe("recovery.agentFailure.refused");
+    expect(model.bandFeedback.peek().feedback.value).toBe("recovery.agentFailure.refused");
     expect(ops.runRetry).not.toHaveBeenCalled();
     // Any other recovery still retries the read Run.
     ops.threadGet = vi.fn(async () => ({ ok: true, value: { thread_id: "t1", run_id: "run-1", recovery_reason: JSON.stringify({ message: "m", details: { agent_failure_reason: { agent_stopped: { stop_reason: "max_tokens" } } } }) } }));

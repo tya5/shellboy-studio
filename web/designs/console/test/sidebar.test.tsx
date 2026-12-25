@@ -670,7 +670,7 @@ it("keeps status updates in place, persists child folds, and moves a pinned row 
     await act(async () => { pin.click(); await settle(f.t, f.db); });
     expect(f.t.calls("thread.tag").at(-1)?.args).toEqual({ thread_ids: ["other"], add: ["pin"] });
     expect(sides()).toEqual(order);
-    expect(f.model.actionError.peek()).toBeUndefined();
+    expect(f.model.bandFeedback.peek().feedback.peek()).toBeUndefined();
     await act(hint);
     expect(host.querySelectorAll('.side-list a[href="#/conversation/other"]')).toHaveLength(1);
     expect(sides().slice(1)).toEqual(order.filter(id => id !== other.id));

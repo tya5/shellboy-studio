@@ -192,7 +192,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   };
   const t = model.t.value;
   const route = model.route.value;
-  useEffect(() => { model.actionError.value = undefined; }, [model, route]);
+  useEffect(() => { model.endReportFeedback(); }, [model, route]);
   const [frame, frameIntent] = useReducer(transitionFrame, initialFrame);
   const { settings, query, filters } = frame;
   const setDrawer = (open: boolean) => frameIntent({ type: "drawer", open });
@@ -599,7 +599,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} actions={actions} target={deleteThread} getReturnFocusTarget={id => (deleteThread.rowKey ? visibleSidebarTarget(resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)) : visibleSidebarTarget(deleteThread.opener)) ?? fallback()} onClose={() => { if (actions.deletion.peek() === deleteThread) actions.deletion.value = undefined; }} /> : null}
         </>}
         <ConsoleRegion name="main" layout={layout} context={context} footer={remote ? null : <AppConnectionFooter key={narrow ? "phone" : "desktop"} phone={narrow} view={chrome} t={t} coreStatus={managedDesktop ? <CoreStatusLink model={model} /> : undefined}
-          band={appBandNotice(context, model, actions, conn, launcher, desktopDiagnostic)}
+          band={appBandNotice(context, model, conn, launcher, desktopDiagnostic)}
           panelToggle={facts.rightPanel !== "absent" ? <ShellToggle panel expanded={facts.rightPanel === "expanded"} label={t(facts.rightPanel === "collapsed" ? "panel.expand" : "panel.collapse")} onClick={() => model.togglePanel()} />
             : route.view === "conversation" && "opener" in panelView && panelView.opener.slot === "band" ? <PanelToggle t={t} opener={panelView.opener} /> : null} />}>
         {remote ? <section class="view" aria-label={remote.title.value ?? t("view.conversation")}><RemoteConversation context={context} owners={remote} /></section> : <section class="view" aria-label={title}>
@@ -624,14 +624,15 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
 }
 
 /** The App binding's facts for the band slot; `bandNotice` decides which one shows (Studio 552). */
-function appBandNotice(context: DesignContext, model: AppModel, actions: AppModel["threadActions"]["value"], conn: AppModel["connection"]["value"],
+function appBandNotice(context: DesignContext, model: AppModel, conn: AppModel["connection"]["value"],
   launcher: AppModel["data"]["launcher"]["value"], diagnostic: AppModel["data"]["desktopDiagnostic"]["value"]): BandNoticeView {
   const t = model.t.value;
   const setupWarning = conn === "connected" ? launcher?.setup_warning : undefined;
-  const fact = bandNotice({ threadError: actions.feedback.value, actionError: model.actionError.value, setupWarning, diagnostic, release: pendingRelease(context) });
+  const band = model.bandFeedback.value;
+  const fact = bandNotice({ actionError: band.feedback.value, setupWarning, diagnostic, release: pendingRelease(context) });
   if (!fact) return {};
   switch (fact.kind) {
-    case "error": return { fact, dismiss: fact.source === "thread" ? () => actions.dismissFeedback() : () => { model.actionError.value = undefined; } };
+    case "error": return { fact, dismiss: () => band.dismiss() };
     case "release": return { fact, dismiss: () => context.updatePrefs(() => ({ dismissedRelease: fact.version })) };
     case "setup": return { fact, details: <SetupWarning t={t} warning={fact.text} dataDir={model.data.dataDir.value} log={launcher?.studio_log} /> };
     case "diagnostic": return { fact, details: <SetupWarning t={t} title={t("desktop.failure.diagnostic")} warning={fact.text} dataDir={model.data.dataDir.value} log={launcher?.studio_log} /> };

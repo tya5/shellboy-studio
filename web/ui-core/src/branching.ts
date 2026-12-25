@@ -866,26 +866,6 @@ export class ThreadActions {
   private readonly selectionState = signal(emptySelection());
   readonly selection: ReadonlySignal<SelectionState> = this.selectionState;
   readonly deletion = signal<{ threadId: string; rowKey?: string; opener: HTMLElement | null } | undefined>();
-  private feedbackAttempt?: object;
-  private readonly feedbackSignal = signal<string>();
-  /** The latest claimed action's error text. A success publishes nothing: the visible effect is the result (#552). */
-  readonly feedback: ReadonlySignal<string | undefined> = this.feedbackSignal;
-
-  /** Starting an action clears the previous error; the error stays until the next claim, a dismissal or a scope change. */
-  claimFeedback(): (error: string | undefined) => void {
-    const attempt = {};
-    this.scope.admit(() => {
-      this.feedbackAttempt = attempt;
-      this.feedbackSignal.value = undefined;
-    });
-    return error => this.scope.admit(() => {
-      if (this.feedbackAttempt === attempt) this.feedbackSignal.value = error;
-    });
-  }
-
-  dismissFeedback(): void {
-    this.scope.admit(() => { this.feedbackSignal.value = undefined; });
-  }
   constructor(private readonly ops: Operations, readonly scope: ThreadActionScope) {}
 
   run<T>(work: (ops: Operations) => Promise<T>, receive: (value: T) => void): Promise<void> {
