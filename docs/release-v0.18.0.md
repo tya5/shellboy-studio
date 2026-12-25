@@ -13,7 +13,8 @@ Changes since Studio v0.17.0.
 ### Conversation
 
 - While the page stays open, the composer keeps what you typed, the images you attached and the path you chose when Core restarts.
-- You can keep typing while a plain-text message is sending. A message Core refused puts its text back, or its row offers Send again and Discard; the row says “Not sent” instead of “Message could not be confirmed”.
+- You can keep typing while a plain-text message is sending.
+- From the moment you press Send, your message stays visible until its saved row takes its place, even if Core restarts in the meantime.
 - After reconnecting, Studio checks unconfirmed messages, including messages with attachments. If Studio still cannot confirm a message, use “Check outcome” on its row to check again without resending. You can still send in another Thread unless Studio has no room to hold another message.
 - The conversation now shows supported image files attached by a model if the files are still on disk. A paired phone can show them if it has permission to view files. Windows image paths with underscores now work in Markdown.
 - Branch marks no longer disappear for a moment and come back when the page redraws.
@@ -30,6 +31,7 @@ Changes since Studio v0.17.0.
 
 ### Inbox
 
+- When Core restarts, the status bar shows the connection change without adding an error box or shifting the lists in the sidebar or Inbox.
 - While the page stays open, a half-written answer stays with its question when the connection drops, when Core restarts and when you leave the Inbox and come back. The question stays until Core closes it.
 - A question you open right after Core restarts keeps its card, your text and the focus while Studio reads it again. Before, it could show “Reading” for a moment and the focus left the answer.
 - In this Studio’s own Inbox, when Core does not take an answer, the question says “Answer not accepted” (or “Withdrawal not accepted”) once Studio has read the question again, instead of showing Core's message. When Studio cannot tell whether it was taken, it says so.
@@ -51,6 +53,7 @@ These apply when you have enrolled another Studio, that is, a Studio on another 
 
 ### Model picker
 
+- The model picker keeps showing the last saved model while Core restarts.
 - For a Thread run by an external agent, each model row shows the name the agent reports for it at the row's end, and the search finds a model by that name. Long model names wrap before the model ID has to break.
 
 ### Right panel, Settings and Analytics
@@ -61,7 +64,7 @@ These apply when you have enrolled another Studio, that is, a Studio on another 
 
 ### Several tabs
 
-- With two tabs open, one tab no longer undoes what you changed in the other, such as unread marks.
+- With two tabs running this version, one tab no longer undoes what you changed in the other, such as unread marks.
 - If Core rejects one tab’s request for updates to questions for a specific recipient, only that tab refreshes its Inbox list. The other tabs keep working.
 
 ### Core pairing and verification
@@ -81,7 +84,8 @@ Studio v0.17.0 からの変更点です。
 ### 会話
 
 - ページを開いたままなら、Core が再起動しても、入力欄に書いた文、添付した画像、選んだパスは残ります。
-- テキストだけのメッセージを送信している間も、入力を続けられます。Core が受け付けなかったメッセージは、文が入力欄に戻るか、その行に「もう一度送る」と「破棄」が出ます。その行は「送信を確認できませんでした」ではなく「送信できませんでした」と表示します。
+- テキストだけのメッセージを送信している間も、入力を続けられます。
+- 「送信」を押してから保存済みの行に切り替わるまで、メッセージは表示されたままです。途中で Core が再起動しても消えません。
 - 再接続後、Studio は添付の有無にかかわらず、未確認のメッセージの送信結果を調べます。それでも結果がわからなければ、その行の「結果を確認」で、送り直さずに再確認できます。Studio にもう 1 件のメッセージを保持する空きがあれば、別のスレッドでも送信できます。
 - モデルが添付した画像ファイルは、対応する形式でディスクに残っていれば、会話に表示します。ペアリングしたスマートフォンでも、ファイルを表示する権限があれば見ることができます。アンダースコアを含む Windows の画像パスを Markdown で使えるようになりました。
 - 枝分かれの印が、ページを描き直したときに一瞬消えて戻ることはなくなりました。
@@ -98,6 +102,7 @@ Studio v0.17.0 からの変更点です。
 
 ### 受信箱
 
+- Core が再起動すると、接続状態の変化はステータスバーに表示されます。サイドバーや受信箱にエラーの枠が追加されることはなく、一覧の位置もずれません。
 - ページを開いたままなら、接続が切れても、Core が再起動しても、受信箱を離れて戻っても、書きかけの回答はその質問とともに残ります。質問は Core が閉じるまで残ります。
 - Core の再起動直後に開いた質問は、Studio が読み直す間も、カード・入力中の文章・フォーカスがそのまま残ります。これまでは一瞬「読み込み中」と表示され、フォーカスが回答欄から外れることがありました。
 - この Studio 自身の受信箱では、Core が回答を受け付けなかったときに、Studio が質問を読み直した後で「回答は受け付けられていません」（取り消しなら「取り消しは受け付けられていません」）と表示し、Core のメッセージは表示しません。受け付けられたかわからないときは、そう表示します。
@@ -119,6 +124,7 @@ Studio v0.17.0 からの変更点です。
 
 ### モデルの選択
 
+- Core が再起動している間も、モデルの選択欄には最後に保存されたモデルが表示されたままです。
 - 外部エージェントが実行するスレッドでは、モデルの行の端に、エージェントがそのモデルについて報告する名前を表示し、その名前でも検索できます。モデル名が長い場合は、まず名前を折り返し、それでも収まらないときだけモデル ID を途中で折り返します。
 
 ### 右パネル、設定、分析
@@ -129,7 +135,7 @@ Studio v0.17.0 からの変更点です。
 
 ### 複数のタブ
 
-- 2 つのタブを開いているとき、一方のタブがもう一方での変更（未読の印など）を元に戻すことはなくなりました。
+- 2 つのタブでこの版を使っている場合、一方のタブがもう一方での変更（未読の印など）を元に戻すことはなくなりました。
 - 特定の宛先への質問の更新を受け取る要求が Core に拒否された場合は、そのタブだけが受信箱の一覧を読み直します。ほかのタブはそのまま使えます。
 
 ### Core の組み合わせと検証
