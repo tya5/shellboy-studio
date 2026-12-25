@@ -40,8 +40,10 @@ Changes since Studio v0.17.0.
 
 ### Another Studio enrolled
 
-- The “Awaiting you” section stays below the Thread tools, so the tools no longer move down when the other Studio first answers.
-- When the other Studio is unavailable or needs sign-in, a mark beside its name in the Inbox and in the sidebar says so, and its questions stay in place. Before, a notice above them pushed them down.
+These apply when you have enrolled another Studio, that is, a Studio on another computer whose Threads and questions you also see here.
+
+- The sidebar's “Awaiting you” section stands below the search field, the filter and the New button, so they no longer move down when the other Studio first answers.
+- When the other Studio is unavailable or needs sign-in, an icon named “Unavailable” or “Sign-in needed” stands beside its name in the Inbox and in the sidebar, and its questions stay in place. Before, a notice above them pushed them down.
 
 ### Model picker
 
@@ -102,8 +104,10 @@ Studio v0.17.0 からの変更点です。
 
 ### ほかの Studio を登録しているとき
 
-- 「あなた待ち」のセクションはスレッドの道具の下にあるため、ほかの Studio が最初に応答したときに道具が下に動くことはなくなりました。
-- ほかの Studio が使えないときやサインインが必要なときは、受信箱とサイドバーでその名前の横の印がそのことを示し、その質問は動きません。これまでは上に出る通知がそれらを押し下げていました。
+ほかの Studio（別のコンピューターの Studio で、そのスレッドや質問をここでも見られるもの）を登録しているときの変更です。
+
+- サイドバーの「あなた待ち」のセクションは、検索欄・絞り込み・「新規」ボタンの下にあるため、ほかの Studio が最初に応答したときにそれらが下に動くことはなくなりました。
+- ほかの Studio が使えないときやサインインが必要なときは、受信箱とサイドバーでその名前の横に「利用できません」または「サインインが必要です」という名前のアイコンを表示し、その質問は動きません。これまでは上に出る通知がそれらを押し下げていました。
 
 ### モデルの選択
 
