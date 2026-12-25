@@ -28,6 +28,7 @@ Changes since Studio v0.17.0.
 ### Inbox
 
 - A half-written answer stays with its question when the connection drops, when Core restarts and when you leave the Inbox and come back. The question stays until Core closes it.
+- A question you open right after Core restarts keeps its card, your text and the focus while Studio reads it again. Before, it could show “Reading” for a moment and the focus left the answer.
 - When Core does not take an answer, the question says “Answer not accepted” (or “Withdrawal not accepted”) once Studio has read the question again, instead of showing Core's message. When Studio cannot tell whether it was taken, it says so.
 - Studio keeps up to 128 unsent answers; past that, it asks you to send or clear one. An answer longer than Core accepts says “This answer is too long to send.”
 
@@ -92,6 +93,7 @@ Studio v0.17.0 からの変更点です。
 ### 受信箱
 
 - 書きかけの回答は、接続が切れても、Core が再起動しても、受信箱を離れて戻っても、その質問とともに残ります。質問は Core が閉じるまで残ります。
+- Core の再起動直後に開いた質問は、Studio が読み直す間も、カード・入力中の文章・フォーカスがそのまま残ります。これまでは一瞬「読み込み中」と表示され、フォーカスが回答欄から外れることがありました。
 - Core が回答を受け付けなかったときは、Studio が質問を読み直した後に「回答は受け付けられていません」（取り消しなら「取り消しは受け付けられていません」）と表示し、Core のメッセージは表示しません。受け付けられたかわからないときは、そう表示します。
 - 未送信の回答は 128 件まで残せます。それを超えると、どれかを送るか消すように求めます。Core が受け付ける長さを超える回答には「回答が長すぎて送れません。」と表示します。
 
