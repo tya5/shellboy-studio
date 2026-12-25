@@ -339,7 +339,7 @@ export function ConnectionActionSurface({ model, intent, opener, onClose, getSur
       : phase !== "expired" ? t(clear ? "config.clearKeyWarning" : "config.removeConnectionBody", { name: intent.name }) : null}
   </Notice>;
   // Closing the sheet does not stop a sent removal: a failure that arrives once the sheet is gone goes to the band in the
-  // sheet's own words (Studio 635). The claim at press supersedes older results there.
+  // sheet's own words (Studio 635). The press clears the line, not other pending failures.
   const removeConnection = () => {
     const claim = model.bandFeedback.peek().claim();
     void model.config.submitConnectionAction(intent).then(() => {

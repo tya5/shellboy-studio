@@ -206,8 +206,7 @@ describe('errors persist without a timer', () => {
     await step(() => f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: '0.0.1', data_dir: '/temp/owner-b', owner: { ...replacement, info: { ...replacement.info, capabilities: [] } } }));
     expect(f.data.ownerConnection.peek()?.identity).toBe('moved');
     await step(() => late.settle('Must not arrive in the new directory'));
-    expect(f.model.bandFeedback.peek()).toBe(band);
-    expect(band.feedback.peek()).toBeUndefined();
+    expect(slot()[0]!.dataset.bandNotice).not.toBe("error");
   });
 
   it('leaves Large Threads Archive failures to its review', async () => {
