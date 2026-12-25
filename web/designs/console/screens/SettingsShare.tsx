@@ -1,9 +1,10 @@
 import { RestartAfterSetup } from "./SetupParts";
 import type { ComponentChildren } from "preact";
 import { useSignal } from "@preact/signals";
-import { useContext, useEffect } from "preact/hooks";
+import { useContext, useEffect, useRef } from "preact/hooks";
 import { CAPABILITY_CONFIG, formatRoute, type AppModel, type MessageKey } from "../../../ui-core/src";
 import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
+import type { FeedbackClaim } from "../../../ui-core/src/band-feedback";
 import { exportableSettings, parseSharedSettings, SETTINGS_FILE_LIMIT, type ConfigPreviewValue, type SettingsImportLimit } from "../../../ui-core/src/settings-share";
 import { Button } from "../system/components/Button";
 import { Check } from "../system/components/Check";
@@ -35,23 +36,35 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
   return <SettingsShareBinding firstRun={firstRun} settingId={settingId} t={model.t.value}
     facts={() => ({ read: model.config.read.value, connected: model.connection.value === "connected", supported: model.data.capabilities.value.includes(CAPABILITY_CONFIG),
       saving: model.config.fieldSaving.value, saved: model.config.lastSaved.value })}
-    applyChanges={(hash, changes) => model.config.applyChanges(hash, changes)} ops={model.ops}
+    applyChanges={(hash, changes) => model.config.applyChanges(hash, changes)} ops={model.ops} claim={() => model.bandFeedback.peek().claim()}
     onStart={() => model.setup.takeAutoShow()}
     restartControl={<RestartAfterSetup model={model} />} />;
 }
 
-export function SettingsShareBinding({ firstRun, settingId, t, facts, applyChanges, ops, onStart, restartControl }: {
+/**
+ * `claim` takes the band when Apply or a key is pressed: a failure that arrives once this form is gone (its sheet closed,
+ * the page left) goes there in the form's own words (Studio 635); an open form shows it itself, as before.
+ */
+export function SettingsShareBinding({ firstRun, settingId, t, facts, applyChanges, ops, claim, onStart, restartControl }: {
   firstRun: boolean; settingId?: string; t: AppModel["t"]["value"]; facts(): ShareFacts;
   applyChanges: AppModel["config"]["applyChanges"]; ops: Pick<AppModel["ops"], "credentialsSet">;
-  onStart(): void; restartControl?: ComponentChildren;
+  claim(): FeedbackClaim; onStart(): void; restartControl?: ComponentChildren;
 }) {
   const state = useSignal(initShare(firstRun));
+  const retired = useRef(false);
   function advance(event: ShareEvent) {
     const next = transitionShare(state.peek(), facts(), event);
     state.value = next;
     return next;
   }
-  useEffect(() => () => { advance({ type: "retire" }); }, []);
+  useEffect(() => () => { retired.current = true; advance({ type: "retire" }); }, []);
+  /** The request's result: into the form while it is shown; otherwise its failure, classified by the same transition, to the band. */
+  function settle(request: NonNullable<ShareState["request"]>, band: FeedbackClaim, event: ShareEvent) {
+    if (!retired.current) { advance(event); return; }
+    const { error, refusal } = transitionShare({ ...state.peek(), request }, facts(), event);
+    if (refusal) band.settle(t("action.failed", { action: t("share.title"), message: refusal.diagnostic ? t("share.refusedField", { field: refusal.diagnostic, reason: refusal.reason }) : refusal.reason }));
+    else if (error) band.settle(t(...error));
+  }
   function onIntent(intent: ShareIntent) {
     const previous = state.peek().request;
     const input = facts();
@@ -79,14 +92,16 @@ export function SettingsShareBinding({ firstRun, settingId, t, facts, applyChang
       void parseSharedSettings(file).then(result => advance({ type: "fileResult", id, name: file.name, result }), () => advance({ type: "failed", id }));
     } else if (intent.type === "apply" && request.kind === "apply") {
       const changes = request.plan.operations.map(({ change }) => change);
-      if (!changes.length) advance({ type: "applyResult", id });
-      else void applyChanges(request.plan.hash, changes).then(result => advance({ type: "applyResult", id, result }), () => advance({ type: "failed", id }));
+      if (!changes.length) { advance({ type: "applyResult", id }); return; }
+      const band = claim();
+      void applyChanges(request.plan.hash, changes).then(result => settle(request, band, { type: "applyResult", id, result }), () => settle(request, band, { type: "failed", id }));
     } else if (intent.type === "key" && request.kind === "key" && intent.input) {
       const value = intent.input.value;
       intent.input.value = "";
+      const band = claim();
       void ops.credentialsSet(request.name, value).then(
-        result => advance({ type: "keyResult", id, stored: result.ok && result.value.stored === true }),
-        () => advance({ type: "failed", id }));
+        result => settle(request, band, { type: "keyResult", id, stored: result.ok && result.value.stored === true }),
+        () => settle(request, band, { type: "failed", id }));
     }
   }
   return <SettingsShareView state={state.value} facts={facts()} t={t} firstRun={firstRun} settingId={settingId} restartControl={restartControl} onIntent={onIntent} />;
