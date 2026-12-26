@@ -58,7 +58,7 @@ it("keeps published Studio totals independent of refusal or acknowledgement and 
   expect(name(dialog(host))).toBe(t("studioStorage.rescue"));
   expect(dialog(host).querySelector("[data-sheet-outcome]")?.textContent).toContain(t("studioStorage.partial"));
   expect(dialog(host).querySelector('[role="alert"]')?.textContent).toContain("Some items remain");
-  expect(button(dialog(host).querySelector<HTMLElement>('[role="alert"]')!, t("studioStorage.retry"))).toBeDefined();
+  expect(button(dialog(host).querySelector<HTMLElement>('[role="alert"]')!, t("action.retry"))).toBeDefined();
   const rescueRow = host.querySelector('[data-panel-row-id="rescue"]');
   expect(rescueRow?.querySelector('[data-stable-value="size"]')?.textContent).toBe(formatBytes(remaining.rescue.bytes));
   const retry = transitionStudioStorage(partial, remaining, { type: "delete" });

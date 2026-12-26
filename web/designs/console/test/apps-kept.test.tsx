@@ -160,7 +160,7 @@ it("reads a refused detail again from its own Retry, with the refusal and the dr
   const field = p.sheet()!.querySelector("input")!;
   act(() => { field.value = "Release notes"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   const outcome = () => p.sheet()!.querySelector('[data-sheet-outcome="refused"]');
-  const retry = () => [...outcome()?.querySelectorAll<HTMLButtonElement>("button") ?? []].find(b => b.querySelector("[data-icon-label]")?.textContent === tr("convo.retryLoad"));
+  const retry = () => [...outcome()?.querySelectorAll<HTMLButtonElement>("button") ?? []].find(b => b.querySelector("[data-icon-label]")?.textContent === tr("action.retry"));
   const confirming = p.ask("apps.launch.spec");
   act(() => p.t.push({ t: "owner", event: "restarted", owner: connected("i2") }));
   const refused = await confirming;
