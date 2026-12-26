@@ -116,7 +116,7 @@ it("keeps the first refusal in its Message and brings back welcome only after Di
   db.answered.add(call.id);
   await act(async () => { t.push({ t: "result", id: call.id, error: { code: "invalid_argument", message: "Example refusal" } }); await settle(t, db); });
   const notice = sendRow()?.querySelector(".msg .message-notice .notice.bad");
-  expect(notice?.querySelector(".notice-text")?.textContent).toBe("Example refusal");
+  expect(notice?.querySelector(".notice-text span[aria-describedby]")?.textContent).toBe("Example refusal");
   expect(notice?.querySelector("button.btn-retry")).toBeInstanceOf(HTMLButtonElement);
   expect(host.querySelector(".composer-hint")?.textContent ?? "").not.toContain("Example refusal");
   expect(welcome()).toBeNull();
