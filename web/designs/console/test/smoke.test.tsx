@@ -2917,8 +2917,12 @@ describe("Setup", () => {
     click([...el.querySelectorAll("button")].find(b => buttonAccessibleName(b) === tr("config.connectionActions", { name: "openai" })));
     click(button(el, "Remove saved key"));
     expect(t.calls("credentials.clear")).toHaveLength(0);
-    const cleared = domPublication(el, () => text(el).includes("Stored key removed."));
-    click(button(el, "Confirm removal"));
+    // The removal is the sheet's footer action; the sheet closes once Core confirmed it (Studio 660).
+    const sheet = () => el.querySelector<HTMLDialogElement>('dialog[open][role="alertdialog"]');
+    const confirm = sheet()!.querySelector<HTMLButtonElement>(".work-sheet-confirmation")!;
+    expect(buttonAccessibleName(confirm)).toBe("Remove saved key");
+    const cleared = domPublication(el, () => !sheet());
+    click(confirm);
     await cleared.promise;
     expect(t.calls("credentials.clear").map(call => call.args)).toEqual([{ connection: "openai", expected_hash: "c".repeat(64) }]);
     expect(model.config.read.value.value?.loaded.credentialSource?.openai).toBe("stored");

@@ -178,7 +178,9 @@ it("removes a stopped shell from Activity and its saved detail actions without w
     await act(async () => { (detailActions() as HTMLButtonElement).click(); await flush(); });
     const stop = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Stop this shell")!;
     await act(async () => { stop.click(); await flush(); });
-    const confirm = [...document.body.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(button => button.textContent?.trim() === "Stop this shell")!;
+    // The stop is the sheet's footer action (Studio 660).
+    const confirm = document.body.querySelector<HTMLButtonElement>('[role="alertdialog"] .work-sheet-confirmation')!;
+    expect(confirm.textContent?.trim()).toBe("Stop shell");
     await act(async () => { confirm.click(); await settle(f.t, f.db); });
     expect(row("exec-fg")).toBeNull();
     expect(row("exec-bg")).not.toBeNull();
