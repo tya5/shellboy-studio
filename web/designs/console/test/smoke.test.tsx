@@ -165,7 +165,7 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
 });
 
 describe("Desktop navigation", () => {
-  it("moves desktop Quit from the status footer to a confirmation in Core settings", async () => {
+  it("opens the desktop Quit confirmation from Studio settings only", async () => {
     const { model, t, data } = await fixtureModel({ route: "inbox" });
     try {
       t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", desktop: true, data_dir: "/temp/owner-a",
@@ -183,7 +183,11 @@ describe("Desktop navigation", () => {
       expect(quitButton(footers()[0]!)).toBeUndefined();
       expect(quitButton(el)).toBeUndefined();
       act(() => model.applyRoute({ view: "settings", section: "core" }));
-      act(() => quitButton(el)!.click());
+      expect(quitButton(el)).toBeUndefined();
+      act(() => model.applyRoute({ view: "settings", section: "studio" }));
+      const startup = el.querySelector(`[data-section][aria-label="${model.t.value("studio.startup.exitTitle")}"]`)!;
+      expect(quitButton(startup)).toBe(quitButton(el));
+      act(() => quitButton(startup)!.click());
       const dialog = () => el.querySelector('[role="alertdialog"]')!;
       expect(dialog().textContent).toContain(model.t.value("launcher.exitScope"));
       expect(sent()).toEqual([]);
