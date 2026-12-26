@@ -166,7 +166,7 @@ it("#642 retires an actual files-only send only when its attachment is in accept
     act(() => button(host, "Send").click());
     const upload = await commit;
     expect(model.ownSendTail("lead")).toEqual([]);
-    expect(model.ownSendPending("lead")).toBeUndefined();
+    expect(model.ownSendPendingRows("lead").at(-1)).toBeUndefined();
     t.ok(upload.id, {type:"committed",attachment:{id:"managed-1",path:"/core/managed/clipboard/managed-1.png"}});
     const submit = await pending;
     expect(submit).toMatchObject({args:{draft:{text:"\ufffc"}}});

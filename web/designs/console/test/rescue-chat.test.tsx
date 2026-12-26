@@ -11,6 +11,8 @@ import { FakeTransport, settle } from "../../../data/test/harness";
 import { ownSendRow } from "../../../ui-core/src/own-send-presentation";
 import { OWN_SEND_STATES, OWN_SEND_THREAD, heldRowOwnSend, shownOwnSend } from "./fixtures/own-send";
 import { transitionRescueChat as step, type RescueChatState, type RescueIntent } from "../screens/rescue-chat-state";
+import { SchedulerContext } from "../system/scheduler-context";
+import { idleScheduler } from "../../../test-support/manual-scheduler";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 
 const t = translator("en");
@@ -155,7 +157,7 @@ it("keeps one always-present held row in Rescue that changes in place, with no n
   expect(lead.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(t("rescue.pendingNone"));
   expect(row.querySelector("[data-state-word]")?.textContent).toBe(t("rescue.pendingNone"));
   expect(row.querySelector("button")).toBeNull();
-  act(() => { model.ownSends.value = [{ thread: "lead", instance: "i1", operationId: "epoch-1:op", place: "tail", text: "My question", kind: "plain", state: "unconfirmed" }]; });
+  act(() => { model.ownSends.value = [{ thread: "lead", instance: "i1", operationId: "epoch-1:op", place: "tail", text: "My question", kind: "files", state: "unconfirmed" }]; });
   expect(root.querySelector('[data-conversation-row="held"]')).toBe(row);
   expect(row.firstElementChild).toBe(lead);
   expect(lead.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(t("composer.pending.unconfirmed"));
@@ -186,4 +188,51 @@ it("maps every send state through the one own-send projection, as the Conversati
   }
   render(null, root);
   main.model.dispose(); main.data.stop();
+});
+
+it("keeps a running Rescue refusal and its actions at the tail while the next send is accepted", async () => {
+  const main = await fixtureModel({ lang: "en" });
+  const transport = new FakeTransport(), db = fixtureDb();
+  const root = host = document.body.appendChild(document.createElement("div"));
+  const a = () => root.querySelector('[data-send-state="refused"]');
+  const appears = (selector: string) => new Promise<void>(resolve => {
+    const observer = new MutationObserver(() => { if (root.querySelector(selector)) { observer.disconnect(); resolve(); } });
+    observer.observe(root, { subtree: true, attributes: true, childList: true });
+  });
+  const send = async (text: string) => {
+    const request = transport.request("message.send", frame => (frame.args as { text?: string }).text === text);
+    await act(async () => {
+      const box = root.querySelector("textarea")!;
+      box.value = text; box.dispatchEvent(new Event("input", { bubbles: true }));
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    return request;
+  };
+  try {
+    act(() => render(<SchedulerContext.Provider value={{ ...idleScheduler, frame: run => { queueMicrotask(() => run(0)); return () => {}; } }}><AppRescueConversation main={main.model} session="rescue" thread="lead" transport={transport} /></SchedulerContext.Provider>, root));
+    await act(async () => {
+      transport.open();
+      transport.push({ t: "hello", enrolled_owner: null, bridge_version: "0.9.1", owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", operation_epoch: "i1.0", capabilities: ["history.window"] } } });
+      await settle(transport, db);
+    });
+    const first = await send("Rescue refusal A");
+    if (!first.operation_id) transport.announce(first.id, "i1.0:rescue-a");
+    const refused = appears('[data-send-state="refused"]');
+    await act(async () => { transport.ownerError(first.id, "temporary_failure", "Rescue refused A"); });
+    await refused;
+    expect(a()?.textContent).toContain("Rescue refused A");
+    const discard = button(a()!, t("composer.discard"));
+    expect(discard).toBeDefined();
+    const second = await send("Rescue next B");
+    if (!second.operation_id) transport.announce(second.id, "i1.0:rescue-b");
+    expect(root.querySelector('[data-send-state="sending"]')?.textContent).toContain("Rescue next B");
+    expect(discard?.isConnected).toBe(true);
+    const accepted = appears('[data-send-state="accepted"]');
+    await act(async () => { transport.ok(second.id, { thread_id: "lead", message_id: "rescue-b", delivery_status: "held" }); });
+    await accepted;
+    expect(root.querySelector('[data-send-state="accepted"]')?.textContent).toContain("Rescue next B");
+    expect(button(a()!, t("composer.retry"))?.disabled).toBe(false);
+    act(() => discard?.click());
+    expect(a()).toBeNull();
+  } finally { render(null, root); main.model.dispose(); main.data.stop(); }
 });
