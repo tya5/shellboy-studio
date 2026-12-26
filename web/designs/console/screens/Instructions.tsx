@@ -6,7 +6,7 @@ import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hoo
 import { Cancel, layerIdentity, type InstructionLayer, type LayerSource, type LayerWrite, type OpError } from '../../../data/src';
 import { formatRoute, type AppModel } from '../../../ui-core/src';
 import { resolveInstruction, type WriteState } from '../../../ui-core/src/instruction-layers';
-import { readFailed, subjectState } from '../../../ui-core/src/accepted-page';
+import { subjectState } from '../../../ui-core/src/accepted-page';
 import { sectionRetry } from './panel-read';
 import { Button } from '../system/components/Button';
 import { Field, MultilineField } from '../system/components/Field';
@@ -90,12 +90,11 @@ function useInstructionList({ model, instance, thread, focus, rows, error, lost 
   }, [focus, rows]);
   const phoneOpener = useContext(PhoneSectionOpener);
   const usePaneHeading = !thread && Boolean(phoneOpener);
-  // Its own write runs, the connection is lost, the layers cannot be read, or the live instance has not confirmed them:
-  // one block for every action of the list (Studio issues 603, 624, #678). The lost connection is named by the status
-  // bar; kept rows waiting for their read are held in place without words.
-  const failed = readFailed(error);
+  // Its own write runs, the connection is lost, there are no layers, or the live instance has not confirmed them (also
+  // after a refused read): one block for every action of the list (Studio issues 603, 624, #678). The lost connection is
+  // named by the status bar and a refusal by the section's failure; kept rows are held in place without words.
   const block: Block | undefined = pending ? { kind: 'running', words: t(ACTION_PENDING) } : lost ? blocked(LOST_CONNECTION, t)
-    : !rows || failed ? { kind: 'reason', words: t('instructions.unavailable') } : !confirmed ? { kind: 'reading' } : undefined;
+    : !rows ? { kind: 'reason', words: t('instructions.unavailable') } : !confirmed ? { kind: 'reading' } : undefined;
   const entry = { disabled: !!block, disabledReason: block && 'words' in block ? block.words : undefined };
   const submit = (change: LayerWrite) => {
     if (!block && !intentChanged && admit(change)) close();
