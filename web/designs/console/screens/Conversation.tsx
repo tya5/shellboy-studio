@@ -1749,7 +1749,7 @@ function AcceptedSliceHistory({ model, scope, nodes, state, total, failure }: Ex
     const projection = projectHistoryExcerpts(nodes, scope);
     return createConversationDisplayPlan({ rows: nodes, scope, generation: 0, revision: undefined, firstOrdinal: nodes[0]?.selection?.ordinal,
       capability: undefined, coverage: "unavailable", projection, canonicalProjection: projection,
-      userDecision: { cohortVersion: { accepted: [] }, localRegion: { cohort: [], localRows: [], retire: [], tailRows: [] } } });
+      userDecision: { cohortVersion: [], localRegion: { cohort: [], localRows: [], retire: [], tailRows: [] } } });
   }, [nodes, scope]);
   return <HistoryViewport>
     {failure?.message ? <Notice tone="bad" actions={<Button variant="retry" onClick={failure.retry}>{t("convo.retryLoad")}</Button>}>{t("convo.loadError", { message: failure.message })}</Notice> : null}
