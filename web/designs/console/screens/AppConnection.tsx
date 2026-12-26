@@ -52,7 +52,7 @@ export function AppConnectionFooter({ view: { status, refusal }, t, coreStatus, 
     {(fact.kind === "release" || fact.kind === "error") && dismiss ? <IconButton glyph="settings.close" label={t(fact.kind === "release" ? "studio.updates.dismiss" : "conn.noticeDismiss")}
       onClick={() => { after?.(); dismiss(); }} /> : null}
   </> : null;
-  const sheet = openDetailsSheet ? <WorkSheet open title={t("desktop.failure.details")} close={{ label: t("common.close") }}
+  const sheet = openDetailsSheet ? <WorkSheet t={t} open title={t("desktop.failure.details")} close={{}}
     onClose={() => setOpenDetailsSheet(undefined)} getReturnFocusTarget={() => detailsOpener.current?.isConnected ? detailsOpener.current : null}>{openDetailsSheet.content}</WorkSheet> : null;
   // An error is announced as an alert, as the bad Notice above the view was; other facts are a status. The text is keyed
   // by role, so an alert always mounts as a new node (announced) while a status-to-status change updates in place.

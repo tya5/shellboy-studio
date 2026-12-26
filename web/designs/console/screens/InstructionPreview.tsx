@@ -71,8 +71,8 @@ export function InstructionPreviewSheet({ path, t, state, description, returnFoc
   path: string; t: Translate; state: InstructionPreviewState; description: string;
   returnFocus(): HTMLElement | null; onClose(): void;
 }) {
-  return state.kind !== 'closed' && <WorkSheet open title={t('threadSettings.instructionPreview')} describedBy={description}
-      close={{ label: t('common.close'), focus: 'initial' }} onClose={onClose} getReturnFocusTarget={returnFocus}>
+  return state.kind !== 'closed' && <WorkSheet t={t} open title={t('threadSettings.instructionPreview')} describedBy={description}
+      close={{ focus: 'initial' }} onClose={onClose} getReturnFocusTarget={returnFocus}>
       <p id={description} class="mono">{path}</p>
       {state.kind === 'loading' ? <p role="status">{t('artifact.loading')}</p>
         : state.kind === 'refused' ? <p role="alert">{state.error.kind === 'owner' ? state.error.message : t('artifact.noPreview')}</p>

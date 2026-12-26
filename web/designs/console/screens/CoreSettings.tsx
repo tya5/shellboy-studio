@@ -169,10 +169,10 @@ export function CoreSettingsView({ view, heading, exitOpener, opener, returnExit
       }} />
       {!error && work.partial && showWorkStatus && <p role="status">{t("core.partial")}</p>}
     </> : null}
-    {desktop && quit && confirmExit ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("launcher.exit")} close={{ label: t("common.close"), placement: "footer", focus: "initial", cancel: { label: t("core.cancel") } }} onClose={() => onIntent({ type: "cancelExit" })} getReturnFocusTarget={returnExitFocus} footerActions={<Button variant="warn" {...quitControl} onClick={() => onIntent({ type: "exit" })}>{t("launcher.exit")}</Button>}>
+    {desktop && quit && confirmExit ? <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} title={t("launcher.exit")} close={{ placement: "footer", focus: "initial", cancel: { label: t("core.cancel") } }} onClose={() => onIntent({ type: "cancelExit" })} getReturnFocusTarget={returnExitFocus} footerActions={<Button variant="warn" {...quitControl} onClick={() => onIntent({ type: "exit" })}>{t("launcher.exit")}</Button>}>
       <p>{t("launcher.exitScope")}</p>
     </WorkSheet> : null}
-    {restartStamp ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("launcher.restart")} close={{ label: t("core.cancel"), focus: "initial" }} onClose={() => onIntent({ type: "cancelRestart" })} committedReturn getReturnFocusTarget={returnRestartFocus}>
+    {restartStamp ? <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} title={t("launcher.restart")} close={{ focus: "initial" }} onClose={() => onIntent({ type: "cancelRestart" })} committedReturn getReturnFocusTarget={returnRestartFocus}>
       <div>{t("core.interrupted")}</div><div>{t("core.rule")}</div>{work.rows.length ? <Section t={t} subject="core-work" spec={{ title: t("core.work"), rows: workRows(work.rows, false), state: SUBJECT_READY }} /> : null}
       {work.partial ? <div>{t("core.partial")}</div> : null}
       <Button variant="primary" {...confirmRestart} reasonSlot onClick={() => onIntent({ type: "confirmRestart" })}>{t("launcher.restart")}</Button>

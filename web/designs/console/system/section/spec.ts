@@ -47,9 +47,12 @@ type RowTarget = { readonly kind: "none" } | { readonly kind: "open"; readonly o
 /** The row's own selection checkbox, before the title. */
 type RowCheckSpec = { readonly label: string; readonly checked: boolean; readonly toggle: () => void };
 /** One text action in its own trailing column, for a row that is not itself the way to its page. */
-/** `state`: the action's own control state (Button README); ready when absent. `copy`: the action copies this text (CopyButton). */
+/**
+ * `state` and `reason`: the action's own control (Button README; spread a `Control`); ready when absent. `expanded`: the action
+ * opens and closes a region (a disclosure). `copy`: the action copies this text (CopyButton).
+ */
 type RowActionSpec = { readonly label: string; readonly state?: ControlState } & (
-  | { readonly run: (opener: HTMLButtonElement) => void; readonly copy?: never }
+  | { readonly run: (opener: HTMLButtonElement) => void; readonly reason?: string | undefined; readonly expanded?: boolean; readonly copy?: never }
   | { readonly copy: { readonly text: string; readonly copiedLabel: string; readonly failedLabel: string }; readonly run?: never });
 /** A measured size, or the word for a size that is not known yet. */
 type MeasuredSize = Size | { readonly kind: "measure-state"; readonly state: "unmeasured" | "measuring" | "unreadable" };

@@ -1,4 +1,5 @@
 import { createContext, type ComponentChildren } from "preact";
+import type { Translate } from "../../../../../ui-core/src/i18n";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isImeKeydown } from "../../../../../ui-core/src";
 import { Button, IconButton } from "../Button";
@@ -59,16 +60,16 @@ export function ImageViewerOpener({ label, fill, onOpen, children }: { label: st
 }
 
 export type ImageViewerLabels = {
-  title: (n: number, total: number) => string; close: string; image: string; previous: string; next: string;
+  title: (n: number, total: number) => string; image: string; previous: string; next: string;
   zoomIn: string; zoomOut: string; fit: (zoom: number) => string; markArea: string; noteWhole: string; noteLabel: string; addNote: string; cancelNote: string;
   /** The pending words while the note is added (Studio issue 624). */ pending: string;
 };
 
 type Drag = { pointer: number; anchor: Point };
 
-export function ImageViewer({ images, index, onIndex, onClose, getReturnFocusTarget, labels, addNote, crop = cropImage }: {
+export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocusTarget, labels, addNote, crop = cropImage }: {
   images: readonly ViewerImage[]; index: number | undefined; onIndex: (index: number) => void; onClose: () => void;
-  getReturnFocusTarget: () => HTMLElement | null; labels: ImageViewerLabels;
+  t: Translate; getReturnFocusTarget: () => HTMLElement | null; labels: ImageViewerLabels;
   /** Returns false when the note could not be added; the viewer then keeps it. */
   addNote?: (note: AreaNote) => boolean;
   crop?: typeof cropImage;
@@ -121,8 +122,8 @@ export function ImageViewer({ images, index, onIndex, onClose, getReturnFocusTar
     } catch { /* The note stays in the form; nothing was added. */ }
     finally { setSaving(false); }
   }
-  return <WorkSheet open={open} title={open ? labels.title(current + 1, count) : labels.image} onClose={onClose}
-    close={{ label: labels.close, focus: "initial" }} getReturnFocusTarget={getReturnFocusTarget} keyShortcuts="ArrowLeft ArrowRight"
+  return <WorkSheet t={t} open={open} title={open ? labels.title(current + 1, count) : labels.image} onClose={onClose}
+    close={{ focus: "initial" }} getReturnFocusTarget={getReturnFocusTarget} keyShortcuts="ArrowLeft ArrowRight"
     onKeyDown={event => {
       if (event.defaultPrevented || isImeKeydown(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) return;

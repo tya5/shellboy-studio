@@ -8,6 +8,8 @@ import "../../system/tokens/light.css";
 import "../../system/tokens/terminal.css";
 import "../../system/components.css";
 import "../../system/layout.css";
+import { translator } from "../../../../ui-core/src/i18n";
+const t = translator("en");
 
 function checkOutline(field: HTMLInputElement, dialog: HTMLDialogElement) {
   field.focus();
@@ -59,8 +61,8 @@ try {
   const returnFocus = () => null;
   const field = <Field ariaLabel="Focused field" />;
   render(<OverlayHost>{mode === "picker"
-    ? <Picker title="Picker results" closeLabel="Close" cancel={{ label: "Cancel" }} chooseLabel="Choose" onClose={close} onChoose={close} returnFocus={returnFocus} results={field} choice={null} />
-    : <WorkSheet open title="Edit tags" close={{ label: "Close" }} onClose={close} getReturnFocusTarget={returnFocus}>{field}</WorkSheet>}
+    ? <Picker title="Picker results" t={t} cancel={{ label: "Cancel" }} chooseLabel="Choose" onClose={close} onChoose={close} returnFocus={returnFocus} results={field} choice={null} />
+    : <WorkSheet t={t} open title="Edit tags" close={{}} onClose={close} getReturnFocusTarget={returnFocus}>{field}</WorkSheet>}
   </OverlayHost>, fixture);
   const dialog = await opened();
   if (dialog.parentElement !== fixture.querySelector("[data-overlay-root]")) throw Error("Dialog mounted outside the host");

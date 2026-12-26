@@ -1,4 +1,5 @@
 import { ownedScrollport } from '../../owned-scrollport';
+import type { Translate } from "../../../../../ui-core/src/i18n";
 import type { ComponentChildren, JSX } from 'preact';
 import { Button } from '../Button';
 import { Icon, type IconRole } from '../Icon';
@@ -17,8 +18,8 @@ const keepTableFocusVisible: JSX.FocusEventHandler<HTMLDivElement> = event => {
   ownedScrollport('picker', scrollport)?.reveal(row, inset);
 };
 
-export function Picker({ title, closeLabel, cancel, chooseLabel, places, navigation, input, results, choice, onClose, onChoose, returnFocus, chooseDisabled, preview, committedReturn, table, onKeyDown, keyShortcuts }: {
-  title: string; closeLabel: string; cancel?: { label: string; state?: ControlState | undefined } | undefined; chooseLabel: string;
+export function Picker({ t, title, cancel, chooseLabel, places, navigation, input, results, choice, onClose, onChoose, returnFocus, chooseDisabled, preview, committedReturn, table, onKeyDown, keyShortcuts }: {
+  t: Translate; title: string; cancel?: { label: string; state?: ControlState | undefined } | undefined; chooseLabel: string;
   places?: ComponentChildren; navigation?: ComponentChildren; input?: ComponentChildren; results: ComponentChildren; choice: ComponentChildren;
   onClose: () => void; onChoose: () => void; returnFocus: () => HTMLElement | null; chooseDisabled?: boolean;
   preview?: { body: ComponentChildren; actions?: ComponentChildren };
@@ -26,7 +27,7 @@ export function Picker({ title, closeLabel, cancel, chooseLabel, places, navigat
   table?: { controls?: ComponentChildren; onKeyDown?: JSX.KeyboardEventHandler<HTMLDivElement> };
   onKeyDown?: JSX.KeyboardEventHandler<HTMLDialogElement>; keyShortcuts?: string;
 }) {
-  return <WorkSheet title={title} open pickerLayout onKeyDown={onKeyDown} keyShortcuts={keyShortcuts} previewLayout={!!preview} committedReturn={committedReturn} close={{ label: closeLabel, placement: 'compact-footer', focus: preview ? { transition: 'preview' } : undefined, cancel }} onClose={onClose}
+  return <WorkSheet t={t} title={title} open pickerLayout onKeyDown={onKeyDown} keyShortcuts={keyShortcuts} previewLayout={!!preview} committedReturn={committedReturn} close={{ placement: 'compact-footer', focus: preview ? { transition: 'preview' } : undefined, cancel }} onClose={onClose}
     getReturnFocusTarget={returnFocus} footerNote={preview ? undefined : choice}
     footerActions={preview ? preview.actions : <Button variant="primary" state={chooseDisabled ? UNAVAILABLE : undefined} onClick={onChoose}>{chooseLabel}</Button>}>
     {preview ? preview.body : <>{navigation}{input}<div data-picker-layout={places ? 'with-places' : ''}>{places}{table ? <div data-picker-table-column><div data-picker-table-controls>{table.controls}</div>

@@ -8,6 +8,8 @@ import { OverlayHost } from "../system/components/OverlayHost";
 import { Menu } from "../system/components/Menu";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { Picker } from "../system/components/Picker";
+import { translator } from "../../../ui-core/src/i18n";
+const t = translator("en");
 
 it("owns the root and modal menu slots and dismisses only the active layer", async () => {
   const base = document.createElement("div");
@@ -21,7 +23,7 @@ it("owns the root and modal menu slots and dismisses only the active layer", asy
       <Menu open={outerMenu} anchor={element("outer-trigger")} id="outer-menu" labelledBy="outer-trigger" onClose={() => setOuterMenu(false)} entries={[
         { key: "edit", icon: "thread.rename", label: "Edit", modalHandoff: true, onSelect: () => setOpen(true) },
       ]} />
-      {open ? <WorkSheet open title="Outer editor" close={{ label: "Close" }} getReturnFocusTarget={() => element("outer-trigger")} onClose={() => setOpen(false)}>
+      {open ? <WorkSheet t={t} open title="Outer editor" close={{}} getReturnFocusTarget={() => element("outer-trigger")} onClose={() => setOpen(false)}>
         <button id="inner-trigger" onClick={() => setInnerMenu(true)}>Child commands</button>
         <Menu open={innerMenu} anchor={element("inner-trigger")} id="inner-menu" labelledBy="inner-trigger" onClose={() => setInnerMenu(false)} entries={[
           { key: "read", icon: "thread.rename", label: "Read" },
@@ -64,7 +66,7 @@ it("advances Picker in place without remounting the modal", async () => {
   let commits = 0;
   function Fixture() {
     const [preview, setPreview] = useState(false);
-    return <OverlayHost><Picker title="Choose parent" closeLabel="Close" cancel={{ label: "Cancel" }} chooseLabel="Choose"
+    return <OverlayHost><Picker title="Choose parent" t={t} cancel={{ label: "Cancel" }} chooseLabel="Choose"
       onChoose={() => setPreview(true)} onClose={() => {}} returnFocus={() => null} results={<button>Candidate</button>} choice="Candidate"
       preview={preview ? { body: <p>Under Candidate</p>, actions: <button onClick={() => commits++}>Move</button> } : undefined} /></OverlayHost>;
   }
@@ -94,7 +96,7 @@ it("does not let a root menu consume Escape from a modal without a child", async
       <Menu open={menu} anchor={opener()} id="commands-menu" labelledBy="commands" onClose={() => setMenu(false)} entries={[
         { key: "open", label: "Open sheet", icon: "thread.rename", keepOpen: true, onSelect: () => setModal(true) },
       ]} />
-      {modal && <WorkSheet open title="Sheet" close={{ label: "Close" }} onClose={() => setModal(false)} getReturnFocusTarget={opener}>
+      {modal && <WorkSheet t={t} open title="Sheet" close={{}} onClose={() => setModal(false)} getReturnFocusTarget={opener}>
         <input aria-label="Name" />
       </WorkSheet>}
     </OverlayHost>;

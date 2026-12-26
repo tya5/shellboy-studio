@@ -11,7 +11,7 @@ import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
 import { SheetParts, WorkSheet, WorkSheetRetiringRegion } from "../system/components/WorkSheet";
 import type { ListRowSpec, PropertyRowSpec } from "../system/section/spec";
-import { ACTION_PENDING, blocked, ConnectionStatus, control, type ControlState, HELD, LOST_CONNECTION, running, UNAVAILABLE } from "../system/connection-status";
+import { ACTION_PENDING, blocked, ConnectionStatus, control, type Control, HELD, LOST_CONNECTION, READY, running } from "../system/connection-status";
 
 export function ThreadTrim({ model, threadId, threadTitle, instance, onClose, getReturnFocusTarget }: {
   model: AppModel; threadId: string; threadTitle: string; instance: string; onClose: () => void;
@@ -21,6 +21,8 @@ export function ThreadTrim({ model, threadId, threadTitle, instance, onClose, ge
     model.selectedId.peek() === threadId && model.route.peek().view === "conversation" && model.guideSources.owner() === instance,
     (id, settle) => model.observeTrimAsk(instance, threadId, id, settle), model.data.threadExporter.exportThread));
   const [extracting, setExtracting] = useState(false);
+  // The Extract option opens and closes the extraction; it stays in place, so the closed extraction returns focus to it.
+  const extractOpener = useRef<HTMLButtonElement | null>(null);
   const ready = review.view.value.kind === "ready";
   useLayoutEffect(() => { if (!ready) setExtracting(false); }, [ready]);
   useLayoutEffect(() => {
@@ -41,17 +43,17 @@ export function ThreadTrim({ model, threadId, threadTitle, instance, onClose, ge
       // A failure after the sheet closed goes to the band (Studio 635); the claim at press supersedes older results there.
       const claim = model.bandFeedback.peek().claim();
       void review.confirm(preview, error => claim.settle(model.t.peek()("action.failed", { action: model.t.peek()("thread.trim"), message: errorMessage(error) })));
-    }} onExport={() => void review.export()} onPreview={() => void review.preview()} onExtractOpen={() => setExtracting(true)}
-    extraction={<TrimExtraction model={model} instance={instance} review={review}
+    }} onExport={() => void review.export()} onPreview={() => void review.preview()} onExtractToggle={opener => { extractOpener.current = opener; setExtracting(open => !open); }}
+    extraction={<TrimExtraction model={model} instance={instance} review={review} opener={() => extractOpener.current}
       preview={state.kind === "ready" ? state.preview : undefined} open={extracting} setOpen={setExtracting} />} />;
 }
 
 export function ThreadTrimSheet({ thread, t, locale, state, ask, exportView, confirmation, extracting, extraction,
-  onClose, getReturnFocusTarget, onConfirm, onExport, onPreview, onExtractOpen }: {
+  onClose, getReturnFocusTarget, onConfirm, onExport, onPreview, onExtractToggle }: {
   thread: { id: string; title: string }; t: Translate; locale?: string; state: TrimReviewState; ask?: TrimExtractionState; exportView: TrimExportView;
   confirmation: TrimConfirmation; extracting: boolean; extraction?: ComponentChildren;
   onClose: () => void; getReturnFocusTarget: () => HTMLElement | null;
-  onConfirm: (preview: ThreadTrimPreview) => void; onExport: () => void; onPreview: () => void; onExtractOpen?: () => void;
+  onConfirm: (preview: ThreadTrimPreview) => void; onExport: () => void; onPreview: () => void; onExtractToggle?: (opener: HTMLButtonElement) => void;
 }) {
   const description = useId();
   const { kind: exportResult, available: exportAvailable } = exportView;
@@ -60,25 +62,23 @@ export function ThreadTrimSheet({ thread, t, locale, state, ask, exportView, con
   // still stops the work (nothing sent yet, an export, an Ask). The reviewed preview stays while its Trim runs; its options
   // stay in place, held (Studio 640).
   const shown = state.kind === "ready" || state.kind === "confirming" ? state.preview : undefined;
-  const optionsOf = useRef(shown);
-  if (shown) optionsOf.current = shown;
   const connection = control(blocked(LOST_CONNECTION, t), useContext(ConnectionStatus));
-  const exportState: ControlState | undefined = state.kind === "confirming" ? HELD : !exportAvailable ? connection.reason ? UNAVAILABLE : connection.state
-    : exportResult === "pending" ? running(t(ACTION_PENDING)) : undefined;
-  return <WorkSheet open committedReturn role="alertdialog" title={t("sheet.title.trim")} dismissOnOutside={false} describedBy={description}
-    close={{ label: t("common.close"), placement: "compact-footer", focus: "initial", cancel: { label: t("thread.deleteCancel"), state: state.kind === "confirming" && state.sent ? running(t(ACTION_PENDING)) : undefined } }}
+  const exportControl: Control = state.kind === "confirming" ? { state: HELD } : !exportAvailable ? connection
+    : exportResult === "pending" ? { state: running(t(ACTION_PENDING)) } : { state: READY };
+  return <WorkSheet t={t} open committedReturn role="alertdialog" title={t("sheet.title.trim")} dismissOnOutside={false} describedBy={description}
+    close={{ placement: "compact-footer", focus: "initial", cancel: { label: t("thread.deleteCancel"), state: state.kind === "confirming" && state.sent ? running(t(ACTION_PENDING)) : undefined } }}
     onClose={onClose} getReturnFocusTarget={getReturnFocusTarget} outcome={state.kind === "failed" ? { kind: "refused", message: state.error.message } : undefined}
     confirmation={{ label: t("thread.trimConfirm"), visible: confirmation.kind === "confirming" || (!extracting && confirmation.kind !== "hidden"),
       state: confirmation.kind === "confirming" || confirmation.kind === "exportPending" ? running(t(ACTION_PENDING)) : undefined,
       activate: () => { if (confirmation.kind === "ready" && !extracting) onConfirm(confirmation.preview); } }}>
     <SheetParts t={t} language={locale ?? "en"} title={t("sheet.title.trim")} effect={t("sheet.trim.effect")} effectId={description}
       facts={shown ? trimFacts(t, thread, shown) : undefined} />
-    {/* The options retire with their preview: the region hands off only focus it owned before it hides them. */}
-    <WorkSheetRetiringRegion visible={!!shown && !extracting}>
-      {optionsOf.current ? <SheetParts t={t} language={locale ?? "en"} title={t("sheet.title.trim")}
-        options={trimOptions(t, optionsOf.current, exportState, state.kind === "confirming", onExport, onExtractOpen)} /> : null}
+    {/* The options are the shown preview's; with it they retire, handing off only focus they owned, and are dropped. */}
+    <WorkSheetRetiringRegion visible={!!shown}>
+      {shown ? <SheetParts t={t} language={locale ?? "en"} title={t("sheet.title.trim")}
+        options={trimOptions(t, shown, exportControl, state.kind === "confirming", onExport, extracting, onExtractToggle)} /> : null}
     </WorkSheetRetiringRegion>
-    {state.kind === "ready" && extracting ? extraction : null}
+    {state.kind === "ready" ? extraction : null}
     {state.kind === "ready" && state.preview.spillRetrievalLost ? <Notice tone="bad">{<CountPhrase locale={locale} pattern={t("thread.trimSpill")} facts={{ n: countFact(state.preview.spills) }} />}</Notice> : null}
     {state.kind === "queued" ? <Notice>{t("thread.trimQueued")}</Notice> : null}
     {state.kind === "stale" ? <p role="status">{t("thread.trimStale")}</p> : null}
@@ -93,8 +93,8 @@ export function ThreadTrimSheet({ thread, t, locale, state, ask, exportView, con
   </WorkSheet>;
 }
 
-function TrimExtraction({ model, instance, review, preview, open, setOpen }: {
-  model: AppModel; instance: string; review: ThreadTrimReview; preview: ThreadTrimPreview | undefined;
+function TrimExtraction({ model, instance, review, opener, preview, open, setOpen }: {
+  model: AppModel; instance: string; review: ThreadTrimReview; opener: () => HTMLElement | null; preview: ThreadTrimPreview | undefined;
   open: boolean; setOpen: (open: boolean) => void;
 }) {
   const eligible = (rows: readonly GuideSource[] | undefined) => {
@@ -106,7 +106,7 @@ function TrimExtraction({ model, instance, review, preview, open, setOpen }: {
   };
   useLayoutEffect(() => open && preview ? model.guideSources.watchPicker() : undefined, [open, preview, model]);
   const qualified = open ? eligible(model.guideSources.pickerRows(instance)) : undefined;
-  return <TrimExtractionDisclosure t={model.t.value} open={open} setOpen={setOpen}
+  return <TrimExtractionDisclosure t={model.t.value} open={open} setOpen={setOpen} opener={opener}
     rows={open ? eligible(model.guideSources.value.rows) ?? [] : []} qualified={qualified}
     onAsk={(source, key) => {
       if (preview) void review.extract(preview, source,
@@ -114,28 +114,24 @@ function TrimExtraction({ model, instance, review, preview, open, setOpen }: {
     }} />;
 }
 
-export function TrimExtractionDisclosure({ t, open, setOpen, rows, qualified, onAsk }: {
-  t: Translate; open: boolean; setOpen: (open: boolean) => void;
+/** The extraction a separate opener (the Extract option) opens: focus moves in from the opener and back to it on Close. */
+export function TrimExtractionDisclosure({ t, open, setOpen, opener, rows, qualified, onAsk }: {
+  t: Translate; open: boolean; setOpen: (open: boolean) => void; opener: () => HTMLElement | null;
   rows: readonly GuideSource[]; qualified: readonly GuideSource[] | undefined;
   onAsk: (source: GuideSource, key: string) => void;
 }) {
-  const opener = useRef<HTMLButtonElement>(null);
   const picker = useRef<HTMLSelectElement>(null);
-  const transfer = useRef(false);
+  const returning = useRef(false);
   const [key, setKey] = useState("");
   useLayoutEffect(() => { if (!open) setKey(""); }, [open]);
   useLayoutEffect(() => {
-    if (transfer.current) {
-      transfer.current = false;
-      (open ? picker.current : opener.current)?.focus({ preventScroll: true });
-    }
+    if (open && document.activeElement === opener()) picker.current?.focus({ preventScroll: true });
+    else if (!open && returning.current) opener()?.focus({ preventScroll: true });
+    returning.current = false;
   }, [open]);
   const source = writableGuideDestination(qualified, key);
   useLayoutEffect(() => { if (qualified && key && !source) setKey(""); }, [qualified, key, source]);
-  if (!open) return <Button variant="ghost" buttonRef={opener} onClick={event => {
-    transfer.current = document.activeElement === event.currentTarget;
-    setOpen(true);
-  }}>{t("thread.trimExtract")}</Button>;
+  if (!open) return null;
   return <>
     <label>{t("thread.trimDocsSource")} <select ref={picker} value={key} onChange={event => {
       const next = event.currentTarget.value;
@@ -151,7 +147,7 @@ export function TrimExtractionDisclosure({ t, open, setOpen, rows, qualified, on
       if (source) onAsk(source, key);
     }}>{t("thread.trimAsk")}</Button>
     <Button variant="ghost" onClick={event => {
-      transfer.current = document.activeElement === event.currentTarget;
+      returning.current = document.activeElement === event.currentTarget;
       setOpen(false);
     }}>{t("common.close")}</Button>
   </>;
@@ -176,13 +172,16 @@ function trimFacts(t: Translate, thread: { id: string; title: string }, preview:
   ];
 }
 
-/** The options beside the reviewed preview: export first, copy the original IDs, extract knowledge. All are held while the Trim runs. */
-function trimOptions(t: Translate, preview: ThreadTrimPreview, exportState: ControlState | undefined, held: boolean, onExport: () => void, onExtractOpen?: () => void): ListRowSpec[] {
+/**
+ * The options beside the reviewed preview: export first, copy the original IDs, extract knowledge. All are held while the Trim
+ * runs. The copy row is the preview's own (keyed by its marker), so a copied announcement never carries over to a newer preview.
+ */
+function trimOptions(t: Translate, preview: ThreadTrimPreview, exportControl: Control, held: boolean, onExport: () => void, extracting: boolean, onExtractToggle?: (opener: HTMLButtonElement) => void): ListRowSpec[] {
   const state = held ? HELD : undefined;
   return [
-    { family: "list", id: "export", title: t("sheet.trim.exportTitle"), description: t("sheet.trim.exportText"), target: { kind: "none" }, action: { label: t("sheet.trim.exportAction"), state: exportState, run: onExport } } satisfies ListRowSpec,
-    ...(preview.sourceIds.length ? [{ family: "list", id: "copy", title: t("sheet.trim.copyTitle"), description: t("sheet.trim.copyText"), target: { kind: "none" }, action: { label: t("sheet.trim.copyAction"), state,
+    { family: "list", id: "export", title: t("sheet.trim.exportTitle"), description: t("sheet.trim.exportText"), target: { kind: "none" }, action: { label: t("sheet.trim.exportAction"), ...exportControl, run: onExport } } satisfies ListRowSpec,
+    ...(preview.sourceIds.length ? [{ family: "list", id: `copy:${preview.marker}`, title: t("sheet.trim.copyTitle"), description: t("sheet.trim.copyText"), target: { kind: "none" }, action: { label: t("sheet.trim.copyAction"), state,
       copy: { text: preview.sourceIds.join("\n"), copiedLabel: t("thread.trimCopied"), failedLabel: t("thread.trimCopyFailed") } } } satisfies ListRowSpec] : []),
-    ...(preview.sourceIds.length && onExtractOpen ? [{ family: "list", id: "extract", title: t("sheet.trim.extractTitle"), description: t("sheet.trim.extractText"), target: { kind: "none" }, action: { label: t("sheet.trim.extractAction"), state, run: onExtractOpen } } satisfies ListRowSpec] : []),
+    ...(preview.sourceIds.length && onExtractToggle ? [{ family: "list", id: "extract", title: t("sheet.trim.extractTitle"), description: t("sheet.trim.extractText"), target: { kind: "none" }, action: { label: t("sheet.trim.extractAction"), state, expanded: extracting, run: onExtractToggle } } satisfies ListRowSpec] : []),
   ];
 }

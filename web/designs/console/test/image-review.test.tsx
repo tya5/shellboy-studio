@@ -78,7 +78,7 @@ it("opens the viewer at the clicked thumbnail, moves through the message's image
     expect(dialog.open).toBe(true);
     expect(dialog.querySelector("h2")?.textContent).toBe("Image 2 of 3");
     expect(dialog.querySelector<HTMLImageElement>(".image-viewer-stage img")?.getAttribute("src")).toBe("https://example.com/slide-2.png");
-    expect(document.activeElement).toBe(button(dialog, t("viewer.close")));
+    expect(document.activeElement).toBe(button(dialog, t("common.close")));
 
     await act(async () => { dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); });
     expect(dialog.querySelector("h2")?.textContent).toBe("Image 3 of 3");
