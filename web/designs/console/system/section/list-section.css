@@ -8,6 +8,9 @@
 .section-value-row dd{min-inline-size:0;margin:0}
 .section-value-row[data-row-family="metric"]{grid-template-columns:minmax(0,1fr) auto}
 .section-value-row[data-row-family="metric"] dd{text-align:end;white-space:nowrap;font-variant-numeric:tabular-nums}
+/* A text value (a reported model) wraps anywhere in the space the one-line label leaves (Studio issue 637). */
+.section-value-row[data-row-family="metric"][data-value-text]{grid-template-columns:max-content minmax(0,1fr)}
+.section-value-row[data-row-family="metric"][data-value-text] > dd{white-space:normal;overflow-wrap:anywhere}
 .section-property-text{min-inline-size:0;white-space:normal;overflow-wrap:anywhere}
 .section-value-row .section-property-trigger{max-inline-size:100%;min-inline-size:0;justify-content:flex-start;gap:var(--space-4);padding-inline:var(--space-4);text-align:start;white-space:normal}
 .section-property-trigger > svg{flex:none}
