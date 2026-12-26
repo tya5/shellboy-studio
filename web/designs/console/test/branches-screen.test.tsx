@@ -117,12 +117,14 @@ describe("Branches screen", () => {
     const { el, t, flush, row } = await open({ configureFamily(family) {
       family.paths.rel!.splice(6, Infinity, ...Array.from({length: 48}, (_, n) => ({...raw, node_id: `ignored-${n}`})), tool, notice);
       const split = family.paths.stream!.find(n => n.node_id === "s10")!;
-      family.paths.stream!.splice(6, Infinity, raw, {...raw, node_id: split.node_id});
+      const toolResult = {...raw, node_id: split.node_id, kind: "tool_result"};
+      family.paths.stream!.splice(6, Infinity, raw, toolResult);
+      family.paths.retry![9] = toolResult;
     } });
     const before = t.calls("history.read").length + t.calls("shell.get").length;
     const side = el.querySelector(".branch-side")!;
-    expect(text(el.querySelectorAll(".branch-side")[1])).toContain("No messages after the split yet");
     expect(text(row("stream|start"))).toContain("Record");
+    expect(text(row("stream|split|s10"))).toContain("Tool output");
     expect(text(el.querySelector(".branches-where"))).not.toContain(raw.excerpt);
     const more = [...side.querySelectorAll("button")].find(b => text(b) === "Show more")!;
     await act(async () => { more.click(); await flush(); });
@@ -137,6 +139,20 @@ describe("Branches screen", () => {
     expect(text(groups[0])).toContain("Read the checklist");
     expect(text(side)).not.toContain("raw notice JSON");
     expect(t.calls("history.read").length + t.calls("shell.get").length).toBe(before);
+  });
+
+  it("shows the empty wording only after the last hidden-event page", async () => {
+    const { el, flush } = await open({ configureFamily(family) {
+      family.paths.rel!.splice(6, Infinity, ...Array.from({ length: 50 }, (_, n) => ({
+        node_id: `event-${n}`, kind: "event", excerpt: "not a message", items: [],
+      })));
+    } });
+    const side = el.querySelector(".branch-side")!;
+    const more = [...side.querySelectorAll("button")].find(b => text(b) === "Show more")!;
+    expect(text(side)).not.toContain("No messages after the split yet");
+    await act(async () => { more.click(); await flush(); });
+    expect(text(side)).toContain("No messages after the split yet");
+    expect(more.isConnected).toBe(false);
   });
 
   it("marks a visible row failed on a persistent tip refusal without rereading the family", async () => {
