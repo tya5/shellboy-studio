@@ -137,7 +137,9 @@ function WorkSheetDialog({ t, outcome, open, title, close, onClose, children, ro
         const region = body.current;
         if (!region?.closest("dialog[open]") || retryButton.current) return null;
         return tabStops(region).find(field => field.matches('input,select,textarea,[contenteditable]'))
-          ?? visibleFocusTarget(confirmButton.current);
+          ?? visibleFocusTarget(confirmButton.current)
+          ?? visibleFocusTarget(cancelButton.current)
+          ?? visibleFocusTarget(closeButton.current);
       }, previous);
     }
   }, []);
