@@ -134,20 +134,18 @@ export class EnrolledAnswers {
 
   /**
    * Reads the reload copy of a grant the remote just confirmed, once, in the step that binds the drafts to it (#650). A
-   * restored answer is a draft like a typed one: the same bound, and it is sent only from a page that lists its question.
+   * restored answer is a draft like a typed one: it passes the same admission, and it is sent only from a page that lists
+   * its question.
    */
   private restoreCopy(scope: Pick<Scope, "owner" | "grant">): void {
     const entries = this.reloadCopy?.activate(copyScope(scope));
     if (!entries) return;
-    const drafts = new Map(this.drafts.peek());
     for (const [target, value] of entries) {
       let id: unknown;
       try { id = (JSON.parse(target) as unknown[])[1]; } catch { continue; }
       const text = value && typeof value === "object" ? (value as { text?: unknown }).text : undefined;
-      if (typeof id !== "string" || typeof text !== "string" || text === "" || drafts.has(id) || drafts.size >= HUMAN_RETAINED) continue;
-      drafts.set(id, text);
+      if (typeof id === "string" && typeof text === "string" && text !== "") this.admit(id, text);
     }
-    this.drafts.value = drafts;
   }
 
   observe(): () => void {
@@ -249,7 +247,7 @@ export class EnrolledAnswers {
             if (cancel.cancelled || this.binding.peek() !== binding) return unavailable("cancelled");
             if (reply?.owner !== data.ownerContext.endpoint) return unavailable();
             if (reply.state === "sign_in_needed" || reply.state === "read_only") {
-              batch(() => { this.retire(reply.state as "sign_in_needed" | "read_only"); if (reply.state === "sign_in_needed") this.denyOwner(data.ownerContext.endpoint); });
+              batch(() => { this.refused(reply.state as "sign_in_needed" | "read_only"); if (reply.state === "sign_in_needed") this.denyOwner(data.ownerContext.endpoint); });
               return unavailable("cancelled");
             }
             const loaded = reply.state === "ready" ? decode(reply.result, next) : undefined;
@@ -287,8 +285,11 @@ export class EnrolledAnswers {
   /** Keep the focused question's draft; false only when the bound refuses a new one, so the editor keeps what it had. */
   edit(text: string): boolean {
     const question = this.current.peek();
-    if (!question) return false;
-    const id = key(question), drafts = this.drafts.peek();
+    return !!question && this.admit(key(question), text);
+  }
+  /** The one admission of a question's draft, typed or restored: empty text ends it; the bound refuses a new one. */
+  private admit(id: string, text: string): boolean {
+    const drafts = this.drafts.peek();
     if (text === "") { if (drafts.has(id)) this.drafts.value = new Map([...drafts].filter(([draft]) => draft !== id)); return true; }
     if (!drafts.has(id) && drafts.size >= HUMAN_RETAINED) return false;
     this.drafts.value = new Map(drafts).set(id, text);
@@ -318,7 +319,7 @@ export class EnrolledAnswers {
       // the reply; that read replaces any running one (Studio issue 602).
       this.setAction(id, { waiting: true, ...(failure && { failure }) });
       if (value === "sign_in_needed" || value === "read_only") {
-        this.retire(value);
+        this.refused(value);
         if (value === "sign_in_needed") this.denyOwner(owner);
       } else if (value === "grant_changed") {
         this.reloadCopy?.revoke();
@@ -360,9 +361,15 @@ export class EnrolledAnswers {
     return page.items.find(row => id === undefined ? row.message_id === messageId : key(row) === id);
   }
 
-  /** The grant no longer answers: its reload copy goes with its drafts (#650). */
-  private retire(permission: "read_only" | "sign_in_needed"): void {
+  /**
+   * The grant itself refused a request: its reload copy goes with its drafts (#650). Losing the store, as when the bridge
+   * announces another enrolled Studio, is a change of scope, not a refusal: that grant's copy stays for when it is active again.
+   */
+  private refused(permission: "read_only" | "sign_in_needed"): void {
     this.reloadCopy?.revoke();
+    this.retire(permission);
+  }
+  private retire(permission: "read_only" | "sign_in_needed"): void {
     this.access.value = permission;
     this.retireScope();
     this.binding.peek()?.pages.deny();

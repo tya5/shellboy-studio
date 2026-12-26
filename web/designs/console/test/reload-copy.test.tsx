@@ -9,11 +9,12 @@ import { afterEach, expect, it } from "vitest";
 import { render as drawFixture } from "../../../test/mounted-render";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { Conversation } from "../screens/Conversation";
-import { flush, pendingReply, type FakeOwnerDb } from "../../../data/test/harness";
+import { pendingReply, type CallFrame, type FakeOwnerDb } from "../../../data/test/harness";
 import { SessionCopy } from "../../../data/src/session-copy";
 import { HumanInbox } from "../../../data/src/human-inbox";
 import { fixtureModel, settle } from "../../../ui-core/test/fixture";
 import { MemoryStorage } from "../../../test-support/memory-storage";
+import { signalArrival } from "../../../test-support/signal-arrival";
 
 const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node == null ? null : <OverlayHost>{node}</OverlayHost>, host);
 const encodedPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP476DwHwAGAAJfNM1AwAAAAABJRU5ErkJggg==";
@@ -34,14 +35,26 @@ async function page(storage: MemoryStorage, options: { dataDir?: string; realPen
   let open = true;
   const close = () => { if (!open) return; open = false; act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); };
   closers.push(close);
-  await act(async () => { render(<Conversation model={f.model} panelCollapsed />, host); await flush(4); });
+  await act(async () => { render(<Conversation model={f.model} panelCollapsed />, host); await settle(f.t, f.db); });
   const box = () => host.querySelector<HTMLTextAreaElement>("#composer")!;
   const type = (text: string) => act(() => { box().value = text; box().dispatchEvent(new Event("input", { bubbles: true })); });
-  const enter = () => act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); await flush(8); });
+  /** Enter in the composer; done when the owner receives the request it starts. */
+  const enter = async (command = "message.send") => {
+    const sent = f.t.request(command, () => true);
+    let call!: CallFrame;
+    await act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); call = await sent; });
+    return call;
+  };
+  /** The page's send record of the lead Thread reaches `state`. */
+  const reaches = (state: string, action: () => void) => act(async () => {
+    const arrived = signalArrival(() => f.model.ownSendIn("lead")?.state === state ? true : undefined);
+    action();
+    await arrived.promise;
+  });
   /** What the person sees: the field and the whole conversation's text. */
   const shown = () => ({ box: box().value, text: host.textContent ?? "" });
   const buttons = () => [...host.querySelectorAll("button")].map(button => button.textContent?.trim() || button.getAttribute("aria-label"));
-  return { ...f, host, box, type, enter, shown, buttons, close };
+  return { ...f, host, box, type, enter, reaches, shown, buttons, close };
 }
 
 /** The browser reloads the tab: this page ends, a new one starts on the same storage. */
@@ -73,8 +86,7 @@ it("brings back an open plain-text send Unconfirmed under its original ID beside
   const storage = new MemoryStorage();
   const first = await page(storage);
   first.type("Open send A");
-  await first.enter();
-  const call = sends(first).at(-1)!;
+  const call = await first.enter();
   expect(call.args).toMatchObject({ thread_id: "lead", text: "Open send A" });
   // Typing stays open during a plain send (#618): newer text B beside the open send A.
   first.type("Newer text B");
@@ -88,9 +100,9 @@ it("brings back an open plain-text send Unconfirmed under its original ID beside
   expect(receiptQuestions(second, call.operation_id!)).toHaveLength(1);
   expect(sends(second)).toHaveLength(0);
   // Send again is the person's: the same ID and the same arguments.
+  const sent = second.t.request("message.send", () => true);
   const again = second.model.resend();
-  await flush(4);
-  const resent = sends(second).at(-1)!;
+  const resent = await sent;
   expect(resent.operation_id).toBe(call.operation_id);
   expect(resent.args).toEqual(call.args);
   second.t.ok(resent.id, { message_id: "saved-a", thread_id: "lead" });
@@ -106,8 +118,7 @@ it("ends a send that Core accepted before the reload but the page never read, by
   const storage = new MemoryStorage();
   const first = await page(storage);
   first.type("Accepted unread");
-  await first.enter();
-  const call = sends(first).at(-1)!;
+  const call = await first.enter();
   first.type("Still mine");
   // Core took it before the reload; the page that sent it never read the reply.
   const accepted = (db: FakeOwnerDb) => {
@@ -133,9 +144,9 @@ it("shows a refused send again as the page showed it: Not sent beside a newer dr
   const storage = new MemoryStorage();
   const first = await page(storage);
   first.type("Refused beside B");
-  await first.enter();
+  const refused = await first.enter();
   first.type("Newer B");
-  await act(async () => { first.t.ownerError(sends(first).at(-1)!.id, "temporary_failure", "Core is busy"); await flush(8); });
+  await first.reaches("refused", () => first.t.ownerError(refused.id, "temporary_failure", "Core is busy"));
   expect(first.model.ownSendIn("lead")).toMatchObject({ state: "refused", text: "Refused beside B" });
   const beside = first.shown();
   const second = await reload(first, storage);
@@ -143,16 +154,17 @@ it("shows a refused send again as the page showed it: Not sent beside a newer dr
   expect(second.shown()).toEqual(beside);
   // Its retry takes a new ID, as before the reload.
   const refusedId = second.model.ownSendIn("lead")!.operationId;
+  const retried = second.t.request("message.send", () => true);
   void second.model.resend();
-  await flush(4);
-  expect(sends(second).at(-1)!.operation_id).not.toBe(refusedId);
-  expect(sends(second).at(-1)!.args).toMatchObject({ thread_id: "lead", text: "Refused beside B" });
+  const retry = await retried;
+  expect(retry.operation_id).not.toBe(refusedId);
+  expect(retry.args).toMatchObject({ thread_id: "lead", text: "Refused beside B" });
 
   const storage2 = new MemoryStorage();
   const third = await page(storage2);
   third.type("Refused into an empty composer");
-  await third.enter();
-  await act(async () => { third.t.ownerError(sends(third).at(-1)!.id, "temporary_failure", "Core is busy"); await flush(8); });
+  const returnedCall = await third.enter();
+  await third.reaches("returned", () => third.t.ownerError(returnedCall.id, "temporary_failure", "Core is busy"));
   expect(third.box().value).toBe("Refused into an empty composer");
   const returned = third.shown();
   expect(returned.text).toContain("Core is busy");
@@ -167,9 +179,7 @@ it("keeps only the text of a send with an image, as a draft without attachments,
   first.type("With a picture");
   act(() => first.model.pageDrafts.pick(first.model.composerTarget()!, [png()]));
   // The upload is under way when the tab reloads: the page cannot know whether the send arrived.
-  const begin = first.t.request("draft.image", () => true);
-  await first.enter();
-  await begin;
+  await first.enter("draft.image");
   const second = await reload(first, storage);
   await act(async () => { await settle(second.t, second.db); });
   expect(second.box().value).toBe("With a picture");
@@ -220,8 +230,7 @@ it("typing and Send never wait for the storage and are never refused by it", asy
   const f = await page(storage);
   f.type("Storage refuses");
   expect(f.box().value).toBe("Storage refuses");
-  await f.enter();
-  expect(sends(f).at(-1)!.args).toMatchObject({ text: "Storage refuses" });
+  expect((await f.enter()).args).toMatchObject({ text: "Storage refuses" });
   expect(storage.length).toBe(0);
 });
 
