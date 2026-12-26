@@ -219,11 +219,14 @@ keeps it unconfirmed until that instance's first page, and another data
 directory drops it before anything is asked. A refused read is the section's
 failure with Retry over the kept cards. A Thread's Apps keep following that
 Thread's owner instance and are never kept. A card opens only a row the current
-instance has confirmed (`admits`). The open detail, the launch sheet's spec and
-draft, follows the owner's transport, not the connection: a loss cancels its ask
-and keeps both, a return or a new instance asks the spec once, and a move drops
-both first. Open starts the App only with a spec the current instance has read.
-Open App tabs stay per owner lifetime.
+instance has confirmed (`admits`). The open detail reads the App's launch spec
+on one `ReadLifecycle` per route, following the owner's transport through
+`followTransport` (kept, unconfirmed on a loss), not the connection. The draft
+and the Open action stay outside the read; a move drops the draft with the cut.
+Open starts the App only on a spec the current instance has confirmed (the #676
+predicate), and its own pending state is its only busy. A route with launch
+values opens at once on a readable owner; offline, its first accepted spec
+opens it. Open App tabs stay per owner lifetime.
 
 ```ts
 const ownerContext = Object.freeze({ endpoint: defaultBridgeUrl() });
