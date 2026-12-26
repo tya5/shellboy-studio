@@ -85,6 +85,7 @@ export interface IndexSpace {
 }
 
 export interface IndexFacts {
+  conversion?: { phase: string; failed: boolean };
   autoHistory: boolean;
   held: number | undefined;
   pending: number | undefined;
@@ -101,7 +102,10 @@ export interface IndexFacts {
 
 export function readIndex(v: Record<string, unknown>): IndexFacts {
   const spaces = Array.isArray(v.spaces) ? v.spaces : [];
+  const shrink = obj(v.shrink);
+  const phase = str(shrink?.phase);
   return {
+    ...(phase && { conversion: { phase, failed: shrink?.error != null } }),
     autoHistory: v.auto_history === true,
     held: num(v.held_auto_history),
     pending: num(v.pending),

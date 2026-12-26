@@ -11,7 +11,7 @@ import { IndexPane, MemoryPane, StoragePane } from "../screens/Resources";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { act } from "preact/test-utils";
 import { signalArrival } from "../../../test-support/signal-arrival";
-import { settle } from "../../../data/test/harness";
+import { flush, settle } from "../../../data/test/harness";
 
 import { startStorageConsult, storageConsultDraft, StorageIndexReviewView, StorageCollectionReviewView, storageRowStatus } from "../screens/StorageActions";
 import { indexPreview, StorageReviewSession, type Attempt } from "../screens/storage-review-state";
@@ -264,9 +264,10 @@ it.each([
  const host = document.body.appendChild(document.createElement("div"));
  try {
   act(() => {
-   model.insights.storage.value = published(readStorage({ reclaimable_bytes: 2048, managed_bytes: 2048 }));
+   model.insights.storage.value = published(readStorage({ reclaimable_bytes: 2048, reclaimable_is_lower_bound: true, managed_bytes: 2048 }));
    render(<OverlayHost><StoragePane model={model} /></OverlayHost>, host);
   });
+  expect(host.querySelector('[data-panel-row-id="raw-reclaim"] [data-stable-value="size"]')?.textContent).toBe("≥ 2 KiB");
   act(() => named(host, model.t.value(review))!.click());
   expect(t.calls("storage.collect")).toHaveLength(0);
   const collect = t.request("storage.collect", call => call.selected_instance === "i1" && (call.args as { category?: string }).category === category);
@@ -407,7 +408,7 @@ it("rejects an invalidated but retained Index cut at the removal entry", () => {
   act(() => confirm.click());
   expect(sent).toHaveLength(0);
   show();
-  expect(named(host, t("storage.sheet.remove", { name: "older" }))).toBeUndefined();
+  expect(named(host, t("storage.sheet.remove", { name: "older" }))?.disabled).toBe(true);
   expect(named(host, t("studioStorage.delete"))).toBeUndefined();
   current = replacement;
   show();
@@ -438,6 +439,9 @@ it("retires stale Index confirmation with focus return and localizes shrink and 
   show();
   opening = { opener, close: () => {} };
   show();
+  preview(t("storage.sheet.shrink"), { state: "running", conversion: { phase: "copy" } });
+  const stop = named(host, t("storage.cleanupIndexCancel"));
+  expect(stop?.classList.contains("btn-ghost")).toBe(true);
   preview(t("storage.sheet.remove", { name: "older" }), { removable: true, vector_payload_bytes_freed: 2048 });
   act(() => named(host, t("studioStorage.delete"))!.focus());
   show(partial);
@@ -466,7 +470,7 @@ it("retires stale Index confirmation with focus return and localizes shrink and 
  } finally { act(() => render(null, host)); host.remove(); opener.remove(); }
 });
 
-it("keeps the Index review and its Confirm across a held re-read and a replaced catalogue, and withholds it on a failed read", () => {
+it("keeps Index Confirm across a held read but retires it on replacement or failure", () => {
  const host = document.body.appendChild(document.createElement("div"));
  const opener = document.body.appendChild(document.createElement("button"));
  let opening: { opener: HTMLButtonElement; close(): void } | undefined;
@@ -489,9 +493,10 @@ it("keeps the Index review and its Confirm across a held re-read and a replaced 
   expect(named(host, t("studioStorage.delete"))).toBe(confirm);
   expect(host.textContent).not.toContain(t("common.loading"));
   show(listing());
-  expect(named(host, t("studioStorage.delete"))).toBe(confirm);
-  expect(document.activeElement).toBe(confirm);
-  expect(host.textContent).not.toContain(t("storage.cleanupPreviewExpired"));
+  expect(named(host, t("studioStorage.delete"))).toBeUndefined();
+  expect(document.activeElement).not.toBe(confirm);
+  expect(host.textContent).toContain(t("storage.cleanupPreviewExpired"));
+  expect(host.querySelector("[data-panel-row-id=older][data-row-selected=true]")).not.toBeNull();
   show({ ...listing(), error: { kind: "invalid_response", message: "unreadable" } });
   expect(named(host, t("studioStorage.delete"))).toBeUndefined();
   expect(host.textContent).toContain("unreadable");
@@ -505,35 +510,42 @@ it("keeps the Index review and its Confirm across a held re-read and a replaced 
  } finally { act(() => render(null, host)); host.remove(); opener.remove(); }
 });
 
-it("selects Shrink on opening and retries only the failed choice", () => {
+it("previews Shrink on opening and sends only another Revert preview on that choice's Retry", async () => {
+ const f = await fixtureModel({ desktop: true, ownerResponds: call => call.command !== "index.shrink" });
+ const { model, t } = f;
  const host = document.body.appendChild(document.createElement("div"));
- const opener = document.body.appendChild(document.createElement("button"));
- const owner = {}, session = new StorageReviewSession(), t = translator("en");
- const catalogue = published(readIndex({ spaces: [{ space_id: "old", retained_remove_with: "index remove old" }] }));
- const send = vi.fn();
- const port = { owner, session, t, available: true, qualifies: () => true, send };
+ const tr = model.t.value;
+ const preview = (revert: boolean) => t.request("index.shrink", call => call.selected_instance === "i1" &&
+  (call.args as { dry_run?: boolean; revert?: boolean }).dry_run === true && (call.args as { revert?: boolean }).revert === revert);
  try {
-  act(() => render(<OverlayHost><StorageIndexReviewView locale="en" port={port} catalogue={catalogue} opening={{ opener, close() {} }} /></OverlayHost>, host));
-  const first = session.state.peek().review!.request;
-  expect(first.action).toEqual({ kind: "run" });
-  act(() => { session.accept({ type: "preview", request: first, receipt: { ok: true, value: { kind: "run", state: "low_disk", canCancel: false } } }); });
-  const shrink = named(host, t("storage.sheet.shrink"))!;
-  expect(shrink.textContent).toContain(t("storage.cleanupIndexState.low_disk"));
-  expect(host.querySelector("footer")?.hidden).toBe(true);
-  expect(session.state.peek().review?.request).toBe(first);
-  act(() => named(host, t("storage.sheet.revert"))!.click());
-  const revert = session.state.peek().review!.request;
-  act(() => { session.accept({ type: "preview", request: revert, receipt: { ok: false, error: { kind: "invalid_response", message: "Could not preview revert" } } }); });
-  expect(named(host, t("storage.sheet.revert"))?.textContent).toContain("Could not preview revert");
-  expect(host.querySelector("footer")?.hidden).toBe(true);
-  act(() => named(host, t("convo.retryLoad"))!.click());
-  const retry = session.state.peek().review!.request;
-  expect(retry).not.toBe(revert);
-  expect(retry.action).toEqual(revert.action);
-  act(() => { session.accept({ type: "preview", request: revert, receipt: { ok: true, value: { kind: "revert", state: "ready", requeue: "automatic", canCancel: false } } }); });
+  act(() => {
+   model.insights.storage.value = published(readStorage({ db_bytes: 4096, logical_index_bytes: 1024 }));
+   model.insights.index.value = published(readIndex({}));
+   render(<OverlayHost><StoragePane model={model} /></OverlayHost>, host);
+  });
+  const shrink = preview(false);
+  act(() => named(host, tr("res.cat.index"))!.click());
+  const first = await shrink;
+  await act(async () => { t.ok(first.id, { dry_run: true, revert: false, state: "low_disk" }); await flush(); });
+  expect(host.querySelector("dialog [data-panel-row-id=run][data-row-selected=true]")?.textContent).toContain(tr("storage.cleanupIndexState.low_disk"));
+  const revert = preview(true);
+  act(() => named(host, tr("storage.sheet.revert"))!.click());
+  const failed = await revert;
+  await act(async () => { t.ok(failed.id, { dry_run: true, revert: true }); await flush(); });
+  expect(host.querySelector("dialog [data-panel-row-id=revert][data-row-selected=true]")).not.toBeNull();
   expect(host.querySelector(".work-sheet-confirmation:not([hidden])")).toBeNull();
-  expect(send).not.toHaveBeenCalled();
- } finally { act(() => render(null, host)); host.remove(); opener.remove(); }
+  const retried = preview(true);
+  act(() => named(host, tr("convo.retryLoad"))!.click());
+  const retry = await retried;
+  expect(retry.id).not.toBe(failed.id);
+  expect(host.querySelector("dialog [data-panel-row-id=revert][data-row-selected=true]")).not.toBeNull();
+  expect(host.querySelector(".work-sheet-confirmation:not([hidden])")).toBeNull();
+  expect(t.calls("index.shrink").map(call => call.args)).toEqual([
+   { dry_run: true, revert: false }, { dry_run: true, revert: true }, { dry_run: true, revert: true },
+  ]);
+  await act(async () => { t.ok(retry.id, { dry_run: true, revert: true, state: "ready", requeue: "automatic" }); await flush(); });
+  expect(named(host, tr("storage.sheet.confirmRevert"))).toBeDefined();
+ } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
 });
 
 
@@ -553,6 +565,29 @@ it("opens zero-byte scratch diagnostics from the Storage row without a cleanup a
   expect(dialog.querySelector("[data-sheet-part=facts]")?.textContent).toContain(model.t.value("storage.sheet.omittedItems") + "2");
   expect(dialog.querySelector("footer")?.hidden).toBe(true);
   expect(t.calls("storage.collect")).toHaveLength(0);
+ } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
+});
+
+it("shows closed Index conversion state only from the retained catalogue", async () => {
+ const f = await fixtureModel({ desktop: true });
+ const { model, t } = f;
+ const host = document.body.appendChild(document.createElement("div"));
+ const row = () => host.querySelector('[data-panel-row-id=index] .panel-storage-fact')?.textContent;
+ try {
+  act(() => {
+   model.insights.storage.value = published(readStorage({ db_bytes: 4096, logical_index_bytes: 1024 }));
+   model.insights.index.value = published(readIndex({ shrink: { phase: "copy", error: null } }));
+   render(<OverlayHost><StoragePane model={model} /></OverlayHost>, host);
+  });
+  expect(row()).toBe(model.t.value("storage.cleanupIndexState.running"));
+  act(() => { model.insights.indexChanged(); });
+  expect(qualifiedResource(model.insights.index.peek())).toBeUndefined();
+  expect(row()).toBe(model.t.value("storage.cleanupIndexState.running"));
+  act(() => { model.insights.index.value = published(readIndex({ shrink: { phase: "copy", error: { code: "disk" } } })); });
+  expect(row()).toBe(model.t.value("storage.cleanupIndexState.failed"));
+  act(() => { model.insights.index.value = published(readIndex({})); });
+  expect(row()).toBeUndefined();
+  expect(t.calls("index.shrink")).toHaveLength(0);
  } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
 });
 

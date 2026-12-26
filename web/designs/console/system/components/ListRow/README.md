@@ -112,3 +112,5 @@ ListRow owns the pending-input grid and omits the facts wrapper when there is no
 ListRow owns the full text of its ellipsized slots (title, command, subtitle, party, facts, status, value, timestamp, and the execution line's title and command). Each such slot carries `data-truncatable`; the row's selection trigger opens the shared Tooltip on hover and keyboard focus only when a slot is actually cut off. Do not add a native `title` to these slots, and do not wrap them in their own Tooltip.
 
 `endCount` puts a compact count in its own trailing lane. Its localized accessible description remains on the row trigger even when the available width clips the visual badge.
+
+The shared size value keeps a bound with its number and unit. In Breakdown, the title line box anchors the hanging key on the first line.

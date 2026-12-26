@@ -22,6 +22,7 @@ import { Check } from "../components/Check";
 import { Button, ContinuationButton, IconButton } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { ListRow, readOnlyRow, rowButton, rowChoice } from "../components/ListRow";
+import { Notice } from "../components/Notice";
 import { Field } from "../components/Field";
 import { CopyButton } from "../components/CopyButton";
 import { LocationPath } from "../components/LocationPath";
@@ -100,7 +101,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     subtitle: row.archived ? t("largeThreads.archived") : undefined,
     storage: storage && { depth: row.storageDepth, fact: typeof row.storageFact === "object" ? <CountPhrase locale={language} pattern={row.storageFact.pattern} facts={{ count: row.storageFact.count }} /> : row.storageFact,
       title: row.storageKey ? <CompositionKey part={row.storageKey} label={row.title} /> : undefined,
-      size: storage.kind === "unreported" ? t("common.notReported") : <span data-tone={storage.atLimit ? "bad" : undefined}>{storage.lowerBound && "≥ "}<ByteSizeValue bytes={storage.bytes} /></span> },
+      size: storage.kind === "unreported" ? t("common.notReported") : <span data-tone={storage.atLimit ? "bad" : undefined}><ByteSizeValue bytes={storage.bytes} lowerBound={storage.lowerBound} /></span> },
     facts: line || row.valuePlacement === "secondary" ? {
       left: leftText,
       right: right?.kind === "time" ? { kind: "full-timestamp", iso: right.iso, label: new Date(right.iso).toLocaleString(language) }
@@ -255,7 +256,14 @@ function EmbeddedView({ view, title, t, language }: { view: ViewSpec; title: str
       </div> : null}
       {view.notes.map((note, index) => <p key={index}>{note}</p>)}
     </div>;
-    case "editor": return <textarea aria-label={title} value={view.value} onInput={event => view.change(event.currentTarget.value)} />;
+    case "form": return <form class="section-form" onSubmit={event => {
+      event.preventDefault();
+      if (view.action.state.kind === "ready" && !view.action.reason) view.submit();
+    }}>
+      <Field label={view.field.label} value={view.field.value} maxLength={view.field.maxLength} onInput={event => view.field.change(event.currentTarget.value)} />
+      <div class="section-form-submit"><Button type="submit" variant="primary" state={view.action.state} reason={view.action.reason}>{view.action.label}</Button></div>
+      {view.refusal && <Notice tone="bad">{view.refusal}</Notice>}
+    </form>;
     case "app-frame": return <AppFrame title={view.title} url={view.admittedUrl} hidden={view.hidden} />;
     case "compaction-table": return <CompactionTable t={t} language={language} events={view.events} weights={view.weights} dateKey={view.dateKey} />;
     case "analytics-table": return <AnalyticsTable view={view} title={title} t={t} language={language} />;

@@ -576,18 +576,17 @@ export class Insights {
 
   indexChanged(): void {
     this.indexDemand++;
-    this.invalidateDemanded(this.index, "index", this.shown === "storage" || this.shown === "index", false);
+    this.invalidateDemanded(this.index, "index", this.shown === "storage" || this.shown === "index");
   }
 
   retentionChanged(): void {
-    this.invalidateDemanded(this.storage, "storage", this.shown === "settings:storage" || this.shown === "storage", true);
+    this.invalidateDemanded(this.storage, "storage", this.shown === "settings:storage" || this.shown === "storage");
   }
 
-  private invalidateDemanded<T>(target: Signal<ReadState<T>>, kind: "index" | "storage", shown: boolean, keepDisplay: boolean): void {
+  private invalidateDemanded<T>(target: Signal<ReadState<T>>, kind: "index" | "storage", shown: boolean): void {
     batch(() => {
       const current = target.peek();
-      // Storage totals may remain on display. Index catalogue entries are review choices.
-      target.value = { loading: current.loading, value: keepDisplay ? current.value : undefined, error: undefined };
+      target.value = { loading: current.loading, value: current.value, error: undefined };
       if (shown && !current.loading) this.refreshRead(kind);
     });
   }
@@ -735,11 +734,14 @@ export class Insights {
     return { state, reset: () => cancel.cancel() };
   }
 
+  /** A sheet opening can recover a kept, unqualified catalogue without rereading a qualified one. */
+  ensureIndexReview(): void { this.ensureRead("index", true); }
+
   private ensureRead(kind: ResourceRead, opened = false): void {
     const s = this.resource(kind).peek();
     const disconnected = kind === "memory" ? memoryReadIssue(s.error) === "disconnected" : lostConnection(s.error);
-    const staleStorage = opened && kind === "storage" && s.value !== undefined && s.readAt === undefined;
-    if (!s.loading && (staleStorage || (s.value === undefined && (s.error === undefined || disconnected)))) this.refreshRead(kind);
+    const staleResource = opened && (kind === "storage" || kind === "index") && s.value !== undefined && s.readAt === undefined;
+    if (!s.loading && (staleResource || (s.value === undefined && (s.error === undefined || disconnected)))) this.refreshRead(kind);
   }
 
   private resource(kind: ResourceRead): Signal<ReadState<unknown>> {

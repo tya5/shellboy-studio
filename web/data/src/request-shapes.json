@@ -29,6 +29,9 @@
   {"command": "index.shrink", "args": {"revert": false, "cancel": false}},
   {"command": "index.shrink", "args": {"revert": false, "cancel": true}},
   {"command": "index.shrink", "args": {"revert": true, "cancel": false}},
+  {"command": "index.shrink", "args": {"dry_run": true, "revert": false}},
+  {"command": "index.shrink", "args": {"dry_run": true, "revert": true}},
+
   {"command": "index.status", "args": {}},
   {"command": "layer.add", "args": {"id": "0b6f3c1e-2a4d-4f5e-8a9b-1c2d3e4f5a70", "text": "Answer briefly."}},
   {"command": "layer.add", "args": {"id": "0b6f3c1e-2a4d-4f5e-8a9b-1c2d3e4f5a71", "file": "/guides/team.md"}},

@@ -241,6 +241,7 @@ describe("Insights over the fake transport", () => {
       const beforeHint = await held;
       t.push(cause === "hint" ? { t: "changed", thread_ids: [], list: false, config_changed: false, index_changed: true } : { t: "resync" });
       expect(qualifiedResource(model.insights.index.peek())).toBeUndefined();
+      if (cause === "hint") expect(model.insights.index.peek().value?.done).toBe(40);
       model.applyRoute({ view: "inbox" });
       expect(qualifiedResource(model.insights.index.peek())).toBeUndefined();
       const onReturn = index();
