@@ -1,4 +1,4 @@
-import { refusalWords } from "../../../../ui-core/src/refusal-words";
+import { refusalGeneral, refusalWords } from "../../../../ui-core/src/refusal-words";
 import type { ThreadActions } from "../../../../ui-core/src/branching";
 import type { OpError, Operations } from "../../../../data/src";
 import { SIDEBAR_PIN_TAG } from "../../../../ui-core/src/sidebar";
@@ -18,7 +18,7 @@ export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "co
   const refused = "reason" in controls.retry && controls.retry.reason === "recovery.continue";
   type Result = { ok: boolean; error?: OpError };
   // A success publishes nothing: the row, list or status shows the result (Studio 552).
-  const feedback = (action: Parameters<typeof refusalWords>[1], result: Result) => result.ok ? undefined : refusalWords(model.t.value, action, result.error ?? { kind: "bridge", code: "unavailable", message: "" }, "band");
+  const feedback = (action: Parameters<typeof refusalWords>[1], result: Result) => result.ok ? undefined : result.error ? refusalWords(model.t.value, action, result.error, "band") : refusalGeneral(model.t.value, action);
   const report = (action: Parameters<typeof refusalWords>[1], work: (ops: Operations) => Promise<Result>) => {
     const publish = model.bandFeedback.peek().claim().settle;
     return actions.run(work, result => publish(feedback(action, result)));

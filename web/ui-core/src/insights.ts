@@ -232,7 +232,7 @@ export class UsageWalk {
       const page = out.value;
       const next = typeof page.next_cursor === "string" ? page.next_cursor : undefined;
       if (!Array.isArray(page.items) || typeof page.more !== "boolean" || page.more !== (next !== undefined) || (next !== undefined && next === cursor)) {
-        return { kind: "failed", error: { kind: "invalid_response", message: "Invalid usage continuation" } };
+        return { kind: "failed", error: { kind: "invalid_response", diagnosticText: "Invalid usage continuation" } };
       }
       const previous = cursor === undefined ? undefined : cut?.value;
       const groups = new Map(previous?.groups);

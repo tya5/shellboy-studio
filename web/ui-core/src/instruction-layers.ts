@@ -11,7 +11,7 @@ export type InstructionDemand = { thread?: string; hint: number; revision?: numb
 /** The store as the layers see it: the qualified owner lifecycle, whether a read can start, and the live instance. */
 export type InstructionSource = { observePageTransport(notify: (event: PageTransport) => void): () => void; readable(): boolean; instance(): string | undefined };
 type Rows = readonly InstructionLayer[];
-const invalid = (message: string): OpError => ({ kind: 'invalid_response', message });
+const invalid = (message: string): OpError => ({ kind: 'invalid_response', diagnosticText: message });
 const target = (write: LayerWrite) => write.kind === 'add' ? write.id : layerIdentity(write.row);
 export const resolveInstruction = (rows: Rows | undefined, target: InstructionLayer) =>
   rows?.find(row => layerIdentity(row) === layerIdentity(target) && row.registration === target.registration);

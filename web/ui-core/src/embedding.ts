@@ -1,3 +1,5 @@
+import { refusalWords } from "./refusal-words";
+import type { Translate as RefusalTranslate } from "./i18n";
 // Optional embeddings step: choose an existing connection and a model, then write
 // `embedding.connection` and `embedding.model` together (both or neither, Shellboy configuration
 // guide). Enabling starts automatic, possibly paid indexing of new conversation text, so this model
@@ -30,8 +32,6 @@ export function embeddingBlockParts(t: Translate, reason: EmbeddingBlock): Reaso
   return text.split(/(\{name\})/).map(part => part === "{name}" ? reason.slots.name : { kind: "text", text: part });
 }
 
-const errText = (e: OpError): string => e.message;
-
 export class EmbeddingSetup {
   readonly connection: Signal<string | undefined> = signal(undefined);
   readonly modelDraft: Signal<string> = signal("");
@@ -56,6 +56,7 @@ export class EmbeddingSetup {
   constructor(
     private readonly ops: Operations,
     private readonly setup: ConnectionSetup,
+    private readonly translate: () => RefusalTranslate,
   ) {
     this.connections = computed(() => {
       const p = this.setup.probe.value;
@@ -112,7 +113,7 @@ export class EmbeddingSetup {
       const out = await this.ops.connectionTest({ connection: name }, { cancel });
       if (cancel.cancelled || mine !== this.seq) return;
       if (!out.ok) {
-        this.list.value = { kind: "error", message: errText(out.error) };
+        this.list.value = { kind: "error", message: refusalWords(this.translate(), "model.list", out.error) };
         return;
       }
       const f = out.value;
@@ -159,14 +160,14 @@ export class EmbeddingSetup {
     for (let attempt = 0; attempt < 2; attempt++) {
       const read = await this.ops.configGet();
       if (!read.ok) {
-        this.saveState.value = { kind: "failed", message: errText(read.error) };
+        this.saveState.value = { kind: "failed", message: refusalWords(this.translate(), "read", read.error) };
         return;
       }
       result = await this.ops.configSet(readConfigFacts(read.value).file.contentHash, changes);
       if (result.ok || result.error.kind !== "owner" || result.error.code !== "operation_conflict") break;
     }
     if (!result || !result.ok) {
-      this.saveState.value = { kind: "failed", message: result ? errText(result.error) : "" };
+      this.saveState.value = { kind: "failed", message: result ? refusalWords(this.translate(), "config.set", result.error) : "" };
       return;
     }
     const restart = result.value.restart_required;

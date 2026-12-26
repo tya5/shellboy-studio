@@ -15,7 +15,7 @@ it('publishes in Core order with exact scoped status, not an invented Off for an
 
 const row: InstructionLayer = { id: 'lead', owner: 'user', registration: 'original', source: { kind: 'text', text: 'Lead' }, readOnly: false, launch: false, enabled: true, applied: true };
 const lead = layerIdentity(row);
-const refusal: OpError = { kind: 'owner', code: 'io_failed', message: 'Core refused' };
+const refusal: OpError = { kind: 'owner', code: 'io_failed', diagnosticText: 'Core refused' };
 const toggle = (enabled = false): LayerWrite => ({ kind: 'toggle', row, enabled });
 
 /** The layers over a fake store: the test answers every walk and write, and fires the store's owner lifecycle. */

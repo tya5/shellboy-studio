@@ -92,7 +92,7 @@ describe("kept list over owner changes (Studio #668)", () => {
   it("keeps the first Reading while a cancelled reply leaves the demand open, and asks at the next return", async () => {
     const f = keptList();
     try {
-      await f.loads[0]!.answer({ ok: false, error: { kind: "cancelled", message: "Read session retired" } });
+      await f.loads[0]!.answer({ ok: false, error: { kind: "cancelled", diagnosticText: "Read session retired" } });
       expect(f.state()).toMatchObject({ loaded: false, loading: true });
       expect(f.loads).toHaveLength(1);
       f.hello();
@@ -107,7 +107,7 @@ describe("kept list over owner changes (Studio #668)", () => {
     try {
       await f.accept([1]);
       f.t.drop(); f.t.open(); f.hello();
-      await f.loads[1]!.answer({ ok: false, error: { kind: "owner", code: "invalid_state", message: "refused" } });
+      await f.loads[1]!.answer({ ok: false, error: { kind: "owner", code: "invalid_state", diagnosticText: "refused" } });
       expect(f.state()).toMatchObject({ items: [1], error: { code: "invalid_state" }, loading: false });
       // Neither time nor another announcement of the same instance asks it again; Retry is the person's.
       f.hello();
@@ -126,7 +126,7 @@ describe("kept list over owner changes (Studio #668)", () => {
       // More pressed while the confirming read runs waits for it; that read fails, so More is refused.
       expect(pageContinuationBlock(f.state())).toBeUndefined();
       void f.pages.more();
-      await f.loads[1]!.answer({ ok: false, error: { kind: "owner", code: "invalid_state", message: "refused" } });
+      await f.loads[1]!.answer({ ok: false, error: { kind: "owner", code: "invalid_state", diagnosticText: "refused" } });
       expect(f.state()).toMatchObject({ items: [1], stale: true, cursor: "old-cursor" });
       // The control shows the same answer the lifecycle gives the request: unavailable, never a press that does nothing.
       expect(pageContinuationBlock(f.state())).toBe("unavailable");

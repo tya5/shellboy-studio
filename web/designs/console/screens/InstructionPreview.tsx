@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { useSignal } from '@preact/signals';
 import { useId, useLayoutEffect, useRef } from 'preact/hooks';
 import type { Ref } from 'preact';
@@ -75,7 +76,7 @@ export function InstructionPreviewSheet({ path, t, state, description, returnFoc
       close={{ focus: 'initial' }} onClose={onClose} getReturnFocusTarget={returnFocus}>
       <p id={description} class="mono">{path}</p>
       {state.kind === 'loading' ? <p role="status">{t('artifact.loading')}</p>
-        : state.kind === 'refused' ? <p role="alert">{state.error.kind === 'owner' ? state.error.message : t('artifact.noPreview')}</p>
+        : state.kind === 'refused' ? <p role="alert">{refusalWords(t, "read", state.error)}</p>
         : <Markdown text={state.text} copyLabel={t('code.copy')} copiedLabel={t('code.copied')} copyFailedLabel={t('output.copyFailed')} />}
     </WorkSheet>;
 }

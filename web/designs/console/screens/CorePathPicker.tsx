@@ -1,7 +1,7 @@
 import { useSignal } from "@preact/signals";
 import type { JSX } from "preact";
 import { useEffect, useRef } from "preact/hooks";
-import { errorMessage } from "../../../ui-core/src/model";
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { isImeKeydown, type AppModel } from "../../../ui-core/src";
 import { focusByPrefix } from "../system/typeahead";
 import { pathBrowseOwner, type OwnerSource, type ScreenData } from "../../../ui-core/src/owner-connection";
@@ -44,7 +44,7 @@ export function CorePathPicker({ model, kind, initial, onClose, canChoose, onCho
     void model.ops.browsePath(request.owner, request.path, request.hidden).then(result => {
       const owner = pathBrowseOwner(model.data);
       advance(result.ok ? { type: "listed", request, owner, listing: result.value }
-        : { type: "refused", request, owner, error: errorMessage(result.error) });
+        : { type: "refused", request, owner, error: refusalWords(model.t.peek(), "read", result.error) });
     });
   };
   useEffect(() => { if (owner !== state.peek().owner) onClose(); }, [owner]);

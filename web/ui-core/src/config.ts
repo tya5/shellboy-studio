@@ -8,7 +8,7 @@ import { exactSize, parseSize, type SizeError } from "./byte-size";
 import { followTransport, initialLifecycle, readActivity, ReadLifecycle, type Lifecycle, type ReadResult, type Request } from "../../data/src/read-lifecycle";
 import { readFailed, subjectState, type SubjectState } from "./accepted-page";
 import type { ConfigKey } from "./resources";
-import { translator, type MessageKey, type Translate } from "./i18n";
+import { type MessageKey, type Translate } from "./i18n";
 import { refusalWords } from "./refusal-words";
 
 export const CAPABILITY_CONFIG = "config.edit";
@@ -529,7 +529,7 @@ export class ConfigEditor {
   }
 
   constructor(private readonly ops: Pick<Operations, "configGet" | "configSet" | "agentConnectionTest" | "agentTryReply" | "settingsConnectionTest" | "credentialsClear">,
-    private readonly source: ConfigSource, private readonly translate: () => Translate = () => translator("en")) {
+    private readonly source: ConfigSource, private readonly translate: () => Translate) {
     this.stopTransport = source.observePageTransport(event => {
       // Another data directory: its snapshot and every draft go before anything is asked (#668, #676).
       if (event === "owner-moved") this.drafts.value = new Map();

@@ -66,9 +66,9 @@ it("keeps managed-image confirmation across a re-read, withholds it on a failed 
     expect(button(t("storage.sheet.collect"))).toBe(confirm);
     expect(document.activeElement).toBe(confirm);
     expect(host.textContent).not.toContain(t("storage.cleanupRawExpired"));
-    show({ ...publication(4096), error: { kind: "invalid_response", message: "unreadable" } });
+    show({ ...publication(4096), error: { kind: "invalid_response", diagnosticText: "unreadable" } });
     expect(button(t("storage.sheet.collect"))).toBeUndefined();
-    expect(host.textContent).toContain("unreadable");
+    expect(host.textContent).toContain("Couldn't read the answer.");
     show({ ...publication(4096), readAt: undefined }, { ...port, owner: {} });
     expect(button(t("storage.sheet.collect"))).toBeUndefined();
     show(publication(4096));
@@ -88,7 +88,7 @@ it("keeps managed-image confirmation across a re-read, withholds it on a failed 
     opening = { opener, close: () => {} }; show(publication(4096));
     act(() => button(t("storage.sheet.collect"))!.click());
     act(() => { session.accept({ type: "result", attempt: attempts[1]!, owner, receipt: { ok: false, error: {
-      kind: "owner", code: "temporarily_unavailable", message: "Could not collect managed files.", hint: "Review the owner state.",
+      kind: "owner", code: "temporarily_unavailable", diagnosticText: "Could not collect managed files.", hint: "Review the owner state.",
     } } }); });
     const refusal = host.querySelector('[data-sheet-outcome="refused"]')!;
     expect(refusal.textContent).toMatch(/^Cleanup didn't go through\./);

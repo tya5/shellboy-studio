@@ -1,3 +1,5 @@
+import { refusalWords } from "./refusal-words";
+import type { Translate as RefusalTranslate } from "./i18n";
 import { batch, computed, signal, type ReadonlySignal } from "@preact/signals-core";
 import { Cancel, type ArchiveResult, type Operations, type Outcome, type ThreadSize, type ThreadSummary } from "../../data/src";
 import { PageRun, pageContinuationBlock, type PageRunStore } from "../../data/src/page-run";
@@ -45,7 +47,7 @@ export class LargeThreadReview {
   private started?: { cancel: Cancel; hint: number; seq: number };
   private readonly reads = new Cancel();
 
-  constructor(private readonly data: LargeThreadsStore, private readonly ops: Pick<Operations, "threadSize" | "threadList" | "threadContext">) {
+  constructor(private readonly data: LargeThreadsStore, private readonly ops: Pick<Operations, "threadSize" | "threadList" | "threadContext">, private readonly translate: () => RefusalTranslate) {
     this.pages = new PageRun<ThreadSummary>(data, row => row.thread_id, "Core returned a repeated Thread list cursor.", (cut, read) => this.accepted(cut.cursor, read.firstPage));
     const state = this.pages.state;
     this.rows = computed(() => {
@@ -60,7 +62,7 @@ export class LargeThreadReview {
     this.cursor = computed(() => state.value.cursor);
     this.moreBlock = computed(() => pageContinuationBlock(state.value));
     this.loading = computed(() => state.value.loading || state.value.loadingMore === true);
-    this.listError = computed(() => state.value.error?.message);
+    this.listError = computed(() => state.value.error && refusalWords(this.translate(), "read", state.value.error));
     this.hasSnapshot = computed(() => state.value.loaded === true);
     this.readable = computed(() => state.value.transportReady === true);
     this.confirmed = computed(() => { const s = state.value; return s.loaded === true && s.stale !== true && s.transportReady === true && data.coreManagement.value; });
@@ -155,7 +157,7 @@ export class LargeThreadReview {
     if (this.reads.cancelled) return;
     if (!result.ok) {
       batch(() => {
-        this.error.value = result.error.message;
+        this.error.value = refusalWords(this.translate(), "read", result.error);
         if (result.error.kind === "owner" && result.error.code === "thread_not_found") this.setMembership(id, "missing");
       });
       return;
@@ -219,7 +221,7 @@ export class LargeThreadReview {
           if (walk.cancelled || this.reads.cancelled) return;
           if (!result.ok) {
             if (!active()) return;
-            this.error.value = result.error.message;
+            this.error.value = refusalWords(this.translate(), "read", result.error);
             if (result.error.kind !== "owner" && result.error.kind !== "invalid_response") return;
             if (result.error.kind === "owner" && result.error.code === "thread_not_found") this.remove(id);
             else {

@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { VNode } from "preact";
 import { SchedulerContext } from "../system/scheduler-context";
 import type { StartupStage } from "../../../data/src/protocol";
@@ -27,7 +28,7 @@ export function StartupProgress({ stage, record, t, onQuit, quit }: { stage: Sta
     <div key="progress" class={record ? "startup-plan-content" : undefined}>{record ? <StartupPlan record={record} t={t} /> : <div role="status"><StatusMark status="running" label={startupMessage(stage, t)} /></div>}</div>
     <div key="quit">
       <Button variant="ghost" state={quit.quitting ? UNAVAILABLE : undefined} onClick={onQuit}>{t("launcher.exit")}</Button>
-      {quit.problem ? <Notice tone="bad">{"key" in quit.problem ? t(quit.problem.key) : quit.problem.reason}</Notice> : null}
+      {quit.problem ? <Notice tone="bad">{"key" in quit.problem ? t(quit.problem.key) : refusalWords(t, "studio.quit", quit.problem.error)}</Notice> : null}
     </div>
   </main>;
 }

@@ -7,7 +7,7 @@ import { details } from "./harness";
 
 const scope = { owner: { endpoint: "test" }, hint: 0, ownerEpoch: 2, cancellation: {}, attached: true, cancelled: false, readable: true };
 const detail = { ok: true, value: details("a") } as const;
-const refusal = { ok: false, error: { kind: "owner", code: "not_found", message: "not found" } } as const;
+const refusal = { ok: false, error: { kind: "owner", code: "not_found", diagnosticText: "not found" } } as const;
 const opened = () => transitionObservation(initObservation(), "attach");
 
 describe("Thread observation transitions", () => {
@@ -126,7 +126,7 @@ describe("Thread observation transitions", () => {
     // A change that left the selected path unmoved invalidates details only; the cut stays current (#554).
     expect(settleWindow(hinted, receipt, now, response)).toMatchObject({ ok: true });
     expect(settleWindow(transitionObservation(hinted, "invalidateHistory"), receipt, now, response)).toMatchObject({ ok: false, error: { kind: "cancelled" } });
-    const malformed = { ok: false, error: { kind: "invalid_response", message: "fixture" }, source: response.source } as const;
+    const malformed = { ok: false, error: { kind: "invalid_response", diagnosticText: "fixture" }, source: response.source } as const;
     expect(settleWindow(state, receipt, now, malformed)).toMatchObject({ ok: false, error: { kind: "invalid_response" } });
   });
 });

@@ -17,7 +17,7 @@ const noFocus = () => null;
 const button = (root: ParentNode, label: string) => [...root.querySelectorAll("button")].find(node => (node.querySelector(".panel-list-title")?.textContent ?? buttonAccessibleName(node)) === label);
 const dialog = (root: ParentNode) => root.querySelector<HTMLDialogElement>("dialog[open]")!;
 const name = (node: Element) => document.getElementById(node.getAttribute("aria-labelledby")!)?.textContent;
-const refusal = (code: string, message: string): OpError => ({ kind: "bridge", code, message });
+const refusal = (code: string, message: string): OpError => ({ kind: "bridge", code, diagnosticText: message });
 function mount(check: (host: HTMLElement, show: (node: ComponentChildren) => void) => void) {
   const host = document.body.appendChild(document.createElement("div"));
   try { check(host, node => act(() => render(<OverlayHost>{node}</OverlayHost>, host))); }
@@ -57,7 +57,7 @@ it("keeps published Studio totals independent of refusal or acknowledgement and 
   draw(partial, remaining);
   expect(name(dialog(host))).toBe(t("studioStorage.rescue"));
   expect(dialog(host).querySelector("[data-sheet-outcome]")?.textContent).toContain(t("studioStorage.partial"));
-  expect(dialog(host).querySelector('[role="alert"]')?.textContent).toContain("Some items remain");
+  expect(dialog(host).querySelector('[role="alert"]')?.textContent).toContain(t("refusal.action.studio.storage.delete"));
   expect(button(dialog(host).querySelector<HTMLElement>('[role="alert"]')!, t("action.retry"))).toBeDefined();
   const rescueRow = host.querySelector('[data-panel-row-id="rescue"]');
   expect(rescueRow?.querySelector('[data-stable-value="size"]')?.textContent).toBe(formatBytes(remaining.rescue.bytes));
@@ -101,12 +101,12 @@ it("closes while a delete runs, and a failure after close keeps its title in the
   expect(button(dialog(host), t("common.close"))?.getAttribute("aria-disabled")).toBeNull();
   const closed = transitionStudioStorage(pending, initial, { type: "close" });
   const failed = transitionStudioStorage(closed, initial, { type: "result", request: pending.deletion!, error: refusal("inventory_partially_removed", "Some items remain") });
-  expect(failed.feedback).toEqual({ title: "studioStorage.partial", reason: "Some items remain" });
+  expect(failed.feedback).toEqual({ title: "studioStorage.partial", error: refusal("inventory_partially_removed", "Some items remain") });
   draw(failed);
   expect(dialog(host)).toBeNull();
   const notice = host.querySelector('.notice[role="alert"]')!;
   expect(notice.querySelector("strong")?.textContent).toBe(t("studioStorage.partial"));
-  expect(notice.textContent).toContain("Some items remain");
+  expect(notice.textContent).toContain(t("refusal.action.studio.storage.delete"));
 }));
 
 it("acts on a Storage sheet only from that sheet's own delete once another group's sheet was opened (Studio 635)", () => mount((host, show) => {
@@ -121,7 +121,7 @@ it("acts on a Storage sheet only from that sheet's own delete once another group
   expect(transitionStudioStorage(reopened, totals, { type: "result", request: sent.deletion! }).selection).toBe(reopened.selection);
   const failed = transitionStudioStorage(reopened, totals, { type: "result", request: sent.deletion!, error: refusal("inventory_failed", "Disk busy") });
   expect(failed.failure).toBeUndefined();
-  expect(failed.feedback).toEqual({ title: "studioStorage.failed", reason: "Disk busy" });
+  expect(failed.feedback).toEqual({ title: "studioStorage.failed", error: refusal("inventory_failed", "Disk busy") });
   draw(failed);
   expect(dialog(host).textContent).not.toContain("Disk busy");
   expect(button(dialog(host), t("studioStorage.delete"))?.hasAttribute("aria-disabled")).toBe(false);
@@ -136,7 +136,7 @@ const guideStart = initGuideSources();
 const edit = () => transitionGuideSources(guideStart, core, { type: "open", editor: { kind: "add" } });
 
 it("projects configured, read-only, editable, pending, and owner-refused Guide states", () => mount((host, show) => {
-  const draw = (state = guideStart, rows = [company], readError?: string) => show(<GuideSourcesView view={{ t, state, rows, error: readError ? { kind: "invalid_response", message: readError } : undefined, canBrowse: false, confirmed: !readError, disconnected: false, loading: false }} onIntent={nothing} returnFocus={noFocus} />);
+  const draw = (state = guideStart, rows = [company], readError?: string) => show(<GuideSourcesView view={{ t, state, rows, error: readError ? { kind: "invalid_response", diagnosticText: readError } : undefined, canBrowse: false, confirmed: !readError, disconnected: false, loading: false }} onIntent={nothing} returnFocus={noFocus} />);
   draw();
   expect(host.textContent).toContain(t("guide.configOwned"));
   expect(button(host, t("guide.removeSource"))).toBeUndefined();
@@ -151,9 +151,9 @@ it("projects configured, read-only, editable, pending, and owner-refused Guide s
   expect(host.querySelector('[data-setting-id="guide.sources"] .notice[role="alert"]')).not.toBeNull();
   expect([button(dialog(host), t("threadSettings.save"))?.getAttribute("aria-disabled"), button(dialog(host), t("threadSettings.save"))?.getAttribute("aria-busy")]).toEqual(["true", "true"]);
   const refused = transitionGuideSources(pending, core, { type: "result", request: pending.request!,
-    result: { ok: false, error: { kind: "owner", code: "target_unavailable", message: "Docs folder is unavailable" } } });
+    result: { ok: false, error: { kind: "owner", code: "target_unavailable", diagnosticText: "Docs folder is unavailable" } } });
   draw(refused);
-  expect(dialog(host).textContent).toContain("Docs folder is unavailable");
+  expect(dialog(host).textContent).toContain(t("refusal.code.target_unavailable"));
   expect(dialog(host).querySelector("input")?.value).toBe(team.path);
   expect(button(dialog(host), t("threadSettings.save"))?.disabled).toBe(false);
   const accepted = transitionGuideSources(pending, core, { type: "result", request: pending.request!, result: { ok: true, value: { kind: "accepted" } } });
@@ -194,10 +194,10 @@ it("closes while a Guide submission runs; its failure after close shows in the G
   expect(closed.editor).toBeUndefined();
   expect(closed.request).toEqual(pending.request);
   const failed = transitionGuideSources(closed, core, { type: "result", request: pending.request!,
-    result: { ok: false, error: { kind: "owner", code: "target_unavailable", message: "Docs folder is unavailable" } } });
+    result: { ok: false, error: { kind: "owner", code: "target_unavailable", diagnosticText: "Docs folder is unavailable" } } });
   draw(failed);
   expect(dialog(host)).toBeNull();
-  expect(host.querySelector('.notice[role="alert"]')?.textContent).toBe(t("action.failed", { action: t("guide.removeSource"), message: "Docs folder is unavailable" }));
+  expect(host.querySelector('.notice[role="alert"]')?.textContent).toBe(t("refusal.code.target_unavailable"));
   draw(transitionGuideSources(failed, core, { type: "open", editor: { kind: "add" } }));
   expect(host.querySelector('.notice[role="alert"]')).toBeNull();
 }));
@@ -212,10 +212,10 @@ it("acts on a Guide sheet only from that sheet's own submission once another she
   const accepted = transitionGuideSources(reopened, core, { type: "result", request: sent.request!, result: { ok: true, value: { kind: "accepted" } } });
   expect(accepted.editor).toBe(reopened.editor);
   const failed = transitionGuideSources(reopened, core, { type: "result", request: sent.request!,
-    result: { ok: false, error: { kind: "owner", code: "target_unavailable", message: "Docs folder is unavailable" } } });
+    result: { ok: false, error: { kind: "owner", code: "target_unavailable", diagnosticText: "Docs folder is unavailable" } } });
   draw(failed);
-  expect(dialog(host).textContent).not.toContain("Docs folder is unavailable");
-  const outside = t("action.failed", { action: t("guide.addSource"), message: "Docs folder is unavailable" });
+  expect(dialog(host).textContent).not.toContain(t("refusal.code.target_unavailable"));
+  const outside = t("refusal.code.target_unavailable");
   expect(host.querySelector('[data-setting-id="guide.sources"] .notice[role="alert"]')?.textContent).toBe(outside);
   draw(transitionGuideSources(failed, core, { type: "close" }));
   expect(host.querySelector('.notice[role="alert"]')?.textContent).toBe(outside);
@@ -240,5 +240,5 @@ it("retires an interrupted removal without a sheet error or a late receipt", () 
   const interrupted = transitionGuideSources(pending, undefined, { type: "interrupted", message: "Unconfirmed" });
   expect(interrupted).toMatchObject({ editor: undefined, request: undefined, error: undefined });
   expect(transitionGuideSources(interrupted, core, { type: "result", request: pending.request!,
-    result: { ok: false, error: { kind: "owner", code: "invalid_argument", message: "Late answer" } } })).toBe(interrupted);
+    result: { ok: false, error: { kind: "owner", code: "invalid_argument", diagnosticText: "Late answer" } } })).toBe(interrupted);
 });

@@ -549,7 +549,7 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
       const refused = await registeredFirst;
       expect(t.calls("message.send").find(call => matchesSend(call, messageText))).toBeUndefined();
       await complete(() => t.ownerError(refused.id, "invalid_argument", "Core refused the file"));
-      expect(host.textContent).toContain("Core refused the file");
+      expect(host.textContent).toContain(label("refusal.action.attachment.add"));
       expect(t.calls("message.send").find(call => matchesSend(call, messageText))).toBeUndefined();
       await click(() => named(label("composer.images.remove", { name:"readme.md" })));
       await choose();
@@ -560,7 +560,7 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
       expect(attached.operation_id).not.toBe(refused.operation_id);
       expect(t.calls("message.send").find(call => matchesSend(call, messageText))).toBeUndefined();
       await complete(() => t.ownerError(attached.id, "delivery_unconfirmed", "Receipt lost", { request_may_have_been_applied:true }));
-      expect(host.textContent).toContain("Receipt lost");
+      expect(host.textContent).toContain(label("refusal.kind.unconfirmed"));
       const registeredAgain = attachment(call => call.operation_id === attached.operation_id);
       await send();
       const replay = await registeredAgain;

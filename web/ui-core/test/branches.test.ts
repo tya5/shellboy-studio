@@ -107,7 +107,7 @@ describe("Branches over the fake transport", () => {
     expect(held).toMatchObject({ text: "new request", choice: "send" });
     const sending = model.branches.recover(held!.id);
     await settle(t, db); await sending;
-    expect(model.branches.actionError.value?.error.message).toContain("Cannot send");
+    expect(model.branches.actionError.value?.error.diagnosticText).toContain("Cannot send");
     model.dispose();
   });
   it("keeps rewind complete and reports a failed follow-up request", async () => {
@@ -122,7 +122,7 @@ describe("Branches over the fake transport", () => {
     expect(held).toMatchObject({ text: "new request", choice: "send" });
     const sending = model.branches.recover(held!.id);
     await settle(t, db); await sending;
-    expect(model.branches.actionError.value?.error.message).toContain("Cannot send");
+    expect(model.branches.actionError.value?.error.diagnosticText).toContain("Cannot send");
     model.dispose();
   });
   it("rewind runs only after a preview of that exact point, with an operation id only on the real one", async () => {

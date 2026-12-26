@@ -21,7 +21,7 @@ describe("Link", () => {
       owner_error: { code: "invalid_state", message: "uncertain", details: { operation_id: "other-id", request_may_have_been_applied: true } },
     } });
     expect(await pending.promise).toEqual({ ok: false, error: {
-      kind: "unconfirmed", message: "uncertain", ...(announced ? { operationId: "core-announced" } : {}),
+      kind: "unconfirmed", diagnosticText: "uncertain", ...(announced ? { operationId: "core-announced" } : {}),
     } });
   });
 
@@ -49,7 +49,7 @@ describe("Link", () => {
     const reply = link.managedMaintenance({ action: "vacuum", intent_id: "intent" }, "core", () => eligible);
     eligible = false;
     t.okRaw(t.calls("thread.get")[0]!.id, {});
-    expect(await reply).toEqual({ ok: false, error: { kind: "cancelled", message: expect.any(String) } });
+    expect(await reply).toEqual({ ok: false, error: { kind: "cancelled", diagnosticText: expect.any(String) } });
     expect(t.calls("bridge.managed_maintenance")).toEqual([]);
   });
 
@@ -58,7 +58,7 @@ describe("Link", () => {
     const link = new Link(t);
     link.start();
     const r = await link.call("thread.list", {}).promise;
-    expect(r).toEqual({ ok: false, error: { kind: "not_connected", message: expect.any(String) } });
+    expect(r).toEqual({ ok: false, error: { kind: "not_connected", diagnosticText: expect.any(String) } });
     expect(t.sent).toEqual([]);
   });
 
@@ -98,7 +98,7 @@ describe("Link", () => {
     const { link } = setup();
     for (let i = 0; i < MAX_OUTSTANDING; i++) link.call("thread.get", {});
     const r = await link.call("thread.get", {}).promise;
-    expect(r).toEqual({ ok: false, error: { kind: "busy", message: expect.any(String) } });
+    expect(r).toEqual({ ok: false, error: { kind: "busy", diagnosticText: expect.any(String) } });
   });
 
   it("on close: sent mutation is unconfirmed, sent read is lost, unsent calls were never sent", async () => {
@@ -109,7 +109,7 @@ describe("Link", () => {
     t.drop();
     expect(await m.promise).toEqual({
       ok: false,
-      error: { kind: "unconfirmed", message: expect.any(String), operationId: "op-9" },
+      error: { kind: "unconfirmed", diagnosticText: expect.any(String), operationId: "op-9" },
     });
     expect((await reads[0]!.promise).ok).toBe(false);
     expect(await reads[0]!.promise).toMatchObject({ error: { kind: "connection_lost" } });
@@ -130,7 +130,7 @@ describe("Link", () => {
     const replies = Array.from({ length: MAX_IN_FLIGHT + 1 }, (_, n) => link.call("thread.list", { n }));
     const [first] = t.calls();
     t.pushRaw(JSON.stringify({ t: "result", id: first!.id, response: null }));
-    expect(await replies[0]!.promise).toEqual({ ok: false, error: { kind: "invalid_response", message: expect.any(String) } });
+    expect(await replies[0]!.promise).toEqual({ ok: false, error: { kind: "invalid_response", diagnosticText: expect.any(String) } });
     expect(t.calls()).toHaveLength(MAX_IN_FLIGHT + 1);
     const write = link.call("thread.set", {}, { mutation: true });
     t.ok(t.calls()[1]!.id, {});
@@ -148,8 +148,8 @@ describe("Link", () => {
     t.announce(writeCall.id, "core-announced");
     t.push({ t: "result", id: writeCall.id, error: lost });
     t.push({ t: "result", id: t.calls("thread.list")[0]!.id, error: lost });
-    expect(await write.promise).toEqual({ ok: false, error: { kind: "unconfirmed", message: lost.message, operationId: "core-announced" } });
-    expect(await read.promise).toEqual({ ok: false, error: { kind: "bridge", code: "call_lost", message: lost.message } });
+    expect(await write.promise).toEqual({ ok: false, error: { kind: "unconfirmed", diagnosticText: lost.message, operationId: "core-announced" } });
+    expect(await read.promise).toEqual({ ok: false, error: { kind: "bridge", code: "call_lost", diagnosticText: lost.message } });
   });
 
   it("cancel: queued call is dropped silently, sent call gets a cancel frame and its reply is discarded", async () => {

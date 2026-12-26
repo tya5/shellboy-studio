@@ -294,7 +294,7 @@ describe("on-the-spot config settings", () => {
 
 it("gives the config Settings sections one state for every read: no cut is never ready or empty (#558 step 11)", () => {
   const facts = {} as NonNullable<Parameters<typeof configSubjectState>[0]["value"]>;
-  const error = { kind: "owner", code: "internal", message: "read failed" } as NonNullable<Parameters<typeof configSubjectState>[0]["error"]>;
+  const error = { kind: "owner", code: "internal", diagnosticText: "read failed" } as NonNullable<Parameters<typeof configSubjectState>[0]["error"]>;
   // [canEdit, loading, cut, error] -> state. Without the capability nothing reads config; without a cut or a refusal the
   // first read is still wanted, since a read the connection ended is no result (#668, #676); a refusal with no cut is
   // failed, and stays failed when the connection (and with it the capability) is lost afterwards (#603).
@@ -370,7 +370,7 @@ describe("Settings snapshot and drafts (Studio issue 676)", () => {
     t.ownerError(held.id, "io_failed", "unreadable");
     await settle(t, db);
     const reads = t.calls("config.get").length;
-    expect([shownLimit(model), model.config.read.peek().error?.message, model.config.confirmed.peek()]).toEqual([1024, "unreadable", false]);
+    expect([shownLimit(model), model.config.read.peek().error?.diagnosticText, model.config.confirmed.peek()]).toEqual([1024, "unreadable", false]);
     await model.config.commitDraft(LIMIT, true);
     expect(t.calls("config.set")).toHaveLength(0);
     expect(model.config.draft(LIMIT)?.text).toBe("2048");

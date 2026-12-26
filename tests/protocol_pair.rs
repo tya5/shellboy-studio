@@ -422,3 +422,57 @@ fn history_read_and_message_ask_use_the_pinned_wire_contract() {
     .unwrap();
     assert_eq!(access(&untargeted), Access::Denied);
 }
+
+#[test]
+fn every_core_error_has_a_refusal_row_or_an_explicit_general_fallback() {
+    macro_rules! codes {
+        ($($variant:ident),+ $(,)?) => {{
+            let wire_name = |code| match code {
+                $(ErrorCode::$variant)|+ => serde_json::to_value(code).unwrap(),
+            };
+            [$(wire_name(ErrorCode::$variant)),+]
+        }};
+    }
+    let rust: std::collections::BTreeSet<_> = codes!(
+        InvalidArgument,
+        SelfWait,
+        ConfigInvalid,
+        AppNotRunning,
+        ProtocolMismatch,
+        ThreadNotFound,
+        TargetUnavailable,
+        NotFound,
+        OperationConflict,
+        OperationExpired,
+        OperationNotFound,
+        InvalidState,
+        PreviewStale,
+        CursorExpired,
+        CursorEncodingMismatch,
+        OutputExpired,
+        InputLimit,
+        ReplyLimit,
+        StorageLimit,
+        SaveFailed,
+        IoFailed,
+        ModelAuth,
+        ModelRequestRejected,
+        ModelRequestFailed,
+    )
+    .into_iter()
+    .map(|code| code.as_str().unwrap().to_owned())
+    .collect();
+    let table = include_str!("../web/ui-core/src/refusal-words.ts")
+        .split_once("const SHARED:")
+        .unwrap()
+        .1
+        .split_once("\n};")
+        .unwrap()
+        .0;
+    let typescript: std::collections::BTreeSet<_> = table
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix('"')?.split_once("\": "))
+        .map(|(code, _)| code.to_owned())
+        .collect();
+    assert_eq!(rust, typescript);
+}

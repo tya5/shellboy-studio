@@ -136,7 +136,7 @@ export function nextListPage(receipt: CutReceipt, scope: CutScope, seen: Readonl
   if (!out.ok) return out.error.kind === "cancelled" ? { kind: "cancelled" } as const : { kind: "refused", error: out.error } as const;
   const cursor = out.value.next_cursor;
   if (cursor !== undefined && seen.has(cursor)) return {
-    kind: "refused", error: { kind: "owner", code: "invalid_cursor", message: "Thread continuation did not advance" } satisfies OpError,
+    kind: "refused", error: { kind: "owner", code: "invalid_cursor", diagnosticText: "Thread continuation did not advance" } satisfies OpError,
   } as const;
   return { kind: "page", cursor, rows: out.value.items } as const;
 }
@@ -163,7 +163,7 @@ export function settleCut(previous: IndexValue, receipt: CutReceipt, incoming: r
   return { state, release: mode === "append" ? "none" : "all" } as const;
 }
 
-export const INDEX_RETENTION_REFUSAL: OpError = { kind: "busy", message: "Thread cut could not retain exact row qualification" };
+export const INDEX_RETENTION_REFUSAL: OpError = { kind: "busy", diagnosticText: "Thread cut could not retain exact row qualification" };
 export type CutExact = { receipt: ExactReceipt; row: ThreadSummary; shape?: RowShape };
 export type CutObservation = { kind: "absent" } | { kind: "refused" } | { kind: "present"; fact: CutExact };
 

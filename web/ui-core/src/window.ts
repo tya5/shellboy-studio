@@ -15,7 +15,7 @@ import { composeConversationDisplayPlan, conversationCohortKey, type Conversatio
 // path held in bounded buckets, a measured scroll space over one loaded run, and adjacent reads.
 // It stops at an unloaded edge. It knows no pixels except the heights it is told, and never walks the history.
 import { batch, signal } from "@preact/signals-core";
-import { Cancel, type HistoryItem, type HistoryWindowArgs, type HistoryWindowResult, type Outcome, HISTORY_WINDOW_EXCERPT_CHARS } from "../../data/src";
+import { Cancel, type HistoryItem, type HistoryWindowArgs, type HistoryWindowResult, type OpError, type Outcome, HISTORY_WINDOW_EXCERPT_CHARS } from "../../data/src";
 
 import { admitsBucketPlacement, Bucket, mergeHistoryItem, ordinalOf, projectResidentViewport, residentRange, stageBucketPage, transitionOlderPage, WINDOW_NODES } from "./window-bucket-page";
 export { WINDOW_NODES };
@@ -190,7 +190,7 @@ export class ConversationWindow {
   /** Bumped on every change a screen must redraw for. */
   readonly version = signal(0);
   readonly status = signal<WindowStatus>("loading");
-  readonly error = signal<string | undefined>(undefined);
+  readonly error = signal<string | OpError | undefined>(undefined);
   readonly diagnostic=signal<Readonly<{reason:'input-bound'|'invalid-input'|'cyclic-input'|'publication-rejected';generation:number;revision:number|undefined;ownerEpoch:number;at:number}>|undefined>(undefined);
   /** At the newest node with the view at the bottom: new rows keep it there. */
   readonly viewportPlanner = new ViewportPlanner();
@@ -213,7 +213,7 @@ export class ConversationWindow {
     this.reader = { read: async (args, cancel) => {
       const out = await reader.read(args, cancel);
       if (!this.disposed && !out.ok && out.error.kind === "invalid_response") {
-        const ref = this.acceptedView.peek(), reason = out.error.message;
+        const ref = this.acceptedView.peek(), reason = out.error.reason;
         this.diagnostic.value = Object.freeze({ reason: reason === "input-bound" || reason === "cyclic-input" ? reason : "invalid-input", generation: ref.generation, revision: ref.revision, ownerEpoch: this.epoch, at: Date.now() });
       }
       return out;
@@ -502,7 +502,7 @@ export class ConversationWindow {
       this.currentThread = undefined;
       this.acceptedInput = undefined;
       this.visibleRequestDemand.value = undefined;
-      this.reader = { read: async () => ({ ok: false, error: { kind: "cancelled", message: "Reader disposed" } }) };
+      this.reader = { read: async () => ({ ok: false, error: { kind: "cancelled", diagnosticText: "Reader disposed" } }) };
       for (const bucket of this.buckets.values()) this.releaseBucket(bucket);
       this.buckets.clear();
       this.heights = new Heights();
@@ -878,7 +878,7 @@ export class ConversationWindow {
           }
         }
         if (!out) return;
-        if (!out.ok) { if (out.error.kind !== "cancelled") this.fail(out.error.message); return; }
+        if (!out.ok) { if (out.error.kind !== "cancelled") this.fail(out.error); return; }
         if (out.value.revision < minimumRevision) return;
         ({ revision, total } = out.value);
         placementPage = out.value;
@@ -899,7 +899,7 @@ export class ConversationWindow {
             if (!reconcileTail && out.error.kind === "owner" && out.error.code === "cursor_expired") {
               this.tailCancel = undefined;
               void this.refreshSelection(minimumRevision, "rewrite");
-            } else if (out.error.kind !== "cancelled") this.error.value = out.error.message;
+            } else if (out.error.kind !== "cancelled") this.error.value = out.error;
             return;
           }
           const page=out.value;
@@ -1044,7 +1044,7 @@ export class ConversationWindow {
       else if (out.error.kind !== "cancelled") {
         this.failed.add(b);
         this.status.value = this.total === 0 ? "error" : this.status.peek();
-        this.error.value = out.error.message;
+        this.error.value = out.error;
       }
       this.pump();
       return;
@@ -1082,7 +1082,7 @@ export class ConversationWindow {
       if (out.error.kind === "owner" && (out.error.code === "cursor_expired" || out.error.code === "path_changed")) {
         void this.refreshSelection(this.revision ?? 0, "rewrite"); return;
       }
-      else if (out.error.kind !== "cancelled") this.fail(out.error.message);
+      else if (out.error.kind !== "cancelled") this.fail(out.error);
       return;
     }
     const relation = revisionRelation(out.value.revision, this.revision);
@@ -1143,7 +1143,7 @@ export class ConversationWindow {
       else {
         this.tailFailed = true;
         if (this.jumping) { this.jumping = false; this.viewportPlanner.submit("tail-unavailable"); }
-        this.fail(out.error.message);
+        this.fail(out.error);
         this.version.value++;
       }
       return;
@@ -1215,7 +1215,7 @@ export class ConversationWindow {
     }
   }
 
-  private fail(message: string): void {
+  private fail(message: string | OpError): void {
     if (this.total === 0) this.status.value = "error";
     this.error.value = message;
   }

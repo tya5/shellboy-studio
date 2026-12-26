@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { Ref } from "preact";
 import { studioStorageGroups, type StudioStorageTotals } from "../../../data/src";
 import type { Translate } from "../../../ui-core/src/i18n";
@@ -34,13 +35,13 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
     };
   });
   return <>
-  {feedback && <Notice tone="bad" title={feedback.title && t(feedback.title)} actions={<Button variant="retry" onClick={() => onIntent({ type: "list" })}>{t("action.retry")}</Button>}>{feedback.reason}</Notice>}
+  {feedback && <Notice tone="bad" title={feedback.title && t(feedback.title)} actions={<Button variant="retry" onClick={() => onIntent({ type: "list" })}>{t("action.retry")}</Button>}>{refusalWords(t, feedback.title ? "studio.storage.delete" : "read", feedback.error)}</Notice>}
   <Section t={t} subject="studio-storage" spec={{ completeFacts: true, title: t("studioStorage.title"), headingRef: heading, state: "ready", rows }} />
   {selection && <WorkSheet t={t} open committedReturn role="alertdialog" dismissOnOutside={false}
     title={t(`studioStorage.${selection.group}`)}
     close={{ placement: "compact-footer", focus: { transition: failure ? "failure" : "confirm" }, cancel: { label: t("core.cancel"), state: pending ? running(t(ACTION_PENDING)) : undefined } }}
     onClose={() => onIntent({ type: "close" })} getReturnFocusTarget={() => returnFocus(selection.group)}
-    outcome={failure ? { kind: "refused", message: `${t(failure.title)}: ${failure.reason}`, action: { run: () => onIntent({ type: "delete" }), state: sheetAction } } : undefined}
+    outcome={failure ? { kind: "refused", message: t("refusal.joinSentences", { left: `${t(failure.title)}.`, right: refusalWords(t, "studio.storage.delete", failure.error) }), action: { run: () => onIntent({ type: "delete" }), state: sheetAction } } : undefined}
     confirmation={{ visible: !failure, label: t("studioStorage.delete"), state: sheetAction, activate: () => onIntent({ type: "delete" }) }}>
     <SheetParts t={t} language={language} title={t(`studioStorage.${selection.group}`)} facts={[
       { family: "property", id: "count", label: t("storage.sheet.items"), value: { kind: "exact", n: selection.total.count } },

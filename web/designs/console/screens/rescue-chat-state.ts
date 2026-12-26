@@ -1,10 +1,11 @@
+import type { OpError } from "../../../data/src";
 import type { CallReply, RescueRequest, RescueState } from "../../../data/src";
 
 export type RescueIntent = "open" | "close" | "dismiss";
 type Request = { command: RescueRequest };
 export type RescueChatState = {
   pending?: Request;
-  feedback?: { command: RescueRequest; message: string };
+  feedback?: { command: RescueRequest; error: OpError };
   dismissed?: string;
 };
 type Event = { type: "frame"; rescue: RescueState | null }
@@ -36,7 +37,7 @@ export function transitionRescueChat(state: RescueChatState, event: Event): Resc
       if (state.pending !== event.request) return state;
       const { command } = event.request;
       return { ...(state.dismissed && { dismissed: state.dismissed }),
-        ...(!event.reply.ok && eligible(command, event.rescue) && { feedback: { command, message: event.reply.error.message } }) };
+        ...(!event.reply.ok && eligible(command, event.rescue) && { feedback: { command, error: event.reply.error } }) };
     }
   }
 }

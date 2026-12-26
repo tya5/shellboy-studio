@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { RestartAfterSetup } from "./SetupParts";
 import type { ComponentChildren } from "preact";
 import { useSignal } from "@preact/signals";
@@ -64,7 +65,7 @@ export function SettingsShareBinding({ firstRun, settingId, inSheet, language, t
   function settle(request: NonNullable<ShareState["request"]>, band: FeedbackClaim, event: ShareEvent) {
     if (!retired.current) { advance(event); return; }
     const { error, refusal } = transitionShare({ ...state.peek(), request }, facts(), event);
-    if (refusal) band.settle(t("action.failed", { action: t("share.title"), message: refusal.diagnostic ? t("share.refusedField", { field: refusal.diagnostic, reason: refusal.reason }) : refusal.reason }));
+    if (refusal) band.settle(refusalWords(t, "config.set", refusal.error, "band"));
     else if (error) band.settle(t(...error));
   }
   function onIntent(intent: ShareIntent) {
@@ -150,7 +151,7 @@ export function SettingsShareView({ state, facts, t, firstRun, settingId, inShee
     {!supported ? <Notice tone="wait"><Rich text={t("config.unavailable")} /></Notice> : null}
     {error ? <Notice tone="bad">{t(...error)}</Notice> : null}
     {omitted.length ? <Notice tone="wait">{t("share.omitted", { names: omitted.join(", ") })}</Notice> : null}
-    {open && refusal ? <Notice tone="bad" actions={refusal.removal ? <Button variant="ghost" state={pending} onClick={() => onIntent({ type: "omitRefused" })}>{t(refusal.removal.wholeConnection ? "share.removeRefusedConnection" : "share.removeRefused", { field: refusal.removal.label })}</Button> : undefined}>{refusal.diagnostic ? t("share.refusedField", { field: refusal.diagnostic, reason: refusal.reason }) : refusal.reason}</Notice> : null}
+    {open && refusal ? <Notice tone="bad" actions={refusal.removal ? <Button variant="ghost" state={pending} onClick={() => onIntent({ type: "omitRefused" })}>{t(refusal.removal.wholeConnection ? "share.removeRefusedConnection" : "share.removeRefused", { field: refusal.removal.label })}</Button> : undefined}>{refusalWords(t, "config.set", refusal.error)}</Notice> : null}
     {open && removed.length ? <Notice tone="wait">{t("share.importOmitted", { names: removed.map(({ label }) => label).join(", ") })}</Notice> : null}
     {open && !hash && plan?.limit ? <Notice tone="bad">{t(...importLimitMessage(plan.limit))}</Notice> : null}
     {open && !file ? pick : null}

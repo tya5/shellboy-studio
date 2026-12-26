@@ -37,13 +37,13 @@ it.each(["service", "schedule"] as const)("renders accepted %s facts without cal
     first({ ok: true, value: new Map() });
     expect(root.textContent).toContain(t("panel.emptyList"));
     expect(status()).toBeUndefined();
-    issue()({ ok: false, error: { kind: "cancelled", message: "retired locally" } });
+    issue()({ ok: false, error: { kind: "cancelled", diagnosticText: "retired locally" } });
     expect(root.textContent).toContain(t("panel.emptyList"));
     expect(status()).toBeUndefined();
     const row: ShellDefinition = { id: "new", enabled: false, cwd: "/fixture", command: "echo test", description: "New definition" };
     issue()({ ok: true, value: new Map([[row.id, row]]) });
     expect(root.querySelector('[data-panel-row-id="new"] button')?.textContent).toContain("New definition");
-    issue()({ ok: false, error: { kind: "owner", code: "internal", message: "refused" } });
+    issue()({ ok: false, error: { kind: "owner", code: "internal", diagnosticText: "refused" } });
     expect(root.textContent).toContain("New definition");
     expect(status()).toBe(t("activity.refreshFailed"));
   } finally { act(() => render(null, root)); }

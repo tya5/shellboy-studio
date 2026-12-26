@@ -6,5 +6,5 @@ import type { PendingAdapter } from "../../data/src/human-inbox";
 export const noPending: PendingAdapter = {
   items: signal([]),
   canAct: signal(false),
-  answer: async () => ({ ok: false, error: { kind: "bridge", code: "not_available", message: "human inbox unavailable" } }),
+  answer: async () => ({ ok: false, error: { kind: "bridge", code: "not_available", diagnosticText: "human inbox unavailable" } }),
 };

@@ -47,7 +47,7 @@ function Alerts({ model, tab }: { model: AppModel; tab: OpenApp }) {
         </Notice>
       ) : null}
       {tab.send.kind === "sent" ? <Notice>{t("apps.sent")}</Notice> : null}
-      {tab.send.kind === "failed" ? <Notice tone="bad">{t("apps.sendFailed", { message: tab.send.message })}</Notice> : null}
+      {tab.send.kind === "failed" ? <Notice tone="bad">{tab.send.message}</Notice> : null}
     </div>
   );
 }
@@ -183,7 +183,7 @@ export function AppsHost({ context }: { context: DesignContext }) {
         errorLabel={sections.some(item => item.status) ? t("apps.openErrors") : undefined}>
         {({ sidebar, phoneOpener }) => <>{sidebar}<PhoneSectionOpener.Provider value={phoneOpener}>
       <div class="apps-section-content">
-      {open?.launchRefusal ? <Notice tone="bad">{t("apps.openFailed", { name: open.name, message: open.launchRefusal.message })}</Notice> : null}
+      {open?.launchRefusal ? <Notice tone="bad">{open.launchRefusal.message}</Notice> : null}
       {open ? <AppTabToolbar key={open.id} model={model} tab={open} /> : null}
       {open ? <Alerts model={model} tab={open} /> : null}
       {route.appRouteInvalid && <Notice tone="bad">{t("apps.linkInvalid")}</Notice>}

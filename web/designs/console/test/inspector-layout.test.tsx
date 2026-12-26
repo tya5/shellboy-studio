@@ -402,7 +402,7 @@ it("reopens Settings with a newer exact summary and publishes only the matching 
     act(draw);
     await original;
     handle = f.data.openThread(context, () => 0);
-    if (!handle.ok) throw new Error(handle.error.message);
+    if (!handle.ok) throw new Error(handle.error.diagnosticText);
     const retired = handle.value.captureSavedSettings();
     expect(retired?.isCurrent()).toBe(true);
     act(() => render(null, host));
@@ -415,7 +415,7 @@ it("reopens Settings with a newer exact summary and publishes only the matching 
     held = true;
     const match = f.t.request("thread.get", detailRequest);
     const reopened = f.data.openThread(context, () => 0);
-    if (!reopened.ok) throw new Error(reopened.error.message);
+    if (!reopened.ok) throw new Error(reopened.error.diagnosticText);
     handle = reopened;
     await act(async () => { draw(); });
     expect(reopened.value.detail.value.value?.model).toBe("Previously qualified model");

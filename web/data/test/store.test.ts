@@ -91,7 +91,7 @@ it("coalesces a hint burst behind held Thread detail and Running Work replies", 
   const workRequest = () => t.request("status", forLead);
   const firstDetail = detailRequest(), firstWork = workRequest();
   const opened = data.openThread(data.threadContext("lead"), nextOrdinal());
-  if (!opened.ok) throw new Error(opened.error.message);
+  if (!opened.ok) throw new Error(opened.error.diagnosticText);
   const thread = opened.value;
   const detailTitles = new Set<string>(), workIds = new Set<string>();
   const observe = effect(() => {
@@ -2241,21 +2241,21 @@ describe("pinned set", () => {
     t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.1.0", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: ["history.window", "thread.tags"] } } });
     await settle(t, db);
     expect(data.pinnedThreadIds.value).toEqual(["p"]);
-    expect(data.pinnedError.value?.message).toBe("refused constrained list");
+    expect(data.pinnedError.value?.diagnosticText).toBe("refused constrained list");
     data.setListFilter({ query: "p" });
     await settle(t, db);
     expect(data.pinnedThreadIds.value).toEqual([]);
-    expect(data.pinnedError.value?.message).toBe("refused constrained list");
+    expect(data.pinnedError.value?.diagnosticText).toBe("refused constrained list");
     data.setListFilter({ awaiting: "human" });
     await settle(t, db);
-    expect(data.pinnedError.value?.message).toBe("refused constrained list");
+    expect(data.pinnedError.value?.diagnosticText).toBe("refused constrained list");
     expect(data.pinnedThreadIds.value).toEqual([]);
     data.stop();
   });
 });
 
 function mustOpen<T>(result: Outcome<T>): T {
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw new Error(result.error.diagnosticText);
   return result.value;
 }
 

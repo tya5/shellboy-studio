@@ -64,15 +64,15 @@ export class ReadCache {
   }
 
   async read<T>(scope: ReadScope, key: string, lease: ReadLease, load: () => Promise<Outcome<T>>, current: () => boolean = () => true): Promise<Outcome<T>> {
-    if (lease.closed) return { ok: false, error: { kind: "cancelled", message: "Read retired" } };
+    if (lease.closed) return { ok: false, error: { kind: "cancelled", diagnosticText: "Read retired" } };
     if (this.authorizeEachRead || lease.displayOnly) {
       // A disclosed cut has a budget lifetime, but never indexes an enrolled request.
       const slot: Slot = { scope: { id: scope, slots: new Map() }, key, users: 0, valid: true };
       lease.holdDisplay(slot, this.reference(slot, () => this.values.pin(slot)), () => this.values.delete(slot));
       const out = await load();
-      if (!current() || lease.closed) return { ok: false, error: { kind: "cancelled", message: "Read retired" } };
+      if (!current() || lease.closed) return { ok: false, error: { kind: "cancelled", diagnosticText: "Read retired" } };
       if (out.ok && !this.values.set(slot, out.value, retainedStringBytes(key) + valueBytes(out.value))) {
-        return { ok: false, error: { kind: "busy", message: "Read could not be retained" } };
+        return { ok: false, error: { kind: "busy", diagnosticText: "Read could not be retained" } };
       }
       return out;
     }
@@ -81,7 +81,7 @@ export class ReadCache {
     const hit = this.values.peek(slot);
     if (hit !== undefined) return { ok: true, value: hit as T };
     const out = await load();
-    if (!current() || lease.closed || (!slot.valid && !lease.settleInvalidated)) return { ok: false, error: { kind: "cancelled", message: "Read retired" } };
+    if (!current() || lease.closed || (!slot.valid && !lease.settleInvalidated)) return { ok: false, error: { kind: "cancelled", diagnosticText: "Read retired" } };
     if (out.ok) {
       const resident = this.values.peek(slot);
       if (resident !== undefined) return { ok: true, value: resident as T };

@@ -1,5 +1,4 @@
-import type { GuideSource, Outcome } from "../../../data/src";
-import { errorMessage } from "../../../ui-core/src/model";
+import type { GuideSource, OpError, Outcome } from "../../../data/src";
 
 export type GuideEditor = { kind: "add" } | { kind: "remove"; source: GuideSource };
 type Submission = { kind: "add"; name: string; path: string } | { kind: "remove"; source: GuideSource };
@@ -9,7 +8,7 @@ export type GuideSourcesState = {
   sequence: number; editor?: GuideEditor; name: string; nameEdited: boolean; path: string;
   browse: boolean; request?: Attempt;
   /** The last submission's failure: in the sheet it was sent from while that sheet is open, in the Guides section otherwise (Studio 635). */
-  error?: ({ message: string } | { changed: true }) & { action: Submission["kind"]; editor: GuideEditor };
+  error?: ({ message: string } | { refusal: OpError } | { changed: true }) & { action: Submission["kind"]; editor: GuideEditor };
 };
 export type GuideSourceIntent = { type: "open"; editor: GuideEditor } | { type: "name" | "path"; value: string }
   | { type: "browse"; open: boolean } | { type: "close" | "save" };
@@ -54,7 +53,7 @@ export function transitionGuideSources(state: GuideSourcesState, instance: strin
       if (state.request?.id !== request.id || request.instance !== instance) return state;
       const next = { ...state, request: undefined };
       const failure = { action: request.submission.kind, editor: request.editor };
-      if (!result.ok) return { ...next, error: { message: errorMessage(result.error), ...failure } };
+      if (!result.ok) return { ...next, error: { refusal: result.error, ...failure } };
       if (result.value.kind === "changed") return { ...next, error: { changed: true, ...failure } };
       return next.editor === request.editor ? transitionGuideSources(next, instance, { type: "close" }) : next;
     }

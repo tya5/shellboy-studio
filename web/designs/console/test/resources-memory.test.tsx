@@ -98,8 +98,8 @@ it.each(["unsupported", "invalid_response", "disconnected"] as const)("renders a
   try {
    f.model.lang.value=lang;
    f.model.insights.memory.value={loading:false,value:undefined,error:issue === "unsupported"
-     ? {kind:"owner",code:"invalid_argument",message:"synthetic",details:{reason:"unknown_field",name:"memory",command:"status"}}
-     : {kind:issue === "disconnected" ? "connection_lost" : "invalid_response",message:"synthetic"}};
+     ? {kind:"owner",code:"invalid_argument",diagnosticText:"synthetic",details:{reason:"unknown_field",name:"memory",command:"status"}}
+     : {kind:issue === "disconnected" ? "connection_lost" : "invalid_response",diagnosticText:"synthetic"}};
    f.model.insights.bridge.value={loading:false,value:{rssBytes:1024,reason:undefined},error:undefined};
    const ownerBefore=f.data.owner.peek();
    render(<MemoryPane model={f.model}/>,host);
@@ -145,7 +145,7 @@ it("renders one localized first-failure Section without stale-value wording or r
  const f=await fixtureModel();const host=document.createElement("div");document.body.append(host);
  try {
   f.model.lang.value="ja";
-  f.model.insights.memory.value={loading:false,value:undefined,error:{kind:"busy",message:"PRIVATE TRANSPORT DETAIL"}};
+  f.model.insights.memory.value={loading:false,value:undefined,error:{kind:"busy",diagnosticText:"PRIVATE TRANSPORT DETAIL"}};
   render(<MemoryPane model={f.model}/>,host);
   const cards = [...host.querySelectorAll('section[data-section-state="failed"]')];
   expect(cards.some(c => c.getAttribute('aria-label') === f.model.t.value('res.caches'))).toBe(true);
@@ -212,7 +212,7 @@ it("renders the owner's typed storage failure and hint verbatim", async () => {
   await settle(f.t, f.db);
   render(<StoragePane model={f.model} />, host);
   const text = host.querySelector("[data-owner-diagnostic]")?.textContent;
-  expect(text).toBe("Code: io_failed Couldn't read this: Storage facts unavailable Next action: Inspect the owner log before retrying. Operation ID: storage-receipt");
+  expect(text).toBe("Code: io_failed Storage facts unavailable Next action: Inspect the owner log before retrying. Operation ID: storage-receipt");
   expect(f.t.calls("storage.status")).toHaveLength(1);
  } finally { render(null,host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
@@ -497,7 +497,7 @@ it("keeps Index Confirm across a held read and equal publication but retires it 
   expect(named(host, t("studioStorage.delete"))).toBe(confirm);
   expect(document.activeElement).toBe(confirm);
   expect(host.querySelector("[data-panel-row-id=older][data-row-selected=true]")).not.toBeNull();
-  show({ ...listing(), error: { kind: "invalid_response", message: "unreadable" } });
+  show({ ...listing(), error: { kind: "invalid_response", diagnosticText: "unreadable" } });
   expect(named(host, t("studioStorage.delete"))).toBeUndefined();
   expect(host.textContent).toContain("Couldn't read the answer.");
   show(listing());
@@ -662,7 +662,7 @@ it("shows Index Reading, offers catalogue Retry on refusal and never previews an
   draw(reading);
   expect(host.textContent).toContain(t("common.loading"));
   expect(session.state.peek().review).toBeUndefined();
-  draw({ ...reading, loading: false, error: { kind: "invalid_response", message: "catalogue refused" } });
+  draw({ ...reading, loading: false, error: { kind: "invalid_response", diagnosticText: "catalogue refused" } });
   expect(host.textContent).toContain("Couldn't read the answer.");
   act(() => named(host, t("action.retry"))!.click());
   expect(retry).toHaveBeenCalledOnce();

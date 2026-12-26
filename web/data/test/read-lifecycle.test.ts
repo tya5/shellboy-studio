@@ -57,7 +57,7 @@ const bind: Event = { type: "demand", newScope: true, request: request("hint") }
 const more: Event = { type: "demand", request: request("more") };
 const reconcile: Event = { type: "demand", request: request("reconcile"), replace: true };
 const hint: Event = { type: "demand", request: request("hint") };
-const failed: ReadResult<Rows> = { kind: "failed", error: { kind: "owner", code: "cursor_expired", message: "Expired" } };
+const failed: ReadResult<Rows> = { kind: "failed", error: { kind: "owner", code: "cursor_expired", diagnosticText: "Expired" } };
 
 // mode / demand / accepted rows and coverage / cursor / depth / allowed empty / error
 const cases: [string, Step[]][] = [
@@ -174,7 +174,7 @@ it("a qualification refusal keeps the accepted coverage but withdraws empty elig
   await life.request("hint", async () => accepted([]), { newScope: true });
   const empty = () => readActivity(life.state, rows => !rows.length).emptyAllowed;
   expect(empty()).toBe(true);
-  life.dispatch({ type: "qualification-failed", error: { kind: "busy", message: "Cannot retain exact observation" } });
+  life.dispatch({ type: "qualification-failed", error: { kind: "busy", diagnosticText: "Cannot retain exact observation" } });
   expect(life.state.cut).toMatchObject({ value: [], complete: true });
   expect(empty()).toBe(false);
 });
@@ -184,7 +184,7 @@ it("does not admit a stale More click after an exact-row refusal", async () => {
   await life.request("hint", async () => accepted([1], 1, "tail"), { newScope: true });
   const action = (state = life.state) => indexAction(state, true, true).action;
   expect(action()).toBe("more");
-  life.dispatch({ type: "qualification-failed", error: { kind: "busy", message: "Exact row does not fit" } });
+  life.dispatch({ type: "qualification-failed", error: { kind: "busy", diagnosticText: "Exact row does not fit" } });
   expect(life.state.cut?.cursor).toBe("tail");
   expect(action()).toBe("retry");
   const execute = vi.fn(async () => accepted([2]));
@@ -201,7 +201,7 @@ it.each([
   const publications: { rows: Rows | undefined; busy: boolean }[] = [];
   const life = new ReadLifecycle<Rows>(state => publications.push({ rows: state.cut?.value, busy: !!state.current }));
   await life.request("hint", async () => accepted([1], 1, "old"), { newScope: true });
-  if (action === "retry") life.dispatch({ type: "qualification-failed", error: { kind: "busy", message: "Refused" } });
+  if (action === "retry") life.dispatch({ type: "qualification-failed", error: { kind: "busy", diagnosticText: "Refused" } });
   const qualified = action !== "refresh";
   let settleAction!: (reply: ReadResult<Rows>) => void;
   const done = life.request(intent, () => new Promise(resolve => { settleAction = resolve; }), {
@@ -238,7 +238,7 @@ it("keeps the accepted cut's More and Retry through a hint read; only the person
   await expect(hint).resolves.toEqual([3]);
   await expect(more).resolves.toEqual([1, 2]);
   await life.request("hint", async () => accepted([1, 2], 1, "next"));
-  const refused = { kind: "failed", error: { kind: "busy", message: "Refused" } } as const;
+  const refused = { kind: "failed", error: { kind: "busy", diagnosticText: "Refused" } } as const;
   await life.request("more", async () => refused, { action: "more" });
   expect(life.state.failure).toEqual({ kind: "continuation", error: refused.error });
   expect(indexAction(life.state, true, true, true)).toEqual({ action: "retry", busy: false });
@@ -343,7 +343,7 @@ it("gives an unconfirmed index cut no continuation, in the action and in the req
 it("keeps expired More in its lane until the retry restarts from the beginning", async () => {
   const life = new ReadLifecycle<Rows>(() => {});
   await life.request("hint", async () => accepted([1], 1, "expired"), { newScope: true });
-  await life.request("more", async () => ({ kind: "failed", error: { kind: "owner", code: "cursor_expired", message: "Expired" } }), { action: "more" });
+  await life.request("more", async () => ({ kind: "failed", error: { kind: "owner", code: "cursor_expired", diagnosticText: "Expired" } }), { action: "more" });
   expect(life.state.cut?.value).toEqual([1]);
   expect(life.state.cut?.cursor).toBeUndefined();
   expect(indexAction(life.state, true, true, true)).toEqual({ action: "retry", busy: false });
@@ -357,7 +357,7 @@ it("keeps expired More in its lane until the retry restarts from the beginning",
 it.each(["live", "expired"] as const)("keeps a %s continuation refusal visible but fences its Retry until confirmation", async cursor => {
   const life = new ReadLifecycle<Rows>(() => {});
   await life.request("hint", async () => accepted([1], 1, cursor), { newScope: true });
-  const error = { kind: "owner", code: cursor === "expired" ? "cursor_expired" : "io_failed", message: "Refused" } as const;
+  const error = { kind: "owner", code: cursor === "expired" ? "cursor_expired" : "io_failed", diagnosticText: "Refused" } as const;
   await life.request("extend", async () => ({ kind: "failed", error }), { action: "more", continuation: true });
   const intent = cursor === "expired" ? "reconcile" : "extend";
   const retry = vi.fn(async () => accepted([2]));

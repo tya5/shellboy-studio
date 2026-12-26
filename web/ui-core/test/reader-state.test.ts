@@ -126,7 +126,7 @@ it("loads and refreshes the family only on the Branches route", async () => {
     });
     const refused = signalArrival(() => {
       const error = model.branches.state.value.error;
-      return error?.kind === "owner" && error.code === "invalid_state" && error.message === "Family unavailable" ? error : undefined;
+      return error?.kind === "owner" && error.code === "invalid_state" && error.diagnosticText === "Family unavailable" ? error : undefined;
     });
     try {
       const refusal = nextFamily();

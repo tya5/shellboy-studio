@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { CONNECTION_STATUS_ID } from "./AppConnection";
 import { running } from "../system/connection-status";
 import { CountPhrase, countFact } from "../system/components/StableValue";
@@ -47,7 +48,7 @@ function WalkNotice({ t, state, onStop, onContinue, onRetry }: { t: Translate; s
   if (state.status === "stopped")
     return <Notice tone="wait" actions={state.canContinue ? <Button variant="ghost" onClick={onContinue}>{t("analytics.continue")}</Button> : undefined}>{t("analytics.stopped", { n: c.windows })}</Notice>;
   if (state.status === "failed")
-    return <Notice tone="bad" actions={<Button variant="retry" state={state.retryBlocked ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : state.retrying ? running(t("common.loading")) : undefined} onClick={onRetry}>{t("analytics.retry")}</Button>}>{t("analytics.failed", { message: state.error?.message ?? "" })}</Notice>;
+    return <Notice tone="bad" actions={<Button variant="retry" state={state.retryBlocked ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : state.retrying ? running(t("common.loading")) : undefined} onClick={onRetry}>{t("analytics.retry")}</Button>}>{state.error ? refusalWords(t, "read", state.error) : t("refusal.read")}</Notice>;
   return null;
 }
 
@@ -311,7 +312,7 @@ function CompactionEffect({ model, weights }: { model: AppModel; weights: Weight
   const name = c.threadId ? (shown.get(c.threadId)?.summary.title ?? c.threadId.slice(0, 8)) : "";
   const state = compactionState(c);
   return <>
-    {c.error && <Notice tone="bad">{t("common.readError", { message: c.error.message })}</Notice>}
+    {c.error && <Notice tone="bad">{refusalWords(t, "model.list", c.error)}</Notice>}
     <TypedSection t={t} language={model.lang.value} subject={c.threadId ? "analytics-compaction" : "analytics-compaction-no-thread"} spec={{
       title: t("compact.heading"), state,
       headingAction: { kind: "action", label: t("compact.other"), href: formatRoute({ view: "analytics", section: "threads" }) },

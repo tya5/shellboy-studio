@@ -71,7 +71,7 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
         if (out.ok) { ready.current = out.value; setView({ preview: out.value, ready: true }); }
         else {
           setError(refusalWords(t, "thread.delete.preview", out.error));
-          if (ids.length === 1 && out.error.kind === "owner" && out.error.code === "thread_not_found") onMissing?.(ids[0]!, out.error.message);
+          if (ids.length === 1 && out.error.kind === "owner" && out.error.code === "thread_not_found") onMissing?.(ids[0]!, refusalWords(t, "thread.delete.preview", out.error));
         }
       });
     };

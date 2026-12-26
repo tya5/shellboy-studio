@@ -130,7 +130,7 @@ it("keeps the open detail and its draft over a restart, refuses Open until the n
   // The App is gone after the restart: the owner's refusal shows in the detail, Open stays blocked, and its card goes.
   act(() => p.t.ownerError(read.id, "unknown_app", "No app named board"));
   await p.answer(listed, { apps: [second] });
-  await p.shown(() => !!p.sheet()?.textContent?.includes("No app named board") && p.cards().join() === "Second");
+  await p.shown(() => !!p.sheet()?.textContent?.includes("Couldn't read this.") && p.cards().join() === "Second");
   expect(p.open()!.disabled).toBe(true);
   act(() => { p.sheet()!.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
   expect(p.t.calls("apps.open")).toEqual([]);
@@ -166,14 +166,14 @@ it("reads a refused detail again from its own Retry, with the refusal and the dr
   const refused = await confirming;
   act(() => p.t.ownerError(refused.id, "owner_failed", "App unavailable"));
   await p.shown(() => !!retry());
-  expect(outcome()!.textContent).toContain("App unavailable");
+  expect(outcome()!.textContent).toContain("Couldn't read this.");
 
   // While it runs, nothing leaves the sheet: the refusal, its Retry (running) and the draft stay, and Open waits.
   const again = p.ask("apps.launch.spec"), notice = outcome(), pressed = retry()!;
   act(() => pressed.click());
   const read = await again;
   expect(outcome()).toBe(notice);
-  expect(outcome()!.textContent).toContain("App unavailable");
+  expect(outcome()!.textContent).toContain("Couldn't read this.");
   expect(retry()).toBe(pressed);
   expect(pressed.getAttribute("aria-disabled")).toBe("true");
   expect(p.open()!.getAttribute("aria-disabled")).toBe("true");
@@ -187,7 +187,7 @@ it("reads a refused detail again from its own Retry, with the refusal and the dr
   act(() => { p.sheet()!.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
   const { id } = await opened;
   act(() => p.t.ownerError(id, "owner_failed", "Open refused"));
-  await p.shown(() => !!outcome()?.textContent?.includes("Open refused"));
+  await p.shown(() => !!outcome()?.textContent?.includes("Couldn't open the app."));
   expect(outcome()!.querySelector("button")).toBeNull();
   expect(p.open()!.getAttribute("aria-disabled")).toBeNull();
 });

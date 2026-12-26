@@ -198,6 +198,6 @@ export async function rig(total: number, options: { capability?: boolean; thread
 }
 
 function mustOpen<T>(result: Outcome<T>): T {
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw new Error(result.error.diagnosticText);
   return result.value;
 }

@@ -1,3 +1,4 @@
+import { refusalWords } from "./refusal-words";
 import { batch, computed, signal } from "@preact/signals-core";
 import type { OpError, Operations, OwnerView } from "../../data/src";
 import type { DispatchHooks } from "../../data/src/operations";
@@ -34,7 +35,7 @@ function nextState(state: AppRequest, event: Exclude<Event, { type: "sent" }>): 
   if (event.type === "created") {
     if (state.kind !== "creating") return state;
     if (state.request.qualification.owner !== event.owner) return { kind: "partial", thread: event.thread,
-      error: { kind: "not_applied", message: event.ownerChanged } };
+      error: { kind: "not_applied", diagnosticText: event.ownerChanged } };
     return { kind: "sending", request: state.request, thread: event.thread };
   }
   const uncertain = event.error.kind === "unconfirmed" || event.error.kind === "invalid_response";
@@ -52,10 +53,10 @@ export class AppRequests {
     if (state.kind === "accepted") return state;
     if (!("error" in state)) return { kind: "not_started" };
     const t = this.translate();
-    const error = state.error.kind === "unconfirmed" ? t("work.cancelUnconfirmed", { id: state.error.operationId ?? "unknown" }) : state.error.message;
-    if (state.kind === "partial") return { kind: "partial", thread: state.thread, message: t("apps.createPartial", { thread: state.thread, message: error }) };
+    const error = state.error.kind === "unconfirmed" ? t("work.cancelUnconfirmed", { id: state.error.operationId ?? "unknown" }) : refusalWords(t, "draft.submit", state.error);
+    if (state.kind === "partial") return { kind: "partial", thread: state.thread, message: error ? t("refusal.joinSentences", { left: t("apps.createPartial", { thread: state.thread }), right: error }) : t("apps.createPartial", { thread: state.thread }) };
     return { kind: state.kind, ...(state.thread && { thread: state.thread }),
-      message: t("apps.createError", { message: state.thread ? `${state.thread}: ${error}` : error }) };
+      message: state.thread ? `${state.thread}: ${error}` : error };
   }
   constructor(private readonly ops: Pick<Operations, "threadCreate" | "messageSend">, private readonly owner: () => OwnerView, private readonly translate: () => Translate, private readonly open: (thread: string) => void) {}
   private advance(event: Event) {

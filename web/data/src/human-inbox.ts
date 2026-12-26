@@ -397,7 +397,7 @@ export class HumanInbox implements PendingAdapter {
     }, async (cursor, cancel) => {
       const page = await this.data.operations.namedHumanPage(cursor, { cancel });
       if (!page.ok) return page;
-      if (page.value.items.some(duty => !duty.asked_by)) return { ok: false, error: { kind: "invalid_response", message: "named reply lacks its asking Thread" } };
+      if (page.value.items.some(duty => !duty.asked_by)) return { ok: false, error: { kind: "invalid_response", diagnosticText: "named reply lacks its asking Thread" } };
       return { ok: true, value: { page: page.value, header: page.value.changeCursor } };
     }, { keep: true, rebinds: true });
   }
@@ -443,7 +443,7 @@ export class HumanInbox implements PendingAdapter {
    * reply cancels the question's running read and starts the list's read; the next accepted read decides (`settle`).
    */
   private async send(id: string, input: ReplyInput | undefined): Promise<Outcome<unknown>> {
-    const fail = (message: string): Outcome<unknown> => ({ ok: false, error: { kind: "bridge", code: "not_available", message } });
+    const fail = (message: string): Outcome<unknown> => ({ ok: false, error: { kind: "bridge", code: "not_available", diagnosticText: message } });
     const scope = this.scope;
     if (this.closed) return fail("human inbox is closed");
     const current = this.actionsSig.peek().get(id);
@@ -462,7 +462,7 @@ export class HumanInbox implements PendingAdapter {
     // Closed meanwhile (the owner's terminal fact, another data directory): nothing waits.
     if (this.actionsSig.peek().get(id)?.sending === action) {
       this.stopRead(id);
-      this.setAction(id, { waiting: true, ...!accepted && { failure: { action, error: out.ok ? { kind: "invalid_response", message: refusal! } : out.error } } });
+      this.setAction(id, { waiting: true, ...!accepted && { failure: { action, error: out.ok ? { kind: "invalid_response", diagnosticText: refusal! } : out.error } } });
       this.pages.rereadKept();
     }
     return refusal !== undefined ? fail(refusal) : out;

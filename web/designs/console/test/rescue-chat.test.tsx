@@ -18,7 +18,7 @@ import { buttonAccessibleName } from "./fixtures/accessible-name";
 const t = translator("en");
 const idle: RescueState = { starting: false, closing: false, session: null, thread: null, problem: null, totals: null, seed_problem: null };
 const active = { ...idle, session: "session-one", thread: "thread-one" };
-const refusing: CallReply = { ok: false, error: { kind: "bridge", code: "busy", message: "Rescue action refused" } };
+const refusing: CallReply = { ok: false, error: { kind: "bridge", code: "busy", diagnosticText: "Rescue action refused" } };
 const intent = (state: RescueChatState, rescue: RescueState, intent: RescueIntent) => step(state, { type: "intent", rescue, intent });
 const button = (root: ParentNode, name: string) => [...root.querySelectorAll("button")].find(node => buttonAccessibleName(node) === name);
 let host: HTMLElement | undefined;
@@ -99,7 +99,7 @@ it("shows the current refusal and blocks an action while its request is pending"
   const open = intent({}, idle, "open");
   const refused = step(open, { type: "result", rescue: idle, request: open.pending!, reply: refusing });
   expect(refused.pending).toBeUndefined();
-  expect(draw(idle, { local: refused }).querySelector('[role="alert"]')?.textContent).toContain(refusing.error.message);
+  expect(draw(idle, { local: refused }).querySelector('[role="alert"]')?.textContent).not.toContain(refusing.error.diagnosticText);
   const close = intent({}, active, "close");
   const onIntent = vi.fn();
   const root = draw(active, { local: close }, onIntent);

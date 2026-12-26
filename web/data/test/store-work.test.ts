@@ -5,7 +5,7 @@ import type { WorkItem } from "../src/protocol";
 
 const scope = { hint: 0, owner: {}, live: 0, cancellation: {}, readable: true };
 const message = (id: string, state = "held"): WorkItem => ({ kind: "message", id, message_id: id, thread_id: "t", state });
-const refused = { ok: false, error: { kind: "owner", code: "unavailable", message: "unavailable" } } as const;
+const refused = { ok: false, error: { kind: "owner", code: "unavailable", diagnosticText: "unavailable" } } as const;
 
 describe("Work transitions", () => {
   it("proves Core work only by the current instance's own answer, and shows a kept or refused list without that proof (Studio issue 674)", () => {

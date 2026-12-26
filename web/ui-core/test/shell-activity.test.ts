@@ -61,7 +61,7 @@ describe("Shell facts", () => {
     const replacementScope = { ...scope, epoch: 2 };
     const replacement = beginOutput(replacementScope, watch, "exec");
     const success = { ok: true, value: { execution_id: "exec", text: "retired", output_complete: true } } as const;
-    const refusal = { ok: false, error: { kind: "owner", code: "output_expired", message: "expired" } } as const;
+    const refusal = { ok: false, error: { kind: "owner", code: "output_expired", diagnosticText: "expired" } } as const;
     for (const out of [success, refusal]) {
       expect(settleOutput(retired, retired.receipt, replacementScope, watch, out)).toEqual({ kind: "obsolete" });
       expect(settleOutput(retired, retired.receipt, { ...scope, handle: { context: outputContext } }, watch, out)).toEqual({ kind: "obsolete" });
@@ -69,7 +69,7 @@ describe("Shell facts", () => {
       expect(settleOutput(replacement, retired.receipt, replacementScope, watch, out)).toEqual({ kind: "obsolete" });
     }
     expect(settleOutput(replacement, replacement.receipt, replacementScope, watch, refusal))
-      .toMatchObject({ kind: "finished", complete: false, output: { text: "", expired: true, error: "expired" } });
+      .toMatchObject({ kind: "finished", complete: false, output: { text: "", expired: true, error: { kind: "owner", code: "output_expired" } } });
     const accepted = settleOutput(replacement, replacement.receipt, replacementScope, watch, { ok: true, value: { ...success.value, text: "replacement" } });
     if (accepted.kind !== "stage") throw new Error("expected replacement staging");
     expect(accepted).toMatchObject({ kind: "stage", complete: true, next: undefined, text: "replacement" });

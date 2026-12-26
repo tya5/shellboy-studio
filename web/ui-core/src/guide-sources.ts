@@ -112,7 +112,7 @@ export class GuideSources {
     const bytes = rows.reduce((size, row) => size + 64 + retainedStringBytes(row.name) + retainedStringBytes(row.path), 32);
     let evicted: (() => void) | undefined;
     const hold = this.data.retainedBudget.reserve(bytes, () => evicted?.());
-    if (!hold) return { kind: "failed", error: { kind: "invalid_response", message: "Guide source list exceeds retained capacity" } };
+    if (!hold) return { kind: "failed", error: { kind: "invalid_response", diagnosticText: "Guide source list exceeds retained capacity" } };
     let unpin: (() => void) | undefined = hold.pin();
     const lease = { close: () => { unpin?.(); hold.release(); },
       cool: (gone: () => void) => { evicted = gone; unpin?.(); unpin = undefined; },

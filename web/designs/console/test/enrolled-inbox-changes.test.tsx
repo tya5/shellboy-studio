@@ -584,8 +584,8 @@ it("keeps this Studio's first read, failure and Retry visible with another Studi
   try {
     await draw({ loaded: false, loading: true, canAct: false, count: undefined });
     expect(host.querySelector(`[aria-label="${t("inbox.loadingQuestions")}"]`)).not.toBeNull();
-    await draw({ loaded: false, canAct: false, count: undefined, error: { kind: "owner", code: "synthetic", message: "Local read failed" } });
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Local read failed");
+    await draw({ loaded: false, canAct: false, count: undefined, error: { kind: "owner", code: "synthetic", diagnosticText: "Local read failed" } });
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't read this.");
     await act(async () => { [...host.querySelectorAll("button")].find(b => buttonAccessibleName(b) === t("action.retry"))!.click(); });
     expect(onIntent).toHaveBeenCalledWith({ type: "retryHuman" });
     await draw();

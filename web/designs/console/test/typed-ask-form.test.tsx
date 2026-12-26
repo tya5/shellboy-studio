@@ -51,7 +51,7 @@ it('submits native typed fields to the fixture owner and locates the returned fi
     expect(input.value).toBe('edited');
     expect(count?.value).toBe('1.00000000000000001');
     expect(group.querySelectorAll('input:checked')).toHaveLength(2);
-    expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toContain('Owner rejected this name');
+    expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toContain(model.t.value("refusal.action.message.reply"));
     const decline = [...form.querySelectorAll('button')].find(button => button.textContent === model.t.value('inbox.decline'))!;
     await act(async () => { decline.click(); });
     const declined = t.calls('message.reply').at(-1)!;
@@ -103,7 +103,7 @@ it('reports a malformed owner form without falling back to a text reply', async 
   const host = document.createElement('div'); document.body.append(host);
   try {
     await act(async () => { render(<HeldInbox model={model} />, host); await settle(t, db); });
-    expect(host.querySelector('[role=alert]')?.textContent).toContain(model.t.value('section.namedFailure', { subject: model.t.value('inbox.readQuestions') }));
+    expect(host.querySelector('[role=alert]')?.textContent).toContain(model.t.value("refusal.kind.invalid_response"));
     expect(host.querySelector('form, textarea')).toBeNull();
     expect(t.calls('message.reply').find(call => (call.args as { message_id?: string }).message_id === question.message_id)).toBeUndefined();
   } finally { render(null, host); host.remove(); model.dispose(); data.stop(); }

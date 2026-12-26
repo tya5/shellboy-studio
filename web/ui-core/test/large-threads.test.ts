@@ -1,3 +1,4 @@
+import { translator as refusalTranslator } from "../src/i18n";
 import { fixtureSource, fixtureThread } from "../../data/test/read-session";
 import { expect, it, vi } from "vitest";
 import { signalArrival } from "../../test-support/signal-arrival";
@@ -15,7 +16,7 @@ const until = async (test: () => boolean) => { const arrived = signalArrival(() 
 /** A review on the real store (instance i1, epoch "epoch"); its first page is read when it is made. */
 async function open(ops: Partial<Pick<Operations, "threadList" | "threadSize">>) {
   const { t, data, model } = await fixtureModel({ desktop: true, operationEpoch: "epoch" });
-  const review = new LargeThreadReview(data, { threadContext: fixtureThread, threadList: ops.threadList ?? (async () => page([])), threadSize: ops.threadSize ?? measurement });
+  const review = new LargeThreadReview(data, { threadContext: fixtureThread, threadList: ops.threadList ?? (async () => page([])), threadSize: ops.threadSize ?? measurement }, () => refusalTranslator("en"));
   await until(() => review.hasSnapshot.value || review.listError.value !== undefined);
   return { t, data, review, close: () => { review.retire(); model.dispose(); } };
 }
@@ -23,7 +24,7 @@ async function open(ops: Partial<Pick<Operations, "threadList" | "threadSize">>)
 it.each([false, true])("stops without starting a successor (cancellation refused: %s)", async refused => {
   let finish!: (value: Awaited<ReturnType<Operations["threadSize"]>["promise"]>) => void;
   const held = new Promise<Awaited<ReturnType<Operations["threadSize"]>["promise"]>>(resolve => { finish = resolve; });
-  const refusal = Promise.resolve({ ok: false, error: { kind: "owner", code: "invalid_state", message: "No operation with that ID is known" } } as const);
+  const refusal = Promise.resolve({ ok: false, error: { kind: "owner", code: "invalid_state", diagnosticText: "No operation with that ID is known" } } as const);
   const stop = vi.fn(() => refused ? refusal : undefined);
   let started!: () => void;
   const dispatch = new Promise<void>(resolve => { started = resolve; });
@@ -123,7 +124,7 @@ it("marks a missed deletion on resync without reading until Refresh, then restor
     return args.archived === "include" && args.order === "created" && args.cursor === cursor;
   };
   const first = t.request("thread.list", matches());
-  const review = new LargeThreadReview(data, { threadContext: fixtureThread, threadList: model.ops.threadList.bind(model.ops), threadSize });
+  const review = new LargeThreadReview(data, { threadContext: fixtureThread, threadList: model.ops.threadList.bind(model.ops), threadSize }, () => refusalTranslator("en"));
   try {
     const sent = await first;
     t.ok(sent.id, page(["gone", "retained"]).value);
@@ -158,10 +159,10 @@ it("marks a missed deletion on resync without reading until Refresh, then restor
 
 it("distinguishes an unavailable first page from a successful empty list", async () => {
   const threadList = vi.fn<Operations["threadList"]>();
-  threadList.mockResolvedValueOnce({ ok: false, source: fixtureSource, error: { kind: "owner", code: "io_failed", message: "List refused" } }).mockResolvedValueOnce(page([]));
+  threadList.mockResolvedValueOnce({ ok: false, source: fixtureSource, error: { kind: "owner", code: "io_failed", diagnosticText: "List refused" } }).mockResolvedValueOnce(page([]));
   const f = await open({ threadList });
   try {
-    expect(f.review.listError.value).toBe("List refused");
+    expect(f.review.listError.value).toBe(refusalTranslator("en")("refusal.code.io_failed"));
     expect(f.review.complete.value).toBe(false);
     await f.review.refresh();
     expect(f.review.listError.value).toBeUndefined();
@@ -221,13 +222,13 @@ it("does not let a held read undo an exact Archive or removal", async () => {
     await review.measure(false);
     expect(review.sizes.value.has("deleted")).toBe(true);
     const refresh = review.refresh();
-    review.settleArchive("deleted", { ok: false, error: { kind: "owner", code: "io_failed", message: "refused" } });
-    expect(review.snapshot).toMatchObject({ error: "refused" });
+    review.settleArchive("deleted", { ok: false, error: { kind: "owner", code: "io_failed", diagnosticText: "refused" } });
+    expect(review.snapshot).toMatchObject({ error: refusalTranslator("en")("refusal.code.io_failed") });
     expect(review.rows.value.has("deleted")).toBe(true);
     expect(review.selected.value.has("deleted")).toBe(true);
     expect(review.sizes.value.has("deleted")).toBe(true);
     review.settleArchive("archive", { ok: true, value: { archived: ["archive"] } });
-    review.settleArchive("deleted", { ok: false, error: { kind: "owner", code: "thread_not_found", message: "gone" } });
+    review.settleArchive("deleted", { ok: false, error: { kind: "owner", code: "thread_not_found", diagnosticText: "gone" } });
     // The read began before both facts: its page may still list them as they were.
     publish(page(["archive", "deleted"]));
     await refresh;
@@ -235,7 +236,7 @@ it("does not let a held read undo an exact Archive or removal", async () => {
     expect(review.rows.value.has("deleted")).toBe(false);
     expect(review.selected.value.has("deleted")).toBe(false);
     expect(review.sizes.value.has("deleted")).toBe(false);
-    expect(review.error.value).toBe("gone");
+    expect(review.error.value).toBe(refusalTranslator("en")("refusal.code.thread_not_found"));
   } finally { f.close(); }
 });
 
@@ -263,7 +264,7 @@ it("does not treat an overtaken final page as authoritative absence", async () =
 it("hands Consult only scoped observations and explicit unknowns without acquiring facts", async () => {
   const threadList = vi.fn<Operations["threadList"]>().mockResolvedValueOnce(page(["known", "unknown", "unreadable"], "next"));
   const threadSize = vi.fn<Operations["threadSize"]>(id => id.threadId === "known" ? measurement(id) : {
-    promise: Promise.resolve({ ok: false, error: { kind: "owner", code: "io_failed", message: "Unavailable" } }), stop() {},
+    promise: Promise.resolve({ ok: false, error: { kind: "owner", code: "io_failed", diagnosticText: "Unavailable" } }), stop() {},
   });
   const f = await open({ threadList, threadSize });
   const review = f.review;

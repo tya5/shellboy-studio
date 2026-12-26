@@ -40,7 +40,7 @@ import { Section as TypedSection } from "../system/section/Section";
 import type { ContinuationSpec, ListRowSpec, MetricRowSpec, PropertyRowSpec, PropertyValue, SectionState } from "../system/section/spec";
 import { panelPageState, panelReadStatus, sectionRetry, subjectState, usageSectionRead } from "./panel-read";
 import { DefinitionListOverlay, SchedulePanel, useDefinitionList } from "./SchedulePanel";
-import { OwnerDiagnostic } from "./OwnerDiagnostic";
+import { OwnerDiagnostic, ReadDiagnostic } from "./OwnerDiagnostic";
 import { ACTION_PENDING, blocked, ConnectionStatus, control, LOST_CONNECTION, menuEntryBlock, running } from "../system/connection-status";
 import { ReplyAnnouncement } from "./ReplyAnnouncement";
 import { External, FIRST_SETUP_GUIDE } from "./SetupParts";
@@ -70,7 +70,7 @@ import { computed, effect } from "@preact/signals-core";
 import { memo } from "preact/compat";
 import { flushSync } from "preact/compat";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
-import { collectExecutionSteps, delegatedToolStep, threadAttention, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatNumber, formatTokens, type UsageFacts, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
+import { collectExecutionSteps, delegatedToolStep, threadAttention, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatNumber, formatTokens, type UsageFacts, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
 import { SettingPathPicker, useThreadSettingsPanel, type RoutedThreadSetting, type SettingsDestination } from "./ThreadSettingsPanel";
 import { EmptyHistory, HistoryTotal, HistoryViewport, WindowedScroll } from "./WindowedScroll";
 import { useThreadRows } from "./thread-rows";
@@ -576,10 +576,10 @@ function OutputBody({ model, out, wrap, raw, lines, boxed }: Pick<ReturnType<typ
   const available = !!out?.text && !out.expired;
   return loading ? <ReadPending label={t("details.outputLoading")} />
     : out.expired ? <div class="output-reclaimed muted caption" role="note">{t("output.expired")}</div>
-    : out.error && !available ? <div class="log muted">{t("details.outputError", { message: out.error })}</div>
+    : out.error && !available ? <div class="log muted">{typeof out.error === "string" ? t("refusal.read") : refusalWords(t, "read", out.error)}</div>
     : <>
       <div class={`output-log${wrap ? " output-wrapped" : ""}`}>{lines && !raw ? <OutputLines lines={lines} boxed={boxed ?? false} /> : <LogBlock text={out.text || t("details.outputEmpty")} boxed={boxed ?? false} />}</div>
-      {out.error ? <div class="caption muted">{t("details.outputError", { message: out.error })}</div> : null}
+      {out.error ? <div class="caption muted">{typeof out.error === "string" ? t("refusal.read") : refusalWords(t, "read", out.error)}</div> : null}
     </>;
 }
 
@@ -882,8 +882,7 @@ function useAttachmentRemoval(model: AppModel, live: boolean) {
 function AttachmentRemovalOverlay({ model, live, refusal, thread, instance, target, pending, description, committedRemoval, attachmentHeading, cancel, remove }: ReturnType<typeof useAttachmentRemoval>["overlay"]) {
   const t = model.t.value;
   return <>
-      {live && refusal && refusal.thread === thread && refusal.instance === instance && <Notice tone="bad">{refusalWords(t, "draft.submit", refusal.error)} <OwnerDiagnostic t={t} message={refusal.error.message}
-        code={"code" in refusal.error ? refusal.error.code : undefined} hint={refusal.error.kind === "owner" ? refusal.error.hint : undefined} /></Notice>}
+      {live && refusal && refusal.thread === thread && refusal.instance === instance && <Notice tone="bad">{refusalWords(t, "attachment.remove", refusal.error)} <ReadDiagnostic t={t} error={refusal.error} /></Notice>}
       {target && <WorkSheet t={t} open committedReturn role="alertdialog" title={t("attachment.removeNamed", { name: target.name })}
         dismissOnOutside={false} describedBy={description}
         close={{ placement: "compact-footer", focus: "initial",
@@ -1753,7 +1752,7 @@ function AcceptedSliceHistory({ model, scope, nodes, state, total, failure }: Ex
       userDecision: { cohortVersion: [], localRegion: { cohort: [], localRows: [], retire: [], tailRows: [] } } });
   }, [nodes, scope]);
   return <HistoryViewport>
-    {failure?.message ? <Notice tone="bad" actions={<Button variant="retry" onClick={failure.retry}>{t("action.retry")}</Button>}>{t("convo.loadError", { message: failure.message })}</Notice> : null}
+    {failure?.message ? <Notice tone="bad" actions={<Button variant="retry" onClick={failure.retry}>{t("action.retry")}</Button>}>{failure.message}</Notice> : null}
     {plan ? <><HistoryTotal t={t} total={total} /><div class="vspace"><SavedConversationItems model={model} nodes={nodes} displayPlan={plan} reserveActionLane /></div></>
       : state === "empty" ? <EmptyHistory t={t} />
       : state === "unavailable" || state === "sign_in_needed" ? <Notice tone="bad" title={t(state === "sign_in_needed" ? "owners.signIn" : "owners.unavailable")} actions={failure && <Button variant="retry" onClick={failure.retry}>{t("action.retry")}</Button>} />
@@ -1771,7 +1770,7 @@ function EnrolledConversationBinding({ model, route, owners }: { model: AppModel
   const unavailable = owners ? owners.conversationState(route) : "unavailable";
   const state = nodes.length ? "accepted" : unavailable ?? (publication?.confirmedEmpty ? "empty" : "pending");
   const scope = JSON.stringify([route.endpoint, route.threadId]);
-  const failure = publication?.error && session && unavailable !== "sign_in_needed" ? { message: unavailable ? undefined : publication.error.message, retry: () => session.history.reread() } : undefined;
+  const failure = publication?.error && session && unavailable !== "sign_in_needed" ? { message: unavailable ? undefined : refusalWords(model.t.value, "read", publication.error), retry: () => session.history.reread() } : undefined;
   return <ConversationSurfaceView t={model.t.value} language={model.lang.value} admitted panelView={{ kind: "absent" }}
     history={{ kind: "slice", model, scope, nodes, state, total: publication?.total, failure }} />;
 }

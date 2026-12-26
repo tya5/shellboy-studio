@@ -246,7 +246,7 @@ export class PageRun<T, H = never> {
         if (i === 0 && !append) header = result.value.header;
         cursor = page.next_cursor;
         if ((cursor !== undefined && cursors.has(cursor)) || page.items.some(row => paged.has(this.key(row)))) {
-          return { kind: "failed", error: { kind: "invalid_response", message: this.invalidContinuation } };
+          return { kind: "failed", error: { kind: "invalid_response", diagnosticText: this.invalidContinuation } };
         }
         // Exact edits may already hold rows past the paged ones; the page takes their place.
         const reached = new Set(page.items.map(this.key));

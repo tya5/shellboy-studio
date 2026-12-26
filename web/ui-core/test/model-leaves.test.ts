@@ -44,8 +44,8 @@ it("requires an admitted kind for catalog, typed, and effort writes", () => {
   const save = picker(listed, { type: "write", scope, demand: httpDemand, permitted: true, choice: catalog });
   expect(save.write).toMatchObject({ thread: "lead", changes: model });
   expect(picker(save.state, { type: "write", scope, demand: httpDemand, permitted: true, choice: catalog }).write).toBeUndefined();
-  const refusal = picker(save.state, { type: "written", scope, receipt: save.write!.receipt, error: { kind: "owner", error: { kind: "owner", code: "fixture", message: "Rejected" } } }).state;
-  expect(refusal.view).toMatchObject({ connections: [{ connection: "provider", state: "listed", models: ["listed"] }], error: { kind: "owner", error: { kind: "owner", code: "fixture", message: "Rejected" } } });
+  const refusal = picker(save.state, { type: "written", scope, receipt: save.write!.receipt, error: { kind: "owner", error: { kind: "owner", code: "fixture", diagnosticText: "Rejected" } } }).state;
+  expect(refusal.view).toMatchObject({ connections: [{ connection: "provider", state: "listed", models: ["listed"] }], error: { kind: "owner", error: { kind: "owner", code: "fixture", diagnosticText: "Rejected" } } });
   const again = picker(refusal, { type: "list", scope, demand: httpDemand }).state;
   const failed = picker(again, { type: "listed", demand: httpDemand, receipt, scope, outcome: { error: "provider: unavailable" } }).state;
   expect(failed.view.connections).toMatchObject([{ state: "failed", error: "provider: unavailable" }]);
@@ -66,12 +66,12 @@ it("requires an admitted kind for catalog, typed, and effort writes", () => {
 });
 
 it("decodes owner replies but not local pre-send discovery cancellation", () => {
-  const cancelled = { ok: false, error: { kind: "cancelled", message: "Cancelled" } } as const;
+  const cancelled = { ok: false, error: { kind: "cancelled", diagnosticText: "Cancelled" } } as const;
   const decode = vi.fn(() => ({ error: "Refused" }));
   expect(classifyDiscoveryDispatch(false, cancelled, decode)).toBe("unsent");
   expect(decode).not.toHaveBeenCalled();
   expect(classifyDiscoveryDispatch(true, cancelled, decode)).toEqual({ error: "Refused" });
-  expect(classifyDiscoveryDispatch(false, { ok: false, error: { kind: "owner", code: "io_failed", message: "Refused" } }, decode)).toEqual({ error: "Refused" });
+  expect(classifyDiscoveryDispatch(false, { ok: false, error: { kind: "owner", code: "io_failed", diagnosticText: "Refused" } }, decode)).toEqual({ error: "Refused" });
 });
 
 it.each(["check", "catalogue"] as const)("keeps the unsent %s phase through refresh", phase => {
@@ -99,7 +99,7 @@ it("keeps a later catalog and picker session safe from late results and owner AB
   const retired = picker(save.state, { type: "scope", scope: other }).state;
   expect(picker(retired, { type: "write", scope, demand: httpDemand, permitted: true, choice: catalog }).write).toBeUndefined();
   const reopened = picker(retired, { type: "open", scope }).state;
-  expect(picker(reopened, { type: "written", scope, receipt: save.write!.receipt, error: { kind: "owner", error: { kind: "owner", code: "fixture", message: "old refusal" } } }).state.view).toEqual(reopened.view);
+  expect(picker(reopened, { type: "written", scope, receipt: save.write!.receipt, error: { kind: "owner", error: { kind: "owner", code: "fixture", diagnosticText: "old refusal" } } }).state.view).toEqual(reopened.view);
 });
 
 it("keeps independent pairing hosts and rejects stale results for the same host", () => {
@@ -155,7 +155,7 @@ it("holds picker writes during a config hint and retires only the replaced defin
   const initial = deferred<Config>(), unrelated = deferred<Config>(), replacement = deferred<Config>();
   const publishConfig = (connections: object): Config => ({ ok: true, source: fixtureSource, value: { loaded: { values: { connections }, redacted_fields: ["connections.stable.base_url", "connections.accepted.base_url"] }, file: {} } });
   const configGet = vi.fn<Operations["configGet"]>().mockReturnValueOnce(initial.promise).mockReturnValueOnce(unrelated.promise).mockReturnValueOnce(replacement.promise);
-  const config = new ConfigEditor({ configGet, configSet: vi.fn(), agentConnectionTest: vi.fn(), agentTryReply: vi.fn(), settingsConnectionTest: vi.fn(), credentialsClear: vi.fn() }, { observePageTransport: () => () => {}, readable: () => true });
+  const config = new ConfigEditor({ configGet, configSet: vi.fn(), agentConnectionTest: vi.fn(), agentTryReply: vi.fn(), settingsConnectionTest: vi.fn(), credentialsClear: vi.fn() }, { observePageTransport: () => () => {}, readable: () => true }, () => translator("en"));
   config.observeInstance("a");
   const old = deferred<Catalog>(), fresh = deferred<Catalog>(), stable = deferred<Catalog>();
   const delivered = (connection: string, model: string): Catalog => ({ ok: true, source: fixtureSource, value: { connection, api: "responses", models: [model] } });
@@ -163,8 +163,8 @@ it("holds picker writes during a config hint and retires only the replaced defin
   const modelList = vi.fn<Operations["modelList"]>((args) => args?.connection === "stable" ? stable.promise
     : args?.connection === "provider" ? ++providerReads === 1 ? old.promise : fresh.promise
     : Promise.resolve(delivered("accepted", "keep")));
-  const setThreadModel = vi.fn<Operations["setThreadModel"]>(async () => ({ ok: false, error: { kind: "owner", code: "io_failed", message: "Write refused" } }));
-  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel, agentConnectionTest: vi.fn(async () => ({ ok: false as const, error: { kind: "cancelled" as const, message: "Cancelled" } })) } }, config,
+  const setThreadModel = vi.fn<Operations["setThreadModel"]>(async () => ({ ok: false, error: { kind: "owner", code: "io_failed", diagnosticText: "Write refused" } }));
+  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel, agentConnectionTest: vi.fn(async () => ({ ok: false as const, error: { kind: "cancelled" as const, diagnosticText: "Cancelled" } })) } }, config,
     { route: signal({ view: "conversation", threadId: "lead" }), selected: signal("lead"),
       handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: { ...details, detail_revision: 0 } }), savedSettings: signal({ ...details, detail_revision: 0 }), captureSavedSettings: () => ({ threadId: "lead", connection: details.connection, isCurrent: () => true, commit: () => {} }), savedSettingsPublication: () => undefined }) });
   const manual = { kind: "typed", id: "typed/id", connection: "provider" } as const;
@@ -260,7 +260,7 @@ it("replaces a redacted definition only when the loaded ID changes, not on a ref
   const refused = deferred<Config>(), unchanged = deferred<Config>(), replaced = deferred<Config>();
   const configGet = vi.fn<Operations["configGet"]>().mockResolvedValueOnce(wire("saved-before", "loaded-before"))
     .mockReturnValueOnce(refused.promise).mockReturnValueOnce(unchanged.promise).mockReturnValueOnce(replaced.promise);
-  const config = new ConfigEditor({ configGet, configSet: vi.fn(), agentConnectionTest: vi.fn(), agentTryReply: vi.fn(), settingsConnectionTest: vi.fn(), credentialsClear: vi.fn() }, { observePageTransport: () => () => {}, readable: () => true });
+  const config = new ConfigEditor({ configGet, configSet: vi.fn(), agentConnectionTest: vi.fn(), agentTryReply: vi.fn(), settingsConnectionTest: vi.fn(), credentialsClear: vi.fn() }, { observePageTransport: () => () => {}, readable: () => true }, () => translator("en"));
   config.observeInstance("a");
   const fresh = deferred<Catalog>();
   const delivered = (connection: string, model: string): Catalog => ({ ok: true, source: fixtureSource, value: { connection, api: "responses", models: [model] } });
@@ -269,7 +269,7 @@ it("replaces a redacted definition only when the loaded ID changes, not on a ref
     ? ++providerReads === 1 ? Promise.resolve(delivered("provider", "old")) : fresh.promise
     : Promise.resolve(delivered("stable", "unchanged")));
   const setThreadModel = vi.fn<Operations["setThreadModel"]>(async () => ({ ok: true, value: details }));
-  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel, agentConnectionTest: vi.fn(async () => ({ ok: false as const, error: { kind: "cancelled" as const, message: "Cancelled" } })) } }, config,
+  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel, agentConnectionTest: vi.fn(async () => ({ ok: false as const, error: { kind: "cancelled" as const, diagnosticText: "Cancelled" } })) } }, config,
     { route: signal({ view: "conversation", threadId: "lead" }), selected: signal("lead"),
       handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: { ...details, detail_revision: 0 } }), savedSettings: signal({ ...details, detail_revision: 0 }), captureSavedSettings: () => ({ threadId: "lead", connection: details.connection, isCurrent: () => true, commit: () => {} }), savedSettingsPublication: () => undefined }) });
   const old = { kind: "catalog", choice: { connection: "provider", model: "old" } } as const;
@@ -278,7 +278,7 @@ it("replaces a redacted definition only when the loaded ID changes, not on a ref
     expect(catalogue.configStatus).toBe("ready");
     config.configChanged();
     expect(picker.view.value).toMatchObject({ configStatus: "ready", qualified: true, connections: catalogue.connections });
-    await publication(picker.view, view => view.configStatus === "unavailable", () => refused.resolve({ ok: false, source: fixtureSource, error: { kind: "owner", code: "io_failed", message: "Read refused" } }));
+    await publication(picker.view, view => view.configStatus === "unavailable", () => refused.resolve({ ok: false, source: fixtureSource, error: { kind: "owner", code: "io_failed", diagnosticText: "Read refused" } }));
     expect(picker.view.value.connections).toEqual(catalogue.connections);
     await picker.write(old);
     await picker.write({ kind: "typed", id: "manual", connection: "provider" });
@@ -363,7 +363,7 @@ it.each([false, true])("distinguishes a queued refusal from a lost dispatched Se
     if (sent) transport.drop();
     else transport.ok(transport.calls("thread.get")[0]!.id, details);
     expect(await pending).toMatchObject(sent ? { kind: "unconfirmed", thread: "lead" }
-      : { kind: "partial", thread: "lead", message: expect.stringContaining("Write cancelled before dispatch") });
+      : { kind: "partial", thread: "lead", message: expect.stringContaining("the request was not applied") });
     expect(transport.calls("message.send")).toHaveLength(sent ? 1 : 0);
     expect(tool.view.value).toBe(sent ? "unconfirmed" : "ready");
     expect(threadCreate).toHaveBeenCalledTimes(1);
@@ -398,17 +398,17 @@ it("keeps the usage over a loss and a new instance of the same directory, drops 
   const lost = step(shown, { type: "transport", event: "unavailable" });
   expect([lost.usage, lost.pending]).toEqual([shown.usage, undefined]);
   expect(step(lost, { type: "hint" })).toBe(lost);
-  expect(step(lost, { type: "completed", receipt: shown.pending ?? { read: true }, recent, error: { kind: "connection_lost", message: "lost" } })).toBe(lost);
+  expect(step(lost, { type: "completed", receipt: shown.pending ?? { read: true }, recent, error: { kind: "connection_lost", diagnosticText: "lost" } })).toBe(lost);
   const replaced = step(lost, { type: "transport", event: "owner-replaced" });
   expect([replaced.usage, !!replaced.pending]).toEqual([shown.usage, true]);
-  const cancelled = settle(replaced, { error: { kind: "cancelled", message: "Read session retired" } });
+  const cancelled = settle(replaced, { error: { kind: "cancelled", diagnosticText: "Read session retired" } });
   expect(cancelled).toMatchObject({ usage: { attempts: 7 }, pending: undefined, status: { usageFailed: false } });
-  const refused = settle(step(cancelled, { type: "hint" }), { error: { kind: "owner", code: "internal", message: "refused" } });
+  const refused = settle(step(cancelled, { type: "hint" }), { error: { kind: "owner", code: "internal", diagnosticText: "refused" } });
   expect(refused).toMatchObject({ usage: { attempts: 7 }, status: { usageFailed: true } });
   const moved = step(refused, { type: "transport", event: "owner-moved" });
   expect([moved.usage, !!moved.pending, moved.status.loading]).toEqual([undefined, true, true]);
   // A first read the loss ended stays loading, and the return asks again.
-  const first = settle(step(initialThreadAnalytics, { type: "transport", event: "available" }), { error: { kind: "connection_lost", message: "lost" } });
+  const first = settle(step(initialThreadAnalytics, { type: "transport", event: "available" }), { error: { kind: "connection_lost", diagnosticText: "lost" } });
   expect(first.status).toEqual({ loading: true, usageLoaded: false, usageFailed: false });
   expect(step(step(first, { type: "transport", event: "unavailable" }), { type: "transport", event: "returned" }).pending).toBeDefined();
 });

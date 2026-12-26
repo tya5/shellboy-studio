@@ -14,7 +14,7 @@ export type EnrolledStore = PageRunStore & Pick<ShellboyData, "ownerContext" | "
 
 const TEXT_LIMIT = 64 * 1024;
 const unavailable = (kind: "cancelled" | "invalid_response" = "invalid_response"): Outcome<never> => ({ ok: false, error: {
-  kind: kind === "cancelled" ? "cancelled" : "invalid_response", message: "Enrolled Inbox unavailable",
+  kind: kind === "cancelled" ? "cancelled" : "invalid_response", diagnosticText: "Enrolled Inbox unavailable",
 } });
 const object = (v: unknown): Record<string, unknown> | undefined => v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : undefined;
 const id = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 128;

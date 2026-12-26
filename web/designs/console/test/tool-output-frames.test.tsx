@@ -103,7 +103,7 @@ it('keeps the last readable log alongside a refresh failure', async () => {
   r.db.answer = call => call.command === 'shell.read' ? { ok: false, code: 'io_failed', message: 'Fixture read failed' } : answer(call);
   r.db.shells.lead = [{ execution_id: 'exec-1', state: 'exited', exit_code: 0 }];
   await act(async () => { r.t.push({ t: 'changed', thread_ids: ['lead'], config_changed: false, list: false }); await settle(r.t, r.db); });
-  expect(row.textContent).toContain('Fixture read failed');
+  expect(row.textContent).toContain("Something went wrong while doing this.");
   expect(row.textContent).toContain('Retained fixture log');
 });
 

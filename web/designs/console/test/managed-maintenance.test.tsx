@@ -49,7 +49,7 @@ it.each(["en", "ja"] as const)("keeps Confirm across a storage re-read, retires 
     act(() => { storage = { ...storage, loading: false, value: readStorage({ db_bytes: 4096 }) }; draw(); });
     expect(confirm()).toBe(shown);
     expect(document.activeElement).toBe(shown);
-    act(() => { elsewhere.focus(); storage = { ...storage, error: { kind: "invalid_response", message: "unreadable" } }; draw(); });
+    act(() => { elsewhere.focus(); storage = { ...storage, error: { kind: "invalid_response", diagnosticText: "unreadable" } }; draw(); });
     expect(confirm()).toBeUndefined();
     expect(document.activeElement).toBe(elsewhere);
     act(() => { storage = { ...storage, error: undefined }; draw(); });

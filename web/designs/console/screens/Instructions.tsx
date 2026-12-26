@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { subviewScrollport } from '../system/owned-scrollport';
 import type { ComponentProps } from "preact";
 import { Section } from '../system/section/Section';
@@ -66,7 +67,7 @@ function useInstructionList({ model, instance, thread, focus, rows, error, lost 
   const t = model.t.value;
   const pending = write.kind === 'writing' || write.kind === 'awaiting';
   const failure = write.kind === 'failed' || write.kind === 'unavailable' ? write : undefined;
-  const failureText = failure?.kind === 'failed' ? failure.error.message : t('instructions.failed');
+  const failureText = failure?.kind === 'failed' ? refusalWords(t, "instruction.change", failure.error) : t('instructions.failed');
   const [intent, setIntent] = useState<Intent>();
   const intentChanged = intent?.kind !== undefined && intent.kind !== 'add' && intent.kind !== 'preview' && !resolveInstruction(rows, intent.row);
   const add = useRef<HTMLButtonElement>(null);

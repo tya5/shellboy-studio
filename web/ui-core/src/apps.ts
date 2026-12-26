@@ -1,3 +1,5 @@
+import { refusalWords } from "./refusal-words";
+import type { Translate as RefusalTranslate } from "./i18n";
 // Apps: the list, the open tabs, and what an app's page reports. Tabs live here, so an app keeps
 // running while other views show. Everything an app sends is treated as text from an untrusted page.
 import { computed, signal, type Signal } from "@preact/signals-core";
@@ -162,7 +164,7 @@ export class AppsModel {
   private calls = new Map<string, { cancel: Cancel; count: number }>();
 
 
-  constructor(private readonly ops: Operations, private readonly data: ShellboyData) {
+  constructor(private readonly ops: Operations, private readonly data: ShellboyData, private readonly translate: () => RefusalTranslate) {
     this.catalogue = new PageRun(data, page => page.cursor ?? "", "App catalogue continuation did not advance",
       undefined, pages => pages.every(page => page.apps.length === 0));
   }
@@ -221,7 +223,7 @@ export class AppsModel {
       opening: view.opening !== undefined, reading: readActivity(life, () => false).loading,
       confirmed: !!life.cut && !life.cut.unconfirmed && life.mode.readiness === "ready" && !failure,
       // An Open's refusal belongs to the form it refused, so it comes with the form.
-      error: failure?.message ?? (spec && view.refusal?.message), readFailed: failure !== undefined, field: failure ? undefined : view.refusal?.field };
+      error: failure ? refusalWords(this.translate(), "read", failure) : spec && view.refusal?.message, readFailed: failure !== undefined, field: failure ? undefined : view.refusal?.field };
   });
 
   leaveLaunch(): void {
@@ -281,7 +283,7 @@ export class AppsModel {
     if (cancel.cancelled) return { kind: "cancelled" };
     // A read the connection ended is no result: the cut stays and the transport's next ready asks again (#668).
     if (!out.ok) return readFailed(out.error) ? { kind: "failed", error: out.error } : { kind: "cancelled" };
-    if (out.value.name !== scope.name) return { kind: "failed", error: { kind: "invalid_response", message: "Invalid app declaration" } };
+    if (out.value.name !== scope.name) return { kind: "failed", error: { kind: "invalid_response", diagnosticText: "Invalid app declaration" } };
     return { kind: "accepted", value: out.value, depth: 1, complete: true, leases: [], replace: "all" };
   }
 
@@ -360,7 +362,7 @@ export class AppsModel {
         if (candidates.length > 1 && candidates.length === rows.length) return { kind: "duplicate", owner, candidates } as const;
       }
     }
-    return { kind: "failed", message: out.error.message } as const;
+    return { kind: "failed", message: refusalWords(this.translate(), "read", out.error) } as const;
   }
 
   openResolvedLink(owner: AppLinkOwner, target: AppLinkTarget, values: LaunchValues, cancel: Cancel): Promise<LaunchSettlement> {
@@ -429,10 +431,10 @@ export class AppsModel {
   }
 
   private launchFailure(error: import("../../data/src").OpError): LaunchSettlement {
-    if (error.kind === "owner" && error.code === "app_link_expired") return { kind: "refused", refusal: { message: error.message, expiredLink: true } };
+    if (error.kind === "owner" && error.code === "app_link_expired") return { kind: "refused", refusal: { message: refusalWords(this.translate(), "app.open", error), expiredLink: true } };
     const details = error.kind === "owner" && error.code === "invalid_params" ? error.details : undefined;
     const field = details && typeof details === "object" && "parameter" in details ? str(details.parameter) : undefined;
-    return refused(error.message, field);
+    return refused(refusalWords(this.translate(), "app.open", error), field);
   }
 
   private async mint(owner: OwnerFact, name: string, values: LaunchValues, cancel: Cancel | undefined, id: number, portable?: { instance: string; folderKey: string }): Promise<LaunchSettlement> {
@@ -484,7 +486,7 @@ export class AppsModel {
     const out = await this.ops.appsCall(name, op, args, { cancel: state.cancel, waits: WAITING_OPS.has(op), selectedInstance }, session);
     state.count--;
     if (out.ok) return out.value as { ok: boolean };
-    return { ok: false, error: { code: out.error.kind === "owner" ? out.error.code : out.error.kind, message: out.error.message } };
+    return { ok: false, error: { code: out.error.kind === "owner" ? out.error.code : out.error.kind, message: refusalWords(this.translate(), "app.call", out.error) } };
   }
 
   private retireViewer(tab: OpenApp): void {
@@ -526,6 +528,6 @@ export class AppsModel {
     if (!tab?.thread || tab.errors.length === 0) return;
     this.patch(name, (t) => ({ ...t, send: { kind: "sending" } }), query);
     const out = await this.ops.messageSend({ thread_id: tab.thread, text: errorReportText(tab, tab.errors) });
-    this.patch(name, (t) => ({ ...t, ...(out.ok ? { errors: [], send: { kind: "sent" } as const } : { send: { kind: "failed", message: out.error.message } as const }) }), query);
+    this.patch(name, (t) => ({ ...t, ...(out.ok ? { errors: [], send: { kind: "sent" } as const } : { send: { kind: "failed", message: refusalWords(this.translate(), "draft.submit", out.error) } as const }) }), query);
   }
 }

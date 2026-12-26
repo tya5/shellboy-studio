@@ -1839,7 +1839,7 @@ describe('right panel purpose',()=>{
    await act(async()=>{ f.t.ownerError(call.id, 'invalid_argument', 'Name refused', {field:'/a~1b'}); await run.mock.results[0]!.value; });
    const field = panel.querySelector<HTMLInputElement>('input[aria-invalid=true]')!;
    expect(field.value).toBe('draft');
-   expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toContain('Name refused');
+   expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toContain('回答できませんでした。');
   } finally { f.model.dispose(); f.data.stop(); }
  });
 
@@ -2048,7 +2048,7 @@ describe('right panel purpose',()=>{
 
  it.each(['current','left'] as const)('publishes unconfirmed cancellation only for the %s Thread lifetime', async lifetime => {
   const f=await setup();
-  const error = { kind: 'unconfirmed', operationId: 'original-cancel', message: 'Unconfirmed' } as const;
+  const error = { kind: 'unconfirmed', operationId: 'original-cancel', diagnosticText: 'Unconfirmed' } as const;
   let finish!: () => void;
   const cancel=vi.spyOn(f.model.ops,'messageCancel').mockImplementation(() => new Promise(resolve => { finish=()=>resolve({ok:false,error}); }));
   try {

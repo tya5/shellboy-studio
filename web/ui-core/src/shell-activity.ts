@@ -1,5 +1,5 @@
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
-import { Cancel, type Outcome, type ShellboyData, type ShellEntry, type StderrRange, type ThreadHandle } from "../../data/src";
+import { Cancel, type OpError, type Outcome, type ShellboyData, type ShellEntry, type StderrRange, type ThreadHandle } from "../../data/src";
 import type { HistoryItem, ShellOutput } from "../../data/src/protocol";
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import { statusOfShell } from "./status";
@@ -19,7 +19,7 @@ export interface OutputState {
   loading: boolean;
   /** More output exists than this view reads. */
   expired?: boolean;
-  error: string | undefined;
+  error: string | OpError | undefined;
 }
 
 /** `shell.list` page for one Thread; steps beyond it fall back to the state in history. */
@@ -89,12 +89,12 @@ export function settleOutput(walk: OutputWalk | undefined, receipt: OutputReceip
   watch: object | undefined, out: Outcome<ShellOutput>, previous?: OutputState) {
   if (!walk || !ownsOutput(walk, receipt, current, watch))
     return { kind: "obsolete" } as const;
-  const finish = (text: string, stderr: readonly StderrRange[], complete: boolean, error?: string, expired = false) => ({
+  const finish = (text: string, stderr: readonly StderrRange[], complete: boolean, error?: string | OpError, expired = false) => ({
     kind: "finished", complete, output: { text, loading: false, error, ...(stderr.length ? { stderr } : {}), ...(expired && { expired }) },
   } as const);
-  const refuse = (error: string, expired = false) => finish(expired ? "" : previous?.text ?? "", expired ? [] : previous?.stderr ?? [], false, error, expired);
+  const refuse = (error: string | OpError, expired = false) => finish(expired ? "" : previous?.text ?? "", expired ? [] : previous?.stderr ?? [], false, error, expired);
   if (!out.ok) return out.error.kind === "cancelled" ? { kind: "obsolete" } as const
-    : refuse(out.error.message, out.error.kind === "owner" && out.error.code === "output_expired");
+    : refuse(out.error, out.error.kind === "owner" && out.error.code === "output_expired");
   const page = out.value;
   if (page.execution_id !== receipt.execution) return refuse("shell.read returned a different execution");
   const complete = page.output_complete === true;
@@ -439,7 +439,7 @@ export class ShellActivity {
             const retained = this.retainedOutputs.get(id);
             if (retained) retained.completeAt = completeAt;
           } else {
-            const finalBytes = outputBytes(id, text, ranges ?? []) + (error ? retainedStringBytes(error) : 0);
+            const finalBytes = outputBytes(id, text, ranges ?? []) + (error ? retainedStringBytes(typeof error === "string" ? error : JSON.stringify(error)) : 0);
             if (this.retainedOutputs.set(id, { completeAt }, finalBytes)) this.writeOutput(id, next);
           }
           return false;

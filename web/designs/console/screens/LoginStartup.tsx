@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { useContext, useEffect, useId, useRef, useState } from "preact/hooks";
 import type { MessageKey, Translate } from "../../../ui-core/src/i18n";
 import { AppQuit } from "./AppConnection";
@@ -83,7 +84,7 @@ export function LoginStartup({ t, desktop, linkOpen }: { t: Translate; desktop?:
     editor: known ? { kind: "switch", label, on: state === "on", describedBy: statusId,
       block: busy === "change" ? { kind: "running", words: t("studio.startup.checking") } : busy === "read" ? { kind: "reading" } : state === "approval" ? { kind: "unavailable" } : undefined, change: enabled => void refresh(enabled) } : undefined,
   }] }} />
-    {quit?.view.problem && <Notice tone="bad">{"key" in quit.view.problem ? t(quit.view.problem.key) : quit.view.problem.reason}</Notice>}
+    {quit?.view.problem && <Notice tone="bad">{"key" in quit.view.problem ? t(quit.view.problem.key) : refusalWords(t, "studio.quit", quit.view.problem.error)}</Notice>}
     {quit && confirmExit && <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} title={t("launcher.exit")}
       close={{ placement: "footer", focus: "initial", cancel: { label: t("core.cancel") } }} onClose={closeExit}
       getReturnFocusTarget={() => exitOpener.current} footerActions={<Button variant="warn" {...control(exitBlock, connectionStatus)} onClick={() => {

@@ -2,7 +2,7 @@ import { refusalWords } from "../../../../../ui-core/src/refusal-words";
 import type { ThreadActions } from "../../../../../ui-core/src/branching";
 import { useContext, useLayoutEffect, useMemo, useState } from "preact/hooks";
 import { rowsOf } from "../../../../../ui-core/src/threads";
-import { errorMessage, type AppModel } from "../../../../../ui-core/src";
+import { type AppModel } from "../../../../../ui-core/src";
 import { ParentCandidates } from "../../../../../ui-core/src/parent-candidates";
 import { pageContinuationBlock } from "../../../../../data/src/page-run";
 import { Button } from "../Button";
@@ -51,6 +51,6 @@ export function ThreadMovePicker({ model, actions: org, opener, fallback }: { mo
     results={<><PickerOption title={noParent} result selected={parent === ""} onSelect={() => setChoice({ id: "", title: noParent })} />
       {page.items.map(row => row.thread_id === move.threadId ? null : <PickerOption key={row.thread_id} title={row.title} result disabled={move.kind === "picking" && move.parentId === row.thread_id} selected={parent === row.thread_id} onSelect={() => setChoice({ id: row.thread_id, title: row.title })} />)}
       {page.loading && !page.loaded ? <LoadingRows label={t("common.loadingRows")} /> : null}
-      {page.error ? <Notice tone="bad" actions={<Button variant="retry" onClick={() => candidates.retry()}>{t("action.retry")}</Button>}>{t("common.readError", { message: errorMessage(page.error) })}</Notice>
+      {page.error ? <Notice tone="bad" actions={<Button variant="retry" onClick={() => candidates.retry()}>{t("action.retry")}</Button>}>{refusalWords(t, "read", page.error)}</Notice>
         : page.cursor !== undefined ? <Button variant="list-action" {...control(pageBlock(pageContinuationBlock(page), t("common.loadingRows")), connectionStatus)} onClick={() => candidates.more()}>{t("threads.more")}</Button> : null}</>} />;
 }

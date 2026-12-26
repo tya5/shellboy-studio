@@ -151,8 +151,11 @@ function decodeShrink(kind: "run" | "revert" | "cancel", raw: unknown): Decoded<
   return valid ? { ok: true, value: { kind } } : invalidCleanup;
 }
 const outcomeDecoder = <T>(decoder: Decoder<T>) => (raw: unknown): Outcome<T> => {
-  try { const value=decoder(raw); return value.ok ? { ok:true, value:value.value } : { ok:false, error:{kind:'invalid_response',message:value.reason} }; }
-  catch(error) { return { ok:false, error:{kind:'invalid_response',message:error instanceof InputCaptureError ? error.reason : 'invalid-input'} }; }
+  try { const value=decoder(raw); return value.ok ? { ok:true, value:value.value } : { ok:false, error:{kind:'invalid_response',diagnosticText:value.reason} }; }
+  catch(error) {
+    const reason = error instanceof InputCaptureError ? error.reason : 'invalid-input';
+    return { ok:false, error:{kind:'invalid_response', diagnosticText: reason, reason} };
+  }
 };
 
 /** Check the returned fact before projecting it or admitting it into the read cache. */
@@ -589,10 +592,10 @@ function receiptOutcome<T>(receipt: OperationReceiptDetails, operationId: string
     // Every receipt read here is of an atomic database mutation: a saved terminal failure proves no commit.
     if (receipt.state === "failed" && saved.result == null && isObject(saved.error)
       && typeof saved.error.code === "string" && typeof saved.error.message === "string") {
-      return { ok: false, error: { kind: "not_applied", message: saved.error.message }, operationId };
+      return { ok: false, error: { kind: "not_applied", diagnosticText: saved.error.message }, operationId };
     }
   }
-  return { ok: false, error: { kind: "invalid_response", message: "Receipt does not prove a completed mutation" }, operationId };
+  return { ok: false, error: { kind: "invalid_response", diagnosticText: "Receipt does not prove a completed mutation" }, operationId };
 }
 const savedErrorMessage = (saved: unknown) => isObject(saved) && isObject(saved.error) && typeof saved.error.message === "string" ? saved.error.message : undefined;
 
@@ -709,8 +712,8 @@ export class Cancel {
 export type UuidFn = () => string;
 
 function unwrap<T>(response: OwnerResponse, decode: (raw: unknown) => Outcome<T>): Outcome<T> {
-  if (!response.ok) return response.error ? { ok:false,error:fromApiError(response.error) } : { ok:false,error:{kind:'invalid_response',message:'Core reported an error without details'} };
-  if (response.result === undefined) return { ok:false,error:{kind:'invalid_response',message:'Core returned no result'} };
+  if (!response.ok) return response.error ? { ok:false,error:fromApiError(response.error) } : { ok:false,error:{kind:'invalid_response',diagnosticText:'Core reported an error without details'} };
+  if (response.result === undefined) return { ok:false,error:{kind:'invalid_response',diagnosticText:'Core returned no result'} };
   return decode(response.result);
 }
 
@@ -776,7 +779,7 @@ export class Operations {
   }
 
   private foreignRead(): ReadRejection {
-    return { ok: false, error: { kind: "not_applied", message: "Read belongs to a different owner context" } };
+    return { ok: false, error: { kind: "not_applied", diagnosticText: "Read belongs to a different owner context" } };
   }
 
   private readReceipt(context: ThreadContext): ThreadReadProvenance;
@@ -790,7 +793,7 @@ export class Operations {
 
   private settle<T, Source extends ReadProvenance>(source: Source, out: Outcome<T>): AdmittedRead<T, Source> {
     return this.current(source) ? { ...out, source }
-      : { ok: false, error: { kind: "cancelled", message: "Read session retired" }, source };
+      : { ok: false, error: { kind: "cancelled", diagnosticText: "Read session retired" }, source };
   }
 
   private async dispatch<T, R>(command: string, args: unknown, decode: (raw: unknown) => Outcome<T>,
@@ -867,7 +870,7 @@ export class Operations {
       }
       const reply = await this.link.stopMeasurement(operationId, selectedInstance);
       if ("retired" in reply) return { ok: true, value: { status: "retired" } };
-      return reply.ok ? { ok: false, error: { kind: "invalid_response", message: "Expected Studio measurement retirement" } } : reply;
+      return reply.ok ? { ok: false, error: { kind: "invalid_response", diagnosticText: "Expected Studio measurement retirement" } } : reply;
     } };
   }
   /** Distinct tag names in byte order. Names only: the owner reports no counts. Needs `thread.tags`. */
@@ -959,7 +962,7 @@ export class Operations {
   layerFilePage(context: undefined, row: Omit<InstructionLayer, "thread">, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel): Promise<ReadOutcome<InstructionPage, OwnerReadProvenance>>;
   layerFilePage(context: ThreadContext | undefined, row: Omit<InstructionLayer, "thread">, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel): Promise<ReadOutcome<InstructionPage>>;
   layerFilePage(context: ThreadContext | undefined, row: Omit<InstructionLayer, "thread">, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel): Promise<ReadOutcome<InstructionPage>> {
-    if (row.source.kind !== "file") return Promise.resolve({ ok: false, error: { kind: "invalid_response", message: "Expected a file-backed layer" } });
+    if (row.source.kind !== "file") return Promise.resolve({ ok: false, error: { kind: "invalid_response", diagnosticText: "Expected a file-backed layer" } });
     return this.readInstruction({ ...layerTarget({ ...row, thread: context?.threadId }), expected_path: row.source.path, ...(row.launch && { launch_provided: true }) }, instance, cursor, cancel, context);
   }
   private readInstruction(target: Record<string, unknown>, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel, context: ThreadContext): Promise<ThreadReadOutcome<InstructionPage>>;
@@ -1011,9 +1014,9 @@ export class Operations {
     return this.read<HistoryWindowInput>("history.window", args, raw => {
       const decoded = HistoryWindowInput.decode(raw);
       return decoded.ok && decoded.value.thread_id !== context.threadId
-        ? { ok: false, error: { kind: "invalid_response", message: "History window belongs to a different Thread" } } : decoded;
+        ? { ok: false, error: { kind: "invalid_response", diagnosticText: "History window belongs to a different Thread" } } : decoded;
     }, read, context,
-      () => this.historyWindowSupported?.() ? undefined : { ok: false, error: { kind: "invalid_response", message: "Core does not support positional history" } });
+      () => this.historyWindowSupported?.() ? undefined : { ok: false, error: { kind: "invalid_response", diagnosticText: "Core does not support positional history" } });
   }
   historyGet(context: ThreadContext, args: HistoryReadArgs, read?: ReadOptions): Promise<ThreadReadOutcome<HistoryBody>> {
     return this.read("history.read", args, outcomeDecoder(decodeBody), read, context);
@@ -1261,7 +1264,7 @@ export class Operations {
     const receipt = found.value;
     if (receipt.result_expired && !receipt.result_uncertain) {
       if (receipt.state === "completed") return { ok: true, value: "completed", operationId: id };
-      if (receipt.state === "failed") return { ok: false, error: { kind: "not_applied", message: savedErrorMessage(receipt.outcome) ?? "Core refused this message" }, operationId: id };
+      if (receipt.state === "failed") return { ok: false, error: { kind: "not_applied", diagnosticText: savedErrorMessage(receipt.outcome) ?? "Core refused this message" }, operationId: id };
     }
     return receiptOutcome(receipt, id, decodeSendFor(threadId));
   }

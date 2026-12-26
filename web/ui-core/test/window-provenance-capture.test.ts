@@ -54,11 +54,11 @@ it.each(['toJSON','nonplain','depth','cycle'] as const)('typed input rejects pro
  r.rows[0]!.provenance=payload;
  try{
   const decoded=HistoryWindowInput.decode(r.raw());
-  expect(decoded).toMatchObject({ok:false,error:{kind:'invalid_response',message:mode==='cycle'?'cyclic-input':mode==='depth'?'input-bound':'invalid-input'}});
+  expect(decoded).toMatchObject({ok:false,error:{kind:'invalid_response',reason:mode==='cycle'?'cyclic-input':mode==='depth'?'input-bound':'invalid-input'}});
   await r.publish(r.raw());expect(calls).toBe(0);expect(r.win.acceptedView.peek()).toBe(before);
   expect(r.win.acceptedView.currentCapability).toBe(cap);expect(r.win.acceptedView.isCurrent(before)).toBe(true);
   expect(before.rows[0]!.provenance).toEqual({created_at:'initial'});expect(r.reads()).toBe(2);
-  expect(r.win.error.peek()).toBe(mode==='depth'?'input-bound':mode==='cycle'?'cyclic-input':'invalid-input');
+  expect(r.win.error.peek()).toMatchObject({reason:mode==='depth'?'input-bound':mode==='cycle'?'cyclic-input':'invalid-input'});
   expect(r.win.itemAt(0)).toEqual(before.rows[0]);expect(r.win.acceptedView.peek().total).toBe(2);
  }finally{r.dispose();}
 });
@@ -76,7 +76,7 @@ it.each([false,true])('over-bound external read has explicit initial/error behav
  try{await flush();const before=w.acceptedView.peek(),cap=w.acceptedView.currentCapability,height=w.totalHeight();
   if(prior){value=invalid;result=HistoryWindowInput.decode(value);w.changed();await flush();expect(w.acceptedView.peek()).toBe(before);expect(w.isLoaded(98)).toBe(false);expect(w.itemAt(0)).toEqual(before.rows[0]);expect(w.acceptedView.peek().total).toBe(1);}
   else{expect(w.status.peek()).toBe('error');expect(w.acceptedView.peek().rows).toEqual([]);expect(w.acceptedView.peek().total).toBe(0);}
-  expect(w.totalHeight()).toBe(height);expect(w.error.peek()).toBe('input-bound');expect(w.acceptedView.currentCapability).toBe(cap);
+  expect(w.totalHeight()).toBe(height);expect(w.error.peek()).toMatchObject({reason:'input-bound'});expect(w.acceptedView.currentCapability).toBe(cap);
   expect(w.diagnostic.peek()).toMatchObject({reason:'input-bound',generation:before.generation,revision:before.revision});
  }finally{bound.dispose();}
 });
@@ -85,7 +85,7 @@ it('capture failure reaches the UI diagnostic without exposing secret input',asy
  const secret='capture-secret-must-not-leak';
  const raw={thread_id:'secret',revision:1,total:1,items:[{node_id:'secret-node',kind:'user',selection:{ordinal:0},provenance:{secret,values:Array.from({length:70000},()=>({value:'x'}))},items:[]}]};
  const bound=await boundWindow(async()=>HistoryWindowInput.decode(raw)),w=bound.win;
- try{await flush();expect(w.status.peek()).toBe('error');expect(w.error.peek()).not.toContain(secret);expect(JSON.stringify(w.diagnostic.peek())).not.toContain(secret);expect(w.diagnostic.peek()?.reason).toBe('input-bound');}
+ try{await flush();expect(w.status.peek()).toBe('error');expect(JSON.stringify(w.error.peek())).not.toContain(secret);expect(JSON.stringify(w.diagnostic.peek())).not.toContain(secret);expect(w.diagnostic.peek()?.reason).toBe('input-bound');}
  finally{bound.dispose();}
 });
 it("selected R1 to R2 semantic rejection preserves storage and live identity",async()=>{const r=await rig();try{await r.publish(r.raw());r.producer.advance('seed-live');await flush();if(!r.rebind()) throw new Error('window owner rebind failed');const before=r.win.acceptedView.peek(),beforeRows=before.rows,beforeItem=r.win.itemAt(0),beforeHeight=r.win.totalHeight(),beforeScroll=r.win.scrollTop,beforeLive=r.live();expect(beforeRows).toHaveLength(2);expect(before.total).toBe(2);expect(beforeLive.length).toBeGreaterThan(0);const row={node_id:'three',kind:'user' as const,selection:{ordinal:2},items:[{kind:'text' as const,item_identity:'body',text:'three',text_complete:true}],provenance:{created_at:'r2'}};r.rows.push(row);let leaseChecks=0;r.setSemanticCurrent(()=>{leaseChecks++;return leaseChecks===1});await r.publish({thread_id:'t',revision:3,total:3,items:r.rows});expect(leaseChecks).toBeGreaterThanOrEqual(2);expect(r.win.acceptedView.peek()).toBe(before);expect(r.win.acceptedView.peek().rows).toBe(beforeRows);expect(r.win.itemAt(0)).toBe(beforeItem);expect(r.win.acceptedView.peek().total).toBe(2);expect(r.win.totalHeight()).toBe(beforeHeight);expect(r.win.scrollTop).toBe(beforeScroll);expect(r.live()[0]).toBe(beforeLive[0]);}finally{r.dispose();}});

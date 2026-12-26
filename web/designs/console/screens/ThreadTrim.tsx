@@ -86,7 +86,7 @@ export function ThreadTrimSheet({ thread, t, locale, state, ask, exportView, con
     {state.kind === "queued" ? <Notice>{t("thread.trimQueued")}</Notice> : null}
     {askBusy ? <p role="status">{t("thread.trimAskWaiting")}</p> : null}
     {ask?.kind === "closed" ? <p role="status">{t("thread.trimAskClosed")}</p> : null}
-    {ask?.kind === "failed" ? <Notice tone="bad">{ask.error.message}</Notice> : null}
+    {ask?.kind === "failed" ? <Notice tone="bad">{refusalWords(t, "message.reply", ask.error)}</Notice> : null}
     {ask?.kind === "answered" ? <><p>{t("thread.trimAskReply")}</p><blockquote>{ask.text}</blockquote>
       {ask.partial ? <p>{t("thread.trimAskPartial")}</p> : null}</> : null}
     {exportResult === "failed" ? <Notice tone="bad">{t(`thread.trimExport.${exportResult}`)}</Notice>

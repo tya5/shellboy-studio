@@ -1,3 +1,5 @@
+import { refusalWords } from "./refusal-words";
+import type { Translate as RefusalTranslate } from "./i18n";
 // First-run connection setup: pick a service, give a key, test, pick a model, save. The steps
 // are the operations of Shellboy #269 (`connection.test`, `credentials.set`, `config.set`), which
 // sit behind the `connection.setup` capability. Nothing here is optimistic, and nothing here
@@ -68,8 +70,6 @@ export type SaveState =
 /** Only a preset's own address is asked about its variable; a key from the environment never goes to a typed address unasked. */
 const detects = (s: ServicePreset): boolean => s.envName !== undefined && s.needsKey && !s.askUrl;
 
-const errText = (e: OpError): string => e.message;
-
 const dirOf = (path: string): string => {
   const i = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return i > 0 ? path.slice(0, i) : path;
@@ -121,7 +121,7 @@ export class ConnectionSetup {
   private seq = 0;
   private visit = 0;
 
-  constructor(private readonly ops: Operations) {
+  constructor(private readonly ops: Operations, private readonly translate: () => RefusalTranslate) {
     this.needed = computed(() => {
       const p = this.probe.value;
       return p.state === "ready" && p.connections.length === 0;
@@ -191,7 +191,7 @@ export class ConnectionSetup {
     if (!quiet) this.probe.value = { state: "reading" };
     const out = await this.ops.configGet();
     if (!out.ok) {
-      if (!quiet) this.probe.value = { state: "unreadable", message: errText(out.error) };
+      if (!quiet) this.probe.value = { state: "unreadable", message: refusalWords(this.translate(), "read", out.error) };
       return undefined;
     }
     const facts = readConfigFacts(out.value);
@@ -361,7 +361,7 @@ export class ConnectionSetup {
     const out = await this.ops.connectionTest({ candidate: this.candidate(s, useEnv) }, { cancel });
     if (cancel.cancelled || mine !== this.seq) return;
     if (!out.ok) {
-      this.test.value = { kind: "error", message: errText(out.error) };
+      this.test.value = { kind: "error", message: refusalWords(this.translate(), "read", out.error) };
       return;
     }
     batch(() => {
@@ -414,7 +414,7 @@ export class ConnectionSetup {
       for (let attempt = 0; attempt < 2; attempt++) {
         const read = await this.ops.configGet();
         if (!read.ok) {
-          fail(errText(read.error));
+          fail(refusalWords(this.translate(), "read", read.error));
           return;
         }
         const facts = readConfigFacts(read.value);
@@ -441,13 +441,13 @@ export class ConnectionSetup {
         if (result.ok || result.error.kind !== "owner" || result.error.code !== "operation_conflict") break;
       }
       if (!result || !result.ok) {
-        fail(result ? errText(result.error) : "");
+        fail(result ? refusalWords(this.translate(), "config.set", result.error) : "");
         return;
       }
       if (!useEnv && key !== "") {
         const stored = await this.ops.credentialsSet(name, key);
         if (!stored.ok) {
-          fail(errText(stored.error));
+          fail(refusalWords(this.translate(), "credentials.write", stored.error));
           return;
         }
         usesStoredKey = true;
