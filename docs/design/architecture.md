@@ -984,7 +984,7 @@ explicit new dispatch, without losing the previous state if dispatch aborts.
 Owner-generation and view guards fence dispatch and publication; local Discard
 remains available for a settled attempt even if the owner changes. Draft and
 attempt text is pinned in the shared per-tab ledger without an admission limit.
-No persistent reload recovery or real-owner exactly-once guarantee is asserted.
+No reload recovery of a branch attempt (the reload copy of #650 holds composer text and plain sends only) or real-owner exactly-once guarantee is asserted.
 The existing B12 eight-row/serial-excerpt and bounded-family budgets do not change.
 
 ### Conversation Handoff (ADR-C1, Supported Final Projection)

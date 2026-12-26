@@ -15,6 +15,8 @@ import { definitionActionReason, transitionDefinitionAction } from "./definition
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../data/src/schedules";
 import type { MessageHeldBy, MessageProvenance, MessageSendArgs, ReceivedAsk } from "../../data/src/protocol";
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
+import { CopyMirror, type SessionCopy } from "../../data/src/session-copy";
+import { localCopyScope, localCopyValues, restoredEntry } from "./reload-copy";
 import { HistoryBodies, RetainedBodies, type BodyState } from "./history-bodies";
 import { bodyHydrates } from "./viewport-planner";
 export type { BodyState } from "./history-bodies";
@@ -124,6 +126,7 @@ export interface ReturnedSend {
   readonly thread: string;
   readonly operationId: string;
   readonly state: "returned";
+  readonly kind: OwnSend["kind"];
   readonly failure: SendFailure;
 }
 export type OwnSendEntry = OwnSend | ReturnedSend;
@@ -148,6 +151,8 @@ const COARSE_TICK_MS = 30_000;
 
 export interface AppModelOptions {
   scheduler: DesignScheduler;
+  /** The tab's reload copy of what the person typed (Studio #650); none: nothing survives a reload. */
+  copy?: SessionCopy | undefined;
   unreadPreferences?: UnreadPreferences;
   data: ShellboyData;
   pending?: PendingAdapter;
@@ -371,6 +376,9 @@ export class AppModel {
   private readonly shownSends: ReadonlySignal<readonly OwnSend[]> = computed(() => this.ownSends.value.filter(shownSend));
   /** The one own row that is not accepted, for the conversation identity. */
   private readonly ownSendHolds: RetainedMap<string, () => void>;
+  /** The tab's reload copy (#650), and the mirror that keeps the connected directory's copy equal to page memory. */
+  readonly sessionCopy: SessionCopy | undefined;
+  private readonly reloadCopy: CopyMirror | undefined;
   /** The receipt question in flight per connection and operation. */
   private readonly receiptQuestions = new Map<string, Promise<boolean>>();
   readonly threadOpenError = computed(() => this.selection.value.error);
@@ -453,6 +461,8 @@ export class AppModel {
     this.source = options.data;
     this.data = options.data;
     this.enrolledAnswers = options.enrolledAnswers;
+    this.sessionCopy = options.copy;
+    this.reloadCopy = options.copy && new CopyMirror(options.copy);
     this.shellActivity = new ShellActivity({ data: this.source, handle: this.handle, route: this.route,
       connection: () => this.connection, accepted: () => this.longReader.value?.acceptedView.current.rows ?? [],
       running: () => this.work.value.running, holds: () => {
@@ -637,6 +647,13 @@ export class AppModel {
     this.observeOwnHolds();
     this.observeOwnSendCancellation();
     this.observeReceivedAsks();
+    const mirror = this.reloadCopy;
+    // The copy follows page memory; it writes only once this page bound a data directory and read its copy (#650).
+    if (mirror) this.disposers.push(effect(() => {
+      const directory = this.source.ownerDataDir.value;
+      const values = localCopyValues(this.pageDrafts.all(), this.ownSends.value, this.pending.drafts?.value);
+      untracked(() => mirror.sync(directory === undefined ? undefined : localCopyScope(directory), values));
+    }));
     let ownerConnection: number | undefined;
     this.disposers.push(effect(() => {
       this.source.owner.value; // Redraw held actions on disconnect as well as on connect.
@@ -961,6 +978,8 @@ export class AppModel {
   }
 
   dispose(): void {
+    // A page that ends is not the person clearing what they typed: its copy stays for the next page (#650).
+    this.reloadCopy?.suspend();
     this.releaseOwnSends();
     this.config.leave();
     this.emptyPanelReads.close();
@@ -1394,14 +1413,42 @@ export class AppModel {
    * goes. A new instance of the same directory keeps the drafts; an open send ends only by what Core saved, so the hook
    * offers each unconfirmed send to the one receipt path.
    */
+  /**
+   * Reads the reload copy of the connected data directory into page memory, once per activation of that directory
+   * (#650). Nothing was typed in this activation yet: this runs in the step that binds the page's memory to it. The
+   * admission of a typed entry applies: the retained budget of a send, the bound of the Inbox drafts.
+   */
+  private restoreCopy(): void {
+    const directory = this.source.ownerDataDir.peek();
+    if (!this.reloadCopy || directory === undefined) return;
+    const entries = this.reloadCopy.activate(localCopyScope(directory));
+    batch(() => {
+      for (const [target, value] of entries) {
+        const entry = restoredEntry(target, value);
+        if (entry?.kind === "question") this.pending.editDraft?.(entry.question, entry.draft);
+        if (entry?.kind !== "thread") continue;
+        if (entry.text) this.pageDrafts.text({ thread: entry.thread }, entry.text);
+        const send = entry.send;
+        if (!send || this.ownSends.peek().some(row => row.thread === send.thread || row.operationId === send.operationId)) continue;
+        const release = this.ownSendHolds.pin(send.operationId);
+        if (!this.ownSendHolds.set(send.operationId, release, ownSendCharge(send.thread, send.state === "returned" ? { failure: send.failure } : { text: send.text }))) {
+          release();
+          continue;
+        }
+        this.ownSends.value = [...this.ownSends.peek(), send];
+      }
+    });
+  }
+
   private draftsOverConnection(identity: "first" | "replaced" | "moved" | undefined): void {
     if (identity === "moved") {
       this.pageDrafts.reset();
       this.releaseOwnSends();
       this.ownSends.value = [];
-      return;
     }
     if (identity === "replaced") this.pageDrafts.rebind();
+    // The page's memory is bound to a data directory here, so its reload copy is read here, once (#650).
+    if (identity === "first" || identity === "moved") this.restoreCopy();
     if (this.source.owner.peek().state !== "connected") return;
     for (const row of this.ownSends.peek()) if (row.state === "unconfirmed") void this.checkSendReceipt(row);
   }
@@ -1426,7 +1473,7 @@ export class AppModel {
 
   /** The text went back: the record becomes its diagnosis, and its charge becomes the diagnosis's (#618). */
   private returnSend(record: OwnSend, failure: SendFailure): void {
-    const returned: ReturnedSend = { thread: record.thread, operationId: record.operationId, state: "returned", failure };
+    const returned: ReturnedSend = { thread: record.thread, operationId: record.operationId, state: "returned", kind: record.kind, failure };
     const release = this.ownSendHolds.peek(record.operationId);
     // A diagnosis the page's retained budget cannot hold ends with the send; its text is already in the draft.
     if (!release || !this.ownSendHolds.set(record.operationId, release, ownSendCharge(record.thread, { failure }))) this.endSend(record);
