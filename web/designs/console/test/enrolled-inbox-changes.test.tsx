@@ -13,7 +13,7 @@ import { signalArrival } from "../../../test-support/signal-arrival";
 import { WatchClock, watchBaseline, watchReady } from "../../../test-support/enrolled-watch";
 import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
-import { EnrolledInbox } from "../screens/EnrolledInbox";
+import { EnrolledInboxFixture } from "./fixtures/enrolled-inbox-view";
 
 /** The state mark in the group heading, by its name (Studio 608). */
 const ownerMark = (host: HTMLElement) => host.querySelector(".owner-state [role=img]")?.getAttribute("aria-label") ?? undefined;
@@ -56,7 +56,7 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
   const published = signalArrival(() => answers.state.value?.items.some(row => row.message_id === "question") ? true : undefined);
   try {
     const t = translator("en");
-    await act(async () => { render(<EnrolledInbox answers={answers} owners={owners} lang="en" t={t} />, host); });
+    await act(async () => { render(<EnrolledInboxFixture answers={answers} owners={owners} t={t} />, host); });
     const label = `Inbox on ${new URL(endpoint).host}`;
     // The band is named by its visible text; aria-expanded carries the state (Studio 559).
     const toggle = () => [...host.querySelectorAll("button")].find(button => {
@@ -86,7 +86,7 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
     const editor = () => [...host.querySelectorAll("textarea")].find(field =>
       [...(field.labels ?? [])].some(label => label.textContent === "Answer to remote.example"));
     const pickQuestion = [...host.querySelectorAll("button")].find(button =>
-      /^remote\.example\s*Question from remote$/.test(buttonAccessibleName(button)));
+      buttonAccessibleName(button).startsWith(t("inbox.titleUnavailable")) && buttonAccessibleName(button).endsWith("Question from remote"));
     await act(async () => { pickQuestion!.click(); });
     expect(editor()).toBeDefined();
     await act(async () => {
@@ -119,7 +119,7 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
     expect(ownerMark(host)).not.toBe("Unavailable");
     const warmedQuestion = { ...retained, message_id: "warm-question", excerpt: "Accepted after reopening" };
     const warmedButton = () => [...host.querySelectorAll("button")].find(button =>
-      buttonAccessibleName(button).replace(/^remote\.example\s*/, "") === warmedQuestion.excerpt);
+      buttonAccessibleName(button).endsWith(warmedQuestion.excerpt));
     const warmed = domPublication(host, () => host.textContent?.includes(warmedQuestion.excerpt) === true);
     try {
       await act(async () => { (await warmQuestions.arrival).release(reply([warmedQuestion])); });
@@ -205,15 +205,15 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
     return `${label}, ${t("org.bandCountMinimum", { value: questions })}`;
   };
   try {
-    await act(async () => { render(<EnrolledInbox answers={answers} owners={owners} lang="en" t={t} />, host); });
-    const ownerName = new URL(endpoint).host;
+    await act(async () => { render(<EnrolledInboxFixture answers={answers} owners={owners} t={t} />, host); });
+    const absentTitle = t("inbox.titleUnavailable");
     for (const [cursor, page] of pages) {
-      const trigger = button(cursor === undefined ? label : "Show more");
+      const trigger = button(cursor === undefined ? label : "Show more questions");
       expect(trigger).toBeDefined();
       const publication = domPublication(host, () => [...host.querySelectorAll("button")]
         .some(row => {
           const name = buttonAccessibleName(row);
-          return name.startsWith(ownerName) && name.slice(ownerName.length).trim() === page.witness;
+          return name.startsWith(absentTitle) && name.slice(absentTitle.length).trim() === page.witness;
         }));
       try {
         await act(async () => { trigger!.click(); });
@@ -223,7 +223,7 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
       } finally { publication.dispose(); }
     }
     expect(button(lowerBoundName(HUMAN_RETAINED))).toBeDefined();
-    expect(button("Show more")).toBeUndefined();
+    expect(button("Show more questions")).toBeUndefined();
   } finally {
     await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); });
     host.remove();
@@ -260,7 +260,7 @@ it("withdraws the retained Inbox count when the enrolled owner changes while fol
   const count = t("sidebar.ownQuestions", { n: "1" });
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === name);
   try {
-    await act(async () => { render(<EnrolledInbox answers={answers} owners={owners} lang="en" t={t} />, host); });
+    await act(async () => { render(<EnrolledInboxFixture answers={answers} owners={owners} t={t} />, host); });
     const publication = domPublication(host, () => button(`${collapse}, ${count}`)?.getAttribute("aria-expanded") === "true");
     try {
       await act(async () => { button(expand(endpoint))!.click(); });
@@ -334,7 +334,7 @@ async function namedEnrolledOwner(seed: readonly Record<string, unknown>[], budg
   const named = (extra: object) => ({ grant, instance, epoch, gap: false, facts: [], ...extra });
   /** Open the section, accept the first page and join it on the named wait. */
   const open = async () => {
-    await act(async () => { render(<EnrolledInbox answers={answers} owners={owners} lang="en" t={t} />, host); });
+    await act(async () => { render(<EnrolledInboxFixture answers={answers} owners={owners} t={t} />, host); });
     const visible = signalArrival(() => answers.state.value?.items.length ? true : undefined);
     try {
       await act(async () => { button(label)!.click(); });
@@ -380,12 +380,12 @@ it("admits a newer enrolled ask into a capped cut without changing its continuat
     for (let count = HUMAN_PAGE_LIMIT; count < HUMAN_RETAINED; count += HUMAN_PAGE_LIMIT) {
       const loaded = signalArrival(() => owner.answers.state.value?.items.some(item => item.message_id === `seed-${count}`) ? true : undefined);
       try {
-        await act(async () => { button("Show more")!.click(); });
+        await act(async () => { button("Show more questions")!.click(); });
         await loaded.promise;
       } finally { loaded.dispose(); }
     }
     expect(button(lowerBound(HUMAN_RETAINED))).toBeDefined();
-    expect(button("Show more")).toBeUndefined();
+    expect(button("Show more questions")).toBeUndefined();
     const reads = owner.reads();
     // Newest key: it belongs past the unread continuation, yet the mounted cut admits it.
     const asked = { ...namedQuestion(999), message_id: "named-new", excerpt: "Newest committed question", order_key: ["2026-12-14T00:00:00Z", "receipt-new"] };
@@ -396,7 +396,7 @@ it("admits a newer enrolled ask into a capped cut without changing its continuat
       await publication.promise;
     } finally { publication.dispose(); }
     expect(button(lowerBound(HUMAN_RETAINED + 1))).toBeDefined();
-    expect(button("Show more")).toBeUndefined();
+    expect(button("Show more questions")).toBeUndefined();
     expect(owner.host.textContent).toContain("Prior question 0");
     expect(owner.host.textContent).toContain(`Prior question ${HUMAN_RETAINED - 1}`);
     expect(owner.reads()).toBe(reads);
