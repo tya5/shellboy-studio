@@ -142,35 +142,37 @@ it.each([true, false])("keeps both original settlements visible when the first s
   } finally { dispose(); }
 });
 
-it("keeps an expired Clear confirmation until its own Close, even when the replacement menu is usable", async () => {
-  const { t, tr, host, button, click, contains, replace, dispose } = await mount();
+it("keeps an expired Clear confirmation sheet until its own close, and a new one sends (Studio 660)", async () => {
+  const { t, tr, host, button, click, replace, dispose } = await mount();
   const menu = () => button(tr("config.connectionActions", { name: "shared" }));
+  const sheet = () => host.querySelector<HTMLDialogElement>('dialog[open][role="alertdialog"]');
+  const confirm = () => sheet()!.querySelector<HTMLButtonElement>(".work-sheet-confirmation")!;
   try {
     click(menu());
     click(button(tr("config.clearKey")));
-    expect(button(tr("config.confirmClear"))).toBeDefined();
+    expect(confirm().hidden).toBe(false);
+    expect(buttonAccessibleName(confirm())).toBe(tr("config.clearKey"));
+    expect(sheet()!.textContent).toContain(tr("sheet.clearKey.effect"));
     const held = await replace();
     const baseUrl = () => host.querySelector<HTMLInputElement>(`input[aria-label="${tr("config.conn.base_url")}"]`);
     const expired = domPublication(host, () => host.textContent!.includes(tr("config.targetExpired")) && !!baseUrl() && !baseUrl()!.disabled);
     t.ok(held.id, facts("B"));
     await expired.promise;
-    click(menu());
-    click(button(tr("config.removeConnection")));
-    expect(host.querySelector('[role="alertdialog"]')).toBeNull();
-    expect(host.textContent).toContain(`${tr("config.clearKey")}: shared`);
-    expect(host.textContent).toContain(tr("config.targetExpired"));
-    expect(button(tr("common.close"))).toBeDefined();
-    expect(t.calls("config.set")).toHaveLength(0);
+    expect(sheet()!.querySelector("[data-sheet-outcome]")!.textContent).toContain(tr("config.targetExpired"));
+    expect(confirm().hidden).toBe(true);
     expect(t.calls("credentials.clear")).toHaveLength(0);
-    if (menu().getAttribute("aria-expanded") === "true") click(menu());
-    click(button(tr("common.close")));
+    const x = sheet()!.querySelector<HTMLButtonElement>("[data-sheet-head] button")!;
+    x.focus();
+    click(x);
+    expect(sheet()).toBeNull();
+    // The sheet returns its focus to the opener once the close has committed.
+    await act(async () => { await Promise.resolve(); });
     expect(document.activeElement).toBe(menu());
     click(menu());
     click(button(tr("config.clearKey")));
-    expect(button(tr("config.confirmClear"))).toBeDefined();
-    expect(host.textContent).not.toContain(tr("config.targetExpired"));
+    expect(sheet()!.textContent).not.toContain(tr("config.targetExpired"));
     const request = t.request("credentials.clear", () => true);
-    click(button(tr("config.confirmClear")));
+    click(confirm());
     const call = await request;
     expect(call.selected_instance).toBe("i2");
     expect(call.args).toEqual({ connection: "shared", expected_hash: "B" });
@@ -273,5 +275,27 @@ it.each([true, false])("renders the optional typed auth label in agent detail: %
       auth: "unknown", capabilities: { resume: false, cwd_change: true }, ...(labeled && { auth_label: authLabel }) });
     await ready.promise;
     expect(host.textContent!.includes(authLabel)).toBe(labeled);
+  } finally { dispose(); }
+});
+
+it("closes an inline header editor with one icon at the end of its row: the name row first, then the value row (Studio 660)", async () => {
+  const { tr, host, click, dispose } = await mount();
+  try {
+    act(() => { host.querySelector<HTMLElement>("details > summary")!.click(); });
+    const group = host.querySelector<HTMLElement>("[role=group][data-setting-id]")!;
+    click([...group.querySelectorAll<HTMLButtonElement>("button")].find(node => buttonAccessibleName(node) === tr("config.add"))!);
+    const rows = () => [...group.querySelectorAll<HTMLElement>(".close-row")];
+    const closes = () => [...group.querySelectorAll<HTMLButtonElement>("button")].filter(node => buttonAccessibleName(node) === tr("common.close"));
+    expect(rows()).toHaveLength(1);
+    expect(closes()).toHaveLength(1);
+    expect(rows()[0]!.lastElementChild!.contains(closes()[0]!)).toBe(true);
+    const name = rows()[0]!.querySelector("input")!;
+    act(() => { name.value = "X-Report"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(rows()).toHaveLength(2);
+    expect(closes()).toHaveLength(1);
+    expect(rows()[1]!.querySelector("input[type=password]")).not.toBeNull();
+    expect(rows()[1]!.lastElementChild!.contains(closes()[0]!)).toBe(true);
+    click(closes()[0]!);
+    expect(rows()).toHaveLength(0);
   } finally { dispose(); }
 });

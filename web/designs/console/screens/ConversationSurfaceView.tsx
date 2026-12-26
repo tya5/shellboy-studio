@@ -13,7 +13,7 @@ import { EmptyState } from "../system/components/EmptyState";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { ShellToggle } from "../system/components/ShellToggle";
 import { Message } from "../system/components/Message";
-import { WorkSheet } from "../system/components/WorkSheet";
+import { SheetParts, WorkSheet } from "../system/components/WorkSheet";
 import type { ShellStopTarget } from "./conversation-surface-state";
 
 import type { PanelPlacement } from "./app-frame-state";
@@ -47,10 +47,10 @@ export function PanelToggle({ t, opener }: { t: AppModel["t"]["value"]; opener: 
 
 type Reader = NonNullable<AppModel["longReader"]["value"]>;
 
-export function ConversationSurfaceView({ t, root, admitted: handleAdmitted, openError, pending, diagnostic, createThread, history, historyFallback, status, held, composer,
+export function ConversationSurfaceView({ t, language, root, admitted: handleAdmitted, openError, pending, diagnostic, createThread, history, historyFallback, status, held, composer,
   panel, panelView, panelCollapsed, panelBounds, resizePanel, sheetLabel, focusSheetClose,
   shellStop, closeShellStop, returnShellFocus, confirmShellStop }: {
-  t: AppModel["t"]["value"]; root?: Ref<HTMLDivElement>; admitted: boolean; openError?: string | undefined;
+  t: AppModel["t"]["value"]; language: string; root?: Ref<HTMLDivElement>; admitted: boolean; openError?: string | undefined;
   /** No Thread is chosen and the sidebar cannot answer its first one yet: the History's loading blocks, not the empty state (Studio issue 587). */
   pending?: boolean | undefined;
   diagnostic?: Reader["diagnostic"]["value"];
@@ -84,10 +84,11 @@ export function ConversationSurfaceView({ t, root, admitted: handleAdmitted, ope
     {panelView.kind === "sheet-open" ? <WorkSheet t={t} open title={sheetLabel ? `${t("panel.title")}: ${sheetLabel}` : t("panel.title")}
       close={{ focus: focusSheetClose ? "initial" : undefined }} onClose={panelView.close}
       getReturnFocusTarget={panelView.returnFocus}>{panel}</WorkSheet> : null}
-    {shellStop ? <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} title={t("action.shellStop")}
-      close={{ focus: "initial" }} describedBy="shell-stop-description" onClose={closeShellStop} getReturnFocusTarget={returnShellFocus}>
-      <div class="shell-stop-confirmation"><p id="shell-stop-description">{t("action.shellStopConfirmCommand", { command: shellStop.command })}</p>
-        <Button variant="stop" onClick={() => confirmShellStop(shellStop.executionId)}>{t("action.shellStop")}</Button></div>
+    {shellStop ? <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} title={t("sheet.title.stopShell")}
+      close={{ placement: "compact-footer", focus: "initial", cancel: { label: t("core.cancel") } }} describedBy="shell-stop-description" onClose={closeShellStop} getReturnFocusTarget={returnShellFocus}
+      confirmation={{ label: t("sheet.title.stopShell"), visible: true, activate: () => confirmShellStop(shellStop.executionId) }}>
+      <SheetParts t={t} language={language} title={t("sheet.title.stopShell")} effect={t("sheet.shell.effect")} effectId="shell-stop-description"
+        facts={[{ family: "property", id: "command", label: t("sheet.command"), value: { kind: "command", command: shellStop.command } }]} />
     </WorkSheet> : null}
   </>;
 }

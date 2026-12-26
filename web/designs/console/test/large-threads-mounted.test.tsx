@@ -36,7 +36,7 @@ function fixture(host: HTMLElement, options: { commands?: Partial<LargeThreadsVi
     startDelete: () => false, consult: async () => undefined, ...options.commands };
   const scope = {};
   const focusReturn = createCommittedFocusReturn();
-  const view = () => <LargeThreadsView t={t} snapshot={snapshot.value} focusReturn={focusReturn} onBack={noop} blocked={false} canConsult consultScope={scope}
+  const view = () => <LargeThreadsView t={t} language="en" snapshot={snapshot.value} focusReturn={focusReturn} onBack={noop} blocked={false} canConsult consultScope={scope}
     commands={actions} exportState={exportState.value} renderDelete={options.renderDelete ?? (() => null)} />;
   const paint = () => act(() => render(<OverlayHost>{view()}</OverlayHost>, host));
   const archivedRow = () => [...host.querySelectorAll<HTMLElement>('.list-row')].find(el => el.textContent?.includes("Duplicate") && el.textContent.includes(t("largeThreads.archived")));
@@ -85,14 +85,14 @@ it("separates export receipts and opens an independent Delete review", async () 
   try {
     view.paint();
     click(view.archivedRow()!.querySelector("button")!); click(view.rowAction("largeThreads.exportDelete"));
-    click(button(dialog(), "thread.trimExport"));
-    expect(button(dialog(), "largeThreads.reviewDelete")).toBeUndefined();
+    click(button(dialog(), "sheet.title.exportThread"));
+    expect(button(dialog(), "sheet.export.toDelete")).toBeUndefined();
     act(() => { view.exportState.value = "handedOff"; }); view.paint();
     expect(dialog().textContent).toContain(t("thread.trimExport.handedOff"));
     expect(dialog().getAttribute("role")).not.toBe("alertdialog");
     act(() => { view.exportState.value = "saved"; }); view.paint();
     expect(dialog().textContent).toContain(t("thread.trimExport.saved"));
-    click(button(dialog(), "largeThreads.reviewDelete"));
+    click(button(dialog(), "sheet.export.toDelete"));
     expect(dialog().textContent).toContain(t("sheet.title.deleteThreads"));
     expect(dialog().getAttribute("role")).toBe("alertdialog");
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); }
@@ -108,7 +108,7 @@ it.each(["sheet", "detail", "elsewhere with sheet", "elsewhere without sheet"] a
     click(view.archivedRow()!.querySelector("button")!);
     if (origin === "sheet" || origin === "elsewhere with sheet") click(view.rowAction("largeThreads.exportDelete"));
     const keepOutside = origin.startsWith("elsewhere");
-    const focused = keepOutside ? outside : origin === "sheet" ? button(dialog(), "thread.trimExport") : button(host, "largeThreads.backList");
+    const focused = keepOutside ? outside : origin === "sheet" ? button(dialog(), "sheet.title.exportThread") : button(host, "largeThreads.backList");
     focused.focus();
     expect(document.activeElement).toBe(focused);
     const handedOff = keepOutside ? undefined : new Promise<void>(resolve => host.addEventListener("focusin", event => {
@@ -205,7 +205,7 @@ it("renders Archive refusal and exact-row retirement from typed snapshot values"
     click(view.rowAction("action.archive"));
     expect(dialog()).not.toBeNull();
     expect(archive).not.toHaveBeenCalled();
-    click(button(dialog(), "action.archive"));
+    click(button(dialog(), "sheet.title.archiveThread"));
     expect(archive).toHaveBeenCalledExactlyOnceWith("one");
     view.update({ error: "Fixture storage refused" });
     view.paint();
@@ -238,7 +238,7 @@ it("opens the Trim sheet when Conversation consumes the real route handoff", asy
   const Route = () => {
     const route = model.route.value;
     return route.view === "conversation" ? <ThreadHeader
-      model={{ t: model.t, data: model.data, bandFeedback: model.bandFeedback, selectedId: model.selectedId, controls: model.controls, selectedRow: signal({ summary: summary(route.threadId!, { title: "Duplicate" }), status: undefined, category: undefined, attention: undefined, awaiting: undefined, depth: 0, childCount: 0, parentTitle: undefined }) }}
+      model={{ t: model.t, lang: model.lang, data: model.data, bandFeedback: model.bandFeedback, selectedId: model.selectedId, controls: model.controls, selectedRow: signal({ summary: summary(route.threadId!, { title: "Duplicate" }), status: undefined, category: undefined, attention: undefined, awaiting: undefined, depth: 0, childCount: 0, parentTitle: undefined }) }}
       trimModel={model} actions={model.threadActions.value} fallback={() => null} settings={false} onSettings={() => {}}
       onList={() => {}} listButtonRef={null} onDelete={() => {}} onEditTags={() => {}} onMove={() => {}} /> : null;
   };

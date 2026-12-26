@@ -65,6 +65,10 @@ it("replaces each connection's rows as it answers and shows the accepted ones at
   expect(rows()).toEqual(["third / t"]);
   await answers.get("second")!(["z", "a", "a"]);
   expect(rows()).toEqual(["second / z", "second / a", "third / t"]);
+  // The close is the icon at the inline end of the search row (Studio 660).
+  const searchRow = host.querySelector(".model-picker-search")!;
+  expect(searchRow.lastElementChild!.contains(button(host, t("model.close")))).toBe(true);
+  expect(button(host, t("model.close")).textContent?.trim()).toBe("");
   click(button(host, t("model.close")));
   click(trigger);
   expect(modelList).toHaveBeenCalledTimes(4);
@@ -234,7 +238,7 @@ it("uses the Core status watch and restarts the exact managed instance after con
   click(opener);
   expect(launcherAction).not.toHaveBeenCalled();
   expect(sheet(host).textContent).toContain("Live work");
-  expect(document.activeElement).toBe(button(sheet(host), t("common.close")));
+  expect(document.activeElement).toBe(button(sheet(host), t("core.cancel")));
   click(button(sheet(host), t("launcher.restart")));
   expect(launcherAction).toHaveBeenCalledExactlyOnceWith("restart", "core");
   expect(shutdown).not.toHaveBeenCalled();

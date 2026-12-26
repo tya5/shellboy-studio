@@ -5,6 +5,8 @@
 .model-picker-anchor .model-picker-effort{flex:none;font:var(--type-label);color:var(--muted)}
 .model-picker-anchor>.btn>.i{flex:none;color:var(--muted)}
 .model-picker{width:min(var(--size-details),calc(100vw - 2 * var(--space-24)));padding:var(--space-8);display:flex;flex-direction:column;gap:var(--space-8);background:var(--panel);border-radius:var(--radius)}
+.model-picker-search{flex:none;display:flex;align-items:center;gap:var(--space-8)}
+.model-picker-search>:first-child{flex:1;min-width:0}
 .model-picker-results{display:flex;flex-direction:column;gap:var(--space-8);flex:0 1 var(--size-details);min-block-size:calc(2 * var(--size-touch));overflow:auto}
 .model-picker-results>:not(.model-picker-list){flex:none}
 .model-picker-results>.model-picker-list + *{position:sticky;inset-block-end:0}

@@ -974,7 +974,7 @@ describe('right panel purpose',()=>{
    await interact(() => row()!.querySelector<HTMLButtonElement>(`button[aria-label="${f.model.t.value('action.shellMenu')}"]`)!.click());
    await interact(() => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === action)!.click());
    const stop = f.t.request('shell.stop', call => (call.args as { execution_id: string }).execution_id === shell.id);
-   await interact(() => [...document.body.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(button => button.textContent?.trim() === action)!.click());
+   await interact(() => document.body.querySelector<HTMLButtonElement>('[role="alertdialog"] .work-sheet-confirmation')!.click());
    const mutation = await stop;
    expect(mutation.args).toEqual({ execution_id: shell.id });
    await act(async () => f.t.ok(mutation.id, { accepted: true }));

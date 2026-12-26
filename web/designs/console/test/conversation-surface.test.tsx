@@ -40,7 +40,7 @@ beforeEach(() => { host = document.body.appendChild(document.createElement("div"
 afterEach(() => { render(null, host); host.remove(); });
 const noop = () => {};
 const noFocus = () => null;
-const baseSurface = { t, createThread: noop, panelCollapsed: false, panelView: { kind: "absent" } as const, focusSheetClose: false,
+const baseSurface = { t, language: "en", createThread: noop, panelCollapsed: false, panelView: { kind: "absent" } as const, focusSheetClose: false,
   closeShellStop: noop, returnShellFocus: noFocus, confirmShellStop: noop };
 
 it.each(["header", "band"] as const)("qualifies the %s sheet to the admitted Thread and restores its opener", placement => {
@@ -114,7 +114,7 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
     </>;
   }
   const headerModel: Parameters<typeof ThreadHeader>[0]["model"] = {
-    t: model.t, data: model.data, bandFeedback: signal(new BandFeedback(new ThreadActionScope())), selectedId: signal("lead"), controls: signal(threadControls({ threadId: "lead", summary: summary("lead", { title: "Lead" }), ownerId: undefined })),
+    t: model.t, lang: model.lang, data: model.data, bandFeedback: signal(new BandFeedback(new ThreadActionScope())), selectedId: signal("lead"), controls: signal(threadControls({ threadId: "lead", summary: summary("lead", { title: "Lead" }), ownerId: undefined })),
     selectedRow: signal({ summary: summary("lead", { title: "Lead" }), status: undefined, category: undefined, depth: 0, childCount: 0,
       parentTitle: undefined, attention: undefined, awaiting: undefined }),
   };

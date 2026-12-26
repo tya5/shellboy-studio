@@ -13,4 +13,4 @@ Styles are colocated in `system/components/SelectionBar/style.css`.
 
 Styles: style.css in this directory
 
-For sidebar selection (#209), Archive and Delete are ghost icon actions, Include descendants is a checked item in the shared row Menu, and Close is the `settings.close` Icon action (#640). Delete opens ThreadDeleteDialog. The trigger’s `data-row-menu-owner` scope provides keyboard Tab exit to the next toolbar control (WAI-ARIA APG menu-button pattern).
+For sidebar selection (#209), Archive and Delete are ghost icon actions, Include descendants is a checked item in the shared row Menu, and Close is the `settings.close` Icon action (#640), like every close in the product (#660). Delete opens ThreadDeleteDialog. The trigger’s `data-row-menu-owner` scope provides keyboard Tab exit to the next toolbar control (WAI-ARIA APG menu-button pattern).

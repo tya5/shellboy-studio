@@ -138,6 +138,9 @@
 .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--size-chart-column)),1fr));gap:var(--space-12)}
 .band{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-8)}
 .band.end{justify-content:flex-end}
+/* An inline editor and the icon that closes it: the editor fills the row, the close stands at its inline end (Studio 660). */
+.close-row{display:flex;align-items:center;gap:var(--space-8)}
+.close-row>:first-child{flex:1;min-width:0}
 .fieldrow{display:flex;flex-wrap:wrap;align-items:flex-end;gap:var(--space-12)}
 .steps-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:var(--space-12);font:var(--type-label)}
 .steps-list h4{margin:var(--space-12) 0 var(--space-4);font:var(--type-label);font-weight:600}

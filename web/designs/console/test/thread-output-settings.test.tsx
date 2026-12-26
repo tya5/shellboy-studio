@@ -44,7 +44,7 @@ it('routes readback to the existing editor and sends an explicit title reset onl
   const target = args as { thread_id?: string; title?: string };
   return target.thread_id === 'lead' && 'title' in target;
  });
- const rename = () => host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${copy('header.rename')}"]`);
+ const rename = () => host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${copy('sheet.rename.field')}"]`);
  try {
   await act(async () => { render(<App context={context}/>,host); r.model.setPanelTab('thread'); await settle(r.t,r.db); });
   for (const [field, fact] of [['title','Saved title'],['connection','proxy'],['model','fixture-model'],['effort','high']] as const) {
@@ -58,6 +58,9 @@ it('routes readback to the existing editor and sends an explicit title reset onl
   await act(async () => row('title').querySelector('button')!.click());
   const reset = [...host.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(b => b.textContent === copy('header.resetTitle'))!;
   expect(rename()?.value).toBe('Saved title');
+  // The Thread first; Cancel, Reset and Apply stand in the footer in that order (Studio 660).
+  expect(host.querySelector('dialog[open] [data-sheet-body] [data-sheet-part="facts"]')?.textContent).toContain('Saved title');
+  expect([...host.querySelectorAll<HTMLButtonElement>('dialog[open] [data-sheet-actions] button')].filter(b => !b.hidden).map(b => b.textContent)).toEqual([copy('core.cancel'), copy('header.resetTitle'), copy('sheet.apply')]);
   expect(titleWrites()).toHaveLength(0);
   act(() => reset.click());
   expect(titleWrites().map(call => call.args)).toEqual([{thread_id:'lead', title:''}]);

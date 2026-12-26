@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { SUBJECT_READY, subjectState } from "../../../ui-core/src/accepted-page";
 import { isImeKeydown, CAPABILITY_CONFIG, formatRoute, CONNECTION_FIELDS, CONNECTION_SECRETS, connectionWords, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConnectionAdmission, type ConnectionIntent, type ConnectionReceipt, type SettledReceipt, type MessageKey } from "../../../ui-core/src";
-import { Button } from "../system/components/Button";
+import { Button, IconButton } from "../system/components/Button";
 import { Section } from "../system/section/Section";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
@@ -13,7 +13,7 @@ import type { MenuEntry } from "../system/components/Menu";
 import { PageHeader } from "../system/components/PageHeader";
 import { Disclosure } from "../system/components/Disclosure";
 import { visibleFocusTarget } from "../system/focus";
-import { WorkSheet } from "../system/components/WorkSheet";
+import { SheetParts, WorkSheet } from "../system/components/WorkSheet";
 import { Rich } from "./Rich";
 import { ACTION_PENDING, type Control, HELD, READY, running } from "../system/connection-status";
 
@@ -96,8 +96,10 @@ function ConnectionSecretField({ model, intent, label, json, onClose }: { model:
   const settled = settledReceipt(model, receipt);
   useLayoutEffect(() => { if (expired) setRaw(""); }, [expired]);
   const submit = () => { if (raw && !expired) void config.submitConnectionAction(intent, { raw, kind: json ? "secret-json" : "secret" }, () => setRaw("")); };
-  return <>{!expired && <Field ariaLabel={label} type="password" autoComplete="new-password" placeholder={json ? t("config.enterJson") : t("config.newValue")} value={raw} disabled={admission !== "ready" || busy} onInput={e => { submittedByEnter.current = false; setRaw(e.currentTarget.value); }} onKeyDown={e => { if (!isImeKeydown(e) && e.key === "Enter") { submittedByEnter.current = true; submit(); } }} onBlur={() => { if (!submittedByEnter.current) submit(); submittedByEnter.current = false; }} />}
-    {expired ? <Notice tone="wait">{t("config.targetExpired")}</Notice> : settled ? <span role="status">{receiptLabel(model, settled)}</span> : null}{(expired || busy) && <Button variant="ghost" onClick={onClose}>{t("common.close")}</Button>}</>;
+  // The editor's close is the icon at the inline end of its row, in every phase (Studio 660).
+  return <><div class="close-row">{expired ? <Notice tone="wait">{t("config.targetExpired")}</Notice> : <Field ariaLabel={label} type="password" autoComplete="new-password" placeholder={json ? t("config.enterJson") : t("config.newValue")} value={raw} disabled={admission !== "ready" || busy} onInput={e => { submittedByEnter.current = false; setRaw(e.currentTarget.value); }} onKeyDown={e => { if (!isImeKeydown(e) && e.key === "Enter") { submittedByEnter.current = true; submit(); } }} onBlur={() => { if (!submittedByEnter.current) submit(); submittedByEnter.current = false; }} />}
+    <IconButton glyph="settings.close" label={t("common.close")} onClick={onClose} /></div>
+    {!expired && settled ? <span role="status">{receiptLabel(model, settled)}</span> : null}</>;
 }
 
 function HiddenControl({ model, path, label, json, t, name }: { model: AppModel; path: readonly string[]; label: string; json: boolean; t: T; name: string }) {
@@ -159,15 +161,18 @@ export function SecretEntries({ model, path, label, json }: { model: AppModel; p
   const expired = opening && config.connectionAdmission(opening.name, "edit", opening) === "expired";
   const intent = useRef<ConnectionIntent>();
   const close = () => { if (intent.current) config.closeConnectionAction(intent.current); setOpening(undefined); setName(""); };
+  const closeIcon = <IconButton glyph="settings.close" label={t("common.close")} onClick={close} />;
   return <div class="stack">{names.length === 0 ? <span class="muted">{t("config.noEntries")}</span> : null}{names.map(entryName => {
     const entry = [...path, entryName];
     if (isHiddenName(entryName)) return <div key={entryName}><code>{entryName}</code><div class="muted caption">{t("config.hiddenName")}</div></div>;
     return <HiddenControl key={entryName} model={model} path={entry} label={`${label}: ${entryName}`} json={json} t={t} name={entryName} />;
-  })}{opening ? <div class="stack">{expired ? <Notice tone="wait">{t("config.targetExpired")}</Notice> : <><Field ariaLabel={`${label}: ${t("config.addName")}`} placeholder={t("config.addName")} value={name} onInput={e => {
+  })}{opening ? <div class="stack">{expired ? <div class="close-row"><Notice tone="wait">{t("config.targetExpired")}</Notice>{closeIcon}</div> : <>
+    {/* One close: on the name row until the value row exists, then the value row's own (Studio 660). */}
+    <div class="close-row"><Field ariaLabel={`${label}: ${t("config.addName")}`} placeholder={t("config.addName")} value={name} onInput={e => {
     const next = e.currentTarget.value;
     intent.current = next.trim() && !names.includes(next.trim()) ? config.bindConnectionField(opening, [...path, next.trim()]) : undefined;
     setName(next);
-  }} />{intent.current && <ConnectionSecretField key={name.trim()} model={model} intent={intent.current} label={`${label}: ${t("config.newValue")}`} json={json} onClose={close} />}</>}<Button variant="ghost" onClick={close}>{t("common.close")}</Button></div> : <Button variant="ghost" {...admissionControl(t, availability)} reasonSlot onClick={() => {
+  }} />{intent.current ? null : closeIcon}</div>{intent.current && <ConnectionSecretField key={name.trim()} model={model} intent={intent.current} label={`${label}: ${t("config.newValue")}`} json={json} onClose={close} />}</>}</div> : <Button variant="ghost" {...admissionControl(t, availability)} reasonSlot onClick={() => {
     const next = config.openConnectionAction(path[1]!, "edit", path);
     if (next) { intent.current = undefined; setOpening(next); }
   }}>{t("config.add")}</Button>}</div>;
@@ -315,29 +320,25 @@ export function ConnectionActionSurface({ model, intent, opener, onClose, getSur
   const phase = model.config.confirmationPhase(intent);
   const receipt = intent.receipt.value;
   const admission = model.config.connectionAdmission(intent.name, intent.kind, intent);
-  const confirm = useRef<HTMLButtonElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
   const shown = useRef(true);
   useLayoutEffect(() => () => { shown.current = false; }, []);
   const retired = phase === "expired" || phase === "settled";
   const focusReturn = () => visibleFocusTarget(opener) ?? getSurvivingFocusTarget();
   const close = () => { model.config.closeConnectionAction(intent); onClose(); };
-  useLayoutEffect(() => { if (clear) confirm.current?.focus(); }, [intent]);
-  useLayoutEffect(() => {
-    if (retired && document.activeElement === confirm.current) closeButton.current?.focus();
-  }, [retired]);
   const actionControl = admissionControl(t, phase === "open" ? admission : "busy");
-  const submit = () => void model.config.submitConnectionAction(intent);
-  const action = clear ? <Button buttonRef={confirm} hidden={retired} variant="ghost" {...actionControl} reasonSlot onClick={submit}>{t("config.confirmClear")}</Button>
-    : <Button buttonRef={confirm} hidden={retired} variant="stop-confirm" {...actionControl} reasonSlot onClick={submit}>{t("config.removeConnection")}</Button>;
   // A settling receipt keeps the standing words until its outcome replaces them (Studio issue 629).
   const settled = settledReceipt(model, receipt);
   const outcome = settled && (phase !== "expired" || settled.outcome !== "notSent" && settled.outcome !== "expired") ? settled : undefined;
   const feedback = <Notice tone={phase === "expired" ? "wait" : outcome?.outcome === "rejected" || outcome?.outcome === "unconfirmed" ? "bad" : undefined}>
     {phase === "expired" && t("config.targetExpired")}
     {outcome ? receiptLabel(model, outcome)
-      : phase !== "expired" ? t(clear ? "config.clearKeyWarning" : "config.removeConnectionBody", { name: intent.name }) : null}
+      : phase !== "expired" ? t("config.removeConnectionBody", { name: intent.name }) : null}
   </Notice>;
+  const cancel = retired ? undefined : { label: t("core.cancel"), state: phase === "open" ? undefined : running(t(ACTION_PENDING)) };
+  const confirmation = (label: string, activate: () => void) => ({ label, visible: !retired, state: actionControl.reason ? HELD : actionControl.state, activate });
+  // A cleared key shows in the connection's API key row; the sheet closes on it (Studio 660).
+  const cleared = clear && outcome?.outcome === "confirmed";
+  useLayoutEffect(() => { if (cleared) close(); }, [cleared]);
   // Closing the sheet does not stop a sent removal: a failure that arrives once the sheet is gone goes to the band in the
   // sheet's own words (Studio 635). The claim at press supersedes older results there.
   const removeConnection = () => {
@@ -349,13 +350,17 @@ export function ConnectionActionSurface({ model, intent, opener, onClose, getSur
       claim.settle(`${title}: ${receiptLabel(model, settled)}`);
     });
   };
-  if (clear) return <div role="region" aria-label={`${t("config.clearKey")}: ${intent.name}`} class="stack">
-    <strong>{t("config.clearKey")}: {intent.name}</strong>{feedback}{action}
-    <Button buttonRef={closeButton} variant="ghost" onClick={() => { focusReturn()?.focus(); close(); }}>{t("common.close")}</Button>
-  </div>;
+  // Clearing the saved key is the shared confirmation sheet (Studio 660); its failure stands above the footer.
+  if (clear) return <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} committedReturn title={t("config.clearKey")}
+    close={{ placement: "compact-footer", focus: "initial", cancel }} onClose={close} getReturnFocusTarget={focusReturn}
+    confirmation={confirmation(t("config.clearKey"), () => void model.config.submitConnectionAction(intent))}
+    outcome={phase === "expired" ? { kind: "refused", message: t("config.targetExpired") } : outcome && outcome.outcome !== "confirmed" ? { kind: "refused", message: receiptLabel(model, outcome) } : undefined}>
+    <SheetParts t={t} language={model.lang.value} title={t("config.clearKey")} effect={t("sheet.clearKey.effect")}
+      facts={[{ family: "property", id: "connection", label: t("sheet.connection"), value: { kind: "scope", name: intent.name } }]} />
+  </WorkSheet>;
   return <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} committedReturn
-    close={{ placement: "compact-footer", focus: "initial", cancel: retired ? undefined : { label: t("core.cancel"), state: phase === "open" ? undefined : running(t(ACTION_PENDING)) } }}
-    title={t(receipt?.state === "unconfirmed" ? "config.connectionRemovalUnconfirmed" : receipt?.state === "rejected" ? "config.connectionNotRemoved" : "config.confirmRemoveConnection", { name: intent.name })} onClose={close} getReturnFocusTarget={focusReturn} confirmation={{ label: t("config.removeConnection"), visible: !retired, state: actionControl.reason ? HELD : actionControl.state, activate: removeConnection }}>
+    close={{ placement: "compact-footer", focus: "initial", cancel }}
+    title={t(receipt?.state === "unconfirmed" ? "config.connectionRemovalUnconfirmed" : receipt?.state === "rejected" ? "config.connectionNotRemoved" : "config.confirmRemoveConnection", { name: intent.name })} onClose={close} getReturnFocusTarget={focusReturn} confirmation={confirmation(t("config.removeConnection"), removeConnection)}>
     {feedback}
   </WorkSheet>;
 }

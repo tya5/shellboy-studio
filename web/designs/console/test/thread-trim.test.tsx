@@ -50,7 +50,7 @@ it.each([true, false])("retiring the confirmation respects focus ownership: %s",
 const t = translator("en");
 const docs = { name: "Notes", path: "/project/notes", readOnly: false };
 
-it("the Extract option opens the extraction, says it is expanded, and takes the focus back when it closes (Studio 640)", async () => {
+it("the Extract option opens and closes the extraction, says it is expanded, and the extraction has no close of its own (Studio 640, 660)", async () => {
   const host = document.body.appendChild(document.createElement("div"));
   function Sheet() {
     const [open, setOpen] = useState(false);
@@ -58,7 +58,7 @@ it("the Extract option opens the extraction, says it is expanded, and takes the 
     return <OverlayHost><WorkSheet t={t} open title="Trim" close={{ placement: "compact-footer", focus: "initial", cancel: { label: "Cancel" } }}
       onClose={() => {}} getReturnFocusTarget={() => null}>
       <button ref={opener} aria-expanded={open} onClick={() => setOpen(!open)}>{t("sheet.trim.extractAction")}</button>
-      <TrimExtractionDisclosure t={t} open={open} setOpen={setOpen} opener={() => opener.current} rows={[docs]} qualified={[docs]} onAsk={() => {}} />
+      <TrimExtractionDisclosure t={t} open={open} opener={() => opener.current} rows={[docs]} qualified={[docs]} onAsk={() => {}} />
     </WorkSheet></OverlayHost>;
   }
   const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(b => buttonAccessibleName(b) === label)!;
@@ -69,9 +69,9 @@ it("the Extract option opens the extraction, says it is expanded, and takes the 
     await act(async () => opener.click());
     expect(opener.getAttribute("aria-expanded")).toBe("true");
     expect(document.activeElement).toBe(document.querySelector('dialog[open] select'));
-    const close = [...document.querySelectorAll<HTMLButtonElement>('dialog[open] [data-sheet-body] button')].find(b => buttonAccessibleName(b) === t("common.close"))!;
-    close.focus();
-    await act(async () => close.click());
+    expect([...document.querySelectorAll<HTMLButtonElement>('dialog[open] [data-sheet-body] button')].map(buttonAccessibleName)).not.toContain(t("common.close"));
+    opener.focus();
+    await act(async () => opener.click());
     expect(document.querySelector('dialog[open] select')).toBeNull();
     expect(opener.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(opener);
@@ -88,7 +88,7 @@ it.each(["stale", "queued", "other"] as const)("the Trim sheet hands off its ret
   const paint = (state: TrimReviewState) => act(async () => render(<OverlayHost>
     <ThreadTrimSheet thread={{ id: "thread", title: "Thread" }} t={t} state={state} exportView={{ available: true }} confirmation={{ kind: "hidden" }}
       extracting onClose={() => {}} getReturnFocusTarget={() => null} onPreview={() => {}} onConfirm={() => {}} onExport={() => {}} onExtractToggle={() => {}}
-      extraction={<TrimExtractionDisclosure t={t} open setOpen={() => {}} opener={() => null} rows={[docs]} qualified={[docs]} onAsk={() => {}} />} />
+      extraction={<TrimExtractionDisclosure t={t} open opener={() => null} rows={[docs]} qualified={[docs]} onAsk={() => {}} />} />
   </OverlayHost>, host));
   const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(b => buttonAccessibleName(b) === label)!;
   try {

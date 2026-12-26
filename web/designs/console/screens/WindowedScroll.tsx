@@ -429,7 +429,7 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
         tellWindow(b, start, planner.following, previous);
       })}
     >
-      {win.pathChanged.value ? <Notice tone="wait" actions={<Button variant="ghost" onClick={() => { win.pathChanged.value = false; }}>{t("common.close")}</Button>}>{t("convo.pathChanged")}</Notice> : null}
+      {win.pathChanged.value ? <Notice tone="wait" actions={<IconButton glyph="settings.close" label={t("common.close")} onClick={() => { win.pathChanged.value = false; }} />}>{t("convo.pathChanged")}</Notice> : null}
       {error !== undefined ? (
         <Notice tone="bad" actions={<Button variant="retry" onClick={() => win.retry()}>{t("convo.retryLoad")}</Button>}>
           {t("convo.loadError", { message: error })}

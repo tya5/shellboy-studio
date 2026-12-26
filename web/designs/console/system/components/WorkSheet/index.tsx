@@ -173,6 +173,12 @@ function WorkSheetDialog({ t, outcome, open, title, close, onClose, children, ro
   </dialog>;
 }
 
+/** A Thread as a sheet fact (Studio 640, 660): its name at the start, its short ID in code at the end. Every sheet uses this one row. */
+export function threadFact(title: string | undefined, threadId: string): PropertyRowSpec {
+  const short = threadId.slice(0, 8);
+  return { family: "property", id: `thread:${threadId}`, label: title || short, value: { kind: "command", command: short } };
+}
+
 /** One numbered step; its command, if any, stands in one boxed row with copy at the end. */
 export type SheetStep = { readonly id: string; readonly text: string; readonly command?: { readonly text: string; readonly copyLabel: string; readonly copiedLabel: string } };
 

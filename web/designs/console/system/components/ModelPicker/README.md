@@ -7,6 +7,7 @@
 
 The Conversation composer chip shows owner-confirmed connection, model and effort.
 Focus model search when the chooser opens and return focus to the trigger on Escape.
+The Settings chooser closes with the `settings.close` icon at the inline end of its search row (`close`, Studio 660), never a word under the list.
 Use the existing shared popover for dismissal and the shared searchable
 ConnectionModelList. ModelPicker (ui-core) keeps the last accepted
 list per connection across openings, for the same Core instance and `definition_id`

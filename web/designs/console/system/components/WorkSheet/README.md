@@ -43,7 +43,7 @@ its `reason` (while it is not running) stands at the start of the footer row (ab
 under 900px) and is the action's described reason, the action being unavailable by it; while it runs the reason
 goes and the action is `running`, with no line coming and going under the action row (#629). It is
 `stop-confirm` unless the act is a plain go-ahead (`variant: "primary"`, App launch's Open), and it is either
-`activate` or the native submit of a `form`. `footerActions` holds other main actions. Cancel is the focus target
+`activate` or the native submit of a `form`. `footerActions` holds other main actions (Rename's Use automatic title). Every sheet with a main action has it here, never in the body (#660): Restart, Shell stop, Archive, Export (its action changes with the phase: export, then Go to deletion, the export's result standing above the footer), Rename and Tags (their fields stay in the body), clearing a saved key. Cancel is the focus target
 when `close.focus` requests it. The footer stands outside the scrolling body with the same end in every sheet.
 With no action left (no Cancel, no visible action) the footer goes, in every layout, and the icon closes the
 sheet; a failure keeps Cancel. Only the Picker layout has a `footerNote` (its choice).
@@ -69,8 +69,7 @@ action sent from an earlier sheet still runs, a newer sheet's action is `unavail
 
 The `close` control describes the placement, the focus and the footer Cancel.
 Use `compact-footer` when confirmation and refusal share the compact title,
-body and footer spacing. Pass the destructive action as `footerActions` only
-while it can be confirmed. Use `focus: { transition }` to refocus Cancel on a change of interaction phase
+body and footer spacing. Pass the main action as `confirmation`, `visible` while it can be confirmed. Use `focus: { transition }` to refocus Cancel on a change of interaction phase
 without reopening the modal or depending on its label. Without `close.focus`, the body's first tab stop
 (`tabStops`: never a hidden or retired control) takes the focus, and the icon only when the body has none;
 focus the body already holds stays.
@@ -100,7 +99,7 @@ A caller may pass a dialog-scoped `onKeyDown` with the matching `keyShortcuts` a
 For the Trim alert dialog, the shared confirmation control holds its node and focus while the action is pending. When the accepted preview retires, it hands focus to Cancel before hiding only if the confirmation control still owns focus.
 
 The extraction disclosure is opened and closed by the Extract option, which stays in place (`expanded`); focus moves
-to the Docs picker only when the option owns focus, and back to the option when the disclosure's Close owned it. When dispatch or an external change retires the preview, the sheet moves owned focus from anywhere in the extraction disclosure to Cancel before hiding the region. Focus elsewhere stays put. A retained Docs row cannot authorize dispatch; the qualified catalogue must still contain the chosen writable name and path.
+to the Docs picker only when the option owns focus. The disclosure has no close of its own (#660). When dispatch or an external change retires the preview, the sheet moves owned focus from anywhere in the extraction disclosure to Cancel before hiding the region. Focus elsewhere stays put. A retained Docs row cannot authorize dispatch; the qualified catalogue must still contain the chosen writable name and path.
 
 In the Thread Trim sheet (#379), keep **Export to a file first** as a secondary action beside the accepted preview. It does not schedule Trim or Delete. Keep the action in a retiring region so loss of the preview hands off only focus it owned. Show Saved only after a chosen browser writable closes; ordinary download confirms only browser handoff, not its destination. See the [approved #379 design](https://github.com/tya5/shellboy-studio/issues/379) and the [Storage alternatives pattern](https://support.apple.com/en-us/108429).
 The export disclosure explains the retained-history and import limits before activation. Trim confirmation remains independent, and the review owner blocks it during an active export. Browser handoff uses the shared file-link attachment path and does not assert a completed download.
@@ -111,7 +110,7 @@ Image viewer placement (#522): when the sheet body directly contains the viewer 
 
 Sheet parts (#640, #655): the inside of a sheet is `SheetParts`, typed parts in one order, each only
 if it has content: choice (single-choice rows), facts (Property rows, each fact in its own row; a
-Thread is its name and its short ID), what happens (one paragraph, at most two sentences, breaking at
+Thread is its name and its short ID, the one `threadFact` row every sheet uses), what happens (one paragraph, at most two sentences, breaking at
 phrases; a sentence that cannot be undone says so), options (described rows with a trailing action at
 one x), steps (numbered, a command in one boxed row with copy). The outcome and the footer belong to
 WorkSheet. A sheet's title says the act; its first fact says on what. A screen passes no free

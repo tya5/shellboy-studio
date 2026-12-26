@@ -953,7 +953,7 @@ it('settles the mounted tag session while hidden and ignores late results after 
   }); await act(async () => {
     [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(el => el.textContent === 'Edit tags…')!.click();
   }); };
-  const apply = () => button('Apply to this Thread');
+  const apply = () => button('Apply');
   const close = async () => { await act(async () => button('Close').click()); };
   const finish = async (tag: string) => {
     const call = f.t.calls('thread.tag').at(-1)!;
@@ -1885,18 +1885,18 @@ it.each(["closed", "reopened"] as const)("closes the rename sheet while its save
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
     act(() => f.model.setPanelTab("thread"));
     await act(async () => { host.querySelector<HTMLButtonElement>('[data-setting-id="thread.title"] button')!.click(); await flush(); });
-    const field = host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${t("header.rename")}"]`)!;
+    const field = host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${t("sheet.rename.field")}"]`)!;
     await act(async () => { field.value = "Renamed lead"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { field.form!.requestSubmit(); await flush(); });
     const write = f.t.calls("thread.set").at(-1)!;
     expect(write.args).toMatchObject({ thread_id: "lead", title: "Renamed lead" });
     const close = [...host.querySelectorAll<HTMLButtonElement>("dialog[open] button")].find(b => b.getAttribute("aria-label") === t("common.close"))!;
     await act(async () => { close.click(); await flush(); });
-    expect(host.querySelector(`dialog[open] input[aria-label="${t("header.rename")}"]`)).toBeNull();
+    expect(host.querySelector(`dialog[open] input[aria-label="${t("sheet.rename.field")}"]`)).toBeNull();
     if (after === "reopened") await act(async () => { host.querySelector<HTMLButtonElement>('[data-setting-id="thread.title"] button')!.click(); await flush(); });
     await act(async () => { f.t.ownerError(write.id, "conflict", "Title changed elsewhere"); await flush(); });
     expect(host.querySelector("footer.status [data-band-notice]")?.textContent).toContain(t("action.failed", { action: t("header.rename"), message: "Title changed elsewhere" }));
-    const reopened = host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${t("header.rename")}"]`);
+    const reopened = host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${t("sheet.rename.field")}"]`);
     expect(reopened === null).toBe(after === "closed");
     if (reopened) {
       expect(reopened.disabled).toBe(false);
@@ -1923,7 +1923,7 @@ it.each(["rename", "move", "rail", "target", "moved focus"] as const)("keeps the
     if (intent === "rename") {
       const rename = () => host.querySelector<HTMLButtonElement>('[data-setting-id="thread.title"] button');
       act(() => f.model.setPanelTab("thread"));
-      const field = () => host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${t("header.rename")}"]`);
+      const field = () => host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${t("sheet.rename.field")}"]`);
       await click(rename());
       const oldField = field()!;
       await act(async () => { oldField.value = "unsaved lead"; oldField.dispatchEvent(new Event("input", { bubbles: true })); });

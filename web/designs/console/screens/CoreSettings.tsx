@@ -14,7 +14,7 @@ import { Section } from "../system/section/Section";
 import type { ListRowSpec, PropertyRowSpec } from "../system/section/spec";
 import { StatusMark } from "../system/components/StatusMark";
 import { visibleFocusTarget } from "../system/focus";
-import { WorkSheet } from "../system/components/WorkSheet";
+import { SheetParts, WorkSheet } from "../system/components/WorkSheet";
 
 import { coreWorkState, transitionCoreSettings, type CoreSettingsEvent, type CoreSettingsIntent, type CoreSettingsState } from "./core-settings-state";
 import { protocolRefusalText } from "./StartupTroubleshooting";
@@ -132,11 +132,11 @@ export function CoreSettingsView({ view, heading, exitOpener, opener, returnExit
     {managed ? <Button variant="primary" {...restart} reasonSlot buttonRef={opener} onClick={() => onIntent({ type: "restart" })}><Icon role="action.retry" size="small" /><span data-icon-label="">{t("launcher.restart")}</span></Button> : null}
     {canStop && !refused ? <Button variant="warn" state={busy ? running(t("core.actionPending")) : undefined} onClick={() => onIntent({ type: "stop" })}>{t("core.stop")}</Button> : null}
     {desktop && quit ? <Button variant="ghost" buttonRef={exitOpener} {...quitControl} state={quit.quitting ? UNAVAILABLE : quitControl.state} onClick={() => onIntent({ type: "askExit" })}>{t("launcher.exit")}</Button> : null}</>;
-  const workRows = (items: readonly WorkItem[], links: boolean): ListRowSpec[] => items.map(row => ({
+  const workRows = (items: readonly WorkItem[]): ListRowSpec[] => items.map(row => ({
     family: "list", id: coreWorkKey(row), title: row.thread_title || row.thread_id,
     mark: { kind: "icon", icon: row.kind === "shell" ? "work.execution" : "core.start" },
     line2: { left: { kind: "scope", name: t(row.kind === "shell" ? "core.shell" : "core.run") } },
-    target: links ? { kind: "link", href: formatRoute({ view: "conversation", threadId: row.thread_id }), navigate: () => onWork(row) } : { kind: "none" },
+    target: { kind: "link", href: formatRoute({ view: "conversation", threadId: row.thread_id }), navigate: () => onWork(row) },
   }));
   const properties: PropertyRowSpec[] = [];
   if (stageLabel) properties.push({ family: "property", id: "stage", label: t("core.stage"), value: { kind: "scope", name: stageLabel } });
@@ -167,17 +167,20 @@ export function CoreSettingsView({ view, heading, exitOpener, opener, returnExit
     </>}
     {allowed && instance && (work.shown || showWorkStatus) ? <>
       {error && <Notice tone="bad">{error}</Notice>}
-      <Section t={t} subject="core-work" spec={{ title: t("core.work"), rows: workRows(work.rows, true), state: work.state,
+      <Section t={t} subject="core-work" spec={{ title: t("core.work"), rows: workRows(work.rows), state: work.state,
       }} />
       {!error && work.partial && showWorkStatus && <p role="status">{t("core.partial")}</p>}
     </> : null}
     {desktop && quit && confirmExit ? <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} title={t("launcher.exit")} close={{ placement: "footer", focus: "initial", cancel: { label: t("core.cancel") } }} onClose={() => onIntent({ type: "cancelExit" })} getReturnFocusTarget={returnExitFocus} footerActions={<Button variant="warn" {...quitControl} onClick={() => onIntent({ type: "exit" })}>{t("launcher.exit")}</Button>}>
       <p>{t("launcher.exitScope")}</p>
     </WorkSheet> : null}
-    {restartStamp ? <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} title={t("launcher.restart")} close={{ focus: "initial" }} onClose={() => onIntent({ type: "cancelRestart" })} committedReturn getReturnFocusTarget={returnRestartFocus}>
-      <div>{t("core.interrupted")}</div><div>{t("core.rule")}</div>{work.rows.length ? <Section t={t} subject="core-work" spec={{ title: t("core.work"), rows: workRows(work.rows, false), state: SUBJECT_READY }} /> : null}
-      {work.partial ? <div>{t("core.partial")}</div> : null}
-      <Button variant="primary" {...confirmRestart} reasonSlot onClick={() => onIntent({ type: "confirmRestart" })}>{t("launcher.restart")}</Button>
+    {restartStamp ? <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} title={t("launcher.restart")} close={{ placement: "compact-footer", focus: "initial", cancel: { label: t("core.cancel") } }}
+      onClose={() => onIntent({ type: "cancelRestart" })} committedReturn getReturnFocusTarget={returnRestartFocus}
+      confirmation={{ label: t("launcher.restart"), visible: true, variant: "primary", state: confirmRestart.state, reason: confirmRestart.reason, activate: () => onIntent({ type: "confirmRestart" }) }}>
+      {/* The work the restart stops, each in its own row, then what happens (Studio 660). */}
+      <SheetParts t={t} language={lang} title={t("launcher.restart")} effect={t("sheet.restart.effect")} facts={[
+        ...work.rows.map((row): PropertyRowSpec => ({ family: "property", id: coreWorkKey(row), label: t("core.work"), value: { kind: "scope", name: row.thread_title || row.thread_id } })),
+        ...work.partial ? [{ family: "property", id: "partial", label: t("core.work"), value: { kind: "scope", name: t("core.partial") } } satisfies PropertyRowSpec] : []]} />
     </WorkSheet> : null}
   </>;
 }

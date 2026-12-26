@@ -12,8 +12,8 @@ Keep the disclosure mounted while its launcher session is active, even when
 surrounding startup details change. Do not add a rescue-specific draft, send button, or receipt path.
 
 `HelpChatArea` keeps the panel in the startup column and scrollable at phone
-width. Place it after startup details. A single **Close** action beside the
-conversation exits the panel and initiates export; do not use a disclosure
+width. Place it after startup details. A single action beside the conversation,
+named for what it does (**End chat and export**, #660), exits the panel and initiates export; do not use a disclosure
 collapse to abandon the owned child. Do not use this as a second Console.
 
 Use the same ordered Conversation rows and Composer inside the disclosure,
