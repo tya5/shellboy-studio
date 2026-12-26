@@ -11,3 +11,5 @@ The keyed paint map in `index.tsx` supplies both swatches and segment colors. Th
 In Storage Breakdown, a key hangs before its indented label and centers on the first line. Rows without a key keep their level’s text alignment; do not reserve swatch space in other cards.
 
 Storage anchors the key to the containing title line box, not to the inline key fragment.
+
+In a Storage row, the hanging swatch centers on the title’s first label-role line, including in custom themes.

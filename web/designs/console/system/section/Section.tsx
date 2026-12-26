@@ -35,7 +35,6 @@ import { StatusMark } from "../components/StatusMark";
 import { RowMenu, RowMenuTrigger, useRowMenu } from "../components/useRowMenu";
 import { Switch } from "../components/Switch";
 import type { ListRowSpec, PropertyValue, PropertyRowSpec, SectionSpec, LabelOnlySectionSpec, ViewSpec } from "./spec";
-import { Notice } from "../components/Notice";
 import "./list-section.css";
 
 const stateLabel = {
