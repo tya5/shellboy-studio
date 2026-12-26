@@ -1,3 +1,4 @@
+import type { ProtocolRefusal } from "../../data/src/protocol";
 import type { OpError } from "../../data/src";
 import type { MessageKey, Translate } from "./i18n";
 
@@ -82,6 +83,8 @@ const SHARED: Partial<Record<string, MessageKey>> = {
   "model_request_rejected": "refusal.code.model_request_rejected",
   "model_request_failed": "refusal.code.model_request_failed",
 };
+export const coreRefusalCodes = () => Object.keys(SHARED);
+
 const STUDIO: Partial<Record<OpError["kind"], MessageKey>> = {
   "not_connected": "refusal.kind.not_connected",
   "connection_lost": "refusal.kind.connection_lost",
@@ -155,10 +158,25 @@ export function ownerRefusalKey(operation: RefusalOperation, error: Extract<OpEr
   return detailKey(operation, error.code, error.details) ?? ownKey(OPERATION[operation], error.code) ?? ownKey(SHARED, error.code);
 }
 
+export function deleteBlockerWords(t: Translate, overLimit: boolean, blocked: boolean, reason?: string | null): string | undefined {
+  if (overLimit || (blocked && reason === "input_limit")) return t("thread.blocker.inputLimit");
+  if (blocked) return t(reason ? "thread.blocker.other" : "thread.deleteBlocked");
+}
+
+export function protocolVersionFacts(t: Translate, refusal: ProtocolRefusal): string[] {
+  return [`${t("conn.clientProtocol")}: ${refusal.client_protocol_version}`,
+    `${t("conn.ownerProtocol")}: ${refusal.owner_protocol_version}`,
+    ...(refusal.owner_version ? [`${t("studio.ownerVersion")}: ${refusal.owner_version}`] : [])];
+}
+
+export function protocolRefusalText(refusal: ProtocolRefusal, t: Translate): string {
+  return [t("desktop.failure.protocol_mismatch"), ...protocolVersionFacts(t, refusal)].join("; ");
+}
+
 /** Only existing diagnostic surfaces receive this projection, never a refusal summary. */
 export function refusalDiagnostic(error: OpError, operationId?: string) {
   return {
-    message: error.diagnosticText,
+    diagnosticText: error.diagnosticText,
     code: error.kind === "owner" || error.kind === "bridge" ? error.code : undefined,
     hint: error.kind === "owner" ? error.hint : undefined,
     operationId,

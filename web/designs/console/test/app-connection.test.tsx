@@ -45,7 +45,11 @@ it("renders connection states from typed facts and gives the launcher refusal pr
     owner: scopeOf({ state: "protocol_refused", refusal: { ...refusal, message: "Observer refused", owner_protocol_version: 90, hint: "Observer guidance" } }) };
   draw(mismatch);
   expect(el.querySelector("a")?.textContent).toBe(t("conn.releaseNotes"));
-  expect(el.textContent).toContain(refusal.hint);
+  expect(el.textContent).toContain(t("desktop.failure.protocol_mismatch"));
+  expect(el.textContent).toContain(`${t("conn.ownerProtocol")}: 88`);
+  expect(el.textContent).not.toContain(`${t("conn.ownerProtocol")}: 90`);
+  expect(el.textContent).not.toContain(refusal.message);
+  expect(el.textContent).not.toContain(refusal.hint);
   expect(el.textContent).not.toContain("Observer guidance");
   drawStartup(mismatch);
   const main = el.querySelector("main.startup-troubleshooting");

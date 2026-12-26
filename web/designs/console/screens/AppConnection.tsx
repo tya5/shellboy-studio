@@ -13,7 +13,7 @@ import { BrandLogo } from "../system/components/BrandLogo";
 import { StatusMark } from "../system/components/StatusMark";
 import { ShellToggleSlot } from "../system/components/ShellToggle";
 import { StartupProgress } from "./StartupPlan";
-import { protocolRefusalText } from "./StartupTroubleshooting";
+import { protocolRefusalText } from "../../../ui-core/src/refusal-words";
 import type { BandNotice, projectAppConnection, QuitView } from "./app-connection-state";
 
 type View = ReturnType<typeof projectAppConnection>;

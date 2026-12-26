@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { translator } from "../src/i18n";
-import { refusalWords } from "../src/refusal-words";
+import { coreRefusalCodes, deleteBlockerWords, refusalWords } from "../src/refusal-words";
+
+import coreErrorCodes from "./core-error-codes.json";
+
+it("covers the wire codes checked by the exhaustive Rust match", () => {
+  expect(coreRefusalCodes().sort()).toEqual(coreErrorCodes);
+});
+
+it("uses one preview blocker projection for both delete sheets", () => {
+  const t = translator("en");
+  expect(deleteBlockerWords(t, true, false)).toBe(t("thread.blocker.inputLimit"));
+  expect(deleteBlockerWords(t, false, true, "input_limit")).toBe(t("thread.blocker.inputLimit"));
+  expect(deleteBlockerWords(t, false, true, "future_reason")).toBe(t("thread.blocker.other"));
+  expect(deleteBlockerWords(t, false, true)).toBe(t("thread.deleteBlocked"));
+  expect(deleteBlockerWords(t, false, false)).toBeUndefined();
+});
 
 describe("refusalWords (Studio 653, Studio 666 operation rows)", () => {
   const t = translator("ja");

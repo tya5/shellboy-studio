@@ -7,7 +7,7 @@ import { SheetParts, threadFact, WorkSheet, type SheetOutcome } from "../WorkShe
 import { countFact } from "../StableValue";
 import type { CountEvidence } from "../../../../../ui-core/src/accepted-page";
 import { setDeleteCounts, singleDeleteCounts } from "../../../../../ui-core/src/delete-facts";
-import { refusalWords } from "../../../../../ui-core/src/refusal-words";
+import { deleteBlockerWords, refusalWords } from "../../../../../ui-core/src/refusal-words";
 import type { PropertyRowSpec } from "../../section/spec";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 /** `title`: the Thread's name as the opener showed it; the sheet's first fact names it (Studio 640). */
@@ -133,7 +133,7 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
   const rows = preview?.targets.filter(row => ids.includes(row.thread_id)) ?? [];
   const confirmation = { label: t("thread.deleteSetConfirm"), visible: pending || (!!view?.ready && preview?.deletable_now === true),
     state: pending ? running(t(ACTION_PENDING)) : earlier ? UNAVAILABLE : undefined, activate: confirm };
-  const refusal = error ?? (ids.length > DELETE_SET_LIMIT ? t("thread.blocker.inputLimit") : preview && !preview.deletable_now ? t("thread.deleteBlocked") : undefined);
+  const refusal = error ?? deleteBlockerWords(t, ids.length > DELETE_SET_LIMIT, preview?.deletable_now === false);
   // Each fact in its own row: every Thread by its name and short ID, then the Runs that block and the scheduled executions
   // the delete stops, summed over the set (Studio 640).
   const counts = preview ? setDeleteCounts(rows) : undefined;
@@ -184,10 +184,10 @@ function SingleDeleteDialog({ model, actions, target, getReturnFocusTarget, onCl
     });
   };
   const deletable = !held && !!(preview?.deletable_now && preview.preview_marker);
-  const reason = preview?.preview_marker_unavailable_reason;
+  const blocker = deleteBlockerWords(t, false, !!preview && !deletable, preview?.preview_marker_unavailable_reason);
   return <DeleteSheet model={model} title={t("sheet.title.deleteThread")} actions={actions} getReturnFocusTarget={() => getReturnFocusTarget(target.threadId)} onClose={onClose}
     described={!!preview} confirmation={{ label: t("thread.deleteConfirm"), visible: deletable, activate: confirm }}
-    outcome={refusal?.target === target ? { kind: "refused", message: refusal.message } : preview && !deletable ? { kind: "refused", message: reason ? reason === "input_limit" ? t("thread.blocker.inputLimit") : t("thread.blocker.other") : t("thread.deleteBlocked") } : undefined}>
+    outcome={refusal?.target === target ? { kind: "refused", message: refusal.message } : blocker ? { kind: "refused", message: blocker } : undefined}>
     {preview ? <SheetParts t={t} language={model.lang.value} title={t("sheet.title.deleteThread")} effect={t("sheet.delete.single")} effectId="thread-delete-description"
       facts={[
         // The Thread first, by its name and the short ID the product uses elsewhere. A single delete sends descendants: false,

@@ -38,7 +38,7 @@ ui-core `projectModelList` projects the whole list from the shared catalogue: gr
 - One [ListDivider](../ListDivider/README.md) heading per connection, in the order of the configuration, and one full-width [MenuRow](../Menu/README.md) per model with its value. When the agent gave its own name for a value (Core #739), the name is the row's `detail`, at the end of the row (value `opus`, name `Opus 5.5`); a row without one is as before. The name is the list's fact: it arrives with the list, stays with the kept list, and Studio never derives one. Models keep the order the owner gave. The accessible name of a row includes the connection, so the same model on two connections stays distinct.
 - The heading count is the connection's total, also during a search. It is LoadingCount before the first answer and empty after a failure.
 - A connection that has never answered shows one waiting row of a model row's height. A kept list that is read again shows no sign of it.
-- A failure of one connection (its listing or its agent check) is one Notice with the owner's text under that heading. A search never hides a connection that failed or has not answered.
+- A failure of one connection (its listing or its agent check) is one Notice with localized product wording under that heading. A search never hides a connection that failed or has not answered.
 - An agent that declares no model is one row with the connection name, without a heading or a count. Settings leaves it out, because a default needs a model.
 - Search matches the model value and the agent's name for it. If the connection name matches, all its rows stay.
 - When nothing matches and the Thread's connection is HTTP, the typed text is one ordinary row under that connection. Choosing it equals Enter.

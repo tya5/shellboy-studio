@@ -71,7 +71,7 @@ import { ModelPicker } from "./model-picker";
 export type ConnectionView = import("../../data/src").OwnerAvailability;
 
 /** Why Core refused a send; it shows only in the composer of the send's Thread (#613). */
-export type SendFailure = { readonly message: string; readonly configuration?: boolean; readonly diagnostic?: { message?: string; code?: string; hint?: string; operationId?: string } };
+export type SendFailure = { readonly message: string; readonly configuration?: boolean; readonly diagnostic?: { diagnosticText?: string; code?: string; hint?: string; operationId?: string } };
 
 export type { RightPanelTab, RightPanelTarget, RightPanelDetail } from "./right-panel";
 type PanelAction = { kind: "cancel"; target: "pending" | "reply" } | { kind: "answer"; side?: ReplySide };
@@ -145,7 +145,7 @@ export const shownSend = (row: OwnSendEntry): row is OwnSend => row.state !== "r
  */
 function ownSendCharge(thread: string, held: { text: string } | { failure: SendFailure }): number {
   const strings = "text" in held ? [held.text]
-    : [held.failure.message, held.failure.diagnostic?.message, held.failure.diagnostic?.code, held.failure.diagnostic?.hint, held.failure.diagnostic?.operationId];
+    : [held.failure.message, held.failure.diagnostic?.diagnosticText, held.failure.diagnostic?.code, held.failure.diagnostic?.hint, held.failure.diagnostic?.operationId];
   return strings.reduce((sum, value) => sum + (value === undefined ? 0 : retainedStringBytes(value)), 512 + retainedStringBytes(thread));
 }
 /** The conversation projection's key scope for own rows. */
