@@ -3,7 +3,7 @@
 .notice:is(.bad,.wait):not(.notice-banner) > .notice-text:has(+ :is(.btn-retry,.btn-text,.notice-actions)){flex:0 1 auto;max-inline-size:100%}
 .notice:is(.bad,.wait):not(.notice-banner) > .notice-text:has(+ :is(.btn-retry,.btn-text)) ~ :is(.btn-retry,.btn-text),
 .notice:is(.bad,.wait):not(.notice-banner) > .notice-actions > :is(.btn-retry,.btn-text){padding:0;border:0;margin-block:calc((max(1lh, var(--size-icon-small)) - var(--notice-hit)) / 2)}
-.notice:is(.bad,.wait):not(.notice-banner) > .notice-actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);max-inline-size:100%}
+.notice:is(.bad,.wait):not(.notice-banner) > .notice-actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-8);max-inline-size:100%}
 @container app (max-width:899px){
   .notice:is(.bad,.wait):not(.notice-banner){--notice-hit:var(--size-touch)}
   .notice:is(.bad,.wait):not(.notice-banner) > .notice-actions{flex:1 1 100%}
