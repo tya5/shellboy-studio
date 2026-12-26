@@ -19,6 +19,25 @@ describe("refusalWords (Studio 653, Studio 666 operation rows)", () => {
     expect(refusalWords(t, "thread.pin", { ...error, code: "constructor" })).toBe("ピン留めできませんでした。");
   });
 
+  it("joins English band and disabled-schedules sentences with a space", () => {
+    const en = translator("en");
+    const archive = { kind: "owner", code: "input_limit", message: "diagnostic only" } as const;
+    const remove = { ...archive, code: "preview_stale", details: { disabled_schedules: { total: 1 } } };
+    expect(refusalWords(en, "thread.archive", archive, "band"))
+      .toBe("Archive didn't go through. Too many threads at once. Archive them in smaller groups.");
+    expect(refusalWords(en, "thread.delete", remove, "band"))
+      .toBe("Delete didn't go through. The delete preview can no longer be used. Open Delete again and check the list. 1 schedule or service was turned off. Turn it on if you still need it.");
+  });
+
+  it("joins Japanese band and disabled-schedules sentences without a space", () => {
+    const archive = { kind: "owner", code: "input_limit", message: "diagnostic only" } as const;
+    const remove = { ...archive, code: "preview_stale", details: { disabled_schedules: { total: 1 } } };
+    expect(refusalWords(t, "thread.archive", archive, "band"))
+      .toBe("アーカイブできませんでした。一度にアーカイブできる数を超えています。小さく分けてください。");
+    expect(refusalWords(t, "thread.delete", remove, "band"))
+      .toBe("削除できませんでした。削除の確認内容はもう使えません。もう一度「削除」を開いて一覧を確認してください。スケジュールとサービスを合わせて 1 件オフにしました。必要なものはオンに戻してください。");
+  });
+
   it("reports only the exact number of schedules and services turned off by a refused delete", () => {
     const en = translator("en");
     const error = { kind: "owner", code: "preview_stale", message: "diagnostic only" } as const;

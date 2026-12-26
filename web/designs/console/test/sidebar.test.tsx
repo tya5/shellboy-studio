@@ -2091,7 +2091,7 @@ it("uses the Archive limit words in the existing band after the Core refusal (#6
     const response = {"protocol_version": 141, "ok": false, "error": {"code": "input_limit", "message": "selection exceeds 256 Threads; archive smaller subtrees separately", "hint": "Inspect the input bound in command help; do not treat truncated input as accepted"}};
     await act(async () => { f.t.push({ t: "result", id: call.id, response: { ...response, operation_id: f.t.announcedIds.get(call.id) ?? "archive-fixture" } }); await flush(); });
     expect(f.model.bandFeedback.peek().feedback.peek()).toContain("アーカイブできませんでした。");
-    expect(host.textContent).toContain("アーカイブできませんでした。 一度にアーカイブできる数を超えています。小さく分けてください。");
+    expect(host.textContent).toContain("アーカイブできませんでした。一度にアーカイブできる数を超えています。小さく分けてください。");
     expect(host.textContent).not.toContain(response.error.message);
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
