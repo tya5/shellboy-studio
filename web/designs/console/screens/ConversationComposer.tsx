@@ -42,7 +42,7 @@ export function ConversationComposer({ model, start, context, allowStop = false,
 /** A refused send's diagnostic for the start-slot text's shared Tooltip: message, code, next action, operation ID. */
 export function sendFailureDetails(t: AppModel["t"]["value"], failure: SendFailure, includeOwnerText = false) {
   const d = failure.diagnostic;
-  return [includeOwnerText ? d?.message : undefined, d?.code ? `${t("diagnostic.code")} ${d.code}` : undefined,
+  return [includeOwnerText ? d?.diagnosticText : undefined, d?.code ? `${t("diagnostic.code")} ${d.code}` : undefined,
     d?.hint ? `${t("diagnostic.hint")} ${d.hint}` : undefined, d?.operationId ? `${t("diagnostic.operation")} ${d.operationId}` : undefined].filter(Boolean).join("\n");
 }
 
@@ -121,7 +121,7 @@ export function ConversationComposerView({ t, connectionStatus, turn, allowStop,
       {failure && record?.kind !== "plain" && <Notice tone="bad" actions={failure.configuration ? configurationRecovery : undefined}>{[failure.message, sendFailureDetails(t, failure)].filter(Boolean).join("\n")}</Notice>}
       <Composer label={t("composer.label")} placeholder={t("composer.placeholder")} shortcutHint={t("composer.hint")}
         feedback={failure && record?.kind === "plain" ? failure.message : record?.state === "unconfirmed" && record.kind !== "plain" ? t("composer.pending.unconfirmed") : record?.state === "sending" && record.kind !== "plain" && !ownSendAtTail(record) ? t("composer.pending.sending") : undefined}
-        feedbackDetail={failure && record?.kind === "plain" ? [failure.message, sendFailureDetails(t, failure)].filter(Boolean).join("\n") : undefined}
+        feedbackDetail={failure && record?.kind === "plain" ? [failure.message, sendFailureDetails(t, failure, true)].filter(Boolean).join("\n") : undefined}
         feedbackActions={failure?.configuration && record?.kind === "plain" ? configurationRecovery : undefined}
         draftStatus={text => {
           const readiness = admission(draftMessageText({ text, images: draft.images }));

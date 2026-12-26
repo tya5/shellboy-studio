@@ -462,17 +462,8 @@ fn every_core_error_has_a_refusal_row_or_an_explicit_general_fallback() {
     .into_iter()
     .map(|code| code.as_str().unwrap().to_owned())
     .collect();
-    let table = include_str!("../web/ui-core/src/refusal-words.ts")
-        .split_once("const SHARED:")
-        .unwrap()
-        .1
-        .split_once("\n};")
-        .unwrap()
-        .0;
-    let typescript: std::collections::BTreeSet<_> = table
-        .lines()
-        .filter_map(|line| line.trim_start().strip_prefix('"')?.split_once("\": "))
-        .map(|(code, _)| code.to_owned())
-        .collect();
-    assert_eq!(rust, typescript);
+    // The web gate checks the runtime table keys against this same list.
+    let fixture = include_str!("../web/ui-core/test/core-error-codes.json");
+    let expected: std::collections::BTreeSet<String> = serde_json::from_str(fixture).unwrap();
+    assert_eq!(rust, expected);
 }

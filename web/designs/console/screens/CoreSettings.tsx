@@ -16,7 +16,7 @@ import { SheetParts, WorkSheet } from "../system/components/WorkSheet";
 
 import { coreWorkState, transitionCoreSettings, type CoreSettingsEvent, type CoreSettingsIntent, type CoreSettingsState } from "./core-settings-state";
 import { sectionRetry } from "./panel-read";
-import { protocolRefusalText } from "./StartupTroubleshooting";
+import { protocolRefusalText } from "../../../ui-core/src/refusal-words";
 import { isDatabaseStage } from "./app-connection-state";
 import { ownerScope, scopeInfo, coreOwnerFacts, type OwnerSource, type ScreenData } from "../../../ui-core/src/owner-connection";
 import { coreWorkView } from "../../../ui-core/src/core-work";

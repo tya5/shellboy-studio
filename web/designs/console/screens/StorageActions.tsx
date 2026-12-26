@@ -9,7 +9,7 @@ import { SheetParts, WorkSheet, type SheetOutcome, type SheetStep } from "../sys
 import { Section } from "../system/section/Section";
 import { lastAcceptedPage, SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import type { FormViewSpec, ListRowSpec, PropertyRowSpec, PropertyValue } from "../system/section/spec";
-import { OwnerDiagnostic } from "./OwnerDiagnostic";
+import { ReadDiagnostic } from "./OwnerDiagnostic";
 import { canConfirm, indexPreview, indexReviewKey, matchesEvidence, StorageReviewSession, type Attempt, type Evidence, type PreviewRequest, type ReviewAction } from "./storage-review-state";
 import { ownerScope, peekOwnerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
 import { ACTION_PENDING, READY, UNAVAILABLE } from "../system/connection-status";
@@ -154,7 +154,7 @@ export function storageRowStatus(port: ReviewPort, catalogue?: { conversion?: In
 function collectionRefusal(t: Translate, error: Extract<NonNullable<ReturnType<typeof currentReceipt>>, { ok: false }>["error"], operation: RefusalOperation = "storage.collect"): SheetOutcome {
   return { kind: "refused", message: refusalWords(t, operation, error),
     diagnostic: error.kind === "owner" || error.kind === "bridge"
-      ? <OwnerDiagnostic t={t} code={error.code} hint={error.kind === "owner" ? error.hint : undefined} /> : undefined };
+      ? <ReadDiagnostic t={t} error={error} /> : undefined };
 }
 
 export function StorageCollectionReviewView({ port, publication, category, locale, opening }: { locale: string; port: ReviewPort; publication: ReadState<StorageFacts>; category: "raw" | "managed"; opening?: StorageOpening }) {

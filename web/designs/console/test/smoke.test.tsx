@@ -2080,8 +2080,9 @@ describe("Settings controls previously colocated with Threads", () => {
       const coreLabel = model.t.value("conn.ownerProtocol");
       expect(footer()).toContain(`${clientLabel}: 85`);
       expect(footer()).toContain(`${coreLabel}: 88`);
-      expect(footer()).toContain("Use the Core release matching your client.");
-      expect(footer()).toContain("Core guidance");
+      expect(footer()).toContain(model.t.value("desktop.failure.protocol_mismatch"));
+      expect(footer()).not.toContain("Use the Core release matching your client.");
+      expect(footer()).not.toContain("Core guidance");
       await act(async () => t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } }));
       expect(footer()).not.toContain("Core guidance");
     } finally { model.dispose(); data.stop(); }
@@ -2108,7 +2109,8 @@ describe("Settings controls previously colocated with Threads", () => {
         message: "Exact launcher refusal", client_protocol_version: 85, owner_protocol_version: 88, owner_version: null, hint: null,
       } } } }));
       expect(destination()).toBe(releaseNotes);
-      expect(footer()).toContain("Exact launcher refusal");
+      expect(footer()).toContain(model.t.value("desktop.failure.protocol_mismatch"));
+      expect(footer()).not.toContain("Exact launcher refusal");
 
       act(() => t.push({ t: "launcher_state", state: { ...launcher, failure: { kind: "owner_failure", message: "Core exited before ready" } } }));
       expect(destination()).toBe(setup);

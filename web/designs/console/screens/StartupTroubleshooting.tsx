@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import type { LauncherState, ProtocolRefusal, StartupStage } from "../../../data/src/protocol";
+import { protocolVersionFacts } from "../../../ui-core/src/refusal-words";
 import type { Translate } from "../../../ui-core/src/i18n";
 import { Button } from "../system/components/Button";
 import { EmptyState } from "../system/components/EmptyState";
@@ -30,11 +31,9 @@ function startupLocationFacts(state: LauncherState, dataDir: string | undefined,
   ];
 }
 
-export function protocolRefusalText(refusal: ProtocolRefusal, t: Translate): string {
+function protocolDiagnostic(refusal: ProtocolRefusal, t: Translate): string {
   return [refusal.message,
-    `${t("conn.clientProtocol")}: ${refusal.client_protocol_version}`,
-    `${t("conn.ownerProtocol")}: ${refusal.owner_protocol_version}`,
-    refusal.owner_version ? `${t("studio.ownerVersion")}: ${refusal.owner_version}` : undefined,
+    ...protocolVersionFacts(t, refusal),
     refusal.hint,
   ].filter(Boolean).join("; ");
 }
@@ -47,7 +46,7 @@ export function StartupTroubleshooting({ state, t, dataDir, onRetry }: { state: 
     : cause === "configuration" || state.startup_stage === "configuration" ? "checkConfig"
     : cause === "protocol_mismatch" ? undefined : "logs";
   const failure = state.failure;
-  const message = failure?.kind === "protocol_mismatch" ? protocolRefusalText(failure.message, t) : failure?.message;
+  const message = failure?.kind === "protocol_mismatch" ? protocolDiagnostic(failure.message, t) : failure?.message;
   const rows = [
     ...(state.failure ? [{ key: t(cause === "exited_before_ready" ? "desktop.failure.status" : "desktop.failure.happened"), value: message }] : []),
     ...(state.startup_diagnostic && state.startup_diagnostic !== (failure?.kind === "protocol_mismatch" ? failure.message.message : failure?.message) ? [{ key: t("desktop.failure.diagnostic"), value: state.startup_diagnostic }] : []),
