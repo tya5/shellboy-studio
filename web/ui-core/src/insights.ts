@@ -4,7 +4,7 @@ import { batch, computed, effect, signal, type Signal } from "@preact/signals-co
 import { Cancel, lostConnection, memoryReadIssue, type MemoryFacts, type ModelListResult, type Operations, type OpError, type Outcome, type ReadOptions, type ThreadContext } from "../../data/src";
 import { ReadLifecycle, followTransport, continuationRefused, type Lifecycle, type ReadResult, type Request } from "../../data/src/read-lifecycle";
 import type { PageTransport } from "../../data/src/store";
-import { lastAcceptedPage } from "./accepted-page";
+import { lastAcceptedPage, type SubjectState } from "./accepted-page";
 import {
   addCoverage,
   EMPTY_COVERAGE,
@@ -53,6 +53,11 @@ export interface WalkState {
   suffix?: boolean;
   unconfirmed?: boolean;
   retrying?: boolean;
+}
+
+/** WalkNotice owns the failure; the table still shows its accepted figures. */
+export function usageTableState(walk: Pick<WalkState, "status">, table: SubjectState): SubjectState {
+  return walk.status === "failed" ? "ready" : table;
 }
 
 function coverageComplete(c: WalkCoverage): boolean {
