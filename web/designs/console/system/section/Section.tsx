@@ -66,6 +66,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
   const target = row.target.kind === "none" ? readOnlyRow : row.target.kind === "open" ? rowButton(row.target.open, undefined, row.target.triggerRef)
     : row.target.kind === "choose" ? rowChoice(row.target.choose, row.target.disabled)
     : { kind: "link" as const, href: row.target.href, onNavigate: row.target.navigate };
+  if ("navigation" in row) return { id: row.id, title: row.title, navigation: true, target };
   const control = row.control;
   const action = row.action;
   const size = row.size && (row.size.kind === "size" ? <ByteSizeValue bytes={row.size.bytes} />

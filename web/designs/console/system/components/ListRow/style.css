@@ -162,3 +162,5 @@ div.panel-list-main { cursor:default; }
 .panel-storage-size [data-tone="bad"]{color:var(--bad)}
 .panel-storage-disclosure{grid-column:3;grid-row:1;display:grid;place-items:center;color:var(--muted);min-block-size:1lh}
 .panel-storage-fact{grid-column:1 / -1;color:var(--muted);font:var(--type-caption);overflow-wrap:anywhere}
+
+[data-section-body] > .list-row[data-panel-row-navigation] > .panel-list-main{padding-inline:0}

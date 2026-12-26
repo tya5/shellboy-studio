@@ -36,3 +36,5 @@ The standalone effort property uses the shared ModelPicker effort control: it ke
 A Section draws no shared wait line. The owner of a form or list whose action runs gives each of its controls (row editors, Undo actions, the heading action) `running` with the action's words, so nothing below moves when the action starts or settles (#629). A row marked `sharedBlocker` (`by: "connection"`) is blocked by the lost connection and names the status bar's connection status. Row actions do not opt in by ancestry.
 
 Work pending-input rows (#512) publish `pendingInput.holder` as an accepted shell or Run fact, not as line-two party metadata. Section puts the holder below the title, before ordinary secondary facts, and uses a compact disclosure lane rather than the fixed status-value column. A shell may supply its accepted label; a Run uses its row's label when present, otherwise the existing localized Run label. Do not infer a holder from another running row. Other Work rows keep their existing anatomy.
+
+Use unmarked navigation rows for Related pages: they lead to another page and carry neither a value nor a trailing action. Do not mix them into Storage size cards.

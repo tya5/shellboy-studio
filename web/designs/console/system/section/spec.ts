@@ -79,6 +79,7 @@ export type ListRowSpec = {
   | ({ readonly check: RowCheckSpec; readonly size: MeasuredSize; readonly archived?: boolean; readonly description?: never } & NoMarkFacts)
   | (NoMarkFacts & OtherAnatomy & { readonly mark?: never })
   | ({ readonly target: Extract<RowTarget, { kind: "choose" }>; readonly mark?: never } & OtherAnatomy & NoMarkFacts)
+  | ({ readonly navigation: true; readonly target: Extract<RowTarget, { kind: "open" | "link" }>; readonly control?: never; readonly action?: never; readonly menu?: never } & OtherAnatomy & NoMarkFacts)
   /** A titled choice with wrapped supporting text and no leading mark. */
   | ({ readonly description: string; readonly check?: never; readonly size?: never; readonly archived?: never } & NoMarkFacts)
   | ({ readonly mark: { readonly kind: "execution" } & Omit<ExecutionFacts, "title">; readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageSize?: never; readonly pendingInput?: never } & OtherAnatomy)
