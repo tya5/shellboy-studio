@@ -210,10 +210,10 @@ it('waits for launcher facts before offering a Core retry', async () => {
       f.t.push({ t: 'startup_stage', stage: 'owner_lock' });
     });
     expect(host.querySelector('main.startup-troubleshooting')).toBeNull();
-    f.t.sent.length = 0;
+    const starting = f.t.sent.length;
     expect(button(host, 'Retry')).toBeUndefined();
     expect(host.querySelector('.startup-progress [role=status]')).not.toBeNull();
-    expect(f.t.calls('thread.list')).toHaveLength(0);
+    expect(f.t.sent.slice(starting)).not.toContainEqual(expect.objectContaining({ t: 'call', command: 'thread.list' }));
     const message = 'exit status: 7';
     await step(() => f.t.push({ t: 'launcher_state', state: { ...phase, phase: 'failed', failure: { kind: 'exited_before_ready', message } } }));
     const troubleshooting = host.querySelector('main.startup-troubleshooting');
@@ -221,7 +221,7 @@ it('waits for launcher facts before offering a Core retry', async () => {
     expect([...troubleshooting!.querySelectorAll('dd')].some(value => value.textContent === message)).toBe(true);
     expect(host.querySelector('.startup-progress [role=status]')).toBeNull();
     await step(() => button(host, 'Retry').click());
-    expect(f.t.sent.some(frame => frame.t === 'launcher' && frame.action === 'start')).toBe(true);
+    expect(f.t.sent.slice(starting).some(frame => frame.t === 'launcher' && frame.action === 'start')).toBe(true);
   });
 });
 
