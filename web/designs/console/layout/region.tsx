@@ -122,7 +122,6 @@ function TabGroup<P extends ConsolePart>({ label, branches, render, exposed, own
   </div>;
 }
 
-export function layoutAppsAvailable(context: DesignContext) { return !context.owners?.selected.value; }
 export function layoutApp(context: DesignContext, spec: LayoutApp) {
-  return layoutAppsAvailable(context) ? <LayoutAppHost key={`${spec.threadId}:${spec.name}`} context={context} spec={spec} /> : null;
+  return <LayoutAppHost key={`${spec.threadId}:${spec.name}`} context={context} spec={spec} />;
 }

@@ -1,12 +1,13 @@
+import type { EnrolledRoute, Route } from "./route";
 import { threadCategory } from "./status";
-import { batch, computed, effect, signal } from "@preact/signals-core";
+import { batch, computed, effect, signal, untracked } from "@preact/signals-core";
 import { enrolledTransport, type EnrolledRequest } from "../../data/src/enrolled-transport";
 import type { TimerApi } from "../../data/src/transport";
 import { PageRun } from "../../data/src/page-run";
 import type { HistoryItem } from "../../data/src/protocol";
 import type { RetainedBudget } from "../../data/src/retained-budget";
 import type { OwnerContext, ThreadContext } from "../../data/src";
-import { ShellboyData, type Handle } from "../../data/src/store";
+import { ShellboyData } from "../../data/src/store";
 import type { ScreenData } from "./owner-connection";
 import { cutHeld } from "./sidebar";
 
@@ -28,19 +29,57 @@ function enrolledHistory(data: ScreenData) {
 export class OwnerSwitch {
   /** The enrolled Studio named by the bridge's hello: `undefined` before the first hello, `null` when none is enrolled (Studio issue 600). */
   readonly remote = signal<OwnerContext | null | undefined>(undefined);
-  readonly selected = signal<OwnerContext | undefined>(undefined);
-  private readonly target = signal<{ thread: ThreadContext; admittedBy: "list" | "awaiting" } | undefined>(undefined);
-  readonly thread = computed(() => this.target.value?.thread);
-  readonly threadRow = computed(() => {
-    const target = this.target.value, data = this.session.value?.data;
-    if (!data || !target || target.thread.owner !== data.ownerContext) return undefined;
-    const rows = target.admittedBy === "awaiting" ? data.awaitingHuman.state.value.items : data.threadList.value.acceptedRows;
-    return rows?.find(row => row.thread_id === target.thread.threadId);
-  });
-  readonly title = computed(() => this.threadRow.value?.title);
-  readonly category = computed(() => threadCategory(this.threadRow.value?.activity));
-  /** The selected remote owner's store, typed for screens (Studio 558 step 12); the owner switch alone builds it. */
-  readonly session = signal<({ data: ScreenData; sidebar?: Handle } & ReturnType<typeof enrolledHistory>) | undefined>(undefined);
+  /** The enrolled Studio's session; the route supplies the History demand. */
+  readonly session = signal<({ data: ScreenData } & ReturnType<typeof enrolledHistory>) | undefined>(undefined);
+
+  conversationState(route: EnrolledRoute): EnrolledState {
+    if (!route.endpoint || !route.threadId) return "unavailable";
+    const enrollment = this.remote.value;
+    if (enrollment === undefined) return undefined;
+    if (enrollment?.endpoint !== route.endpoint) return "unavailable";
+    const history = this.session.value?.historyView.value;
+    const error = history?.context?.threadId === route.threadId ? history?.error : undefined;
+    return this.state.value ?? (error?.kind === "bridge" && error.code === "unavailable" ? "unavailable" : undefined);
+  }
+
+  conversationHeading(route: EnrolledRoute) {
+    const data = this.session.value?.data;
+    if (!data || data.ownerContext.endpoint !== route.endpoint) return {};
+    const rows = data.threadList.value.acceptedRows;
+    const child = [...data.childMembership.value.values()].some(cut => cut.rows.some(row => row.thread_id === route.threadId));
+    const row = rows?.find(row => row.thread_id === route.threadId) ?? (child ? data.threadRows.value.get(route.threadId) : undefined)
+      ?? data.awaitingHuman.state.value.items.find(row => row.thread_id === route.threadId);
+    return { title: row?.title, category: threadCategory(row?.activity) };
+  }
+
+  /** Initial clicks prove the row; historical address entries authorize via the enrolled read itself. */
+  routeFor(thread: ThreadContext, awaiting = false): EnrolledRoute | undefined {
+    const data = this.session.peek()?.data;
+    if (!(awaiting ? data?.acceptedAwaitingThread(thread) : data?.acceptsListedThread(thread))) return undefined;
+    return { view: "enrolled", threadId: thread.threadId, endpoint: thread.owner.endpoint };
+  }
+
+  bindConversation(readRoute: () => Route): () => void {
+    return effect(() => {
+      const route = readRoute();
+      const enrollment = this.remote.value;
+      const denied = this.signInNeeded.value;
+      if (route.view !== "enrolled" || !route.threadId || !enrollment || route.endpoint !== enrollment.endpoint || denied) return;
+      return untracked(() => {
+        this.enableAwaiting(enrollment);
+        const session = this.session.peek();
+        if (!session || session.data.ownerContext !== enrollment) return;
+        const { data, history } = session;
+        const thread = data.threadContext(route.threadId);
+        return history.observe(thread, async (_cursor, cancel, lease) => {
+          const args = { before: 49, after: 0, excerpt_chars: 4000, items: false };
+          const out = await data.operations.historyWindow(thread, args, { cancel, retain: { scope: thread.threadId, lease } });
+          return out.ok ? { ok: true, value: { page: { items: [{ items: out.value.items, total: out.value.total }] } } } : out;
+        });
+      });
+    });
+  }
+
   readonly signInNeeded = signal(false);
 
   /**
@@ -80,24 +119,13 @@ export class OwnerSwitch {
   }
 
   /** Follow the hello's enrolled Studio. The same value changes nothing; another value (a bridge restarted with another flag) retires the old one. */
-  follow(endpoint: string | null) {
+  follow(endpoint: string | null, retireOpen?: (endpoint: string) => void) {
     const current = this.remote.peek();
     if (current !== undefined && (current?.endpoint ?? null) === endpoint) return;
     batch(() => {
-      if (current) { this.selectLocal(); this.deny(); this.signInNeeded.value = false; }
+      if (current) { retireOpen?.(current.endpoint); this.deny(); this.signInNeeded.value = false; }
       this.state.value = undefined;
       this.remote.value = endpoint === null ? null : Object.freeze({ endpoint });
-    });
-  }
-
-  selectLocal() {
-    if (!this.selected.peek()) return;
-    batch(() => {
-      const session = this.session.peek();
-      session?.history.cool();
-      session?.sidebar?.close();
-      if (session) session.sidebar = undefined;
-      this.selected.value = undefined;
     });
   }
 
@@ -110,7 +138,7 @@ export class OwnerSwitch {
         if (this.session.peek()?.data === data) this.state.value = reachable ? undefined : "unavailable";
       }, this.timers),
     });
-    this.session.value = { data, ...enrolledHistory(data), sidebar: this.selected.peek() === owner ? data.trackThreadList() : undefined };
+    this.session.value = { data, ...enrolledHistory(data) };
     data.start();
   }
 
@@ -129,59 +157,18 @@ export class OwnerSwitch {
     if (data.ownerContext === owner) void data.awaitingHuman.refreshPrefix();
   }
 
-  openAwaiting(thread: ThreadContext): boolean {
-    const session = this.session.peek();
-    if (!session?.data.acceptedAwaitingThread(thread)) return false;
-    batch(() => {
-      const switching = this.selected.peek() !== thread.owner;
-      this.selected.value = thread.owner;
-      if (switching) session.sidebar = session.data.trackThreadList();
-      this.openQualified(session, thread, "awaiting", switching);
-    });
-    return true;
-  }
-
   private deny() {
     const session = this.session.peek();
     this.session.value = undefined;
-    this.target.value = undefined;
     session?.history.deny();
     session?.data.retireReadOwner();
-    session?.sidebar?.close();
   }
 
-  open(thread: ThreadContext): boolean {
-    const session = this.session.peek();
-    if (!session?.data.acceptsListedThread(thread)) return false;
-    batch(() => {
-      const switching = this.selected.peek() !== thread.owner;
-      this.selected.value = thread.owner;
-      if (switching) session.sidebar = session.data.trackThreadList();
-      this.openQualified(session, thread, "list", switching);
-    });
-    return true;
-  }
-
-  private openQualified({ data, history }: NonNullable<OwnerSwitch["session"]["value"]>, thread: ThreadContext,
-    admittedBy: "list" | "awaiting", switching = false) {
-    const { threadId } = thread;
-    const sameThread = this.thread.peek()?.threadId === threadId;
-    this.target.value = { thread, admittedBy };
-    if (sameThread) {
-      if (!switching || !history.resume()) history.reread();
-      return;
-    }
-    history.observe(thread, async (_cursor, cancel, lease) => {
-      const args = { before: 49, after: 0, excerpt_chars: 4000, items: false };
-      const out = await data.operations.historyWindow(thread, args, { cancel, retain: { scope: threadId, lease } });
-      return out.ok ? { ok: true, value: { page: { items: [{ items: out.value.items, total: out.value.total }] } } } : out;
-    });
-  }
 }
 
 /** The page's binding: the enrolled Studio follows the bridge's hello, and nothing before the first hello (Studio issue 600). */
-export function followEnrolledOwner(data: ShellboyData, owners: OwnerSwitch): () => void {
-  return effect(() => { const endpoint = data.enrolledOwner.value; if (endpoint !== undefined) owners.follow(endpoint); });
+export function followEnrolledOwner(data: ShellboyData, owners: OwnerSwitch, retireOpen?: (endpoint: string) => void): () => void {
+  return effect(() => { const endpoint = data.enrolledOwner.value; if (endpoint !== undefined) untracked(() => owners.follow(endpoint, retireOpen)); });
 }
 
 /** What the enrolled Studio's own headings mark (Studio issue 608): sign-in needed or unreachable, else nothing. */

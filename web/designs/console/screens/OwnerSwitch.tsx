@@ -40,7 +40,8 @@ function EnrolledOwnerList({ context, owners, data, stateId, close }: RemoteProp
   }, [data, tree]);
   const [closed, setClosed] = useState<readonly string[]>([]);
   const [open, setOpen] = useState<readonly string[]>([]);
-  const selected = owners.selected.value === data.ownerContext ? owners.thread.value?.threadId : undefined;
+  const route = context.model.route.value;
+  const selected = route.view === "enrolled" && route.endpoint === data.ownerContext.endpoint ? route.threadId : undefined;
   const pages = data.childMembership.value, totals = data.childTotals.value, awaiting = data.awaitingMembership.value;
   const pins = data.pinnedMembership.value, pinIds = data.pinnedThreadIds.value, pinSet = data.pinSetAccepted.value, archive = data.archiveMembership.value;
   const flat = !tree || flatList(list.filter);
@@ -59,7 +60,7 @@ function EnrolledOwnerList({ context, owners, data, stateId, close }: RemoteProp
   const toggle = (keys: readonly string[], key: string, add: boolean) => add ? [...keys.filter(item => item !== key), key] : keys.filter(item => item !== key);
   const value: OwnerListValue = { t, lang: context.model.lang.value, present: projectThread, selected, clock: context.model.coarseNow, blockedBy,
     status: { note, loading: !note && !list.loaded && list.loading, empty: !note && panelPageState(list, false) === "empty", filtered: false },
-    navigation: { kind: "command", open: id => { if (owners.open(data.threadContext(id))) { if (context.model.route.peek().view !== "conversation") context.model.showView("conversation"); close(); } } },
+    navigation: { kind: "command", open: id => { const target = owners.routeFor(data.threadContext(id)); if (target) { context.model.navigate(target); close(); } } },
     tree: { scope: data, instance: data.sidebarOwner.value, requestPage: ({ parent, archiveMode }, action) => data.loadMoreParentChildren(data.threadContext(parent), archiveMode, action),
       heldBy: page => authority.pages.has(page) ? stateId : undefined, fold: (occurrence, add) => setOpen(keys => toggle(keys, occurrence, add)) },
     bands: note ? [] : groups.map(group => {

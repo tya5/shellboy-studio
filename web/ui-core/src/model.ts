@@ -163,7 +163,7 @@ export interface AppModelOptions {
   /** Minutes east of UTC, for calendar days in Analytics. */
   offsetMinutes?: () => number;
   /** Writes the route to wherever the location lives (the fragment in a browser). */
-  onNavigate?: (hash: string) => void;
+  onNavigate?: (hash: string, route: Route) => void;
 }
 
 const assistantsByRows = new WeakMap<readonly import("../../data/src").HistoryItem[], import("../../data/src").HistoryItem | undefined>();
@@ -393,7 +393,7 @@ export class AppModel {
       ? projection.facts.get(messageId) ?? undefined : undefined;
   }
   private readonly nowMs: () => number;
-  private readonly onNavigate: ((hash: string) => void) | undefined;
+  private readonly onNavigate: ((hash: string, route: Route) => void) | undefined;
   private listHandle: Handle | undefined;
   private readerThread: string | undefined;
   private readerTick = 0;
@@ -1023,6 +1023,8 @@ export class AppModel {
 
   private tryRoute(route: Route): boolean {
     return batch(() => {
+      const current = this.selection.peek().route;
+      if (route.view === "enrolled" && current.view === "enrolled" && route.threadId === current.threadId && route.endpoint === current.endpoint) return true;
       const id = requestedOpen(this.selection.peek(), route);
       if (id && !this.activateThread(id)) return false;
       const next = applySelectionRoute(this.selection.peek(), route);
@@ -1054,7 +1056,7 @@ export class AppModel {
   }
 
   navigate(route: Route): void {
-    if (this.tryRoute(route)) this.onNavigate?.(formatRoute(route));
+    if (this.tryRoute(route)) this.onNavigate?.(formatRoute(route), route);
   }
 
   openInboxQuestion(id: string): void {
@@ -1080,7 +1082,7 @@ export class AppModel {
       this.pending.keepHandoff?.(undefined);
       this.pendingSettingFocus.value = settingId;
       this.selection.value = { ...this.selection.peek(), route };
-      this.onNavigate?.(formatRoute(route));
+      this.onNavigate?.(formatRoute(route), route);
     });
   }
 

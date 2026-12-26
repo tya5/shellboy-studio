@@ -1,3 +1,5 @@
+import { formatRoute, parseRoute, routeEntryState, type Route } from "../src/route";
+import type { ThreadContext } from "../../data/src";
 import { signal } from "@preact/signals-core";
 import { expect, test } from "vitest";
 import { RetainedBudget } from "../../data/src/retained-budget";
@@ -15,6 +17,16 @@ const page = (id: string, next_cursor?: string) => reply({ limit: 50, filters: {
 const history = (thread_id: string) => reply({ thread_id, revision: 1, total: 1,
   items: [{ node_id: "saved", kind: "user", excerpt: `Saved remote text for ${thread_id}`, selection: { ordinal: 0 } }] });
 
+function conversation(owners: OwnerSwitch) {
+  const route = signal<Route>({ view: "inbox" });
+  const stop = owners.bindConversation(() => route.value);
+  return { route, stop, leave: () => { route.value = { view: "inbox" }; }, open(thread: ThreadContext, awaiting = false) {
+    const target = owners.routeFor(thread, awaiting);
+    if (target) route.value = target;
+    return !!target;
+  } };
+}
+
 async function fixture() {
   const budget = new RetainedBudget();
   let failHistory = false, revoked = false, revision = 1;
@@ -28,6 +40,7 @@ async function fixture() {
     if (path === "history" && "thread_id" in args && typeof args.thread_id === "string") return failHistory ? undefined : revision === 1 ? history(args.thread_id) : reply({ thread_id: args.thread_id, revision, total: 1,
         items: [{ node_id: "saved", kind: "user", excerpt: `Updated remote text for ${args.thread_id}`, selection: { ordinal: 0 } }] });
   }), new WatchClock());
+  const target = conversation(model);
   const section = await openSection(model);
   // The other Studio reports a change: its list is read again, the product's only way besides the list's own Retry.
   const listChanged = async () => {
@@ -37,7 +50,7 @@ async function fixture() {
     const list = section.session.data.threadList;
     await signalArrival(() => listReads.value > before && !list.value.loading ? true : undefined).promise;
   };
-  return { model, budget, fail: () => { failHistory = true; }, revoke: () => { revoked = true; },
+  return { model, target, budget, fail: () => { failHistory = true; }, revoke: () => { revoked = true; },
     update: () => { revision++; }, listChanged, ...section };
 }
 
@@ -51,7 +64,7 @@ async function openSection(model: OwnerSwitch) {
 }
 
 test("list refresh keeps the later-page selection without requesting History", async () => {
-  const { model, session, demand, update, fail, listChanged } = await fixture();
+  const { model, target, session, demand, update, fail, listChanged } = await fixture();
   const { data, historyView } = session;
   const listed = signalArrival(() => data.threadList.value.loaded ? true : undefined);
   const saved = signalArrival(() => historyView.value.items[0]?.excerpt);
@@ -59,7 +72,7 @@ test("list refresh keeps the later-page selection without requesting History", a
   try {
     await listed.promise;
     await data.readThreadListAction("main", "more");
-    model.open(model.session.peek()!.data.threadContext("second"));
+    target.open(model.session.peek()!.data.threadContext("second"));
     expect(await saved.promise).toBe("Saved remote text for second");
     update();
     await listChanged();
@@ -68,22 +81,22 @@ test("list refresh keeps the later-page selection without requesting History", a
     await listChanged();
     expect(historyView.value.error).toBeUndefined();
     expect(data.threadList.value.items.some(item => item.thread_id === "second")).toBe(true);
-    expect(model.thread.value?.threadId).toBe("second");
+    expect(target.route.value.threadId).toBe("second");
     expect(historyView.value.items[0]?.excerpt).toBe("Saved remote text for second");
-  } finally { listed.dispose(); saved.dispose(); failed.dispose(); model.selectLocal(); demand.close(); data.retireReadOwner(); }
+  } finally { listed.dispose(); saved.dispose(); failed.dispose(); target.leave(); demand.close(); data.retireReadOwner(); }
 });
 
 test("switching cools a disclosed cut; navigating back to a visited Thread still checks the grant", async () => {
-  const { model, session, demand, revoke, update, listChanged } = await fixture();
+  const { model, target, session, demand, revoke, update, listChanged } = await fixture();
   const firstPage = signalArrival(() => session.data.threadList.value.loaded ? true : undefined);
   try {
     await firstPage.promise;
     await session.data.readThreadListAction("main", "more");
-    model.open(model.session.peek()!.data.threadContext("first"));
+    target.open(model.session.peek()!.data.threadContext("first"));
     await signalArrival(() => session.historyView.value.loaded ? true : undefined).promise;
-    model.selectLocal();
+    target.leave();
     demand.close();
-    expect(session.historyView.value.items[0]?.excerpt).toBe("Saved remote text for first");
+    expect(session.historyView.value.items).toEqual([]);
     expect(session.data.threadList.value.items.some(row => row.thread_id === "second")).toBe(true);
     const reopened = session.data.trackThreadList();
     const resumedList = signalArrival(() => {
@@ -93,29 +106,29 @@ test("switching cools a disclosed cut; navigating back to a visited Thread still
     try { await resumedList.promise; } finally { resumedList.dispose(); }
     update();
     await listChanged();
-    expect(session.historyView.value.items[0]?.excerpt).toBe("Saved remote text for first");
-    expect(model.open(session.data.threadContext("first"))).toBe(true);
+    expect(session.historyView.value.items).toEqual([]);
+    expect(target.open(session.data.threadContext("first"))).toBe(true);
     const refreshed = signalArrival(() => session.historyView.value.items[0]?.excerpt === "Updated remote text for first" ? true : undefined);
     try { await refreshed.promise; } finally { refreshed.dispose(); }
     reopened.close();
-    model.open(model.session.peek()!.data.threadContext("second"));
+    target.open(model.session.peek()!.data.threadContext("second"));
     await signalArrival(() => model.session.value?.historyView.value.items[0]?.excerpt === "Updated remote text for second" ? true : undefined).promise;
     const denied = signalArrival(() => model.signInNeeded.value ? true : undefined);
     revoke();
-    model.open(model.session.peek()!.data.threadContext("first"));
+    target.open(model.session.peek()!.data.threadContext("first"));
     await denied.promise;
-    expect(model.thread.value).toBeUndefined();
+    expect(model.session.value).toBeUndefined();
     expect(session.historyView.value.items).toEqual([]);
     expect(session.data.threadList.value.items).toEqual([]);
-  } finally { firstPage.dispose(); model.selectLocal(); demand.close(); session.data.retireReadOwner(); }
+  } finally { firstPage.dispose(); target.leave(); demand.close(); session.data.retireReadOwner(); }
 });
 
 test("cold list and History share the existing eviction boundary", async () => {
-  const { model, budget, session, demand } = await fixture();
+  const { model, target, budget, session, demand } = await fixture();
   await signalArrival(() => session.data.threadList.value.loaded ? true : undefined).promise;
-  model.open(model.session.peek()!.data.threadContext("first"));
+  target.open(model.session.peek()!.data.threadContext("first"));
   await signalArrival(() => session.historyView.value.loaded ? true : undefined).promise;
-  model.selectLocal();
+  target.leave();
   demand.close();
   try {
     budget.setLimit(0);
@@ -129,17 +142,18 @@ test.each([{ total: 0, empty: true }, { total: 3, empty: false }])(
     let deliver!: (reply: unknown) => void;
     const held = new Promise(resolve => { deliver = resolve; });
     const model = new OwnerSwitch(new RetainedBudget(), watchBaseline(owner.endpoint, async path => path === "changes" ? new Promise(() => {}) : path === "thread-list" ? page("first") : held), new WatchClock());
+    const target = conversation(model);
     const { session: { data, historyView }, demand } = await openSection(model);
     const listed = signalArrival(() => data.threadList.value.items.find(row => row.thread_id === "first"));
     const accepted = signalArrival(() => historyView.value.loaded ? historyView.value : undefined);
     try {
       await listed.promise;
-      model.open(model.session.peek()!.data.threadContext("first"));
+      target.open(model.session.peek()!.data.threadContext("first"));
       expect(historyView.value.emptyAllowed).toBe(false);
       deliver(reply({ thread_id: "first", revision: 1, total, items: [] }));
       expect(await accepted.promise).toMatchObject({ items: [], complete: empty, emptyAllowed: empty });
     } finally {
-      listed.dispose(); accepted.dispose(); model.selectLocal(); demand.close(); data.retireReadOwner();
+      listed.dispose(); accepted.dispose(); target.leave(); demand.close(); data.retireReadOwner();
     }
   });
 
@@ -156,6 +170,7 @@ test("awaiting observers share one enrolled cut, and only that cut authorizes it
     if (unavailable) return;
     return "cursor" in args && args.cursor === "awaiting-next" ? page(revalidated ? "revalidated-later-duty" : "later-duty") : page("first-duty", "awaiting-next");
   }), new WatchClock());
+  const target = conversation(model);
   model.follow(owner.endpoint);
   model.enableAwaiting(model.remote.peek()!);
   const { data, historyView: reader } = model.session.peek()!;
@@ -173,14 +188,14 @@ test("awaiting observers share one enrolled cut, and only that cut authorizes it
     await data.awaitingHuman.more();
     await next.promise;
     await ordinary.promise;
-    model.open(model.session.peek()!.data.threadContext("ordinary"));
+    target.open(model.session.peek()!.data.threadContext("ordinary"));
     await old.promise;
-    model.selectLocal();
+    target.leave();
     openingLater = true;
-    expect(model.openAwaiting({ owner, threadId: "later-duty" })).toBe(false);
-    expect(model.selected.peek()).toBeUndefined();
-    expect(model.openAwaiting(data.threadContext("later-duty"))).toBe(true);
-    expect(model.title.peek()).toBe("later-duty");
+    expect(target.open({ owner, threadId: "later-duty" }, true)).toBe(false);
+    expect(target.route.peek().view).toBe("inbox");
+    expect(target.open(data.threadContext("later-duty"), true)).toBe(true);
+    expect(model.conversationHeading(target.route.peek() as import("../src/route").EnrolledRoute).title).toBe("later-duty");
     await exact.promise;
     expect(resumedOld).toBe(false);
     second.close();
@@ -191,14 +206,14 @@ test("awaiting observers share one enrolled cut, and only that cut authorizes it
     unavailable = true;
     await data.awaitingHuman.refreshPrefix();
     expect(data.awaitingHuman.state.peek().error).toBeDefined();
-    model.openAwaiting(data.threadContext("first-duty"));
-    expect(model.thread.peek()?.threadId).toBe("later-duty");
+    target.open(data.threadContext("first-duty"), true);
+    expect(target.route.peek().threadId).toBe("later-duty");
   } finally {
     initial.dispose(); next.dispose(); old.dispose(); exact.dispose(); ordinary.dispose(); warmed.dispose(); first.close(); second.close(); section.close(); reopened?.close(); data.retireReadOwner();
   }
 });
 
-test("the exact target title follows the list that admitted navigation", async () => {
+test("the title comes from an accepted owner row, preferring the ordinary list", async () => {
   const model = new OwnerSwitch(new RetainedBudget(), watchBaseline(owner.endpoint, async (path, args) => {
     if (path === "changes") return new Promise(() => {});
     if (path === "history") return history("shared");
@@ -206,28 +221,31 @@ test("the exact target title follows the list that admitted navigation", async (
       { ...row("shared"), title: "awaiting_human" in args ? "Awaiting title" : "Renamed ordinary title" },
     ] });
   }), new WatchClock());
+  const target = conversation(model);
   model.follow(owner.endpoint);
   model.enableAwaiting(model.remote.peek()!);
   const { data } = model.session.peek()!;
   const handle = data.trackAwaitingHuman();
+  const listed = data.trackThreadList();
   const awaiting = signalArrival(() => data.awaitingHuman.state.value.items.find(row => row.title === "Awaiting title"));
   const ordinary = signalArrival(() => data.threadList.value.acceptedRows?.find(row => row.title === "Renamed ordinary title"));
   try {
     await awaiting.promise;
-    expect(model.openAwaiting(data.threadContext("shared"))).toBe(true);
+    expect(target.open(data.threadContext("shared"), true)).toBe(true);
     await ordinary.promise;
-    expect(model.title.peek()).toBe("Awaiting title");
+    expect(model.conversationHeading(target.route.peek() as import("../src/route").EnrolledRoute).title).toBe("Renamed ordinary title");
     handle.close();
-    model.open(model.session.peek()!.data.threadContext("shared"));
-    expect(model.title.peek()).toBe("Renamed ordinary title");
+    target.open(model.session.peek()!.data.threadContext("shared"));
+    expect(model.conversationHeading(target.route.peek() as import("../src/route").EnrolledRoute).title).toBe("Renamed ordinary title");
   } finally {
-    awaiting.dispose(); ordinary.dispose(); handle.close(); data.retireReadOwner();
+    awaiting.dispose(); ordinary.dispose(); handle.close(); listed.close(); target.stop(); data.retireReadOwner();
   }
 });
 
 
 test("an admitted list Thread selects its exact owner and History together", async () => {
   const model = new OwnerSwitch(new RetainedBudget(), watchBaseline(owner.endpoint, async path => path === "changes" ? new Promise(() => {}) : path === "thread-list" ? page("first") : history("first")), new WatchClock());
+  const target = conversation(model);
   model.follow(owner.endpoint);
   model.enableAwaiting(model.remote.peek()!);
   const session = model.session.peek()!;
@@ -236,15 +254,14 @@ test("an admitted list Thread selects its exact owner and History together", asy
   const presented = signalArrival(() => session.historyView.value.items[0]?.excerpt);
   try {
     await listed.promise;
-    expect(model.open({ owner, threadId: "first" })).toBe(false);
-    expect(model.selected.peek()).toBeUndefined();
-    const target = session.data.threadContext("first");
-    expect(model.open(target)).toBe(true);
-    expect(model.thread.peek()).toEqual(target);
-    expect(model.selected.peek()).toBe(target.owner);
+    expect(target.open({ owner, threadId: "first" })).toBe(false);
+    expect(target.route.peek().view).toBe("inbox");
+    const thread = session.data.threadContext("first");
+    expect(target.open(thread)).toBe(true);
+    expect(target.route.peek()).toEqual({ view: "enrolled", endpoint: thread.owner.endpoint, threadId: thread.threadId });
     expect(await presented.promise).toBe("Saved remote text for first");
   } finally {
-    listed.dispose(); presented.dispose(); demand.close(); model.selectLocal(); session.data.retireReadOwner();
+    listed.dispose(); presented.dispose(); demand.close(); target.leave(); session.data.retireReadOwner();
   }
 });
 
@@ -358,6 +375,7 @@ test("watch return reads list and selected History once; only the accepted list 
     if (path === "thread-list") return new Promise(resolve => { lists.push(resolve); dispatched(); });
     if (path === "history") { histories++; dispatched(); return history(String((body as { thread_id: string }).thread_id)); }
   }, clock);
+  const target = conversation(model);
   const { session: { data }, demand } = await openSection(model);
   const cut = signalArrival(() => data.threadList.value.acceptedRows?.[0]);
   try {
@@ -366,26 +384,51 @@ test("watch return reads list and selected History once; only the accepted list 
     changes[0]!(watchReady(endpoint)); await until(() => lists.length >= 1 && changes.length >= 2);
     lists[0]!(page("first", "next")); await cut.promise;
     const first = data.threadContext("first");
-    expect(model.open(first)).toBe(true); await until(() => histories >= 1);
+    expect(target.open(first)).toBe(true); await until(() => histories >= 1);
     expect(histories).toBe(1);
     changes[1]!(undefined); await until(() => clock.delays.includes(1000));
     expect(data.threadList.value.acceptedRows?.[0]?.thread_id).toBe("first");
-    expect(model.open(first)).toBe(false);
+    expect(target.open(first)).toBe(false);
     clock.fire(1000);
     changes[2]!(watchReady(endpoint, "return"));
     await until(() => histories >= 2 && lists.length >= 2 && changes.length >= 4);
     expect(histories).toBe(2);
     expect(lists).toHaveLength(2);
-    expect(model.open(first)).toBe(false);
+    expect(target.open(first)).toBe(false);
     await data.readThreadListAction("main", "more");
     expect(lists).toHaveLength(2);
     const changed = watchReady(endpoint, "new"); changed.page.thread_ids = ["new"];
     changes[3]!(changed); await until(() => changes.length >= 5);
     lists[1]!(page("superseded")); await until(() => lists.length >= 3);
-    expect(model.open(first)).toBe(false);
+    expect(target.open(first)).toBe(false);
     expect(lists).toHaveLength(3);
     lists[2]!(page("first"));
     await until(() => { data.threadList.value; return data.acceptsListedThread(first); });
-    expect(model.open(first)).toBe(true);
+    expect(target.open(first)).toBe(true);
   } finally { cut.dispose(); demand.close(); data.retireReadOwner(); }
+});
+
+
+test("a restored history entry opens an unlisted Thread directly, but never without its endpoint", async () => {
+  let reads = 0;
+  const model = new OwnerSwitch(new RetainedBudget(), watchBaseline(owner.endpoint, async (path, body) => {
+    if (path === "changes") return new Promise(() => {});
+    if (path === "history") { reads++; return history(String((body as { thread_id: string }).thread_id)); }
+  }), new WatchClock());
+  const target = conversation(model);
+  const saved = { view: "enrolled", threadId: "unlisted", endpoint: owner.endpoint } as const;
+  const hash = formatRoute(saved);
+  try {
+    target.route.value = parseRoute(hash, routeEntryState(saved));
+    model.follow(null);
+    expect(model.conversationState(saved)).toBe("unavailable");
+    expect(reads).toBe(0);
+    target.route.value = parseRoute(hash);
+    model.follow(owner.endpoint);
+    expect(model.session.value).toBeUndefined();
+    target.route.value = parseRoute(hash, routeEntryState(saved));
+    expect(await signalArrival(() => model.session.value?.historyView.value.items[0]?.excerpt).promise).toBe("Saved remote text for unlisted");
+    expect(reads).toBe(1);
+    expect(model.conversationHeading(saved).title).toBeUndefined();
+  } finally { target.stop(); model.follow(null); }
 });

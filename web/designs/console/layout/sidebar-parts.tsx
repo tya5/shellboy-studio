@@ -1,4 +1,3 @@
-import { batch } from "@preact/signals-core";
 import { type ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
 import type { OwnerContext } from "../../../data/src";
@@ -12,7 +11,7 @@ import { ownerStateView } from "../system/components/StatusMark";
 import { LoadingRows } from "../system/components/LoadingRows";
 import { OwnerThreadSelection } from "./owner-thread-selection";
 
-import { Region, layoutApp, layoutAppsAvailable } from "./region";
+import { Region, layoutApp } from "./region";
 
 type PartProps = { context: DesignContext; close(): void };
 export type SidebarSlots = Record<RequiredSidebarPart, () => ComponentChildren>;
@@ -50,14 +49,14 @@ type SidebarProps = PartProps & { slots: SidebarSlots; selection: ComponentChild
 const catalogue = {
   "thread-tools": ({ slots }: SidebarProps) => slots["thread-tools"](),
   "thread-list": ({ context, slots }: SidebarProps) => {
-    const {model, owners} = context;
+    const {model} = context;
     const data = model.data;
     const owner = data.ownerContext;
     return <OwnerSection owner={owner} context={context}>
-      <OwnerThreadSelection.Provider value={{ active: !owners?.selected.value, threadContext: id => data.threadContext(id),
+      <OwnerThreadSelection.Provider value={{ active: model.route.value.view !== "enrolled", threadContext: id => data.threadContext(id),
         open: thread => {
           if (thread.owner !== owner) return;
-          batch(() => { owners?.selectLocal(); model.openThread(thread.threadId); });
+          model.openThread(thread.threadId);
         } }}>
         {slots["thread-list"]()}
       </OwnerThreadSelection.Provider>
@@ -92,7 +91,7 @@ export function SidebarParts({parts, ...props}: SidebarProps & { parts: ConsoleL
     awaiting: { label: t("sidebar.needsYou"), available: !!remote },
   };
   return <Region nodes={parts} label={t("layout.container")} describe={part => ({ id: part, label: sections[part].label })}
-    available={part => sections[part].available} appAvailable={layoutAppsAvailable(context)}
+    available={part => sections[part].available}
     app={spec => layoutApp(context, spec)} render={part => {
       const Part = catalogue[part];
       return <Part {...props} />;

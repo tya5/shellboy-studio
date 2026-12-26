@@ -1,3 +1,4 @@
+import { routeEntryState } from "../ui-core/src/route";
 import { EnrolledAnswers } from "../data/src/enrolled-answers";
 import { ENROLLED_TREE, ENROLLED_TREE_HEADER, enrolledTreeHeader } from "../data/src/enrolled-tree-wire";
 import type { EnrolledRequest } from "../data/src/enrolled-transport";
@@ -112,7 +113,6 @@ async function main(): Promise<void> {
     owners.request, endpoint => { for (const deny of denials) deny(endpoint); },
     () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""), { copy, denied: () => owners.signInNeeded.value });
   effect(() => { if (bridgeOpen(data)) void showAuthMode(); });
-  if (owners) followEnrolledOwner(data, owners);
   const model = new AppModel({
     scheduler,
     data,
@@ -120,14 +120,23 @@ async function main(): Promise<void> {
     copy,
     lang: prefs.value.lang,
     unreadPreferences: preferences.unreadMarks(() => document.visibilityState === "visible"),
-    onNavigate: (hash) => {
-      if (location.hash !== hash) location.hash = hash;
+    onNavigate: (hash, route) => {
+      const current = parseRoute(location.hash, history.state);
+      if (location.hash !== hash || current.endpoint !== route.endpoint) history.pushState(routeEntryState(route), "", hash);
     },
   });
   effect(() => model.insights.rolling.setComparison(prefs.value.analyticsCompare === true));
   if (!standalone) {
-    model.applyRoute(parseRoute(location.hash));
-    addEventListener("hashchange", () => model.applyRoute(parseRoute(location.hash)));
+    const applyLocation = () => model.applyRoute(parseRoute(location.hash, history.state));
+    applyLocation();
+    if (owners) followEnrolledOwner(data, owners, endpoint => {
+      const open = model.route.peek();
+      if (open.view !== "enrolled" || open.endpoint !== endpoint) return;
+      history.replaceState(null, "", location.href);
+      applyLocation();
+    });
+    addEventListener("hashchange", applyLocation);
+    addEventListener("popstate", applyLocation);
     setInterval(() => model.tick(), TICK_MS);
   }
 

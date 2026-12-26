@@ -1,4 +1,3 @@
-import { batch } from "@preact/signals-core";
 import { useEffect, useId, useState } from "preact/hooks";
 import type { OwnerContext, ThreadContext } from "../../../data/src";
 import { pageContinuationBlock } from "../../../data/src/page-run";
@@ -70,12 +69,12 @@ export function AwaitingPlacement({ model, owners, local, remote, close }: {
     { owner: local, label: t("owners.local"), data: model.data,
       open: thread => {
         if (!model.data.acceptedAwaitingThread(thread)) return;
-        batch(() => { owners.selectLocal(); model.openThread(thread.threadId); });
+        model.openThread(thread.threadId);
         close();
       } },
     { owner: remote, label: new URL(remote.endpoint).host, data, signInNeeded: owners.signInNeeded.value,
       enrolled: { state: owners.state.value, refresh: () => owners.refreshAwaiting(remote) },
-      open: thread => { if (owners.openAwaiting(thread)) { if (model.route.peek().view !== "conversation") model.showView("conversation"); close(); } } },
+      open: thread => { const target = owners.routeFor(thread, true); if (target) { model.navigate(target); close(); } } },
   ];
   // The band's total stands only while every owner's cut proves it (Studio issue 654).
   const total = provenAwaitingTotal(bindings.map(binding => {

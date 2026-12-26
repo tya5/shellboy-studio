@@ -3470,12 +3470,12 @@ it("keeps the cold-start Inbox badge live and keeps its demand when opening an e
     expect(badge(el)).toMatch(/Inbox, 1/);
     const reads = t.calls("message.list").filter(human).length;
     expect(reads).toBe(1);
-    await act(async () => { expect(owners.open(session.data.threadContext(remoteId))).toBe(true); });
+    await act(async () => { model.navigate(owners.routeFor(session.data.threadContext(remoteId))!); });
     expect(badge(el)).toMatch(/Inbox, 1/);
     expect(data.owner.peek().state).toBe("connected");
     expect(t.watches().at(-1)?.named).toEqual({ fence: { page_cursor: "badge-fence" } });
     expect(t.calls("message.list").filter(human)).toHaveLength(reads);
-  } finally { list.close(); owners.selectLocal(); session.data.retireReadOwner(); model.dispose(); }
+  } finally { list.close(); session.data.retireReadOwner(); model.dispose(); }
 });
 
 it("retires the selected exact Inbox question from its terminal fact without reading it again", async () => {

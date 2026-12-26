@@ -5,7 +5,7 @@ export const SETTINGS_SECTIONS = ["general", "connections", "storage", "index", 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export const ANALYTICS_SECTIONS = ["overview", "tokens", "compaction", "threads", "storage", "memory", "index"] as const;
 export type AnalyticsSection = (typeof ANALYTICS_SECTIONS)[number];
-export interface Route {
+interface LocalRoute {
   view: ViewName;
   threadId?: string;
   /** Inbox only: an exact human request, never a Thread ID. */
@@ -23,6 +23,14 @@ export interface Route {
   instruction?: string;
   /** Setup only: embeddings or settings import. Absent shows the connection steps. */
   step?: "embedding" | "share";
+  endpoint?: never;
+}
+
+export type EnrolledRoute = Omit<LocalRoute, "view" | "threadId" | "endpoint"> & { view: "enrolled"; threadId: string; endpoint?: string };
+export type Route = LocalRoute | EnrolledRoute;
+
+export function routeEntryState(route: Route) {
+  return route.view === "enrolled" && route.endpoint ? { enrolled: { endpoint: route.endpoint, threadId: route.threadId } } : null;
 }
 
 /** The open Settings section, or the first. A section of another view isn't valid here. */
@@ -31,8 +39,15 @@ export const analyticsSection = (route: Route): AnalyticsSection => ANALYTICS_SE
 
 export const START_ROUTE: Route = { view: "conversation" };
 
-export function parseRoute(hash: string): Route {
+export function parseRoute(hash: string, entryState?: unknown): Route {
   const parts = hash.replace(/^#\/?/, "").split("/");
+  if (parts[0] === "enrolled") {
+    let threadId = "";
+    try { if (parts.length === 2) threadId = decodeURIComponent(parts[1]!); } catch { /* unavailable */ }
+    const binding = (entryState as { enrolled?: { threadId?: unknown; endpoint?: unknown } } | null)?.enrolled;
+    const endpoint = threadId && binding?.threadId === threadId && typeof binding.endpoint === "string" ? binding.endpoint : undefined;
+    return { view: "enrolled", threadId, endpoint };
+  }
   if (parts[0] === "inbox") {
     if (parts[1] === "request" && parts[2] && parts.length === 3) {
       try { return { view: "inbox", messageId: decodeURIComponent(parts[2]) }; } catch { /* use Inbox without a target */ }
@@ -78,6 +93,7 @@ export function parseRoute(hash: string): Route {
 }
 
 export function formatRoute(route: Route): string {
+  if (route.view === "enrolled") return `#/enrolled/${encodeURIComponent(route.threadId)}`;
   if (route.view === "inbox" && route.messageId) return `#/inbox/request/${encodeURIComponent(route.messageId)}`;
   if (route.view === "conversation")
     return route.threadId ? `#/conversation/${encodeURIComponent(route.threadId)}` : "#/conversation";
