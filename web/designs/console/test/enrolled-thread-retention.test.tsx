@@ -8,6 +8,7 @@ import { signal } from "@preact/signals-core";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { enrolledTreeHeader } from "../../../data/src/enrolled-tree-wire";
+import { signalArrival } from "../../../test-support/signal-arrival";
 import { domPublication } from "../../../test-support/dom-publication";
 import { WatchClock, watchReady } from "../../../test-support/enrolled-watch";
 import { render } from "../../../test/mounted-render";
@@ -134,6 +135,42 @@ it("keeps root and child rows and their More blocked from the loss until each cu
     expect([s.row("parent"), s.bandMore(), s.bandMore()?.textContent]).toEqual([parent, more, s.t("threads.more")]);
     expect(usable(more)).toBe(true);
     expect(s.owners.open(data.threadContext("parent"))).toBe(true);
+  } finally { s.close(); }
+});
+
+it("keeps both sidebar levels, their rows and continuation mounted across Conversation owners (#673)", async () => {
+  const s = await mounted();
+  try {
+    await act(() => render(<App context={{ model: s.f.model, owners: s.owners, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)),
+      designs: DESIGNS, submitToken: async () => false, updatePrefs() {} }} />, s.host));
+    const local = s.level(s.t("owners.local"));
+    const enrolled = s.enrolled();
+    await act(() => enrolled.querySelector<HTMLButtonElement>(":scope > header > button")!.click());
+    await s.finish(await s.next("changes"), watch("opening"));
+    await s.finish(await s.next("tree:roots"), rootsPage());
+    await s.shown(() => !!s.row("parent") && !!s.bandMore());
+    await act(() => s.row("parent")!.querySelector<HTMLButtonElement>(".thread-item-disclosure button")!.click());
+    await s.finish(await s.next("tree:children"), childPage());
+    await s.shown(() => !!s.row("c0") && !!s.childMore());
+    const localLink = local.querySelector<HTMLAnchorElement>('[role="treeitem"] a')!;
+    const retained = () => [s.level(s.t("owners.local")), s.enrolled(), local.querySelector('[role="treeitem"] a'), s.row("parent"), s.row("c0"), s.bandMore(), s.childMore()];
+    const before = retained();
+    expect(before.every(Boolean)).toBe(true);
+    await act(() => s.row("c0")!.querySelector("a")!.click());
+    const pending = await s.next("history");
+    const accepted = signalArrival(() => s.owners.session.value?.historyView.value.loaded || undefined);
+    await s.finish(pending, ready({ thread_id: "c0", revision: 1, total: 1,
+      items: [{ node_id: "saved", kind: "assistant_response", excerpt: "Accepted answer", excerpt_truncated: true, selection: { ordinal: 0 } }] }));
+    try { await accepted.promise; } finally { accepted.dispose(); }
+    await s.shown(() => s.host.querySelector(".scroll-frame .scroll")?.textContent?.includes("Accepted answer") === true);
+    expect(s.owners.session.value?.historyView.value).toMatchObject({ items: [expect.objectContaining({ excerpt: "Accepted answer" })] });
+    expect(s.host.querySelector(".scroll-frame .scroll")?.textContent).toContain("Accepted answer");
+    expect(retained()).toEqual(before);
+    expect(s.host.querySelector(".convo .dock")).toBeNull();
+    expect(s.host.querySelector(".convo [data-item-partial]")).not.toBeNull();
+    await act(() => localLink.click());
+    expect(s.owners.selected.value).toBeUndefined();
+    expect(retained()).toEqual(before);
   } finally { s.close(); }
 });
 

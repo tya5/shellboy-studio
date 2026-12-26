@@ -1,10 +1,11 @@
+import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { followVisibleViewport } from "../system/visible-viewport";
 import { Heading } from "../system/heading-level";
 import { WorkGroupHeading, type WorkHeadingFact } from "../system/components/WorkGroupHeading";
 import { countFact } from "../system/components/StableValue";
 import { pageContinuationBlock } from "../../../data/src";
 import { defaultConsoleLayout, type InspectorTabPart } from "../layout";
-import type { AcceptedWorkGroup } from "../../../ui-core/src/conversation-display-plan";
+import { createConversationDisplayPlan, type AcceptedWorkGroup } from "../../../ui-core/src/conversation-display-plan";
 import { layoutApp, layoutAppsAvailable } from "../layout/region";
 import type { ConsoleLayout } from "../../../ui-core/src/layout";
 import type { DesignContext } from "../../../ui-core/src";
@@ -49,7 +50,7 @@ import { HistoryWork, formatWorkElementDisplay } from "../system/history-work";
 import { Disclosure } from "../system/components/Disclosure";
 import type { HandoffRecord } from "../../../data/src/handoff";
 import { speakerOf, type Speaker } from "../../../ui-core/src/conversation";
-import { CANONICAL_CASES, type CanonicalCase, withPresentationContainers, workDisplayMetadata } from "../../../ui-core/src/conversation-items";
+import { CANONICAL_CASES, projectHistoryExcerpts, type CanonicalCase, withPresentationContainers, workDisplayMetadata } from "../../../ui-core/src/conversation-items";
 import type { HistoryItem, AttemptOutputLimit } from "../../../data/src/protocol";
 import { Markdown } from "../system/components/Message";
 import { ConversationAppLinks } from "./ConversationAppLink";
@@ -69,7 +70,7 @@ import { flushSync } from "preact/compat";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { collectExecutionSteps, delegatedToolStep, threadAttention, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatNumber, formatTokens, type UsageFacts, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
 import { SettingPathPicker, useThreadSettingsPanel, type RoutedThreadSetting, type SettingsDestination } from "./ThreadSettingsPanel";
-import { WindowedScroll } from "./WindowedScroll";
+import { EmptyHistory, HistoryTotal, HistoryViewport, WindowedScroll } from "./WindowedScroll";
 import { useThreadRows } from "./thread-rows";
 import { rowsOf, type ShownRows } from "../../../ui-core/src/threads";
 import { BranchMark } from "../system/components/BranchMark";
@@ -313,7 +314,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
         if (!readOnly && !markOwner(item, node)) return null;
         const speaker = speakerOf(node);
         const savedLimit = !readOnly && item.source.kind === "text" ? outputLimitNoticeFacts(undefined, workDisplayMetadata(item)?.outputLimit) : undefined;
-        return <><ProjectedMessage model={model} readOnly={readOnly} markRowKey={`item:${item.key}`} node={node} provenance={node.provenance?.message} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
+        return <><ProjectedMessage model={model} readOnly={readOnly} markRowKey={`item:${item.key}`} node={node} provenance={node.provenance?.message} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined && (!readOnly || node.items !== undefined || node.excerpt_truncated === true) ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
       }
       if (item.source.kind === "tool") {
         const ids = item.source.executionIds ?? (item.source.executionId ? [item.source.executionId] : []);
@@ -789,7 +790,7 @@ function ProjectedMessage({ model, readOnly = false, markRowKey, node, row, auth
   const senderDisplay = readOnly ? renderSpeakerFacts(row.speaker, undefined, t) : speakerDisplay(row.speaker, model);
   const header = senderDisplay.header ? {...senderDisplay.header,role:t("convo.modelSender")} : senderDisplay.label;
   const body = useDisplayedBody(readOnly ? undefined : model, row.id, row.itemIdentity);
-  if (readOnly) return <Message bot={row.speaker.kind === "shellboy"} who={header} at={at} text={authorizedText} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} />;
+  if (readOnly) return <SavedMessageView t={t} phone={phone} threadId={undefined} nodeId={row.id} bot={row.speaker.kind === "shellboy"} who={header} at={at} text={authorizedText} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} />;
   const renderedText = body?.text ?? authorizedText;
   const hasCompleteRead = completeBody(body);
   const canCopy = wholeMessage !== undefined && (hasCompleteRead || body?.text === undefined && wholeMessage === "inline");
@@ -1701,8 +1702,48 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings, reve
   }} /></>;
 }
 
-export function Conversation(props: Parameters<typeof ConversationContent>[0]) {
+export function Conversation({ enrolled, ...props }: Parameters<typeof ConversationContent>[0] & { enrolled?: OwnerSwitch }) {
+  if (enrolled) return <EnrolledConversationBinding model={props.model} owners={enrolled} />;
   return <ConversationAppLinks model={props.model}><ConversationFileFeedback model={props.model}><ConversationImageViewer model={props.model}><ConversationContent {...props} /></ConversationImageViewer></ConversationFileFeedback></ConversationAppLinks>;
+}
+
+type SliceState = "pending" | "accepted" | "empty" | "unavailable";
+export type HistorySource = { kind: "window"; window: Parameters<typeof OrderedHistory>[0] }
+  | { kind: "slice"; model: AppModel; scope: string; nodes: readonly HistoryItem[]; state: SliceState; total?: number; failure?: { message: string; retry(): void } };
+
+export function ConversationHistory({ source }: { source: HistorySource }) {
+  return source.kind === "window" ? <OrderedHistory {...source.window} /> : <AcceptedSliceHistory key={source.scope} {...source} />;
+}
+
+function AcceptedSliceHistory({ model, scope, nodes, state, total, failure }: Extract<HistorySource, { kind: "slice" }>) {
+  const t = model.t.value;
+  const plan = useMemo(() => {
+    if (!nodes.length) return undefined;
+    const projection = projectHistoryExcerpts(nodes, scope);
+    return createConversationDisplayPlan({ rows: nodes, scope, generation: 0, revision: undefined, firstOrdinal: nodes[0]?.selection?.ordinal,
+      capability: undefined, coverage: "unavailable", projection, canonicalProjection: projection,
+      userDecision: { cohortVersion: { accepted: [] }, localRegion: { cohort: [], localRows: [], retire: [], tailRows: [] } } });
+  }, [nodes, scope]);
+  return <HistoryViewport>
+    {failure ? <Notice tone="bad" actions={<Button variant="retry" onClick={failure.retry}>{t("convo.retryLoad")}</Button>}>{t("convo.loadError", { message: failure.message })}</Notice> : null}
+    {plan ? <><HistoryTotal t={t} total={total} /><div class="vspace"><SavedConversationItems model={model} nodes={nodes} displayPlan={plan} /></div></>
+      : state === "empty" ? <EmptyHistory t={t} />
+      : state === "pending" && !failure ? <ConversationHistoryView t={t} history={{ kind: "loading" }} /> : null}
+  </HistoryViewport>;
+}
+
+const NO_HISTORY_ITEMS: readonly HistoryItem[] = [];
+function EnrolledConversationBinding({ model, owners }: { model: AppModel; owners: OwnerSwitch }) {
+  const session = owners.session.value;
+  const thread = owners.thread.value;
+  const publication = thread && session?.data.ownerContext === thread.owner ? session.historyView.value : undefined;
+  const nodes = publication?.items ?? NO_HISTORY_ITEMS;
+  const unavailable = !!owners.state.value;
+  const state = nodes.length ? "accepted" : unavailable ? "unavailable" : publication?.confirmedEmpty ? "empty" : "pending";
+  const scope = JSON.stringify([thread?.owner.endpoint, thread?.threadId]);
+  const failure = publication?.error && !unavailable && session ? { message: publication.error.message, retry: () => session.history.reread() } : undefined;
+  return <ConversationSurfaceView t={model.t.value} language={model.lang.value} admitted panelView={{ kind: "absent" }}
+    history={{ kind: "slice", model, scope, nodes, state, total: publication?.total, failure }} />;
 }
 
 function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, phoneLayout = false, panelCollapsed = false, rightPanel, onPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel }: { ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; onExpandDockedPanel?: () => void; model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanel?: WidthBounds; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
@@ -1755,12 +1796,11 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
   };
   const closeShellStop = () => dispatch({ type: "shell-stop", target: undefined });
   return <RequestShellStop.Provider value={requestShellStop}>
+    <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}><PhoneMessageActions.Provider value={phoneLayout}>
     <ConversationSurfaceView t={t} language={model.lang.value} root={root} admitted={!!handle} openError={model.threadOpenError.value} pending={model.firstThreadPending.value} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
-      history={handle && !historyFallback ? <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
-        <PhoneMessageActions.Provider value={phoneLayout}><OrderedHistory model={model} handle={handle} win={win} t={t} openThreadSettings={openSettings} reveal={revealHistory} /></PhoneMessageActions.Provider>
-      </OpenPhonePanelIfHidden.Provider> : undefined}
-      historyFallback={historyFallback && <ConversationHistoryView t={t} history={{kind: historyFallback}} />}
+      history={handle && !historyFallback ? {kind:"window", window:{model, handle, win, t, openThreadSettings:openSettings, reveal:revealHistory}} : undefined}
+      historyFallback={historyFallback}
       status={<ConversationStatus key="permanent-conversation-status" model={model} openWork={openWorkPanel} />}
       held={handle && <ConversationHeld model={model} openWork={openWorkPanel} />}
       composer={handle && <ConversationComposer model={model} allowImages allowStop
@@ -1774,5 +1814,6 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
       panelView={panelView} sheetLabel={sheetLabel} focusSheetClose={!!(handle && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
       shellStop={shellStop} closeShellStop={closeShellStop} returnShellFocus={() => shellStopReturnFocus.current}
       confirmShellStop={executionId => { closeShellStop(); void model.stopShell(executionId); }} />
+    </PhoneMessageActions.Provider></OpenPhonePanelIfHidden.Provider>
   </RequestShellStop.Provider>;
 }

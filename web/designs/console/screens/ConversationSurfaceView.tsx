@@ -1,3 +1,4 @@
+import { ConversationHistory, type HistorySource } from "./Conversation";
 import { useShellExtent } from "../system/shell-extent";
 import type { WidthBounds } from "../system/layout";
 import { useRef } from "preact/hooks";
@@ -54,10 +55,10 @@ export function ConversationSurfaceView({ t, language, root, admitted: handleAdm
   /** No Thread is chosen and the sidebar cannot answer its first one yet: the History's loading blocks, not the empty state (Studio issue 587). */
   pending?: boolean | undefined;
   diagnostic?: Reader["diagnostic"]["value"];
-  createThread(): void; history?: ComponentChildren; historyFallback?: ComponentChildren; status: ComponentChildren; held?: ComponentChildren; composer?: ComponentChildren;
-  panel?: ComponentChildren; panelView: ConversationPanel; panelCollapsed: boolean; panelBounds?: WidthBounds | undefined; resizePanel?: ((width: number) => void) | undefined;
-  sheetLabel?: string | undefined; focusSheetClose: boolean;
-  shellStop?: ShellStopTarget | undefined; closeShellStop(): void; returnShellFocus(): HTMLElement | null; confirmShellStop(executionId: string): void;
+  createThread?(): void; history?: HistorySource; historyFallback?: "loading" | "unsupported"; status?: ComponentChildren; held?: ComponentChildren; composer?: ComponentChildren;
+  panel?: ComponentChildren; panelView: ConversationPanel; panelCollapsed?: boolean; panelBounds?: WidthBounds | undefined; resizePanel?: ((width: number) => void) | undefined;
+  sheetLabel?: string | undefined; focusSheetClose?: boolean;
+  shellStop?: ShellStopTarget | undefined; closeShellStop?(): void; returnShellFocus?(): HTMLElement | null; confirmShellStop?(executionId: string): void;
 }) {
   const chromeExtent = useShellExtent<HTMLDivElement>("block");
   // A refused open takes the place of the Thread in the body until the next navigation clears it (#552).
@@ -67,14 +68,14 @@ export function ConversationSurfaceView({ t, language, root, admitted: handleAdm
       {diagnostic ? <output hidden data-window-diagnostic="true"
         data-reason={diagnostic.reason} data-generation={diagnostic.generation} data-revision={diagnostic.revision ?? ""} data-owner-epoch={diagnostic.ownerEpoch} /> : null}
       {/* A History fallback (loading rows, unsupported owner) is a History state: it fills the History viewport, so the chrome keeps its idle place (#547). */}
-      {admitted ? historyFallback ? <div class="conversation-history-fallback">{historyFallback}</div> : history
+      {admitted ? historyFallback ? <div class="conversation-history-fallback"><ConversationHistoryView t={t} history={{kind: historyFallback}} /></div> : history && <ConversationHistory source={history} />
         : !openError && pending ? <div class="conversation-history-fallback"><ConversationHistoryView t={t} history={{ kind: "loading" }} /></div> : null}
       <div class="conversation-column-chrome" ref={chromeExtent}>
         {admitted ? null : openError ? <EmptyState role="empty.noThread" title={t("convo.openFailed")} body={openError} />
           : pending ? null : <EmptyState role="empty.noThread" title={t("convo.noThread")} body={t("convo.noThreadBody")}>
-            <Button variant="primary" onClick={createThread}>{t("action.new")}</Button>
+            {createThread && <Button variant="primary" onClick={createThread}>{t("action.new")}</Button>}
           </EmptyState>}
-        {admitted ? <>{status}{held}<div class="dock">{composer}</div></> : null}
+        {admitted ? <>{status}{held}{composer && <div class="dock">{composer}</div>}</> : null}
       </div>
     </div>
     {panelView.kind === "docked" && resizePanel && panelBounds ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
@@ -84,7 +85,7 @@ export function ConversationSurfaceView({ t, language, root, admitted: handleAdm
     {panelView.kind === "sheet-open" ? <WorkSheet t={t} open title={sheetLabel ? `${t("panel.title")}: ${sheetLabel}` : t("panel.title")}
       close={{ focus: focusSheetClose ? "initial" : undefined }} onClose={panelView.close}
       getReturnFocusTarget={panelView.returnFocus}>{panel}</WorkSheet> : null}
-    {shellStop ? <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} title={t("sheet.title.stopShell")}
+    {shellStop && closeShellStop && returnShellFocus && confirmShellStop ? <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} title={t("sheet.title.stopShell")}
       close={{ placement: "compact-footer", focus: "initial", cancel: { label: t("core.cancel") } }} describedBy="shell-stop-description" onClose={closeShellStop} getReturnFocusTarget={returnShellFocus}
       confirmation={{ label: t("sheet.title.stopShell"), visible: true, activate: () => confirmShellStop(shellStop.executionId) }}>
       <SheetParts t={t} language={language} title={t("sheet.title.stopShell")} effect={t("sheet.shell.effect")} effectId="shell-stop-description"

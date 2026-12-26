@@ -1,3 +1,4 @@
+import { threadCategory } from "./status";
 import { batch, computed, effect, signal } from "@preact/signals-core";
 import { enrolledTransport, type EnrolledRequest } from "../../data/src/enrolled-transport";
 import type { TimerApi } from "../../data/src/transport";
@@ -17,7 +18,8 @@ function enrolledHistory(data: ScreenData) {
     windows => windows[0]?.total === 0 && windows[0].items.length === 0);
   const view = computed(() => {
     const { items: [window], ...state } = history.state.value;
-    return { ...state, items: window?.items ?? [], complete: state.complete && window?.total === 0 };
+    const complete = state.complete && window?.total === 0;
+    return { ...state, items: window?.items ?? [], total: window?.total, complete, confirmedEmpty: complete && state.emptyAllowed === true };
   });
   return { history, historyView: view };
 }
@@ -29,12 +31,14 @@ export class OwnerSwitch {
   readonly selected = signal<OwnerContext | undefined>(undefined);
   private readonly target = signal<{ thread: ThreadContext; admittedBy: "list" | "awaiting" } | undefined>(undefined);
   readonly thread = computed(() => this.target.value?.thread);
-  readonly title = computed(() => {
+  readonly threadRow = computed(() => {
     const target = this.target.value, data = this.session.value?.data;
     if (!data || !target || target.thread.owner !== data.ownerContext) return undefined;
     const rows = target.admittedBy === "awaiting" ? data.awaitingHuman.state.value.items : data.threadList.value.acceptedRows;
-    return rows?.find(row => row.thread_id === target.thread.threadId)?.title;
+    return rows?.find(row => row.thread_id === target.thread.threadId);
   });
+  readonly title = computed(() => this.threadRow.value?.title);
+  readonly category = computed(() => threadCategory(this.threadRow.value?.activity));
   /** The selected remote owner's store, typed for screens (Studio 558 step 12); the owner switch alone builds it. */
   readonly session = signal<({ data: ScreenData; sidebar?: Handle } & ReturnType<typeof enrolledHistory>) | undefined>(undefined);
   readonly signInNeeded = signal(false);
@@ -168,7 +172,7 @@ export class OwnerSwitch {
       return;
     }
     history.observe(thread, async (_cursor, cancel, lease) => {
-      const args = { before: 49, after: 0, excerpt_chars: 4000 };
+      const args = { before: 49, after: 0, excerpt_chars: 4000, items: false };
       const out = await data.operations.historyWindow(thread, args, { cancel, retain: { scope: threadId, lease } });
       return out.ok ? { ok: true, value: { page: { items: [{ items: out.value.items, total: out.value.total }] } } } : out;
     });

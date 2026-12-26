@@ -17,7 +17,7 @@ function admit<P extends ConsolePart>(nodes: readonly ConsoleNode<P>[], installe
   });
 }
 
-export function useInstalledLayoutApps(layout: ConsoleLayout, data: OwnerSource & Pick<ScreenData, "operations" | "threadContext">, catalogue: AppModel["apps"], enabled: boolean): ConsoleLayout {
+export function useInstalledLayoutApps(layout: ConsoleLayout, data: OwnerSource & Pick<ScreenData, "operations" | "threadContext">, catalogue: AppModel["apps"]): ConsoleLayout {
   const groups = useMemo(() => {
     const byThread = new Map<string, Map<string, LayoutApp[]>>();
     for (const app of [...leaves(layout.leftSidebar), ...leaves(layout.rightSidebar), ...leaves(layout.main),
@@ -31,11 +31,11 @@ export function useInstalledLayoutApps(layout: ConsoleLayout, data: OwnerSource 
     return byThread;
   }, [layout]);
   const instance = ownerInfo(data)?.instance_id ?? undefined;
-  const scope = useMemo(() => ({}), [data, groups, enabled]);
+  const scope = useMemo(() => ({}), [data, groups]);
   const [publication, setPublication] = useState<{ scope: object; instance: string; installed: ReadonlySet<LayoutApp> }>();
   const retained = publication?.scope === scope && (!instance || publication.instance === instance) ? publication.installed : undefined;
   useEffect(() => {
-    if (!enabled || !instance || !groups.size) return;
+    if (!instance || !groups.size) return;
     let live = true;
     const reads = new Map<readonly LayoutApp[], Cancel>();
     const read = (thread: string, name: string, placements: readonly LayoutApp[]) => {
@@ -63,7 +63,7 @@ export function useInstalledLayoutApps(layout: ConsoleLayout, data: OwnerSource 
       return watch;
     });
     return () => { live = false; for (const read of reads.values()) read.cancel(); for (const watch of watches) watch?.close(); };
-  }, [scope, data, catalogue, groups, enabled, instance]);
+  }, [scope, data, catalogue, groups, instance]);
   return useMemo(() => {
     if (!groups.size) return layout;
     const installed = retained ?? new Set<LayoutApp>();

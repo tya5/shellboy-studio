@@ -4,9 +4,6 @@ import type { DesignContext } from "../../../ui-core/src";
 import { panelPageState } from "../../../ui-core/src/accepted-page";
 import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Composer } from "../system/components/Composer";
-import { Message } from "../system/components/Message";
-import { UNAVAILABLE } from "../system/connection-status";
 import { flatList } from "../../../data/src/store";
 import type { ScreenData } from "../../../ui-core/src/owner-connection";
 import { bandContinues, cutHeld, sidebarTree } from "../../../ui-core/src/sidebar";
@@ -14,10 +11,6 @@ import { projectThread } from "../../../ui-core/src/threads";
 import { countFact } from "../system/components/StableValue";
 import { OwnerThreadList, useChildReads, type OwnerListValue } from "./OwnerThreadList";
 type RemoteProps = { context: DesignContext; owners: OwnerSwitch };
-
-function statusLabel(t: DesignContext["model"]["t"]["value"], state: "loading" | "unavailable" | "sign_in_needed") {
-  return t(state === "loading" ? "common.loadingRows" : state === "sign_in_needed" ? "owners.signIn" : "owners.unavailable");
-}
 
 /** The enrolled Studio's adapter: its session's accepted facts as one owner list value, read-only (Studio issue 654). */
 export function EnrolledThreadList({ context, owners, owner, stateId, close }: RemoteProps & { owner: OwnerContext; stateId: string; close(): void }) {
@@ -66,7 +59,7 @@ function EnrolledOwnerList({ context, owners, data, stateId, close }: RemoteProp
   const toggle = (keys: readonly string[], key: string, add: boolean) => add ? [...keys.filter(item => item !== key), key] : keys.filter(item => item !== key);
   const value: OwnerListValue = { t, lang: context.model.lang.value, present: projectThread, selected, clock: context.model.coarseNow, blockedBy,
     status: { note, loading: !note && !list.loaded && list.loading, empty: !note && panelPageState(list, false) === "empty", filtered: false },
-    navigation: { kind: "command", open: id => { if (owners.open(data.threadContext(id))) close(); } },
+    navigation: { kind: "command", open: id => { if (owners.open(data.threadContext(id))) { if (context.model.route.peek().view !== "conversation") context.model.showView("conversation"); close(); } } },
     tree: { scope: data, instance: data.sidebarOwner.value, requestPage: ({ parent, archiveMode }, action) => data.loadMoreParentChildren(data.threadContext(parent), archiveMode, action),
       heldBy: page => authority.pages.has(page) ? stateId : undefined, fold: (occurrence, add) => setOpen(keys => toggle(keys, occurrence, add)) },
     bands: note ? [] : groups.map(group => {
@@ -82,22 +75,4 @@ function EnrolledOwnerList({ context, owners, data, stateId, close }: RemoteProp
             run: () => { if (!by) void data.readThreadListAction(group.key === "archive" ? "archive" : "main", action); } }] : [] };
     }) };
   return <OwnerThreadList value={value} />;
-}
-
-export function RemoteConversation({ context, owners }: RemoteProps) {
-  const t = context.model.t.value, owner = owners.selected.value;
-  if (!owner) return null;
-  const label = new URL(owner.endpoint).host, thread = owners.thread.value, history = owners.session.value?.historyView.value;
-  return <div class="convo" data-remote-owner="">
-      <div class="scroll" data-remote-history="" aria-live="polite">
-        {owners.signInNeeded.value ? <p role="status">{statusLabel(t, "sign_in_needed")}</p> : thread && history && <>
-          {history.items.length ? history.items.map((item, i) => item.excerpt ? <Message key={item.node_id ?? i} bot={item.kind !== "user"} who={item.kind ?? label}
-            text={item.excerpt} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} /> : null) : panelPageState(history, false) === "empty" && <p>{t("convo.empty")}</p>}
-          {history.transportReady === false || history.error ? <p role="status">{statusLabel(t, "unavailable")}</p> : !history.loaded && <p role="status">{statusLabel(t, "loading")}</p>}
-        </>}
-      </div>
-      <div class="dock"><Composer label={t("composer.label")} placeholder={t("owners.readOnly")} sendLabel={t("composer.send")} send={{ state: UNAVAILABLE }}
-        disabledInput context={<span class="caption muted" data-composer-owner="">{label}</span>}
-        stop={{ label: t("composer.stop"), disabledReason: t("owners.readOnly") }} /></div>
-    </div>;
 }

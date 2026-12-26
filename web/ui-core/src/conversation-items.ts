@@ -383,6 +383,18 @@ export function projectHistoryWindowItems(input: { readonly keyScope?: readonly 
 export function projectLegacyHistoryItems(input: { readonly keyScope?: readonly string[]; readonly nodes: readonly HistoryItem[] }): HistoryWindowItemProjection {
   return projectHistoryNodes(input, true);
 }
+/** An admitted finite preview is not typed message-body coverage. */
+export function projectHistoryExcerpts(nodes: readonly HistoryItem[], scope: string): SavedItemProjection {
+  return projectSavedItemsCore(nodes.flatMap((node): NormalizedSavedItem[] => {
+    if (!node.node_id) return [];
+    const identity = { nodeId: node.node_id, itemIdentity: node.node_id, identityDomain: "node" as const, keyScope: [scope] };
+    if ((node.kind === "user" || node.kind === "assistant_response" || node.kind === "assistant") && node.excerpt && !node.excerpt_omitted) {
+      return [{ ...identity, kind: node.kind === "user" ? "user" : "text", text: node.excerpt, textComplete: false }];
+    }
+    return [{ ...identity, kind: "unavailable" }];
+  }), true);
+}
+
 function projectHistoryNodes(input: { readonly keyScope?: readonly string[]; readonly revision?: number; readonly nodes: readonly HistoryItem[] }, decodedLegacy = false): HistoryWindowItemProjection {
   const nodes: ProjectedHistoryNode[] = [];
   const segment: NormalizedSavedItem[] = [];

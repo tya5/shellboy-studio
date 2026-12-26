@@ -3,7 +3,7 @@ import type { HistoryViewportRange } from "../../../ui-core/src/history-branch-m
 import { useShellExtent } from "../system/shell-extent";
 // One contiguous loaded history run. Unknown edges have indicators, never estimated space.
 import { batch } from "@preact/signals-core";
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, JSX, Ref } from "preact";
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type AppModel, type ConversationWindow } from "../../../ui-core/src";
 import { SchedulerContext } from "../system/scheduler-context";
@@ -77,6 +77,22 @@ function useMountedViewport(inputs: Omit<import("./conversationViewport").Conver
 }
 
 export type WindowScrollModel = Pick<AppModel,'t'|'shells'|'handle'|'senderPageSelected'|'bodyState'>;
+
+/** The shared History scrollport; only a measured window supplies viewport handlers. */
+export function HistoryViewport({ scrollRef, bindings, footer, children }: {
+  scrollRef?: Ref<HTMLDivElement>; bindings?: JSX.HTMLAttributes<HTMLDivElement>;
+  footer?: ComponentChildren; children: ComponentChildren;
+}) {
+  return <div class="scroll-frame"><div class="scroll" tabIndex={0} ref={scrollRef} {...bindings}>{children}</div>{footer}</div>;
+}
+
+export function HistoryTotal({ t, total }: { t: AppModel["t"]["value"]; total: number | undefined }) {
+  return total !== undefined && total > 0 ? <div class="muted caption">{t("convo.total", { n: total })}</div> : null;
+}
+
+export function EmptyHistory({ t, send }: { t: AppModel["t"]["value"]; send?: boolean }) {
+  return <EmptyState role="empty.conversation" title={t("convo.empty")} body={send ? t("convo.emptyBody") : undefined} />;
+}
 
 export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onVisibleNodes, onVisibleHistoryRange, onViewportCommitted, reveal }: { model: WindowScrollModel; win: ConversationWindow; hasOwnSend?: boolean; renderAcceptedView: (ref: WindowAcceptedSnapshot) => ComponentChildren; reveal?: ScrollReveal | undefined; onViewportCommitted?: (snapshot: WindowAcceptedSnapshot) => void; onVisibleNodes?: (snapshot: WindowAcceptedSnapshot, ids: readonly string[]) => void; onVisibleHistoryRange?: (snapshot: WindowAcceptedSnapshot, demand: HistoryViewportRange | undefined) => void }) {
   const scheduler = useContext(SchedulerContext);
@@ -370,49 +386,45 @@ export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onV
   });
 
   return (
-    <div class="scroll-frame">
-    <div
-      class="scroll"
-      ref={el}
-      tabIndex={0}
-      onFocusIn={event => {
+    <HistoryViewport scrollRef={el} bindings={{
+      onFocusIn: event => {
         const row = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-viewport-key]") : null;
         setFocusedKey(row && event.currentTarget.contains(row) ? row.dataset.viewportKey : undefined);
-      }}
-      onFocusOut={event => {
+      },
+      onFocusOut: event => {
         if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setFocusedKey(undefined);
-      }}
-      onClickCapture={(e) => {
+      },
+      onClickCapture: (e) => {
         const heading = (e.target as Element).closest<HTMLElement>(".step summary");
         if (heading && !planner.following) headingAnchor.current.capture(heading);
-      }}
-      onWheel={(e) => {
+      },
+      onWheel: (e) => {
         viewportTrace?.record(e.currentTarget, "wheel", { deltaY: e.deltaY, deltaMode: e.deltaMode });
         if (e.deltaY < 0 && e.currentTarget.scrollHeight <= e.currentTarget.clientHeight) win.requestOlder();
         planner.gesture({ kind: "upward", upward: e.deltaY < 0 });
-      }}
-      onTouchStart={(e) => {
+      },
+      onTouchStart: (e) => {
         if (!e.touches[0]) return;
         const y = e.touches[0].clientY;
         touchY.current = y;
         viewportTrace?.record(e.currentTarget, "touch-start", { y });
         planner.gesture({ kind: "touch-start", y });
-      }}
-      onTouchMove={(e) => {
+      },
+      onTouchMove: (e) => {
         if (!e.touches[0]) return;
         const y = e.touches[0].clientY;
         if (touchY.current !== undefined && y > touchY.current && e.currentTarget.scrollHeight <= e.currentTarget.clientHeight) win.requestOlder();
         touchY.current = y;
         viewportTrace?.record(e.currentTarget, "touch-move", { y });
         planner.gesture({ kind: "touch-move", y });
-      }}
-      onKeyDown={(e) => {
+      },
+      onKeyDown: (e) => {
         const upward = ["PageUp", "Home", "ArrowUp"].includes(e.key);
         if (upward || ["PageDown", "End", "ArrowDown", " "].includes(e.key)) viewportTrace?.record(e.currentTarget, "keyboard", { key: e.key });
         if (upward && e.currentTarget.scrollHeight <= e.currentTarget.clientHeight) win.requestOlder();
         planner.gesture({ kind: "upward", upward });
-      }}
-      onScroll={(e) => batch(() => {
+      },
+      onScroll: (e) => batch(() => {
         const b = e.currentTarget;
         viewportTrace?.record(b, "native-scroll");
         if (win.status.peek() === "loading") return;
@@ -427,28 +439,24 @@ export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onV
           readingAnchor.current.capture(b, readingContext(accepted, () => win.acceptedView.isCurrent(accepted)));
         }
         tellWindow(b, start, planner.following, previous);
-      })}
-    >
+      }),
+    }} footer={!win.following.value ? <div class="jump-newest">
+      <IconButton floating glyph="conversation.newest" label={t("convo.newer")} onClick={() => { model.senderPageSelected(); win.jumpToEnd(); }} />
+    </div> : null}>
       {win.pathChanged.value ? <Notice tone="wait" actions={<IconButton glyph="settings.close" label={t("common.close")} onClick={() => { win.pathChanged.value = false; }} />}>{t("convo.pathChanged")}</Notice> : null}
       {error !== undefined ? (
         <Notice tone="bad" actions={<Button variant="retry" onClick={() => win.retry()}>{t("convo.retryLoad")}</Button>}>
           {t("convo.loadError", { message: error })}
         </Notice>
       ) : null}
-      {total > 0 ? <div class="muted caption">{t("convo.total", { n: total })}</div> : null}
+      <HistoryTotal t={t} total={total} />
       {range && range.first > 0 && !win.isLoaded(range.first - 1) ? <div class="history-older"><Button variant="ghost" onClick={() => win.requestOlder()}>{t("convo.loadEarlier")}</Button></div> : null}
       <div class="vspace"><conversationViewport.Provider value={viewport}>{renderAcceptedView(accepted)}</conversationViewport.Provider></div>
       <div ref={viewportExtent} class="conversation-viewport-minimum" aria-hidden="true" />
       <div ref={fallbackProbe} class="conversation-height-token" aria-hidden="true" />
       {range && range.last + 1 < total ? <LoadingRows label={t("convo.loading")} rows={1} /> : null}
       {total === 0 && status === "loading" ? <LoadingRows label={t("convo.loading")} rows={5} /> : null}
-      {total === 0 && !accepted?.replyRows?.length && status === "ready" && !hasOwnSend ? <EmptyState role="empty.conversation" title={t("convo.empty")} body={t("convo.emptyBody")} /> : null}
-    </div>
-      {!win.following.value ? (
-        <div class="jump-newest">
-          <IconButton floating glyph="conversation.newest" label={t("convo.newer")} onClick={() => { model.senderPageSelected(); win.jumpToEnd(); }} />
-        </div>
-      ) : null}
-    </div>
+      {total === 0 && !accepted?.replyRows?.length && status === "ready" && !hasOwnSend ? <EmptyHistory t={t} send /> : null}
+    </HistoryViewport>
   );
 }
