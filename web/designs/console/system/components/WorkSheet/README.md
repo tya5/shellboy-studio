@@ -54,7 +54,7 @@ running state and no caller guards its close. Cancel never changes its word (#64
 still stops the work (nothing sent yet, an export, an app launch, an Ask). While the sheet is open, its
 result shows in it: a refusal as the sheet's `outcome`, one bad Notice directly above the footer. A failure's next action
 follows its message inside that Notice, as in every failure Notice (Notice README, #659), always in the Retry
-form; the caller names its fixed Retry key (Trim keeps プレビューを取り直す: a new preview, nothing released). It is never a footer action.
+form and uses the same Retry label as a page (Trim keeps プレビューを取り直す: a new preview, nothing released). It is never a footer action. A refusal keeps the Retry control and its focus. When a successful retry removes the focused control, the sheet gives focus to its first available field, or its main action. A focus move made meanwhile is preserved.
 A change that asks the person to look again (Trim's stale preview, a connection that changed under its sheet) stands in the same slot as the `wait` Notice
 with the same action (`kind: "changed"`). Once it closed, a success shows
 only in the changed row or list, and a failure goes to the operation's owner outside the sheet: the bottom

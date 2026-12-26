@@ -147,3 +147,45 @@ it("makes the confirmation unavailable by its reason at the footer's start, and 
   expect(host.querySelector("dialog footer")!.textContent).not.toContain("Fill in the project");
   render(null, host); host.remove();
 });
+
+it("hands off only the focus owned by a successful outcome Retry", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  let phase: "refused" | "retrying" | "retried" = "refused";
+  let showField = true;
+  const draw = () => render(<WorkSheet t={t} open title="Open app" close={{ placement: "footer", cancel: { label: "Cancel" } }}
+    getReturnFocusTarget={() => null} onClose={() => {}}
+    confirmation={{ visible: phase === "retried", label: "Open", activate: () => {} }}
+    outcome={phase === "retried" ? undefined : { kind: "refused", message: "Could not read app options",
+      action: { run: () => { phase = "retrying"; draw(); }, state: phase === "retrying" ? running("Reading") : undefined } }}>
+    {phase === "retried" && showField ? <input aria-label="Name" /> : null}
+  </WorkSheet>, host);
+  const show = async (next: typeof phase) => { await act(async () => { phase = next; draw(); }); };
+  const retry = () => host.querySelector<HTMLButtonElement>("[data-sheet-outcome] button")!;
+  const press = async () => { await act(async () => { retry().focus(); retry().click(); }); };
+  try {
+    await show("refused");
+    const button = retry();
+    expect(button.textContent).toBe(t("action.retry"));
+    await press();
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    await show("refused");
+    expect(retry()).toBe(button);
+    expect(document.activeElement).toBe(button);
+    await press();
+    await show("retried");
+    expect(document.activeElement).toBe(host.querySelector("input"));
+
+    showField = false;
+    await show("refused");
+    await press();
+    await show("retried");
+    expect(document.activeElement).toBe(host.querySelector(".work-sheet-confirmation"));
+
+    await show("refused");
+    await press();
+    const close = host.querySelector<HTMLButtonElement>("[data-sheet-head] button")!;
+    close.focus();
+    await show("retried");
+    expect(document.activeElement).toBe(close);
+  } finally { render(null, host); host.remove(); }
+});

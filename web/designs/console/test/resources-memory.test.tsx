@@ -536,11 +536,11 @@ it("previews Shrink on opening and sends only another Revert preview on that cho
   const revert = preview(true);
   act(() => named(host, tr("storage.sheet.revert"))!.click());
   const failed = await revert;
-  await answer(() => t.ok(failed.id, { dry_run: true, revert: true }), () => !!host.querySelector('[data-sheet-outcome="refused"]') && !!named(host, tr("convo.retryLoad")));
+  await answer(() => t.ok(failed.id, { dry_run: true, revert: true }), () => !!host.querySelector('[data-sheet-outcome="refused"]') && !!named(host, tr("action.retry")));
   expect(host.querySelector("dialog [data-panel-row-id=revert][data-row-selected=true]")).not.toBeNull();
   expect(host.querySelector(".work-sheet-confirmation:not([hidden])")).toBeNull();
   const retried = preview(true);
-  act(() => named(host, tr("convo.retryLoad"))!.click());
+  act(() => named(host, tr("action.retry"))!.click());
   const retry = await retried;
   expect(retry.id).not.toBe(failed.id);
   expect(host.querySelector("dialog [data-panel-row-id=revert][data-row-selected=true]")).not.toBeNull();
@@ -600,7 +600,7 @@ it.each(["running", "shrink", "conversion ended", "paused", "auto history"])("ch
   } else {
    publish(5, false, scenario === "paused" ? { paused: true } : scenario === "auto history" ? { auto_history: true } : { shrink: undefined });
    expect(named(host, label)).toBeUndefined();
-   expect(named(host, tr("convo.retryLoad"))).toBeDefined();
+   expect(named(host, tr("action.retry"))).toBeDefined();
    publish(6);
    expect(named(host, label)).toBeUndefined();
    expect(t.calls("index.shrink")).toHaveLength(1);
@@ -664,7 +664,7 @@ it("shows Index Reading, offers catalogue Retry on refusal and never previews an
   expect(session.state.peek().review).toBeUndefined();
   draw({ ...reading, loading: false, error: { kind: "invalid_response", message: "catalogue refused" } });
   expect(host.textContent).toContain("catalogue refused");
-  act(() => named(host, t("convo.retryLoad"))!.click());
+  act(() => named(host, t("action.retry"))!.click());
   expect(retry).toHaveBeenCalledOnce();
   expect(session.state.peek().review).toBeUndefined();
  } finally { act(() => render(null, host)); host.remove(); opener.remove(); }

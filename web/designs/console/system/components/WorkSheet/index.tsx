@@ -1,9 +1,9 @@
-import { CommittedFocusScope, returnFocusAfterCommit, tabStops } from "../../focus";
+import { CommittedFocusScope, returnFocusAfterCommit, tabStops, visibleFocusTarget } from "../../focus";
 import { createContext, type ComponentChildren, type JSX } from "preact";
 import { ModalOverlaySlot, ModalSurface, useOverlayOwner } from "../OverlayHost";
 import { Button, IconButton } from "../Button";
 import { Notice } from "../Notice";
-import { useContext, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type ControlState, HELD } from "../../connection-status";
 import { SUBJECT_READY } from "../../../../../ui-core/src/accepted-page";
 import { CopyButton } from "../CopyButton";
@@ -72,17 +72,16 @@ type Confirmation = { label: string; visible: boolean; state?: ControlState | un
  * rows, drawn like the Facts part. A failure's next action (Retry) follows its
  * message in that Notice, as in every failure Notice (Notice README, Studio 659); the footer keeps Cancel.
  */
-/** The Notice outcome's action is always the Retry form (Button README); the caller names its fixed Retry key and what runs. */
-export type SheetOutcomeAction = { readonly retry: "studioStorage.retry" | "thread.trimRefresh" | "convo.retryLoad"; readonly run: () => void; readonly state?: ControlState | undefined };
+/** The Notice outcome's action is always the Retry form (Button README); the caller supplies what runs. A new Trim preview has its own label. */
+export type SheetOutcomeAction = { readonly retry?: "thread.trimRefresh"; readonly run: () => void; readonly state?: ControlState | undefined };
 export type SheetOutcome = { readonly kind: "refused" | "changed"; readonly message: string; readonly action?: SheetOutcomeAction; readonly diagnostic?: JSX.Element }
   | { readonly kind: "result"; readonly t: Translate; readonly language: string; readonly title: string; readonly facts: readonly PropertyRowSpec[] };
 
 /** Each Retry draws its literal key, so check-retry-variant.mjs reads it here as everywhere (Studio issue 658). */
-function OutcomeRetry({ t, action }: { t: Translate; action: SheetOutcomeAction }) {
-  const press = { state: action.state, onClick: action.run };
+function OutcomeRetry({ t, action, buttonRef }: { t: Translate; action: SheetOutcomeAction; buttonRef: (node: HTMLButtonElement | null) => void }) {
+  const press = { state: action.state, onClick: action.run, buttonRef };
   return action.retry === "thread.trimRefresh" ? <Button variant="retry" {...press}>{t("thread.trimRefresh")}</Button>
-    : action.retry === "convo.retryLoad" ? <Button variant="retry" {...press}>{t("convo.retryLoad")}</Button>
-    : <Button variant="retry" {...press}>{t("studioStorage.retry")}</Button>;
+    : <Button variant="retry" {...press}>{t("action.retry")}</Button>;
 }
 
 type SheetBase = { t: Translate; outcome?: SheetOutcome | undefined; committedReturn?: boolean; open: boolean; title: string; onClose: () => void; children: ComponentChildren; role?: "dialog" | "alertdialog"; dismissOnOutside?: boolean; describedBy?: string; onKeyDown?: JSX.KeyboardEventHandler<HTMLDialogElement>; keyShortcuts?: string; getReturnFocusTarget: () => HTMLElement | null };
@@ -128,6 +127,20 @@ function WorkSheetDialog({ t, outcome, open, title, close, onClose, children, ro
   const cancelButton = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
+  const retryButton = useRef<HTMLButtonElement | null>(null);
+  const bindRetryButton = useCallback((node: HTMLButtonElement | null) => {
+    const previous = retryButton.current;
+    retryButton.current = node;
+    // The ref detaches before removal, while we can still tell whether Retry owns focus.
+    if (!node && previous && previous === document.activeElement) {
+      void returnFocusAfterCommit(() => {
+        const region = body.current;
+        if (!region?.closest("dialog[open]") || retryButton.current) return null;
+        return tabStops(region).find(field => field.matches('input,select,textarea,[contenteditable]'))
+          ?? visibleFocusTarget(confirmButton.current);
+      }, previous);
+    }
+  }, []);
   const titleId = `work-sheet-title-${useId()}`;
   const bodyId = `work-sheet-body-${useId()}`;
   const { placement = "header", focus } = close;
@@ -167,7 +180,7 @@ function WorkSheetDialog({ t, outcome, open, title, close, onClose, children, ro
   return <dialog {...dialog} onKeyDown={onKeyDown} aria-keyshortcuts={keyShortcuts} data-picker-sheet={pickerLayout || undefined} data-picker-preview={previewLayout || undefined} class={placement === "compact-footer" ? "work-sheet work-sheet-footer-close" : "work-sheet"} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy ?? bodyId}>
     <div class="work-sheet-head" data-sheet-head=""><h2 id={titleId}>{title}</h2>{iconClose}</div>
     <div ref={body} id={bodyId} class="work-sheet-body" data-sheet-body=""><RetiringAction.Provider value={retireAction}>{children}</RetiringAction.Provider></div>
-    {outcome ? <div class="work-sheet-outcome" data-sheet-outcome={outcome.kind}>{outcome.kind !== "result" ? <Notice tone={outcome.kind === "refused" ? "bad" : "wait"} actions={outcome.action ? <OutcomeRetry t={t} action={outcome.action} /> : undefined}>{outcome.message}{outcome.diagnostic && <> {outcome.diagnostic}</>}</Notice>
+    {outcome ? <div class="work-sheet-outcome" data-sheet-outcome={outcome.kind}>{outcome.kind !== "result" ? <Notice tone={outcome.kind === "refused" ? "bad" : "wait"} actions={outcome.action ? <OutcomeRetry t={t} action={outcome.action} buttonRef={bindRetryButton} /> : undefined}>{outcome.message}{outcome.diagnostic && <> {outcome.diagnostic}</>}</Notice>
       : <SheetFacts t={outcome.t} language={outcome.language} title={outcome.title} rows={outcome.facts} />}</div> : null}
     {/* One footer: present while an action is left (Studio 640), mounted so a retiring confirmation can hand off its focus.
       Its note is the main action's reason; a picker's own note keeps the picker geometry. */}

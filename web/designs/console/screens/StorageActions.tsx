@@ -258,8 +258,8 @@ export function StorageIndexReviewView({ port, catalogue, opening, retryCatalogu
   };
   const retry = failure && reviewed && accepted && (reviewed.kind !== "remove" || spaces.some(space => space.id === reviewed.space)) ? reviewed : undefined;
   const catalogueError = available && catalogue.error;
-  const outcome: SheetOutcome | undefined = catalogueError ? { kind: "refused", message: catalogueError.message, action: retryCatalogue && { retry: "convo.retryLoad", run: retryCatalogue } }
-    : retry ? { kind: "refused", message: failure!, action: { retry: "convo.retryLoad", run: () => select(retry) } }
+  const outcome: SheetOutcome | undefined = catalogueError ? { kind: "refused", message: catalogueError.message, action: retryCatalogue && { run: retryCatalogue } }
+    : retry ? { kind: "refused", message: failure!, action: { run: () => select(retry) } }
     : receipt?.ok === false ? collectionRefusal(t, receipt.error)
     : resultText && !usable ? { kind: "result", t, language: locale, title: t("storage.sheet.result"), facts: [sheetFact("status", t("storage.sheet.state"), sheetText(resultText))] } : undefined;
   if (!opening) return null;
