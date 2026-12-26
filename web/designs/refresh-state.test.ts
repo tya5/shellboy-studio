@@ -36,6 +36,8 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "designs/console/screens/Apps.tsx": [1, "first load (`!loaded`)"],
   "designs/console/screens/Branches.tsx": [4, "first load and settled Retry admission; a comparison stale after loss is rescheduled (#651)"],
   "designs/console/screens/Conversation.tsx": [17, "body/output and first loads; attachment Retry is blocked while the same failure remains visible"],
+  "designs/console/screens/GuideRegistration.tsx": [1, "passes the registry read's activity to its Section (Studio issue 684)"],
+  "designs/console/screens/GuideRegistrationContent.tsx": [1, "first load with no retained results and Retry admission; a reread does not displace rows or a settled failure"],
   "designs/console/screens/LargeThreads.tsx": [2, "own `stale`: the list changed since a manual cut, said by holding the measure actions; destructured `loading` is the explicit manual page read (hints only set `stale`)"],
   "designs/console/screens/OwnerSwitch.tsx": [2, "first load (`!loaded`)"],
   "designs/console/screens/OwnerThreadList.tsx": [4, "a child page's first load; `labels.loading` is the continuation label text and its running words (the footer follows the last accepted cut, #532)"],
