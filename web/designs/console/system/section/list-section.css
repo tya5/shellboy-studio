@@ -57,3 +57,6 @@
    and its value keeps its place at the end (a long Thread name beside its short ID at 390). */
 [data-sheet-part="facts"] .section-value-row + .section-value-row{border-block-start:1px solid var(--line)}
 [data-sheet-part="facts"] .section-value-row[data-row-family="property"] > dt{flex:1 1 0}
+
+.section-form{display:grid;gap:var(--space-8);min-inline-size:0}
+.section-form-submit{display:flex;justify-content:flex-end;min-inline-size:0}

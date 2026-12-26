@@ -6,11 +6,12 @@ import "./style.css";
 import { formatBytes } from "../../../../../ui-core/src/format";
 
 /** Keep high-capacity storage totals within the same short size slot. */
-export function ByteSizeValue({ bytes }: { bytes?: number }) {
+export function ByteSizeValue({ bytes, lowerBound }: { bytes?: number; lowerBound?: boolean }) {
   const size = bytes === undefined ? undefined : bytes < 1024 ** 4 ? formatBytes(bytes)
     : bytes < 1024 ** 5 ? `${Math.floor(bytes / 1024 ** 4 * 10) / 10} TiB`
     : `${Math.floor(bytes / 1024 ** 5 * 10) / 10} PiB`;
-  return <span data-stable-value="size" title={bytes === undefined ? undefined : formatBytes(bytes)}>{size}</span>;
+  const prefix = lowerBound ? "≥ " : "";
+  return <span data-stable-value="size" title={bytes === undefined ? undefined : prefix + formatBytes(bytes)}>{size === undefined ? undefined : prefix + size}</span>;
 }
 
 export function StableValue({ kind, value, className }: { kind: "status" | "elapsed"; value?: ComponentChildren; className?: string }) {

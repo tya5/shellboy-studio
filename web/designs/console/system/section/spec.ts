@@ -205,6 +205,9 @@ type IndexCell = PropertyValue
 
 export type TableShape<Cell> = { readonly columns: readonly (string | { readonly label: string; readonly numeric?: boolean })[]; readonly rows: readonly { readonly id: string; readonly cells: readonly Cell[] }[]; readonly caption?: string; readonly flat?: boolean; readonly compact?: boolean; readonly centerRows?: boolean };
 
+export type FormViewSpec = { readonly kind: "form"; readonly field: { label: string; value: string; maxLength?: number; change(value: string): void };
+  readonly action: { label: string } & Control; readonly submit: () => void; readonly refusal?: string };
+
 export type ViewSpec =
   | { readonly kind: "composition-bar"; readonly total: number; readonly subtotal: number; readonly parts: readonly { readonly key: CompositionPart; readonly value: number }[] }
   | { readonly kind: "qr-code"; readonly url: string; readonly label: string }
@@ -215,7 +218,7 @@ export type ViewSpec =
   | { readonly kind: "log"; readonly text: string }
   /** An owner diagnostic (code, message, next action, operation ID), then plain paragraphs. */
   | { readonly kind: "diagnostic"; readonly code?: string; readonly message?: string; readonly hint?: string; readonly operationId?: string; readonly notes: readonly string[] }
-  | { readonly kind: "editor"; readonly value: string; readonly change: (value: string) => void }
+  | FormViewSpec
   | { readonly kind: "app-frame"; readonly title: string; readonly admittedUrl: string; readonly hidden: boolean };
 
 export type SectionSpec = {
@@ -241,7 +244,8 @@ export type SectionSpec = {
 } & (
   | { readonly rows: readonly ListRowSpec[] | readonly PropertyRowSpec[] | readonly MetricRowSpec[]; readonly view?: never; readonly completeFacts?: never }
   | { readonly completeFacts: true; readonly rows: readonly ListRowSpec[]; readonly view?: never; readonly more?: never; readonly count?: never }
-  | { readonly view: ViewSpec; readonly rows?: never; readonly completeFacts?: never }
+  | { readonly state: "ready"; readonly view: FormViewSpec; readonly rows?: never; readonly completeFacts?: never }
+  | { readonly view: Exclude<ViewSpec, FormViewSpec>; readonly rows?: never; readonly completeFacts?: never }
 );
 
 /** The page header already names this list or card: the title is the region's accessible name only, with no visible heading. */

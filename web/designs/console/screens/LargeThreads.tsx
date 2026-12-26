@@ -12,7 +12,8 @@ import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
 import { SheetParts, threadFact, WorkSheet } from "../system/components/WorkSheet";
 import { Section } from "../system/section/Section";
 import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
-import { StorageConsultForm } from "./StorageActions";
+import { Field } from "../system/components/Field";
+import { useStorageConsultForm } from "./StorageActions";
 import { largeThreadsConsultText } from "../../../ui-core/src/large-threads-consult";
 import { CommittedFocusScope, createCommittedFocusReturn, visibleFocusTarget } from "../system/focus";
 import { ownerInfo, peekOwnerInfo } from "../../../ui-core/src/owner-connection";
@@ -216,7 +217,16 @@ export function LargeThreadsView({ t, language, snapshot, onBack, focusReturn, b
       }) }} />}
       {loading ? <p role="status">{t("common.loading")}</p> : !pending && snapshot.cursor ? back(commands.more,t("threads.more")) : null}
       <p class="muted caption">{t("largeThreads.note")}</p>
-      <StorageConsultForm t={t} scope={consultScope} enabled={canConsult} submit={commands.consult} />
+      <LargeThreadsConsultForm t={t} scope={consultScope} enabled={canConsult} submit={commands.consult} />
     </div>
   </>;
+}
+
+function LargeThreadsConsultForm(props: Parameters<typeof useStorageConsultForm>[0]) {
+  const { field, action, submit, refusal } = useStorageConsultForm(props);
+  return <form onSubmit={event => { event.preventDefault(); submit(); }}>
+    <Field label={field.label} value={field.value} maxLength={field.maxLength} onInput={event => field.change(event.currentTarget.value)} />
+    <Button type="submit" variant="ghost" state={action.state}>{action.label}</Button>
+    {refusal && <Notice tone="bad">{refusal}</Notice>}
+  </form>;
 }

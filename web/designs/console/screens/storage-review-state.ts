@@ -3,7 +3,7 @@ import type { CleanupResult, Outcome } from "../../../data/src";
 
 export type Receipt = Outcome<CleanupResult>;
 export type ReviewAction = { kind: "remove"; space: string } | { kind: "run" | "revert" } | { kind: "raw" } | { kind: "managed" };
-export type Evidence = { owner: object };
+export type Evidence = { owner: object; catalogue?: object };
 export type PreviewRequest = Evidence & { action: ReviewAction };
 export type Attempt = PreviewRequest & { mode: "apply" | "cancel" };
 export const indexStates = ["ready", "running", "failed", "already_int8", "empty", "low_room", "low_disk", "no_active_index", "no_retained_source"] as const;
@@ -14,7 +14,7 @@ export type IndexPreview =
       addedBytes?: number; missingSegments?: number; canCancel: boolean };
 export type IndexPreviewReceipt = Outcome<IndexPreview>;
 type Review = { request: PreviewRequest; preview?: IndexPreviewReceipt };
-export type ReviewState = { indexRun?: { owner: object; running: boolean }; open: boolean; review?: Review; attempt?: Attempt; result?: { owner: object; receipt: Receipt } };
+export type ReviewState = { open: boolean; review?: Review; attempt?: Attempt; result?: { owner: object; receipt: Receipt } };
 export type ReviewEvent =
   | { type: "open" | "close" }
   | { type: "review"; request: PreviewRequest }
@@ -23,7 +23,7 @@ export type ReviewEvent =
   | { type: "confirm"; request: PreviewRequest; current: Evidence; mode: Attempt["mode"] }
   | { type: "result"; attempt: Attempt; owner: object; receipt: Receipt };
 
-export const matchesEvidence = (a: Evidence, b: Evidence) => a.owner === b.owner;
+export const matchesEvidence = (a: Evidence, b: Evidence) => a.owner === b.owner && a.catalogue === b.catalogue;
 const count = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
 const member = <T extends string>(items: readonly T[], v: unknown) => items.find(item => item === v);
 
@@ -54,14 +54,10 @@ export function reviewTransition(state: ReviewState, event: ReviewEvent): Review
     case "close": return { ...state, open: false, review: undefined };
     case "review": return !state.open || state.attempt ? state : { ...state, review: { request: event.request }, result: undefined };
     case "retire-review": return state.review?.request === event.request ? { ...state, review: undefined } : state;
-    case "preview": return state.review?.request === event.request ? { ...state,
-      indexRun: event.receipt.ok && event.receipt.value.kind === "run" && event.receipt.value.state !== undefined
-        ? { owner: event.request.owner, running: event.receipt.value.state === "running" } : state.indexRun,
-      review: { request: event.request, preview: event.receipt } } : state;
+    case "preview": return state.review?.request === event.request ? { ...state, review: { request: event.request, preview: event.receipt } } : state;
     case "confirm": return state.review?.request === event.request && matchesEvidence(event.request, event.current) && canConfirm(state.review, event.mode)
       ? { ...state, review: undefined, attempt: { ...event.request, mode: event.mode } } : state;
     case "result": return state.attempt !== event.attempt ? state : { ...state, attempt: undefined,
-      indexRun: event.attempt.owner === event.owner && event.receipt.ok && event.receipt.value.kind === "cancel" ? undefined : state.indexRun,
       result: event.attempt.owner === event.owner ? { owner: event.owner, receipt: event.receipt } : state.result };
   }
 }

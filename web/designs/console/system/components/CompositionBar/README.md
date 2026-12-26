@@ -9,3 +9,5 @@ The bracket sits below the track with a gap so the track edge cannot read as a t
 The keyed paint map in `index.tsx` supplies both swatches and segment colors. The overhead hatch is the track background and is visible only where the logical segments do not fill it.
 
 In Storage Breakdown, a key hangs before its indented label and centers on the first line. Rows without a key keep their level’s text alignment; do not reserve swatch space in other cards.
+
+Storage anchors the key to the containing title line box, not to the inline key fragment.

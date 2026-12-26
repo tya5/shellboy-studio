@@ -63,7 +63,7 @@ type CloseControl = {
  * footer row and the action is unavailable by them. `variant`: stop-confirm unless the act is a plain go-ahead (`primary`,
  * App launch's Open). `form`: the action is the native submit of that form instead of `activate`.
  */
-type Confirmation = { label: string; visible: boolean; state?: ControlState | undefined; reason?: string | undefined; variant?: "primary" }
+type Confirmation = { label: string; visible: boolean; state?: ControlState | undefined; reason?: string | undefined; variant?: "primary" | "ghost" }
   & ({ activate: () => void; form?: never } | { form: string; activate?: never });
 
 /**
@@ -74,7 +74,7 @@ type Confirmation = { label: string; visible: boolean; state?: ControlState | un
  */
 /** The Notice outcome's action is always the Retry form (Button README); the caller names its fixed Retry key and what runs. */
 export type SheetOutcomeAction = { readonly retry: "studioStorage.retry" | "thread.trimRefresh"; readonly run: () => void; readonly state?: ControlState | undefined };
-export type SheetOutcome = { readonly kind: "refused" | "changed"; readonly message: string; readonly action?: SheetOutcomeAction }
+export type SheetOutcome = { readonly kind: "refused" | "changed"; readonly message: string; readonly action?: SheetOutcomeAction; readonly diagnostic?: JSX.Element }
   | { readonly kind: "result"; readonly t: Translate; readonly language: string; readonly title: string; readonly facts: readonly PropertyRowSpec[] };
 
 /** Each Retry draws its literal key, so check-retry-variant.mjs reads it here as everywhere (Studio issue 658). */
@@ -152,9 +152,12 @@ function WorkSheetDialog({ t, outcome, open, title, close, onClose, children, ro
     if (!showConfirmation) retireAction(button);
     button.hidden = !showConfirmation;
   }, [showConfirmation]);
-  const confirmationAction = confirmation ? <Button buttonRef={confirmButton} class="work-sheet-confirmation" variant={confirmation.variant ?? "stop-confirm"}
-    state={!showConfirmation ? HELD : reason !== undefined ? { kind: "unavailable", by: reasonId } : confirmation.state}
-    {...(confirmation.form !== undefined ? { type: "submit" as const, form: confirmation.form } : { onClick: () => confirmation.activate() })}>{confirmation.label}</Button> : null;
+  const confirmationProps = confirmation && { buttonRef: confirmButton, class: "work-sheet-confirmation",
+    state: !showConfirmation ? HELD : reason !== undefined ? { kind: "unavailable" as const, by: reasonId } : confirmation.state,
+    ...(confirmation.form !== undefined ? { type: "submit" as const, form: confirmation.form } : { onClick: () => confirmation.activate() }) };
+  const confirmationAction = confirmation && confirmationProps && (confirmation.variant === "ghost"
+    ? <Button {...confirmationProps} variant="ghost">{confirmation.label}</Button>
+    : <Button {...confirmationProps} variant={confirmation.variant ?? "stop-confirm"}>{confirmation.label}</Button>);
   const inFooter = placement !== "header";
   // Closing is always the icon at the inline end of the heading row; the footer holds only Cancel and the actions (Studio 640).
   const iconClose = <IconButton buttonRef={closeButton} onClick={onClose} glyph="settings.close" label={t("common.close")} />;
@@ -163,7 +166,7 @@ function WorkSheetDialog({ t, outcome, open, title, close, onClose, children, ro
   return <dialog {...dialog} onKeyDown={onKeyDown} aria-keyshortcuts={keyShortcuts} data-picker-sheet={pickerLayout || undefined} data-picker-preview={previewLayout || undefined} class={placement === "compact-footer" ? "work-sheet work-sheet-footer-close" : "work-sheet"} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy ?? bodyId}>
     <div class="work-sheet-head" data-sheet-head=""><h2 id={titleId}>{title}</h2>{iconClose}</div>
     <div ref={body} id={bodyId} class="work-sheet-body" data-sheet-body=""><RetiringAction.Provider value={retireAction}>{children}</RetiringAction.Provider></div>
-    {outcome ? <div class="work-sheet-outcome" data-sheet-outcome={outcome.kind}>{outcome.kind !== "result" ? <Notice tone={outcome.kind === "refused" ? "bad" : "wait"} actions={outcome.action ? <OutcomeRetry t={t} action={outcome.action} /> : undefined}>{outcome.message}</Notice>
+    {outcome ? <div class="work-sheet-outcome" data-sheet-outcome={outcome.kind}>{outcome.kind !== "result" ? <Notice tone={outcome.kind === "refused" ? "bad" : "wait"} actions={outcome.action ? <OutcomeRetry t={t} action={outcome.action} /> : undefined}>{outcome.message}{outcome.diagnostic && <> {outcome.diagnostic}</>}</Notice>
       : <SheetFacts t={outcome.t} language={outcome.language} title={outcome.title} rows={outcome.facts} />}</div> : null}
     {/* One footer: present while an action is left (Studio 640), mounted so a retiring confirmation can hand off its focus.
       Its note is the main action's reason; a picker's own note keeps the picker geometry. */}

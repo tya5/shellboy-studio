@@ -54,3 +54,5 @@ Build an owner count with `countFact(evidence)` from `CountEvidence` (`countFrom
 `spelling.ts` is private to the shared presentation owners that render counts or compose accessible names. Other modules use the public fact constructors and renderers; the boundary check covers both `.ts` and `.tsx` import edges.
 
 `ByteSizeValue` uses larger binary units for high-capacity storage totals so they fit the same `size` slot, with the ordinary byte caption in its tooltip. Its containing Section reserves the compact slot even when the size is unavailable.
+
+`ByteSizeValue` keeps the bound, number, and unit in one unbroken value and includes the bound in the expanded value.

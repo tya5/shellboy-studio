@@ -84,5 +84,15 @@ it("keeps managed-image confirmation across a re-read, withholds it on a failed 
     expect(host.textContent).toContain("a1: kept");
     expect(host.textContent).toContain(t("storage.reclaimDeferred"));
     expect(host.textContent).toContain(t("storage.reclaimTruncated"));
+    opening = undefined; show(publication(4096));
+    opening = { opener, close: () => {} }; show(publication(4096));
+    act(() => button(t("storage.sheet.collect"))!.click());
+    act(() => { session.accept({ type: "result", attempt: attempts[1]!, owner, receipt: { ok: false, error: {
+      kind: "owner", code: "temporarily_unavailable", message: "Could not collect managed files.", hint: "Review the owner state.",
+    } } }); });
+    const refusal = host.querySelector('[data-sheet-outcome="refused"]')!;
+    expect(refusal.textContent).toMatch(/^Could not collect managed files\./);
+    expect(refusal.querySelector('[data-owner-diagnostic] code')?.textContent).toBe("temporarily_unavailable");
+    expect(refusal.querySelector('[data-owner-diagnostic]')?.textContent).toContain("Review the owner state.");
   } finally { act(() => render(null, host)); host.remove(); opener.remove(); }
 });
