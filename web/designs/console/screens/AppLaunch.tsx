@@ -3,23 +3,27 @@ import type { AppModel } from "../../../ui-core/src";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
 import { WorkSheet } from "../system/components/WorkSheet";
-import { running } from "../system/connection-status";
+import { ConnectionStatus, control, running, type Block } from "../system/connection-status";
+import { useContext } from "preact/hooks";
 
 export function AppLaunch({ model, folderField, returnFocus, onClose = () => model.navigate({ view: "apps" }) }: { model: AppModel;
   onClose?(): void;
   returnFocus(): HTMLElement | null;
   folderField(label: string, value: string, set: (value: string) => void, error?: string): ComponentChild }) {
   const t = model.t.value;
+  const connectionStatus = useContext(ConnectionStatus);
   const state = model.apps.launch.value;
   if (!state || (!state.spec && !state.error)) return null;
-  const { spec, draft, busy, error } = state;
+  const { spec, draft, busy, error, confirmed } = state;
+  // A kept spec is not proven: Open waits in place until the current instance has read it (Studio #679).
+  const proof: Block | undefined = confirmed ? undefined : model.connection.value !== "connected" ? { kind: "connection" } : error ? { kind: "unavailable" } : { kind: "reading" };
   const formId = "app-launch-form";
   const valueOf = (key: string) => Object.hasOwn(draft, key) ? draft[key]! : "";
   const missing = spec?.params.some(param => param.required && !valueOf(param.name));
   const fieldError = error && spec?.params.some(param => param.name === state.field) ? state.field : undefined;
   const unknown = spec && Object.keys(draft).filter(key => !spec.params.some(param => param.name === key));
   return <WorkSheet t={t} open committedReturn title={spec?.title ?? t("apps.open")} close={{ placement: "compact-footer", cancel: { label: t("apps.cancelLaunch") } }}
-    confirmation={{ label: t("apps.open"), visible: !!spec, variant: "primary", form: formId, state: busy ? running(t("activity.actionPending")) : undefined,
+    confirmation={{ label: t("apps.open"), visible: !!spec, variant: "primary", form: formId, state: busy ? running(t("activity.actionPending")) : proof && control(proof, connectionStatus).state,
       reason: missing ? t("apps.requiredMissing") : undefined }}
     onClose={onClose} getReturnFocusTarget={returnFocus}>
     {error && !fieldError ? <Notice tone="bad">{error}</Notice> : null}

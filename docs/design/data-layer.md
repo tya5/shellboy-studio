@@ -213,6 +213,18 @@ management is live. While it is false their controls keep their place and focus
 and are blocked, an open review closes, and a Measure all walk ended by a loss is
 started again only by the person.
 
+The owner-wide Apps catalogue (`AppsModel`, Studio #679) is one kept `PageRun`
+for the page's life: a loss keeps it, a new instance of the same data directory
+keeps it unconfirmed until that instance's first page, and another data
+directory drops it before anything is asked. A refused read is the section's
+failure with Retry over the kept cards. A Thread's Apps keep following that
+Thread's owner instance and are never kept. A card opens only a row the current
+instance has confirmed (`admits`). The open detail, the launch sheet's spec and
+draft, follows the owner's transport, not the connection: a loss cancels its ask
+and keeps both, a return or a new instance asks the spec once, and a move drops
+both first. Open starts the App only with a spec the current instance has read.
+Open App tabs stay per owner lifetime.
+
 ```ts
 const ownerContext = Object.freeze({ endpoint: defaultBridgeUrl() });
 const data = new ShellboyData({ ownerContext, connect: endpoint => new WebSocketTransport({ url: endpoint }), retainedBudget });
