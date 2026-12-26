@@ -1,3 +1,4 @@
+import { ENROLLED_TREE, enrolledTreeHeader, enrolledTreePage, enrolledTreeQuery } from "./enrolled-tree-wire";
 import type { NamedWatch } from "./named-request-cut";
 import type { ClientFrame } from "./protocol";
 import { Reconnect, type TimerApi, type Transport, type TransportHandlers } from "./transport";
@@ -12,7 +13,7 @@ const WATCH_DEADLINE_MS = 12_000; // Above the relay's 10 s request budget.
 
 export function enrolledTransport(endpoint: string, request: EnrolledRequest, denied: () => void,
   reached: (reachable: boolean) => void = () => {}, timers?: TimerApi): Transport {
-  const reads = new Map<number, AbortController>();
+  const reads = new Map<number, { controller: AbortController; deadline?: unknown }>();
   const reconnect = new Reconnect(timers);
   let unwatchDenial: (() => void) | undefined;
   let sink: TransportHandlers | undefined;
@@ -22,8 +23,14 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
   let open = false;
   let stoppedByDenial = false;
   let lost = false;
+  let treeMode = false;
 
-  const abort = (id: number) => { reads.get(id)?.abort(); reads.delete(id); };
+  const abort = (id: number) => {
+    const read = reads.get(id);
+    reads.delete(id);
+    if (read?.deadline !== undefined) reconnect.timers.clear(read.deadline);
+    read?.controller.abort();
+  };
   function endAttempt() {
     const old = attempt;
     attempt = undefined;
@@ -64,7 +71,7 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
         const demand = named?.grant ? { grant: named.grant, ...(named.fence && { fence: named.fence }) } : undefined;
         current.deadline = reconnect.timers.set(() => { if (active()) failed(handlers); }, WATCH_DEADLINE_MS);
         const raw = await request(demand ? "question-changes" : "changes", { cursor, ...(demand && { named: demand }) }, current.controller.signal) as {
-          owner?: string; state?: string; page?: { cursor?: string; reset?: boolean; reconcile?: boolean; thread_ids?: string[]; named?: unknown };
+          [enrolledTreeHeader]?: true; owner?: string; state?: string; page?: { cursor?: string; reset?: boolean; reconcile?: boolean; thread_ids?: string[]; named?: unknown };
         } | undefined;
         if (!active()) return;
         reconnect.timers.clear(current.deadline);
@@ -79,13 +86,14 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
         const opening = !open;
         cursor = page.cursor;
         if (opening) {
+          treeMode = baseline && raw[enrolledTreeHeader] === true;
           reconnect.reset();
           open = true;
           lost = false;
           handlers.onOpen();
           if (!active()) return;
           handlers.onFrame({ t: "hello", enrolled_owner: null, bridge_version: "", owner: { state: "connected", info: {
-            instance_id: endpoint, protocol_version: 0, capabilities: ["history.window"],
+            instance_id: endpoint, protocol_version: 0, capabilities: treeMode ? ["history.window", ENROLLED_TREE] : ["history.window"],
           } } });
           if (!active()) return;
         }
@@ -139,7 +147,8 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
       if (frame.t !== "call") return false;
       const args = frame.args as Record<string, unknown> | undefined;
       // The awaiting page is the Inbox rule, archived Threads included; the remote bridge reads it so.
-      const route = frame.command === "thread.list" && args?.order === "created" && Object.keys(args).every(key => ["order", "limit", "cursor", "awaiting", "archived"].includes(key))
+      const tree = treeMode && frame.command === "thread.list" ? enrolledTreeQuery(args) : undefined;
+      const route = tree ? { path: "thread-tree", body: tree } : frame.command === "thread.list" && args?.order === "created" && Object.keys(args).every(key => ["order", "limit", "cursor", "awaiting", "archived"].includes(key))
         && args.limit === 50 && (args.awaiting === undefined && args.archived === undefined || args.awaiting === "human" && args.archived === "include")
         ? { path: "thread-list", body: { cursor: args.cursor, ...(args.awaiting === "human" && { awaiting_human: true }) } }
         : frame.command === "history.window" && typeof args?.thread_id === "string" && args.before === 49 && args.after === 0 && args.excerpt_chars === 4000
@@ -149,17 +158,27 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
         return true;
       }
       const controller = new AbortController();
-      reads.set(frame.id, controller);
-      void request(route.path, route.body, controller.signal).then(raw => {
-        if (reads.get(frame.id) !== controller) return;
+      const pending: { controller: AbortController; deadline?: unknown } = { controller };
+      reads.set(frame.id, pending);
+      const unavailable = () => handlers.onFrame({ t: "result", id: frame.id, error: { code: "unavailable", message: "Enrolled read unavailable" } });
+      if (tree) pending.deadline = reconnect.timers.set(() => {
+        if (reads.get(frame.id) !== pending) return;
+        abort(frame.id);
+        unavailable();
+      }, WATCH_DEADLINE_MS);
+      void request(route.path, route.body, controller.signal).catch(() => undefined).then(raw => {
+        if (reads.get(frame.id) !== pending) return;
         reads.delete(frame.id);
+        if (pending.deadline !== undefined) reconnect.timers.clear(pending.deadline);
         const reply = raw as { owner?: string; state?: string; page?: unknown } | undefined;
         if (reply?.owner === endpoint && reply.state === "sign_in_needed") { deny(); return; }
         else if (reply?.owner === endpoint && reply.state === "ready") {
-          handlers.onFrame({ t: "result", id: frame.id, response: { protocol_version: 0, operation_id: "", ok: true, result: reply.page } });
+          const result = tree ? enrolledTreePage(tree, reply.page) : reply.page;
+          if (tree && !result) { unavailable(); return; }
+          handlers.onFrame({ t: "result", id: frame.id, response: { protocol_version: 0, operation_id: "", ok: true, result } });
           return;
         }
-        handlers.onFrame({ t: "result", id: frame.id, error: { code: "unavailable", message: "Enrolled read unavailable" } });
+        unavailable();
       });
       return true;
     },

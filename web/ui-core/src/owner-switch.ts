@@ -52,8 +52,11 @@ export class OwnerSwitch {
       const reply = await request(path, body, signal);
       // Aborted by us, or sent to an earlier enrollment (also of the same endpoint): the value is unchanged.
       if (signal?.aborted || !enrollment || this.remote.peek() !== enrollment) return reply;
-      const next = answerState(path, reply, enrollment.endpoint);
-      if (path !== "changes" && path !== "question-changes" && next !== "unchanged") this.state.value = next;
+      // A tree refusal belongs only to that cut; the watch owns enrollment reachability.
+      if (path !== "changes" && path !== "question-changes" && path !== "thread-tree") {
+        const next = answerState(path, reply, enrollment.endpoint);
+        if (next !== "unchanged") this.state.value = next;
+      }
       return reply;
     };
     if (request.watchDenial) answered.watchDenial = request.watchDenial;

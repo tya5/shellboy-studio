@@ -1,7 +1,7 @@
 //! A fixed read for the enrolled owner's Thread facts, never a Core event relay.
 use super::{
-    AppState, BODY_LIMIT, Command, Owner, TIMEOUT, auth, bearer, json_response, person,
-    request_body, upstream_request,
+    AppState, BODY_LIMIT, Command, Owner, TIMEOUT, auth, bearer, json_response, person, receive,
+    request_body, tree,
 };
 use axum::{
     Json,
@@ -183,6 +183,7 @@ async fn issuer<O: Owner>(
         }
         state.enrolled.revoked.subscribe()
     };
+    let opening = request.cursor.is_none() && request.named.is_none();
     // The existing read grant is for this owner, not for a browser-supplied list of IDs.
     let command = Command::EventsWait(EventsWaitArgs {
         execution_thread_id: None,
@@ -236,7 +237,11 @@ async fn issuer<O: Owner>(
     if !slot.permits(token) || revoked.has_changed().unwrap_or(true) {
         return Err(StatusCode::UNAUTHORIZED);
     }
-    Ok(json_response(changes))
+    let mut response = json_response(changes);
+    if opening {
+        tree::advertise(&mut response);
+    }
+    Ok(response)
 }
 
 fn project(events: EventsWaitResult) -> Result<Changes, StatusCode> {
@@ -359,7 +364,17 @@ async fn relay<O: Owner>(
         PATH
     };
     let call = request_body(upstream.request(route).bearer_auth(&token), &request)?;
-    let reply = upstream_request::<Changes>(call, &state.cancel, BODY_LIMIT).await;
+    let opening = request.cursor.is_none() && request.named.is_none();
+    let reply = tokio::select! {
+        _ = state.cancel.cancelled() => Err(StatusCode::SERVICE_UNAVAILABLE),
+        result = async {
+            let response = call.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+            let supported = opening && response.headers().get(tree::CAPABILITY_HEADER)
+                .is_some_and(|value| value == tree::CAPABILITY);
+            let page = receive::<Changes>(response, BODY_LIMIT).await?;
+            Ok((page, supported))
+        } => result,
+    };
     let mut slot = upstream.session.lock().await;
     if !slot.as_ref().is_some_and(|session| {
         auth::same(&session.browser, &browser) && auth::same(&session.bearer, &token)
@@ -367,9 +382,14 @@ async fn relay<O: Owner>(
         return Ok(denied());
     }
     match reply {
-        Ok(page) => Ok(json_response(
-            serde_json::json!({"state": "ready", "owner": owner, "page": page}),
-        )),
+        Ok((page, supported)) => {
+            let mut response =
+                json_response(serde_json::json!({"state": "ready", "owner": owner, "page": page}));
+            if supported {
+                tree::advertise(&mut response);
+            }
+            Ok(response)
+        }
         Err(StatusCode::UNAUTHORIZED) => {
             *slot = None;
             Ok(denied())
