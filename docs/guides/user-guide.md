@@ -261,7 +261,7 @@ On macOS, manage or approve the app in **System Settings > General > Login Items
 
 ## Stop or restart the desktop app
 
-Closing the browser tab does not stop Studio. On the dedicated startup page, choose **Quit Studio** directly. Once the main Studio interface is open, choose **Settings > Core > Quit Studio** and confirm. If the Core that Studio started is still starting, startup can continue in the background and Studio requests normal shutdown once Core is ready. Studio waits for its Core to exit without forcing it, even if the stop request fails or shutdown takes longer than expected. Wait for Core to finish before replacing binaries or backing up data. Quit does not stop an independently started Core.
+Closing the browser tab does not stop Studio. On the dedicated startup page, choose **Quit Studio** directly. Once the main Studio interface is open, choose **Settings > Studio > Startup and quit > Quit Studio** and confirm. If the Core that Studio started is still starting, startup can continue in the background and Studio requests normal shutdown once Core is ready. Studio waits for its Core to exit without forcing it, even if the stop request fails or shutdown takes longer than expected. Wait for Core to finish before replacing binaries or backing up data. Quit does not stop an independently started Core.
 
 Before the main Studio interface opens, Studio shows a dedicated startup page. If startup fails, the separate failure page offers **Retry** and diagnostic details. On the startup page, when Studio receives a matching progress record for the Core it started, it shows the operation and marks the current step if it can identify one. Activity, report age, work completed and an estimate may appear when available; any fraction or estimate applies to that operation, not to all of startup. With no matching details, Studio shows ordinary startup status. A missing estimate does not mean startup is stalled.
 
@@ -561,7 +561,7 @@ macOS では **システム設定 > 一般 > ログイン項目と機能拡張 >
 
 ### デスクトップ版の終了と再起動
 
-ブラウザのタブを閉じても Studio は停止しません。起動専用画面では、その場で **Studio を終了** を選びます。Studio のメイン画面が開いている場合は、**設定 > Core > Studio を終了** を選び、確認します。Studio が起動した Core がまだ起動中なら、バックグラウンドで起動処理が続くことがあります。準備ができた時点で Studio が通常終了を要求します。停止要求が失敗したり終了に時間がかかったりしても強制終了せず、Core の終了を待ちます。バイナリの交換やデータのバックアップは Core の終了後に行ってください。別途起動した Core はこの操作では停止しません。
+ブラウザのタブを閉じても Studio は停止しません。起動専用画面では、その場で **Studio を終了** を選びます。Studio のメイン画面が開いている場合は、**設定 > Studio > 起動と終了 > Studio を終了** を選び、確認します。Studio が起動した Core がまだ起動中なら、バックグラウンドで起動処理が続くことがあります。準備ができた時点で Studio が通常終了を要求します。停止要求が失敗したり終了に時間がかかったりしても強制終了せず、Core の終了を待ちます。バイナリの交換やデータのバックアップは Core の終了後に行ってください。別途起動した Core はこの操作では停止しません。
 
 メイン画面が開く前は、起動専用画面が表示されます。起動に失敗すると、別の失敗画面に **再試行** と診断の詳細が表示されます。起動画面で Studio が起動した Core に対応する進捗記録が届くと、処理内容を表示し、特定できる場合は現在の工程に印を付けます。情報があれば、処理の動き、最後の報告からの経過時間、処理量、見積もりが表示されます。進捗率や見積もりはその処理についてのもので、起動全体についてではありません。該当する詳細がなければ通常の起動状態を表示します。見積もりがないだけでは、起動が止まったとはいえません。
 
