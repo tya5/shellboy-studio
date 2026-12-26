@@ -29,12 +29,6 @@ raw-count screens/StorageActions.tsx countFact
 raw-count screens/StorageActions.tsx countFact
 raw-count screens/StudioStorageView.tsx countFact
 raw-count screens/ThreadTrim.tsx countFact
-raw-count screens/ThreadTrim.tsx countFact
-raw-count screens/ThreadTrim.tsx countFact
-raw-count screens/ThreadTrim.tsx countFact
-raw-count screens/ThreadTrim.tsx countFact
-raw-count screens/ThreadTrim.tsx countFact
-raw-count screens/ThreadTrim.tsx countFact
 section-state screens/Appearance.tsx ready
 section-state screens/ArtifactPanel.tsx ready
 section-state screens/Branches.tsx ready

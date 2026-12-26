@@ -4,20 +4,25 @@ import type { ComponentChildren } from "preact";
 import type { AppModel } from "../../../../../ui-core/src";
 import type { FeedbackClaim } from "../../../../../ui-core/src/band-feedback";
 import { ACTION_PENDING, type ControlState, running, UNAVAILABLE } from "../../connection-status";
-import { WorkSheet } from "../WorkSheet";
+import { SheetParts, WorkSheet, type SheetOutcome } from "../WorkSheet";
+import { countFact } from "../StableValue";
+import type { CountEvidence } from "../../../../../ui-core/src/accepted-page";
+import { setDeleteCounts, singleDeleteCounts } from "../../../../../ui-core/src/delete-facts";
+import type { PropertyRowSpec } from "../../section/spec";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-export type ThreadDeleteTarget = { threadId: string };
+/** `title`: the Thread's name as the opener showed it; the sheet's first fact names it (Studio 640). */
+export type ThreadDeleteTarget = { threadId: string; title: string | undefined };
 
 type SheetProps = { model: AppModel; actions: ThreadActions; getReturnFocusTarget: () => HTMLElement | null; onClose: () => void };
 type Confirmation = { label: string; visible: boolean; state?: ControlState | undefined; activate: () => void };
 /**
- * `sent`: a delete request is out; closing no longer stops it, so the close control reads Close (Studio 635).
+ * `sent`: a delete request is out; closing no longer stops it, so Cancel stands `running` with its word unchanged (Studio 640).
  * The delete itself is the footer confirmation (Studio 640); `described` names the body's description once it is drawn.
  */
-function DeleteSheet({ model, getReturnFocusTarget, onClose, sent = false, described, confirmation, children }: SheetProps & { sent?: boolean; described: boolean; confirmation: Confirmation; children: ComponentChildren }) {
+function DeleteSheet({ model, title, getReturnFocusTarget, onClose, sent = false, described, confirmation, outcome, children }: SheetProps & { title: string; sent?: boolean; described: boolean; confirmation: Confirmation; outcome?: SheetOutcome | undefined; children: ComponentChildren }) {
   const t = model.t.value;
-  return <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false} title={t("thread.deletePreview")} close={{ label: t("common.close"), placement: "compact-footer", focus: "initial", cancel: { label: t("thread.deleteCancel"), state: sent ? running(t(ACTION_PENDING)) : undefined } }}
-    confirmation={confirmation} describedBy={described ? "thread-delete-description" : undefined} getReturnFocusTarget={getReturnFocusTarget} onClose={onClose}>{children}</WorkSheet>;
+  return <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false} title={title} close={{ label: t("common.close"), placement: "compact-footer", focus: "initial", cancel: { label: t("thread.deleteCancel"), state: sent ? running(t(ACTION_PENDING)) : undefined } }}
+    outcome={outcome} confirmation={confirmation} describedBy={described ? "thread-delete-description" : undefined} getReturnFocusTarget={getReturnFocusTarget} onClose={onClose}>{children}</WorkSheet>;
 }
 
 /**
@@ -126,22 +131,17 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
   const rows = preview?.targets.filter(row => ids.includes(row.thread_id)) ?? [];
   const confirmation = { label: t("thread.deleteSetConfirm"), visible: pending || (!!view?.ready && preview?.deletable_now === true),
     state: pending ? running(t(ACTION_PENDING)) : earlier ? UNAVAILABLE : undefined, activate: confirm };
-  return <DeleteSheet {...sheet} sent={pending} described confirmation={confirmation} onClose={onClose}>
-    <div class="delete-preview delete-preview-set">
-      <p id="thread-delete-description">{t("thread.deleteSetScope", { n: ids.length })}</p>
-      {error ? <p role="alert">{error}</p> : null}
-      {ids.length > DELETE_SET_LIMIT ? <p role="alert">{t("thread.blocker.inputLimit")}</p> : preview ? <>
-          <ul role="list">{rows.map(row => <li key={row.thread_id}>
-            <p><strong>{target.titleOf(row.thread_id) ?? row.thread_id}</strong> <code>{row.thread_id}</code></p>
-            <p>{t("thread.deleteBlockerCounts", { live: row.live_run_count, stopping: row.stopping_run_count })}</p>
-            {row.runs.length ? <ul>{row.runs.map(run => <li key={run.id}><code>{run.id}</code> {t(run.state === "live" ? "thread.blocker.live" : "thread.blocker.stopping")}</li>)}</ul> : null}
-            {row.runs_more ? <p>{t("thread.blocker.truncated")}</p> : null}
-            {row.scheduled_execution_count ? <><p>{t("thread.deleteSetScheduled", { n: row.scheduled_execution_count })}</p><ul>{row.scheduled_execution_ids.map(id => <li key={id}><code>{id}</code></li>)}</ul></> : null}
-            {row.scheduled_executions_more ? <p>{t("thread.blocker.truncated")}</p> : null}
-          </li>)}</ul>
-          {preview.deletable_now ? null : <p role="alert">{t("thread.deleteBlocked")}</p>}
-        </> : null}
-    </div>
+  const refusal = error ?? (ids.length > DELETE_SET_LIMIT ? t("thread.blocker.inputLimit") : preview && !preview.deletable_now ? t("thread.deleteBlocked") : undefined);
+  // Each fact in its own row: every Thread by its name and short ID, then the Runs that block and the scheduled executions
+  // the delete stops, summed over the set (Studio 640).
+  const counts = preview ? setDeleteCounts(rows) : undefined;
+  const facts = counts ? [...rows.map((row): PropertyRowSpec => ({ family: "property", id: row.thread_id, label: target.titleOf(row.thread_id) ?? row.thread_id.slice(0, 8),
+      value: { kind: "command", command: row.thread_id.slice(0, 8) } })),
+    fact("live", t("thread.blocker.live"), counts.live), fact("stopping", t("thread.blocker.stopping"), counts.stopping),
+    ...counts.scheduled.count ? [fact("scheduled", t("sheet.delete.scheduled"), counts.scheduled)] : []] : undefined;
+  return <DeleteSheet {...sheet} title={t("sheet.title.deleteThreads")} sent={pending} described confirmation={confirmation} outcome={refusal ? { kind: "refused", message: refusal } : undefined} onClose={onClose}>
+    <SheetParts t={t} language={model.lang.value} title={t("sheet.title.deleteThreads")} facts={facts}
+      effect={t("sheet.delete.set", { n: ids.length })} effectId="thread-delete-description" />
   </DeleteSheet>;
 }
 
@@ -173,16 +173,22 @@ function SingleDeleteDialog({ model, actions, target, getReturnFocusTarget, onCl
     });
   };
   const deletable = !!(preview?.deletable_now && preview.preview_marker);
-  const shown = (value: number | undefined): string => value === undefined ? t("thread.deleteUnknown") : String(value);
   const reason = preview?.preview_marker_unavailable_reason;
-  return <DeleteSheet model={model} actions={actions} getReturnFocusTarget={() => getReturnFocusTarget(target.threadId)} onClose={onClose}
-    described={!!preview} confirmation={{ label: t("thread.deleteConfirm"), visible: deletable, activate: confirm }}>
-    {preview ? <div class="delete-preview">
-      <p id="thread-delete-description">{t("thread.deleteConfirmBody", { n: shown(preview.selection.thread_count) })}</p>
-      <dl><dt>{t("thread.deleteChildren")}</dt><dd>{shown(preview.selection.descendant_thread_count)}</dd><dt>{t("thread.deleteSurvivingChildren")}</dt><dd>{shown(preview.selection.surviving_descendant_thread_count)}</dd></dl>
-      <h3>{t("thread.deleteBlockers")}</h3>
-      <dl><dt>{t("thread.blocker.live")}</dt><dd>{shown(preview.blockers.live_run_count)}</dd><dt>{t("thread.blocker.stopping")}</dt><dd>{shown(preview.blockers.stopping_run_count)}</dd>{preview.blockers.truncated ? <dt>{t("thread.blocker.truncated")}</dt> : null}{reason ? <><dt>{reason === "input_limit" ? t("thread.blocker.inputLimit") : t("thread.blocker.other", { reason })}</dt><dd></dd></> : null}</dl>
-      {deletable ? null : <p role="alert">{t("thread.deleteBlocked")}</p>}
-    </div> : null}
+  return <DeleteSheet model={model} title={t("sheet.title.deleteThread")} actions={actions} getReturnFocusTarget={() => getReturnFocusTarget(target.threadId)} onClose={onClose}
+    described={!!preview} confirmation={{ label: t("thread.deleteConfirm"), visible: deletable, activate: confirm }}
+    outcome={preview && !deletable ? { kind: "refused", message: reason ? reason === "input_limit" ? t("thread.blocker.inputLimit") : t("thread.blocker.other", { reason }) : t("thread.deleteBlocked") } : undefined}>
+    {preview ? <SheetParts t={t} language={model.lang.value} title={t("sheet.title.deleteThread")} effect={t("sheet.delete.single")} effectId="thread-delete-description"
+      facts={[
+        // The Thread first, by its name and the short ID the product uses elsewhere. A single delete sends descendants: false,
+        // so Core reports every child as surviving (src/deletion.rs: surviving = descendants - (thread_count - 1)); only that row stays.
+        { family: "property", id: "thread", label: target.title ?? target.threadId.slice(0, 8), value: { kind: "command", command: target.threadId.slice(0, 8) } },
+        fact("surviving", t("thread.deleteSurvivingChildren"), singleDeleteCounts(preview).surviving),
+        fact("live", t("thread.blocker.live"), singleDeleteCounts(preview).live),
+        fact("stopping", t("thread.blocker.stopping"), singleDeleteCounts(preview).stopping),
+      ]} /> : null}
   </DeleteSheet>;
 }
+
+/** One counted fact; an unreported count is missing, a lower bound reads as one. */
+const fact = (id: string, label: string, evidence: CountEvidence): PropertyRowSpec => ({ family: "property", id, label,
+  value: evidence === undefined ? { kind: "missing" } : { kind: "count-fact", fact: countFact(evidence) } });

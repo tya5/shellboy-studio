@@ -4,9 +4,17 @@ import { batch, effect, signal, untracked } from "@preact/signals-core";
 import { Cancel, type GuideSource, type OpError, type Operations, type OwnerInfo, type ThreadTrimPreview } from "../../data/src";
 import { ownerInfo, type OwnerSource } from "./owner-connection";
 
+/** The counts the Trim sheet shows, from Core's preview: each is exact (Studio 640). */
+export function trimCounts(preview: ThreadTrimPreview) {
+  const exact = (count: number) => ({ count, exact: true }) as const;
+  return { originals: exact(preview.sourceIds.length), summaries: exact(preview.summaries), spills: exact(preview.spills), kept: exact(preview.protectedSources),
+    sharedSummaries: exact(preview.sharedSummaries), sharedSpills: exact(preview.sharedSpills) };
+}
+
 export type TrimReviewState =
   | { kind: "idle" | "reading" | "stale" }
-  | { kind: "confirming"; sent: boolean }
+  /** The confirmed preview stays shown while it runs: a sheet does not shrink because its main button was pressed (Studio 640). */
+  | { kind: "confirming"; sent: boolean; preview: ThreadTrimPreview }
   | { kind: "ready"; preview: ThreadTrimPreview }
   | { kind: "failed"; error: OpError }
   | { kind: "queued"; jobId: string };
@@ -153,13 +161,13 @@ export class ThreadTrimReview {
   async confirm(accepted: ThreadTrimPreview, closed: (error: OpError) => void): Promise<void> {
     const decision = this.confirmation;
     if (decision.kind !== "ready" || decision.preview !== accepted) return;
-    let committing: Extract<TrimReviewState, { kind: "confirming" }> = { kind: "confirming", sent: false };
+    let committing: Extract<TrimReviewState, { kind: "confirming" }> = { kind: "confirming", sent: false, preview: accepted };
     const generation = this.generation;
     this.state.value = committing;
     const result = await this.ops.confirmThreadTrim(accepted, {
       selectedInstance: this.instance,
       canSend: () => this.current() && this.generation === generation && this.state.peek() === committing,
-      onSent: () => { if (this.state.peek() === committing) this.state.value = committing = { kind: "confirming", sent: true }; },
+      onSent: () => { if (this.state.peek() === committing) this.state.value = committing = { kind: "confirming", sent: true, preview: accepted }; },
     });
     if (this.state.peek() !== committing) return;
     if (this.retired) {

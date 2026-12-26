@@ -1,19 +1,20 @@
 import { CountPhrase, countFact } from "../system/components/StableValue";
 import type { ComponentChildren } from "preact";
-import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useContext, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { errorMessage, formatBytes, type AppModel } from "../../../ui-core/src";
 import type { GuideSource, ThreadTrimPreview } from "../../../data/src";
 import { guideDestinationKey, writableGuideDestination } from "../../../ui-core/src/guide-sources";
 import type { Translate } from "../../../ui-core/src/i18n";
-import { ThreadTrimReview, type TrimReviewState, type TrimExtractionState, type TrimConfirmation, type TrimExportView } from "../../../ui-core/src/thread-trim";
+import { ThreadTrimReview, trimCounts, type TrimReviewState, type TrimExtractionState, type TrimConfirmation, type TrimExportView } from "../../../ui-core/src/thread-trim";
 import { CopyButton } from "../system/components/CopyButton";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
-import { WorkSheet, WorkSheetRetiringRegion } from "../system/components/WorkSheet";
-import { ACTION_PENDING, running } from "../system/connection-status";
+import { SheetParts, WorkSheet, WorkSheetRetiringRegion } from "../system/components/WorkSheet";
+import type { ListRowSpec, PropertyRowSpec } from "../system/section/spec";
+import { ACTION_PENDING, blocked, ConnectionStatus, control, type ControlState, HELD, LOST_CONNECTION, running, UNAVAILABLE } from "../system/connection-status";
 
-export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusTarget }: {
-  model: AppModel; threadId: string; instance: string; onClose: () => void;
+export function ThreadTrim({ model, threadId, threadTitle, instance, onClose, getReturnFocusTarget }: {
+  model: AppModel; threadId: string; threadTitle: string; instance: string; onClose: () => void;
   getReturnFocusTarget: () => HTMLElement | null;
 }) {
   const [review] = useState(() => new ThreadTrimReview(model.ops, instance, model.data.threadContext(threadId), () =>
@@ -34,69 +35,61 @@ export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusT
     return () => { stop(); review.retire(); };
   }, [model, review, threadId]);
   const state = review.view.value;
-  return <ThreadTrimSheet t={model.t.value} locale={model.lang.value} state={state} ask={review.askView.value} exportView={review.exportView}
+  return <ThreadTrimSheet thread={{ id: threadId, title: threadTitle }} t={model.t.value} locale={model.lang.value} state={state} ask={review.askView.value} exportView={review.exportView}
     confirmation={review.confirmation} extracting={extracting} onClose={onClose} getReturnFocusTarget={getReturnFocusTarget}
     onConfirm={preview => {
       // A failure after the sheet closed goes to the band (Studio 635); the claim at press supersedes older results there.
       const claim = model.bandFeedback.peek().claim();
       void review.confirm(preview, error => claim.settle(model.t.peek()("action.failed", { action: model.t.peek()("thread.trim"), message: errorMessage(error) })));
-    }} onExport={() => void review.export()} onPreview={() => void review.preview()}
+    }} onExport={() => void review.export()} onPreview={() => void review.preview()} onExtractOpen={() => setExtracting(true)}
     extraction={<TrimExtraction model={model} instance={instance} review={review}
       preview={state.kind === "ready" ? state.preview : undefined} open={extracting} setOpen={setExtracting} />} />;
 }
 
-export function ThreadTrimSheet({ t, locale, state, ask, exportView, confirmation, extracting, extraction,
-  onClose, getReturnFocusTarget, onConfirm, onExport, onPreview }: {
-  t: Translate; locale?: string; state: TrimReviewState; ask?: TrimExtractionState; exportView: TrimExportView;
+export function ThreadTrimSheet({ thread, t, locale, state, ask, exportView, confirmation, extracting, extraction,
+  onClose, getReturnFocusTarget, onConfirm, onExport, onPreview, onExtractOpen }: {
+  thread: { id: string; title: string }; t: Translate; locale?: string; state: TrimReviewState; ask?: TrimExtractionState; exportView: TrimExportView;
   confirmation: TrimConfirmation; extracting: boolean; extraction?: ComponentChildren;
   onClose: () => void; getReturnFocusTarget: () => HTMLElement | null;
-  onConfirm: (preview: ThreadTrimPreview) => void; onExport: () => void; onPreview: () => void;
+  onConfirm: (preview: ThreadTrimPreview) => void; onExport: () => void; onPreview: () => void; onExtractOpen?: () => void;
 }) {
   const description = useId();
   const { kind: exportResult, available: exportAvailable } = exportView;
   const askBusy = ask?.kind === "sending" || ask?.kind === "awaiting";
   // Closing is the heading icon and always closes. Cancel keeps its word: `running` while a sent Trim runs, ready where it
-  // still stops the work (nothing sent yet, an export, an Ask) (Studio 640).
-  return <WorkSheet open committedReturn role="alertdialog" title={t("thread.trim")} dismissOnOutside={false} describedBy={description}
+  // still stops the work (nothing sent yet, an export, an Ask). The reviewed preview stays while its Trim runs; its options
+  // stay in place, held (Studio 640).
+  const shown = state.kind === "ready" || state.kind === "confirming" ? state.preview : undefined;
+  const optionsOf = useRef(shown);
+  if (shown) optionsOf.current = shown;
+  const connection = control(blocked(LOST_CONNECTION, t), useContext(ConnectionStatus));
+  const exportState: ControlState | undefined = state.kind === "confirming" ? HELD : !exportAvailable ? connection.reason ? UNAVAILABLE : connection.state
+    : exportResult === "pending" ? running(t(ACTION_PENDING)) : undefined;
+  return <WorkSheet open committedReturn role="alertdialog" title={t("sheet.title.trim")} dismissOnOutside={false} describedBy={description}
     close={{ label: t("common.close"), placement: "compact-footer", focus: "initial", cancel: { label: t("thread.deleteCancel"), state: state.kind === "confirming" && state.sent ? running(t(ACTION_PENDING)) : undefined } }}
-    onClose={onClose} getReturnFocusTarget={getReturnFocusTarget}
+    onClose={onClose} getReturnFocusTarget={getReturnFocusTarget} outcome={state.kind === "failed" ? { kind: "refused", message: state.error.message } : undefined}
     confirmation={{ label: t("thread.trimConfirm"), visible: confirmation.kind === "confirming" || (!extracting && confirmation.kind !== "hidden"),
       state: confirmation.kind === "confirming" || confirmation.kind === "exportPending" ? running(t(ACTION_PENDING)) : undefined,
       activate: () => { if (confirmation.kind === "ready" && !extracting) onConfirm(confirmation.preview); } }}>
-    <div class="stack">
-      <p>{t("thread.trimEffect")}</p>
-      <p id={description}>{t("thread.trimLoss")}</p>
-      {state.kind === "queued" ? <Notice>{t("thread.trimQueued")}</Notice> : null}
-      {state.kind === "failed" ? <Notice tone="bad">{state.error.message}</Notice> : null}
-      {state.kind === "stale" ? <p role="status">{t("thread.trimStale")}</p> : null}
-      {askBusy ? <p role="status">{t("thread.trimAskWaiting")}</p> : null}
-      {ask?.kind === "closed" ? <p role="status">{t("thread.trimAskClosed")}</p> : null}
-      {ask?.kind === "failed" ? <Notice tone="bad">{ask.error.message}</Notice> : null}
-      {ask?.kind === "answered" ? <><p>{t("thread.trimAskReply")}</p><blockquote>{ask.text}</blockquote>
-        {ask.partial ? <p>{t("thread.trimAskPartial")}</p> : null}</> : null}
-      {!askBusy && (state.kind === "failed" || state.kind === "stale") ? <Button variant="ghost" onClick={onPreview}>{t("thread.trimRefresh")}</Button> : null}
-      {state.kind === "ready" ? <>
-        <p>{<CountPhrase locale={locale} pattern={t("thread.trimOriginals", { amount: formatBytes(state.preview.logicalBytes) })} facts={{ n: countFact(state.preview.sourceIds.length) }} />}</p>
-        {state.preview.timeSpan ? <p>{t("thread.trimRange", state.preview.timeSpan)}</p> : null}
-        <p>{<CountPhrase locale={locale} pattern={t("thread.trimCounts")} facts={{ summaries: countFact(state.preview.summaries), spills: countFact(state.preview.spills), kept: countFact(state.preview.protectedSources) }} />}</p>
-        <p>{<CountPhrase locale={locale} pattern={t("thread.trimShared")} facts={{ summaries: countFact(state.preview.sharedSummaries), spills: countFact(state.preview.sharedSpills) }} />}</p>
-        {state.preview.sourceIds.length > 0 ? <CopyButton key={state.preview.marker} treatment="text"
-          text={state.preview.sourceIds.join("\n")} label={t("thread.trimCopy")} copiedLabel={t("thread.trimCopied")}
-          failedLabel={t("thread.trimCopyFailed")} /> : null}
-        {state.preview.spillRetrievalLost ? <Notice tone="bad">{<CountPhrase locale={locale} pattern={t("thread.trimSpill")} facts={{ n: countFact(state.preview.spills) }} />}</Notice> : null}
-      </> : null}
-      <WorkSheetRetiringRegion visible={state.kind === "ready"}>
-        <Button variant="ghost" state={exportAvailable && exportResult === "pending" ? running(t("activity.actionPending")) : undefined}
-          reasonSlot reason={exportAvailable ? undefined : t("thread.trimExportUnavailable")}
-          onClick={onExport}>{t("thread.trimExport")}</Button>
-        <p>{t("thread.trimExport.contents")}</p>
-      </WorkSheetRetiringRegion>
-      {exportResult === "failed" ? <Notice tone="bad">{t(`thread.trimExport.${exportResult}`)}</Notice>
-        : exportResult && exportResult !== "cancelled" ? <p role="status">{t(`thread.trimExport.${exportResult}`)}</p> : null}
-      <WorkSheetRetiringRegion visible={state.kind === "ready" && state.preview.sourceIds.length > 0}>
-        {extraction}
-      </WorkSheetRetiringRegion>
-    </div>
+    <SheetParts t={t} language={locale ?? "en"} title={t("sheet.title.trim")} effect={t("sheet.trim.effect")} effectId={description}
+      facts={shown ? trimFacts(t, thread, shown) : undefined} />
+    {/* The options retire with their preview: the region hands off only focus it owned before it hides them. */}
+    <WorkSheetRetiringRegion visible={!!shown && !extracting}>
+      {optionsOf.current ? <SheetParts t={t} language={locale ?? "en"} title={t("sheet.title.trim")}
+        options={trimOptions(t, optionsOf.current, exportState, state.kind === "confirming", onExport, onExtractOpen)} /> : null}
+    </WorkSheetRetiringRegion>
+    {state.kind === "ready" && extracting ? extraction : null}
+    {state.kind === "ready" && state.preview.spillRetrievalLost ? <Notice tone="bad">{<CountPhrase locale={locale} pattern={t("thread.trimSpill")} facts={{ n: countFact(state.preview.spills) }} />}</Notice> : null}
+    {state.kind === "queued" ? <Notice>{t("thread.trimQueued")}</Notice> : null}
+    {state.kind === "stale" ? <p role="status">{t("thread.trimStale")}</p> : null}
+    {askBusy ? <p role="status">{t("thread.trimAskWaiting")}</p> : null}
+    {ask?.kind === "closed" ? <p role="status">{t("thread.trimAskClosed")}</p> : null}
+    {ask?.kind === "failed" ? <Notice tone="bad">{ask.error.message}</Notice> : null}
+    {ask?.kind === "answered" ? <><p>{t("thread.trimAskReply")}</p><blockquote>{ask.text}</blockquote>
+      {ask.partial ? <p>{t("thread.trimAskPartial")}</p> : null}</> : null}
+    {!askBusy && (state.kind === "failed" || state.kind === "stale") ? <Button variant="ghost" onClick={onPreview}>{t("thread.trimRefresh")}</Button> : null}
+    {exportResult === "failed" ? <Notice tone="bad">{t(`thread.trimExport.${exportResult}`)}</Notice>
+      : exportResult && exportResult !== "cancelled" ? <p role="status">{t(`thread.trimExport.${exportResult}`)}</p> : null}
   </WorkSheet>;
 }
 
@@ -162,4 +155,34 @@ export function TrimExtractionDisclosure({ t, open, setOpen, rows, qualified, on
       setOpen(false);
     }}>{t("common.close")}</Button>
   </>;
+}
+
+const count = (evidence: { readonly count: number; readonly exact: true }) => ({ kind: "count-fact", fact: countFact(evidence) }) as const;
+function trimFacts(t: Translate, thread: { id: string; title: string }, preview: ThreadTrimPreview): PropertyRowSpec[] {
+  const row = (id: string, label: string, value: PropertyRowSpec["value"]): PropertyRowSpec => ({ family: "property", id, label, value });
+  const n = trimCounts(preview);
+  return [
+    row("thread", thread.title || thread.id.slice(0, 8), { kind: "command", command: thread.id.slice(0, 8) }),
+    row("originals", t("sheet.trim.originals"), count(n.originals)),
+    row("logical", t("sheet.trim.logical"), { kind: "size", bytes: preview.logicalBytes }),
+    row("freed", t("sheet.trim.freed"), { kind: "unknown-until-run" }),
+    ...(preview.timeSpan ? [row("first", t("sheet.trim.first"), { kind: "time", iso: preview.timeSpan.first }),
+      row("last", t("sheet.trim.last"), { kind: "time", iso: preview.timeSpan.last })] : []),
+    row("summaries", t("sheet.trim.summaries"), count(n.summaries)),
+    row("spills", t("sheet.trim.spills"), count(n.spills)),
+    row("kept", t("sheet.trim.kept"), count(n.kept)),
+    row("shared-summaries", t("sheet.trim.sharedSummaries"), count(n.sharedSummaries)),
+    row("shared-spills", t("sheet.trim.sharedSpills"), count(n.sharedSpills)),
+  ];
+}
+
+/** The options beside the reviewed preview: export first, copy the original IDs, extract knowledge. All are held while the Trim runs. */
+function trimOptions(t: Translate, preview: ThreadTrimPreview, exportState: ControlState | undefined, held: boolean, onExport: () => void, onExtractOpen?: () => void): ListRowSpec[] {
+  const state = held ? HELD : undefined;
+  return [
+    { family: "list", id: "export", title: t("sheet.trim.exportTitle"), description: t("sheet.trim.exportText"), target: { kind: "none" }, action: { label: t("sheet.trim.exportAction"), state: exportState, run: onExport } } satisfies ListRowSpec,
+    ...(preview.sourceIds.length ? [{ family: "list", id: "copy", title: t("sheet.trim.copyTitle"), description: t("sheet.trim.copyText"), target: { kind: "none" }, action: { label: t("sheet.trim.copyAction"), state,
+      copy: { text: preview.sourceIds.join("\n"), copiedLabel: t("thread.trimCopied"), failedLabel: t("thread.trimCopyFailed") } } } satisfies ListRowSpec] : []),
+    ...(preview.sourceIds.length && onExtractOpen ? [{ family: "list", id: "extract", title: t("sheet.trim.extractTitle"), description: t("sheet.trim.extractText"), target: { kind: "none" }, action: { label: t("sheet.trim.extractAction"), state, run: onExtractOpen } } satisfies ListRowSpec] : []),
+  ];
 }

@@ -6,7 +6,7 @@ import { DELETE_SET_LIMIT } from "../../../../../data/src";
 import type { AppModel } from "../../../../../ui-core/src";
 import { Tooltip } from "../Tooltip";
 import { RowMenu, RowMenuTrigger, useRowMenu } from "../useRowMenu";
-import { Button } from "../Button";
+import { Button, IconButton } from "../Button";
 import { Icon } from "../Icon";
 import { RowCheckbox } from "../ListRow";
 import { SelectionBar } from "../SelectionBar";
@@ -60,7 +60,7 @@ export function SidebarSelectionBar({ selection }: Props) {
     {archivedIds.length ? <Button tooltipSlot variant="ghost" icon label={t("org.unarchive")} actionTooltip={t("org.unarchive")} state={archiveRunning ? running(t("activity.actionPending")) : undefined} onClick={() => void actions.archive("unarchive", archivedIds, session)}><Icon role="action.unarchive" size="small" /></Button> : null}
     <Button tooltipSlot variant="ghost" icon label={t("thread.deleteSetAction")} actionTooltip={t("thread.deleteSetAction")} buttonRef={opener} reason={!selected.size ? t("org.selectThreadFirst") : undefined} onClick={() => actions.reviewSelectedDelete(session, true)}><Icon role="action.delete" size="small" /></Button>
     <div data-row-menu-owner><RowMenuTrigger menu={more} /><RowMenu menu={more} /></div>
-    <Button variant="ghost" onClick={event => { if (actions.closeSelection(session)) returnFocusAfterCommit(() => visibleFocusTarget(startControl.current?.querySelector("button")) ?? getHeading(), event.currentTarget); }}>{t("common.close")}</Button>
+    <IconButton glyph="settings.close" label={t("common.close")} onClick={event => { if (actions.closeSelection(session)) returnFocusAfterCommit(() => visibleFocusTarget(startControl.current?.querySelector("button")) ?? getHeading(), event.currentTarget); }} />
     </SelectionBar>
     {atLimit ? <p class="muted caption" id={limitDescription}>{t("org.selectionLimit", { n: DELETE_SET_LIMIT })}</p> : null}
     {archiveError ? <Notice tone="bad">{t("org.failed", { message: archiveError })}</Notice> : null}

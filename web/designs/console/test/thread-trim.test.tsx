@@ -110,14 +110,14 @@ it.each(["saved", "handedOff", "cancelled", "failed", "retired"] as const)("rend
   const translate: Translate = (key, params) => key === "thread.trimExport.saved" ? saved
     : key === "thread.trimExport.handedOff" ? handedOff : t(key, params);
   const paint = (exportView: TrimExportView, confirmation: TrimConfirmation) => act(() => render(<OverlayHost>
-    <ThreadTrimSheet t={translate} state={{ kind: "ready", preview }} exportView={exportView} confirmation={confirmation}
+    <ThreadTrimSheet thread={{ id: "thread", title: "Thread" }} t={translate} state={{ kind: "ready", preview }} exportView={exportView} confirmation={confirmation}
       extracting={false} onClose={() => {}} getReturnFocusTarget={() => null} onPreview={() => {}}
       onConfirm={confirm} onExport={begin} />
   </OverlayHost>, host));
   const button = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(b => buttonAccessibleName(b) === label)!;
   try {
     paint({ available: true }, { kind: "ready", preview });
-    const action = button(t("thread.trimExport"));
+    const action = button(`${t("sheet.trim.exportAction")} ${t("sheet.trim.exportTitle")}`);
     const trim = button(t("thread.trimConfirm"));
     act(() => { action.focus(); action.click(); });
     expect(begin).toHaveBeenCalled();
@@ -147,18 +147,19 @@ it.each(["saved", "handedOff", "cancelled", "failed", "retired"] as const)("rend
 });
 
 it("closes by the heading icon while its action runs; Cancel keeps its word and runs only while a sent Trim runs (Studio 640)", () => {
+  const preview: ThreadTrimPreview = { threadId: "thread", sourceIds: ["original"], marker: "reviewed", timeSpan: null, logicalBytes: 0, summaries: 0, spills: 0, protectedSources: 0, sharedSummaries: 0, sharedSpills: 0, spillRetrievalLost: false } as ThreadTrimPreview;
   const host = document.body.appendChild(document.createElement("div"));
   const close = vi.fn();
   const paint = (state: TrimReviewState, ask?: TrimExtractionState) => act(() => render(<OverlayHost>
-    <ThreadTrimSheet t={t} state={state} ask={ask} exportView={{ available: true }} confirmation={{ kind: "confirming" }}
+    <ThreadTrimSheet thread={{ id: "thread", title: "Thread" }} t={t} state={state} ask={ask} exportView={{ available: true }} confirmation={{ kind: "confirming" }}
       extracting={false} onClose={close} getReturnFocusTarget={() => null} onPreview={() => {}} onConfirm={() => {}} onExport={() => {}} />
   </OverlayHost>, host));
   const cancelControl = () => host.querySelector<HTMLButtonElement>("dialog[open] .work-sheet-actions button")!;
   const closeControl = () => host.querySelector<HTMLButtonElement>("dialog[open] [data-sheet-head] button")!;
   try {
     const cases: [TrimReviewState, TrimExtractionState | undefined, boolean][] = [
-      [{ kind: "confirming", sent: false }, undefined, false],
-      [{ kind: "confirming", sent: true }, undefined, true],
+      [{ kind: "confirming", sent: false, preview }, undefined, false],
+      [{ kind: "confirming", sent: true, preview }, undefined, true],
       [{ kind: "idle" }, { kind: "sending", sent: false }, false],
       [{ kind: "idle" }, { kind: "sending", sent: true }, false],
       [{ kind: "idle" }, { kind: "awaiting", id: "ask" }, false],
