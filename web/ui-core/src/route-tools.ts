@@ -51,9 +51,10 @@ export function bindRouteTools(ports: Ports) {
       const owner = ports.data.sidebarOwner.value;
       if (owner !== undefined) ports.apps.ensure(route.threadId, owner);
     }),
-    // The open detail follows its route; the owner's transport is the launch owner's to follow (Studio #679).
+    // The route's App is asked for on every owner lifetime; a loss leaves the open detail as it is (Studio #679).
     effect(() => {
       const route = ports.route.value;
+      ports.connection.value; ports.data.owner.value;
       untracked(() => {
         if (route.view !== "apps" || !route.appName) { ports.apps.leaveLaunch(); return; }
         const name = route.appName;

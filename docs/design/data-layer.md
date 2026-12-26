@@ -225,8 +225,9 @@ on one `ReadLifecycle` per route, following the owner's transport through
 and the Open action stay outside the read; a move drops the draft with the cut.
 Open starts the App only on a spec the current instance has confirmed (the #676
 predicate), and its own pending state is its only busy. A route with launch
-values opens at once on a readable owner; offline, its first accepted spec
-opens it. Open App tabs stay per owner lifetime.
+values opens its App directly, and again for each owner lifetime, since open App
+tabs stay per owner lifetime; it reads the spec only when that Open is refused,
+so a spec read never says anything over an open App.
 
 ```ts
 const ownerContext = Object.freeze({ endpoint: defaultBridgeUrl() });
