@@ -9,5 +9,5 @@ export function EnrolledInboxFixture({ answers, owners, t }: { answers: Enrolled
       hasMore: false, moreBlocked: undefined, loadingMore: false, canRetry: true, count: { count: 0, exact: true } },
     groups: [], drafts: new Map(), actions: new Map(), editDraft: undefined, canCancel: false, canRetryHandoff: false, local: {}, ages: new Map(),
   };
-  return <InboxView view={view} onIntent={() => {}} enrolled={{ answers, owners }} locale="en" />;
+  return <InboxView view={view} onIntent={() => {}} enrolled={{ answers, owners, open: () => {} }} locale="en" />;
 }

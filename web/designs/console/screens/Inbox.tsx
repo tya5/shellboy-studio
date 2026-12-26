@@ -1,3 +1,4 @@
+import type { EnrolledRoute } from "../../../ui-core/src/route";
 import { countFact } from "../system/components/StableValue";
 import { ThreadGroup } from "../system/components/ThreadGroup";
 import { ownerStateView } from "../system/components/StatusMark";
@@ -122,7 +123,7 @@ export function Inbox({ model, owners }: { model: AppModel; owners: OwnerSwitch 
     }
   };
   return <InboxView view={{ ...facts, local: current, ages, rows }} onIntent={action => void intent(action)}
-    enrolled={owners && model.enrolledAnswers && { answers: model.enrolledAnswers, owners, now: model.now.value }} locale={model.lang.value} />;
+    enrolled={owners && model.enrolledAnswers && { answers: model.enrolledAnswers, owners, now: model.now.value, open: route => model.navigate(route) }} locale={model.lang.value} />;
 }
 
 const exactZero = (count: CountEvidence) => count?.exact === true && count.count === 0;
@@ -139,7 +140,7 @@ export function inboxEmptiness(human: CountEvidence, directory: CountCut & { rea
     && groups.every(({ state, items }) => exactZero(countFromCut(state, items.length))) };
 }
 
-type EnrolledInput = { answers: EnrolledAnswers; owners: OwnerSwitch; now?: number };
+type EnrolledInput = { answers: EnrolledAnswers; owners: OwnerSwitch; now?: number; open(route: EnrolledRoute): void };
 type InboxRow = { id: string; title: string; question: string; count?: ReturnType<typeof countFact>; age?: string; current: boolean; blockedBy?: string; pick(): void };
 
 function useEnrolledQuestions(source: EnrolledInput | undefined, t: AppModel["t"]["value"], locale: string) {
@@ -160,7 +161,7 @@ function useEnrolledQuestions(source: EnrolledInput | undefined, t: AppModel["t"
   const reason = !answers.running.value && !blockedBy && answers.tooLong.value ? t("inbox.answerTooLong") : undefined;
   const state: ControlState = answers.running.value ? { kind: "running", words: t(ACTION_PENDING) } : blockedBy ? { kind: "unavailable", by: blockedBy } : !answers.canSend.value && !!answers.draft.value.trim() && !reason ? HELD : READY;
   return {
-    endpoint, owner, label: ja ? `${owner} の受信箱` : `Inbox on ${owner}`, open,
+    endpoint, openConversation: source.open, label: ja ? `${owner} の受信箱` : `Inbox on ${owner}`, open,
     fold: () => setFold(open ? undefined : endpoint), ownerState: ownerStateView(mark, t, markId),
     count: count && countFact({ count: count.value, exact: count.exact }), loading: open && !page?.loaded && !!page?.loading,
     refresh: { label: ja ? "更新" : "Refresh", state: page?.refreshing ? { kind: "running" as const, words: t("common.loadingRows") } : page?.loading ? HELD : undefined, run: () => answers.refresh() },
@@ -170,8 +171,8 @@ function useEnrolledQuestions(source: EnrolledInput | undefined, t: AppModel["t"
     more: open && !permission && page?.cursor !== undefined ? { block: mark ? "unavailable" as const : pageContinuationBlock(page), busy: page.loadingMore, run: () => answers.more() } : undefined,
     markId, picked, detailKey: picked && JSON.stringify([endpoint, page?.header?.grant, picked.epoch, picked.thread_id, picked.message_id]),
     title: picked && titleOf(picked.thread_id), state, reason, failure: answers.failure.value && t("inbox.answerNotAccepted"),
-    readOnlyNote: ja ? `${owner} で回答してください` : `Answer this question on ${owner}.`, answerLabel: ja ? `${owner} への回答` : `Answer to ${owner}`,
-    submitLabel: ja ? "回答を送信" : "Send answer", send: () => { void answers.send(); }, draft: answers.draft.value,
+    readOnlyNote: ja ? `${owner} で回答してください` : `Answer this question on ${owner}.`,
+    send: () => { void answers.send(); }, draft: answers.draft.value,
     edit: (next: QuestionDraft | undefined) => answers.edit(next && "text" in next ? next.text : ""),
   };
 }
@@ -257,7 +258,7 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
         </div>) : null}
         {directory.cursor !== undefined ? <MoreButton block={pageContinuationBlock(directory)} more={directory.loadingMore} busyReason={t("inbox.loadingRecipients")} onClick={() => onIntent({ type: "moreRecipients" })}>{t("inbox.moreRecipients")}</MoreButton> : null}
         {peer && <ThreadGroup label={peer.label} locale={locale} verbatim count={peer.count} countLoading={peer.loading}
-          countCaption={n => t("sidebar.ownQuestions", { n })} lowerBoundLabel={value => t("org.bandCountMinimum", { value })}
+          lowerBoundLabel={value => t("org.bandCountMinimum", { value })}
           ownerState={peer.ownerState} refresh={peer.refresh} fold={{ open: peer.open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), onToggle: peer.fold }}>
           {peer.open && <div class="stack">
             {peer.permission === "read_only" ? <Notice icon="status.readOnly" title={t("owners.readOnly")} /> : null}
@@ -274,9 +275,9 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
           loading: "common.loading", failed: "inbox.questionsFailed", partial: "panel.partial", unavailable: "panel.requestUnavailable",
         } as const)[local.targetStatus])}</p> : null}
         {peer && enrolledDetail && !view.target ? <QuestionCard key={peer.detailKey} id={`enrolled-${enrolledDetail.message_id}`}
-          heading={<RequestParties t={t} from={{ kind: "thread", id: enrolledDetail.thread_id, title: peer.title, link: false }} to={{ kind: "name", name: "human" }} />}
+          heading={<RequestParties t={t} from={{ kind: "thread", id: enrolledDetail.thread_id, title: peer.title, destination: { route: { view: "enrolled", endpoint: peer.endpoint, threadId: enrolledDetail.thread_id }, open: peer.openConversation } }} to={{ kind: "name", name: "human" }} />}
           label={t("inbox.waitingLabel")} waitingWord={statusLabel(t, "awaiting")} question={enrolledDetail.excerpt}
-          answerLabel={peer.answerLabel} submitLabel={peer.submitLabel} readOnlyNote={enrolledDetail.text_answer ? undefined : peer.readOnlyNote}
+          answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} readOnlyNote={enrolledDetail.text_answer ? undefined : peer.readOnlyNote}
           draft={{ value: peer.draft ? { text: peer.draft } : undefined, edit: peer.edit, refused: t("inbox.draftCapacity") }}
           error={peer.failure} state={peer.state} reason={peer.reason} reasonSlot emptyReason={t("inbox.answerEmpty")} onAnswer={peer.send} /> : current ? (
           <QuestionCard
