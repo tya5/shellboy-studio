@@ -446,13 +446,13 @@ it("retires stale Index confirmation with focus return and localizes shrink and 
   expect(host.textContent).not.toContain("Untranslated Core text");
   expect(host.textContent).toContain(t("storage.cleanupIndexState.low_disk"));
   expect(host.textContent).toContain(t("storage.sheet.added") + "2 KiB");
-  expect(named(host, t("storage.cleanupIndexConfirmShrink"))).toBeUndefined();
+  expect(named(host, t("storage.sheet.startShrink"))).toBeUndefined();
   preview(t("storage.sheet.revert"), { state: "ready", missing_segments: 5 });
-  expect(named(host, t("storage.cleanupIndexConfirmRevert"))).toBeUndefined();
+  expect(host.querySelector(".work-sheet-confirmation:not([hidden])")).toBeNull();
   preview(t("storage.sheet.revert"), { state: "ready", requeue: "automatic", missing_segments: 5 });
-  expect(host.textContent).toContain(t("storage.cleanupRequeue.automatic"));
+  expect(host.textContent).toContain(t("storage.sheet.indexAutomatic"));
   expect(host.textContent).toContain(t("storage.sheet.missing") + "5");
-  const confirm = named(host, t("storage.cleanupIndexConfirmRevert"))!;
+  const confirm = named(host, t("storage.sheet.confirmRevert"))!;
   expect(confirm.disabled).toBe(false);
   act(() => { confirm.focus(); confirm.click(); });
   expect(attempts).toHaveLength(1);
@@ -529,7 +529,7 @@ it("selects Shrink on opening and retries only the failed choice", () => {
   expect(retry).not.toBe(revert);
   expect(retry.action).toEqual(revert.action);
   act(() => { session.accept({ type: "preview", request: revert, receipt: { ok: true, value: { kind: "revert", state: "ready", requeue: "automatic", canCancel: false } } }); });
-  expect(named(host, t("storage.cleanupIndexConfirmRevert"))).toBeUndefined();
+  expect(host.querySelector(".work-sheet-confirmation:not([hidden])")).toBeNull();
   expect(send).not.toHaveBeenCalled();
  } finally { act(() => render(null, host)); host.remove(); opener.remove(); }
 });

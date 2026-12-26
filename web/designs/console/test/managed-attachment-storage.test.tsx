@@ -80,7 +80,7 @@ it("keeps managed-image confirmation across a re-read, withholds it on a failed 
       kind: "managed", deleted: 2, failures: 1, refusals: ["a1: kept"], deferred: true, truncated: true,
     } } }); });
     expect(host.querySelector("dialog[open]")).not.toBeNull();
-    expect(host.textContent).toContain(t("storage.sheet.items") + "2");
+    expect(host.textContent).toContain(t("storage.sheet.filesDeleted") + "2");
     expect(host.textContent).toContain("a1: kept");
     expect(host.textContent).toContain(t("storage.reclaimDeferred"));
     expect(host.textContent).toContain(t("storage.reclaimTruncated"));
