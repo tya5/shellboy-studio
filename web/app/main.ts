@@ -1,4 +1,5 @@
 import { EnrolledAnswers } from "../data/src/enrolled-answers";
+import { ENROLLED_TREE, ENROLLED_TREE_HEADER, enrolledTreeHeader } from "../data/src/enrolled-tree-wire";
 import type { EnrolledRequest } from "../data/src/enrolled-transport";
 import { followEnrolledOwner, OwnerSwitch } from "../ui-core/src/owner-switch";
 import { bridgeOpen } from "../ui-core/src/owner-connection";
@@ -94,7 +95,12 @@ async function main(): Promise<void> {
       const response = await fetch(`/enrolled-read/${path}`, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal,
       });
-      return response.ok ? await response.json() : undefined;
+      if (!response.ok) return;
+      const value: unknown = await response.json();
+      if (path === "changes" && response.headers.get(ENROLLED_TREE_HEADER) === ENROLLED_TREE && value && typeof value === "object") {
+        Object.defineProperty(value, enrolledTreeHeader, { value: true });
+      }
+      return value;
     } catch { return undefined; }
   };
   enrolledRequest.watchDenial = notify => { denials.add(notify); return () => denials.delete(notify); };
