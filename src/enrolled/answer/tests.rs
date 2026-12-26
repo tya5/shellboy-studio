@@ -16,6 +16,9 @@ struct Core {
     entered: Notify,
     resume: Notify,
     terminal: Option<ErrorCode>,
+    receipt_error: ErrorCode,
+    wrong_reply_id: bool,
+    writes: std::sync::atomic::AtomicUsize,
 }
 
 impl Owner for Core {
@@ -33,7 +36,7 @@ impl Owner for Core {
         instance: &str,
         command: Command,
         operation: Option<String>,
-        _: Option<&mut (dyn FnMut(&str) + Send)>,
+        announce: Option<&mut (dyn FnMut(&str) + Send)>,
     ) -> Result<OwnerResponse<Value>, ApiError> {
         let missing = || ApiError::new(ErrorCode::TargetUnavailable, "fixture target unavailable");
         if instance != "b" {
@@ -50,10 +53,23 @@ impl Owner for Core {
             self.resume.notified().await;
         }
         Ok(match command {
-            Command::OperationGet(_) => OwnerResponse::failure("read", missing()),
+            Command::OperationGet(_) => {
+                announce.expect("receipt read announces its operation")("receipt-read");
+                OwnerResponse::failure(
+                    "receipt-read",
+                    ApiError::new(self.receipt_error, "fixture receipt"),
+                )
+            }
             Command::MessageGet(_) => OwnerResponse::success("read", self.details.clone()),
             Command::MessageReply(MessageReplyArgs::Text { message_id, .. }) => {
+                self.writes
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let id = operation.expect("operation identity before dispatch");
+                let id = if self.wrong_reply_id {
+                    "wrong-reply".into()
+                } else {
+                    id
+                };
                 match self.terminal {
                     Some(code) => {
                         OwnerResponse::failure(id, ApiError::new(code, "fixture no longer pending"))
@@ -82,6 +98,9 @@ async fn setup(
         entered: Notify::new(),
         resume: Notify::new(),
         terminal,
+        receipt_error: ErrorCode::OperationNotFound,
+        wrong_reply_id: false,
+        writes: Default::default(),
     };
     let mut state = Shared::new(
         Arc::new(core),
@@ -141,7 +160,7 @@ async fn wrong_recipient_and_wrong_instance_cannot_admit_reply() {
     let (state, headers, request) = setup("other", None, None).await;
     assert_eq!(
         read(answer(State(state), headers, Json(request)).await).await,
-        Ok(Outcome::NotAnswered)
+        Ok(Outcome::NotApplied)
     );
     let (state, headers, mut request) = setup("human", None, None).await;
     request.target.instance = "a".into();
@@ -152,22 +171,52 @@ async fn wrong_recipient_and_wrong_instance_cannot_admit_reply() {
     );
 }
 
-/// Core owns the final pending-state race; whatever it refuses with, the press is only "not answered", and the next
-/// read decides whether the question is still open (Studio issue 625).
 #[tokio::test]
-async fn every_refusal_after_exact_qualification_is_not_answered() {
-    for code in [
-        ErrorCode::InvalidState,
-        ErrorCode::TargetUnavailable,
-        ErrorCode::InputLimit,
-        ErrorCode::InvalidArgument,
-        ErrorCode::IoFailed,
+async fn only_matching_domain_refusals_prove_not_applied() {
+    use ErrorCode::*;
+    for (code, wrong_id, outcome) in [
+        (TargetUnavailable, false, Outcome::NotApplied),
+        (InputLimit, false, Outcome::NotApplied),
+        (InvalidArgument, false, Outcome::NotApplied),
+        (InvalidArgument, true, Outcome::NotAnswered),
+        (InvalidState, false, Outcome::NotAnswered), // can report committed cancellation
+        (IoFailed, false, Outcome::NotAnswered),
+        (AppNotRunning, false, Outcome::NotAnswered),
+        (ProtocolMismatch, false, Outcome::NotAnswered),
     ] {
-        let (state, headers, request) = setup("human", None, Some(code)).await;
+        let (mut state, headers, request) = setup("human", None, Some(code)).await;
+        Arc::get_mut(&mut Arc::get_mut(&mut state).unwrap().owner)
+            .unwrap()
+            .wrong_reply_id = wrong_id;
         assert_eq!(
             read(answer(State(state), headers, Json(request)).await).await,
-            Ok(Outcome::NotAnswered),
-            "{code:?}"
+            Ok(outcome),
+            "{code:?}, wrong id: {wrong_id}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn failed_receipt_does_not_read_terminal_or_unreadable_target_or_dispatch() {
+    for details in [json!({"reply":{"state":"answered"}}), json!("unreadable")] {
+        let (mut state, headers, request) = setup("human", None, None).await;
+        let core = Arc::get_mut(&mut Arc::get_mut(&mut state).unwrap().owner).unwrap();
+        core.details = details;
+        core.receipt_error = ErrorCode::IoFailed;
+        core.pause_at = Some("qualify"); // a fallthrough would hit the outer timeout
+        let outcome = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            answer(State(state.clone()), headers, Json(request)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(read(outcome).await, Ok(Outcome::NotAnswered));
+        assert_eq!(
+            state
+                .owner
+                .writes
+                .load(std::sync::atomic::Ordering::Relaxed),
+            0
         );
     }
 }
@@ -192,4 +241,89 @@ async fn revoke_refuses_queued_action_but_does_not_undo_admission() {
             }
         );
     }
+}
+
+#[tokio::test]
+async fn relay_distinguishes_busy_from_unknown_after_forwarding() {
+    let (mut state, _, request) = setup("human", None, None).await;
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", socket.local_addr().unwrap());
+    Arc::get_mut(&mut state)
+        .unwrap()
+        .configure_enrolled_read(false, Some(&origin))
+        .unwrap();
+    let browser = state.auth.issue_session().unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert(header::HOST, "localhost".parse().unwrap());
+    headers.insert(header::ORIGIN, "http://localhost".parse().unwrap());
+    headers.insert(
+        header::COOKIE,
+        format!("{}={browser}", auth::cookie_name(0))
+            .parse()
+            .unwrap(),
+    );
+    *state
+        .enrolled
+        .upstream
+        .as_ref()
+        .unwrap()
+        .session
+        .lock()
+        .await = Some(super::super::Session {
+        browser,
+        bearer: "fake bearer".into(),
+        answer: Some(request.target.grant.clone()),
+    });
+    let (received, handed_off) = tokio::sync::oneshot::channel();
+    let server = tokio::spawn(async move {
+        let received = Arc::new(std::sync::Mutex::new(Some(received)));
+        let app = Router::new().route(
+            ANSWER,
+            post(move |Json(body): Json<Answer>| {
+                let received = received.clone();
+                async move {
+                    // Hold the response after accepting the answer; losing this exchange cannot prove non-delivery.
+                    if let Some(received) = received.lock().unwrap().take() {
+                        received.send(body.text).unwrap();
+                    }
+                    std::future::pending::<Json<Outcome>>().await
+                }
+            }),
+        );
+        axum::serve(socket, app).await.unwrap();
+    });
+    async fn envelope(response: Result<Response, StatusCode>) -> Value {
+        serde_json::from_slice(&to_bytes(response.unwrap().into_body(), 1024).await.unwrap())
+            .unwrap()
+    }
+    let permits = state
+        .global
+        .acquire_many(u32::try_from(state.global.available_permits()).unwrap())
+        .await
+        .unwrap();
+    let busy = envelope(
+        relay(
+            State(state.clone()),
+            headers.clone(),
+            Json(Answer {
+                target: request.target.clone(),
+                text: request.text.clone(),
+            }),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(busy, json!({"state":"not_applied", "owner":origin}));
+    drop(permits);
+    let exchange = tokio::spawn(relay(State(state.clone()), headers, Json(request)));
+    let delivered = tokio::time::timeout(TIMEOUT, handed_off)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(delivered, "a saved answer");
+    state.cancel.cancel();
+    let cancelled = envelope(exchange.await.unwrap()).await;
+    assert_eq!(cancelled, json!({"state":"not_answered", "owner":origin}));
+    server.abort();
+    assert!(server.await.unwrap_err().is_cancelled());
 }

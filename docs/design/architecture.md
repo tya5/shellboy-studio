@@ -911,9 +911,11 @@ does not rebuild its page run) and when the remote Core restarts under the same
 grant; it goes when the remote's page says the question is closed (a complete
 page no longer holds it, or a terminal named fact), or with another enrollment.
 A reply belongs to the owner and grant it was sent under. The bridge answers
-`answered` or `not_answered`, whatever the other Core refused with (#625); either
-way the question waits for the next read, as above, and a question that read
-leaves open shows the same one sentence; a partial page without it keeps its draft off screen until
+`not_applied` only for a proven refusal of this submission (#647): it releases Send
+with the draft and refusal message, without starting a read. `answered`, legacy
+`not_answered`, and unknown outcomes keep the existing wait for the next read.
+A read that still lists the question does not prove that the submission failed;
+a partial page without it keeps its draft off screen until
 a read brings it or a complete first page lacks it. Text over the remote's size
 is kept; Send is blocked with `inbox.answerTooLong`. A blocked card points
 at the group's state mark in its heading (#608).
