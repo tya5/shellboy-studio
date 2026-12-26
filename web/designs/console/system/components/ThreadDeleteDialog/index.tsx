@@ -7,6 +7,7 @@ import { SheetParts, threadFact, WorkSheet, type SheetOutcome } from "../WorkShe
 import { countFact } from "../StableValue";
 import type { CountEvidence } from "../../../../../ui-core/src/accepted-page";
 import { setDeleteCounts, singleDeleteCounts } from "../../../../../ui-core/src/delete-facts";
+import { refusalWords } from "../../../../../ui-core/src/refusal-words";
 import type { PropertyRowSpec } from "../../section/spec";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 /** `title`: the Thread's name as the opener showed it; the sheet's first fact names it (Studio 640). */
@@ -114,7 +115,7 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
       if (out.ok) { onAccepted?.(ids); return; }
       const error = out.error;
       // An unconfirmed delete is not permission to send a second one: its Threads stay locked until Core answers (Studio 666).
-      const message = error.kind === "unconfirmed" ? t("thread.deleteUnconfirmed") : error.message;
+      const message = refusalWords(t, "thread.delete", error);
       if (alive.current) setError(message);
       else report(message);
       if (error.kind === "unconfirmed") actions.deleteOutcome.hold(ids, message);
@@ -177,7 +178,7 @@ function SingleDeleteDialog({ model, actions, target, getReturnFocusTarget, onCl
       return ops.threadDelete(threadId, marker);
     }, outcome => {
       if (outcome.ok) { actions.deleteOutcome.deleted([threadId]); return; }
-      const message = outcome.error.kind === "unconfirmed" ? t("thread.deleteUnconfirmed") : outcome.error.message;
+      const message = refusalWords(t, "thread.delete", outcome.error);
       report(message);
       if (outcome.error.kind === "unconfirmed") actions.deleteOutcome.hold([threadId], message);
     });
