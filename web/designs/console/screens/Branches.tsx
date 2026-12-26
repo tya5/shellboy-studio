@@ -12,6 +12,7 @@ import type { HistoryItem } from "../../../data/src";
 import { createConversationDisplayPlan } from "../../../ui-core/src/conversation-display-plan";
 import { projectHistoryWindowItems } from "../../../ui-core/src/conversation-items";
 import { SavedConversationItems } from "./Conversation";
+import { CONNECTION_STATUS_ID } from "./AppConnection";
 import { readFailed } from "../../../ui-core/src/accepted-page";
 import { anchorCandidate, branchTitle, headNeed, formatAge, formatRoute, leavingRows, plainExcerpt, type AppModel, type BranchFamily, type BranchItem, type BranchTarget, type CompareSide, type Lane, type LaneGraph, type LaneNeed, type LaneRow, type NodeExcerpt, type RewindFacts, type Translate } from "../../../ui-core/src";
 import { BranchLanes, LaneName, LaneTinted, type LaneMark, type LaneRowView } from "../system/components/BranchLanes";
@@ -397,8 +398,8 @@ export function Branches({ model }: { model: AppModel }) {
       {heldActions}
       <div class="branches-family">
         <PageHeader title={t("view.branches")} description={lanes.length > 1 ? t("branches.intro", { title, n: lanes.length }) : lanes.length === 1 ? t("branches.introOne", { title }) : undefined} />
-        {state.error && (!family || readFailed(state.error)) ? <Notice tone="bad" actions={<Button variant="ghost" onClick={() => void b.read(threadId)}>{t("common.refresh")}</Button>}>{family ? t("activity.refreshFailed") : t("common.readError", { message: state.error.message })}</Notice> : null}
-        {!family && state.loading ? <LoadingRows label={t("common.loading")} rows={3} /> : null}
+        {readFailed(state.error) ? <Notice tone="bad" actions={<Button variant="retry" state={model.connection.value !== "connected" ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : state.loading ? running(t("common.loading")) : undefined} onClick={() => void b.read(threadId)}>{t("action.retry")}</Button>}>{t(family ? "section.namedStale" : "section.namedFailure", { subject: t("branches.readHistory") })}</Notice> : null}
+        {!family && state.loading && !readFailed(state.error) ? <LoadingRows label={t("common.loading")} rows={3} /> : null}
         {family?.familyTruncated ? <Notice tone="wait">{t("branches.familyTruncated", { n: family.familyThreads ?? 256 })}</Notice> : null}
         {family?.ancestorsTruncated ? <Notice tone="wait">{t("branches.ancestorsTruncated")}</Notice> : null}
         {family?.rootParentUnavailable ? <p class="muted caption">{t("branches.rootParent")}</p> : null}

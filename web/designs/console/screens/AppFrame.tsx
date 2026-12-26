@@ -13,7 +13,7 @@ import { ThreadGroup } from "../system/components/ThreadGroup";
 import { Tooltip } from "../system/components/Tooltip";
 import { ModalOverlaySlot } from "../system/components/OverlayHost";
 import type { SidebarOccurrence } from "../../../ui-core/src/sidebar";
-import { formatRoute, statusLabel, type ThreadPresentation } from "../../../ui-core/src";
+import { formatRoute, type ThreadPresentation } from "../../../ui-core/src";
 import { ThreadItem } from "../system/components/ThreadItem";
 import { NavItem } from "../system/components/NavItem";
 import { SidebarTree } from "./SidebarTree";
@@ -98,7 +98,8 @@ export function AppSidebarOccurrence({ node, presentation, firstLoading, selecte
   const selection = useContext(OwnerThreadSelection);
   const { occurrence, member, position } = node;
   const id = member.thread_id;
-  const { summary: live, status, awaiting } = presentation;
+  const { summary: live, awaiting } = presentation;
+  const status = presentation.category;
   const count = node.totals?.count;
   const running = node.totals?.running;
   return <ThreadItem {...slots} onSelect={event => {
@@ -108,7 +109,7 @@ export function AppSidebarOccurrence({ node, presentation, firstLoading, selecte
     slots.onSelect?.(event);
   }} sidebar treePosition={position} linkId={sidebarLinkId(occurrence)}
     href={formatRoute({ view: "conversation", threadId: id })} title={live.title}
-    status={status} statusLabel={status ? statusLabel(t, status) : ""}
+    status={status?.mark} statusLabel={status ? t(status.word) : ""}
     depth={node.depth} current={id === selected && selection?.active !== false} pending={countFact(awaiting)}
     lang={lang}
     childrenFold={node.childAvailable ? { locale: lang, count: count === undefined ? undefined : countFact(count), awaiting: node.awaiting.count ? countFact(node.awaiting) : undefined, urgency: node.urgency, running: running === undefined ? undefined : countFact(running), open: node.expanded, loading: firstLoading,

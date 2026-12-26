@@ -9,7 +9,7 @@ import { layoutApp, layoutAppsAvailable } from "../layout/region";
 import type { ConsoleLayout } from "../../../ui-core/src/layout";
 import type { DesignContext } from "../../../ui-core/src";
 import { threadWork } from "../../../ui-core/src/work";
-import { countFromCut } from "../../../ui-core/src/accepted-page";
+import { countFromCut, readFailed } from "../../../ui-core/src/accepted-page";
 import { childPageKey } from "../../../data/src/store";
 import { type ArtifactObservation, type AttachmentSection, type ReplyPages, type ThreadContext, type ThreadHandle } from "../../../data/src";
 import { humanPendingCut, threadChildren, threadDecisions, type ThreadChildren } from "../../../ui-core/src/panel-decisions";
@@ -900,7 +900,7 @@ function attachmentListSection({ t, state, disconnected, headingRef, rows = [], 
   const display = panelPageState(state, disconnected);
   const more: ContinuationSpec | undefined = state.cursor !== undefined && onMore ? { hidden: "unknown", blocked: pageContinuationBlock(state), pending: state.loadingMore, open: onMore } : undefined;
   return { t, subject: "attachments", spec: { title: t("panel.attachments"), count: countFact(countFromCut(state, state.items.length)),
-    state: display, retry: sectionRetry(onRetry, disconnected), rows, headingRef, more } };
+    failureSubject: t("panel.attachments"), state: display, retry: sectionRetry(onRetry, disconnected, state.loading || state.refreshing), rows, headingRef, more } };
 }
 
 function panelCancel(model: AppModel, id: string, target: "pending" | "reply" = "pending") {
@@ -959,7 +959,7 @@ function QueuedCancel({ model, id }: { model: AppModel; id: string | undefined }
   if (!row) return null;
   const action = panelCancel(model, row.id);
   const error = panelOperationError(model, row.id);
-  return <>{action ? <PanelActionButton action={action} /> : null}{error ? <p role="alert">{error}</p> : null}</>;
+  return <>{action ? <PanelActionButton action={action} /> : null}{error ? <Notice tone="bad">{error}</Notice> : null}</>;
 }
 
 function replySection({ model, side, decisions, pages, context, live, details, peers }: { model: AppModel; pages: ReplyPages | undefined; context: ThreadContext; live: boolean; details: ThreadHandle["detail"]["value"]["value"]; side: "owed_by" | "asked_by"; decisions: ReturnType<typeof projectInspectorDecisions>; peers: ShownRows }) {
@@ -1081,7 +1081,7 @@ export function PendingDetail({ t, back, row, body, action, operation, heldAtAcc
       ] }} /> : <p class="muted caption">{t("work.textUnavailable")}</p>}
       {heldAtAcceptance ? <p class="caption muted" data-held-at-acceptance=""><OwnerDiagnostic t={t} code="held" message={t("diagnostic.heldAtAcceptance")} hint={heldAtAcceptance.hint} operationId={heldAtAcceptance.operationId} /></p> : null}
       {action ? <PanelActionButton action={action} /> : null}
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? <Notice tone="bad">{error}</Notice> : null}
       {body?.loading ? <p role="status">{t("convo.loadingBody")}</p> : null}
     </div>;
 }
@@ -1153,7 +1153,10 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
     const attachments = model.attachmentSection.state.value;
     const row = attachments.items.find(item => item.attachment_id === detail.id);
     return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}{!row && <Heading>{t("panel.attachments")}</Heading>}</div>
-      {attachments.error ? <p role="alert">{t("panel.attachmentsFailed")}</p> : null}
+      {readFailed(attachments.error) ? <Notice tone="bad" actions={<Button variant="retry"
+        state={model.connection.value !== "connected" ? { kind: "unavailable", by: LOST_CONNECTION } : attachments.loading || attachments.refreshing ? { kind: "running", words: t("common.loading") } : undefined}
+        onClick={() => { void (model.attachmentSection.refresh()); }}>{t("action.retry")}</Button>}>
+        {t("panel.attachmentsFailed")}</Notice> : null}
       {row ? <TypedSection t={t} subject="inspector-detail" spec={{ title: t("panel.attachments"), state: "ready", rows: [
         property("path", t("panel.attachmentPath"), { kind: "path", path: row.path }),
         property("kind", t("panel.attachmentKind"), { kind: "attachment-kind", image: row.kind === "image" }),
@@ -1195,7 +1198,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const answerControl = control(blocked(answerBlock, t), connectionStatus);
   return <div class="panel-detail" data-panel-detail="" role="region" aria-label={t("panel.requestDetail")}><div class="panel-detail-head">{back}</div>
     {reply && answer && answer.kind !== "absent" ? <QuestionCard key={reply.message_id} id={`panel-${reply.message_id}`} typed={reply.answer_schema ? { schema: reply.answer_schema, t, field: operation && operation.disposition !== "pending" ? operation.field?.pointer : undefined } : undefined} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} state={answerControl.state} reason={answerControl.reason} reasonSlot emptyReason={t("inbox.answerEmpty")} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
-      : <>{parties}<p>{body?.text ?? reply?.excerpt ?? t("work.textUnavailable")}</p>{error ? <p role="alert">{error}</p> : null}</>}
+      : <>{parties}<p>{body?.text ?? reply?.excerpt ?? t("work.textUnavailable")}</p>{error ? <Notice tone="bad">{error}</Notice> : null}</>}
     {side === "asked_by" && reply?.recipient.kind === "name" && reply.recipient.name === "human" ?
       <Button variant="ghost" onClick={() => model.openSentQuestionInInbox(reply.message_id)}>{t("panel.openInbox")}</Button> : null}
     {replyCancel ? <PanelActionButton action={replyCancel} /> : null}
@@ -1577,12 +1580,12 @@ function useInspectorDirectChildren(context: ThreadContext) {
   if (!children?.rows.length && children?.known !== true && !continuation) return null;
   const rows = children?.rows.map((row): ListRowSpec => {
     // The child's own summary decides, not the loaded human page (Studio issue 558, fact #3).
-    const status = threadAttention(row).attention ?? "idle";
-    const mark = { kind: "thread-status", state: status } as const;
-    return { family: "list", id: row.thread_id, title: row.title || row.thread_id, mark, value: mark,
-      line2: status === "error" && row.excerpt ? { left: { kind: "excerpt", text: row.excerpt } } : undefined,
-      control: status === "awaiting" ? { kind: "icon", icon: "panel.reply_needed", label: t("panel.tab.decisions"), run: () => model.setPanelTab("decisions") } : undefined,
-      target: { kind: "link", href: formatRoute({ view: "conversation", threadId: row.thread_id }) } };
+    const { category: status, awaiting } = threadAttention(row);
+    const mark = status && { kind: "thread-status", state: status.mark, label: t(status.word) } as const;
+    const facts = { family: "list" as const, id: row.thread_id, title: row.title || row.thread_id,
+      endCount: awaiting && awaiting.count > 0 ? { count: countFact(awaiting)!, label: t("sidebar.childrenAwaiting", { n: awaiting.count }) } : undefined,
+      target: { kind: "link" as const, href: formatRoute({ view: "conversation", threadId: row.thread_id }) } };
+    return mark ? { ...facts, mark, value: mark } : facts;
   }) ?? [];
   const more = continuation ? { hidden: "unknown" as const, retry: continuation.retry, ...(continuation.blocked && { blocked: "unavailable" as const }),
     open: () => void model.data.loadMoreParentChildren(context, "exclude", continuation.retry ? "retry" : "more") } : undefined;

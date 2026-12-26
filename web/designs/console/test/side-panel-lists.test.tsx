@@ -73,14 +73,14 @@ it("keeps focus return tied to the live tab and its closed detail", () => {
 });
 
 // Studio issue 558, fact #3: a child whose question is outside the loaded human page is still awaiting.
-it("marks a Direct child awaiting from its own summary, the same as the sidebar", async () => {
+it("shows a Direct child’s accepted activity and waiting count independently", async () => {
   const { fixtureModel } = await import("../../../ui-core/test/fixture");
   const { pendingReply, settle, summary } = await import("../../../data/test/harness");
   const { ConversationInspectorParts } = await import("../screens/Conversation");
   const { HUMAN_PAGE_LIMIT } = await import("../../../data/src/human-inbox");
   const f = await fixtureModel({ route: "conversation", threadId: "lead", realPending: true, configure(db) {
     db.threads.lead = summary("lead", { title: "Lead", has_children: true });
-    db.threads.child = summary("child", { title: "Child", parent_thread_id: "lead", activity: "running", awaiting_named_count: 1 });
+    db.threads.child = summary("child", { title: "Child", parent_thread_id: "lead", activity: "recovery", awaiting_named_count: 1 });
     db.threads.quiet = summary("quiet", { title: "Quiet", parent_thread_id: "lead" });
     // The first human page is full of the lead's questions; the child's question is on page 2.
     db.replies = [...Array.from({ length: HUMAN_PAGE_LIMIT }, (_, i) => pendingReply(`lead-${i}`, "lead", { kind: "name", name: "human" }, `Lead ${i}`)),
@@ -95,8 +95,12 @@ it("marks a Direct child awaiting from its own summary, the same as the sidebar"
     await act(async () => { await settle(f.t, f.db); });
     expect(f.model.pending.items.value).toHaveLength(HUMAN_PAGE_LIMIT);
     expect(f.model.pending.items.value.some(item => item.threadId === "child")).toBe(false);
-    const sidebar = (id: string) => f.model.sidebarRow(f.data.threadRows.value.get(id)!).attention ?? "idle";
-    expect(mark("child")).toBe("awaiting");
+    const sidebar = (id: string) => f.model.sidebarRow(f.data.threadRows.value.get(id)!).category?.mark;
+    expect(mark("child")).toBe("error");
+    const link = host.querySelector('[data-panel-row-id="child"] a')!;
+    expect(link.textContent).toContain(f.model.t.value("status.recovery"));
+    expect(host.querySelector('[data-panel-row-id="child"] [data-count-badge]')?.textContent).toBe("1");
+    expect(host.querySelector(`[id="${link.getAttribute("aria-describedby")}"]`)?.textContent).toBe(f.model.t.value("sidebar.childrenAwaiting", { n: 1 }));
     expect(mark("child")).toBe(sidebar("child"));
     expect(mark("quiet")).toBe(sidebar("quiet"));
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }

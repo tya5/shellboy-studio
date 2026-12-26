@@ -142,3 +142,5 @@ div.panel-list-main { cursor:default; }
 
 /* A checked row without its own target: its main part is the checkbox's label, and the pointer says so. */
 .list-row label[data-row-check-label] { cursor: pointer; }
+
+.panel-list-end-count{display:flex;align-items:center;justify-content:center;flex:0 0 var(--size-touch);min-inline-size:0;overflow:hidden}

@@ -6,7 +6,7 @@ export type InboxAction =
   | { type: "answer"; id: string; input: Parameters<PendingAdapter["answer"]>[1] }
   | { type: "cancel"; id: string };
 export type InboxIntent = InboxAction | { type: "pick"; id: string }
-  | { type: "moreHuman" | "retryHuman" | "retryHandoff" | "moreRecipients" } | { type: "moreGroup"; name: string };
+  | { type: "moreHuman" | "retryHuman" | "retryHandoff" | "moreRecipients" | "retryRecipients" } | { type: "moreGroup" | "retryGroup"; name: string };
 export type InboxState = {
   owner?: OwnerScope;
   /** The data directory of the owner whose questions are shown (Studio issue 590). */

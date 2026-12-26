@@ -6,7 +6,8 @@ import { useEffect, useId, useLayoutEffect, useMemo } from "preact/hooks";
 import { CONNECTION_STATUS_ID } from "./AppConnection";
 import { ACTION_PENDING, HELD, READY, type ControlState } from "../system/connection-status";
 import { errorMessage, statusLabel, type AppModel } from "../../../ui-core/src";
-import { countFromCut, type CountCut, type CountEvidence } from "../../../ui-core/src/accepted-page";
+import { readFailed, countFromCut, type CountCut, type CountEvidence } from "../../../ui-core/src/accepted-page";
+import { LoadingRows } from "../system/components/LoadingRows";
 import { Button } from "../system/components/Button";
 import { EmptyState } from "../system/components/EmptyState";
 import type { NamedInbox } from "../../../data/src/named-inbox";
@@ -110,6 +111,8 @@ export function Inbox({ model, owners }: { model: AppModel; owners: OwnerSwitch 
       case "moreHuman": await pending.more?.(); return;
       case "retryHuman": pending.retry?.(); return;
       case "retryHandoff": pending.retryHandoff?.(); return;
+      case "retryRecipients": await (inbox.names.state.peek().loaded ? inbox.names.refreshPrefix() : inbox.names.refresh()); return;
+      case "retryGroup": { const run = inbox.group(action.name); if (run) await (run.state.peek().loaded ? run.refreshPrefix() : run.refresh()); return; }
       case "moreRecipients": await inbox.names.more(); return;
       case "moreGroup": await inbox.group(action.name)?.more(); return;
       default: await dispatchInboxAction(pending, action); return;
@@ -175,31 +178,36 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
     return <QuestionItem locale={locale} key={p.id} title={title} count={pendingCount} age={ages.get(p.id)} question={p.question} current={p.id === current?.id} onClick={() => onIntent({ type: "pick", id: p.id })} />;
   };
   const { humanEmpty, allEmpty } = inboxEmptiness(pending.count, directory, groups);
-  const showHumanSection = !humanEmpty;
+  const showHumanSection = !humanEmpty || readFailed(pending.error);
   const showEmpty = !current && allEmpty;
+  const retryState = (busy: boolean | undefined, label: string): ControlState => !pending.connected
+    ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : busy ? { kind: "running", words: label } : READY;
+  const failureMessage = (subject: string, loaded?: boolean) => t(loaded ? "section.namedStale" : "section.namedFailure", { subject });
   return (
     <div class="inbox">
       <PageHeader title={t("view.inbox")} />
       <div class="qlist">
         {showEmpty ? <EmptyState role="empty.inbox" title={t("inbox.emptyTitle")} body={t("inbox.emptyBody")} /> : null}
-        {!directory.loaded && directory.loading ? <p class="muted caption" role="status">{t("inbox.loadingRecipients")}</p> : null}
-        {directory.error ? <p role="alert">{t(directory.loaded ? "inbox.refreshFailed" : "inbox.recipientsFailed")}</p> : null}
+        {!directory.loaded && directory.loading && !readFailed(directory.error) ? <LoadingRows rows={1} label={t("inbox.loadingRecipients")} /> : null}
+        {readFailed(directory.error) ? <Notice tone="bad" actions={<Button variant="retry" state={retryState(directory.loading || directory.refreshing, t("inbox.loadingRecipients"))} onClick={() => onIntent({ type: "retryRecipients" })}>{t("action.retry")}</Button>}>
+          {failureMessage(t("inbox.readRecipients"), directory.loaded)}</Notice> : null}
         {showHumanSection ? <div class="stack" role="region" aria-label={t("inbox.recipientYou")} aria-busy={reading || undefined}>
-          <ListDivider locale={locale} label={t("inbox.recipientYou")} count={countFact(pending.count)} />
+          <ListDivider flush locale={locale} label={t("inbox.recipientYou")} count={countFact(pending.count)} />
+          {readFailed(pending.error) ? <Notice tone="bad" actions={pending.canRetry ? <Button variant="retry"
+            state={retryState(pending.loading || pending.moreBlocked === "busy", t("inbox.loadingQuestions"))} onClick={() => onIntent({ type: "retryHuman" })}>{t("action.retry")}</Button> : undefined}>
+            <span id={failureId}>{pending.loaded ? t("inbox.refreshFailed") : `${t("inbox.questionsFailed")}.`} {!pending.loaded && pending.error ? errorMessage(pending.error) : null}</span>
+          </Notice> : null}
           {visible.filter(p => p.recipient === "human").map(renderRow)}
-          {pending.loading && !pending.loaded && !pending.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
+          {pending.loading && !pending.loaded && !pending.error ? <LoadingRows rows={1} label={t("inbox.loadingQuestions")} /> : null}
 
           {pending.hasMore ? <MoreButton block={pending.moreBlocked} more={pending.loadingMore} busyReason={t("inbox.loadingQuestions")} failureId={failureId} onClick={() => onIntent({ type: "moreHuman" })}>{t("inbox.more")}</MoreButton> : null}
         </div> : null}
-        {pending.error ? <Notice tone="bad" actions={pending.canRetry ? <Button variant="retry"
-          state={pending.connected ? undefined : { kind: "unavailable", by: CONNECTION_STATUS_ID }} onClick={() => onIntent({ type: "retryHuman" })}>{t("action.retry")}</Button> : undefined}>
-          <span id={failureId}>{t(pending.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")} {!pending.loaded ? errorMessage(pending.error) : null}</span>
-        </Notice> : null}
         {!showEmpty ? groups.map(({ row, state, items }) => <div class="stack" key={row.name} role="region" aria-label={row.name}>
-          <ListDivider locale={locale} label={row.name} count={countFact(row.pending)} />
+          <ListDivider flush locale={locale} label={row.name} count={countFact(row.pending)} />
+          {!state?.loaded && state?.loading && !state.error ? <LoadingRows rows={1} label={t("inbox.loadingQuestions")} /> : null}
+          {state && readFailed(state.error) ? <Notice tone="bad" actions={<Button variant="retry" state={retryState(state.loading || state.refreshing, t("inbox.loadingQuestions"))} onClick={() => onIntent({ type: "retryGroup", name: row.name })}>{t("action.retry")}</Button>}>
+            {failureMessage(t("inbox.readQuestions"), state.loaded)}</Notice> : null}
           {items.map(renderRow)}
-          {!state?.loaded && state?.loading && !state.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
-          {state?.error ? <p role="alert">{t(state.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")}</p> : null}
           {state?.cursor !== undefined ? <MoreButton block={pageContinuationBlock(state)} more={state.loadingMore} busyReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreGroup", name: row.name })}>{t("inbox.more")}</MoreButton> : null}
         </div>) : null}
         {directory.cursor !== undefined ? <MoreButton block={pageContinuationBlock(directory)} more={directory.loadingMore} busyReason={t("inbox.loadingRecipients")} onClick={() => onIntent({ type: "moreRecipients" })}>{t("inbox.moreRecipients")}</MoreButton> : null}
@@ -229,7 +237,7 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
           />
         ) : null}
         {handoff?.error ? <Notice tone="bad" actions={view.canRetryHandoff ? <Button variant="retry"
-          state={pending.connected ? undefined : { kind: "unavailable", by: CONNECTION_STATUS_ID }} onClick={() => onIntent({ type: "retryHandoff" })}>{t("action.retry")}</Button> : undefined}>
+          state={retryState(handoff.reading, t("inbox.loadingQuestions"))} onClick={() => onIntent({ type: "retryHandoff" })}>{t("action.retry")}</Button> : undefined}>
           <span id={handoffFailureId}>{t("inbox.refreshFailed")}</span>
         </Notice> : null}
       </div>

@@ -4,7 +4,7 @@ import { visibleFocusTarget } from "../system/focus";
 import type { ThreadActions } from "../../../ui-core/src/branching";
 import type { ComponentChildren, Ref, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useImperativeHandle, useRef, useState } from "preact/hooks";
-import { CAPABILITY_REPARENT, CAPABILITY_TAGS, folderName, statusLabel, type AppModel } from "../../../ui-core/src";
+import { CAPABILITY_REPARENT, CAPABILITY_TAGS, folderName, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { ConversationHeader } from "../system/components/ConversationHeader";
 import { Field } from "../system/components/Field";
@@ -36,7 +36,7 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
   const shown = useRef<{ title: string; folder?: string }>();
   const display = row ? { title, folder: folderName(cwd) } : shown.current;
   useLayoutEffect(() => { if (row) shown.current = { title, folder: folderName(cwd) }; }, [row, title, cwd]);
-  const status = selected?.status;
+  const status = selected?.category;
   const trimInstance = trimModel?.guideSources.owner();
   const [trim, setTrim] = useState<{ threadId: string; instance: string; scope: number; opener: HTMLElement | null }>();
   const request = trimModel?.pendingTrimReview.value;
@@ -75,7 +75,7 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
   return <>
     <ConversationHeader folder={display?.folder} label={t("thread.rowMenu")} entries={entries}
       title={<b>{display?.title ?? ""}</b>}
-      status={status ? <StatusMark status={status} label={statusLabel(t, status)} word={!phone} /> : undefined}
+      status={status ? <StatusMark status={status.mark} label={t(status.word)} word={!phone} /> : undefined}
       phonePanelToggle={phonePanelToggle}
       actions={<Button variant="ghost" icon label={t(settings ? "settings.close" : "settings.open")} aria-expanded={settings} data-settings-toggle onClick={onSettings}><Icon role="settings.applicationPanel" /></Button>}>
       <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={listButtonRef} onClick={onList}><Icon role="nav.openThreadList" /></Button></span>

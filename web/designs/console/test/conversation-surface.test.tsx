@@ -115,7 +115,7 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
   }
   const headerModel: Parameters<typeof ThreadHeader>[0]["model"] = {
     t: model.t, data: model.data, bandFeedback: signal(new BandFeedback(new ThreadActionScope())), selectedId: signal("lead"), controls: signal(threadControls({ threadId: "lead", summary: summary("lead", { title: "Lead" }), ownerId: undefined })),
-    selectedRow: signal({ summary: summary("lead", { title: "Lead" }), status: undefined, depth: 0, childCount: 0,
+    selectedRow: signal({ summary: summary("lead", { title: "Lead" }), status: undefined, category: undefined, depth: 0, childCount: 0,
       parentTitle: undefined, attention: undefined, awaiting: undefined }),
   };
   const actions: Parameters<typeof ThreadHeader>[0]["actions"] = { run: unexpected, scope: { key: 1, admit: unexpected } };

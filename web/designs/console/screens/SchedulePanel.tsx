@@ -1,3 +1,4 @@
+import { Notice } from "../system/components/Notice";
 import { countFact } from "../system/components/StableValue";
 import type { ComponentProps } from "preact";
 import type { ThreadHandle } from "../../../data/src";
@@ -117,7 +118,7 @@ type DefinitionNotices = {
 
 /** The last action's refusal line, rendered from useDefinitionPanel's data. */
 function DefinitionFeedback({ notices: { t, feedback } }: { notices: DefinitionNotices }) {
-  return feedback ? <p role="alert">{t(feedback)}</p> : null;
+  return feedback ? <Notice tone="bad">{t(feedback)}</Notice> : null;
 }
 
 /** The removal confirmation sheet, rendered from useDefinitionPanel's data. */
@@ -184,6 +185,6 @@ function definitionListSection({ t, kind, resource, disconnected, rows = [], ret
 }): ComponentProps<typeof Section> {
   const definitions = resource?.value;
   return { t, subject: kind, spec: { title: t(kind === "schedule" ? "schedule.heading" : "service.heading"),
-    rows, state: readSubjectState(resource, disconnected, definitions?.size === 0), retry: sectionRetry(retry, disconnected),
+    rows, state: readSubjectState(resource, disconnected, definitions?.size === 0), retry: sectionRetry(retry, disconnected, resource?.loading),
     count: countFact(countFromCut({ loaded: definitions !== undefined, complete: true }, definitions?.size ?? 0)) } };
 }

@@ -555,10 +555,10 @@ export class Branches {
     if (!owner) return;
     const state = this.familyState.peek();
     // Before a first accepted family, a read starts the first load; after a refused one its failure stays (#659).
-    if (!this.families.get(key) && !state.error) this.familyState.value = { ...state, loading: true };
     if (this.flight) { this.flight.dirty = true; return this.flight.done; }
     const flight = { cancel: new Cancel(), dirty: false, done: Promise.resolve() };
     this.flight = flight;
+    this.familyState.value = { ...this.familyState.peek(), loading: true };
     flight.done = this.runFamily(key, threadId, flight, owner);
     return flight.done;
   }

@@ -4,7 +4,8 @@ import type { ComponentProps } from "preact";
 import { SchedulerContext } from "../system/scheduler-context";
 import { Cancel, pageContinuationBlock, type ArtifactRevealError, type ArtifactSummary, type ArtifactRevealPlatform, type ArtifactContentTarget, type ArtifactFiles, type ArtifactVersion } from "../../../data/src";
 import { formatRoute, type AppModel } from "../../../ui-core/src";
-import { countFromCut } from "../../../ui-core/src/accepted-page";
+import { Notice } from "../system/components/Notice";
+import { countFromCut, readFailed } from "../../../ui-core/src/accepted-page";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "../system/components/Button";
 import { ACTION_PENDING, blocked, running } from "../system/connection-status";
@@ -238,7 +239,7 @@ function PreviewView({ t, mime, title, content }: { t: AppModel["t"]["value"]; m
   </div>;
 }
 
-type DetailIntent = { type: "select"; version: number | undefined } | { type: "more" | "open" | "reveal" };
+type DetailIntent = { type: "select"; version: number | undefined } | { type: "more" | "open" | "reveal" | "retryHistory" };
 
 export function ArtifactDetail({ model, platform }: { model: AppModel; platform: ArtifactRevealPlatform | undefined }) {
   const cut = model.artifacts.history.state.value;
@@ -273,6 +274,7 @@ export function ArtifactDetail({ model, platform }: { model: AppModel; platform:
   const intent = (event: DetailIntent) => {
     switch (event.type) {
       case "select": setVersionState(state => transitionArtifactVersion(state, event)); return;
+      case "retryHistory": void (cut.loaded ? model.artifacts.history.refreshPrefix() : model.artifacts.history.refresh()); return;
       case "more": void model.artifacts.history.more(); return;
       case "reveal": if (localPlatform) void reveal.reveal(); return;
       case "open": {
@@ -302,7 +304,10 @@ export function ArtifactDetailView({ view, onIntent }: { view: ArtifactDetailVie
   const row = cut.header;
   const artifact = row?.artifact_id;
   const { action: reveal, feedback } = artifactRevealView(t, platform, revealStatus, () => onIntent({ type: "reveal" }));
-  if (!row) return <p role={cut.error ? "alert" : "status"}>{t(cut.error ? "artifact.failed" : "artifact.loading")}</p>;
+  const retry = { run: () => onIntent({ type: "retryHistory" }), busy: cut.loading || cut.refreshing, blockedBy: cut.transportReady === false ? "connection" as const : undefined };
+  if (!row) return <Section t={t} language={lang} subject="artifact-history" spec={{ title: t("artifact.versions"),
+    state: subjectState({ loaded: !!cut.loaded, firstLoading: cut.loading, error: cut.error, readiness: cut.transportReady === false ? "unavailable" : "ready" }),
+    failureSubject: t("artifact.versions"), retry, rows: [] }} />;
   return <>
     <Section t={t} language={lang} subject="artifact-detail" spec={{ title: row.latest.title, state: "ready", rows: [
       { family: "property", id: "mime", label: "MIME", value: { kind: "scope", name: version?.mime ?? t("artifact.unknownMime") } },
@@ -318,10 +323,10 @@ export function ArtifactDetailView({ view, onIntent }: { view: ArtifactDetailVie
       {action?.kind === "link" ? <a class="nav-link" href={action.href} target="_blank" rel="noopener noreferrer">{t("artifact.open")}</a> : null}
       {action?.kind === "preview" ? <PreviewView t={t} mime={action.mime} title={version.title} content={preview} /> : null}
       {action?.kind === "open" ? <Button variant="ghost" onClick={() => onIntent({ type: "open" })}>{t("artifact.open")}</Button> : null}
-      {openFailed ? <p role="alert">{t("artifact.openFailed")}</p> : null}
-    </> : <p role={failed ? "alert" : "status"}>{t(failed ? "artifact.failed" : "artifact.loading")}</p>}
-    {row.latest.version > 1 && <Section t={t} language={lang} subject="artifact-history" spec={{ title: t("artifact.versions"),
-      state: subjectState({ loaded: cut.items.length > 0 || cut.cursor !== undefined, firstLoading: false, error: cut.error, readiness: "ready" }),
+      {openFailed ? <Notice tone="bad">{t("artifact.openFailed")}</Notice> : null}
+    </> : failed ? <Notice tone="bad">{t("artifact.failed")}</Notice> : <p role="status">{t("artifact.loading")}</p>}
+    {(row.latest.version > 1 || readFailed(cut.error)) && <Section t={t} language={lang} subject="artifact-history" spec={{ title: t("artifact.versions"),
+      failureSubject: t("artifact.versions"), retry, state: subjectState({ loaded: !!cut.loaded, firstLoading: false, error: cut.error, readiness: "ready" }),
       rows: cut.items.filter(item => item.version < row.latest.version).map((item): ListRowSpec => ({
         family: "list", id: `${row.artifact_id}:v${item.version}`, title: `v${item.version}`,
         mark: { kind: "icon", icon: "artifact.unknown" }, line2: { right: { kind: "time", iso: item.created_at } },

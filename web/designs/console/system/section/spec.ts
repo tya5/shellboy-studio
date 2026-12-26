@@ -36,7 +36,7 @@ type Excerpt = { readonly kind: "excerpt"; readonly text: string };
 type Time = { readonly kind: "time"; readonly iso: string };
 type Duration = { readonly kind: "duration"; readonly ms: number } | { readonly kind: "elapsed"; readonly startedAt: string };
 type Size = { readonly kind: "size"; readonly bytes: number };
-type StatusKind = { readonly kind: "thread-status"; readonly state: StatusKey } | { readonly kind: "execution-status"; readonly state: ShellStatusKey };
+type StatusKind = { readonly kind: "thread-status"; readonly state: StatusKey; readonly label?: string } | { readonly kind: "execution-status"; readonly state: ShellStatusKey };
 type KindIcon = { readonly kind: "icon"; readonly icon: IconRole };
 type ShortValue = StatusKind | { readonly kind: "guide-config-owned" } | { readonly kind: "attachment-kind"; readonly image: boolean } | { readonly kind: "definition-state"; readonly enabled: boolean } | { readonly kind: "instruction-state"; readonly state: "applied" | "next-reply" | "previously-applied" | "off" };
 type RowTarget = { readonly kind: "none" } | { readonly kind: "open"; readonly open: (opener: HTMLButtonElement) => void; readonly triggerRef?: (button: HTMLButtonElement | null) => void } | { readonly kind: "link"; readonly href: string; readonly navigate?: () => void }
@@ -61,6 +61,7 @@ export type ListRowSpec = {
   readonly settingId?: string;
   readonly selected?: boolean;
   readonly waiting?: boolean;
+  readonly endCount?: { readonly count: CountFact; readonly label: string };
   readonly artifactReveal?: { readonly status?: ArtifactRevealError | "busy_request" | "revealed" };
   readonly feedback?: Feedback;
 } & (
@@ -69,6 +70,7 @@ export type ListRowSpec = {
 ) & (
   /** A selectable item: check, title, the archived word in its own column, then its size. */
   | ({ readonly check: RowCheckSpec; readonly size: MeasuredSize; readonly archived?: boolean; readonly description?: never } & NoMarkFacts)
+  | (NoMarkFacts & OtherAnatomy & { readonly mark?: never })
   /** A titled choice with wrapped supporting text and no leading mark. */
   | ({ readonly description: string; readonly check?: never; readonly size?: never; readonly archived?: never } & NoMarkFacts)
   | ({ readonly mark: { readonly kind: "execution" } & Omit<ExecutionFacts, "title">; readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageTotal?: never; readonly pendingInput?: never } & OtherAnatomy)

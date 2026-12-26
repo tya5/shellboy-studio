@@ -60,7 +60,7 @@ import { AuthPrompt } from "./AuthPrompt";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { layoutWidthStyle, shellWidths, type ShellFacts } from "../system/layout";
 import { ownerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
-import { panelPageState } from "../../../ui-core/src/accepted-page";
+import { panelPageState, readFailed } from "../../../ui-core/src/accepted-page";
 import type { Translate } from "../../../ui-core/src/i18n";
 
 const SEARCH_DEBOUNCE_MS = 200;
@@ -79,12 +79,14 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
   useLayoutEffect(() => revoke, [scope, instance, parent, archiveMode, node.expanded]);
   useLayoutEffect(() => {
     if (handoff.kind !== "accepted" || claim.peek() !== handoff) return;
-    if (document.activeElement === opener.current) {
+    if (document.activeElement === opener.current || (focused && (document.activeElement === document.body || !document.activeElement?.isConnected))) {
       const child = node.children.find(child => child.member.thread_id === handoff.target);
       if (child) sidebarItem(document.getElementById(sidebarLinkId(child.occurrence)))?.focus();
+      else if (!opener.current?.isConnected) sidebarItem(document.getElementById(sidebarLinkId(node.occurrence)))?.focus();
     }
+    setFocused(false);
     revoke();
-  }, [handoff, node.children]);
+  }, [handoff, node.children, focused]);
   useLayoutEffect(() => {
     const button = opener.current;
     if (!node.footer && handoff.kind === "idle" && focused && button && document.activeElement === button) {
@@ -95,7 +97,7 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
   const presentation = row && present(row);
   const action = node.page?.action;
   const disabled = (action !== "retry" && action !== "more") || handoff.kind !== "idle";
-  const firstLoading = node.expanded && !!node.page?.firstLoading && action !== "offline";
+  const firstLoading = node.expanded && !!node.page?.firstLoading && !node.page.error && action !== "offline";
   const placeholderRows = firstLoading && node.totals?.count !== undefined ? Math.min(node.totals.count, PAGE_LIMIT) : 0;
   const retrying = firstLoading || (!!node.footer && !!node.page?.error);
   const continuationLabel = retrying ? labels.retry : !node.footer ? labels.loading : labels.more;
@@ -108,23 +110,24 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
     else if (hadPending.current && node.page?.loaded && !node.page.error) announce(labels.loaded ?? "");
     hadPending.current = node.expanded && firstLoading;
   }, [node.expanded, firstLoading, node.page?.loaded, node.page?.error, labels.loaded]);
+  const continuePage = () => {
+    if (disabled || claim.peek().kind !== "idle") return;
+    const token = document.activeElement === opener.current ? {} : undefined;
+    if (token) claim.value = { kind: "pending", token };
+    void requestPage(node.query, action === "retry" ? "retry" : "more").then(accepted => {
+      const current = claim.peek();
+      if (current.kind === "pending" && current.token === token) claim.value = { kind: "accepted", target: accepted?.[0] };
+    });
+  };
   const group = node.expanded ? <div role="group" aria-label={presentation?.summary.title} aria-busy={node.busy || undefined}>
     {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} present={present} scope={scope} instance={instance} requestPage={requestPage} node={child} renderRow={renderRow} labels={labels} />)}
     {placeholderRows ? <ThreadItemLoadingRows rows={placeholderRows} /> : null}
-    {action === "offline" || (node.page?.error && !node.busy) ? <ThreadItemGroupStatus>
-      {node.page?.error ? labels.failure : null}{node.page?.error && action === "offline" ? " " : null}{action === "offline" ? labels.offline : null}
-    </ThreadItemGroupStatus> : null}
-    {node.footer || handoff.kind !== "idle" || focused ? <ThreadItemContinuation key="continuation" retry={retrying} id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`}
-      buttonRef={opener} aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={node.children.length + 1} tabIndex={-1}
-      state={continuationState} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); revoke(); }} onClick={() => {
-        if (disabled || claim.peek().kind !== "idle") return;
-        const token = document.activeElement === opener.current ? {} : undefined;
-        if (token) claim.value = { kind: "pending", token };
-        void requestPage(node.query, action === "retry" ? "retry" : "more").then(accepted => {
-          const current = claim.peek();
-          if (current.kind === "pending" && current.token === token) claim.value = { kind: "accepted", target: accepted?.[0] };
-        });
-      }}>{continuationLabel}</ThreadItemContinuation> : null}
+    {readFailed(node.page?.error) ? <div class="sidebar-child-failure"><Notice tone="bad" actions={<Button variant="retry" role="treeitem" aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={node.children.length + 1} tabIndex={-1} buttonRef={opener}
+      state={action === "offline" ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : continuationState} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); revoke(); }} onClick={continuePage}>{labels.retry}</Button>}>{labels.failure}</Notice></div>
+    : <>{action === "offline" ? <ThreadItemGroupStatus>{labels.offline}</ThreadItemGroupStatus> : null}
+      {node.footer || handoff.kind !== "idle" || focused ? <ThreadItemContinuation key="continuation" retry={retrying} id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`}
+        buttonRef={opener} aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={node.children.length + 1} tabIndex={-1}
+        state={continuationState} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); revoke(); }} onClick={continuePage}>{continuationLabel}</ThreadItemContinuation> : null}</>}
   </div> : null;
   // The member left its list in this same update; the surface drops the node on its next render.
   if (!presentation) return null;
@@ -512,8 +515,8 @@ function AppThreadList({ sidebar }: { sidebar: AppSidebarFacts }) {
       const next = event.relatedTarget;
       if (!(next instanceof Node) || !sidebarListRef.current?.contains(next)) lastSidebarFocus.current = undefined;
     }}>
-      {model.data.pinnedError.value ? <div class="side-search"><Notice tone="bad" actions={<Button variant="retry" onClick={() => void model.data.readThreadListAction("pinned", "retry")}>{t("action.retry")}</Button>}>
-        {t("common.readError", { message: model.data.pinnedError.value.message })}</Notice></div> : null}
+      {readFailed(model.data.pinnedError.value) ? <div class="side-search"><Notice tone="bad" actions={<Button variant="retry" state={model.connection.value !== "connected" ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : model.data.pinnedRetryPending.value ? running(t("common.loading")) : undefined} onClick={() => void model.data.readThreadListAction("pinned", "retry")}>{t("action.retry")}</Button>}>
+        {t("section.namedFailure", { subject: t("sidebar.readPinned") })}</Notice></div> : null}
       <div class="tree">
         {groups.map(group => {
           const label = t(group.key === "pins" ? "sidebar.pinned" : group.key === "archive" ? "sidebar.archive" : "sidebar.all");
