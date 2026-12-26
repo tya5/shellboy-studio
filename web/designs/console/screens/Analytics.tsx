@@ -1,3 +1,4 @@
+import { usageTableState } from "../../../ui-core/src/insights";
 import { running } from "../system/connection-status";
 import { CountPhrase, countFact } from "../system/components/StableValue";
 import type { AnalyticsCell } from "../system/section/spec";
@@ -148,7 +149,7 @@ function ModelUsage({ model, threadId, title, onClose }: { model: AppModel; thre
   const state = walk.state.value;
   const label = t("usage.models", { thread: title });
   const complete = walkComplete(state);
-  const display = state.status === "failed" ? "ready" : modelUsageState(state, complete);
+  const display = usageTableState(state, modelUsageState(state, complete));
   const rows = [...state.groups.values()].map(g => ({ id: g.key, cells: [
     { kind: "scope", name: g.key } satisfies PropertyValue, ...usageValues(g.conversation, !complete),
   ] }));
@@ -245,7 +246,7 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
         {detail.excluded ? <p>{excludedNote(t, detail.excluded)}</p> : null}
       </> : <RankedBarLegend labels={RANK_PARTS.map((part, index) => included.includes(index) ? t(part) : undefined)} />)}
       <TypedSection t={t} language={language} subject="analytics-thread-ranking" spec={{ title: detail?.title ?? t("threads.heading"),
-        state: walk.status === "failed" ? "ready" : rankingState(walk, complete, rows.length), view: table,
+        state: usageTableState(walk, rankingState(walk, complete, rows.length)), view: table,
         headingAction: detail ? { kind: "action", label: t("ranking.back"), buttonRef: detailBack, run: () => select(undefined) } : undefined,
       }} />
       {complete && detail && <>
@@ -296,7 +297,7 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
     <WalkNotice t={t} state={walk} onStop={() => i.byThread.stop()} onContinue={() => void i.byThread.continue()} onRetry={() => i.byThread.retry()} />
     <Coverage language={model.lang.value} t={t} walk={walk} source="usage.get group_by=thread" />
     <TypedSection t={t} language={model.lang.value} subject="analytics-thread-ranking" spec={{ title: t("threads.heading"), view,
-      state: walk.status === "failed" ? "ready" : usageDetailsState(walk, complete, rows.length),
+      state: usageTableState(walk, usageDetailsState(walk, complete, rows.length)),
     }} />
     {walk.groups.size > limit ? <Button variant="ghost" onClick={() => setLimit(limit + 25)}>{t("usage.moreRows")}</Button> : null}
     {selected ? <ModelUsage model={model} threadId={selected} title={nameOf(selected)} onClose={() => select(undefined)} /> : null}
