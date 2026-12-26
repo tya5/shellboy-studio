@@ -21,13 +21,13 @@ const mount = (node: preact.ComponentChild) => {
 };
 afterEach(() => { render(null, host); host.remove(); });
 
-it("names button variants by action strength with outline as the default; the Text action look comes from the variant", () => {
-  const root = mount(<><Button>Cancel</Button><Button variant="ghost">Refresh</Button><Button variant="primary">Save</Button><Button variant="ghost" icon label="Undo">U</Button><Button variant="plain">Sort</Button></>);
+it("names button variants by action strength with no default; the Text action look comes from the variant", () => {
+  const root = mount(<><Button variant="outline">Cancel</Button><Button variant="ghost">Refresh</Button><Button variant="primary">Save</Button><Button variant="ghost" icon label="Undo">U</Button><Button variant="plain">Sort</Button></>);
   expect([...root.querySelectorAll("button")].map((b) => b.className)).toEqual(["btn", "btn btn-ghost btn-text", "btn btn-primary", "btn btn-ghost btn-icon", "btn btn-plain btn-ghost"]);
 });
 
 it("keeps ButtonGroup a labelled group of pressed buttons", () => {
-  const root = mount(<ButtonGroup label="View"><Button aria-pressed>Cards</Button><Button aria-pressed={false}>Tiles</Button></ButtonGroup>);
+  const root = mount(<ButtonGroup label="View"><Button variant="outline" aria-pressed>Cards</Button><Button variant="outline" aria-pressed={false}>Tiles</Button></ButtonGroup>);
   const group = root.querySelector(".btn-group")!;
   expect(group.getAttribute("role")).toBe("group");
   expect(group.getAttribute("aria-label")).toBe("View");
@@ -79,7 +79,7 @@ it("stands in for an unread count without a number", () => {
 
 it("gives a page one title and makes a labelled toolbar one Tab stop with arrow keys", () => {
   const root = mount(<PageHeader title="Monitor" description="Threads that run or wait for you" actions={<Button variant="ghost">Refresh</Button>} toolbarLabel="Filter Threads" metadata={{ kind: "status", value: "46 of 46" }}
-    toolbar={<><Field ariaLabel="Search" /><Button>All</Button><Button>Pinned</Button><Button state={UNAVAILABLE}>Off</Button></>} />);
+    toolbar={<><Field ariaLabel="Search" /><Button variant="outline">All</Button><Button variant="outline">Pinned</Button><Button variant="outline" state={UNAVAILABLE}>Off</Button></>} />);
   // One title heading; the page's h1 belongs to the shell (Studio 559).
   expect(root.querySelectorAll("h2")).toHaveLength(1);
   expect(root.querySelector("h1")).toBeNull();
@@ -98,7 +98,7 @@ it("gives a page one title and makes a labelled toolbar one Tab stop with arrow 
 });
 
 it("leaves a short toolbar without the toolbar role", () => {
-  const root = mount(<PageHeader title="Branches" toolbar={<Button>Compare</Button>} />);
+  const root = mount(<PageHeader title="Branches" toolbar={<Button variant="outline">Compare</Button>} />);
   expect(root.querySelector("[role=toolbar]")).toBeNull();
   expect(root.querySelector("button")?.tabIndex).toBe(0);
 });

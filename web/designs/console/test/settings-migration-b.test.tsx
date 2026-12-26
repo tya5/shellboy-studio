@@ -228,7 +228,8 @@ it("uses the Core status watch and restarts the exact managed instance after con
   const { model, launcherAction, shutdown, watchCoreStatus, close } = coreInput({ ...stopped, phase: "running", instance_id: "core" });
   draw(<CoreSettings model={model} />);
   expect(watchCoreStatus).toHaveBeenCalledOnce();
-  expect(host.textContent).toContain("ui.language");
+  expect(host.textContent).toContain(`${t("set.models.defaults")} / ${t("set.coreLanguage")}`);
+  expect(host.textContent).not.toContain("ui.language");
   const opener = button(host, t("launcher.restart"));
   click(opener);
   expect(launcherAction).not.toHaveBeenCalled();

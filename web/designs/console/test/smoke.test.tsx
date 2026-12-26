@@ -454,6 +454,25 @@ describe("App request and guide", () => {
     model.dispose();
   });
 
+  it("keeps keyboard focus in reach as New app opens its form and Cancel closes it", async () => {
+    const { model, data } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"] });
+    const tr = model.t.peek();
+    act(() => model.applyRoute({ view: "apps", threadId: "lead" }));
+    const el = draw(model);
+    const button = (label: string) => [...el.querySelectorAll<HTMLButtonElement>("button")].find(node => text(node) === label)!;
+    try {
+      const opener = button(tr("apps.new"));
+      act(() => { opener.focus(); opener.click(); });
+      // The opener is unavailable while its form is open: focus moves into the form's request field (Studio issue 658).
+      expect(document.activeElement?.tagName).toBe("TEXTAREA");
+      expect(document.activeElement?.closest("label")?.textContent).toContain(tr("apps.request"));
+      const cancel = button(tr("apps.cancelRequest"));
+      act(() => { cancel.focus(); cancel.click(); });
+      expect(document.activeElement).toBe(button(tr("apps.new")));
+      expect(button(tr("apps.new")).disabled).toBe(false);
+    } finally { model.dispose(); data.stop(); }
+  });
+
   it("opens the shared owner folder picker from the selected Thread cwd and adopts its choice", async () => {
     const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true,
       pathBrowse: "available", capabilities: ["history.window", "thread.cwds"], ownerResponds: call => call.command !== "bridge.path_browse" });

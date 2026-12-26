@@ -27,12 +27,12 @@ type RenderRow = (node: SidebarOccurrence, presentation: ThreadPresentation, gro
 /** `heldBy`: for a child page that admits nothing (Studio issue 654), the id of the mark that says why; its rows and More stay, blocked. */
 type TreeBinding = { scope: Pick<ShellboyData, "listedRow">; instance?: string | null; requestPage(query: SidebarOccurrence["query"], action: "more" | "retry" | "retry-read"): Promise<readonly string[] | undefined>;
   heldBy?(page: string): string | undefined };
-type NodeLabels = { loaded?: string; loading: string; retry: string; more: string; failure: string; moreFailure: string; offline: string };
-type SidebarNodeProps = TreeBinding & { present: (row: ThreadSummary) => ThreadPresentation; node: SidebarOccurrence; renderRow: RenderRow; labels: NodeLabels;
+type NodeLabels = { loaded?: string; loading: string; more: string; failure: string; moreFailure: string; offline: string };
+type SidebarNodeProps = TreeBinding & { present: (row: ThreadSummary) => ThreadPresentation; node: SidebarOccurrence; renderRow: RenderRow; labels: NodeLabels; t: Translate;
   /** The row's own cut admits nothing; the id of the mark that says why. */
   blockedBy?: string };
 
-export function SidebarOccurrenceNode({ present, scope, instance, requestPage, heldBy, node, renderRow, labels, blockedBy }: SidebarNodeProps) {
+export function SidebarOccurrenceNode({ present, scope, instance, requestPage, heldBy, node, renderRow, labels, t, blockedBy }: SidebarNodeProps) {
   const { parent, archiveMode } = node.query;
   const childrenBy = heldBy?.(childPageKey(parent, archiveMode));
   const continuationFailed = readFailed(node.page?.continuationError);
@@ -93,17 +93,17 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, h
     {node.readRetryPosition && <Notice lane="tree" tone="bad" treeAction actions={<Button variant="retry" role="treeitem"
       aria-describedby={`${failureId}-read`} aria-level={node.depth + 2} aria-setsize={node.readRetryPosition.setsize} aria-posinset={node.readRetryPosition.posinset} tabIndex={-1}
       state={node.page?.readRetryBlocked ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : node.page?.readRetryBusy ? running(labels.loading) : undefined}
-      onClick={() => void requestPage(node.query, "retry-read")}>{labels.retry}</Button>}><span id={`${failureId}-read`}>{labels.failure}</span></Notice>}
+      onClick={() => void requestPage(node.query, "retry-read")}>{t("action.retry")}</Button>}><span id={`${failureId}-read`}>{labels.failure}</span></Notice>}
     {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} present={present} scope={scope} instance={instance} requestPage={requestPage} heldBy={heldBy}
-      node={child} renderRow={renderRow} labels={labels} blockedBy={childrenBy} />)}
+      node={child} renderRow={renderRow} labels={labels} t={t} blockedBy={childrenBy} />)}
     {placeholderRows ? <ThreadItemLoadingRows rows={placeholderRows} /> : null}
     {/* A page held by its owner's mark adds no words of its own: the mark says why (Studio issue 654). */}
     {action === "offline" && !readFailedHere && !footer && !childrenBy ? <ThreadItemGroupStatus>{labels.offline}</ThreadItemGroupStatus> : null}
     {footer || handoff.kind !== "idle" || focused ? <Notice key="continuation" lane="tree" treeAction tone={continuationFailed ? "bad" : undefined}
-      actions={<ThreadItemContinuation key="control" retry={continuationFailed} id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`}
+      actions={<ThreadItemContinuation key="control" retry={continuationFailed} t={t} id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`}
         aria-describedby={continuationFailed ? failureId : undefined} buttonRef={opener} aria-level={node.depth + 2} aria-setsize={footerPosition.setsize}
         aria-posinset={footerPosition.posinset} tabIndex={-1} state={continuationState}
-        onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); revoke(); }} onClick={continuePage}>{continuationFailed ? labels.retry : labels.more}</ThreadItemContinuation>}>
+        onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); revoke(); }} onClick={continuePage}>{labels.more}</ThreadItemContinuation>}>
       <span id={failureId}>{labels.moreFailure}</span>
     </Notice> : null}
   </div> : null;
@@ -188,7 +188,7 @@ export function OwnerThreadList({ value }: { value: OwnerListValue }) {
   const { t, lang, navigation, focus, tree, status } = value;
   const pane = useClockPane();
   const paneRef = useCallback((node: HTMLDivElement | null) => { pane.ref(node); focus?.pane(node); }, [pane.ref, focus?.pane]);
-  const labels = { loaded: t("sidebar.childrenLoaded"), loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), moreFailure: t("section.moreFailed"), offline: t("sidebar.childRetryOffline") };
+  const labels = { loaded: t("sidebar.childrenLoaded"), loading: t("common.loadingRows"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), moreFailure: t("section.moreFailed"), offline: t("sidebar.childRetryOffline") };
   const renderRow: RenderRow = (node, presentation, group, firstLoading, blockedBy) => {
     const live = presentation.summary, id = live.thread_id, unread = value.unread?.(live) ?? false;
     return <AppSidebarOccurrence key={node.occurrence} node={node} presentation={presentation} firstLoading={firstLoading} selected={value.selected} t={t} lang={lang}
@@ -223,7 +223,7 @@ export function OwnerThreadList({ value }: { value: OwnerListValue }) {
       return <AppSidebarBand key={band.key}
         label={t(band.key === "pins" ? "sidebar.pinned" : band.key === "archive" ? "sidebar.archive" : "sidebar.all")}
         count={band.count} partial={band.partial} loading={band.loading} lang={lang} t={t} open={band.open} onFold={band.fold}
-        rows={band.roots.length && tree ? band.roots.map(node => <SidebarOccurrenceNode key={node.occurrence} {...tree} node={node} present={value.present} renderRow={renderRow} labels={labels} blockedBy={value.blockedBy} />) : undefined}
+        rows={band.roots.length && tree ? band.roots.map(node => <SidebarOccurrenceNode key={node.occurrence} {...tree} node={node} present={value.present} renderRow={renderRow} labels={labels} t={t} blockedBy={value.blockedBy} />) : undefined}
         continuation={actions} />;
     })}</div> : null}
     <AppSidebarListStatus t={t} loading={status.loading} empty={status.empty} filtered={status.filtered} />

@@ -7,7 +7,7 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type AppModel, type ConversationWindow } from "../../../ui-core/src";
 import { SchedulerContext } from "../system/scheduler-context";
-import { Button } from "../system/components/Button";
+import { Button, IconButton } from "../system/components/Button";
 import { EmptyState } from "../system/components/EmptyState";
 import { LoadingRows } from "../system/components/LoadingRows";
 import { Notice } from "../system/components/Notice";
@@ -446,7 +446,7 @@ export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onV
     </div>
       {!win.following.value ? (
         <div class="jump-newest">
-          <Button variant="primary" onClick={() => { model.senderPageSelected(); win.jumpToEnd(); }}>{t("convo.newer")}</Button>
+          <IconButton floating glyph="conversation.newest" label={t("convo.newer")} onClick={() => { model.senderPageSelected(); win.jumpToEnd(); }} />
         </div>
       ) : null}
     </div>

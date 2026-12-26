@@ -16,6 +16,7 @@ export * from "./org";
 export * from "./pending";
 export * from "./prefs";
 export * from "./resources";
+export * from "./setting-words";
 export * from "./presets";
 export * from "./route";
 export * from "./setup";

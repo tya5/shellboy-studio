@@ -8,6 +8,11 @@
 .btn-ghost:hover,.btn-ghost:focus-visible,.btn-ghost[aria-haspopup][aria-expanded=true]{background:var(--hover)}
 .btn-ghost:is(:disabled,[aria-disabled="true"]){background:transparent}
 .btn-ghost.btn-icon .i{color:var(--muted)}
+/* Studio issue 658: the Floating action, a round raised icon action over scrolling content (Jump to newest). */
+.btn.btn-floating{border-radius:50%;border-color:var(--line-strong);background:var(--raised);filter:drop-shadow(var(--shadow-popover))}
+.btn.btn-floating .i{color:var(--muted)}
+.btn.btn-floating:hover,.btn.btn-floating:focus-visible{background:var(--hover)}
+.btn.btn-floating:is(:disabled,[aria-disabled="true"]){background:var(--raised)}
 /* A Text action (`ghost` without `icon`) is accent text at rest and muted while blocked or running; `plain` keeps the
    owner's look for controls that are not actions (Studio issue 624). */
 .btn-text{color:var(--accent)}
@@ -37,6 +42,11 @@
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
+
+/* Studio issue 658: in an action row the caption leaves its button's wrapper and stands under the whole row. */
+.action-row{display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--space-8);row-gap:var(--space-4);min-inline-size:0}
+.action-row>.btn-with-reason{display:contents}
+.action-row>.btn-with-reason>.caption{order:1;flex-basis:100%;overflow-wrap:anywhere}
 
 .btn-picker-value{min-block-size:var(--size-touch);max-inline-size:100%;min-inline-size:var(--size-touch)}
 .btn-picker-value-text{min-inline-size:0;overflow:hidden;text-overflow:ellipsis}

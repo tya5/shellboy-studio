@@ -11,6 +11,15 @@ test("a key a retry Button draws is drawn by no Button of another form, in any f
   assert.deepEqual(problems(retry, `<Button variant="ghost" onClick={run}>{model.t.value("action.retry")}</Button>`), ['the Retry label action.retry is drawn by a Button without variant="retry"']);
   assert.deepEqual(problems(retry, `<Button onClick={run}>{t("action.retry")}</Button>`), ['the Retry label action.retry is drawn by a Button without variant="retry"']);
   assert.deepEqual(problems(retry, `<Button variant="ghost">{t("common.refresh")}</Button>`), []);
+  assert.deepEqual(problems(`<Button variant="ghost">{t("analytics.retryPrevious")}</Button>`), ['the Retry label analytics.retryPrevious is drawn by a Button without variant="retry"']);
+});
+
+test("a Retry draws one literal key of the fixed set as its whole label", () => {
+  const fixed = 'a Retry draws one literal t("key") of the fixed Retry keys as its whole label';
+  assert.deepEqual(problems(`<Button variant="retry">{t("convo.retryLoad")}</Button>`), []);
+  assert.deepEqual(problems(`<Button variant="retry">{t("common.refresh")}</Button>`), [fixed]);
+  assert.deepEqual(problems(`<Button variant="retry">{label ?? t("action.retry")}</Button>`), [fixed]);
+  assert.deepEqual(problems(`<Button variant="retry" {...props} />`), [fixed]);
 });
 
 test("the retry form is a literal, never chosen by a condition", () => {

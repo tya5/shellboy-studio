@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { GuideSourcesSettings, guideSearchRows } from "./GuideRegistration";
 import { configSubjectState } from "../../../ui-core/src/config";
 import { SUBJECT_READY, subjectState } from "../../../ui-core/src/accepted-page";
-import { isImeKeydown, CAPABILITY_CONFIG, DEFAULT_RETAINED_BYTES, RETAINED_MIB, parseRetainedBudgetMiB, fieldOf, formatRoute, isHidden, settingsSection, SETTINGS_SECTIONS, valueAt, translator, type ConfigKey, type MessageKey, type DesignContext, type SettingsSection } from "../../../ui-core/src";
+import { isImeKeydown, CAPABILITY_CONFIG, DEFAULT_RETAINED_BYTES, RETAINED_MIB, parseRetainedBudgetMiB, fieldOf, SETTING_WORDS, type ShownConfigKey, formatRoute, isHidden, settingsSection, SETTINGS_SECTIONS, valueAt, translator, type ConfigKey, type MessageKey, type DesignContext, type SettingsSection } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
@@ -137,9 +137,11 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
       family: "property", id: key, ...search(key, label, note ? [note] : []), value: value(path),
       help: note ? { id: `${key}-help`, text: t(note) } : undefined,
     });
-    const modelRows = (path: readonly string[], modelPath: readonly string[], modelLabel: MessageKey, chooserLabel: MessageKey, note: MessageKey): PropertyRowSpec[] => {
-      const row = configRow(fieldOf(modelPath), modelLabel, modelPath, editable || path.length > 1 ? note : undefined);
-      if (!editable) return [configRow(fieldOf(path), "set.models.defaultConn", path), row];
+    const modelRows = (connectionKey: ShownConfigKey, modelKey: ShownConfigKey, chooserLabel: MessageKey, note: MessageKey): PropertyRowSpec[] => {
+      const path = connectionKey.split("."), modelPath = modelKey.split(".");
+      const row = configRow(modelKey, SETTING_WORDS[modelKey].label, modelPath, editable || path.length > 1 ? note : undefined);
+      // Read only, the connection is shown on its own row; editable, it is chosen in the model's row (SETTING_WORDS).
+      if (!editable) return [configRow(connectionKey, "set.models.defaultConn", path), row];
       const fileValues = () => config.read.value.value?.file.values;
       const text = (path: readonly string[]) => { const raw = valueAt(fileValues(), path); return typeof raw === "string" ? raw : ""; };
       return [{ ...row, editor: { kind: "config-model", chooserLabel: t(chooserLabel), browse: model.browseModels,
@@ -165,7 +167,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
           change: next => void config.saveField(effortPath, next, "text"),
         }, feedback: settingFeedbackSpec({ model, paths: [effortPath] }) } : effortRow;
         const languagePath = ["ui", "language"];
-        const languageRow = configRow("ui.language", "set.coreLanguage", languagePath, "set.coreLanguageNote");
+        const languageRow = configRow("ui.language", SETTING_WORDS["ui.language"].label, languagePath, "set.coreLanguageNote");
         const languageValue = valueAt(facts?.file.values, languagePath);
         const coreLanguage: PropertyRowSpec = { ...languageRow,
           help: { ...languageRow.help!, link: { href: formatRoute({ view: "settings", section: "appearance" }), label: t("set.section.appearance") } },
@@ -178,7 +180,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         return <>
           {!loadingConfig && <ConfigPanel model={model}>{null}</ConfigPanel>}
           <TypedSection t={t} subject="settings-defaults" spec={{ title: t("set.models.defaults"), state: configState, rows: [
-            ...modelRows(["default_connection"], ["default_model"], "set.models.defaultModel", "set.models.defaultConn", "set.models.modelNote"), effort, coreLanguage,
+            ...modelRows("default_connection", "default_model", "set.models.defaultConn", "set.models.modelNote"), effort, coreLanguage,
           ] }} />
           <SettingsLocations model={model} config={search("locations.config", "set.locationsConfig")} data={search("locations.data", "set.locationsData")} />
         </>;
@@ -227,8 +229,9 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
       case "storage": {
         const config = model.config;
         const read = config.read.value;
-        const storageRow = (label: MessageKey, key: ConfigKey): PropertyRowSpec => {
+        const storageRow = (key: ShownConfigKey & ConfigKey): PropertyRowSpec => {
           const path = key.split(".");
+          const label = SETTING_WORDS[key].label;
           const actual = valueAt(facts?.file.values ?? facts?.loaded.values, path);
           const current = typeof actual === "number" ? actual : undefined;
           const issue = config.fieldError.value;
@@ -247,19 +250,19 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
             state: configSubjectState(read, canEdit),
             headingAction: { kind: "action", label: t("set.store.open"), href: formatRoute({ view: "analytics", section: "storage" }) },
             rows: [
-          storageRow("set.store.warnBytes", "limits.data_warning_bytes"),
-          storageRow("set.store.maxBytes", "limits.data_max_bytes"),
-          storageRow("set.store.freeBytes", "limits.disk_free_min_bytes"),
-          storageRow("set.limit.attachment_file_bytes", "limits.attachment_file_bytes"),
-          storageRow("set.limit.attachment_request_bytes", "limits.attachment_request_bytes"),
-          storageRow("set.limit.shell_raw_bytes", "limits.shell_raw_bytes"),
-          storageRow("set.limit.tool_excerpt_bytes", "limits.tool_excerpt_bytes"),
-          storageRow("set.limit.shell_stdin_bytes", "limits.shell_stdin_bytes"),
-          storageRow("set.limit.draft_bytes", "limits.draft_bytes"),
-          storageRow("set.store.rawDays", "retention.tool_raw_days"),
-          storageRow("set.store.rawBytes", "retention.tool_raw_bytes"),
-          storageRow("set.store.clipDays", "retention.clipboard_days"),
-          storageRow("set.store.clipBytes", "retention.clipboard_bytes"),
+          storageRow("limits.data_warning_bytes"),
+          storageRow("limits.data_max_bytes"),
+          storageRow("limits.disk_free_min_bytes"),
+          storageRow("limits.attachment_file_bytes"),
+          storageRow("limits.attachment_request_bytes"),
+          storageRow("limits.shell_raw_bytes"),
+          storageRow("limits.tool_excerpt_bytes"),
+          storageRow("limits.shell_stdin_bytes"),
+          storageRow("limits.draft_bytes"),
+          storageRow("retention.tool_raw_days"),
+          storageRow("retention.tool_raw_bytes"),
+          storageRow("retention.clipboard_days"),
+          storageRow("retention.clipboard_bytes"),
             ],
           }} />
           <p class="muted caption">{t("set.store.see")}</p>
@@ -336,9 +339,10 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         const automatic = valueAt(indexValues, ["indexing", "auto_history"]);
         const kinds = valueAt(indexValues, ["indexing", "auto_kinds"]);
         const selected = Array.isArray(kinds) ? kinds.filter((kind): kind is string => typeof kind === "string") : [];
-        const indexRow = (key: "auto_history" | "auto_kinds", labelKey: MessageKey): PropertyRowSpec => {
+        const indexRow = (key: "auto_history" | "auto_kinds"): PropertyRowSpec => {
           const path = ["indexing", key];
           const id = fieldOf(path);
+          const labelKey = SETTING_WORDS[`indexing.${key}`].label;
           const value: PropertyValue = key === "auto_history" && typeof automatic === "boolean" ? { kind: "boolean", on: automatic }
             : key === "auto_kinds" && Array.isArray(kinds) ? { kind: "index-content", selected }
             : { kind: "scope", name: t(facts ? "config.notSet" : "common.notReadable") };
@@ -351,12 +355,12 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
             feedback: editable ? settingFeedbackSpec({ model, paths: [path] }) : undefined,
           };
         };
-        const indexRows = [indexRow("auto_history", "set.embed.auto"), indexRow("auto_kinds", "set.index.kinds")];
+        const indexRows = [indexRow("auto_history"), indexRow("auto_kinds")];
         return <>
         <Notice tone="wait">{t("set.index.cost")}</Notice>
         <ConfigPanel model={model}>
         <TypedSection t={t} subject="settings-defaults" spec={{ title: t("set.embed.file"), state: configState,
-          rows: modelRows(["embedding", "connection"], ["embedding", "model"], "set.conn.model", "set.conn.model", "set.embed.modelNote"),
+          rows: modelRows("embedding.connection", "embedding.model", "set.conn.model", "set.embed.modelNote"),
         }} />
         <TypedSection t={t} subject="settings-index" spec={{ title: t("set.section.index"), state: SUBJECT_READY, rows: indexRows }} />
         </ConfigPanel>

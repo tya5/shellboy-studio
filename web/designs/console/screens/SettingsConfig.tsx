@@ -3,7 +3,7 @@ import { AgentCommandEditor, AgentConnectionCheck, agentLaunchExplanation, type 
 import type { ComponentChildren } from "preact";
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { SUBJECT_READY, subjectState } from "../../../ui-core/src/accepted-page";
-import { isImeKeydown, CAPABILITY_CONFIG, formatRoute, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConnectionAdmission, type ConnectionIntent, type ConnectionReceipt, type SettledReceipt, type MessageKey } from "../../../ui-core/src";
+import { isImeKeydown, CAPABILITY_CONFIG, formatRoute, CONNECTION_FIELDS, CONNECTION_SECRETS, connectionWords, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConnectionAdmission, type ConnectionIntent, type ConnectionReceipt, type SettledReceipt, type MessageKey } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Section } from "../system/section/Section";
 import { Field } from "../system/components/Field";
@@ -179,7 +179,7 @@ export function connectionSettings(names: string[], editable: boolean) {
   return names.flatMap(name => [...CONNECTION_FIELDS, ...(editable ? CONNECTION_SECRETS : [])].map((field: ConnectionField) => {
     const path = ["connections", name, field.key];
     const notes: MessageKey[] = field.key === "api_key_env" ? ["config.keyNote"] : field.key === "max_tokens" ? ["config.outputTokensNote"] : "inheritNote" in field ? [field.inheritNote] : [];
-    return { name, path, field, settingId: fieldOf(path), label: `config.conn.${field.key}` as const, notes };
+    return { name, path, field, settingId: fieldOf(path), label: connectionWords(field.key), notes };
   }));
 }
 

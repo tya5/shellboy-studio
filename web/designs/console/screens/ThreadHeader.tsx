@@ -71,13 +71,13 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
       onSelect: (opener: HTMLElement | null) => setTrim({ threadId: row.thread_id, instance: trimInstance, scope: actions.scope.key, opener }) }] : []),
     ...(row ? threadMenuEntries(model, row, (target, opener) => onDelete(target.thread_id, target.title, opener), actions, { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: opener => onEditTags(row.thread_id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => onMove(row.thread_id, row.title, row.parent_thread_id, opener) } : {}) }) : []),
   ] : [];
-  if (phone) entries.push({ key: "settings", icon: "settings.applicationPanel", label: t("settings.open"), onSelect: onSettings });
+  if (phone) entries.push({ key: "settings", icon: "settings.applicationPanel", label: t("view.settings"), onSelect: onSettings });
   return <>
     <ConversationHeader folder={display?.folder} label={t("thread.rowMenu")} entries={entries}
       title={<b>{display?.title ?? ""}</b>}
       status={status ? <StatusMark status={status.mark} label={t(status.word)} word={!phone} /> : undefined}
       phonePanelToggle={phonePanelToggle}
-      actions={<Button variant="ghost" icon label={t(settings ? "settings.close" : "settings.open")} aria-expanded={settings} data-settings-toggle onClick={onSettings}><Icon role="settings.applicationPanel" /></Button>}>
+      actions={<Button variant="ghost" icon label={t("view.settings")} aria-expanded={settings} data-settings-toggle onClick={onSettings}><Icon role="settings.applicationPanel" /></Button>}>
       <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={listButtonRef} onClick={onList}><Icon role="nav.openThreadList" /></Button></span>
     </ConversationHeader>
     {trimOpen && trim && trimModel ? <ThreadTrim model={trimModel} threadId={trim.threadId} threadTitle={title} instance={trim.instance}

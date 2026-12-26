@@ -7,6 +7,6 @@ import { HELD, type ControlState } from "../../connection-status";
 export function PickerChoice({ label, pressed, blocked = false, reason, state, framed, onClick }: {
   label: string; pressed: boolean; blocked?: boolean; reason?: string | undefined; state?: ControlState | undefined; framed?: boolean; onClick(): void;
 }) {
-  return <Button reasonSlot={framed} state={blocked ? HELD : state} aria-pressed={pressed}
+  return <Button variant="outline" reasonSlot={framed} state={blocked ? HELD : state} aria-pressed={pressed}
     aria-label={blocked && reason ? `${label}: ${reason}` : undefined} onClick={onClick}>{label}</Button>;
 }

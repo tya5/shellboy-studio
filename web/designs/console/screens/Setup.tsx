@@ -1,7 +1,7 @@
 import { AgentCommandEditor } from "./AgentConnectionSettings";
 import { useState } from "preact/hooks";
 import { CAPABILITY_CONNECTION_SETUP, DIALECTS, formatRoute, OLLAMA_CONTEXT_URL, SERVICES, type DesignContext, type MessageKey } from "../../../ui-core/src";
-import { Button } from "../system/components/Button";
+import { ActionRow, Button } from "../system/components/Button";
 import { Check } from "../system/components/Check";
 import { ChoiceList } from "../system/components/ChoiceList";
 import { Field } from "../system/components/Field";
@@ -111,6 +111,8 @@ export function Setup({ context }: { context: DesignContext }) {
 
   const saving = save.kind === "saving";
   const manualModel = s.catalogMissing.value;
+  // The saving part stands once the test passed or the catalog is missing; then Save is the one main action and Test a Text action (Studio issue 658).
+  const savePart = !!service && (test.kind === "ok" || manualModel);
   const needle = filter.trim().toLowerCase();
   const matching = s.models.value.filter((m) => m.toLowerCase().includes(needle));
   const shown = matching.slice(0, MODELS_SHOWN);
@@ -136,7 +138,7 @@ export function Setup({ context }: { context: DesignContext }) {
           {!s.editing.value && !(service.askUrl && service.askDialect) ? <Button variant="ghost" onClick={() => s.editConnection()}>{t("setup.edit")}</Button> : null}
           {service.needsKey ? <>
             {env.kind === "checking" ? <div class="muted">{t("setup.env.checking", { name: service.envName ?? "" })}</div> : null}
-            {env.kind === "offered" ? <Notice actions={<><Button variant="primary" onClick={() => s.useEnv()}>{t("setup.env.use", { name: env.name })}</Button><Button onClick={() => s.declineEnv()}>{t("setup.env.other")}</Button></>}><Rich text={t("setup.env.found", { name: env.name })} /></Notice> : null}
+            {env.kind === "offered" ? <Notice actions={<><Button variant="primary" onClick={() => s.useEnv()}>{t("setup.env.use", { name: env.name })}</Button><Button variant="ghost" onClick={() => s.declineEnv()}>{t("setup.env.other")}</Button></>}><Rich text={t("setup.env.found", { name: env.name })} /></Notice> : null}
             {env.kind === "using" ? <Notice actions={<Button variant="ghost" onClick={() => s.replaceKey()}>{t("setup.env.other")}</Button>}><Rich text={t("setup.env.using", { name: env.name })} /></Notice> : null}
             {env.kind !== "offered" && env.kind !== "using" && env.kind !== "checking" ? s.keyHeld.value ? <Notice actions={<Button variant="ghost" onClick={() => s.replaceKey()}>{t("setup.key.replace")}</Button>}>{t("setup.key.held")}</Notice> : <>
               <Field label={t("setup.key.label")} placeholder={t("setup.key.label")} type="password" help={t("setup.apiKeyNote")} autoComplete="off" spellcheck={false} value={s.keyDraft.value} onInput={(e) => s.setKeyDraft(e.currentTarget.value)} />
@@ -145,11 +147,13 @@ export function Setup({ context }: { context: DesignContext }) {
           </> : null}
           <p class="muted caption">{t("setup.test.sub")}</p>
         </> : null}
-        <div class="setup-actions"><Button variant="primary" {...control(blocked(testBlock, t), undefined)} reasonSlot onClick={() => void s.runTest()}>{t("setup.test.run")}</Button>{model.setup.needed.value && !saving ? <a class="nav-link" href={formatRoute({ view: "conversation" })}>{t("setup.later")}</a> : null}</div>
+        <ActionRow>{savePart ? <Button variant="ghost" {...control(blocked(testBlock, t), undefined)} reasonSlot onClick={() => void s.runTest()}>{t("setup.test.run")}</Button>
+          : <Button variant="primary" {...control(blocked(testBlock, t), undefined)} reasonSlot onClick={() => void s.runTest()}>{t("setup.test.run")}</Button>}
+          {model.setup.needed.value && !saving ? <a class="nav-link" href={formatRoute({ view: "conversation" })}>{t("setup.later")}</a> : null}</ActionRow>
         {service ? <>
           {manualModel ? <Notice tone="wait">{t("setup.model.catalogMissing", { status: test.kind === "failed" ? test.status ?? "" : "" })}</Notice> : <TestResult t={t} state={test} />}
           {service.listSkipsKey && test.kind === "ok" ? <div class="muted caption">{t("setup.test.listSkipsKey")}</div> : null}
-          {test.kind === "ok" || manualModel ? <>
+          {savePart ? <>
             {s.hasDefault.value ? <Check checked={s.makeDefault.value} onChange={(on) => s.setMakeDefault(on)} note={t("setup.default.have")}>{t("setup.default.label")}</Check> : null}
             {s.makeDefault.value ? <>
               <h4 class="card-subheading">{t("setup.model.list")}</h4>

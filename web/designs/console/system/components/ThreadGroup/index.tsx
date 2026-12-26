@@ -41,7 +41,7 @@ export function ThreadGroup({ level, label, mono, verbatim, count, countCaption,
           </label>
         ) : null}
         {fold ? (
-          <Button class="tgroup-toggle" aria-expanded={fold.open} label={foldName} aria-describedby={factsId} onClick={fold.onToggle}>{content}</Button>
+          <Button variant="outline" class="tgroup-toggle" aria-expanded={fold.open} label={foldName} aria-describedby={factsId} onClick={fold.onToggle}>{content}</Button>
         ) : content}
         {headerRefresh && <span class="tgroup-refresh">
           <IconButton glyph="action.refresh" compactIcon label={headerRefresh.label} state={headerRefresh.state} onClick={headerRefresh.run} />

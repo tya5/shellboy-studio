@@ -7,7 +7,7 @@ export function Switch({ label, stateLabel, checked, state, reason, describedBy,
   state?: ControlState; reason?: string | undefined; describedBy?: string; hideStateLabel?: boolean;
   onChange: (checked: boolean) => void;
 }) {
-  return <Button type="button" class="setting-switch" role="switch" aria-label={label} aria-checked={checked}
+  return <Button variant="outline" type="button" class="setting-switch" role="switch" aria-label={label} aria-checked={checked}
     aria-describedby={describedBy} state={state} reasonSlot reason={reason} onClick={() => onChange(!checked)}>
     <span class="setting-switch-track" aria-hidden="true" />
     {!hideStateLabel && <span aria-hidden="true">{stateLabel}</span>}
