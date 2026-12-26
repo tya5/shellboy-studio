@@ -43,7 +43,7 @@ function Paging({ blocked }: { blocked: boolean }) {
   const rows = [{ thread_id: 'review', title: 'Verify release notes' } as ThreadSummary];
   return <OwnerThreadList value={{ t, lang: 'en', present: projectThread, navigation: { kind: 'command', open: noop },
     status: { loading: false, empty: false, filtered: false },
-    bands: [{ key: 'rows', rows: flatOwnerRows('review-owner', rows), actions: [{ intent: 'more', busy: blocked, run: noop }] }] }} />;
+    bands: [{ key: 'rows', name: 'review-owner', rows: flatOwnerRows('review-owner', rows), actions: [{ intent: 'more', busy: blocked, run: noop }] }] }} />;
 }
 function Instructions({ blocked }: { blocked: boolean }) {
   const props = { model, instance: 'fixture', rows: [{ id: 'review', source: { kind: 'text', text: 'Prefer reviewed migrations' }, enabled: true, applied: true, readOnly: false }],
