@@ -12,13 +12,14 @@ export function ownSendRow(record: OwnSendEntry | undefined, threadId: string | 
 }
 
 export function ownSendAtTail(row: OwnSend): boolean {
+  if (row.slotKey) return !row.preparing && row.place === "tail";
   return row.state === "refused" || !row.preparing && row.state !== "unconfirmed" && row.place === "tail";
 }
 
 export function ownSendInPending(rows: readonly OwnSend[]): OwnSend | undefined {
   for (let i = rows.length - 1; i >= 0; --i) {
     const row = rows[i]!;
-    if (row.state === "unconfirmed" || !row.preparing && row.place === "pending" && row.state !== "refused") return row;
+    if (!row.slotKey && (row.state === "unconfirmed" || !row.preparing && row.place === "pending" && row.state !== "refused")) return row;
   }
 }
 
