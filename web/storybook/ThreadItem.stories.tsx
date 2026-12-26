@@ -6,6 +6,7 @@ import { RowCheckbox } from '../designs/console/system/components/ListRow';
 import { countFact } from '../designs/console/system/components/StableValue';
 import { ThreadItem, ThreadItemContinuation, ThreadItemGroupStatus, ThreadItemLoadingRows } from '../designs/console/system/components/ThreadItem';
 import { Notice } from '../designs/console/system/components/Notice';
+import { SidebarFrame } from './sidebar-frame';
 
 export default { title: 'Console/ThreadItem', component: ThreadItem } satisfies Meta<typeof ThreadItem>;
 type Story = StoryObj;
@@ -14,7 +15,7 @@ const t = () => 'Retry';
 const row = { href: '#thread', depth: 0, status: 'running', statusLabel: 'Running', title: 'Review the populated catalogue and its long model names', current: false } as const;
 const fold = { label: 'Child Threads', count: countFact(12), running: countFact(1), awaiting: countFact(2), urgency: 'awaiting' as const, onToggle: noop };
 const menu: ComponentProps<typeof ThreadItem>['menu'] = { label: 'Thread actions', entries: [{ key: 'archive', label: 'Archive', icon: 'action.archive', onSelect: noop }] };
-const sidebar = (children: ComponentChildren) => <OverlayHost><div class="side-list" style={{ inlineSize: 'min(100%, var(--size-sidebar))' }}>{children}</div></OverlayHost>;
+const sidebar = (children: ComponentChildren) => <OverlayHost><SidebarFrame><div class="side-list">{children}</div></SidebarFrame></OverlayHost>;
 
 export const Standard: Story = { render: () => <ThreadItem {...row} age="12m" pending={countFact(3)} /> };
 export const SidebarLeaf: Story = { render: () => sidebar(<><ThreadItem {...row} sidebar unread current age="12m" pending={countFact(12)} menu={menu} /><ThreadItem {...row} sidebar status={undefined} title="Archive notes" age="99y" /></>) };
