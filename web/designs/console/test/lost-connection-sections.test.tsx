@@ -22,7 +22,11 @@ const attachment = { attachment_id: 'managed', source_node_id: 'source', thread_
 const usageOf = (input: number) => ({ ok: true as const, result: { thread_id: 'lead', coverage: { scope_complete: true }, model_attempts: { completed: { count: input / 1000,
   input_tokens: { known_sum: input, overflow: false, unknown_count: 0 }, output_tokens: { known_sum: 10, overflow: false, unknown_count: 0 }, cached_tokens: { known_sum: 0, overflow: false, unknown_count: 0 } } } } });
 
-async function mountPanel(failStatus: { value: boolean }, failCommands = { value: false }, shellState = 'running') {
+async function mountPanel({ tabs, failCommands = { value: false }, shellState = 'running' }: {
+  tabs: 'all' | 'work' | 'thread';
+  failCommands?: { value: boolean };
+  shellState?: string;
+}) {
   const original = ResizeObserver;
   vi.stubGlobal('ResizeObserver', class extends original {
     constructor(private readonly callback: ResizeObserverCallback) { super(callback); }
@@ -30,6 +34,7 @@ async function mountPanel(failStatus: { value: boolean }, failCommands = { value
   });
   const f = await fixtureModel({ route: 'conversation', threadId: 'lead', capabilities, desktop: true,
     configure(db) {
+      db.history.lead = [];
       // A running Run with a running shell, so the shell's menu and "Stop everything" are holders too.
       db.threads.lead = summary('lead', { ...db.threads.lead, activity: 'tools' });
       db.details.lead = { ...db.details.lead!, run_id: 'run-1', turn_id: 'turn-1' };
@@ -38,8 +43,7 @@ async function mountPanel(failStatus: { value: boolean }, failCommands = { value
         { kind: 'message', id: 'queued', thread_id: 'lead', message_id: 'queued', state: 'accepted', excerpt: 'Queued' });
       const answer = db.answer.bind(db);
       const work = db.work.lead;
-      db.answer = call => call.command === 'status' && failStatus.value ? { ok: false, code: 'internal', message: 'read failed' }
-        : call.command === 'usage.get' && !(call.args as { group_by?: string }).group_by ? usageOf(160000)
+      db.answer = call => call.command === 'usage.get' && !(call.args as { group_by?: string }).group_by ? usageOf(160000)
         : call.command === 'status' ? (db.work.lead = work, answer(call))
         : call.command === 'schedule.list' ? { ok: true, result: { thread_id: 'lead', items: [{ ...definition, schedule_id: 'nightly', command: 'make nightly', cron: '0 2 * * *', at: null, next_at: null }] } }
         : call.command === 'service.list' ? { ok: true, result: { thread_id: 'lead', items: [{ ...definition, service_id: 'docs', name: 'docs-preview', command: 'npm run docs' }] } }
@@ -55,8 +59,9 @@ async function mountPanel(failStatus: { value: boolean }, failCommands = { value
   const answered = async () => { for (let i = 0; i < 4; i++) await act(async () => { await settle(f.t, f.db); }); };
   await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
   vi.unstubAllGlobals();
-  // The Outputs and Work tabs and then the Thread tab are opened, so all three keep their reads.
-  for (const tab of ['outputs', 'work', 'thread']) { act(() => { host.querySelector<HTMLButtonElement>(`[data-panel-tab="${tab}"]`)!.click(); }); await answered(); }
+  // Visit every holder only for cases that compare all the actions, including hidden tabs.
+  const visit = tabs === 'all' ? ['outputs', 'work', 'thread'] : tabs === 'thread' ? ['thread'] : [];
+  for (const tab of visit) { act(() => { host.querySelector<HTMLButtonElement>(`[data-panel-tab="${tab}"]`)!.click(); }); await answered(); }
   const panel = host.querySelector<HTMLElement>('[data-panel-root]')!;
   const dispose = () => { vi.unstubAllGlobals(); render(null, host); host.remove(); f.model.dispose(); f.data.stop(); };
   return { f, host, panel, answered, dispose, t: f.model.t.value };
@@ -83,7 +88,7 @@ const heldByLaterSteps = (names: readonly string[], via: Via) => names
   .map(name => name === 'PendingAccepted' ? 'QueuedAccepted' : name);
 
 it.each([['owner', 'i1'], ['owner', 'i2'], ['socket', 'i1'], ['socket', 'i2']] as const)('keeps every action of the right panel and the composer in its place while lost and on the return (%s, instance %s)', async (via, instance) => {
-  const { f, host, panel, answered, dispose, t } = await mountPanel({ value: false });
+  const { f, host, panel, answered, dispose, t } = await mountPanel({ tabs: 'all' });
   try {
     const before = actions(host).map(actionName);
     // Actions placed by their rows: the composer's, the running shell's menu, "Stop everything", a managed attachment's
@@ -103,7 +108,7 @@ it.each([['owner', 'i1'], ['owner', 'i2'], ['socket', 'i1'], ['socket', 'i2']] a
 });
 
 it.each(['owner', 'socket'] as const)('opens the kept menus with their entries, each blocked with its words, while lost (%s)', async via => {
-  const { f, host, answered, dispose, t } = await mountPanel({ value: false });
+  const { f, host, answered, dispose, t } = await mountPanel({ tabs: 'work' });
   try {
     const opened = (label: string) => {
       const opener = actions(host).find(button => actionName(button) === label)!;
@@ -126,7 +131,7 @@ it.each(['owner', 'socket'] as const)('opens the kept menus with their entries, 
 
 // The shell row's menu is placed by the shell running, as on its detail page; the connection only blocks its entries.
 it.each(['starting', 'stopping'])('places no shell menu on a %s shell', async state => {
-  const { host, dispose, t } = await mountPanel({ value: false }, { value: false }, state);
+  const { host, dispose, t } = await mountPanel({ tabs: 'work', shellState: state });
   try {
     expect(actions(host).map(actionName)).toEqual(expect.arrayContaining([t('activity.runningActions'), 'Inspect']));
     expect(actions(host).map(actionName)).not.toContain(t('action.shellMenu'));
@@ -134,7 +139,7 @@ it.each(['starting', 'stopping'])('places no shell menu on a %s shell', async st
 });
 
 it.each(['owner', 'socket'] as const)('blocks the open Stop everything confirmation while lost, naming the status bar (%s)', async via => {
-  const { f, host, answered, dispose, t } = await mountPanel({ value: false });
+  const { f, host, answered, dispose, t } = await mountPanel({ tabs: 'work' });
   try {
     act(() => { actions(host).find(button => actionName(button) === t('activity.runningActions'))!.click(); });
     act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role=menuitem]')].find(entry => actionName(entry) === t('action.stopEverythingConfirm'))!.click(); });
@@ -152,7 +157,7 @@ it.each(['owner', 'socket'] as const)('blocks the open Stop everything confirmat
 });
 
 it.each(['owner', 'socket'] as const)('names the status bar, not a caption, on every action blocked only by the lost connection (%s)', async via => {
-  const { f, host, panel, dispose, t } = await mountPanel({ value: false });
+  const { f, host, panel, dispose, t } = await mountPanel({ tabs: 'all' });
   try {
     const enabled = new Set(actions(host).filter(button => !button.disabled && button.getAttribute('aria-disabled') !== 'true').map(actionName));
     act(() => { lose(f, via); });
@@ -171,7 +176,7 @@ it.each(['owner', 'socket'] as const)('names the status bar, not a caption, on e
 
 it('keeps the rows under a refresh that failed while connected and offers Retry beside its status', async () => {
   const failCommands = { value: false };
-  const { f, panel, answered, dispose, t } = await mountPanel({ value: false }, failCommands);
+  const { f, panel, answered, dispose, t } = await mountPanel({ tabs: 'thread', failCommands });
   try {
     const commands = () => panel.querySelector<HTMLElement>(`section[aria-label="${t('contextCommands.heading')}"]`)!;
     failCommands.value = true;
@@ -189,7 +194,7 @@ it('keeps the rows under a refresh that failed while connected and offers Retry 
 });
 
 it.each(['owner', 'socket'] as const)('keeps a first read that failed while connected failed, with its Retry blocked by the status bar, when the connection is lost (%s)', async via => {
-  const { f, panel, answered, dispose, t } = await mountPanel({ value: false }, { value: true });
+  const { f, panel, answered, dispose, t } = await mountPanel({ tabs: 'thread', failCommands: { value: true } });
   try {
     const commands = () => panel.querySelector<HTMLElement>(`section[aria-label="${t('contextCommands.heading')}"]`)!;
     const retry = () => commands().querySelector<HTMLButtonElement>('[data-section-slot=retry]');

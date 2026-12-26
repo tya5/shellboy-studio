@@ -44,7 +44,10 @@ export class FakeTransport implements Transport {
   flatThreadList?: true;
   handlers: TransportHandlers | undefined;
   isOpen = false;
-  sent: ClientFrame[] = [];
+  private readonly transcript: ClientFrame[] = [];
+  private readonly callsById = new Map<number, CallFrame>();
+  private readonly canceledIds = new Set<number>();
+  get sent(): readonly ClientFrame[] { return this.transcript; }
   announcedIds = new Map<number, string>();
   onCall?: (call: CallFrame) => void;
   onOwnerCall?: (call: CallFrame) => void;
@@ -70,9 +73,11 @@ export class FakeTransport implements Transport {
         return true;
       }
     }
-    this.sent.push(frame);
-    if (frame.t === "call") checkRequestShape(frame.command, frame.args);
+    this.transcript.push(frame);
+    if (frame.t === "cancel") this.canceledIds.add(frame.id);
     if (frame.t === "call") {
+      if (!this.callsById.has(frame.id)) this.callsById.set(frame.id, frame);
+      checkRequestShape(frame.command, frame.args);
       const index = this.requests.findIndex(request => request.command === frame.command && request.match(frame));
       this.onCall?.(frame);
       if (index < 0) this.onOwnerCall?.(frame);
@@ -114,12 +119,16 @@ export class FakeTransport implements Transport {
     return this.sent.flatMap((f) => (f.t === "cancel" ? [f.id] : []));
   }
 
+  wasCanceled(id: number): boolean {
+    return this.canceledIds.has(id);
+  }
+
   announce(id: number, operation_id: string): void {
     this.announcedIds.set(id, operation_id);
     this.push({ t: "operation_id", id, operation_id });
   }
   ok(id: number, result: unknown): void {
-    this.okRaw(id, recordFixture(this.calls().find(call => call.id === id), result));
+    this.okRaw(id, recordFixture(this.callsById.get(id), result));
   }
   okRaw(id: number, result: unknown): void {
     this.push({ t: "result", id, response: okResponse(result) });
@@ -338,7 +347,7 @@ export function respondAsOwner(t: FakeTransport, db: FakeOwnerDb, accepts: (call
   t.onOwnerCall = call => {
     if (!accepts(call)) return;
     queueMicrotask(() => {
-      if (!t.isOpen || db.answered.has(call.id) || t.cancels().includes(call.id)) return;
+      if (!t.isOpen || db.answered.has(call.id) || t.wasCanceled(call.id)) return;
       db.answered.add(call.id);
       const result = db.answer(call);
       if (result.ok) t.ok(call.id, result.result);
@@ -349,11 +358,16 @@ export function respondAsOwner(t: FakeTransport, db: FakeOwnerDb, accepts: (call
 
 /** Answer every unanswered call from the db until none are left. */
 export async function settle(t: FakeTransport, db: FakeOwnerDb): Promise<void> {
+  let cursor = 0;
+  const unanswered = (frame: ClientFrame): frame is CallFrame => frame.t === "call" && !db.answered.has(frame.id);
   for (let i = 0; i < 50; i++) {
-    const todo = t.calls().filter((c) => !db.answered.has(c.id));
+    // A round takes a snapshot. Replies can append requests for the next round,
+    // but calls already visited are either answered here or were answered before it.
+    const todo = t.sent.slice(cursor).filter(unanswered);
+    cursor = t.sent.length;
     if (todo.length === 0) {
       await flush();
-      if (t.calls().every((c) => db.answered.has(c.id))) return;
+      if (!t.sent.slice(cursor).some(unanswered)) return;
       continue;
     }
     for (const c of todo) {
