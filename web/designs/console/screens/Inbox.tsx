@@ -154,12 +154,7 @@ function useEnrolledQuestions(source: EnrolledInput | undefined, t: AppModel["t"
   const page = answers.state.value, permission = answers.permission.value;
   const mark = source.owners.state.value ?? (permission === "sign_in_needed" ? "sign_in_needed" : open && page?.unavailable ? "unavailable" : undefined);
   const blockedBy = mark ? markId : undefined;
-  const data = source.owners.session.value?.data;
-  data?.threadList.value; data?.childMembership.value; data?.availability.value;
-  const titleOf = (id: string) => {
-    if (data?.ownerContext.endpoint !== endpoint || permission || !data.acceptsListedThread(data.threadContext(id))) return undefined;
-    return data.threadRows.value.get(id)?.title;
-  };
+  const titleOf = (id: string) => permission ? undefined : source.owners.listedQuestionTitle(endpoint, id);
   const picked = open && !permission ? answers.current.value : undefined;
   const count = answers.count.value;
   const reason = !answers.running.value && !blockedBy && answers.tooLong.value ? t("inbox.answerTooLong") : undefined;

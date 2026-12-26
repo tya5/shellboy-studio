@@ -52,6 +52,16 @@ export class OwnerSwitch {
     return { title: row?.title, category: threadCategory(row?.activity) };
   }
 
+  /** Inbox may label its asking Thread from current same-owner list evidence, without starting a list or detail read. */
+  listedQuestionTitle(endpoint: string, threadId: string): string | undefined {
+    const data = this.session.value?.data;
+    if (data?.ownerContext.endpoint !== endpoint) return undefined;
+    data.threadList.value;
+    data.childMembership.value;
+    data.availability.value;
+    return data.acceptsListedThread(data.threadContext(threadId)) ? data.threadRows.value.get(threadId)?.title : undefined;
+  }
+
   /** Initial clicks prove the row; historical address entries authorize via the enrolled read itself. */
   routeFor(thread: ThreadContext, awaiting = false): EnrolledRoute | undefined {
     const data = this.session.peek()?.data;
