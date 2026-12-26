@@ -689,8 +689,8 @@ describe('right panel purpose',()=>{
     const refresh = await nextApps;
     namedFacts();
     await interact(() => f.t.ownerError(refresh.id, 'io_failed'));
-   await observePublication(f.host, () => !!f.host.textContent?.includes(f.model.t.value('activity.refreshFailed')));
-    expect(f.host.textContent).toContain(f.model.t.value('activity.refreshFailed'));
+   await observePublication(f.host, () => !!f.host.textContent?.includes(f.model.t.value('section.namedStale', { subject: f.model.t.value('view.apps') })));
+    expect(f.host.textContent).toContain(f.model.t.value('section.namedStale', { subject: f.model.t.value('view.apps') }));
     namedFacts(true);
    }
    if (surface === 'automation' && populated) {
@@ -1588,11 +1588,11 @@ describe('right panel purpose',()=>{
    mode='unavailable';
    await act(hint);
    await observePublication(f.host, () => !!panel.querySelector('[data-panel-detail] [role="alert"]'));
-   expect(panel.querySelector('[data-panel-detail] [role="alert"]')?.textContent).toBe(f.model.t.value('panel.attachmentsFailed'));
+   expect(panel.querySelector('[data-panel-detail] [role="alert"] .notice-text')?.textContent).toBe(f.model.t.value('panel.attachmentsFailed'));
    expect(panel.querySelector('[data-panel-detail]')?.textContent).toContain('/fixture/first.txt');
    await act(async()=>back());
    const attachments = namedRegion(panel, f.model.t.value('panel.attachments'))!;
-   expect(attachments.querySelector('[data-section-slot="status"]')?.textContent).toBe(f.model.t.value('activity.refreshFailed'));
+   expect(attachments.querySelector('[role="alert"] [data-section-slot="status"]')?.textContent).toBe(f.model.t.value('section.namedStale', { subject: f.model.t.value('panel.attachments') }));
    expect(attachments.querySelector('[data-section-slot=show-all]')).toBeNull();
    expect(more()?.disabled).toBe(false);
    mode='initial';
@@ -1606,7 +1606,7 @@ describe('right panel purpose',()=>{
    act(hint);
    const failedReplay = await replay;
    await act(async () => replyFromFixture(f, failedReplay));
-   await observePublication(f.host, () => attachments.querySelector('[data-section-slot="status"]')?.textContent === f.model.t.value('activity.refreshFailed'));
+   await observePublication(f.host, () => attachments.querySelector('[data-section-slot="status"]')?.textContent === f.model.t.value('section.namedStale', { subject: f.model.t.value('panel.attachments') }));
    expect(more()?.disabled).toBe(false);
    await observePublication(f.host, () => !!panel.querySelector('[data-panel-row-id=second]'));
    expect(panel.querySelector('[data-panel-row-id="second"]')).not.toBeNull();

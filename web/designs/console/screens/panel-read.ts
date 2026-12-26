@@ -3,8 +3,8 @@ import { subjectState } from "../../../ui-core/src/accepted-page";
 export { panelPageState, panelReadStatus, subjectState, type SubjectRead } from "../../../ui-core/src/accepted-page";
 
 /** A Section's Retry: there while its read failed, blocked by the status bar's connection status while it is lost (#603). */
-export function sectionRetry(run: (() => void) | undefined, disconnected: boolean) {
-  return run ? { run, blockedBy: disconnected ? "connection" as const : undefined } : undefined;
+export function sectionRetry(run: (() => void) | undefined, disconnected: boolean, busy?: boolean) {
+  return run ? { run, busy, blockedBy: disconnected ? "connection" as const : undefined } : undefined;
 }
 
 /** One read a Section waits for: whether a value was accepted, whether its first value is on its way, the error of its last

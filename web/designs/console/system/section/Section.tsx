@@ -61,7 +61,7 @@ function clockTime(iso: string, language: string) {
 function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: ReadonlySignal<number>, connectionStatus?: string): ComponentProps<typeof ListRow> {
   const mark = "mark" in row ? row.mark : undefined;
   const markNode = !mark || mark.kind === "execution" ? undefined : mark.kind === "icon" ? <Icon role={mark.icon} size="small" /> : mark.kind === "thread-status"
-    ? <StatusMark status={mark.state} label={activityStatusLabel(t, mark.state)} word={false} />
+    ? <StatusMark status={mark.state} label={mark.label ?? activityStatusLabel(t, mark.state)} word={false} />
     : <StatusMark shell status={mark.state} label={activityStatusLabel(t, mark.state)} word={false} />;
   const target = row.target.kind === "none" ? readOnlyRow : row.target.kind === "open" ? rowButton(row.target.open, undefined, row.target.triggerRef)
     : row.target.kind === "choose" ? rowChoice(row.target.choose, row.target.disabled)
@@ -70,7 +70,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
   const action = row.action;
   const size = row.size && (row.size.kind === "size" ? <ByteSizeValue bytes={row.size.bytes} />
     : t(row.size.state === "measuring" ? "largeThreads.rowMeasuring" : row.size.state === "unreadable" ? "largeThreads.unreadable" : "largeThreads.unmeasured"));
-  const value = row.value && (row.value.kind === "guide-config-owned" ? t("guide.configOwned") : row.value.kind === "instruction-state" ? instructionState(t, row.value.state) : row.value.kind === "definition-state" ? t(row.value.enabled ? "schedule.on" : "schedule.off") : row.value.kind === "attachment-kind" ? t(row.value.image ? "panel.attachmentImage" : "panel.attachmentFile") : activityStatusLabel(t, row.value.state));
+  const value = row.value && (row.value.kind === "guide-config-owned" ? t("guide.configOwned") : row.value.kind === "instruction-state" ? instructionState(t, row.value.state) : row.value.kind === "definition-state" ? t(row.value.enabled ? "schedule.on" : "schedule.off") : row.value.kind === "attachment-kind" ? t(row.value.image ? "panel.attachmentImage" : "panel.attachmentFile") : (row.value.kind === "thread-status" ? row.value.label : undefined) ?? activityStatusLabel(t, row.value.state));
   const storage = row.storageTotal;
   const holder = row.pendingInput?.holder;
   const line = row.line2;
@@ -90,7 +90,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
   return {
     execution: mark?.kind === "execution" ? { facts: { title: row.title, ...mark }, t, clock } : undefined,
     card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!mark && (!!storage || !!row.pendingInput || !!line || !topValue), titleLane: storage ? "fill" : row.pendingInput ? "pending-input" : undefined, trailingValue: topValue ? value : size,
-    check: row.check && { label: row.check.label, checked: row.check.checked, onToggle: row.check.toggle }, description: row.description,
+    check: row.check && { label: row.check.label, checked: row.check.checked, onToggle: row.check.toggle }, description: row.description, endCount: row.endCount,
     holder: holder && <>{t("panel.heldBy")}: {holder.kind === "run" ? holder.label ?? t("core.run") : holder.label ?? t("output.shellSummary")}</>,
     error: row.feedback?.kind === "error" ? row.feedback.message : undefined,
     menuLabel: row.menu?.label,

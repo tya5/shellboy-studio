@@ -1,4 +1,5 @@
 import { Component, type ComponentChildren, type JSX } from "preact";
+import { CompactCountBadge, type CountFact } from "../StableValue";
 import { useId } from "preact/hooks";
 import { RowMenu, RowMenuTrigger, useRowMenu } from "../useRowMenu";
 import type { MenuEntry, MenuItem } from "../Menu";
@@ -61,6 +62,7 @@ type PanelRowBase = {
   readonly command?: string | undefined;
   readonly icon?: IconRole;
   readonly waiting?: boolean;
+  readonly endCount?: { readonly count: CountFact; readonly label: string };
   readonly menuLabel?: string;
   readonly error?: string;
   readonly feedback?: ComponentChildren;
@@ -89,7 +91,7 @@ export function ListRow(props: PanelRow) {
   return <Row {...props} />;
 }
 
-function Row({ check, description, target, execution, trailingValue, leading, meta, icon, subtitle, facts, holder, stacked, command, title, id, settingId, sectionFamily, titleLane, navigation, card, waiting, selected,
+function Row({ check, description, target, execution, trailingValue, leading, meta, icon, subtitle, facts, holder, stacked, command, title, id, settingId, sectionFamily, titleLane, navigation, card, waiting, selected, endCount,
   actions, menuLabel, afterActions, wrapTitle, children, error, feedback }: PanelRow) {
   const entries: MenuEntry[] | undefined = actions?.map(action => ({ key: action.key, label: action.label, icon: action.icon, destructive: action.destructive, modalHandoff: action.modalHandoff,
     disabled: action.disabled, disabledReason: action.disabledReason, onSelect: action.run, href: action.href }));
@@ -121,7 +123,8 @@ function Row({ check, description, target, execution, trailingValue, leading, me
     {trailingValue && <span class="panel-list-value" data-section-slot="value" data-truncatable="">{trailingValue}</span>}
     {choice ? <span class="panel-list-choice">{selected ? <Icon role="list.chosen" size="small" /> : null}</span>
       : !trailingValue && (navigation || marked) && target.kind !== "read-only" ? <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span> : null}</>;
-  const trigger = { class: "panel-list-main", "data-panel-row-trigger": "", "data-wrap-title": wrapTitle || undefined, ...tip.handlers };
+  const countId = useId();
+  const trigger = { "aria-describedby": endCount ? countId : undefined, class: "panel-list-main", "data-panel-row-trigger": "", "data-wrap-title": wrapTitle || undefined, ...tip.handlers };
   return <><div class="list-row" data-row-menu-owner="" data-panel-row-id={id} data-setting-id={settingId} data-row-family={sectionFamily} data-row-title-lane={titleLane} data-has-row-control={!!afterActions || undefined} data-panel-row-marked={marked || undefined} data-panel-row-check={check ? "" : undefined} data-panel-row-described={description !== undefined || undefined}
     data-panel-row-navigation={navigation || undefined} data-card-row={card || undefined} data-panel-row-stacked={!!stacked || undefined}
     data-waiting={waiting || undefined} data-row-selected={selected || undefined} data-menu-open={menu.open || undefined}
@@ -134,6 +137,7 @@ function Row({ check, description, target, execution, trailingValue, leading, me
       onClick={event => target.onSelect(event.currentTarget)}>{primary}</button> : target.kind === "choice" ? <button {...trigger} type="button" disabled={target.disabled}
       aria-pressed={!!selected} onClick={target.onSelect}>{primary}</button> : selects ? <label class="panel-list-main" for={checkId} data-row-check-label="" {...tip.handlers}>{primary}</label>
       : <div class="panel-list-main" {...tip.handlers}>{primary}</div>}
+    {endCount && <><span class="panel-list-end-count" aria-hidden="true"><CompactCountBadge count={endCount.count} /></span><span hidden id={countId}>{endCount.label}</span></>}
     <TooltipBubble {...tip.bubble} />
     {options ? <span class="list-row-action" data-row-action=""><RowMenuTrigger menu={menu} /></span> : null}
     {afterActions ? <ActionSlot>{afterActions}</ActionSlot> : null}<RowMenu menu={menu} />

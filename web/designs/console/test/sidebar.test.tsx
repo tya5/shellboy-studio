@@ -1744,10 +1744,10 @@ it("renders first-load offline and hands continuation focus back to the parent o
     expect(requestPage).not.toHaveBeenCalled();
 
     act(() => show({ ...empty, action: "retry", error: { kind: "owner", code: "io_failed", message: "fixture" } }));
-    expect(status()?.textContent).toBe(labels.failure);
+    expect(host.querySelector('[role="alert"] .notice-text')?.textContent).toBe(labels.failure);
     act(() => { button()!.focus(); button()!.click(); });
     expect(requestPage).toHaveBeenCalledExactlyOnceWith({ parent: "parent", archiveMode: "only" }, "retry");
-    act(() => show({ ...empty, firstLoading: true, loading: true, action: "busy" }, 3));
+    act(() => show({ ...empty, firstLoading: true, loading: true, action: "retry", error: { kind: "owner", code: "io_failed", message: "fixture" } }, 3));
     expect(host.querySelector('[role="group"]')?.getAttribute("aria-busy")).toBe("true");
     expect(button()?.textContent).toContain(labels.retry);
     expect(button()?.getAttribute("aria-disabled")).toBe("true");

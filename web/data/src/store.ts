@@ -695,6 +695,7 @@ export class ShellboyData {
    */
   readonly pinSetAccepted: ReadonlySignal<boolean>;
   readonly pinnedError: ReadonlySignal<OpError | undefined>;
+  readonly pinnedRetryPending: ReadonlySignal<boolean>;
   /** Archived Threads for the sidebar's Archive band (`thread.list` with `archived: "only"`). */
   readonly archivedList: ReadonlySignal<PagedState<ThreadSummary> & Pick<ThreadListState, "filter" | "complete">>;
   readonly archivedThreadIds: ReadonlySignal<readonly string[]>;
@@ -804,6 +805,7 @@ export class ShellboyData {
     this.pinSetAccepted = computed(() => this.pinnedCut.value.loaded === true
       || this.owner.value.state === "connected" && !this.capabilities.value.includes(CAPABILITY_THREAD_TAGS));
     this.pinnedError = computed(() => this.pinnedCut.value.error);
+    this.pinnedRetryPending = computed(() => this.pinnedCut.value.actionBusy === true);
     this.activeThreadIds = this.activeThreadIdsSig;
     this.heldThreadIds = this.heldThreadIdsSig;
     this.listFilter = this.filterSig;

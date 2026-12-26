@@ -14,9 +14,16 @@ export const STATUS_KEYS: readonly StatusKey[] = ["awaiting", "error", "running"
 
 export const statusOfActivity = activityStatus;
 
+export function threadCategory(activity: string | undefined): { mark: ActivityStatus; word: "status.recovery" | "status.failed" | "status.running" | "status.waiting" | "status.quiet" } | undefined {
+  const mark = activityStatus(activity);
+  if (!mark) return undefined;
+  return { mark, word: mark === "error" ? activity === "recovery" ? "status.recovery" : "status.failed" : mark === "idle" ? "status.quiet" : `status.${mark}` };
+}
+
 export function threadStatusLabel(t: Translate, lang: Lang, status: ActivityStatus, activity: string | undefined): string {
   if (status === "running" && activity) return activityLabel(lang, activity);
-  if (status === "error" && (activity === "recovery" || activity === "failed")) return t(`status.${activity}`);
+  const category = threadCategory(activity);
+  if (category?.mark === status) return t(category.word);
   return statusLabel(t, status);
 }
 

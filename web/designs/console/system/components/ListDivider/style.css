@@ -6,3 +6,5 @@ section + section > .panel-list-divider-group { margin-top:var(--space-4); }
 .panel-list-divider-row{display:flex;align-items:center;gap:var(--space-8)}
 .panel-list-divider-row>.panel-list-divider{flex:1}
 .panel-list-divider-description{margin:0;padding-inline:var(--space-8);font:var(--type-body);color:var(--fg)}
+
+.panel-list-divider[data-flush]{padding-inline:0;margin-block:0}

@@ -38,7 +38,7 @@ it.each([
   ["exact zero", { awaiting_named_count: 0 }, { count: 0, exact: true }, "running"],
 ] as const)("threadAttention: %s", (_, extra, awaiting, attention) => {
   const row = summary("t", { activity: "running", ...extra });
-  expect(threadAttention(row)).toEqual({ status: "running", attention, awaiting });
+  expect(threadAttention(row)).toEqual({ status: "running", category: { mark: "running", word: "status.running" }, attention, awaiting });
   expect(projectThread(row)).toMatchObject({ awaiting, attention });
   const awaitingChild = sidebarTree({ pages: new Map(), awaiting: [summary("t", { parent_thread_id: "p", ...extra })], ancestry: [], pinSet: true, pins: [], pinIds: [], listed: [summary("p", { has_children: true })],
     archived: [], flat: false, visible: true, closed: [], open: [], allMore: false, archiveMore: false });
