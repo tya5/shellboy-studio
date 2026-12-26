@@ -175,11 +175,11 @@ function enrolled() {
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const model = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
-    () => owners.enableAwaiting(remote), request, () => {}, () => "nonce");
+    () => owners.enableAwaiting(remote), owners.request, () => {}, () => "nonce");
   const settled = async () => { for (let i = 0; i < 20; i++) await flush(); };
   const reply = (result: string) => answers.at(-1)!.resolve({ owner: endpoint, state: "ready", result });
   const close = () => owners.session.peek()?.data.retireReadOwner();
-  return { model, row, page, reads, answers, settled, reply, close };
+  return { model, owners, row, page, reads, answers, settled, reply, close };
 }
 
 it("keeps a draft per enrolled question, blocks a waiting one with its failure, and lets the read after the reply decide", async () => {
@@ -248,12 +248,14 @@ it.each(["relay", "issuer"] as const)("releases a proven %s refusal at the cap w
       await e.settled();
     }
     expect(model.count.value).toEqual({ value: 128, exact: false });
-    const cut = model.state.value, lists = e.reads.length;
+    const cut = model.state.value, lists = e.reads.length, reachability = e.owners.state.value;
+    expect(reachability).toBeUndefined();
     model.pick("q127"); model.edit("kept draft");
     void model.send(); await e.settled();
     if (source === "relay") e.answers.at(-1)!.resolve({ owner: "https://remote.example", state: "not_applied" });
     else e.reply("not_applied");
     await e.settled();
+    expect(e.owners.state.value).toBe(reachability);
     expect(model.state.value).toBe(cut);
     expect(e.reads).toHaveLength(lists);
     expect([model.draft.value, model.failure.value, model.canSend.value]).toEqual(["kept draft", "not_applied", true]);
