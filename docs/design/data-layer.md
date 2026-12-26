@@ -156,6 +156,33 @@ against that owner and the current read epoch. Connection availability is
 separate from an empty result. `AppModel` owns selection for its bound store;
 the browser hash still names a Thread within the page's one enrolled owner.
 
+A read generation ends with every session lifecycle event (hello, owner, resync,
+stop, close). The store publishes this to readers as one qualified lifecycle
+(`observePageTransport`):
+
+- `unavailable`: the connection is lost.
+- `returned`: a new generation of the same instance, with or without a seen
+  disconnect.
+- `owner-replaced`: a new instance of the same data directory.
+- `owner-moved`: another data directory.
+- `available`: readable with no new generation.
+
+`followTransport` in `read-lifecycle.ts` is the one mapping from these events to
+a reader's `ReadLifecycle`. `PageRun` uses it, and so can any composite reader
+(Studio #668):
+
+- A move drops the cut before anything is asked.
+- A return retires the open read, so its late reply settles nothing, and asks
+  that read again once. With no read open, a return asks nothing. A ready after
+  a seen disconnect asks as before.
+- A new instance keeps a kept run's cut, unconfirmed.
+- A `cancelled` reply starts nothing. Before a first cut it keeps the read
+  wanted, so the first Reading stays.
+- A refusal is not asked again by itself.
+- An unconfirmed cut can be shown but gives no authority: More and the index's
+  extend are refused by the lifecycle until the current instance confirms the
+  cut.
+
 ```ts
 const ownerContext = Object.freeze({ endpoint: defaultBridgeUrl() });
 const data = new ShellboyData({ ownerContext, connect: endpoint => new WebSocketTransport({ url: endpoint }), retainedBudget });

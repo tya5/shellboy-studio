@@ -9,7 +9,7 @@ import type { Outcome, OpError } from "./errors";
 type Coverage = "complete" | "partial";
 type LoadedPage<T, H> = { page: Page<T>; header?: H; coverage?: Coverage };
 type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease) => Promise<Outcome<LoadedPage<T, H>>>;
-import { ReadLifecycle, readActivity, type Accepted, type NamedDisplayLease, type ReadResult, type ReadIntent, type Request } from "./read-lifecycle";
+import { followTransport, ReadLifecycle, readActivity, type Accepted, type NamedDisplayLease, type ReadResult, type ReadIntent, type Request } from "./read-lifecycle";
 /** `paged` holds the keys continuation pages delivered; other rows came from exact edits. */
 type Cut<T, H> = { items: T[]; header?: H; coverage?: Coverage; cursors: Set<string>; paged: Set<string | number> };
 /**
@@ -116,11 +116,14 @@ export class PageRun<T, H = never> {
       if (binding) {
         binding = false;
         this.lifecycle.dispatch({ type: "demand", newScope: true, keep: session.keep, available: event !== "unavailable", request: this.plan(session, "hint") });
-      } else if (event === "unavailable") this.lifecycle.dispatch({ type: "cancel", unavailable: true, unconfirm: this.data.authorizeEachRead });
-      else if (session.rebinds) { if (event === "owner-moved") this.close(); }
-      else if (event === "owner-replaced" && session.keep) this.lifecycle.dispatch({ type: "ready", replaced: true, keep: true, request: this.plan(session, "hint") });
-      else if ((event === "owner-replaced" || event === "owner-moved") && !session.resumable) this.close();
-      else this.lifecycle.dispatch({ type: "ready", replaced: event === "owner-replaced" || event === "owner-moved", request: this.plan(session, "hint") });
+        return;
+      }
+      // The binding decides only whether the run ends; what stays shown and what is asked is the one mapping (Studio #668).
+      const ends = session.rebinds ? event === "owner-moved" : !session.resumable && (event === "owner-replaced" || event === "owner-moved");
+      if (ends) this.close();
+      else if (!session.rebinds || event === "unavailable") {
+        this.lifecycle.dispatch(followTransport(event, this.plan(session, "hint"), { keep: session.keep, unconfirmOnLoss: this.data.authorizeEachRead }));
+      }
     });
     if (this.session === session) session.watch = session.attachOwnerWatch?.() ?? hints?.(this.notify(session));
     return () => { if (this.session === session) this.close(); };

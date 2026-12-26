@@ -5,6 +5,7 @@ import { acceptCut, expireCursor, isCompleteEmpty, type Cut } from "./read-cut";
 import { canStart, stepMode, type Mode } from "./read-mode";
 import { cancel as retireRequest, settles, start as startRequest, supersede, type Receipt } from "./read-request";
 import { editLeases, transfer, type DisplayLease, type Replacement } from "./read-display";
+import type { PageTransport } from "./store";
 
 export type ReadIntent = "hint" | "reconcile" | "restart" | "more" | "extend";
 export interface NamedDisplayLease<C> extends DisplayLease { resize(value: C): void }
@@ -13,7 +14,7 @@ export interface Accepted<C> extends Cut<C> {
   /**
    * Kept over an owner change and not confirmed by the current owner (Studio issue 590): its rows may be shown,
    * but nothing may act on them or join from its header. `keep` sets it; a first page makes a cut without it;
-   * More and edits carry it on.
+   * edits carry it on. More and extend never start on it (Studio #668).
    */
   readonly unconfirmed?: true;
   readonly leases: readonly DisplayLease[];
@@ -43,16 +44,28 @@ export interface Lifecycle<C> {
   readonly hint?: Request<C>;
   readonly error?: OpError;
   readonly invalidated?: boolean;
+  /**
+   * The first read is still wanted though none is in flight: the loader itself answered `cancelled` before any cut
+   * (Studio #668). It keeps the first Reading and is answered by the next ready, return, hint or Retry; nothing starts it
+   * by itself. With a cut there is nothing to keep: the cut stays as it was.
+   */
+  readonly wanted?: true;
 }
 type CutEdit<C> = { revise: (value: C) => C; edits?: ReadonlyMap<string, DisplayLease | undefined>; incomplete?: boolean };
 type ImageEdit<C> = { value: C; edits?: ReadonlyMap<string, DisplayLease | undefined> };
 type ImageOffer<C> = { type: "offer-summary-image"; prepare: (value: C) => ImageEdit<C> | undefined };
+export type ReadEvent<C> = Event<C>;
 type Event<C> =
   | { type: "demand"; request: Request<C>; replace?: boolean; newScope?: boolean; keep?: boolean; available?: boolean; warm?: boolean }
   | { type: "reply"; demand: Demand<C>; result: ReadResult<C> }
   | { type: "cancel"; unavailable?: boolean; unconfirm?: boolean }
-  /** `keep`: an owner-wide display run keeps its cut, unconfirmed, over a replaced instance (Studio issue 590). */
-  | { type: "ready"; request?: Request<C>; replaced?: boolean; keep?: boolean }
+  /**
+   * `returned`: a new read generation of the same instance without a seen disconnect, which retires an open read and asks
+   * it again once (after a seen disconnect, a ready from lost asks as before); `replaced`: a new instance
+   * of the same data directory, whose cut `keep` keeps, unconfirmed (Studio issue 590); `moved`: another data directory,
+   * whose cut goes before anything is asked (Studio #668). A ready with none of them while ready changes nothing.
+   */
+  | { type: "ready"; request?: Request<C>; returned?: boolean; replaced?: boolean; moved?: boolean; keep?: boolean }
   | { type: "cool"; request?: Request<C> }
   | { type: "read-retained"; token: object; request: Request<C> }
   | { type: "warm"; request?: Request<C> }
@@ -69,6 +82,26 @@ type Effect<C> =
   | { type: "close" | "warm"; leases: readonly DisplayLease[] }
   | { type: "cool"; cut: Accepted<C>; request?: Request<C> }
   | { type: "commit" | "discard"; result: Extract<ReadResult<C>, { kind: "accepted" }> };
+
+/** More (a page run) and extend (the index) continue from the cut: only a cut the current owner confirmed gives that authority. */
+const continuing = <C>(request: Request<C>) => request.intent === "more" || request.intent === "extend";
+const continues = <C>(cut: Accepted<C> | undefined) => cut?.cursor !== undefined && !cut.unconfirmed;
+
+/**
+ * The one mapping from the store's qualified owner lifecycle (`observePageTransport`) to a reader's lifecycle event
+ * (Studio #668). `PageRun` uses it, and so can a composite reader on its own `ReadLifecycle`. `request` is the reader's
+ * read for the event; `keep` keeps a cut over a new instance; `unconfirmOnLoss` marks the cut unconfirmed during a loss
+ * where every read is authorized on its own.
+ */
+export function followTransport<C>(event: PageTransport, request: Request<C>, reader: { keep: boolean; unconfirmOnLoss?: boolean }): ReadEvent<C> {
+  switch (event) {
+    case "unavailable": return { type: "cancel", unavailable: true, unconfirm: reader.unconfirmOnLoss };
+    case "available": return { type: "ready", request };
+    case "returned": return { type: "ready", returned: true, request };
+    case "owner-replaced": return { type: "ready", replaced: true, keep: reader.keep, request };
+    case "owner-moved": return { type: "ready", moved: true, request };
+  }
+}
 
 function imageCut<C>(state: Lifecycle<C>): Accepted<C> | undefined {
   return canStart(state.mode) && !state.current && !state.invalidated && !state.error ? state.cut : undefined;
@@ -93,14 +126,14 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
   const cutLeases = (cut: Accepted<C>) => [...cut.leases, ...cut.keyed.values()];
   const drop = () => {
     if (next.cut) effects.push({ type: "close", leases: cutLeases(next.cut) });
-    update({ cut: undefined, error: undefined, invalidated: undefined }, !!(next.cut || next.error));
+    update({ cut: undefined, error: undefined, invalidated: undefined, wanted: undefined }, !!(next.cut || next.error || next.wanted));
   };
   // The rows stay on screen until the new owner's first page replaces them (Studio issue 590).
   const keep = (cut: Accepted<C>) => update({ cut: { ...cut, unconfirmed: true } });
   const start = (request: Request<C>, replanning = false, retained = false) => {
-    if (!(canStart(next.mode) || retained && next.mode.readiness === "ready") || (request.intent === "more" && next.cut?.cursor === undefined)) { finish(request); return; }
+    if (!(canStart(next.mode) || retained && next.mode.readiness === "ready") || continuing(request) && !continues(next.cut)) { finish(request); return; }
     const demand = startRequest({ request, cancel: new Cancel(), cut: next.cut, replanning });
-    update({ current: demand });
+    update({ current: demand, ...(!continuing(request) && { wanted: undefined }) });
     effects.push({ type: "start", demand });
   };
   switch (event.type) {
@@ -112,7 +145,8 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
         update({ mode: stepMode(next.mode, "warm") });
         if (next.cut) effects.push({ type: "warm", leases: cutLeases(next.cut) });
       }
-      if (!canStart(next.mode) || (event.request.intent === "more" && next.cut?.cursor === undefined)) { finish(event.request); break; }
+      // More waits for a read in flight that may confirm its cut, and is checked again when it would start.
+      if (!canStart(next.mode) || continuing(event.request) && !continues(next.cut) && !(next.cut?.unconfirmed && next.current)) { finish(event.request); break; }
       if (next.current?.work.request.action && event.request.intent === "hint") {
         finish(next.hint);
         update({ hint: event.request }, false);
@@ -143,12 +177,16 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
       }
       const { queued, hint } = next;
       update({ current: undefined, queued: undefined });
+      if (result.kind === "cancelled") {
+        // No answer: the demand stays open for the next ready, return, hint or Retry, and starts nothing (Studio #668).
+        finish(demand.work.request); finish(queued); finish(hint);
+        update({ hint: undefined, ...(!next.cut && { wanted: true as const }) });
+        break;
+      }
       if (result.kind === "accepted") {
         const { leases, released } = transfer(next.cut?.leases ?? [], result.leases, result.replace);
         const keyed = editLeases(next.cut?.keyed ?? new Map(), result.edits ?? new Map());
-        const { intent } = demand.work.request;
-        const unconfirmed = intent === "more" || intent === "extend" ? next.cut?.unconfirmed : undefined;
-        update({ error: undefined, invalidated: undefined, cut: { ...acceptCut(result.value, result.depth, result.complete, result.cursor), token: {}, leases, namedDisplay: result.namedDisplay, keyed: keyed.leases, ...(unconfirmed && { unconfirmed }) } });
+        update({ error: undefined, invalidated: undefined, cut: { ...acceptCut(result.value, result.depth, result.complete, result.cursor), token: {}, leases, namedDisplay: result.namedDisplay, keyed: keyed.leases } });
         effects.push({ type: "commit", result }, { type: "close", leases: [...released, ...keyed.released] });
         if (next.mode.attachment === "cooled") effects.push({ type: "cool", cut: next.cut! });
       } else if (result.kind === "failed") {
@@ -167,11 +205,15 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
       break;
     case "ready":
       if (next.mode.attachment === "retired") break;
-      if (next.mode.readiness === "ready" && !event.replaced) break;
+      if (next.mode.readiness === "ready" && !event.replaced && !event.moved
+        && !(event.returned && (next.current || next.queued || next.hint || next.wanted))) break;
+      // The read in flight belongs to a retired generation: its late reply settles nothing, and the read still wanted is
+      // asked once (Studio #668). A return with no read open asks nothing: the accepted cut stays as it was.
       detach();
       // Same owner data, new instance: a kept cut stays on screen, unconfirmed, until the new instance's first
-      // page replaces it in one step; every other run empties at once.
-      if (event.replaced) { if (event.keep && next.cut) keep(next.cut); else drop(); }
+      // page replaces it in one step; every other run empties at once. Another directory's cut always goes.
+      if (event.moved) drop();
+      else if (event.replaced) { if (event.keep && next.cut) keep(next.cut); else drop(); }
       update({ mode: stepMode(next.mode, "ready") });
       if (event.request) start(event.request);
       break;
@@ -254,7 +296,7 @@ export function indexAction<C>(state: Lifecycle<C>, readable: boolean, boundaryQ
 
 export function readActivity<C>(state: Lifecycle<C>, empty: (value: C) => boolean) {
   const intent = state.queued?.intent ?? state.current?.work.request.intent;
-  return { loading: !!state.current, loadingMore: intent === "more" || intent === "extend", refreshing: intent === "restart" || intent === "reconcile",
+  return { loading: !!state.current || !!state.wanted, loadingMore: intent === "more" || intent === "extend", refreshing: intent === "restart" || intent === "reconcile",
     // An admitted refresh does not change the accepted display cut.
     emptyAllowed: canStart(state.mode) && !state.error && !state.invalidated && isCompleteEmpty(state.cut, empty) };
 }
