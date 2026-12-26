@@ -23,6 +23,8 @@ pub(in crate::enrolled) struct Question {
     thread_id: String,
     message_id: String,
     excerpt: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    created_at: Option<String>,
     text_answer: bool,
     order_key: [String; 2],
 }
@@ -67,6 +69,7 @@ pub(in crate::enrolled) fn question(row: Value) -> Result<Question, StatusCode> 
         thread_id: id("asked_by")?,
         message_id: id("message_id")?,
         excerpt: row["excerpt"].as_str().ok_or(malformed)?.to_owned(),
+        created_at: row["created_at"].as_str().map(str::to_owned),
         text_answer: row.get("answer_schema").is_none(),
         order_key,
     })
@@ -140,12 +143,21 @@ mod tests {
     fn named_human_projection_keeps_the_saved_thread_and_never_exposes_typed_schema() {
         let mut row = json!({"recipient":{"kind":"name","name":"human"}, "sender":{"kind":"model","thread_id":"t"},
             "asked_by":"t", "reply":{"state":"pending"}, "message_id":"q", "excerpt":"Which option?", "order_key":["2026-12-13T00:00:00Z", "receipt"]});
-        assert!(question(row.clone()).unwrap().text_answer);
+        let older = question(row.clone()).unwrap();
+        assert!(older.text_answer);
+        assert!(
+            serde_json::to_value(older)
+                .unwrap()
+                .get("created_at")
+                .is_none()
+        );
+        row["created_at"] = json!("2026-12-12T22:17:00Z");
         row["answer_schema"] = json!({"type":"object"});
         let typed = question(row.clone()).unwrap();
         assert!(!typed.text_answer);
         assert_eq!(typed.thread_id, "t");
         assert_eq!(typed.message_id, "q");
+        assert_eq!(typed.created_at.as_deref(), Some("2026-12-12T22:17:00Z"));
         row["recipient"]["name"] = json!("other");
         assert!(question(row).is_err());
     }

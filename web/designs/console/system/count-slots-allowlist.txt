@@ -23,7 +23,6 @@ raw-count screens/Branches.tsx countFact
 raw-count screens/Branches.tsx countFact
 raw-count screens/Conversation.tsx countFact
 raw-count screens/Conversation.tsx countFact
-raw-count screens/EnrolledInbox.tsx countFact
 raw-count screens/StudioStorageView.tsx countFact
 raw-count screens/ThreadTrim.tsx countFact
 section-state screens/Appearance.tsx ready

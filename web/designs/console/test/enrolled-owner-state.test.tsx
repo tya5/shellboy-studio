@@ -14,7 +14,7 @@ import { signalArrival } from "../../../test-support/signal-arrival";
 import { translator } from "../../../ui-core/src/i18n";
 import { WatchClock, watchBaseline, watchReady } from "../../../test-support/enrolled-watch";
 import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
-import { EnrolledInbox } from "../screens/EnrolledInbox";
+import { EnrolledInboxFixture } from "./fixtures/enrolled-inbox-view";
 import { accessibleDescription, buttonAccessibleName } from "./fixtures/accessible-name";
 
 const endpoint = "https://remote.example";
@@ -60,7 +60,7 @@ it("marks unreachable, back and sign-in needed in the heading's slot and moves n
     await arrival;
   };
   try {
-    await act(async () => { render(<EnrolledInbox answers={answers} owners={owners} lang="en" t={t} />, host); });
+    await act(async () => { render(<EnrolledInboxFixture answers={answers} owners={owners} t={t} />, host); });
     // A group never opened has no known state: the slot is there, empty.
     expect([slot()?.dataset.ownerState, mark()]).toEqual(["", undefined]);
     const loaded = until(() => !!answers.state.value?.loaded);
@@ -149,7 +149,7 @@ function watchedInbox(nextCursor: string | null = null) {
   };
   const changes = (cursor: string) => ({ owner: endpoint, state: "ready", page: { cursor, reset: false, reconcile: false, thread_ids: [] } });
   const open = async () => {
-    await act(async () => { render(<EnrolledInbox answers={answers} owners={owners} lang="en" t={t} />, host); });
+    await act(async () => { render(<EnrolledInboxFixture answers={answers} owners={owners} t={t} />, host); });
     const loaded = until(() => !!answers.state.value?.loaded);
     await act(async () => { host.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click(); });
     await loaded;
@@ -224,14 +224,14 @@ it("keeps the same rows and Show more blocked in every step of a Refresh while t
   const f = watchedInbox("next");
   try {
     await f.open();
-    const shown = rows.map(row => f.button(row.excerpt)!), more = f.button("Show more")!;
+    const shown = rows.map(row => f.button(row.excerpt)!), more = f.button("Show more questions")!;
     expect(more).toBeDefined();
     f.down(true);
     const failed = f.until(() => f.answers.state.value?.unavailable === true);
     await act(async () => { f.watches[0]!(undefined); });
     await failed;
     // Every step from here on is recorded: the same elements, in order, all blocked under the unreachable mark.
-    const step = () => ({ mark: f.mark(), rows: rows.map(row => f.button(row.excerpt)), more: f.button("Show more"),
+    const step = () => ({ mark: f.mark(), rows: rows.map(row => f.button(row.excerpt)), more: f.button("Show more questions"),
       blocked: [...shown, more].map(node => node.getAttribute("aria-disabled")) });
     const steady = { mark: f.t("owners.unavailable"), rows: shown, more, blocked: ["true", "true", "true"] };
     const steps = [step()];
