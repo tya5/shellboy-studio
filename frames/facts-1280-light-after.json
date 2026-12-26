@@ -96,7 +96,7 @@
       ],
       "notices": [
         {
-          "text": "deletion preview target set changed; req",
+          "text": "削除の確認内容はもう使えません。もう一度「削除」を開いて一覧を確認してください。",
           "painted": true,
           "x": 8,
           "y": 782,
@@ -186,7 +186,7 @@
       },
       "opener": null,
       "openerMark": null,
-      "openerName": "スレッド一覧を開く: deletion preview target set changed; request a new preview",
+      "openerName": "スレッド一覧を開く: 削除の確認内容はもう使えません。もう一度「削除」を開いて一覧を確認してください。",
       "toggleName": "ナビゲーションを閉じる",
       "toggleMark": null
     },

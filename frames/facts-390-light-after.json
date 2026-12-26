@@ -84,7 +84,7 @@
       },
       "openerMark": null,
       "openerName": "スレッド一覧を開く",
-      "toggleName": "ナビゲーションを閉じる",
+      "toggleName": "ナビゲーションを開く",
       "toggleMark": null
     },
     "a-1-failure": {
@@ -94,27 +94,27 @@
           "cls": "notice-text",
           "painted": true,
           "x": 20,
-          "y": 789,
+          "y": 770,
           "w": 242,
-          "h": 39
+          "h": 59
         }
       ],
       "notices": [
         {
-          "text": "deletion preview target set changed; req",
+          "text": "削除の確認内容はもう使えません。もう一度「削除」を開いて一覧を確認してください。",
           "painted": true,
           "x": 8,
-          "y": 781,
+          "y": 762,
           "w": 303,
-          "h": 55,
+          "h": 75,
           "close": {
             "x": 270,
-            "y": 777,
+            "y": 757,
             "w": 44,
             "h": 44
           },
           "firstLine": {
-            "y": 792,
+            "y": 773,
             "h": 13
           }
         }
@@ -161,7 +161,7 @@
         "x": 0,
         "y": 48,
         "w": 319,
-        "h": 725
+        "h": 706
       },
       "drawerOpen": true,
       "composer": {
@@ -201,8 +201,8 @@
         "w": 15,
         "h": 15
       },
-      "openerName": "スレッド一覧を開く: deletion preview target set changed; request a new preview",
-      "toggleName": "ナビゲーションを閉じる",
+      "openerName": "スレッド一覧を開く: 削除の確認内容はもう使えません。もう一度「削除」を開いて一覧を確認してください。",
+      "toggleName": "ナビゲーションを開く: 削除の確認内容はもう使えません。もう一度「削除」を開いて一覧を確認してください。",
       "toggleMark": null
     },
     "b-0-before-failure": {
@@ -245,7 +245,7 @@
       },
       "openerMark": null,
       "openerName": "スレッド一覧を開く",
-      "toggleName": "ナビゲーションを閉じる",
+      "toggleName": "ナビゲーションを開く",
       "toggleMark": null
     },
     "b-1-failure": {
@@ -303,7 +303,7 @@
         "h": 15
       },
       "openerName": "スレッド一覧を開く: 削除できたか確認できませんでした。スレッドが残っているか確認してから、もう一度削除してください。",
-      "toggleName": "ナビゲーションを閉じる",
+      "toggleName": "ナビゲーションを開く: 削除できたか確認できませんでした。スレッドが残っているか確認してから、もう一度削除してください。",
       "toggleMark": null
     },
     "b-2-list-opened": {
@@ -421,7 +421,7 @@
         "h": 15
       },
       "openerName": "スレッド一覧を開く: 削除できたか確認できませんでした。スレッドが残っているか確認してから、もう一度削除してください。",
-      "toggleName": "ナビゲーションを閉じる",
+      "toggleName": "ナビゲーションを開く: 削除できたか確認できませんでした。スレッドが残っているか確認してから、もう一度削除してください。",
       "toggleMark": null
     },
     "b-3-delete-again": {
@@ -503,9 +503,10 @@
         "h": 15
       },
       "openerName": "スレッド一覧を開く: 削除できたか確認できませんでした。スレッドが残っているか確認してから、もう一度削除してください。",
-      "toggleName": "ナビゲーションを閉じる",
+      "toggleName": "ナビゲーションを開く: 削除できたか確認できませんでした。スレッドが残っているか確認してから、もう一度削除してください。",
       "toggleMark": null
     }
   },
+  "navCollapsed": true,
   "seeded": 11
 }
