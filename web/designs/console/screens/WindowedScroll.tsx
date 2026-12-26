@@ -445,7 +445,7 @@ export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onV
     </div> : null}>
       {win.pathChanged.value ? <Notice tone="wait" actions={<IconButton glyph="settings.close" label={t("common.close")} onClick={() => { win.pathChanged.value = false; }} />}>{t("convo.pathChanged")}</Notice> : null}
       {error !== undefined ? (
-        <Notice tone="bad" actions={<Button variant="retry" onClick={() => win.retry()}>{t("convo.retryLoad")}</Button>}>
+        <Notice tone="bad" actions={<Button variant="retry" onClick={() => win.retry()}>{t("action.retry")}</Button>}>
           {t("convo.loadError", { message: error })}
         </Notice>
       ) : null}

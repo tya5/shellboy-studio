@@ -16,7 +16,7 @@ test("a key a retry Button draws is drawn by no Button of another form, in any f
 
 test("a Retry draws one literal key of the fixed set as its whole label", () => {
   const fixed = 'a Retry draws one literal t("key") of the fixed Retry keys as its whole label';
-  assert.deepEqual(problems(`<Button variant="retry">{t("convo.retryLoad")}</Button>`), []);
+  assert.deepEqual(problems(`<Button variant="retry">{t("action.retry")}</Button>`), []);
   assert.deepEqual(problems(`<Button variant="retry">{t("common.refresh")}</Button>`), [fixed]);
   assert.deepEqual(problems(`<Button variant="retry">{label ?? t("action.retry")}</Button>`), [fixed]);
   assert.deepEqual(problems(`<Button variant="retry" {...props} />`), [fixed]);

@@ -188,7 +188,7 @@ it.each(["en", "ja"] as const)("retries an owner admission refusal only on click
   const bridgeBefore = f.t.calls("bridge.memory").length;
   f.model.applyRoute({ view: "analytics", section: "memory" }); await settle(f.t, f.db);
   expect(calls()).toHaveLength(before);
-  const retry = Array.from(host.querySelectorAll("button")).find(btn => btn.textContent === f.model.t.value("convo.retryLoad"));
+  const retry = Array.from(host.querySelectorAll("button")).find(btn => btn.textContent === f.model.t.value("action.retry"));
   expect(retry).toBeDefined();
   refuse = false;
   retry!.click(); await settle(f.t, f.db);

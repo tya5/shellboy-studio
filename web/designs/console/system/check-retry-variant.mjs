@@ -7,7 +7,7 @@ import ts from 'typescript';
 // `t("key")` call. The retry form is the literal `variant="retry"`, never chosen by a condition; a retry Button draws
 // one literal key of the fixed set below as its whole label, and a key of that set is drawn by no Button of another
 // form (Studio issue 658). Anything else is not read: no names, no guessing through conditionals.
-export const RETRY_KEYS = new Set(["action.retry", "convo.retryLoad", "analytics.retry", "analytics.retryPrevious", "desktop.failure.retry", "studioStorage.retry", "team.retrySignOut", "teamEntry.retryConnection", "thread.trimRefresh", "composer.retry"]);
+export const RETRY_KEYS = new Set(["action.retry", "analytics.retry", "analytics.retryPrevious", "desktop.failure.retry", "team.retrySignOut", "teamEntry.retryConnection", "thread.trimRefresh", "composer.retry"]);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const web = resolve(root, '../..');
 
