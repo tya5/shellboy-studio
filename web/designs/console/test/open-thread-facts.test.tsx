@@ -492,9 +492,9 @@ for (const lang of ['en', 'ja'] as const) {
           await settle(t, db);
         });
       }
-      // A failed send has no row (#547): its diagnostic is the shared Tooltip of the composer's start-slot text.
+      // Refusal evidence lives in the Message Notice; its technical details stay in the shared Tooltip.
       const diagnostic = () => state === 'failed' || state === 'bridge_refusal'
-        ? el.querySelector(`#${CSS.escape(el.querySelector('.composer-hint')?.getAttribute('aria-describedby') ?? 'none')}`)
+        ? el.querySelector('[data-send-state="refused"] .notice-text')
         : el.querySelector('[data-owner-diagnostic]');
       const initial = diagnostic();
       const text = initial?.textContent;

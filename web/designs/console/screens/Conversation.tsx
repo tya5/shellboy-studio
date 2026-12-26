@@ -29,7 +29,7 @@ import { ImageThumbnail } from "../system/components/Composer";
 import { RetainedImage } from "../system/components/RetainedImage";
 import { ImageViewerHost, ImageViewerOpener } from "../system/components/ImageViewer";
 import { ConversationImageViewer } from "./ConversationImageViewer";
-import { ConversationComposer, unconfirmedSendActions } from "./ConversationComposer";
+import { ConversationComposer, sendFailureDetails, unconfirmedSendActions } from "./ConversationComposer";
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
 import type { OutputState } from "../../../ui-core/src/shell-activity";
 import { useClockText } from "./clock-display";
@@ -397,6 +397,8 @@ function renderOwnSend(model: AppModel, message: import("../../../ui-core/src/mo
 function OwnSendNotice({ model, record }: { model: AppModel; record: import("../../../ui-core/src/model").OwnSend }) {
   const t = model.t.value;
   const refused = record.state === "refused";
+  const detailId = useId();
+  const details = refused && record.failure ? sendFailureDetails(t, record.failure) : undefined;
   const retry = model.canResend(record);
   const unavailable = { kind: "unavailable" } as const;
   return <Notice tone={refused ? "bad" : "wait"} actions={<NoticeActions>
@@ -407,7 +409,8 @@ function OwnSendNotice({ model, record }: { model: AppModel; record: import("../
     }}>{t("composer.editSend")}</Button>}
     <Button variant="ghost" onClick={() => model.discardSend(record)}>{t("composer.discard")}</Button>
   </NoticeActions>}>
-    {refused ? record.failure?.message : t("composer.pending.unconfirmed")}
+    {details ? <Tooltip label={details} descriptionId={detailId}><span tabIndex={0} aria-describedby={detailId}>{record.failure?.message}</span></Tooltip>
+      : refused ? record.failure?.message : t("composer.pending.unconfirmed")}
     {refused && record.failure?.configuration ? <> <ConnectionRecovery model={model} /></> : null}
   </Notice>;
 }
