@@ -1,6 +1,6 @@
+import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import { useMemo, useState } from "preact/hooks";
 import { countFact } from "../system/components/StableValue";
-import { ListRow, rowButton } from "../system/components/ListRow";
 import { ManagedMaintenance } from "./ManagedMaintenance";
 import { scratchGroups } from "../../../ui-core/src/resources";
 import { ReadDiagnostic } from "./OwnerDiagnostic";
@@ -86,7 +86,7 @@ export function StoragePane({ model, onLargeThreads }: { model: AppModel; onLarg
   const rotated = t("storage.sheet.rotated");
   return <>
     <Head model={model} title={t("res.storage")} sub={t("ana.sub.storage")} loading={storage.loading || receipts.loading} readAt={storage.readAt} retry={(storage.error || receipts.error) && (() => { i.refreshRead("storage"); i.refreshRead("receipts"); })} />
-    <Section t={t} subject="resource-breakdown" spec={{ title: t("res.cat"), state: !s && operation?.action === "vacuum" ? "ready" : storageState,
+    <Section t={t} subject="resource-breakdown" spec={{ title: t("res.cat"), state: !s && operation?.action === "vacuum" ? SUBJECT_READY : storageState,
       rows: s ? [row("db", t("res.db"), total), row("logical", t("res.logicalSubtotal"), logical, { depth: 1 }),
         ...categories.flatMap(c => [row(c.name, t(`res.cat.${c.name}`), c.bytes, { depth: 2, mark: showComposition ? c.name : undefined, review: c.name === "index", fact: c.name === "index" ? indexStatus : undefined }),
           ...(c.name === "raw" ? [row("raw-reclaim", t("storage.sheet.raw"), s.reclaimableBytes, { depth: 3, lowerBound: s.reclaimableIsLowerBound, review: positive(s.reclaimableBytes) || !!rawStatus, fact: rawStatus })] : [])]),
@@ -101,12 +101,11 @@ export function StoragePane({ model, onLargeThreads }: { model: AppModel; onLarg
     {s && <>
       {s.limitReached ? <Notice tone="bad">{t("res.storageLimit")}</Notice> : s.warning ? <Notice tone="wait">{t("res.storageWarning")}</Notice> : null}
       <StorageConsult model={model} />
-      <section class="sect storage-related" aria-label={t("storage.sheet.related")}>
-        <div class="section-heading"><h3>{t("storage.sheet.related")}</h3></div>
-        {onLargeThreads && <ListRow id="large" navigation title={t("largeThreads.title")} target={rowButton(onLargeThreads)} />}
-        <ListRow id="retention" navigation title={t("res.rawSettings")} target={{ kind: "link", href: storageHref, onNavigate: () => model.navigateToSettingFocus({ view: "settings", section: "storage" }, "retention.tool_raw_days") }} />
-        <ListRow id="index-analytics" navigation title={t("res.openIndex")} target={{ kind: "link", href: formatRoute({ view: "analytics", section: "index" }) }} />
-      </section>
+      <Section t={t} subject="storage-related" spec={{ title: t("storage.sheet.related"), state: SUBJECT_READY, rows: [
+        ...(onLargeThreads ? [{ family: "list" as const, id: "large", title: t("largeThreads.title"), navigation: true as const, target: { kind: "open" as const, open: onLargeThreads } }] : []),
+        { family: "list", id: "retention", title: t("res.rawSettings"), navigation: true, target: { kind: "link", href: storageHref, navigate: () => model.navigateToSettingFocus({ view: "settings", section: "storage" }, "retention.tool_raw_days") } },
+        { family: "list", id: "index-analytics", title: t("res.openIndex"), navigation: true, target: { kind: "link", href: formatRoute({ view: "analytics", section: "index" }) } },
+      ] }} />
       <Section t={t} subject="resource-thresholds" spec={{ title: t("res.thresholds"), state: storageState,
         headingAction: { kind: "action", label: t("res.openStorageSettings"), href: storageHref },
         rows: [row("live", t("res.live"), s.liveBytes), row("warning", t("res.thresholdWarning"), s.warningBytes), row("limit", t("res.thresholdLimit"), s.limitBytes)],
