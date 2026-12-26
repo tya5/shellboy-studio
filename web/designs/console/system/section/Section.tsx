@@ -377,7 +377,7 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
     {!labelOnly && <div class="section-heading" data-section-slot="heading" data-inspector-heading="true"><div class="section-title"><Heading headingRef={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
       <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count} locale={language} /></Heading></div><span class="section-action-lane" data-section-slot="action-lane">{action}</span></div>}
     <div data-section-body="" data-table-layout={layout} data-disclosure-only={list ? !list.some(reservesTitleValue) || undefined : undefined} data-reserved-control={list?.some(row => row.control) || undefined}>
-      {status && (failed ? <Notice key="section-failure" tone="bad" actions={retry}><span data-section-slot="status">{spec.failureSubject ? t(state === "stale" ? "section.namedStale" : "section.namedFailure", { subject: spec.failureSubject }) : status}</span></Notice> : statusLine)}
+      {status && (failed ? <Notice key="section-failure" tone="bad" actions={retry}><span data-section-slot="status">{spec.failureMessage ?? (spec.failureSubject ? t(state === "stale" ? "section.namedStale" : "section.namedFailure", { subject: spec.failureSubject }) : status)}</span></Notice> : statusLine)}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
       {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock, connectionStatus)} sectionFamily="list" />)}
       {values?.map(row => {

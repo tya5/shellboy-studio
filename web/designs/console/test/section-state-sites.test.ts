@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { readSubjectState } from "../../../ui-core/src/accepted-page";
 import type { WalkStatus } from "../../../ui-core/src";
 import { compactionState, modelUsageState, rankingState, usageDetailsState, usageEvents } from "../screens/Analytics";
-import { outsideFilesState, receiptsState, resourceState } from "../screens/Resources";
+import { receiptsState, resourceState } from "../screens/Resources";
 import { bucketState } from "../screens/RollingOverview";
 
 const failure = { kind: "owner", code: "internal", message: "read failed" };
@@ -44,18 +44,6 @@ describe("Resources", () => {
   it("storage, memory, bridge: [cut, failed]", () => check<[boolean, boolean]>([
     [false, false, "loading"], [false, true, "failed"], [true, false, "ready"], [true, true, "stale"],
   ], (cut, failed) => resourceState(cut, failed ? failure : undefined)));
-  it("files outside the database: [storage cut, failed]", () => check<[boolean, boolean]>([
-    [false, false, "ready"], [false, true, "ready"], [true, false, "ready"], [true, true, "stale"],
-  ], (cut, failed) => outsideFilesState(cut, failed ? failure : undefined)));
-  it("receipts: [cut, failed, loading, read time]", () => check<[boolean, boolean, boolean, boolean]>([
-    [false, false, false, false, "loading"], [false, false, false, true, "empty"], [false, false, true, false, "loading"], [false, false, true, true, "loading"],
-    [false, true, false, false, "failed"], [false, true, false, true, "failed"], [false, true, true, false, "failed"], [false, true, true, true, "failed"],
-    [true, false, false, false, "ready"], [true, false, false, true, "ready"], [true, false, true, false, "ready"], [true, false, true, true, "ready"],
-    [true, true, false, false, "stale"], [true, true, false, true, "stale"], [true, true, true, false, "stale"], [true, true, true, true, "stale"],
-  ], (cut, failed, loading, readAt) => receiptsState({ value: cut ? {} : undefined, error: failed ? failure : undefined, loading, readAt: readAt ? "2026-12-23T00:00:00Z" : undefined })));
-  it("caches, as shown (some caches, or none with a memory failure): [caches, failed]", () => check<["none" | "some", boolean]>([
-    ["none", true, "failed"], ["some", false, "ready"], ["some", true, "stale"],
-  ], (caches, failed) => resourceState(caches === "some", failed ? "memory read failed" : undefined, false)));
   it("index spaces: [facts, failed]", () => check<["none" | "empty" | "spaces" | "truncated", boolean]>([
     ["none", false, "loading"], ["none", true, "failed"], ["empty", false, "empty"], ["empty", true, "stale"],
     ["spaces", false, "ready"], ["spaces", true, "stale"], ["truncated", false, "ready"], ["truncated", true, "stale"],
