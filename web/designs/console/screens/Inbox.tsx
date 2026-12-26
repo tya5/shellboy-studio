@@ -195,7 +195,7 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
           <ListDivider flush locale={locale} label={t("inbox.recipientYou")} count={countFact(pending.count)} />
           {readFailed(pending.error) ? <Notice tone="bad" actions={pending.canRetry ? <Button variant="retry"
             state={retryState(pending.loading || pending.moreBlocked === "busy", t("inbox.loadingQuestions"))} onClick={() => onIntent({ type: "retryHuman" })}>{t("action.retry")}</Button> : undefined}>
-            <span id={failureId}>{pending.loaded ? t("inbox.refreshFailed") : `${t("inbox.questionsFailed")}.`} {!pending.loaded && pending.error ? errorMessage(pending.error) : null}</span>
+            <span id={failureId}>{failureMessage(t("inbox.readQuestions"), pending.loaded)}{!pending.loaded && pending.error?.kind === "owner" && pending.error.code !== "internal" && pending.error.message.trim() ? ` ${errorMessage(pending.error)}` : null}</span>
           </Notice> : null}
           {visible.filter(p => p.recipient === "human").map(renderRow)}
           {pending.loading && !pending.loaded && !pending.error ? <LoadingRows rows={1} label={t("inbox.loadingQuestions")} /> : null}
@@ -238,7 +238,7 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
         ) : null}
         {handoff?.error ? <Notice tone="bad" actions={view.canRetryHandoff ? <Button variant="retry"
           state={retryState(handoff.reading, t("inbox.loadingQuestions"))} onClick={() => onIntent({ type: "retryHandoff" })}>{t("action.retry")}</Button> : undefined}>
-          <span id={handoffFailureId}>{t("inbox.refreshFailed")}</span>
+          <span id={handoffFailureId}>{failureMessage(t("inbox.readQuestions"), true)}</span>
         </Notice> : null}
       </div>
     </div>

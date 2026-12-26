@@ -43,7 +43,7 @@ it("does not confirm empty during unresolved or failed startup, and keeps publis
   expect(root.querySelector(".qlist [role=alert]")?.textContent).toContain(error.message);
   draw({ ...empty, human: { ...empty.human, error } });
   expect(root.querySelector(".empty-state-root")).not.toBeNull();
-  expect(root.querySelector(".qlist [role=alert]")?.textContent).toContain(t("inbox.refreshFailed"));
+  expect(root.querySelector(".qlist [role=alert]")?.textContent).toContain(t("section.namedStale", { subject: t("inbox.readQuestions") }));
 });
 
 it("renders human facts without a directory row, keeps a draft on refresh, and emits exact cancel and paging intents", () => {
@@ -163,7 +163,7 @@ it("names the connection or the list's failure, not the current action, on a wai
   const answer = () => button(failed, t("inbox.answerResume"))!;
   expect(answer().getAttribute("aria-disabled")).toBe("true");
   expect(failed.textContent).not.toContain(t("activity.actionPending"));
-  expect(failed.querySelector(`[id="${answer().getAttribute("aria-describedby")}"]`)?.textContent).toContain(t("inbox.refreshFailed"));
+  expect(failed.querySelector(`[id="${answer().getAttribute("aria-describedby")}"]`)?.textContent).toContain(t("section.namedStale", { subject: t("inbox.readQuestions") }));
   draw({ ...view, human: { ...humanPage([question]), connected: false } });
   expect(answer().getAttribute("aria-describedby")).toBe(CONNECTION_STATUS_ID);
   expect(failed.textContent).not.toContain(t("activity.actionPending"));
@@ -174,7 +174,7 @@ it("blocks Show more by the list's failure", () => {
   const root = draw({ ...empty, human: { ...humanPage([question], false), error, hasMore: true, moreBlocked: "failed" } });
   const more = button(root, t("inbox.more"))!;
   expect(more.getAttribute("aria-disabled")).toBe("true");
-  expect(root.querySelector(`[id="${more.getAttribute("aria-describedby")}"]`)?.textContent).toContain(t("inbox.refreshFailed"));
+  expect(root.querySelector(`[id="${more.getAttribute("aria-describedby")}"]`)?.textContent).toContain(t("section.namedStale", { subject: t("inbox.readQuestions") }));
 });
 
 // Decision bdb68b95: an edit refused at the drafts' bound leaves the box as it was, with the line on that card until an
@@ -340,15 +340,15 @@ it("shows a failed handed-off question read on that question, with Retry, and bl
   draw({ ...reading, exact: { id: far.id, item, unconfirmed: true, error } }, onIntent);
   expect(card().hasAttribute("aria-busy")).toBe(false);
   const failure = root.querySelector(".qdetail section.q ~ .notice, .qdetail section.q + *");
-  expect(failure?.textContent).toContain(t("inbox.refreshFailed"));
+  expect(failure?.textContent).toContain(t("section.namedStale", { subject: t("inbox.readQuestions") }));
   expect(answer().getAttribute("aria-disabled")).toBe("true");
-  expect(document.getElementById(answer().getAttribute("aria-describedby")!)?.textContent).toBe(t("inbox.refreshFailed"));
+  expect(document.getElementById(answer().getAttribute("aria-describedby")!)?.textContent).toBe(t("section.namedStale", { subject: t("inbox.readQuestions") }));
   act(() => button(failure!, t("action.retry"))!.click());
   expect(onIntent).toHaveBeenLastCalledWith({ type: "retryHandoff" });
   // Another question stays answerable.
   draw({ ...reading, exact: { id: far.id, item, unconfirmed: true, error }, local: { current: question.id } }, onIntent);
   expect(button(root, t("work.cancel"))!.getAttribute("aria-disabled")).toBeNull();
-  expect(root.textContent).not.toContain(t("inbox.refreshFailed"));
+  expect(root.textContent).not.toContain(t("section.namedStale", { subject: t("inbox.readQuestions") }));
 });
 
 it("keeps the same editor, draft and focus when the list takes over a handed-off question (Studio issue 602)", () => {

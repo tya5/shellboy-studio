@@ -103,7 +103,7 @@ it('reports a malformed owner form without falling back to a text reply', async 
   const host = document.createElement('div'); document.body.append(host);
   try {
     await act(async () => { render(<HeldInbox model={model} />, host); await settle(t, db); });
-    expect(host.querySelector('[role=alert]')?.textContent).toContain(model.t.value('inbox.questionsFailed'));
+    expect(host.querySelector('[role=alert]')?.textContent).toContain(model.t.value('section.namedFailure', { subject: model.t.value('inbox.readQuestions') }));
     expect(host.querySelector('form, textarea')).toBeNull();
     expect(t.calls('message.reply').find(call => (call.args as { message_id?: string }).message_id === question.message_id)).toBeUndefined();
   } finally { render(null, host); host.remove(); model.dispose(); data.stop(); }

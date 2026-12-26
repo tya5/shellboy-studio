@@ -308,7 +308,9 @@ export function Section({ spec, labelOnly, t, subject, clock, hiddenPagingStatus
   const continuationProps = { "data-section-slot": "continuation", onClick: more?.open,
     ...controlOf(pageBlock(more?.pending ? "busy" : more?.blocked, t("common.loadingRows")), connectionStatus) };
   // A continuation that failed reads again, so it is a Retry; it stays the same button in the same lane (Studio issue 624).
-  const continuation = more && (state === "ready" || state === "stale") ? <div data-section-slot="continuation-lane">{more.retry
+  const retryContinuation = failed && more?.retry;
+  const failureAction = retryContinuation ? <Button variant="retry" {...continuationProps}>{t("action.retry")}</Button> : retry;
+  const continuation = more && !retryContinuation && (state === "ready" || state === "stale") ? <div data-section-slot="continuation-lane">{more.retry
     ? <Button variant="retry" {...continuationProps}>{t("action.retry")}</Button>
     : <Button variant="list-action" {...continuationProps}>{more.hidden === "unknown" ? more.owner ? t("owners.moreNamed", { owner: more.owner }) : t("section.showMore") : showAll(more.hidden)}</Button>}</div> : undefined;
   const menu = useRowMenu(headingAction?.kind === "menu" ? { label: headingAction.label,
@@ -329,7 +331,7 @@ export function Section({ spec, labelOnly, t, subject, clock, hiddenPagingStatus
       <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count} locale={language} /></Heading></div><span class="section-action-lane" data-section-slot="action-lane">{action}</span></div>}
     <div data-section-body="" data-reserved-control={list?.some(row => row.control) || undefined}>
       {pagingAnnouncement && <p class="section-status section-status-hidden" role="status" data-section-slot="status">{more.pending ? t(stateLabel.loading) : null}</p>}
-      {status && (failed ? <Notice tone="bad" actions={retry}><span data-section-slot="status">{spec.failureSubject ? t(state === "stale" ? "section.namedStale" : "section.namedFailure", { subject: spec.failureSubject }) : status}</span></Notice> : statusLine)}
+      {status && (failed ? <Notice tone="bad" actions={failureAction}><span data-section-slot="status">{spec.failureSubject ? t(state === "stale" ? "section.namedStale" : "section.namedFailure", { subject: spec.failureSubject }) : status}</span></Notice> : statusLine)}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
       {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock, connectionStatus)} sectionFamily="list" />)}
       {values?.map(row => row.family === "list" ? null : <dl key={row.id} class="section-value-row" data-row-family={row.family} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>

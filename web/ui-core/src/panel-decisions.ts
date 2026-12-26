@@ -39,7 +39,7 @@ export interface ThreadChildren {
   readonly coverageReason?: ChildCoverage;
   readonly action?: ChildAction;
   /** The page's continuation: More, or Retry after a failed read. It stays in place, blocked, while the connection is lost (#603). */
-  readonly continuation?: { readonly retry: boolean; readonly blocked: boolean };
+  readonly continuation?: { readonly retry: boolean; readonly blocked: boolean; readonly pending?: boolean };
 }
 
 /**
@@ -60,8 +60,9 @@ export function threadChildren({ threadId, summary, page, connected }: ThreadChi
     // Loading only before the first accepted cut; a More in flight keeps the accepted cut's coverage (design §0).
     : known === undefined || !page || page.firstLoading ? "common.loading" : "panel.partial";
   const offline = action === "offline" && !!page && (readFailed(page.error) || (page.loaded && page.nextCursor !== undefined));
-  const continuation = action === "more" || action === "retry" || offline
-    ? { retry: action === "retry" || (offline && readFailed(page.error)), blocked: offline } : undefined;
+  const retry = action === "retry" || ((offline || action === "busy") && readFailed(page?.error));
+  const continuation = action === "more" || retry || offline
+    ? { retry, blocked: offline, ...(retry && (action === "busy" || page?.actionBusy) && { pending: true }) } : undefined;
   const more = continuation !== undefined;
   const state: SubjectState = (coverageReason === "common.loading" || coverageReason === "panel.partial") && !rows.length && !more ? "loading"
     : coverageReason === "common.notReadable" || coverageReason === "sidebar.childReadFailed" ? rows.length || more ? "stale" : coverageReason === "common.notReadable" ? "unavailable" : "failed"

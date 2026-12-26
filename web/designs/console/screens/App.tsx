@@ -119,11 +119,12 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
       if (current.kind === "pending" && current.token === token) claim.value = { kind: "accepted", target: accepted?.[0] };
     });
   };
+  const failureId = `thread-tree-failure-${encodeURIComponent(node.occurrence)}`;
   const group = node.expanded ? <div role="group" aria-label={presentation?.summary.title} aria-busy={node.busy || undefined}>
     {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} present={present} scope={scope} instance={instance} requestPage={requestPage} node={child} renderRow={renderRow} labels={labels} />)}
     {placeholderRows ? <ThreadItemLoadingRows rows={placeholderRows} /> : null}
-    {readFailed(node.page?.error) ? <div class="sidebar-child-failure"><Notice tone="bad" actions={<Button variant="retry" role="treeitem" aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={node.children.length + 1} tabIndex={-1} buttonRef={opener}
-      state={action === "offline" ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : continuationState} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); revoke(); }} onClick={continuePage}>{labels.retry}</Button>}>{labels.failure}</Notice></div>
+    {readFailed(node.page?.error) ? <div class="sidebar-child-failure" role="presentation"><Notice tone="bad" treeAction actions={<Button variant="retry" aria-describedby={failureId} role="treeitem" aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={node.children.length + 1} tabIndex={-1} buttonRef={opener}
+      state={action === "offline" ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : continuationState} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); revoke(); }} onClick={continuePage}>{labels.retry}</Button>}><span id={failureId}>{labels.failure}</span></Notice></div>
     : <>{action === "offline" ? <ThreadItemGroupStatus>{labels.offline}</ThreadItemGroupStatus> : null}
       {node.footer || handoff.kind !== "idle" || focused ? <ThreadItemContinuation key="continuation" retry={retrying} id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`}
         buttonRef={opener} aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={node.children.length + 1} tabIndex={-1}

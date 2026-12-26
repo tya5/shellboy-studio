@@ -40,3 +40,7 @@ A resolved branch Check can use the existing success Notice in the Branches page
 Opening or discarding that result dismisses only the Notice. Any unsent follow-up remains in its own Send row, where it can be explicitly discarded.
 
 A failed read or operation uses the same bad Notice in the owning column. Retry follows its message; when wrapped, the first icon or text aligns with the message with the ordinary visual gap and equal top and bottom padding. The same alignment applies to the warning tone. Keep the full touch target. An operation refusal does not acquire a read Retry.
+
+For a tree continuation, use `treeAction` to announce the message without placing the actionable treeitem inside an alert. Keep the intervening wrappers presentational.
+
+`shared/notice-actions.css` composes the Notice with Button’s Retry and standalone text treatments; boxed decision buttons retain their own style and layout.
