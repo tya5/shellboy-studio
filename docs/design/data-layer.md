@@ -196,9 +196,8 @@ it (Studio issue 603). What a screen shows reads the record. Whether an action m
 run now reads the connection, so a control keeps its place and only the
 connection blocks it. Readers that are not `PageRun`s follow the same events: the
 Thread's usage keeps its value over a loss and over a new instance of the same
-directory until that instance answers, and drops it on a move. The instruction
-layers ask once on every return. The message bodies already read for Work rows
-stay over a loss; a move drops them.
+directory until that instance answers, and drops it on a move. The message bodies
+already read for Work rows stay over a loss; a move drops them.
 
 Large Threads (`LargeThreadReview`, Studio #670) reads its list on a kept
 `PageRun`. Its rows, sizes and selection stay over a loss and a new instance;
@@ -212,6 +211,17 @@ the press, `confirmed`: the shown cut is the current instance's and Core
 management is live. While it is false their controls keep their place and focus
 and are blocked, an open review closes, and a Measure all walk ended by a loss is
 started again only by the person.
+
+The instruction layers (`InstructionLayers`, Studio #678) read one scope (a
+Thread, or none for Core and Project) on one `ReadLifecycle`, as Settings does.
+The checked walk of every page is one read, accepted only as a whole. Its layers
+stay over a loss, a new instance and a refused read, unconfirmed; another data
+directory drops them, its open sheet and the text typed there, before anything
+is asked. Another scope starts on its own first read. A toggle, add, edit or
+remove asks `confirmed` (the live instance has read the cut, no refusal after it)
+in the owner and again at send, and goes to the instance that read it. While it
+is false the controls keep their place, held, and an open removal ends. A
+changed write is done only when a walk started after its receipt is accepted.
 
 ```ts
 const ownerContext = Object.freeze({ endpoint: defaultBridgeUrl() });

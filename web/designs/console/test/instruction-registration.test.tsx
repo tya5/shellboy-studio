@@ -29,7 +29,7 @@ async function mount() {
     if (expected === undefined) f.t.okRaw(call.id, { outcome: 'changed' });
     else f.t.ownerError(call.id, 'operation_conflict', conflict, { reason: 'expected_registration_changed', request_may_have_been_applied: false, current: 'R2' });
   };
-  return { ...f, host, tr, button, row, core, accepted: () => f.model.instructionLayers.rows('i1')![0]!, dispose() { act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); } };
+  return { ...f, host, tr, button, row, core, accepted: () => f.model.instructionLayers.rows.peek()![0]!, dispose() { act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); } };
 }
 
 it.each(['toggle', 'edit', 'remove'] as const)('sends the accepted registration on a %s and shows Core\'s refusal in the row, leaving it unchanged', async kind => {
@@ -47,7 +47,7 @@ it.each(['toggle', 'edit', 'remove'] as const)('sends the accepted registration 
       act(() => { field.value = 'Edited policy'; field.dispatchEvent(new Event('input', { bubbles: true })); });
       act(() => { host.ownerDocument.querySelector('dialog form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
     } else {
-      act(() => { m.model.instructionLayers.submit({ kind: 'remove', row: m.accepted() }, 'i1'); });
+      act(() => { m.model.instructionLayers.submit({ kind: 'remove', row: m.accepted() }); });
     }
     const call = m.t.calls(command).at(-1)!;
     expect(call.args).toMatchObject({ id: 'policy', owner: 'user', registration_id: 'R1' });

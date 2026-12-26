@@ -47,7 +47,7 @@ function Paging({ blocked }: { blocked: boolean }) {
 }
 function Instructions({ blocked }: { blocked: boolean }) {
   const props = { model, instance: 'fixture', rows: [{ id: 'review', source: { kind: 'text', text: 'Prefer reviewed migrations' }, enabled: true, applied: true, readOnly: false }],
-    write: { kind: blocked ? 'writing' : 'done' }, submit: () => false };
+    write: { kind: blocked ? 'writing' : 'done' }, confirmed: true, directory: 0, submit: () => false };
   return <InstructionList {...props as unknown as Props<typeof InstructionList>} />;
 }
 function Embeddings({ blocker }: { blocker?: 'model' | 'unsupported' }) {

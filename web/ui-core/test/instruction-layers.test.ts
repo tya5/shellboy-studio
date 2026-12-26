@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { flush } from '../../data/test/harness';
 import { RetainedBudget } from '../../data/src/retained-budget';
-import { readLayerPage, type InstructionLayer, type LayerWrite, type OpError } from '../../data/src';
-import { InstructionLayers, initialInstructionState, resolveInstruction, transitionInstructionLayers } from '../src/instruction-layers';
+import { layerIdentity, readLayerPage, type DispatchHooks, type InstructionLayer, type LayerWrite, type OpError, type PageTransport } from '../../data/src';
+import { InstructionLayers, resolveInstruction } from '../src/instruction-layers';
 
 it('publishes in Core order with exact scoped status, not an invented Off for an older owner', () => {
   const global = { id: 'b', owner: 'user', scope: 'global', thread_id: null, read_only: false, enabled: true, applied: false, source: { kind: 'text', text: 'Global' } };
@@ -13,91 +13,128 @@ it('publishes in Core order with exact scoped status, not an invented Off for an
   expect(readLayerPage({ items: [project] }, 'other')).toBeUndefined();
 });
 
-const row: InstructionLayer = { id: 'lead', owner: 'user', thread: 't', registration: 'original', source: { kind: 'text', text: 'Lead' }, readOnly: false, launch: false, enabled: true, applied: true };
-const demand = { instance: 'owner', thread: 't', hint: 1, connection: 0 };
-const accepted = { rows: [{ ...row, enabled: false }] };
-const refusal: OpError = { kind: 'invalid_response', message: 'Core refused' };
-const step = transitionInstructionLayers;
-const initial = () => {
-  const first = step(initialInstructionState, { type: 'demand', demand });
-  const { state } = step(first.state, { type: 'publication', read: first.read!, result: { rows: [row] } });
-  return step(state, { type: 'submit', target: 'lead' }).state;
-};
+const row: InstructionLayer = { id: 'lead', owner: 'user', registration: 'original', source: { kind: 'text', text: 'Lead' }, readOnly: false, launch: false, enabled: true, applied: true };
+const lead = layerIdentity(row);
+const refusal: OpError = { kind: 'owner', code: 'io_failed', message: 'Core refused' };
+const toggle = (enabled = false): LayerWrite => ({ kind: 'toggle', row, enabled });
 
-it('starts a read on changed and accepts only the walk covering the latest demand', () => {
-  const beforeReceipt = step(initial(), { type: 'demand', demand: { ...demand, hint: 2 } });
-  const changed = step(beforeReceipt.state, { type: 'receipt', result: 'changed' });
-  expect(changed.read?.demand).toEqual({ ...demand, hint: 2 });
-  const stale = step(changed.state, { type: 'publication', read: beforeReceipt.read!, result: { rows: [row] } });
-  expect(stale.state).toBe(changed.state);
-  const hint = step(stale.state, { type: 'demand', demand: { ...demand, hint: 3 } });
-  expect(hint.read?.demand.hint).toBe(3);
-  const revision = step(hint.state, { type: 'demand', demand: { ...demand, hint: 3, revision: 1 } });
-  expect(revision.read?.demand.revision).toBe(1);
-  for (const read of [changed.read!, hint.read!]) {
-    expect(step(revision.state, { type: 'publication', read, result: accepted }).state).toBe(revision.state);
-  }
-  expect(revision.state.publication).toEqual({ hint: 1, connection: 0, rows: [row] });
-  const current = step(revision.state, { type: 'publication', read: revision.read!, result: accepted });
-  expect(current.state.publication).toEqual({ hint: 3, revision: 1, connection: 0, ...accepted });
-  expect(current.state.write).toEqual({ kind: 'done' });
-  expect(step(revision.state, { type: 'publication', read: revision.read!, result: { error: refusal } }).state.write)
-    .toEqual({ kind: 'unavailable', target: 'lead' });
+/** The layers over a fake store: the test answers every walk and write, and fires the store's owner lifecycle. */
+function layers() {
+  const reads: { instance?: string; shown?: readonly InstructionLayer[]; resolve(outcome: unknown): void }[] = [];
+  const writes: { change: LayerWrite; hooks: DispatchHooks; resolve(outcome: unknown): void }[] = [];
+  let notify: (event: PageTransport) => void = () => {};
+  const live = { instance: 'i1' };
+  const ops = {
+    threadContext: (thread: string) => ({ threadId: thread }),
+    instructionLayers: (_: unknown, __: unknown, read: { selectedInstance?: string }) => new Promise(resolve => { reads.push({ instance: read.selectedInstance, shown: owner.rows.peek(), resolve }); }),
+    writeInstruction: (change: LayerWrite, hooks: DispatchHooks) => new Promise(resolve => { writes.push({ change, hooks, resolve }); }),
+  } as unknown as ConstructorParameters<typeof InstructionLayers>[0];
+  const owner = new InstructionLayers(ops, new RetainedBudget(), { observePageTransport: next => { notify = next; return () => {}; }, readable: () => true, instance: () => live.instance });
+  const answer = async (outcome: unknown) => { reads.shift()!.resolve(outcome); await flush(); };
+  const shown = (rows: readonly InstructionLayer[] = [row]) => answer({ ok: true, value: { rows, next: undefined } });
+  const owned = async (event: PageTransport) => { notify(event); await flush(); };
+  const facts = () => [owner.rows.peek(), owner.confirmed.peek()];
+  return { owner, reads, writes, live, answer, shown, owned, facts };
+}
+
+it('keeps the layers over a loss and a new instance, writes nothing until the new instance has read them, and writes there (#678)', async () => {
+  const l = layers();
+  l.owner.observe({ hint: 1 });
+  await l.shown();
+  expect(l.facts()).toEqual([[row], true]);
+  await l.owned('unavailable');
+  expect(l.facts()).toEqual([[row], false]);
+  expect(l.owner.submit(toggle())).toBe(false);
+  l.live.instance = 'i2';
+  await l.owned('owner-replaced');
+  expect(l.reads.map(read => read.instance)).toEqual(['i2']);
+  expect(l.facts()).toEqual([[row], false]);
+  expect(l.owner.submit(toggle())).toBe(false);
+  await l.shown([{ ...row, applied: false }]);
+  expect(l.facts()).toEqual([[{ ...row, applied: false }], true]);
+  expect(l.owner.submit(toggle())).toBe(true);
+  expect(l.writes.map(write => write.hooks.selectedInstance)).toEqual(['i2']);
 });
 
-it('unchanged and refused receipts schedule no reads and do not replace the accepted rows', () => {
-  const writing = initial();
-  const unchanged = step(writing, { type: 'receipt', result: 'unchanged' });
-  expect(unchanged.read).toBeUndefined();
-  expect(unchanged.state.publication).toBe(writing.publication);
-  expect(unchanged.state.write).toEqual({ kind: 'done' });
-  const refused = step(writing, { type: 'receipt', result: refusal });
-  expect(refused.read).toBeUndefined();
-  expect(refused.state.publication).toBe(writing.publication);
-  expect(refused.state.write).toEqual({ kind: 'failed', target: 'lead', error: refusal });
+it('keeps the layers of a refused read with its failure, writes nothing, and reads again only on Retry (#678)', async () => {
+  const l = layers();
+  l.owner.observe({ hint: 1 });
+  await l.shown();
+  l.owner.observe({ hint: 2 });
+  await l.answer({ ok: false, error: refusal });
+  expect([...l.facts(), l.owner.error.peek()]).toEqual([[row], false, refusal]);
+  expect(l.owner.submit(toggle())).toBe(false);
+  await l.owned('returned');
+  expect(l.reads).toHaveLength(0);
+  l.owner.retry();
+  await l.shown();
+  expect([...l.facts(), l.owner.error.peek()]).toEqual([[row], true, undefined]);
+});
+
+it('drops the layers and ends the write and the sheets of another data directory before anything is asked (#678)', async () => {
+  const l = layers();
+  l.owner.observe({ hint: 1 });
+  await l.shown();
+  expect(l.owner.submit(toggle())).toBe(true);
+  const directory = l.owner.directory.peek();
+  await l.owned('owner-moved');
+  expect(l.reads.map(read => read.shown)).toEqual([undefined]);
+  expect([l.owner.directory.peek() !== directory, l.owner.write.peek()]).toEqual([true, { kind: 'done' }]);
+  l.writes[0]!.resolve({ ok: true, value: { outcome: 'changed' } });
+  await flush();
+  expect([l.reads, l.owner.write.peek()]).toMatchObject([[{}], { kind: 'done' }]);
+});
+
+it('settles a changed write only by a walk started after it, while the shown rows still take writes (#532, #678)', async () => {
+  const l = layers();
+  l.owner.observe({ hint: 1 });
+  await l.shown();
+  l.owner.observe({ hint: 2 });
+  expect(l.owner.submit(toggle())).toBe(true);
+  expect(l.owner.submit(toggle(true))).toBe(false);
+  const before = l.reads.shift()!;
+  l.writes[0]!.resolve({ ok: true, value: { outcome: 'changed' } });
+  await flush();
+  expect([l.owner.write.peek(), l.reads]).toMatchObject([{ kind: 'awaiting', target: lead }, [{}]]);
+  before.resolve({ ok: true, value: { rows: [row], next: undefined } });
+  await flush();
+  expect(l.owner.write.peek()).toEqual({ kind: 'awaiting', target: lead });
+  await l.shown([{ ...row, enabled: false }]);
+  expect([l.owner.write.peek(), l.owner.rows.peek()]).toEqual([{ kind: 'done' }, [{ ...row, enabled: false }]]);
+  expect(l.owner.submit({ kind: 'remove', row: { ...row, registration: 'replacement' } })).toBe(false);
+  expect(l.owner.submit(toggle(true))).toBe(true);
+  l.writes[1]!.resolve({ ok: true, value: { outcome: 'changed' } });
+  await flush();
+  await l.answer({ ok: false, error: refusal });
+  expect(l.owner.write.peek()).toEqual({ kind: 'unavailable', target: lead });
+});
+
+it('unchanged and refused receipts read nothing and leave the accepted rows', async () => {
+  const l = layers();
+  l.owner.observe({ hint: 1 });
+  await l.shown();
+  for (const [outcome, write] of [[{ ok: true, value: { outcome: 'unchanged' } }, { kind: 'done' }], [{ ok: false, error: refusal }, { kind: 'failed', target: lead, error: refusal }]] as const) {
+    expect(l.owner.submit(toggle())).toBe(true);
+    l.writes.at(-1)!.resolve(outcome);
+    await flush();
+    expect([l.reads, l.owner.write.peek(), l.facts()]).toEqual([[], write, [[row], true]]);
+  }
+});
+
+it('starts another Thread on its own first read, and reads the same scope again on the next look (#678)', async () => {
+  const l = layers();
+  l.owner.observe({ thread: 'a', hint: 1 });
+  await l.shown();
+  l.owner.observe();
+  l.owner.observe({ thread: 'a', hint: 1 });
+  expect([l.reads.map(read => read.shown), l.owner.rows.peek()]).toEqual([[[row]], [row]]);
+  await l.shown();
+  l.owner.observe({ thread: 'b', hint: 1 });
+  expect([l.reads.map(read => read.shown), l.owner.rows.peek()]).toEqual([[undefined], undefined]);
 });
 
 it('resolves a new publication by identity and registration, not object identity', () => {
-  expect(resolveInstruction(accepted.rows, row)).toBe(accepted.rows[0]);
+  const accepted = [{ ...row, enabled: false }];
+  expect(resolveInstruction(accepted, row)).toBe(accepted[0]);
   expect(resolveInstruction([{ ...row, registration: 'replacement' }], row)).toBeUndefined();
-});
-
-it('writes against the last accepted rows while a hint re-read is held; a missing row or a failed read still refuses (#532)', async () => {
-  const reads: ((outcome: unknown) => void)[] = [];
-  const writes: LayerWrite[] = [];
-  const ops = {
-    threadContext: (thread: string) => ({ threadId: thread }),
-    instructionLayers: () => new Promise(resolve => { reads.push(resolve); }),
-    writeInstruction: (change: LayerWrite) => { writes.push(change); return new Promise(() => {}); },
-  } as unknown as ConstructorParameters<typeof InstructionLayers>[0];
-  const layers = new InstructionLayers(ops, new RetainedBudget());
-  const global: InstructionLayer = { ...row, thread: undefined };
-  const settle = async (outcome: unknown) => { reads.shift()!(outcome); await flush(); };
-  layers.observe({ instance: 'owner', hint: 1, connection: 0 });
-  await settle({ ok: true, value: { rows: [global], next: undefined } });
-  expect(layers.publication.peek()).toMatchObject({ rows: [global] });
-  layers.observe({ instance: 'owner', hint: 2, connection: 0 });
-  expect(reads).toHaveLength(1);
-  expect(layers.submit({ kind: 'toggle', row: global, enabled: false }, 'owner')).toBe(true);
-  expect(writes).toHaveLength(1);
-  await settle({ ok: true, value: { rows: [], next: undefined } });
-  expect(layers.submit({ kind: 'remove', row: global }, 'owner')).toBe(false);
-  layers.observe({ instance: 'owner', hint: 3, connection: 0 });
-  await settle({ ok: false, error: refusal });
-  expect(layers.publication.peek()).toMatchObject({ error: refusal });
-  expect(layers.submit({ kind: 'remove', row: global }, 'owner')).toBe(false);
-  expect(writes).toHaveLength(1);
-});
-
-it('asks once on every return, also to the same instance, and keeps the rows while it reads; Retry reads a failed walk again (Studio issue 603)', () => {
-  const read = step(initialInstructionState, { type: 'demand', demand });
-  const shown = step(read.state, { type: 'publication', read: read.read!, result: accepted }).state;
-  expect(step(shown, { type: 'demand', demand }).read).toBeUndefined();
-  const returned = step(shown, { type: 'demand', demand: { ...demand, connection: 1 } });
-  expect(returned.read?.demand.connection).toBe(1);
-  expect(returned.state.publication).toBe(shown.publication);
-  const failed = step(returned.state, { type: 'publication', read: returned.read!, result: { error: refusal } }).state;
-  expect(step(returned.state, { type: 'retry' }).read).toBeUndefined();
-  expect(step(failed, { type: 'retry' }).read?.demand).toEqual({ ...demand, connection: 1 });
-  expect(step(initialInstructionState, { type: 'retry' }).read).toBeUndefined();
 });
