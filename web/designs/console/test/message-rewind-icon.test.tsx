@@ -13,7 +13,7 @@ const name = t("branches.fromHere");
 function mount() {
   const host = document.createElement("div");
   document.body.append(host);
-  act(() => render(<OverlayHost><SavedMessageView t={t} phone={false} threadId="lead" nodeId="n1"
+  act(() => render(<OverlayHost><SavedMessageView t={t} threadId="lead" nodeId="n1"
     bot={false} who="Lead" text="Saved answer" copyMessage={t("convo.copyMessage")}
     copyLabel={t("code.copy")} copiedLabel={t("code.copied")} /></OverlayHost>, host));
   return host;

@@ -104,11 +104,11 @@ export function ConversationHistoryView({ t, history }: { t: AppModel["t"]["valu
   }
 }
 
-export function SavedMessageView({ t, phone, threadId, nodeId, mark, ...message }: Omit<ComponentProps<typeof Message>, "actions" | "actionMenu"> & {
-  t: AppModel["t"]["value"]; phone: boolean; threadId: string | undefined; nodeId: string; mark?: ComponentChildren;
+/** Branch or Rewind is one icon action beside Copy at every width (Studio issue 675). */
+export function SavedMessageView({ t, threadId, nodeId, mark, ...message }: Omit<ComponentProps<typeof Message>, "actions"> & {
+  t: AppModel["t"]["value"]; threadId: string | undefined; nodeId: string; mark?: ComponentChildren;
 }) {
   const point = threadId === undefined ? undefined : formatRoute({ view: "branches", threadId, nodeId });
   return <Message {...message}
-    actionMenu={phone && point ? { label: t("convo.messageMenu"), entries: [{ key: "branch-rewind", icon: "branch.rewindFromMessage", label: t("branches.fromHere"), href: point }] } : undefined}
-    actions={mark || (!phone && point) ? <>{mark}{!phone && point ? <Tooltip className="message-rewind" label={t("branches.fromHere")}><Button variant="ghost" icon href={point} label={t("branches.fromHere")}><Icon role="branch.rewindFromMessage" size="small" /></Button></Tooltip> : null}</> : undefined} />;
+    actions={mark || point ? <>{mark}{point ? <Tooltip className="message-rewind" label={t("branches.fromHere")}><Button variant="ghost" icon href={point} label={t("branches.fromHere")}><Icon role="branch.rewindFromMessage" size="small" /></Button></Tooltip> : null}</> : undefined} />;
 }

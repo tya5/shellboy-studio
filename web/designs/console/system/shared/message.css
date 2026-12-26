@@ -1,12 +1,20 @@
-.msg-acts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-8);min-height:var(--size-icon)}
+.msg-acts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-8);min-height:var(--size-icon);--msg-act-box:var(--size-control);--msg-act-pull:min(var(--space-8),(var(--msg-act-box) - var(--size-icon-small)) / 2)}
+/* The first glyph stands on the text's left edge (Studio issues 648, 675). Each icon box keeps its size: the row reaches back
+   only into the gap before the text column, and the glyph sits that far from the box's leading edge (1px is the button border). */
+.msg-acts .btn-icon{justify-content:flex-start;padding-inline-start:calc(var(--msg-act-pull) - 1px)}
+.msg-acts > :first-child .btn-icon{margin-inline-start:calc(-1 * var(--msg-act-pull))}
+/* A mark between boxes takes the same trailing space as a box, so the glyphs keep one rhythm. */
+.msg-acts .bmark{padding-inline-end:calc(var(--msg-act-box) - var(--size-icon-small) - 2 * var(--msg-act-pull))}
 .msg-acts[aria-hidden=true]{min-height:var(--size-control)}
 /* Keep the copy action keyboard reachable even when it is not painted. */
 .msg-acts .message-copy,.msg-acts .message-rewind{opacity:0;pointer-events:none}
 .msg:hover .msg-acts .message-copy,.msg:focus-within .msg-acts .message-copy,.msg:hover .msg-acts .message-rewind,.msg:focus-within .msg-acts .message-rewind{opacity:1;pointer-events:auto}
 @container app (max-width:899px){
+  .msg-acts{--msg-act-box:var(--size-touch)}
   .msg-acts .message-copy,.msg-acts .message-rewind{opacity:1;pointer-events:auto}
 }
 @media (any-pointer:coarse){
+  .msg-acts{--msg-act-box:var(--size-touch)}
   .msg-acts[aria-hidden=true]{min-height:var(--size-touch)}
   .msg-acts .message-copy,.msg-acts .message-rewind{opacity:1;pointer-events:auto}
   .msg-acts .message-copy .btn,.msg-acts .message-rewind .btn{min-width:var(--size-touch);min-height:var(--size-touch)}
