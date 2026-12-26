@@ -462,3 +462,75 @@ it("keeps the committed ask when an overlapping enrolled refresh fails", async (
     expect(owner.reads()).toBe(reads + 1);
   } finally { await owner.close(); }
 });
+
+
+it("holds focus and the caret across a same-grant restart, then restores the local question when the enrolled one closes", async () => {
+  const endpoint = "https://remote.example";
+  const question = { thread_id: "same-thread", message_id: "q", excerpt: "Enrolled question", text_answer: true };
+  const localQuestion = { id: "q", threadId: "same-thread", question: "Local question", askedAt: undefined, recipient: "human", sender: undefined };
+  const page = (instance: string, items: unknown[], grant = "a") => ({ owner: endpoint, state: "ready", result: {
+    grant: grant.repeat(64), instance, epoch: `${instance}.1`, items, next_cursor: null } });
+  const next = page("first", [question]);
+  let reads = 0, finish: ((value: unknown) => void) | undefined;
+  const request = watchBaseline(endpoint, async (path, _args, signal) => {
+    if (path === "questions") {
+      reads++;
+      return finish === undefined && reads === 1 ? next : new Promise(resolve => { finish = resolve; });
+    }
+    return new Promise(resolve => signal?.addEventListener("abort", () => resolve(undefined), { once: true }));
+  });
+  const owners = new OwnerSwitch(new RetainedBudget(), request, new WatchClock());
+  owners.follow(endpoint);
+  const remote = owners.remote.peek()!;
+  const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
+    () => owners.enableAwaiting(remote), owners.request, () => {}, () => "nonce");
+  const t = translator("en"), host = document.body.appendChild(document.createElement("div"));
+  const current = () => [...host.querySelectorAll('.qitem[aria-current="true"]')].map(el => el.textContent);
+  const detail = () => host.querySelector(".qdetail");
+  const buttons = () => [...host.querySelectorAll("button")];
+  const row = () => buttons().find(b => b.textContent?.endsWith(question.excerpt));
+  const pick = async () => {
+    const shown = domPublication(host, () => !!row());
+    try { await shown.promise; await act(async () => { row()!.click(); }); } finally { shown.dispose(); }
+  };
+  const refresh = () => buttons().find(b => buttonAccessibleName(b) === "Refresh")!;
+  try {
+    await act(async () => { render(<EnrolledInboxFixture answers={answers} owners={owners} t={t} />, host); });
+    expect(host.querySelector(".qlist")?.textContent).toContain(t("inbox.emptyTitle"));
+    await act(async () => { render(<EnrolledInboxFixture answers={answers} owners={owners} t={t} localQuestion={localQuestion} />, host); });
+    expect(detail()?.textContent).toContain(localQuestion.question);
+    await act(async () => { buttons().find(b => buttonAccessibleName(b) === "Inbox on remote.example")!.click(); });
+    await signalArrival(() => answers.state.value?.header?.instance === "first" ? true : undefined).promise;
+    await pick();
+    expect(current()).toEqual([expect.stringContaining(question.excerpt)]);
+    const editor = detail()!.querySelector("textarea")!;
+    await act(async () => {
+      editor.focus(); editor.value = "partial answer";
+      editor.dispatchEvent(new Event("input", { bubbles: true })); editor.setSelectionRange(4, 4);
+      refresh().click();
+    });
+    expect(refresh().getAttribute("aria-disabled")).toBe("true");
+    await act(async () => { refresh().click(); });
+    expect(reads).toBe(2);
+    expect(detail()?.textContent).toContain(question.excerpt);
+    expect(detail()?.querySelector("textarea")).toBe(editor);
+    const restarted = signalArrival(() => answers.state.value?.header?.instance === "restart" ? true : undefined);
+    await act(async () => { finish!(page("restart", [question])); await restarted.promise; });
+    expect(detail()?.querySelector("textarea")).toBe(editor);
+    expect(document.activeElement).toBe(editor);
+    expect([editor.value, editor.selectionStart, editor.selectionEnd]).toEqual(["partial answer", 4, 4]);
+    await act(async () => { refresh().click(); });
+    const closed = signalArrival(() => answers.state.value?.header?.instance === "closed" ? true : undefined);
+    await act(async () => { finish!(page("closed", [])); await closed.promise; });
+    expect(detail()?.textContent).toContain(localQuestion.question);
+    expect(current()).toEqual([expect.stringContaining(localQuestion.question)]);
+    await act(async () => { refresh().click(); });
+    const changed = signalArrival(() => answers.state.value?.header?.grant === "b".repeat(64) ? true : undefined);
+    await act(async () => { finish!(page("new-grant", [question], "b")); await changed.promise; });
+    await pick();
+    expect(detail()?.querySelector("textarea")?.value).toBe("");
+  } finally {
+    await act(async () => { render(null, host); });
+    host.remove(); owners.session.peek()?.data.retireReadOwner();
+  }
+});

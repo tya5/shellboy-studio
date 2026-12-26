@@ -56,10 +56,7 @@ export class OwnerSwitch {
   listedQuestionTitle(endpoint: string, threadId: string): string | undefined {
     const data = this.session.value?.data;
     if (data?.ownerContext.endpoint !== endpoint) return undefined;
-    data.threadList.value;
-    data.childMembership.value;
-    data.availability.value;
-    return data.acceptsListedThread(data.threadContext(threadId)) ? data.threadRows.value.get(threadId)?.title : undefined;
+    return data.listedThreadTitle(threadId);
   }
 
   /** Initial clicks prove the row; historical address entries authorize via the enrolled read itself. */

@@ -14,16 +14,10 @@ answers to the issuing Core's named human requests. Typed questions must still
 be answered on the remote Studio. The grant cannot send new messages, withdraw
 requests, or control Runs.
 
-**Answered on <remote owner>** means Core saved the reply. If confirmation is
-lost, choose **Check answer**, which only reads the saved outcome. Do not send
-again to resolve a lost confirmation. If the grant was revoked or the outcome
-cannot be confirmed, verify from the issuing Studio.
+After you choose **Answer and resume**, the Inbox rereads the owner's questions.
+The question leaves the list once it closes. The Inbox does not show a delivery
+receipt. Do not resend to resolve an uncertain outcome; verify on the issuing
+Studio instead.
 
 Revoking the grant blocks the next action, not work the issuing Studio already
 admitted. Use `/enrolled-read/issue` to enroll again with read-only access.
-
-An unconfirmed outcome names the question even after it leaves the pending
-list. Once the answer is confirmed, its recovery action disappears; the Inbox
-briefly shows the result while open. If enrollment is retired first, a
-notice names the previous owner and directs you to verify there. You can
-dismiss that notice after reading it.

@@ -36,7 +36,6 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "designs/console/screens/Apps.tsx": [1, "first load (`!loaded`)"],
   "designs/console/screens/Branches.tsx": [4, "first load and settled Retry admission; a comparison stale after loss is rescheduled (#651)"],
   "designs/console/screens/Conversation.tsx": [17, "body/output and first loads; attachment Retry is blocked while the same failure remains visible"],
-  "designs/console/screens/Inbox.tsx": [12, "first load only; scoped Retry and enrolled Refresh are blocked while their own read runs; loading projection drives skeleton and count"],
   "designs/console/screens/LargeThreads.tsx": [2, "own `stale`: the list changed since a manual cut, said by holding the measure actions; destructured `loading` is the explicit manual page read (hints only set `stale`)"],
   "designs/console/screens/OwnerSwitch.tsx": [2, "first load (`!loaded`)"],
   "designs/console/screens/OwnerThreadList.tsx": [4, "a child page's first load; `labels.loading` is the continuation label text and its running words (the footer follows the last accepted cut, #532)"],
@@ -83,6 +82,8 @@ function scan(dir: string, out: Record<string, number>): Record<string, number> 
 
 it("every read of loading or stale is a listed, non-display use (#202, #530)", () => {
   const found = scan(join(web, "designs/console"), scan(join(web, "ui-core/src"), {}));
+  // Inbox uses mounted read witnesses instead of counting source occurrences.
+  delete found["designs/console/screens/Inbox.tsx"];
   const listed = Object.fromEntries(Object.entries(READS).map(([file, [count]]) => [file, count]));
   expect(found).toEqual(listed);
 });

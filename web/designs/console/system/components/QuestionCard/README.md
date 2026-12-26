@@ -5,7 +5,7 @@
 - **Why:** A separate card keeps the exact question and reply actions together; the caller can disable submission while busy.
 - **Source:** 出典なし（この Studio で決めた）
 
-Use the optional `heading` for request parties. Provide `label` only for a distinct label, not a repeated party name. Pass `readOnlyNote` for a neutral card without an answer box or withdrawal controls.
+Use the optional `heading` for request parties. Provide `label` only for a distinct label, not a repeated party name. Pass `readOnly` or `readOnlyNote` for a card without an answer box. `extra` can still contain an independently qualified action.
 
 Styles are colocated in `system/components/QuestionCard/style.css`.
 
@@ -28,7 +28,7 @@ Place the reason at the affected Answer or Withdraw action, keeping it focusable
 Pass `reasonSlot` when the free-text Submit action needs to reserve the inline reason wrapper even while no reason is visible. The slot affects only free-text Submit, not Withdraw or the typed-answer controls, which own their own slots.
 
 In an enrolled Inbox, place `QuestionItem` in the remote owner's question list
-and show the accepted selection in `QuestionCard`, labeled with that owner.
+and show the accepted selection in `QuestionCard` with the shared waiting and answer labels.
 Pass `draft` when the caller holds the question's draft (Studio issue 602): the
 text, or the typed fields as the form holds them (a number field holds the text
 typed so far). The card edits that draft and keeps nothing of its own, so the
