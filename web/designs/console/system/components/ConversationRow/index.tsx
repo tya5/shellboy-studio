@@ -152,3 +152,16 @@ function NavigationRow({ kind, character, word, text, muted, facts, open }: RowP
     <TooltipBubble {...bubble} />
   </>;
 }
+
+/** The shared Pending surface, with the ordinary held summary last. */
+export function ConversationPendingRegion({ children }: { children: ComponentChildren }) {
+  return <div class="conversation-pending-region" data-pending-region="">{children}</div>;
+}
+
+export function ConversationPendingOutcome({ operationId, state, row, notice }: {
+  operationId: string; state: string; row: ComponentChildren; notice: ComponentChildren;
+}) {
+  return <div class="conversation-pending-outcome" data-pending-own-message={operationId} data-send-state={state}>
+    {row}<div class="conversation-pending-notice">{notice}</div>
+  </div>;
+}

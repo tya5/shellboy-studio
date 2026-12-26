@@ -214,7 +214,7 @@ it("keeps the status row, held row and composer in place for 0 or N held message
   const chrome = () => [...host.querySelector(".conversation-column-chrome")!.children].filter(node => !node.matches(".conversation-announcement, .tooltip-bubble"));
   show(held(0));
   const rows = chrome();
-  expect(rows.map(node => node.getAttribute("data-conversation-row") ?? node.className)).toEqual(["status", "held", "dock"]);
+  expect(rows.map(node => node.getAttribute("data-conversation-row") ?? node.className)).toEqual(["status", "conversation-pending-region", "dock"]);
   const heldRow = host.querySelector<HTMLButtonElement>('[data-conversation-row="held"]')!;
   expect(heldRow.querySelector("[data-status-description]")?.textContent).toBe("保留なし");
   expect(heldRow.querySelector("[data-stable-value=count]")?.textContent).toBe("0");
@@ -252,7 +252,7 @@ const lanes = (row: Element) => {
   return {
     lead: lead ? [lead.className, lead.getAttribute("data-row-lane"), lead.querySelectorAll(".conversation-line-character").length] : undefined,
     text: text ? [text.className, text.getAttribute("data-row-lane"), text.querySelectorAll("[data-status-description]").length] : undefined,
-    gutterOwner: row.parentElement?.className,
+    gutterOwner: row.closest(".conversation-column-chrome")?.className,
   };
 };
 
@@ -272,7 +272,7 @@ it("takes an unconfirmed send into the held row in place, with the status row's 
     .map(node => node.getAttribute("data-conversation-row") ?? node.className);
   const row = (kind: string) => host.querySelector(`[data-conversation-row="${kind}"]`)!;
   show(false);
-  expect(chrome()).toEqual(["status", "held", "dock"]);
+  expect(chrome()).toEqual(["status", "conversation-pending-region", "dock"]);
   // The plain held row is the whole-row button; the status row is the action variant. Same lanes, same gutter owner.
   expect(row("held").getAttribute("data-row-variant")).toBe("whole");
   expect(row("status").getAttribute("data-row-variant")).toBe("action");
@@ -281,7 +281,7 @@ it("takes an unconfirmed send into the held row in place, with the status row's 
   expect(openLane(row("held"))).toEqual(["conversation-line-open", "open", 1, true]);
   for (const recovery of [false, true]) {
     show(true, recovery);
-    expect(chrome()).toEqual(["status", "held", "dock"]);
+    expect(chrome()).toEqual(["status", "conversation-pending-region", "dock"]);
     const held = row("held");
     expect(held.getAttribute("data-row-variant")).toBe("action");
     expect(lanes(held)).toEqual(lanes(row("status")));
