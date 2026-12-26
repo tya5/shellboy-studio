@@ -390,3 +390,19 @@ it("marks a folded parent's quiet child unread when its run starts and ends whil
     page.close(); list.close();
   } finally { f.model.dispose(); f.data.stop(); }
 });
+
+it.each([false, true])("numbers a read Retry, retained children, and any More in one group (partial: %s)", partial => {
+  const parent = summary("parent", { has_children: true });
+  const child = summary("child", { parent_thread_id: "parent" });
+  const page: ChildPageState = { parent: fixtureThread("parent"), rows: [child], items: ["child"], loaded: true,
+    loading: false, loadingMore: false, stale: true, partial, nextCursor: partial ? "next" : undefined,
+    action: partial ? "more" : undefined, error: { kind: "owner", code: "io_failed", message: "Refused" } };
+  const tree = sidebarTree({ pages: new Map([[childPageKey("parent", "exclude"), page]]), awaiting: [], ancestry: [],
+    pinSet: true, pins: [], pinIds: [], listed: [parent], archived: [], flat: false, visible: true,
+    closed: [], open: [JSON.stringify(["all", "parent"])], allMore: false, archiveMore: false });
+  const group = tree.groups.find(band => band.key === "all")!.roots[0]!;
+  const setsize = partial ? -1 : 2;
+  expect(group.readRetryPosition).toEqual({ posinset: 1, setsize });
+  expect(group.children[0]?.position).toEqual({ posinset: 2, setsize });
+  expect(group.footerPosition).toEqual(partial ? { posinset: 3, setsize } : undefined);
+});

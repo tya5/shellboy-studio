@@ -1,3 +1,4 @@
+import { readFailed } from "./accepted-page";
 import { childPageKey, type ChildMembership, type ListedMember, type ListSource, type ShellboyData } from "../../data/src/store";
 import type { ThreadSummary } from "../../data/src";
 import type { CountEvidence } from "./accepted-page";
@@ -17,6 +18,8 @@ export interface SidebarOccurrence {
   expanded: boolean;
   busy: boolean;
   footer: boolean;
+  readRetryPosition?: SidebarOccurrence["position"];
+  footerPosition?: SidebarOccurrence["position"];
   page?: ChildMembership;
   position: { posinset: number; setsize: number };
   totals?: { count?: number; running?: number };
@@ -179,7 +182,10 @@ export function sidebarTree({ pages, totals, awaiting, ancestry, pins, pinIds, p
       if (!flat && enabled && row.has_children) totalDemand.set(pageKey, query);
       if (expanded) demand.set(pageKey, query);
       const direct = page?.rows.filter(child => !path.includes(child.thread_id) && isChildOccurrence(child)) ?? [];
-      const setsize = page?.partial ? -1 : direct.length;
+      const readRetry = readFailed(page?.error);
+      const footer = expanded && (page?.action === "more" || !!page?.continuationError || !!page?.loadingMore || (page?.action === "offline" && page.nextCursor !== undefined));
+      const offset = Number(readRetry);
+      const setsize = page?.partial ? -1 : direct.length + offset + Number(footer);
       // The awaiting descendants counted once each, whether shown in the branch or known only by their chain.
       const counted = new Set<string>();
       // Exact only for an occurrence with no children or a loaded complete child page. A missing page
@@ -187,7 +193,7 @@ export function sidebarTree({ pages, totals, awaiting, ancestry, pins, pinIds, p
       let exact = !available || (page?.loaded === true && !page.partial);
       const children = direct.map((child, index) => {
         if (isAwaiting(child)) counted.add(child.thread_id);
-        const node = visit(child, pageKey, path, { posinset: index + 1, setsize });
+        const node = visit(child, pageKey, path, { posinset: offset + index + 1, setsize });
         for (const id of awaitingIds.get(node) ?? []) counted.add(id);
         exact &&= node.awaiting.exact;
         return node;
@@ -196,7 +202,9 @@ export function sidebarTree({ pages, totals, awaiting, ancestry, pins, pinIds, p
       for (const hint of urgencyByParent.get(parent) ?? []) if (!path.includes(hint.thread_id)) counted.add(hint.thread_id);
       const awaiting = counted.size;
       const node: SidebarOccurrence = { member: row, source, occurrence, query, children, depth: ancestry.length, childAvailable: available, expanded, busy: !!(page?.firstLoading || page?.action === "busy" || page?.loadingMore),
-        footer: expanded && (page?.action === "more" || !!page?.continuationError || !!page?.loadingMore || (page?.action === "offline" && page.nextCursor !== undefined)), page, position,
+        footer, page, position,
+        readRetryPosition: readRetry ? { posinset: 1, setsize } : undefined,
+        footerPosition: footer ? { posinset: offset + direct.length + 1, setsize } : undefined,
         totals: scopedTotals, awaiting: { count: awaiting, exact },
         urgency: awaiting > 0 ? "awaiting" : (scopedTotals?.running ?? 0) > 0 ? "running" : undefined };
       awaitingIds.set(node, counted);

@@ -10,7 +10,7 @@ export function Notice({ tone, title, children, actions, banner, icon, treeActio
   return (
     <div class={[(!lane || tone) && "notice", shown === "advisory" ? "notice-advisory" : shown ?? "", banner ? "notice-banner" : ""].filter(Boolean).join(" ")} data-section-slot={lane === "section" ? "continuation-lane" : undefined} data-tree-continuation={lane === "tree" || undefined} data-failed={lane && !!tone || undefined} role={lane && !tone ? (lane === "tree" ? "presentation" : undefined) : treeAction ? "presentation" : shown === "bad" && !banner ? "alert" : "status"}>
       {icon ? <Icon role={icon} size="small" /> : null}
-      {(!lane || tone) && <div class="notice-text" data-section-slot={lane === "section" ? "continuation-lane" : undefined} data-tree-continuation={lane === "tree" || undefined} data-failed={lane && !!tone || undefined} role={lane && !tone ? (lane === "tree" ? "presentation" : undefined) : treeAction ? "alert" : undefined}>
+      {(!lane || tone) && <div class="notice-text" role={treeAction ? "alert" : undefined}>
         {title ? <strong>{title}</strong> : null}
         {children}
       </div>}
