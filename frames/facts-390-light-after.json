@@ -1,0 +1,511 @@
+{
+  "side": "after",
+  "width": 390,
+  "theme": "light",
+  "shots": {
+    "a-0-before-failure": {
+      "refusalTexts": [],
+      "notices": [],
+      "rows": [
+        {
+          "t": "展示会の準備",
+          "x": 80,
+          "y": 245,
+          "w": 146,
+          "h": 44
+        },
+        {
+          "t": "議事録の要約",
+          "x": 80,
+          "y": 289,
+          "w": 146,
+          "h": 44
+        },
+        {
+          "t": "出張の手配",
+          "x": 80,
+          "y": 333,
+          "w": 146,
+          "h": 44
+        },
+        {
+          "t": "請求書の確認",
+          "x": 80,
+          "y": 685,
+          "w": 146,
+          "h": 44
+        },
+        {
+          "t": "週次レポートの下書き",
+          "x": 80,
+          "y": 729,
+          "w": 146,
+          "h": 44
+        }
+      ],
+      "sideScroll": 0,
+      "sideMiddle": {
+        "x": 0,
+        "y": 48,
+        "w": 319,
+        "h": 796
+      },
+      "drawerOpen": true,
+      "composer": {
+        "x": 13,
+        "y": 618,
+        "w": 364,
+        "h": 59
+      },
+      "header": {
+        "x": 0,
+        "y": 0,
+        "w": 390,
+        "h": 48
+      },
+      "band": {
+        "x": 0,
+        "y": 742,
+        "w": 390,
+        "h": 45
+      },
+      "convScroll": null,
+      "firstMsg": {
+        "x": 12,
+        "y": 90,
+        "w": 366,
+        "h": 133
+      },
+      "opener": {
+        "x": 8,
+        "y": 2,
+        "w": 44,
+        "h": 44
+      },
+      "openerMark": null,
+      "openerName": "スレッド一覧を開く",
+      "toggleName": "ナビゲーションを閉じる",
+      "toggleMark": null
+    },
+    "a-1-failure": {
+      "refusalTexts": [
+        {
+          "tag": "DIV",
+          "cls": "notice-text",
+          "painted": true,
+          "x": 20,
+          "y": 789,
+          "w": 242,
+          "h": 39
+        }
+      ],
+      "notices": [
+        {
+          "text": "deletion preview target set changed; req",
+          "painted": true,
+          "x": 8,
+          "y": 781,
+          "w": 303,
+          "h": 55,
+          "close": {
+            "x": 270,
+            "y": 777,
+            "w": 44,
+            "h": 44
+          },
+          "firstLine": {
+            "y": 792,
+            "h": 13
+          }
+        }
+      ],
+      "rows": [
+        {
+          "t": "展示会の準備",
+          "x": 80,
+          "y": 245,
+          "w": 146,
+          "h": 44
+        },
+        {
+          "t": "議事録の要約",
+          "x": 80,
+          "y": 289,
+          "w": 146,
+          "h": 44
+        },
+        {
+          "t": "出張の手配",
+          "x": 80,
+          "y": 333,
+          "w": 146,
+          "h": 44
+        },
+        {
+          "t": "請求書の確認",
+          "x": 80,
+          "y": 685,
+          "w": 146,
+          "h": 44
+        },
+        {
+          "t": "週次レポートの下書き",
+          "x": 80,
+          "y": 729,
+          "w": 146,
+          "h": 44
+        }
+      ],
+      "sideScroll": 0,
+      "sideMiddle": {
+        "x": 0,
+        "y": 48,
+        "w": 319,
+        "h": 725
+      },
+      "drawerOpen": true,
+      "composer": {
+        "x": 13,
+        "y": 618,
+        "w": 364,
+        "h": 59
+      },
+      "header": {
+        "x": 0,
+        "y": 0,
+        "w": 390,
+        "h": 48
+      },
+      "band": {
+        "x": 0,
+        "y": 742,
+        "w": 390,
+        "h": 45
+      },
+      "convScroll": null,
+      "firstMsg": {
+        "x": 12,
+        "y": 90,
+        "w": 366,
+        "h": 133
+      },
+      "opener": {
+        "x": 8,
+        "y": 2,
+        "w": 44,
+        "h": 44
+      },
+      "openerMark": {
+        "x": 32,
+        "y": 7,
+        "w": 15,
+        "h": 15
+      },
+      "openerName": "スレッド一覧を開く: deletion preview target set changed; request a new preview",
+      "toggleName": "ナビゲーションを閉じる",
+      "toggleMark": null
+    },
+    "b-0-before-failure": {
+      "refusalTexts": [],
+      "notices": [],
+      "rows": [],
+      "sideScroll": 0,
+      "sideMiddle": null,
+      "drawerOpen": false,
+      "composer": {
+        "x": 13,
+        "y": 618,
+        "w": 364,
+        "h": 59
+      },
+      "header": {
+        "x": 0,
+        "y": 0,
+        "w": 390,
+        "h": 48
+      },
+      "band": {
+        "x": 0,
+        "y": 742,
+        "w": 390,
+        "h": 45
+      },
+      "convScroll": null,
+      "firstMsg": {
+        "x": 12,
+        "y": 90,
+        "w": 366,
+        "h": 133
+      },
+      "opener": {
+        "x": 8,
+        "y": 2,
+        "w": 44,
+        "h": 44
+      },
+      "openerMark": null,
+      "openerName": "スレッド一覧を開く",
+      "toggleName": "ナビゲーションを閉じる",
+      "toggleMark": null
+    },
+    "b-1-failure": {
+      "refusalTexts": [
+        {
+          "tag": "DIV",
+          "cls": "notice-text",
+          "painted": false,
+          "x": 0,
+          "y": 0,
+          "w": 0,
+          "h": 0
+        }
+      ],
+      "notices": [],
+      "rows": [],
+      "sideScroll": 0,
+      "sideMiddle": null,
+      "drawerOpen": false,
+      "composer": {
+        "x": 13,
+        "y": 618,
+        "w": 364,
+        "h": 59
+      },
+      "header": {
+        "x": 0,
+        "y": 0,
+        "w": 390,
+        "h": 48
+      },
+      "band": {
+        "x": 0,
+        "y": 742,
+        "w": 390,
+        "h": 45
+      },
+      "convScroll": null,
+      "firstMsg": {
+        "x": 12,
+        "y": 90,
+        "w": 366,
+        "h": 133
+      },
+      "opener": {
+        "x": 8,
+        "y": 2,
+        "w": 44,
+        "h": 44
+      },
+      "openerMark": {
+        "x": 32,
+        "y": 7,
+        "w": 15,
+        "h": 15
+      },
+      "openerName": "スレッド一覧を開く: 削除できたか確認できませんでした。スレッドが残っているか確認してから、もう一度削除してください。",
+      "toggleName": "ナビゲーションを閉じる",
+      "toggleMark": null
+    },
+    "b-2-list-opened": {
+      "refusalTexts": [
+        {
+          "tag": "DIV",
+          "cls": "notice-text",
+          "painted": true,
+          "x": 20,
+          "y": 770,
+          "w": 242,
+          "h": 59
+        }
+      ],
+      "notices": [
+        {
+          "text": "削除できたか確認できませんでした。スレッドが残っているか確認してから、もう一度削",
+          "painted": true,
+          "x": 8,
+          "y": 762,
+          "w": 303,
+          "h": 75,
+          "close": {
+            "x": 270,
+            "y": 757,
+            "w": 44,
+            "h": 44
+          },
+          "firstLine": {
+            "y": 773,
+            "h": 13
+          }
+        }
+      ],
+      "rows": [
+        {
+          "t": "展示会の準備",
+          "x": 80,
+          "y": 245,
+          "w": 146,
+          "h": 44
+        },
+        {
+          "t": "議事録の要約",
+          "x": 80,
+          "y": 289,
+          "w": 146,
+          "h": 44
+        },
+        {
+          "t": "出張の手配",
+          "x": 80,
+          "y": 333,
+          "w": 146,
+          "h": 44
+        },
+        {
+          "t": "請求書の確認",
+          "x": 80,
+          "y": 685,
+          "w": 146,
+          "h": 44
+        },
+        {
+          "t": "週次レポートの下書き",
+          "x": 80,
+          "y": 729,
+          "w": 146,
+          "h": 44
+        }
+      ],
+      "sideScroll": 0,
+      "sideMiddle": {
+        "x": 0,
+        "y": 48,
+        "w": 319,
+        "h": 706
+      },
+      "drawerOpen": true,
+      "composer": {
+        "x": 13,
+        "y": 618,
+        "w": 364,
+        "h": 59
+      },
+      "header": {
+        "x": 0,
+        "y": 0,
+        "w": 390,
+        "h": 48
+      },
+      "band": {
+        "x": 0,
+        "y": 742,
+        "w": 390,
+        "h": 45
+      },
+      "convScroll": null,
+      "firstMsg": {
+        "x": 12,
+        "y": 90,
+        "w": 366,
+        "h": 133
+      },
+      "opener": {
+        "x": 8,
+        "y": 2,
+        "w": 44,
+        "h": 44
+      },
+      "openerMark": {
+        "x": 32,
+        "y": 7,
+        "w": 15,
+        "h": 15
+      },
+      "openerName": "スレッド一覧を開く: 削除できたか確認できませんでした。スレッドが残っているか確認してから、もう一度削除してください。",
+      "toggleName": "ナビゲーションを閉じる",
+      "toggleMark": null
+    },
+    "b-3-delete-again": {
+      "refusalTexts": [
+        {
+          "tag": "DIV",
+          "cls": "notice-text",
+          "painted": false,
+          "x": 20,
+          "y": 770,
+          "w": 242,
+          "h": 59
+        }
+      ],
+      "notices": [
+        {
+          "text": "削除できたか確認できませんでした。スレッドが残っているか確認してから、もう一度削",
+          "painted": false,
+          "x": 8,
+          "y": 762,
+          "w": 303,
+          "h": 75,
+          "close": {
+            "x": 270,
+            "y": 757,
+            "w": 44,
+            "h": 44
+          },
+          "firstLine": {
+            "y": 773,
+            "h": 13
+          }
+        }
+      ],
+      "rows": [],
+      "sideScroll": 0,
+      "sideMiddle": {
+        "x": 0,
+        "y": 48,
+        "w": 319,
+        "h": 706
+      },
+      "drawerOpen": true,
+      "composer": {
+        "x": 13,
+        "y": 618,
+        "w": 364,
+        "h": 59
+      },
+      "header": {
+        "x": 0,
+        "y": 0,
+        "w": 390,
+        "h": 48
+      },
+      "band": {
+        "x": 0,
+        "y": 742,
+        "w": 390,
+        "h": 45
+      },
+      "convScroll": null,
+      "firstMsg": {
+        "x": 12,
+        "y": 90,
+        "w": 366,
+        "h": 133
+      },
+      "opener": {
+        "x": 8,
+        "y": 2,
+        "w": 44,
+        "h": 44
+      },
+      "openerMark": {
+        "x": 32,
+        "y": 7,
+        "w": 15,
+        "h": 15
+      },
+      "openerName": "スレッド一覧を開く: 削除できたか確認できませんでした。スレッドが残っているか確認してから、もう一度削除してください。",
+      "toggleName": "ナビゲーションを閉じる",
+      "toggleMark": null
+    }
+  },
+  "seeded": 11
+}
