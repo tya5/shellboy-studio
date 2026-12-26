@@ -158,9 +158,11 @@ div.panel-list-main { cursor:default; }
 .list-row[data-storage-depth="2"] .panel-list-title{margin-inline-start:calc(2 * var(--storage-step))}
 .list-row[data-storage-depth="3"] .panel-list-title{margin-inline-start:calc(3 * var(--storage-step))}
 .list-row[data-storage-row] :is(a,button).panel-list-main:hover{background:var(--hover)}
-.panel-storage-size{grid-column:2;grid-row:1;text-align:end;white-space:nowrap;font:var(--type-caption);font-variant-numeric:tabular-nums;color:var(--muted);display:flex;justify-content:flex-end;align-items:center;min-block-size:1lh;line-height:var(--line-body,1.5)}
+.panel-storage-size{grid-column:2;grid-row:1;text-align:end;white-space:nowrap;font:var(--type-caption);font-variant-numeric:tabular-nums;color:var(--muted);display:flex;justify-content:flex-end;align-items:center;min-block-size:1lh}
 .panel-storage-size [data-tone="bad"]{color:var(--bad)}
 .panel-storage-disclosure{grid-column:3;grid-row:1;display:grid;place-items:center;color:var(--muted);min-block-size:1lh}
 .panel-storage-fact{grid-column:1 / -1;color:var(--muted);font:var(--type-caption);overflow-wrap:anywhere}
 
 [data-section-body] > .list-row[data-panel-row-navigation] > .panel-list-main{padding-inline:0}
+
+.list-row[data-storage-row] .panel-list-title:has([data-part]){overflow:visible}

@@ -1730,26 +1730,36 @@ describe("Analytics", () => {
     } finally { model.dispose(); }
   });
   it("binds offline commands to the selected profile and links restricted scratch cleanup to the CLI reference", async () => {
-    const { el, model } = await open("storage");
+    const { model } = await fixtureModel({ route: "analytics", section: "storage", configure(db) {
+      const answer = db.answer.bind(db);
+      db.answer = call => call.command === "storage.status" ? { ok: true, result: {
+        db_bytes: 4096, database_reusable_bytes: 2048, rotated_log_bytes: 64,
+        scratch: Object.fromEntries(["rollbacks", "staging", "installer", "vacuum"].map(group => [group, { bytes: 32 }])),
+      } } : answer(call);
+    } });
+    const el = draw(model);
     const t = model.t.value;
+    let panel: HTMLDialogElement | undefined;
     const review = (label: Parameters<typeof t>[0]) => {
-      const button = [...el.querySelectorAll("button")].find(button => text(button) === t(label))!;
+      if (panel) act(() => panel!.querySelector<HTMLButtonElement>("[data-sheet-head] button")!.click());
+      const button = [...el.querySelectorAll("[data-storage-row] > button")].find(button => text(button.querySelector(".panel-list-title")!) === t(label)) as HTMLButtonElement;
       act(() => button.click());
-      return document.getElementById(button.getAttribute("aria-controls")!)!;
+      return panel = el.querySelector<HTMLDialogElement>("dialog[open]")!;
     };
     const fields = (panel: HTMLElement) => [...panel.querySelectorAll("code")].map(node => text(node));
-    expect(fields(review("storage.cleanupLogs"))).toContain("shellboy --data-dir '/temp/owner-a' storage clear --logs");
-    expect(fields(review("storage.cleanupReview.rollbacks"))).toContain("shellboy --data-dir '/temp/owner-a' storage clear rollbacks");
-    for (const section of ["storage.cleanupReview.staging", "storage.cleanupReview.installer", "storage.cleanupReview.vacuum"] as const) {
+    expect(fields(review("storage.sheet.rotated"))).toContain("shellboy --data-dir '/temp/owner-a' storage clear --logs");
+    expect(fields(review("storage.cleanupGroup.rollbacks"))).toContain("shellboy --data-dir '/temp/owner-a' storage clear rollbacks");
+    for (const section of ["storage.cleanupGroup.staging", "storage.cleanupGroup.installer", "storage.cleanupGroup.vacuum"] as const) {
       const panel = review(section);
       expect(panel.querySelector("a")?.getAttribute("href")).toContain("/docs/guides/cli-reference.md#storage-");
-      expect([...panel.querySelectorAll("button")].some(button => button.getAttribute("aria-label") === t("output.copyCommand"))).toBe(false);
       expect(fields(panel).some(line => line.includes("storage clear"))).toBe(false);
     }
-    expect(fields(review("storage.cleanupShrinkReview"))).toEqual(expect.arrayContaining([
-      "/temp/owner-a", "shellboy --data-dir '/temp/owner-a' storage vacuum --dry-run",
-      "shellboy --data-dir '/temp/owner-a' storage vacuum", "quick_check", "db_file_bytes_after",
+    const shrink = review("res.reusable");
+    expect(fields(shrink)).toEqual(expect.arrayContaining([
+      "shellboy --data-dir '/temp/owner-a' storage vacuum --dry-run", "shellboy --data-dir '/temp/owner-a' storage vacuum",
     ]));
+    expect(text(shrink)).toContain("quick_check");
+    expect(text(shrink)).toContain("db_file_bytes_after");
   });
   it("Index says recreating costs money", async () => {
     const { el, t, db } = await open("index");

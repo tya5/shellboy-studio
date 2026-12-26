@@ -45,7 +45,6 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "designs/console/screens/RollingOverview.tsx": [2, "bucket ranking for other bounds or after a failure"],
   "designs/console/screens/SettingsConfig.tsx": [1, "first load (no facts)"],
   "designs/console/screens/SettingsView.tsx": [2, "first load (no facts)"],
-  "designs/console/screens/StorageActions.tsx": [1, "catalogue Reading status only before the first accepted page"],
   "designs/console/screens/panel-read.ts": [1, "usageSectionRead: a read's `loading` counts only before its first accepted value (`!read.loaded && read.loading`), through subjectState (Studio issue 637)"],
   "designs/console/system/components/ChildrenChip/index.tsx": [1, "receives first load only"],
   "designs/console/system/components/FilterMenu/index.tsx": [2, "explicit More guard"],
