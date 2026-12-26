@@ -213,12 +213,11 @@ export class AppsModel {
     const shown = this.launchView.value;
     if (!shown) return undefined;
     const { view } = shown, life = this.specLife.value;
-    // The App the route wants open is not the sheet's: a spec read says nothing over it.
-    const failure = typeof view.wants === "string" ? life.failure?.error : undefined;
+    const failure = life.failure?.error;
     const spec = view.wants === "sheet" ? life.cut?.value : undefined;
     return { name: shown.scope.name, draft: view.draft, spec,
       opening: view.opening !== undefined, reading: readActivity(life, () => false).loading,
-      confirmed: !!life.cut && !life.cut.unconfirmed && life.mode.readiness === "ready" && !life.failure,
+      confirmed: !!life.cut && !life.cut.unconfirmed && life.mode.readiness === "ready" && !failure,
       // An Open's refusal belongs to the form it refused, so it comes with the form.
       error: failure?.message ?? (spec && view.refusal?.message), field: failure ? undefined : view.refusal?.field };
   });
@@ -227,8 +226,7 @@ export class AppsModel {
     const scope = this.launchScope;
     this.launchScope = undefined;
     scope?.cancel.cancel();
-    scope?.stop?.();
-    this.specReads.dispatch({ type: "retire" });
+    if (scope) this.endSpec(scope);
     this.launchView.value = undefined;
   }
 
@@ -280,11 +278,22 @@ export class AppsModel {
     return { kind: "accepted", value: out.value, depth: 1, complete: true, leases: [], replace: "all" };
   }
 
+  /** The route needs no spec now: an App it opens has no read, and so no failure to show over it. */
+  private endSpec(scope: LaunchScope): void {
+    scope.stop?.();
+    scope.stop = undefined;
+    this.specReads.dispatch({ type: "retire" });
+  }
+
   /** The route wanted the spec: an App without launch values opens at once, any other shows its sheet. */
   private specAccepted(scope: LaunchScope, spec: AppLaunchSpec): void {
     if (this.launchScope !== scope || this.launchView.peek()?.view.wants !== "spec") return;
     if (spec.params.length) this.patchLaunch(scope, view => ({ ...view, wants: "sheet" }));
-    else void this.openLaunch(scope, {});
+    else {
+      this.patchLaunch(scope, view => ({ ...view, wants: { open: {} } }));
+      this.endSpec(scope);
+      void this.openLaunch(scope, {});
+    }
   }
 
   private patchLaunch(scope: LaunchScope, change: (view: LaunchView) => LaunchView): void {
@@ -295,12 +304,13 @@ export class AppsModel {
   /** The Open action, outside the read: it asks the owner itself, and only its own pending state is busy. */
   private async openLaunch(scope: LaunchScope, values: LaunchValues): Promise<void> {
     const opening = { owner: peekOwnerScope(this.data) };
-    this.patchLaunch(scope, view => ({ ...view, wants: view.wants === "spec" ? { open: values } : view.wants, opening, refusal: undefined }));
+    this.patchLaunch(scope, view => ({ ...view, opening, refusal: undefined }));
     const result = await this.admitOpen(scope.name, values, scope.cancel);
     // A later owner's Open, or the route starting over, has taken this one's place.
     if (this.launchScope !== scope || this.launchView.peek()?.view.opening !== opening) return;
     if (result.kind === "accepted") {
       this.patchLaunch(scope, view => ({ ...view, wants: { open: result.tab.params }, opening: undefined }));
+      this.endSpec(scope);
       scope.activate(result.tab);
     } else if (result.kind === "refused") {
       this.patchLaunch(scope, view => ({ ...view, wants: "sheet", opening: undefined, refusal: result.refusal }));
