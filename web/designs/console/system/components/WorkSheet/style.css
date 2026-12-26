@@ -56,6 +56,8 @@
 .sheet-instructions{display:flex;flex-direction:column;gap:var(--space-8)}
 .sheet-step-reference{align-self:flex-start}
 
-.work-sheet:has(> [data-sheet-outcome="result"]) > .work-sheet-body:empty{display:none}
+/* With no body, the outcome follows the heading at the heading-to-body gap. */
+.work-sheet:has(> [data-sheet-outcome]) > .work-sheet-body:empty{display:none}
+.work-sheet-body:empty + .work-sheet-outcome{margin-block-start:calc(var(--focus-stroke) + var(--focus-offset))}
 /* Sentences break at phrase boundaries, as the rows' names do. 元に戻せません never breaks inside: auto-phrase alone would break it after 元に, so its words hold a word joiner (U+2060). */
 .sheet-effect{word-break:auto-phrase}

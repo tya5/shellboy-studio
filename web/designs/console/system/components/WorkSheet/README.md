@@ -43,16 +43,18 @@ its `reason` (while it is not running) stands at the start of the footer row (ab
 under 900px) and is the action's described reason, the action being unavailable by it; while it runs the reason
 goes and the action is `running`, with no line coming and going under the action row (#629). It is
 `stop-confirm` unless the act is a plain go-ahead (`variant: "primary"`, App launch's Open), and it is either
-`activate` or the native submit of a `form`. `footerActions` holds other actions (Retry). Cancel is the focus target
+`activate` or the native submit of a `form`. `footerActions` holds other main actions. Cancel is the focus target
 when `close.focus` requests it. The footer stands outside the scrolling body with the same end in every sheet.
 With no action left (no Cancel, no visible action) the footer goes, in every layout, and the icon closes the
-sheet; a failure with Retry keeps Cancel and Retry. Only the Picker layout has a `footerNote` (its choice).
+sheet; a failure keeps Cancel. Only the Picker layout has a `footerNote` (its choice).
 
 The close icon, Escape and an allowed outside press always close the sheet (#635); the icon takes no
 running state and no caller guards its close. Cancel never changes its word (#640, replacing #635's
 "reads Close"): it is `running` in place while a sent action cannot be stopped, and ready where it
 still stops the work (nothing sent yet, an export, an app launch, an Ask). While the sheet is open, its
-result shows in it: a refusal as the sheet's `outcome`, one bad Notice directly above the footer. Once it closed, a success shows
+result shows in it: a refusal as the sheet's `outcome`, one bad Notice directly above the footer. A failure's next action
+(Retry, or Trim's Refresh preview) follows its message inside that Notice, as in every failure Notice (Notice
+README, #659); it is never a footer action. Once it closed, a success shows
 only in the changed row or list, and a failure goes to the operation's owner outside the sheet: the bottom
 band (`AppModel.bandFeedback`, claimed when the action was pressed) or the page's own existing place for
 that operation. A late result never reopens a sheet, moves focus or closes a newer sheet.
