@@ -2660,7 +2660,7 @@ export class ShellboyData {
     const filter = applied();
     if (!this.listRefs || !this.canRead() || !filter || target.parent && this.childPages.get(target.key!) !== target) return;
     const life = target.machine.state, prior = life.cut;
-    if (this.authorizeEachRead && action === "more" && prior?.unconfirmed) return;
+    if (action === "more" && prior?.unconfirmed) return;
     const sameScope = sameListFilter(prior?.value.filter, filter);
     const intent = action === "more" ? "extend" : action ? "reconcile" : "hint";
     // A roots list's or the pin set's read of the same filter is not replaced by a change: it finishes, then one read follows (Studio issue 587).

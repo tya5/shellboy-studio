@@ -28,10 +28,11 @@ it.each([
 ] as const)("keeps one form from the first hello on, with %s", async (_, enrolled, list) => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true, unopened: true });
   // An offline enrolled Studio answers no read; a pending one never answers.
+  const watchCount = signal(0);
   const sent: string[] = [], watches: ((reply: unknown) => void)[] = [];
   const owners = new OwnerSwitch(f.data.retainedBudget, watchBaseline(endpoint, async path => {
     sent.push(path);
-    if (path === "changes") return new Promise(resolve => watches.push(resolve));
+    if (path === "changes") return new Promise(resolve => { watches.push(resolve); watchCount.value = watches.length; });
     return list === "pending" ? new Promise(() => {}) : undefined;
   }), new WatchClock());
   const stop = followEnrolledOwner(f.data, owners);
@@ -87,7 +88,7 @@ it.each([
         // The enrolled Studio's list read is refused: its row shows the unreachable mark, the name does not move.
         const refused = signalArrival(() => owners.session.value?.data.threadList.value.error ? true : undefined);
         try { await refused.promise; } finally { refused.dispose(); }
-        await act(async () => { await flush(); });
+        await act(async () => {});
       }
       expect(mark()).toBe(list === "offline" ? t("owners.unavailable") : undefined);
       expect(shownLevels[1]!.textContent).not.toContain(t("owners.unavailable"));
@@ -100,7 +101,10 @@ it.each([
         const reads = sent.filter(path => path === "thread-list").length, note = listText();
         expect(note).not.toBe("");
         for (const [answer, cursor] of [[1, "c2"], [2, "c3"]] as const) {
-          await act(async () => { watches[answer - 1]!(changes(cursor)); await flush(); });
+          const continued = signalArrival(() => watchCount.value >= answer + 1 ? true : undefined);
+          await act(async () => { watches[answer - 1]!(changes(cursor)); });
+          await continued.promise;
+          await act(async () => {});
           expect(mark()).toBeUndefined();
           expect(listText()).toBe(note);
         }
