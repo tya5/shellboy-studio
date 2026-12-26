@@ -228,7 +228,8 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
   };
   const { humanEmpty, allEmpty } = inboxEmptiness(pending.count, directory, groups);
   const showHumanSection = !humanEmpty || readFailed(pending.error);
-  const showEmpty = !view.target && !localQuestion && allEmpty;
+  // This message speaks for the entire Inbox, not for one owner group.
+  const showEmpty = !peer && !view.target && !localQuestion && allEmpty;
   const retryState = (busy: boolean | undefined, label: string): ControlState => !pending.connected
     ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : busy ? { kind: "running", words: label } : READY;
   const failureMessage = (subject: string, loaded?: boolean) => t(loaded ? "section.namedStale" : "section.namedFailure", { subject });
