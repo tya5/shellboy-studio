@@ -76,8 +76,9 @@ div.panel-list-main { cursor:default; }
 
 [data-reserved-control] > .list-row[data-row-family="list"]:where(:not([data-row-title-lane="pending-input"])):not([data-has-row-control]){padding-inline-end:calc(var(--size-touch) + var(--space-4))}
 
-/* A wide Section row keeps the established comparison track. */
-.list-row[data-row-family="list"][data-card-row] > .panel-list-main{grid-template-columns:var(--size-icon) minmax(0,1fr) var(--size-stable-status)}
+/* One Section list owns one trailing width; keep the disclosure lane when none publishes a title-line value. */
+[data-section-body][data-disclosure-only] > .list-row{--list-value-track:var(--size-icon-small)}
+.list-row[data-row-family="list"][data-card-row] > .panel-list-main{grid-template-columns:var(--size-icon) minmax(0,1fr) var(--list-value-track,var(--size-stable-status))}
 .list-row[data-row-family="list"][data-card-row][data-row-title-lane="pending-input"] > .panel-list-main{grid-template-columns:var(--size-icon) minmax(0,1fr) auto}
 .list-row[data-row-family="list"][data-card-row] .panel-list-subtitle{flex:1}
 .list-row[data-row-family="list"] [data-row-control]{display:flex;inline-size:var(--size-touch);justify-content:center}
