@@ -104,7 +104,7 @@ async function main(): Promise<void> {
   const enrolledAnswers = owners && new EnrolledAnswers(() => owners.remote.value?.endpoint,
     () => owners.session.value?.data, intent => { const owner = owners.remote.peek(); if (owner) owners.enableAwaiting(owner, intent); },
     owners.request, endpoint => { for (const deny of denials) deny(endpoint); },
-    () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""), copy);
+    () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""), { copy, denied: () => owners.signInNeeded.value });
   effect(() => { if (bridgeOpen(data)) void showAuthMode(); });
   if (owners) followEnrolledOwner(data, owners);
   const model = new AppModel({
@@ -139,7 +139,7 @@ async function main(): Promise<void> {
     model,
     designs: DESIGNS,
     prefs,
-    teamSession: { confirmed: teamOidc, signOut },
+    teamSession: { confirmed: teamOidc, signOut: () => signOut(copy) },
     updatePrefs,
     customThemes: themes,
     layoutFiles,

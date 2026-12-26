@@ -8,6 +8,7 @@ import '../designs/console/system/components.css';
 import './team-entry.css';
 import { SignOut } from '../designs/console/system/components/SignOut';
 import { signOut } from './team-session';
+import { SessionCopy } from '../data/src/session-copy';
 
 const { entryState, identity, gateway, authMode } = document.body.dataset;
 const oidc = authMode === 'oidc';
@@ -38,7 +39,7 @@ render(<main class="team-entry">
     <p>{description}</p>
     {(state === 'unreachable' || (state === 'not_ready' && gateway)) && <div class="team-entry-actions">
       {state === 'unreachable' && <Button variant="primary" onClick={() => location.reload()}>{copy.retry}</Button>}
-      {oidc ? <SignOut onSignOut={signOut} label={copy.signOut} retry={copy.retrySignOut} pendingReason={copy.signingOut} /> : gateway && <a class="nav-link" href={gateway}>{copy.manageGateway}</a>}
+      {oidc ? <SignOut onSignOut={() => signOut(new SessionCopy(() => sessionStorage))} label={copy.signOut} retry={copy.retrySignOut} pendingReason={copy.signingOut} /> : gateway && <a class="nav-link" href={gateway}>{copy.manageGateway}</a>}
     </div>}
     {state === 'signed_out' && gateway && <div><Button variant="primary" href={gateway}>{oidc ? copy.signIn : copy.gateway}</Button></div>}
   </div>

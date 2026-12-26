@@ -43,7 +43,10 @@ it("drops an entry that cannot be read alone, and leaves keys that are not its o
   storage.items.set("shellboy-studio.prefs", "{}");
   expect(copy.read("scope")).toEqual(new Map([["good", { text: "kept" }]]));
   expect([...storage.items.keys()]).toEqual([JSON.stringify(["shellboy-studio.reload", "scope", "good"]), "shellboy-studio.prefs"]);
-  copy.clear();
+  // Sign-out: every copy goes, and a page memory change before the page navigates away writes none again.
+  copy.end();
+  expect([...storage.items.keys()]).toEqual(["shellboy-studio.prefs"]);
+  expect(copy.write("scope", "good", { text: "typed after sign-out" })).toBe(false);
   expect([...storage.items.keys()]).toEqual(["shellboy-studio.prefs"]);
 });
 
@@ -52,5 +55,5 @@ it("a storage the page cannot reach reads nothing and writes nothing", () => {
   const mirror = new CopyMirror(copy);
   expect(mirror.activate("scope")).toEqual(new Map());
   expect(() => mirror.sync("scope", new Map([["a", { text: "typed" }]]))).not.toThrow();
-  expect(() => copy.clear()).not.toThrow();
+  expect(() => copy.end()).not.toThrow();
 });

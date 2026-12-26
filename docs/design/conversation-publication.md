@@ -261,10 +261,12 @@ sends it again. A refused one and a returned one come back as the page showed th
 A send with files or a path keeps only its text, as a draft without attachments. The
 copy follows page memory and writes only for the scope it read, so another scope's
 copy stays until that scope is active again; a page that ends (dispose) is not the
-person clearing anything and leaves the copy as it is. A grant whose own reply
-refuses it (sign-in needed, read only, grant changed) removes its copy; losing the
-enrolled store, as when the bridge announces another enrolled Studio, is a change
-of scope and leaves it. Sign-out removes every copy before the page navigates away.
+person clearing anything and leaves the copy as it is. Sign-out or a revoked grant
+removes the keys of its scope: a sign-in denial from any enrolled read (the enrolled
+Studio's one denial), a Read only answer, or a changed grant (the web has no unpair
+action; a revoked pairing activates no scope). Another
+enrolled Studio announced by the bridge is a change of scope and leaves the copy.
+Sign-out removes every copy and the page writes none again before it navigates away.
 Storage that refuses never refuses typing or Send; a refused write removes the old
 copy if it can. A tab without inherited session storage starts empty; a duplicated
 tab starts with a copy and is independent from then on.
