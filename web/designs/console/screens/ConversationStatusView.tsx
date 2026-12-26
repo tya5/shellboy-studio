@@ -3,7 +3,7 @@ import { parseTime, threadStatusLabel, type AppModel } from "../../../ui-core/sr
 import { deliveryStateLabel } from "../../../ui-core/src/status";
 import type { OwnSend } from "../../../ui-core/src/model";
 import type { OwnSendRow } from "../../../ui-core/src/own-send-presentation";
-import { ConversationRow, heldCharacter, rowCharacter, type RowActions } from "../system/components/ConversationRow";
+import { ConversationPendingOutcome, ConversationPendingRegion, ConversationRow, heldCharacter, rowCharacter, type RowActions } from "../system/components/ConversationRow";
 import { CountValue, countFact } from "../system/components/StableValue";
 import { ClockElapsed } from "./clock-display";
 
@@ -55,13 +55,11 @@ export function ConversationHeldView({ t, lang, work, open, send, ownText, uncon
   const { rows, count } = work.held;
   const newest = rows.at(-1);
   const none = ownText === undefined && count?.exact === true && !newest;
-  return <div class="conversation-pending-region" data-pending-region="">
-    {retained.map(({ key, record, notice }) => <div key={key} class="conversation-pending-outcome"
-      data-pending-own-message={record.operationId} data-send-state={record.state}>
-      <ConversationRow kind="held" character={heldCharacter(1)}
-        word={t(record.state === "refused" ? "composer.pending.failed" : "composer.pending.unconfirmed")} text={record.text} />
-      <div class="conversation-pending-notice">{notice}</div>
-    </div>)}
+  return <ConversationPendingRegion>
+    {retained.map(({ key, record, notice }) => <ConversationPendingOutcome key={key} operationId={record.operationId} state={record.state}
+      row={<ConversationRow kind="held" character={heldCharacter(1)}
+        word={t(record.state === "refused" ? "composer.pending.failed" : "composer.pending.unconfirmed")} text={record.text} />}
+      notice={notice} />)}
     <div data-pending-summary="" data-pending-own-message={active?.operationId} data-send-state={active?.state} data-canonical-queued={active?.messageId}>
       {send.kind === "unconfirmed" ? <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")}
         text={send.text} rowActions={unconfirmedActions} open={{ label: t("work.pending"), run: open }} />
@@ -71,5 +69,5 @@ export function ConversationHeldView({ t, lang, work, open, send, ownText, uncon
     facts={<CountValue fact={count && countFact(count)} locale={lang} />}
     open={{ label: t("work.pending"), run: open }} />}
     </div>
-  </div>;
+  </ConversationPendingRegion>;
 }
