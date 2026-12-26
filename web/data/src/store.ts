@@ -182,8 +182,8 @@ export interface ThreadHandle extends Handle {
   readonly workBodies: ReadonlySignal<ReadonlyMap<string, string>>;
   readonly panelReads: ThreadPanelReads;
   setWorkActive(active: boolean): void;
-  /** Reads Work or a definition list again after a failed read: its Section's Retry (#603). */
-  retryRead(kind: "work" | DefinitionKind): void;
+  /** Reads the Thread detail, Work or a definition list again after a failed read: its Section's Retry (#603). */
+  retryRead(kind: "thread" | "work" | DefinitionKind): void;
   readonly definitions: Readonly<Record<DefinitionKind, ReadonlySignal<Resource<ReadonlyMap<string, ShellDefinition>>>>>;
   observeDefinitions(): () => void;
   readonly preview: ReadonlySignal<Preview>;
@@ -1269,7 +1269,7 @@ export class ShellboyData {
       work: e.work,
       workBodies: e.workBodies,
       setWorkActive,
-      retryRead: (kind: "work" | DefinitionKind) => {
+      retryRead: (kind: "thread" | "work" | DefinitionKind) => {
         if (!closed && readable()) void this.refresher.requestFresh(`${kind}:${threadId}`);
       },
       definitions: e.definitions,
