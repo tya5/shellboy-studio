@@ -7,26 +7,26 @@ import type { HistoryItem } from '../../data/src/protocol';
 import type { LiveWorkIdentity } from './conversation-items';
 import { savedAttemptIds } from './conversation-input';
 
-export interface DisplayCut {
+export interface DisplayCut<C = AcceptedCapability> {
   readonly generation: number; readonly revision: number | undefined; readonly scope: string;
-  readonly capability: AcceptedCapability;
+  readonly capability: C;
 }
-export type DisplayBodySource =
-  | Readonly<{ kind: 'preview'; text: string; cut: DisplayCut }>
-  | Readonly<{ kind: 'typed-canonical'; text: string; cut: DisplayCut }>
-  | Readonly<{ kind: 'typed-partial'; text: string; cut: DisplayCut }>
-  | Readonly<{ kind: 'unavailable'; reason: string; cut: DisplayCut }>;
+export type DisplayBodySource<C = AcceptedCapability> =
+  | Readonly<{ kind: 'preview'; text: string; cut: DisplayCut<C> }>
+  | Readonly<{ kind: 'typed-canonical'; text: string; cut: DisplayCut<C> }>
+  | Readonly<{ kind: 'typed-partial'; text: string; cut: DisplayCut<C> }>
+  | Readonly<{ kind: 'unavailable'; reason: string; cut: DisplayCut<C> }>;
 
-export type DisplayLifetime = Readonly<{
-  kind: 'valid-owner' | 'canonical-human' | 'retained' | 'revoked'; cut: DisplayCut;
+export type DisplayLifetime<C = AcceptedCapability> = Readonly<{
+  kind: 'valid-owner' | 'canonical-human' | 'retained' | 'revoked'; cut: DisplayCut<C>;
 }>;
-export interface ConversationDisplayPlanEntry {
+export interface ConversationDisplayPlanEntry<C = AcceptedCapability> {
   readonly item: ProjectedSavedItem;
   readonly own?: OwnSend;
   readonly presentationContainer?: string;
-  readonly body: DisplayBodySource;
+  readonly body: DisplayBodySource<C>;
   readonly work?: CapturedWorkElement;
-  readonly lifetime: DisplayLifetime;
+  readonly lifetime: DisplayLifetime<C>;
 }
 export interface DisplayCohortVersion { readonly accepted: readonly { readonly operationId: string; readonly state: string; readonly messageId?: string }[]; readonly pending?: { readonly operationId: string; readonly state: string }; }
 export interface OwnUserDecision { readonly cohortVersion: DisplayCohortVersion; readonly localRegion: OwnSendLocalRegion; }
@@ -38,14 +38,14 @@ export interface AcceptedWorkGroup extends WorkGroup {
 /** The reply the plan last placed (arriving) or retired into saved History (saved), for the polite live region. */
 export type ReplyAnnouncement = Readonly<{ kind: "arriving" | "saved"; replyId: string }>;
 
-export interface ConversationDisplayPlan {
+export interface ConversationDisplayPlan<C = AcceptedCapability> {
   readonly acceptedGeneration: number;
   readonly exactReply?: Readonly<{ arriving?: string; saved?: string }>;
   readonly announcement?: ReplyAnnouncement;
   readonly revision: number | undefined;
-  readonly capability: AcceptedCapability;
+  readonly capability: C;
   readonly coverage: "complete" | "unavailable";
-  readonly entries: readonly ConversationDisplayPlanEntry[];
+  readonly entries: readonly ConversationDisplayPlanEntry<C>[];
   readonly sequence: readonly ConversationSequence[];
   readonly workGroups: readonly AcceptedWorkGroup[];
   readonly partitionUnknownKeys: readonly string[];
@@ -55,13 +55,13 @@ export interface ConversationDisplayPlan {
   readonly scope: string;
 }
 
-/** Constructed only by accepted-window publication, never by a renderer. */
-export interface AcceptedPublicationInput {
-  readonly coverage: ConversationDisplayPlan["coverage"];
+/** Accepted-window composition, or a display-only saved cut without a publication capability. */
+export interface AcceptedPublicationInput<C = AcceptedCapability> {
+  readonly coverage: ConversationDisplayPlan<C>["coverage"];
   readonly generation: number;
   readonly exactReply?: Readonly<{ arriving?: string; saved?: string }>;
   readonly revision: number | undefined;
-  readonly capability: AcceptedCapability;
+  readonly capability: C;
   readonly rows: readonly HistoryItem[];
   readonly firstOrdinal: number | undefined;
   readonly projection: SavedItemProjection;
@@ -75,7 +75,7 @@ export function conversationCohortKey(version: DisplayCohortVersion): string {
 }
 
 /** Replies a plan places: the owner's writing reply, or (without owner placement) the live tail's unsaved attempts. */
-function placedReplies(exactReply: ConversationDisplayPlan["exactReply"], localRegion: OwnSendLocalRegion): readonly string[] {
+function placedReplies<C>(exactReply: ConversationDisplayPlan<C>["exactReply"], localRegion: OwnSendLocalRegion): readonly string[] {
   if (exactReply) return exactReply.arriving === undefined ? [] : [exactReply.arriving];
   return localRegion.tailRows.flatMap(row => row.kind === "live" && row.item.source.attemptId !== undefined ? [row.item.source.attemptId] : []);
 }
@@ -85,7 +85,7 @@ function placedReplies(exactReply: ConversationDisplayPlan["exactReply"], localR
  * saved History. Otherwise the prior plan's announcement carries over unchanged. `prior` is the plan this one replaces
  * for the same Thread view.
  */
-export function replyAnnouncement(input: Pick<AcceptedPublicationInput, "exactReply" | "rows" | "userDecision" | "scope">, prior?: ConversationDisplayPlan): ReplyAnnouncement | undefined {
+export function replyAnnouncement<C>(input: Pick<AcceptedPublicationInput<C>, "exactReply" | "rows" | "userDecision" | "scope">, prior?: ConversationDisplayPlan<C>): ReplyAnnouncement | undefined {
   const previous = prior?.scope === input.scope ? prior : undefined;
   const before = previous ? placedReplies(previous.exactReply, previous.localRegion) : [];
   const placed = placedReplies(input.exactReply, input.userDecision.localRegion);
@@ -97,7 +97,7 @@ export function replyAnnouncement(input: Pick<AcceptedPublicationInput, "exactRe
   return previous?.announcement;
 }
 
-export function createConversationDisplayPlan(input: AcceptedPublicationInput, retained?: ConversationDisplayPlan, prior?: ConversationDisplayPlan): ConversationDisplayPlan {
+export function createConversationDisplayPlan<C extends AcceptedCapability | undefined>(input: AcceptedPublicationInput<C>, retained?: ConversationDisplayPlan<C>, prior?: ConversationDisplayPlan<C>): ConversationDisplayPlan<C> {
   if (!Number.isSafeInteger(input.generation)) throw new Error('display plan requires accepted generation');
   const generation = input.generation, revision = input.revision;
   const version = input.userDecision.cohortVersion;
@@ -107,7 +107,7 @@ export function createConversationDisplayPlan(input: AcceptedPublicationInput, r
   // Entry cuts describe the retained proof, not the generation of a new live tail.
   if (retained && !retained.localRegion.deferredInputs && !input.userDecision.localRegion.deferredInputs && retained.capability === input.capability && retained.revision === revision && retained.scope === input.scope)
     return Object.freeze({ ...retained, exactReply: input.exactReply, announcement, acceptedGeneration: generation, coverage: input.coverage, cohortKey, cohortVersion: version, localRegion: input.userDecision.localRegion });
-  const cut: DisplayCut = Object.freeze({ generation, revision, capability: input.capability, scope: input.scope });
+  const cut: DisplayCut<C> = Object.freeze({ generation, revision, capability: input.capability, scope: input.scope });
   const work = new Map<string, CapturedWorkElement>();
   const workContexts = new Map<string, CapturedWorkElement["metadata"]>();
   for (const item of input.projection.items) {
@@ -121,9 +121,9 @@ export function createConversationDisplayPlan(input: AcceptedPublicationInput, r
     work.set(item.key, Object.freeze({ ...capture, metadata }));
   }
   const canonicalItems = new Map(input.canonicalProjection.items.map(item => [item.canonicalKey, item]));
-  const lifetimes = new Map<DisplayLifetime["kind"], DisplayLifetime>();
-  const unavailableBodies = new Map<string, DisplayBodySource>();
-  const unavailable = (reason: string): DisplayBodySource => {
+  const lifetimes = new Map<DisplayLifetime<C>["kind"], DisplayLifetime<C>>();
+  const unavailableBodies = new Map<string, DisplayBodySource<C>>();
+  const unavailable = (reason: string): DisplayBodySource<C> => {
     let body = unavailableBodies.get(reason);
     if (!body) {
       body = Object.freeze({ kind: 'unavailable', reason, cut });
@@ -131,7 +131,7 @@ export function createConversationDisplayPlan(input: AcceptedPublicationInput, r
     }
     return body;
   };
-  const lifetimeFor = (kind: DisplayLifetime["kind"]): DisplayLifetime => {
+  const lifetimeFor = (kind: DisplayLifetime<C>["kind"]): DisplayLifetime<C> => {
     let lifetime = lifetimes.get(kind);
     if (!lifetime) {
       lifetime = Object.freeze({ kind, cut });
@@ -145,7 +145,7 @@ export function createConversationDisplayPlan(input: AcceptedPublicationInput, r
     const canonicalSource = canonical?.source;
     const human = (source.kind === 'user' || source.kind === 'summary') && source.textComplete === true;
     const typedCanonical = source.kind === 'text' && source.textComplete === true && canonicalSource?.kind === 'text' && canonicalSource.textComplete === true;
-    const body: DisplayBodySource = (typedCanonical || human)
+    const body: DisplayBodySource<C> = (typedCanonical || human)
       ? { kind: 'typed-canonical', text: source.text, cut }
       : source.kind === 'user' && canonicalSource?.kind === 'user'
         ? { kind: 'typed-partial', text: canonicalSource.text, cut }

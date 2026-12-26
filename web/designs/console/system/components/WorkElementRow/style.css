@@ -29,3 +29,15 @@
 .execution-line > .work-element-row__state > .st > [data-icon-label]{overflow:hidden;text-overflow:ellipsis}
 .execution-line{grid-template-rows:var(--size-chip-height) auto}
 .execution-line__time,.execution-line > .work-element-row__state{block-size:var(--size-chip-height);line-height:var(--size-chip-height)}
+
+.work-element-row{container:work-member / inline-size}
+@container work-member (max-width:24rem){
+  .execution-line:not([data-mark-leading]){grid-template-rows:auto auto}
+  .execution-line:not([data-mark-leading]) > .work-element-row__content{grid-column:2 / -1;overflow:visible;white-space:normal;overflow-wrap:anywhere}
+  .execution-line:not([data-mark-leading]) > .work-element-row__state:empty,
+  .execution-line:not([data-mark-leading]) > .execution-line__time:empty{display:none}
+  .execution-line:not([data-mark-leading]) > .work-element-row__state,
+  .execution-line:not([data-mark-leading]) > .execution-line__time{grid-row:2}
+  .execution-line:not([data-mark-leading]) > .execution-line__facts{grid-row:2;grid-column:2}
+  .execution-line:not([data-mark-leading]):not(:has(> .work-element-row__state:not(:empty), > .execution-line__time:not(:empty))) > .execution-line__facts{grid-column:2 / -1}
+}

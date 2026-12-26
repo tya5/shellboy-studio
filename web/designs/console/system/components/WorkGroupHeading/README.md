@@ -9,3 +9,5 @@ Keep the same muted caption, neutral frame, and bottom rule in both disclosure s
 Styles: style.css in this directory owns the shared header appearance, wrapping fact rows, and exception divider.
 
 Icons as count labels are not part of this component (#490); they need their own design Issue with competitor research and a user-approved before/after mock.
+
+At narrow widths (#665), keep the grouped heading on one line, with tighter tokenized insets. The accessible name still carries every count and the state.

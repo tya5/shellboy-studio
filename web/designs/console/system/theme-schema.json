@@ -136,7 +136,6 @@
     "size-chip-text": {"kind":"number","min":8.25,"max":13.75,"unit":"px","default":11},
     "space-chip-inline": {"kind":"number","min":5.25,"max":8.75,"unit":"px","default":7},
     "space-row-inset": {"kind":"number","min":9,"max":15,"unit":"px","default":12},
-    "size-branch-message-index": {"kind":"number","min":27,"max":45,"unit":"px","default":36},
     "size-lane-column": {"kind":"number","min":18,"max":30,"unit":"px","default":24},
     "size-lane-node": {"kind":"number","min":7.5,"max":12.5,"unit":"px","default":10},
     "size-lane-line": {"kind":"number","min":1.5,"max":2.5,"unit":"px","default":2},

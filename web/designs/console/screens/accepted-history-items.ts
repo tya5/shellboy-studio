@@ -11,7 +11,7 @@ export function assistantTextMembership(item: ConversationItem): AssistantTextMe
 }
 
 // An accepted entry gates its own content; broad coverage is not authority for a body.
-export function acceptedHistoryItems(entries: ConversationDisplayPlan["entries"]) {
+export function acceptedHistoryItems<C>(entries: ConversationDisplayPlan<C>["entries"]) {
   const planByKey = new Map<string, { entry: (typeof entries)[number]; membership: AssistantTextMembership; livePresence: boolean }>();
   const planItems = entries.map(entry => {
     const { item, body, presentationContainer } = entry;

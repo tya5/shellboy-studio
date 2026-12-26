@@ -49,6 +49,8 @@ describe("limited Branches compare contracts", () => {
     expect(calls).toHaveLength(4); expect(calls.filter(x => x.args.ordinal !== undefined).map(x => x.args.ordinal)).toEqual([2, 7]);
     expect(c.state.value.sides.map(x => [x.ordinal, x.revision, x.pages.length])).toEqual([[2, "a", 1], [7, "b", 1]]);
     expect(calls.every(x => x.kind === "historyWindow")).toBe(true);
+    expect(calls.filter(x => x.args.node_id).every(x => x.args.items === undefined)).toBe(true);
+    expect(calls.filter(x => x.args.ordinal !== undefined).every(x => x.args.items === true)).toBe(true);
   });
   it("unsupported pairs do not probe APIs and selection never exceeds two", async () => {
     const { c, calls } = fixture(); c.choose("b"); c.choose("c"); c.choose("b");
@@ -97,7 +99,7 @@ describe("limited Branches compare contracts", () => {
   it("holds a 4-page/50-row cache and requests one guarded page per explicit more", async () => {
     const { c, calls } = fixture(); await c.refresh(root, family()); for (let i = 0; i < 7; i++) await c.more(0);
     expect(c.state.value.sides[0]!.pages).toHaveLength(4); expect(c.state.value.sides[0]!.pages.every(p => p.length === 50)).toBe(true);
-    expect(calls).toHaveLength(11); expect(calls.slice(4).every(x => x.args.after === 49 && x.args.expect_node_id)).toBe(true);
+    expect(calls).toHaveLength(11); expect(calls.slice(4).every(x => x.args.after === 49 && x.args.expect_node_id && x.args.items === true)).toBe(true);
   });
   it("rejects changed revisions/unsafe ordinals and never copies left ordinal", async () => {
     const { c, calls, handle, normal } = fixture();

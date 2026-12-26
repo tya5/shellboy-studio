@@ -7,8 +7,11 @@ import { useClockPane, useClockText } from "./clock-display";
 // their Core-ID keys across re-reads, loading shows only on the first read and on Show more, and the selection,
 // its open actions and the scroll position survive event refreshes.
 import type { ComponentChildren } from "preact";
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { HistoryItem } from "../../../data/src";
+import { createConversationDisplayPlan } from "../../../ui-core/src/conversation-display-plan";
+import { projectHistoryWindowItems } from "../../../ui-core/src/conversation-items";
+import { SavedConversationItems } from "./Conversation";
 import { readFailed } from "../../../ui-core/src/accepted-page";
 import { anchorCandidate, branchTitle, headNeed, formatAge, formatRoute, leavingRows, plainExcerpt, type AppModel, type BranchFamily, type BranchItem, type BranchTarget, type CompareSide, type Lane, type LaneGraph, type LaneNeed, type LaneRow, type NodeExcerpt, type RewindFacts, type Translate } from "../../../ui-core/src";
 import { BranchLanes, LaneName, LaneTinted, type LaneMark, type LaneRowView } from "../system/components/BranchLanes";
@@ -41,15 +44,23 @@ function useActionControl(model: AppModel): (run: ControlState | undefined) => C
 const markOf = (l: Lane): LaneMark => ({ column: l.column, tone: l.tone });
 const conversation = (threadId: string) => formatRoute({ view: "conversation", threadId });
 
+function isGraphMessage(kind: string | undefined): boolean {
+  return kind === "user" || kind === "assistant" || kind === "assistant_response" || kind === "summary";
+}
+
+function graphExcerpt(node: NodeExcerpt | HistoryItem | undefined): string | undefined {
+  return isGraphMessage(node?.kind) ? plainExcerpt(node?.excerpt) : undefined;
+}
+
 function who(t: Translate, kind: string | undefined): string {
   if (kind === "user") return t("branches.whoUser");
-  if (kind === "assistant_response") return t("branches.whoAssistant");
-  if (kind === "tool_result") return t("branches.whoTool");
+  if (kind === "assistant" || kind === "assistant_response") return t("branches.whoAssistant");
+  if (kind === "summary") return t("compact.summaryKind");
   return t("branches.whoOther");
 }
 
 function Said({ t, excerpt }: { t: Translate; excerpt: NodeExcerpt }) {
-  return <><b>{who(t, excerpt.kind)}</b> {plainExcerpt(excerpt.excerpt) ?? ""}</>;
+  return isGraphMessage(excerpt.kind) ? <><b>{who(t, excerpt.kind)}</b> {graphExcerpt(excerpt) ?? ""}</> : <span class="muted">{t("branches.whoOther")}</span>;
 }
 
 function LaneStatus({ t, item }: { t: Translate; item: BranchItem }) {
@@ -74,7 +85,7 @@ function RewindFactsView({ t, language, facts, lane, ordinal, at }: { t: Transla
   const countRow = (id: string, label: string, pattern: string, facts: Extract<PropertyRowSpec["value"], {kind: "count-phrase"}>["facts"]): PropertyRowSpec => ({ family: "property", id, label, value: { kind: "count-phrase", pattern, facts } });
   const rows = [
     ...(facts.removedNodes !== undefined ? [countRow("leaves", t("branches.leaves"), t("branches.leavesValue", { lane }), { nodes: countFact(facts.removedNodes), turns: countFact(facts.removedTurns ?? 0) })] : []),
-    ...(ordinal !== undefined ? [property("ends", t("branches.endsAt"), `#${ordinal + 1}${at?.excerpt ? ` “${plainExcerpt(at.excerpt)}”` : ""}`)] : []),
+    ...(ordinal !== undefined ? [property("ends", t("branches.endsAt"), `#${ordinal + 1}${graphExcerpt(at) ? ` “${graphExcerpt(at)}”` : ""}`)] : []),
     property("kept", t("branches.keptAs"), t("branches.keptAsValue")),
     countRow("shells", t("branches.notUndoneKey"), t("branches.notUndoneValue"), { n: countFact(facts.shells.count) }),
     countRow("other", t("branches.alsoKey"), t("branches.alsoValue"), { children: countFact(facts.children.count), replies: countFact(facts.pendingReplies.count), attachments: countFact(facts.attachmentsRemoved) }),
@@ -131,21 +142,28 @@ function afterSplit(pages: readonly (readonly HistoryItem[])[]): HistoryItem[] {
   return pages.flatMap((page) => page.slice(1));
 }
 
-function CompareSideView({ t, language, side, lane, name, now, gate, onMore }: { t: Translate; language: string; side: CompareSide; lane: Lane | undefined; name: string; now: AppModel["coarseNow"] | undefined; gate: (run: ControlState | undefined) => Control; onMore: () => void }) {
+function CompareSideView({ model, t, language, side, lane, name, now, gate, onMore }: { model: AppModel; t: Translate; language: string; side: CompareSide; lane: Lane | undefined; name: string; now: AppModel["coarseNow"] | undefined; gate: (run: ControlState | undefined) => Control; onMore: () => void }) {
   const mark = lane ? markOf(lane) : { column: 0, tone: 0 };
-  const rows = afterSplit(side.pages);
+  const { pages, revision, context } = side;
+  const { rows, plan } = useMemo(() => {
+    const rows = afterSplit(pages);
+    if (revision === undefined || !pages.length) return { rows };
+    const scope = JSON.stringify(["compare", context.owner.endpoint, context.threadId]);
+    const projection = projectHistoryWindowItems({ keyScope: [scope], revision, nodes: rows }).projection;
+    return { rows, plan: createConversationDisplayPlan({ rows, scope, generation: 0, revision, coverage: "complete",
+      capability: undefined, firstOrdinal: rows[0]?.selection?.ordinal, projection, canonicalProjection: projection,
+      userDecision: { cohortVersion: { accepted: [] }, localRegion: { cohort: [], localRows: [], retire: [], tailRows: [] } } }) };
+  }, [pages, revision, context]);
   const count = side.total !== undefined && side.ordinal !== undefined ? side.total - side.ordinal - 1 : undefined;
   const age = useClockText(count === undefined ? undefined : now, clock => formatAge(side.item.tipAt, clock), [side.item.tipAt]);
   const first = side.busy && side.pages.length === 0;
   return <LaneTinted as="article" mark={mark} class="branch-side">
     <header class="branch-side-head"><LaneName mark={mark} name={name} strong /><LaneStatus t={t} item={side.item} /></header>
-    {count !== undefined ? <p class="caption muted"><CountPhrase locale={language} pattern={t("branches.afterSplit")} facts={{ n: countFact(count) }} />{age && <span> / {t("branches.lastAt", { age })}</span>}</p> : null}
+    {count !== undefined ? <p class="caption muted"><CountPhrase locale={language} pattern={t("convo.total")} facts={{ n: countFact(count) }} />{age && <span> / {t("branches.lastAt", { age })}</span>}</p> : null}
     {first ? <LoadingRows label={t("common.loading")} rows={2} /> : null}
     {side.error ? <Notice tone="wait">{t("branches.compareError")}</Notice> : null}
-    <ol class="branch-msgs">{rows.map((row) => <li key={row.node_id}>
-      <span class="caption muted mono">#{(row.selection?.ordinal ?? 0) + 1}</span>
-      <span><b>{who(t, row.kind)}</b> {plainExcerpt(row.excerpt) ?? t("branches.unread")}</span>
-    </li>)}</ol>
+    {plan ? plan.sequence.length ? <SavedConversationItems model={model} nodes={rows} displayPlan={plan} />
+      : <EmptyState role="empty.conversation" title={t("branches.noOwn")} /> : null}
     {side.next !== undefined && side.pages.length < 4 ? <Button variant="list-action" {...gate(side.busy ? running(t("common.loading")) : undefined)} onClick={onMore}>{t("branches.compareMore")}</Button> : null}
     <a class="nav-link branch-open" href={conversation(side.item.threadId)}><span data-icon-label="">{t("branches.openConversation")}</span><Icon role="app.open" size="small" /></a>
   </LaneTinted>;
@@ -175,8 +193,8 @@ function Compare({ model, family, graph, name, held, visible }: { model: AppMode
   const anchor = first?.pages.flat().find((item) => item.node_id === first.anchor);
   const split = first?.ordinal;
   return <>
-    {split !== undefined ? <p class="branch-shared"><Icon role="branch.mark" size="small" /><span>{anchor?.excerpt ? t("branches.shared", { n: split + 1, text: (plainExcerpt(anchor.excerpt) ?? "").replace(/[.。]+$/u, "") }) : t("branches.sharedNoText", { n: split + 1 })}</span></p> : null}
-    <div class="branch-sides">{sides.map((side, index) => side ? <CompareSideView language={model.lang.value} key={side.item.threadId} t={t} side={side} lane={graph.byId.get(side.item.threadId)} name={name(side.item)} now={now} gate={gate} onMore={() => void c.more(index)} /> : null)}</div>
+    {split !== undefined ? <p class="branch-shared"><Icon role="branch.mark" size="small" /><span>{graphExcerpt(anchor) ? t("branches.shared", { n: split + 1, text: (graphExcerpt(anchor) ?? "").replace(/[.。]+$/u, "") }) : t("branches.sharedNoText", { n: split + 1 })}</span></p> : null}
+    <div class="branch-sides">{sides.map((side, index) => side ? <CompareSideView model={model} language={model.lang.value} key={side.item.threadId} t={t} side={side} lane={graph.byId.get(side.item.threadId)} name={name(side.item)} now={now} gate={gate} onMore={() => void c.more(index)} /> : null)}</div>
   </>;
 }
 
@@ -339,8 +357,9 @@ export function Branches({ model }: { model: AppModel }) {
     const failed = need ? b.failedFor(need) : false;
     const fallback = row.kind === "split" ? family!.items.find((i) => i.parentId === row.lane && i.divergence?.nodeId === row.nodeId)?.divergence?.request : row.kind === "tip" ? item.tipRequest : undefined;
     const pending = !excerpt && supported && !failed;
-    const whoText = excerpt ? who(t, excerpt.kind) : fallback ? (row.kind === "tip" ? t("branches.lastRequest") : t("branches.request")) : undefined;
-    const text: ComponentChildren = excerpt ? plainExcerpt(excerpt.excerpt) ?? ""
+    const kindOnly = excerpt && !isGraphMessage(excerpt.kind);
+    const whoText = excerpt ? kindOnly ? undefined : who(t, excerpt.kind) : fallback ? (row.kind === "tip" ? t("branches.lastRequest") : t("branches.request")) : undefined;
+    const text: ComponentChildren = excerpt ? kindOnly ? <span class="muted">{t("branches.whoOther")}</span> : graphExcerpt(excerpt) ?? ""
       : fallback ? fallback
       : row.kind === "start" ? (lane.start > 0 ? t("branches.firstAfter") : t("branches.startText"))
       : t("branches.unread");

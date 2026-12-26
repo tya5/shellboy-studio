@@ -38,10 +38,11 @@ afterEach(() => {
 
 const text = (el: Element | null | undefined) => el?.textContent ?? "";
 
-async function open(options: { capabilities?: string[]; lang?: "en" | "ja"; refuseRetryTip?: boolean; positionedReads?: boolean } = {}) {
+async function open(options: { capabilities?: string[]; lang?: "en" | "ja"; refuseRetryTip?: boolean; positionedReads?: boolean; configureFamily?: (family: BranchesFixture) => void } = {}) {
   let family!: BranchesFixture;
   const made = await fixtureModel({ route: "branches", capabilities: options.capabilities, configure(db) {
     family = branchesFamily(db);
+    options.configureFamily?.(family);
     if (options.positionedReads) {
       // Reads by ID carry the change position, as Core's do, so the listed rows are held current: a content change
       // of a root then replaces its row where it is, without reading All again (Studio issue 587).
@@ -97,10 +98,45 @@ describe("Branches screen", () => {
     expect(text(el.querySelector(".branch-shared"))).toContain("Both share #1–#6, up to “Compare provider behavior before writing”.");
     const sides = [...el.querySelectorAll(".branch-side")];
     expect(sides).toHaveLength(2);
-    expect(text(sides[1])).toContain("#12");
+    expect(text(sides[1])).not.toContain("#12");
+    expect(sides[1]!.querySelectorAll(".msg")).toHaveLength(6);
+    expect(sides[1]!.querySelector(".msg-acts")).toBeNull();
     expect(text(sides[1])).toContain("Merged behind --stream.");
     expect(sides.map((s) => s.querySelector("a.branch-open")!.getAttribute("href"))).toEqual(["#/conversation/rel", "#/conversation/stream"]);
     expect(el.querySelector(".loadrows")).toBeNull();
+  });
+
+  it("groups typed Work across Show more and hides untyped graph and Compare excerpts", async () => {
+    const raw = { node_id: "raw", kind: "event", excerpt: "private-looking raw event JSON", items: [] };
+    const tool = { node_id: "tool", kind: "assistant_response", excerpt: "Read the checklist", items: [{
+      kind: "tool_call", item_identity: "call", execution_ids: [], detail_availability: "unavailable",
+      descriptor: { call_id: "call", call_id_state: "available", name: "read_file", name_state: "available" },
+      display: { description: "Read the checklist" },
+    }] };
+    const notice = { node_id: "notice", kind: "event", excerpt: "raw notice JSON", items: [], provenance: { notification: { kind: "turn_started" } } };
+    const { el, t, flush, row } = await open({ configureFamily(family) {
+      family.paths.rel!.splice(6, Infinity, ...Array.from({length: 48}, (_, n) => ({...raw, node_id: `ignored-${n}`})), tool, notice);
+      const split = family.paths.stream!.find(n => n.node_id === "s10")!;
+      family.paths.stream!.splice(6, Infinity, raw, {...raw, node_id: split.node_id});
+    } });
+    const before = t.calls("history.read").length + t.calls("shell.get").length;
+    const side = el.querySelector(".branch-side")!;
+    expect(text(el.querySelectorAll(".branch-side")[1])).toContain("No messages after the split yet");
+    expect(text(row("stream|start"))).toContain("Record");
+    expect(text(el.querySelector(".branches-where"))).not.toContain(raw.excerpt);
+    const more = [...side.querySelectorAll("button")].find(b => text(b) === "Show more")!;
+    await act(async () => { more.click(); await flush(); });
+    const groups = side.querySelectorAll("details[data-work-group]");
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.querySelectorAll("[data-tool-call-id], [data-internal-records]")).toHaveLength(2);
+    await act(async () => {
+      const group = groups[0] as HTMLDetailsElement;
+      group.open = true;
+      group.dispatchEvent(new Event("toggle"));
+    });
+    expect(text(groups[0])).toContain("Read the checklist");
+    expect(text(side)).not.toContain("raw notice JSON");
+    expect(t.calls("history.read").length + t.calls("shell.get").length).toBe(before);
   });
 
   it("marks a visible row failed on a persistent tip refusal without rereading the family", async () => {
@@ -123,7 +159,7 @@ describe("Branches screen", () => {
     const anchor = first.pages[0]![0]!;
     const extra = Array.from({ length: 3 }, (_, page) => [
       { ...anchor, node_id: `page-${page}`, excerpt: `Later page ${page}`, selection: { ordinal: 3 + page } },
-      ...first.pages[0]!.slice(1),
+      ...first.pages[0]!.slice(1).map(node => ({ ...node, node_id: `${node.node_id}-page-${page}` })),
     ]);
     compare.state.value = {
       ...before,

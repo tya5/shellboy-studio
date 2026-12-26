@@ -771,7 +771,7 @@ For the existing macOS/Windows desktop path, each Studio launch or manual Start 
 
 Conversation asks for marks for the accepted History cut through `thread.branches` with one inclusive viewport ordinal range qualified by the selection revision. It keeps no family or off-page mark cache and cancels outdated reads. Only the Branches route reads the whole family.
 
-When `history.window` is advertised, visible branch rows may request two bounded windows (split and tip), sequentially; the row owns cancellation on exit. Old owners retain the existing branch view. Missing excerpts are not guessed.
+When `history.window` is advertised, visible branch rows may request two bounded windows (split and tip), sequentially; the row owns cancellation on exit. Old owners retain the existing branch view. Missing excerpts are not guessed. Graph excerpts are shown only for user, assistant, assistant_response, and summary nodes; everything else is a record label. Compare asks for typed items on the same bounded after-split page reads, not the split check or the graph. It projects each accepted side as one saved Conversation sequence (including across page overlaps), with no selected-Conversation lease or detail reads.
 
 ### Explicit no-auth mode (Studio #4)
 

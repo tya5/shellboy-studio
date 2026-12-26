@@ -15,7 +15,7 @@ Styles are colocated in `system/components/BranchLanes/style.css`.
 
 Styles: style.css in this directory
 
-Geometry uses the system `size-lane-column`, `size-lane-node`, and `size-lane-line` tokens; spacing tokens are reserved for gaps and insets. Branch message rows use `size-branch-message-index` for their fixed leading column.
+Geometry uses the system `size-lane-column`, `size-lane-node`, and `size-lane-line` tokens; spacing tokens are reserved for gaps and insets. Graph positions keep their ordinal; only readable message kinds supply excerpts. Other kinds show the muted record label. Compare is a separate use of the shared Conversation list, without an ordinal gutter.
 
 A collapsed range keeps Show visible but disabled when the graph is renewing the same path. Only a range with an admitted expansion shows its loading state.
 
