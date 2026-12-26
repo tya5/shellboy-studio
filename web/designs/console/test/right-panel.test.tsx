@@ -161,7 +161,7 @@ it('shows the Summary refresh notice with retained accepted facts', () => {
  try {
   act(() => render(<UsageSummarySection t={t} summary={summary} language="en" usageUnavailable={t('common.notReadable')} refreshFailed />, host));
   expect(host.textContent).toContain('42');
-  expect(host.querySelector('[role="status"]')?.textContent).toBe(t('activity.refreshFailed'));
+  expect(host.querySelector('[role="alert"] [data-section-slot="status"]')?.textContent).toBe(t('activity.refreshFailed'));
  } finally { act(() => render(null, host)); }
 });
 
@@ -726,7 +726,7 @@ describe('right panel purpose',()=>{
   const t = f.model.t.value;
   const group = () => namedRegion(f.host, t('contextCommands.heading'))!;
   const opened = group;
-  const status = () => opened()?.querySelector('[role="status"]')?.textContent;
+  const status = () => opened()?.querySelector('[data-section-slot="status"]')?.textContent;
   const hint = () => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
   const button = (name: string) => [...opened()!.querySelectorAll('button')].find(node => buttonAccessibleName(node) === name)!;
   try {
@@ -1592,7 +1592,7 @@ describe('right panel purpose',()=>{
    expect(panel.querySelector('[data-panel-detail]')?.textContent).toContain('/fixture/first.txt');
    await act(async()=>back());
    const attachments = namedRegion(panel, f.model.t.value('panel.attachments'))!;
-   expect(attachments.querySelector('[role="status"]')?.textContent).toBe(f.model.t.value('activity.refreshFailed'));
+   expect(attachments.querySelector('[data-section-slot="status"]')?.textContent).toBe(f.model.t.value('activity.refreshFailed'));
    expect(attachments.querySelector('[data-section-slot=show-all]')).toBeNull();
    expect(more()?.disabled).toBe(false);
    mode='initial';
@@ -1606,7 +1606,7 @@ describe('right panel purpose',()=>{
    act(hint);
    const failedReplay = await replay;
    await act(async () => replyFromFixture(f, failedReplay));
-   await observePublication(f.host, () => attachments.querySelector('[role="status"]')?.textContent === f.model.t.value('activity.refreshFailed'));
+   await observePublication(f.host, () => attachments.querySelector('[data-section-slot="status"]')?.textContent === f.model.t.value('activity.refreshFailed'));
    expect(more()?.disabled).toBe(false);
    await observePublication(f.host, () => !!panel.querySelector('[data-panel-row-id=second]'));
    expect(panel.querySelector('[data-panel-row-id="second"]')).not.toBeNull();

@@ -28,7 +28,7 @@ it.each(["service", "schedule"] as const)("renders accepted %s facts without cal
     definitionActionReason: () => "activity.actionRefused" as const, runDefinitionAction: async () => ({ ok: false, refused: true } as const),
   };
   const root = document.createElement("div");
-  const status = () => root.querySelector('[role="status"]')?.textContent;
+  const status = () => root.querySelector('[data-section-slot="status"]')?.textContent;
   try {
     act(() => render(<SchedulePanel model={model} kind={kind} open={() => {}} />, root));
     const first = issue();

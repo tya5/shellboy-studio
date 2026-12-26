@@ -25,7 +25,7 @@ it.each([
       spec={{ title: t("panel.tab.work"), state: scenario.state, rows: [],
         count: "partial" in scenario ? countFact(0, false) : undefined }} />, host));
     expectSectionAnatomy(host, 1);
-    expect(host.querySelector('[role="status"]')?.textContent).toBe(scenario.status ? t(scenario.status) : undefined);
+    expect(host.querySelector('[data-section-slot="status"]')?.textContent).toBe(scenario.status ? t(scenario.status) : undefined);
     expect(host.querySelector('[data-section-slot="empty"]')?.textContent).toBe("empty" in scenario ? t("panel.emptyList") : undefined);
     expect(host.querySelector('.sect-count')?.getAttribute('title')).toBe("partial" in scenario ? "0+" : null);
   } finally { act(() => render(null, host)); }
