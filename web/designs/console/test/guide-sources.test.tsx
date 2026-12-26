@@ -305,7 +305,7 @@ it('keeps a mounted Add draft when its in-flight write loses the connection', as
   try {
     const initial = f.list('i1');
     await act(async () => {
-      f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: 'test', core_management: true, data_dir: '/fixture', owner: owner('i1') });
+      f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: 'test', core_management: true, path_browse: 'available', data_dir: '/fixture', owner: owner('i1') });
       render(<App context={f.context} />, f.host);
       f.model.navigate({ view: 'settings', section: 'docs' });
     });
@@ -316,6 +316,8 @@ it('keeps a mounted Add draft when its in-flight write loses the connection', as
     const draft = sheet()!;
     const path = draft.querySelector('input')!;
     const save = button(draft, t('threadSettings.save'));
+    const browse = button(draft, t('picker.browse'));
+    expect(browse.disabled).toBe(false);
     const writing = f.t.request('docs.source.add', () => true);
     await act(async () => {
       path.value = team.path;
@@ -326,6 +328,9 @@ it('keeps a mounted Add draft when its in-flight write loses the connection', as
     await act(async () => f.t.push({ t: 'owner', event: 'unreachable', owner: { state: 'unreachable' } }));
     expect(sheet()).toBe(draft);
     expect(path.value).toBe(team.path);
+    expect(button(draft, t('picker.browse'))).toBe(browse);
+    expect(browse.disabled).toBe(true);
+    expect(draft.textContent).not.toContain(t('guide.manualPath'));
     expect(draft.textContent).toContain(t('schedule.unconfirmed'));
     expect(save.disabled || save.getAttribute('aria-disabled') === 'true').toBe(true);
     expect(sourceSection().textContent).toContain(config.path);
@@ -347,5 +352,45 @@ it('keeps a mounted Add draft when its in-flight write loses the connection', as
     await moved;
     expect(sheet()).toBeNull();
     expect(sourceSection().textContent).not.toContain(config.path);
+  } finally { f.close(); }
+});
+
+it('keeps Remove through a hint and closes it only if the confirmed row is gone', async () => {
+  const f = await mountRegistry({ ownerResponds: call => call.command !== 'docs.source.list' });
+  const t = f.model.t.value;
+  const section = () => f.host.querySelector('[data-setting-id="guide.sources"]')!;
+  const sheet = () => f.host.querySelector('dialog[open][role="alertdialog"]');
+  const add = () => [...section().querySelectorAll('button')].find(b => b.textContent?.trim() === t('guide.addSource'))!;
+  const owner = { state: 'connected' as const, info: { protocol_version: 87, instance_id: 'i1', capabilities: [] } };
+  try {
+    const initial = f.list('i1');
+    await act(async () => {
+      f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: 'test', core_management: true, owner });
+      render(<App context={f.context} />, f.host);
+      f.model.navigate({ view: 'settings', section: 'docs' });
+    });
+    const loaded = f.observe(() => section()?.textContent?.includes(team.path) === true);
+    await f.reply(await initial, { items: [team] });
+    await loaded;
+    await act(async () => section().querySelector<HTMLButtonElement>(`button[aria-label="${t('guide.removeSource')}"]`)!.click());
+    const opened = sheet();
+    expect(opened).not.toBeNull();
+    const kept = f.list('i1');
+    await act(async () => f.t.push({ ...hint, thread_ids: [] }));
+    expect(sheet()).toBe(opened);
+    expect(add().disabled).toBe(false);
+    expect(f.model.guideSources.pickerRows('i1')).toBeUndefined();
+    const published = f.observe(() => section().textContent?.includes(config.path) === true);
+    await f.reply(await kept, { items: [team, config] });
+    await published;
+    expect(sheet()).toBe(opened);
+
+    const removed = f.list('i1');
+    await act(async () => f.t.push({ ...hint, thread_ids: [] }));
+    expect(sheet()).toBe(opened);
+    const closed = f.observe(() => sheet() === null);
+    await f.reply(await removed, { items: [config] });
+    await closed;
+    expect(f.t.calls('docs.source.remove')).toHaveLength(0);
   } finally { f.close(); }
 });
