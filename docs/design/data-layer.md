@@ -210,8 +210,8 @@ data.connection  // 'connecting' | 'open' | 'closed'      data.failedAttempts
 data.owner       // {state:'unknown'} | {state:'connected', info} | {state:'unreachable'}
 data.capabilities, data.bridgeVersion, data.invalidFrames, data.bridgeError
 data.threadList  // PagedState<ThreadSummary>              data.listFilter
-data.archivedList; data.loadMoreArchived()   // the sidebar's Archive band (archived: "only", same filter)
-data.trackThreadList(): Handle; data.setListFilter({query?, archived?, awaiting?, tags?, cwd?}); Needs-you is exclusive with query, tags and cwd: enabling it clears them, and changing any of them clears Needs-you. data.loadMoreThreads(); data.refreshThreadList()
+data.archivedList   // the sidebar's Archive band (archived: "only", same filter)
+data.trackThreadList(): Handle; data.setListFilter({query?, archived?, awaiting?, tags?, cwd?}); Needs-you is exclusive with query, tags and cwd: enabling it clears them, and changing any of them clears Needs-you. data.readThreadListAction(band, action)   // a band's More, Retry or Refresh: "main" | "archive" with "more" | "retry" | "refresh", "pinned" with "retry"
 const result = data.openThread(data.threadContext(id), nextOrdinal);
 if (result.ok) {
   const h = result.value;  // qualified ThreadHandle: context, detail, work, preview

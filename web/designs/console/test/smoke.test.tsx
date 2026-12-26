@@ -621,7 +621,7 @@ describe("Conversation live text", () => {
     } });
     try {
       const el = draw(model);
-      await act(async () => { const more = model.data.loadMoreThreads(); await settle(t, db); await more; });
+      await act(async () => { const more = model.data.readThreadListAction("main", "more"); await settle(t, db); await more; });
       // Text other than the visible state word, which repeats the character's accessible name (#547).
       const footer = () => { const row = el.querySelector(".conversation-status")?.cloneNode(true) as Element | undefined; row?.querySelectorAll(".tooltip-bubble, [data-state-word]").forEach(node => node.remove()); return row?.textContent?.trim(); };
       const mark = () => [...el.querySelectorAll('[data-sidebar-row]')].find(row => row.querySelector('a[href*="lead"]'))?.querySelector('[data-status]')?.getAttribute('data-status');

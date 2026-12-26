@@ -98,6 +98,14 @@ export function threadAncestry<R extends Pick<ThreadSummary, "thread_id" | "pare
  * An accepted band that has not reached its end, so its count is a lower bound. Its end is the accepted cut's own fact:
  * a continuation dropped by an outage leaves the band where it was (Studio issue 654).
  */
+/**
+ * An accepted cut that admits nothing (Studio issue 654): it was kept over a lost link, or its last read failed. Only its own
+ * accepted replacement ends that; a qualified watch admits reads, not navigation. Its rows and More stay where they are.
+ */
+export function cutHeld(cut: { readonly loaded?: boolean; readonly unconfirmed?: boolean; readonly error?: unknown } | undefined): boolean {
+  return !!cut?.loaded && (cut.unconfirmed === true || cut.error !== undefined);
+}
+
 export function bandContinues(band: Pick<ListMembership, "loaded" | "complete">): boolean {
   return band.loaded === true && band.complete !== true;
 }

@@ -9,7 +9,7 @@ import { Message } from "../system/components/Message";
 import { UNAVAILABLE } from "../system/connection-status";
 import { flatList } from "../../../data/src/store";
 import type { ScreenData } from "../../../ui-core/src/owner-connection";
-import { bandContinues, sidebarTree } from "../../../ui-core/src/sidebar";
+import { bandContinues, cutHeld, sidebarTree } from "../../../ui-core/src/sidebar";
 import { projectThread } from "../../../ui-core/src/threads";
 import { countFact } from "../system/components/StableValue";
 import { OwnerThreadList, useChildReads, type OwnerListValue } from "./OwnerThreadList";
@@ -60,22 +60,26 @@ function EnrolledOwnerList({ context, owners, data, stateId, close }: RemoteProp
   const unavailable = !!list.error || data.availability.value === "ownerDown";
   const shown = !!list.members?.length;
   const note = unavailable && !shown ? list.error === INDEX_RETENTION_REFUSAL ? "bounded" as const : "unavailable" as const : undefined;
-  // The enrolled Studio's last answer blocks what its rows and More would do; the heading's mark says why.
-  const blockedBy = owners.state.value ? stateId : undefined;
+  // Each accepted cut decides what its rows and More do, root and child pages apart (Studio issue 654); the heading's mark says why.
+  const authority = owners.list.value;
+  const blockedBy = authority.roots ? stateId : undefined;
   const toggle = (keys: readonly string[], key: string, add: boolean) => add ? [...keys.filter(item => item !== key), key] : keys.filter(item => item !== key);
   const value: OwnerListValue = { t, lang: context.model.lang.value, present: projectThread, selected, clock: context.model.coarseNow, blockedBy,
     status: { note, loading: !note && !list.loaded && list.loading, empty: !note && panelPageState(list, false) === "empty", filtered: false },
-    navigation: { kind: "command", open: id => { if (!blockedBy && owners.open(data.threadContext(id))) close(); } },
+    navigation: { kind: "command", open: id => { if (owners.open(data.threadContext(id))) close(); } },
     tree: { scope: data, instance: data.sidebarOwner.value, requestPage: ({ parent, archiveMode }, action) => data.loadMoreParentChildren(data.threadContext(parent), archiveMode, action),
-      fold: (occurrence, add) => setOpen(keys => toggle(keys, occurrence, add)) },
+      heldBy: page => authority.pages.has(page) ? stateId : undefined, fold: (occurrence, add) => setOpen(keys => toggle(keys, occurrence, add)) },
     bands: note ? [] : groups.map(group => {
       const band = group.key === "archive" ? archive : list;
-      const action = band.action;
+      const held = group.key === "archive" ? cutHeld(archive) : authority.roots;
+      // Retry and Refresh are the band's own reads; More waits for its accepted cut and keeps its place while the cut is held.
+      const action = band.action === "retry" || band.action === "refresh" ? band.action : band.action === "more" || held && group.partial ? "more" as const : undefined;
+      const by = action === "more" && held ? stateId : undefined;
       return { key: group.key, count: band.loaded ? countFact({ count: group.count, exact: !group.partial }) : undefined, loading: !band.loaded && band.loading,
         open: group.open, fold: add => setClosed(keys => toggle(keys, group.key, add)), roots: group.roots,
-        actions: group.open && group.key !== "pins" && (action === "more" || action === "refresh" || action === "retry")
-          ? [{ intent: action, busy: band.actionBusy && !blockedBy, blocked: blockedBy ? { kind: "unavailable", by: blockedBy } : undefined,
-            run: () => { if (!blockedBy) void data.readThreadListAction(group.key === "archive" ? "archive" : "main", action); } }] : [] };
+        actions: group.open && group.key !== "pins" && action
+          ? [{ intent: action, busy: band.actionBusy && !by, blocked: by ? { kind: "unavailable", by } : undefined,
+            run: () => { if (!by) void data.readThreadListAction(group.key === "archive" ? "archive" : "main", action); } }] : [] };
     }) };
   return <OwnerThreadList value={value} />;
 }

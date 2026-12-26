@@ -1416,7 +1416,7 @@ describe("the sidebar Archive band (#126)", () => {
     data.trackThreadList();
     await settle(t, db);
     while (data.canLoadMoreThreads()) {
-      const more = data.loadMoreThreads();
+      const more = data.readThreadListAction("main", "more");
       await settle(t, db);
       await more;
     }
@@ -1424,7 +1424,7 @@ describe("the sidebar Archive band (#126)", () => {
     expect(data.archivedList.value.items).toHaveLength(PAGE_LIMIT);
     expect(data.threadList.value.items).toHaveLength(listed.length);
     // Archive's next page arrives last in the cache, after the full All list: no listed row may give way.
-    const more = data.loadMoreArchived();
+    const more = data.readThreadListAction("archive", "more");
     await settle(t, db);
     await more;
     expect(data.archivedList.value.items).toHaveLength(PAGE_LIMIT * 2);
@@ -1447,7 +1447,7 @@ describe("the sidebar Archive band (#126)", () => {
     expect(data.archivedList.value.items).toHaveLength(50);
     expect(data.archivedList.value.nextCursor).toBe("50");
     expect(data.canLoadMoreArchived()).toBe(true);
-    const more = data.loadMoreArchived();
+    const more = data.readThreadListAction("archive", "more");
     await settle(t, db);
     await more;
     expect(data.archivedList.value.items).toHaveLength(100);
@@ -1687,7 +1687,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     return { t, db, data, all };
   }
   const more = async (x: Awaited<ReturnType<typeof listed>>) => {
-    const p = x.data.loadMoreThreads();
+    const p = x.data.readThreadListAction("main", "more");
     await settle(x.t, x.db);
     await p;
   };
@@ -1770,7 +1770,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       t.ok((await initial).id, { items: page, next_cursor: "old-cursor" });
       await first.promise;
       const continuation = reserveIndex(t, band, "old-cursor");
-      const more = band === "archive" ? data.loadMoreArchived() : data.loadMoreThreads();
+      const more = band === "archive" ? data.readThreadListAction("archive", "more") : data.readThreadListAction("main", "more");
       const held = await continuation;
       const reread = reserveIndex(t, band);
       t.push({ t: "changed", list: false, index_changed: true, config_changed: false, thread_ids: [] });
@@ -1819,7 +1819,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       expect(data.threadList.value.nextCursor).toBe("fresh-cursor");
       expect(data.threadList.value.action).toBe("more");
       const next = reserveIndex(t, "main", "fresh-cursor");
-      const more = data.loadMoreThreads();
+      const more = data.readThreadListAction("main", "more");
       const tail = await next;
       t.ok(tail.id, { items: [summary("between-boundaries"), summary("old-head")] });
       await complete.promise;
@@ -1845,7 +1845,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       expect(items.at(-1)?.thread_id).toBe("t149");
       expect(items.find(row => row.thread_id === "t60")?.title).toBe("moved up");
       expect(new Set(items.map(row => row.thread_id)).size).toBe(items.length);
-      await x.data.loadMoreThreads();
+      await x.data.readThreadListAction("main", "more");
       const extended = x.data.threadList.value.items;
       expect(extended.slice(151).map(row => row.thread_id)).toEqual(x.all.slice(151, 201).map(row => row.thread_id));
     } finally { refreshed.dispose(); x.data.stop(); }
@@ -2219,9 +2219,11 @@ describe("pinned set", () => {
     db.answer = call => (call.command === "thread.list" && (call.args as { tags?: string[] }).tags?.includes("pin"))
       ? { ok: false, code: "invalid", message: "refused constrained list" }
       : answer(call);
-    const refreshed = data.refreshThreadList();
+    // The same owner comes back: every band of the list is read again in one round.
+    t.drop();
+    t.open();
+    t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.1.0", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: ["history.window", "thread.tags"] } } });
     await settle(t, db);
-    await refreshed;
     expect(data.pinnedThreadIds.value).toEqual(["p"]);
     expect(data.pinnedError.value?.message).toBe("refused constrained list");
     data.setListFilter({ query: "p" });
@@ -2253,15 +2255,18 @@ it("publishes sidebar Empty only for the settled complete accepted cut", async (
     await empty.promise;
     // Studio issue 587: an empty reply with a cursor is not a page; the same read goes on, and the shown Empty stays.
     const refresh = reserveIndex(t, "main");
-    const revalidating = data.refreshThreadList();
+    // The owner says its index changed: the list is read again.
+    t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });
+    await refresh;
     expect(view()).toMatchObject({ loading: true, loaded: true, complete: true, emptyAllowed: true });
     const tail = reserveIndex(t, "main", "empty-prefix");
     t.ok((await refresh).id, { items: [], next_cursor: "empty-prefix" });
     const continued = await tail;
     expect(view()).toMatchObject({ loading: true, complete: true, emptyAllowed: true });
     // A request of the read fails: nothing of it is accepted, the shown cut stays with the error.
+    const failed = signalArrival(() => view().error);
     t.ownerError(continued.id, "cursor_expired", "Expired");
-    await revalidating;
+    try { await failed.promise; } finally { failed.dispose(); }
     expect(view()).toMatchObject({ loaded: true, complete: true, items: [], nextCursor: undefined });
     expect(view().error).toBeDefined();
   } finally { empty.dispose(); sidebar.close(); data.stop(); }
@@ -3135,7 +3140,7 @@ describe("summary chain (Studio issue 593)", () => {
       try {
         expect(f.ids().main).toHaveLength(PAGE_LIMIT);
         const from = f.t.calls().filter(rootsRead).length, published = view.seen.length;
-        const more = f.data.loadMoreThreads();
+        const more = f.data.readThreadListAction("main", "more");
         await settle(f.t, f.db);
         await more;
         expect(f.ids().main).toEqual([...roots.map(([id]) => id), "Z"]);
@@ -3420,7 +3425,7 @@ describe("summary chain (Studio issue 593)", () => {
         await flush();
         expect(view.last()).toBe(before);
         // The child page took r0 from the image; the act shows it at once, with All as accepted so far.
-        const more = f.data.loadMoreThreads();
+        const more = f.data.readThreadListAction("main", "more");
         expect(view.last()).toContain(" r1=r0");
         expect(view.last()).toContain("main=r0,");
         reply(f, call);

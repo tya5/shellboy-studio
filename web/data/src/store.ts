@@ -102,6 +102,8 @@ export interface ListMembership extends Pick<PagedState<string>, "nextCursor" | 
   filter?: Readonly<ListFilter>;
   /** The read reached the list's end (Studio issue 587: Archive answers the first Thread only after a complete, empty All). */
   complete?: boolean;
+  /** The accepted cut was kept over a lost link and no read has accepted it again (Studio issue 654). */
+  unconfirmed?: boolean;
 }
 export interface ChildMembership extends Omit<ChildPageState, "rows" | "items"> { rows: readonly ListedMember[] }
 
@@ -694,7 +696,7 @@ export class ShellboyData {
   readonly invalidFrames: ReadonlySignal<{ count: number; last: string | undefined }>;
   /** Last `error` frame from the bridge (e.g. an invalid watch). */
   readonly bridgeError: ReadonlySignal<{ code: string; message: string } | undefined>;
-  readonly threadList: ReadonlySignal<PagedState<ThreadSummary> & Pick<ThreadListState, "filter" | "complete">>;
+  readonly threadList: ReadonlySignal<PagedState<ThreadSummary> & Pick<ThreadListState, "filter" | "complete" | "unconfirmed">>;
   readonly threadRows: ReadonlySignal<ReadonlyMap<string, ThreadSummary>>;
   readonly pinnedThreads: ReadonlySignal<readonly ThreadSummary[]>;
   readonly listThreadIds: ReadonlySignal<readonly string[]>;
@@ -788,8 +790,8 @@ export class ShellboyData {
     this.threadList = computed(() => ({ ...rowsOf(this.listSig.value), action: this.listPages.action.value.action, actionBusy: this.listPages.action.value.busy }));
     this.archivedList = computed(() => ({ ...rowsOf(this.archivePages.state.value), action: this.archivePages.action.value.action, actionBusy: this.archivePages.action.value.busy }));
     this.archivedThreadIds = computed(() => this.archivePages.state.value.items);
-    const membership = ({ acceptedRows, nextCursor, loaded, loading, emptyAllowed, action, actionBusy, error, filter, complete }: ShellboyData["threadList"]["value"]): ListMembership =>
-      ({ members: acceptedRows?.map(listedMember), nextCursor, loaded, loading, emptyAllowed, action, actionBusy, error, filter, complete });
+    const membership = ({ acceptedRows, nextCursor, loaded, loading, emptyAllowed, action, actionBusy, error, filter, complete, unconfirmed }: ShellboyData["threadList"]["value"]): ListMembership =>
+      ({ members: acceptedRows?.map(listedMember), nextCursor, loaded, loading, emptyAllowed, action, actionBusy, error, filter, complete, unconfirmed });
     this.listMembership = heldPlaces(() => membership(this.threadList.value), sameView, this.holdsPlaces, keepListPlaces);
     this.archiveMembership = heldPlaces(() => membership(this.archivedList.value), sameView, this.holdsPlaces, keepListPlaces);
     this.threadRows = this.threadRowsSig;
@@ -981,14 +983,15 @@ export class ShellboyData {
 
   private awaitingHumanRefs = 0;
 
+  /** Each cut admits its own rows: none while it is kept unconfirmed or its last read failed (Studio issue 654). */
   acceptsListedThread(thread: ThreadContext): boolean {
-    if (thread.owner !== this.ownerContext || !this.canRead() || this.listPages.machine.state.cut?.unconfirmed) return false;
+    if (thread.owner !== this.ownerContext || !this.canRead()) return false;
     const list = this.threadList.peek();
-    if (!list.error && list.acceptedRows?.some(row => row.thread_id === thread.threadId)) return true;
+    if (!list.unconfirmed && !list.error && list.acceptedRows?.some(row => row.thread_id === thread.threadId)) return true;
     if (!this.enrolledTree.peek()) return false;
     for (const pages of this.childPages.values()) {
       const state = pages.state.peek();
-      if (!state.stale && !state.error && state.items.includes(thread.threadId)) return true;
+      if (!state.unconfirmed && !state.error && state.items.includes(thread.threadId)) return true;
     }
     return false;
   }
@@ -1142,14 +1145,6 @@ export class ShellboyData {
     });
   }
 
-  refreshThreadList(): Promise<void> {
-    this.releasePlaces();
-    this.reads.invalidate(LIST_READ_SCOPE);
-    for (const pages of this.childPages.values()) void this.refresher.requestFresh(`children:${pages.key}`);
-    this.refreshBands();
-    return this.readList(this.listPages, () => {}).then(() => {});
-  }
-
   private indexKey(target: ListPages): string {
     return target.parent ? `children:${target.key}` : target === this.listPages ? "list" : "archive";
   }
@@ -1168,21 +1163,8 @@ export class ShellboyData {
     void this.refresher.requestFresh(key);
   }
 
-  private refreshBands(): void {
-    if (!this.bandFilter()) return;
-    const archive = this.archivePages.state.peek();
-    if (archive.loading || archive.loadingMore) {
-      void this.refresher.requestFresh("archive");
-    }
-    if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) {
-      void this.refresher.requestFresh("pinned");
-    }
-  }
-
   canLoadMoreThreads(): boolean { const { action, busy } = this.listPages.action.value; return action === "more" && !busy; }
   canLoadMoreArchived(): boolean { const { action, busy } = this.archivePages.action.value; return action === "more" && !busy; }
-  loadMoreThreads(): Promise<void> { return this.readThreadListAction("main", "more"); }
-  loadMoreArchived(): Promise<void> { return this.readThreadListAction("archive", "more"); }
 
   /** A band's own action; the pin set is one read, so its only action is Retry (Studio issue 587). */
   readThreadListAction(band: "main" | "archive", action: "more" | "retry" | "refresh"): Promise<void>;
@@ -2646,7 +2628,7 @@ export class ShellboyData {
       const { boundary, ...rows } = value;
       const activity = readActivity(life, value => value.items.length === 0);
       state.value = { ...rows, continuation: boundary?.epoch === this.readQualificationEpoch && cut?.cursor !== undefined ? { cursor: cut.cursor, receipt: boundary } : undefined,
-        loaded: !!cut, complete: cut?.complete, emptyAllowed: activity.emptyAllowed,
+        loaded: !!cut, complete: cut?.complete, unconfirmed: cut?.unconfirmed === true, emptyAllowed: activity.emptyAllowed,
         loading: activity.loading && !activity.loadingMore, loadingMore: activity.loadingMore,
         stale: !!cut && (cut.unconfirmed || life.mode.readiness !== "ready" || !!life.failure || !!life.invalidated), error: !parent || life.failure?.kind === "section" ? life.failure?.error : undefined,
         ...(parent && { continuationError: life.failure?.kind === "continuation" ? life.failure.error : undefined,

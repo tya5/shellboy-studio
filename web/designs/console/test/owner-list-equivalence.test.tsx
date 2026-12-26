@@ -82,8 +82,7 @@ it("draws the same facts through both owners' adapters as the same list", async 
     await act(async () => { chip("enrolled.example")!.click(); });
     await shown(() => childRows("enrolled.example") === 2);
     // The enrolled Studio reads its scoped totals one at a time; the drawing is compared once they are accepted.
-    await shown(() => chip("enrolled.example")?.getAttribute("aria-label") === chip(t("owners.local"))!.getAttribute("aria-label"));
-    await act(async () => {});
+    await shown(() => drawn(band("enrolled.example")!) === drawn(band(t("owners.local"))!));
     expect(buttonAccessibleName(band("enrolled.example")!.querySelector("header > button")!)).toBe(buttonAccessibleName(band(t("owners.local"))!.querySelector("header > button")!));
     expect(drawn(band("enrolled.example")!)).toBe(drawn(band(t("owners.local"))!));
   } finally {

@@ -24,7 +24,7 @@ export interface PagedState<T> {
 
 export type ChildAction = "more" | "retry" | "offline" | "busy";
 export type IndexAction = ChildAction | "refresh";
-export interface ChildPageState extends PagedState<string> {
+export interface ChildPageState extends PagedState<string>, Pick<ThreadListState, "unconfirmed"> {
   parent: ThreadContext;
   rows: readonly ThreadSummary[];
   partial: boolean;
@@ -99,6 +99,8 @@ export interface IndexValue {
 export interface ThreadListState extends IndexValue, Omit<PagedState<string>, "acceptedRows" | "nextCursor"> {
   continuation?: { cursor: string; receipt: CutReceipt };
   complete?: boolean;
+  /** The accepted cut was kept over a lost link: it is shown and admits nothing until its own read is accepted again (Studio issue 654). */
+  unconfirmed?: boolean;
 }
 
 export function sameListFilter(a: Readonly<ListFilter> | undefined, b: Readonly<ListFilter> | undefined): boolean {

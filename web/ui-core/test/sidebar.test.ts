@@ -283,7 +283,7 @@ describe("sidebar placement from the roots read (Studio issue 587)", () => {
       expect(first.shown.get("childOfPinned")).toEqual([JSON.stringify(["pins", "pinnedParent", "childOfPinned"])]);
       const all = first.groups.find(group => group.key === "all")!;
       expect([all.count, all.partial]).toEqual([all.roots.length, true]);
-      while (f.data.canLoadMoreThreads()) { const more = f.data.loadMoreThreads(); await settle(f.t, f.db); await more; }
+      while (f.data.canLoadMoreThreads()) { const more = f.data.readThreadListAction("main", "more"); await settle(f.t, f.db); await more; }
       const last = await expand();
       expect([...last.shown].sort()).toEqual([...expected].map(([id, place]) => [id, [place]]).sort());
       // "Threads: N" counts each band's top-level rows.

@@ -169,7 +169,9 @@ it.each(["accepted", "refused"])("prioritizes a stale branch's reread before Mor
       if (outcome === "refused") {
         reread.reply(undefined);
         expect(await more).toBeUndefined();
-        expect(f.data.childLists.value.get(key)).toMatchObject({ items: ["child"], action: "retry" });
+        // The page keeps its rows; its refused read offers its own Retry (Studio issue 659).
+        const page = f.data.childLists.value.get(key)!;
+        expect([page.items, !!page.error]).toEqual([["child"], true]);
         expect(f.calls.slice(after).filter(call => call.path === "thread-tree")).toEqual([background, reread]);
       } else {
         const next = f.calls.length;
@@ -252,11 +254,11 @@ it("times out just the branch and rejects its late reply without leaving tree mo
       watch.reply(watchReady(endpoint, "quiet"));
       await f.awaitCall("changes", f.calls.indexOf(watch) + 1);
       f.clock.fire(12000);
-      await signalArrival(() => f.data.childLists.value.get(key)?.action === "retry" ? true : undefined).promise;
+      await signalArrival(() => f.data.childLists.value.get(key)?.error ? true : undefined).promise;
       expect(delayed.signal?.aborted).toBe(true);
       expect(f.data.acceptsListedThread(thread)).toBe(true);
       const next = f.calls.length;
-      const retry = f.data.loadMoreParentChildren(thread, "exclude", "retry");
+      const retry = f.data.loadMoreParentChildren(thread, "exclude", "retry-read");
       const replacement = await f.tree("children", next);
       delayed.reply(ready({ ...delayed.body, items: [] }));
       replacement.reply(ready({ ...replacement.body, items: [child] }));

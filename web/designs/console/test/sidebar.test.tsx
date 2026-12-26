@@ -1513,7 +1513,7 @@ it("holds band totals through folds and nested paging", async () => {
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
     expect([count("All"), count("Archived")]).toEqual(["Threads: 50+", "Threads: 1"]);
-    await act(async () => { void f.data.loadMoreThreads(); await settle(f.t, f.db); });
+    await act(async () => { void f.data.readThreadListAction("main", "more"); await settle(f.t, f.db); });
     expect(count("All")).toBe("Threads: 53");
     await expand("parent");
     await expand("nested");

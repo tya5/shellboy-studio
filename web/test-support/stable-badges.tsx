@@ -11,6 +11,7 @@ import { StatusMark } from "../designs/console/system/components/StatusMark";
 import { AppSidebarBand } from "../designs/console/screens/AppFrame";
 import { ThreadItem, ThreadItemContinuation, ThreadItemLoadingRows } from "../designs/console/system/components/ThreadItem";
 import { ListDivider } from "../designs/console/system/components/ListDivider";
+import { Notice } from "../designs/console/system/components/Notice";
 import { NavItem } from "../designs/console/system/components/NavItem";
 import { PageHeader } from "../designs/console/system/components/PageHeader";
 import { QuestionItem } from "../designs/console/system/components/QuestionItem";
@@ -100,7 +101,7 @@ Object.assign(window, {
   cappedTree() {
     const childrenFold = { label: "Child Threads", count: undefined, awaiting: undefined, running: undefined, urgency: undefined, open: true, onToggle: noop };
     const node = (depth: number, group?: ComponentChildren) => <ThreadItem sidebar current={false} href="#thread" linkId={`deep-${depth}`} title={`Thread ${depth}`} depth={depth} treePosition={{setsize: 1, posinset: 1}} status={undefined} statusLabel="" childrenFold={childrenFold} group={group}/>;
-    render(<div class="side-list" style={{ inlineSize: "var(--size-sidebar)" }}>{node(0)}{node(4, <div role="group">{node(5)}<ThreadItemLoadingRows rows={1}/><ThreadItemContinuation aria-level={6}>More</ThreadItemContinuation></div>)}</div>, root);
+    render(<div class="side-list" style={{ inlineSize: "var(--size-sidebar)" }}>{node(0)}{node(4, <div role="group">{node(5)}<ThreadItemLoadingRows rows={1}/><Notice lane="tree" treeAction actions={<ThreadItemContinuation retry={false} aria-level={6}>More</ThreadItemContinuation>} /></div>)}</div>, root);
     const parent = root.querySelector('[aria-level="5"]')!;
     const group = parent.querySelector(':scope > [role="group"]')!;
     const lane = (el: Element) => el.querySelector('.thread-item-disclosure')!.getBoundingClientRect();
@@ -112,7 +113,8 @@ Object.assign(window, {
       disclosure: parentLane.left + parentLane.width / 2,
       childLane: childLane.left,
       loadingInset: loading.getBoundingClientRect().left + parseFloat(getComputedStyle(loading).paddingInlineStart),
-      continuedOffset: parseFloat(getComputedStyle(more).marginInlineStart),
+      // The continuation's lane starts its words at the child titles' x: one row-action column past the capped indent (#654).
+      continuedOffset: parseFloat(getComputedStyle(more.closest('[data-tree-continuation]')!).marginInlineStart) - parseFloat(getComputedStyle(more).getPropertyValue('--size-row-action')),
       laneOffset: childLane.left - lane(root.querySelector('[aria-level="1"]')!).left,
       level: group.querySelector('[aria-level="6"]')!.getAttribute('aria-level'),
     };
