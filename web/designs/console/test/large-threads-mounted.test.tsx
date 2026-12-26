@@ -8,12 +8,13 @@ import { expect, it, vi } from "vitest";
 import { translator } from "../../../ui-core/src/i18n";
 import { fixtureModel, settle } from "../../../ui-core/test/fixture";
 import { render } from "../../../test/mounted-render";
-import { LargeThreadsView, type LargeThreadsSnapshot, type LargeThreadsViewProps } from "../screens/LargeThreads";
+import { LargeThreads, LargeThreadsView, type LargeThreadsSnapshot, type LargeThreadsViewProps } from "../screens/LargeThreads";
 import type { ThreadTrimPreview } from "../../../data/src";
 import { ThreadHeader } from "../screens/ThreadHeader";
 import { ThreadTrimSheet } from "../screens/ThreadTrim";
 import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
 import { createCommittedFocusReturn } from "../system/focus";
+import { ConnectionStatus } from "../system/connection-status";
 import { OverlayHost } from "../system/components/OverlayHost";
 
 const t = translator("en");
@@ -27,7 +28,7 @@ const dialog = () => document.querySelector<HTMLDialogElement>("dialog[open]")!;
 function fixture(host: HTMLElement, options: { commands?: Partial<LargeThreadsViewProps["commands"]>; renderDelete?: LargeThreadsViewProps["renderDelete"] } = {}) {
   const snapshot = signal<LargeThreadsSnapshot>({ rows: new Map([["one", one], ["two", two]]), sizes: new Map([["two", size]]),
     selected: new Set(["two"]), unreadable: new Set(), loading: false, complete: false, stale: false,
-    pending: undefined, error: undefined, listError: undefined, cursor: undefined });
+    pending: undefined, error: undefined, listError: undefined, cursor: undefined, confirmed: true, loaded: true, moreBlock: undefined, readable: true });
   const exportState = signal<LargeThreadsViewProps["exportState"]>();
   const update = (patch: Partial<LargeThreadsSnapshot>) => { snapshot.value = { ...snapshot.peek(), ...patch }; };
   const noop = () => {};
@@ -38,7 +39,7 @@ function fixture(host: HTMLElement, options: { commands?: Partial<LargeThreadsVi
   const focusReturn = createCommittedFocusReturn();
   const view = () => <LargeThreadsView t={t} language="en" snapshot={snapshot.value} focusReturn={focusReturn} onBack={noop} blocked={false} canConsult consultScope={scope}
     commands={actions} exportState={exportState.value} renderDelete={options.renderDelete ?? (() => null)} />;
-  const paint = () => act(() => render(<OverlayHost>{view()}</OverlayHost>, host));
+  const paint = () => act(() => render(<ConnectionStatus.Provider value="connection-status"><OverlayHost>{view()}</OverlayHost></ConnectionStatus.Provider>, host));
   const archivedRow = () => [...host.querySelectorAll<HTMLElement>('.list-row')].find(el => el.textContent?.includes("Duplicate") && el.textContent.includes(t("largeThreads.archived")));
   const rowAction = (key: Parameters<typeof t>[0]) => [...host.querySelectorAll<HTMLElement>(".list-row")].find(el => el.querySelector(".panel-list-title")?.textContent === t(key))!.querySelector("button")!;
   return { update, exportState, paint, archivedRow, rowAction, focusReturn };
@@ -368,4 +369,111 @@ it("keeps a reopened Delete review unavailable while the Delete sent before Clos
     expect(wire.calls("thread.delete_set")).toHaveLength(1);
     expect(again.disabled || again.hasAttribute("aria-disabled")).toBe(false);
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); }
+});
+
+it("blocks every action on rows the current instance has not confirmed, and ends an open review when that proof ends (Studio #670)", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const view = fixture(host);
+  const titles = [t("thread.trim"), t("largeThreads.delete"), t("largeThreads.exportDelete")].map(title => `${t("largeThreads.review")} ${title}`);
+  const reviews = (disabled: string | null) => [...host.querySelectorAll<HTMLButtonElement>("[data-row-text-action] button")].filter(b => b.getAttribute("aria-disabled") === disabled).map(b => b.getAttribute("aria-label"));
+  try {
+    view.paint();
+    click(view.archivedRow()!.querySelector("[data-row-text-action] button")!);
+    click(view.rowAction("largeThreads.exportDelete"));
+    expect(dialog()).not.toBeNull();
+    act(() => view.update({ confirmed: false })); view.paint();
+    expect(dialog()).toBeNull();
+    expect(reviews("true")).toEqual(titles);
+    click(view.rowAction("largeThreads.exportDelete"));
+    expect(dialog()).toBeNull();
+    act(() => view.update({ confirmed: true })); view.paint();
+    expect(reviews(null)).toEqual(titles);
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
+it("keeps Measure, More and Refresh in their place, with the focus, while the connection or a read blocks them (Studio #670)", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const measure = vi.fn(), more = vi.fn(), refresh = vi.fn();
+  const view = fixture(host, { commands: { measure, more, refresh } });
+  const keys = ["largeThreads.all", "largeThreads.selected", "threads.more", "common.refresh"] as const;
+  try {
+    act(() => view.update({ cursor: "next", stale: true })); view.paint();
+    const before = keys.map(key => button(host, key));
+    before[0]!.focus();
+    for (const blocked of [
+      { confirmed: false, moreBlock: "unavailable", readable: false, loading: false },
+      { confirmed: false, moreBlock: "busy", readable: true, loading: true },
+    ] as const) {
+      act(() => view.update(blocked)); view.paint();
+      expect(before.map(b => host.contains(b))).toEqual(keys.map(() => true));
+      expect(before.map(b => b.getAttribute("aria-disabled"))).toEqual(keys.map(() => "true"));
+      expect(document.activeElement).toBe(before[0]);
+      expect(host.textContent).not.toContain(t("common.loading"));
+      act(() => before.forEach(b => b.click()));
+    }
+    expect([measure, more, refresh].map(run => run.mock.calls.length)).toEqual([0, 0, 0]);
+    act(() => view.update({ confirmed: true, moreBlock: undefined, readable: true, loading: false })); view.paint();
+    act(() => before.forEach(b => b.click()));
+    expect([measure, more, refresh].map(run => run.mock.calls.length)).toEqual([2, 1, 1]);
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
+it("puts Retry in the failure of a refused list read, and keeps Refresh for the changed-list note alone (Studio #670)", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const refresh = vi.fn();
+  const view = fixture(host, { commands: { refresh } });
+  try {
+    act(() => view.update({ stale: true, listError: "refused" })); view.paint();
+    const retry = button(host, "action.retry");
+    expect(retry.closest(".notice")?.textContent).toContain(t("largeThreads.listFailed", { reason: "refused" }));
+    expect(retry.classList.contains("btn-retry")).toBe(true);
+    expect(button(host, "common.refresh")).toBeUndefined();
+    click(retry);
+    expect(refresh).toHaveBeenCalledOnce();
+    act(() => view.update({ loading: true, confirmed: false })); view.paint();
+    expect(button(host, "action.retry")).toBe(retry);
+    expect([retry.getAttribute("aria-disabled"), document.activeElement === retry]).toEqual(["true", true]);
+    act(() => view.update({ loading: false, confirmed: true, listError: undefined })); view.paint();
+    expect(button(host, "action.retry")).toBeUndefined();
+    expect(button(host, "common.refresh")).toBeDefined();
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
+const listed = (call: { command: string; args?: unknown }) => { const args = call.args as { order?: string; archived?: string; limit?: number }; return call.command === "thread.list" && args.order === "created" && args.archived === "include" && args.limit === 50; };
+/** The page itself over the real store: its list reads are answered by the test. */
+async function page() {
+  const { t: wire, model } = await fixtureModel({ desktop: true, operationEpoch: "epoch", ownerResponds: call => !listed(call) });
+  const host = document.body.appendChild(document.createElement("div"));
+  /** Settles when the page itself shows it. */
+  const shown = (test: () => boolean) => new Promise<void>(resolve => {
+    if (test()) return resolve();
+    const seen = new MutationObserver(() => { if (test()) { seen.disconnect(); resolve(); } });
+    seen.observe(host, { subtree: true, childList: true, attributes: true, characterData: true });
+  });
+  const list = () => wire.request("thread.list", listed);
+  const answer = async (call: { id: number }) => {
+    wire.ok(call.id, { items: [summary("one", { title: "Duplicate" })] });
+    await shown(() => !!host.querySelector(".list-row"));
+  };
+  const owner = (instance_id: string, operation_epoch: string) => ({ state: "connected" as const, info: { protocol_version: 5, instance_id, operation_epoch, capabilities: ["history.window", "events.named_request_fence"] } });
+  const first = list();
+  act(() => render(<OverlayHost><LargeThreads model={model} onBack={() => {}} /></OverlayHost>, host));
+  const rowAction = (key: Parameters<typeof t>[0]) => [...host.querySelectorAll<HTMLElement>(".list-row")].find(el => el.querySelector(".panel-list-title")?.textContent === t(key))!.querySelector("button")!;
+  return { wire, host, list, first, answer, owner, rowAction, shown, close: () => { act(() => render(null, host)); model.dispose(); host.remove(); } };
+}
+
+it("opens Delete on a row a restarted Core has confirmed again (Studio #670)", async () => {
+  const f = await page();
+  try {
+    await f.answer(await f.first);
+    click(f.host.querySelector("[data-row-text-action] button")!);
+    const again = f.list();
+    act(() => f.wire.push({ t: "owner", event: "restarted", owner: f.owner("i2", "epoch-2") }));
+    const confirming = await again;
+    expect(f.rowAction("largeThreads.delete").getAttribute("aria-disabled")).toBe("true");
+    await f.answer(confirming);
+    await f.shown(() => f.rowAction("largeThreads.delete").getAttribute("aria-disabled") === null);
+    click(f.rowAction("largeThreads.delete"));
+    expect(dialog().textContent).toContain(t("sheet.title.deleteThreads"));
+  } finally { f.close(); }
 });

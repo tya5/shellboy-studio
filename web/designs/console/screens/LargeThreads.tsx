@@ -1,15 +1,15 @@
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useContext, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { formatBytes, type AppModel, type Translate } from "../../../ui-core/src";
 import { ThreadActions } from "../../../ui-core/src/branching";
 import { LargeThreadReview, type LargeThreadRow } from "../../../ui-core/src/large-threads";
 import { ThreadExportReview } from "../../../ui-core/src/thread-export-review";
 import { Button } from "../system/components/Button";
-import { running, UNAVAILABLE } from "../system/connection-status";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
 import { SheetParts, threadFact, WorkSheet } from "../system/components/WorkSheet";
+import { ACTION_PENDING, type Block, blocked as blockedBy, ConnectionStatus, control, pageBlock, running, UNAVAILABLE } from "../system/connection-status";
 import { Section } from "../system/section/Section";
 import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import { Field } from "../system/components/Field";
@@ -19,51 +19,51 @@ import { CommittedFocusScope, createCommittedFocusReturn, visibleFocusTarget } f
 import { ownerInfo, peekOwnerInfo } from "../../../ui-core/src/owner-connection";
 
 export function LargeThreads({ model, onBack }: { model: AppModel; onBack(): void }) {
-  const owner = ownerInfo(model.data);
-  const instance = owner?.instance_id;
-  const epoch = owner?.operation_epoch;
-  const t = model.t.value;
-  return model.data.coreManagement.value && instance && epoch
-    ? <LargeThreadsBinding key={JSON.stringify([instance, epoch])} model={model} instance={instance} epoch={epoch} onBack={onBack} />
-    : <PageHeader title={t("largeThreads.title")} description={t("activity.actionDisconnected")}
-        actions={<Button variant="ghost" onClick={onBack}>{t("largeThreads.backStorage")}</Button>} />;
-}
-
-function LargeThreadsBinding({ model, instance, epoch, onBack }: { model: AppModel; instance: string; epoch: string; onBack(): void }) {
-  const current = () => {
-    const owner = peekOwnerInfo(model.data);
-    return model.data.coreManagement.peek() && !!owner && owner.instance_id === instance && owner.operation_epoch === epoch;
-  };
+  // One review for the page's life: its kept list outlives a loss and a new instance (Studio #670).
+  const [review] = useState(() => new LargeThreadReview(model.data, model.ops));
+  useLayoutEffect(() => () => review.retire(), [review]);
   const [focusReturn] = useState(createCommittedFocusReturn);
-  const [review] = useState(() => new LargeThreadReview(model.ops, model.data.listHint, instance, epoch, current));
-  useLayoutEffect(() => { void review.refresh(); return () => review.retire(); }, [review]);
-  const [actions] = useState(() => new ThreadActions(model.ops, model.threadActions.peek().scope));
+  // The store retires the scope with its owner: a review of the current owner's rows needs the current one.
+  const { scope } = model.threadActions.value;
+  const actions = useMemo(() => new ThreadActions(model.ops, scope), [model.ops, scope]);
   const [exportReview] = useState(() => new ThreadExportReview());
   const t = model.t.value;
   useLayoutEffect(() => () => exportReview.retire(), [exportReview]);
+  const instance = ownerInfo(model.data)?.instance_id;
+  if (!review.hasSnapshot.value && !review.readable.value) return <PageHeader title={t("largeThreads.title")} description={t("activity.actionDisconnected")}
+    actions={<Button variant="ghost" onClick={onBack}>{t("largeThreads.backStorage")}</Button>} />;
+  // Every action asks the one proof at the press: the shown cut is the current instance's, and the owner is live.
+  const proof = () => {
+    const owner = peekOwnerInfo(model.data);
+    return review.confirmed.peek() && owner?.instance_id && owner.operation_epoch ? { instance: owner.instance_id, epoch: owner.operation_epoch } : undefined;
+  };
   const retireActions = () => { exportReview.retire(); actions.closeSelection(actions.selection.peek().session); };
   const missing = (id: string, message: string) => {
-    if (!current() || !review.rows.peek().has(id)) return;
+    if (!review.rows.peek().has(id)) return;
     review.error.value = message;
     retireActions();
     review.remove(id);
   };
-  return <LargeThreadsView t={t} language={model.lang.value} onBack={onBack} snapshot={review.snapshot} focusReturn={focusReturn} blocked={model.ops.measurementBlocked(instance)} exportState={exportReview.kind} consultScope={review}
-    canConsult={review.hasSnapshot.value && model.connection.value === "connected" && model.data.rescue.value === null && model.storageConsult.view.value === "ready"}
+  return <LargeThreadsView t={t} language={model.lang.value} onBack={onBack} snapshot={review.snapshot} focusReturn={focusReturn} blocked={!!instance && model.ops.measurementBlocked(instance)} exportState={exportReview.kind} consultScope={review.directory.value}
+    canConsult={review.confirmed.value && model.data.rescue.value === null && model.storageConsult.view.value === "ready"}
     commands={{
       measure: all => void review.measure(all), stop: () => review.stop(), select: (id, checked) => review.select(id, checked),
       refresh: () => void review.refresh(), more: () => void review.more(), retire: retireActions,
-      trim: id => model.openThreadTrim(id, instance, epoch),
+      trim: id => { const live = proof(); if (live) model.openThreadTrim(id, live.instance, live.epoch); },
       archive: id => {
-        if (!current()) return;
-        void model.archive(id, { instance, epoch }).then(out => {
+        const live = proof();
+        if (!live) return;
+        void model.archive(id, live).then(out => {
           if (out) review.settleArchive(id, out);
         });
       },
-      export: id => void exportReview.start(model.data.threadExporter.exportThread, { instance, epoch, thread: model.data.threadContext(id) },
-        () => current() && review.rows.peek().has(id), outcome => { if (outcome === "notFound") missing(id, t("thread.trimExport.notFound")); }),
+      export: id => {
+        const live = proof();
+        if (live) void exportReview.start(model.data.threadExporter.exportThread, { ...live, thread: model.data.threadContext(id) },
+          () => !!proof() && review.rows.peek().has(id), outcome => { if (outcome === "notFound") missing(id, t("thread.trimExport.notFound")); });
+      },
       startDelete: row => {
-        if (!current() || !actions.startSelection()) return false;
+        if (!proof() || !actions.startSelection()) return false;
         const session = actions.selection.peek().session;
         actions.toggleSelectedThread(session, row.thread_id, row.title, row.archived);
         actions.reviewSelectedDelete(session, true);
@@ -71,11 +71,11 @@ function LargeThreadsBinding({ model, instance, epoch, onBack }: { model: AppMod
         return true;
       },
       consult: async goal => {
-        if (!current() || model.connection.peek() !== "connected" || model.data.rescue.peek() !== null || model.storageConsult.view.peek() !== "ready") return;
+        if (!proof() || model.data.rescue.peek() !== null || model.storageConsult.view.peek() !== "ready") return;
         const facts = review.consultFacts();
         if (!facts) return;
         const out = await model.storageConsult.create(largeThreadsConsultText(t, facts, goal));
-        if (current() && "message" in out) return out.message;
+        if (proof() && "message" in out) return out.message;
       },
     }} renderDelete={(target, onClose, getReturnFocusTarget) => <ThreadDeleteDialog model={model} actions={actions}
       target={{ threadIds: [target.thread_id], session: actions.selection.value.session, titleOf: () => target.title,
@@ -121,7 +121,14 @@ export function LargeThreadsView({ t, language, snapshot, onBack, focusReturn, b
     setAction(undefined);
     setTarget(undefined);
   }, [targetId, target, commands, retiringDetail, retiringFocus, focusReturn]);
-  const canMeasure = !pending && !loading && !blocked;
+  const connectionStatus = useContext(ConnectionStatus);
+  const progressId = useId();
+  // A lost connection, a running read or an unconfirmed row blocks a control in its place (Button README, Studio #603, #624).
+  const readBlock: Block | undefined = !snapshot.readable ? { kind: "connection" } : loading ? { kind: "reading" } : undefined;
+  const proofBlock: Block | undefined = snapshot.confirmed ? undefined : readBlock ?? { kind: "reading" };
+  const measureControl = blocked ? { state: { kind: "unavailable" as const, by: progressId } } : control(proofBlock ?? readBlock, connectionStatus);
+  // An open review ends when its proof ends: no archive, export or delete is confirmed on rows the current instance has not confirmed.
+  useLayoutEffect(() => { if (!snapshot.confirmed && action) { commands.retire(); setAction(undefined); } }, [snapshot.confirmed, action, commands]);
   useLayoutEffect(() => {
     const handoff = focus.current;
     if (!handoff) return;
@@ -138,11 +145,11 @@ export function LargeThreadsView({ t, language, snapshot, onBack, focusReturn, b
       stopButton.current.focus();
       handoff.from = stopButton.current;
     }
-  }, [pending, canMeasure]);
+  }, [pending]);
   const ranked = [...rows].sort((a,b) => (sizes.get(b.thread_id)?.total ?? -1) - (sizes.get(a.thread_id)?.total ?? -1));
   const total = [...sizes.values()].reduce((sum, size) => sum + size.total, 0);
   const partial = !snapshot.complete;
-  const back = (click: () => void, label: string) => <Button variant="ghost" onClick={click}>{label}</Button>;
+  const back = (click: () => void, label: string, block?: Block) => <Button variant="ghost" {...control(block, connectionStatus)} onClick={click}>{label}</Button>;
   const badge = (row: LargeThreadRow) => row.archived ? <span class="muted caption">{t("largeThreads.archived")}</span> : null;
   const dismiss = () => { commands.retire(); setAction(undefined); };
   const deleteReview = () => { if (target && commands.startDelete(target)) setAction("delete"); };
@@ -152,7 +159,7 @@ export function LargeThreadsView({ t, language, snapshot, onBack, focusReturn, b
   if (target) {
     const size = sizes.get(target.thread_id);
     const reviewAction = (kind: "trim" | NonNullable<typeof action>, title: string, description: string) => ({ family: "list" as const, id: kind, title, description, target: { kind: "none" as const },
-      action: { label: t("largeThreads.review"), run: (button: HTMLButtonElement) => {
+      action: { label: t("largeThreads.review"), ...control(proofBlock, connectionStatus), run: (button: HTMLButtonElement) => {
         opener.current = button;
         if (kind === "trim") commands.trim(target.thread_id);
         else if (kind === "delete") deleteReview(); else setAction(kind);
@@ -182,7 +189,7 @@ export function LargeThreadsView({ t, language, snapshot, onBack, focusReturn, b
       </WorkSheet>}
     </div></CommittedFocusScope.Provider>;
   }
-  const measure = (all: boolean, ready = true) => <Button variant="ghost" state={ready ? undefined : UNAVAILABLE} buttonRef={all ? allButton : selectedButton} onClick={event => {
+  const measure = (all: boolean, ready: boolean) => <Button variant="ghost" {...ready ? measureControl : { state: UNAVAILABLE }} buttonRef={all ? allButton : selectedButton} onClick={event => {
     if (document.activeElement === event.currentTarget) focus.current = { from: event.currentTarget, returnTo: all ? "all" : "selected" };
     commands.measure(all);
   }}>{t(all ? "largeThreads.all" : "largeThreads.selected")}</Button>;
@@ -190,22 +197,23 @@ export function LargeThreadsView({ t, language, snapshot, onBack, focusReturn, b
     <PageHeader title={t("largeThreads.title")} description={t("largeThreads.intro")} actions={<Button variant="ghost" buttonRef={listBack} onClick={onBack}>{t("largeThreads.backStorage")}</Button>} />
     <div class="stack">
       <div class="band">
-        {measure(true, !!(canMeasure && (rows.length || snapshot.cursor)))}
-        {measure(false, !!(canMeasure && rows.some(row => selected.has(row.thread_id))))}
+        {measure(true, !pending && !!(rows.length || snapshot.cursor))}
+        {measure(false, !pending && rows.some(row => selected.has(row.thread_id)))}
         <Button variant="ghost" state={!pending ? UNAVAILABLE : pending.stopping ? running(t("largeThreads.stopping", { name: pending.name ?? "" })) : undefined} buttonRef={stopButton} onClick={event => {
           if (document.activeElement === event.currentTarget) focus.current = { from: event.currentTarget, returnTo: focus.current?.returnTo ?? "all", waitUntilIdle: true };
           commands.stop();
         }}>{t("largeThreads.stop")}</Button>
       </div>
-      <div ref={progress} role="status" tabIndex={-1}>
+      <div ref={progress} id={progressId} role="status" tabIndex={-1}>
         {t("largeThreads.progress", { measured: sizes.size, count: rows.length, amount: sizes.size ? formatBytes(total) : t("largeThreads.unmeasured") })}
         {blocked && !pending && <div>{t("largeThreads.settlementUnknown")}</div>}
         {partial && <div>{t("largeThreads.partial")}</div>}
         {pending?.name && <div>{t(pending.finishBeforeStop ? "largeThreads.finishBeforeStop" : pending.stopping ? "largeThreads.stopping" : "largeThreads.measuring", { name: pending.name })}</div>}
       </div>
       {snapshot.stale && <p role="status">{t("largeThreads.stale")}</p>}
-      {snapshot.listError && <Notice tone="bad">{t("largeThreads.listFailed", { reason: snapshot.listError })}</Notice>}
-      {(snapshot.stale || snapshot.listError) && !pending && !loading && back(commands.refresh, t("common.refresh"))}
+      {snapshot.listError && <Notice tone="bad" actions={<Button variant="retry" {...control(pending ? blockedBy(ACTION_PENDING, t) : readBlock, connectionStatus)} onClick={commands.refresh}>{t("action.retry")}</Button>}>
+        {t("largeThreads.listFailed", { reason: snapshot.listError })}</Notice>}
+      {snapshot.stale && !snapshot.listError && !pending && back(commands.refresh, t("common.refresh"), readBlock)}
       {snapshot.error && <Notice tone="bad">{snapshot.error}</Notice>}
       {ranked.length > 0 && <Section t={t} subject="large-threads" labelOnly spec={{ title: t("largeThreads.title"), state: SUBJECT_READY, rows: ranked.map(row => {
         const size = sizes.get(row.thread_id);
@@ -215,7 +223,8 @@ export function LargeThreadsView({ t, language, snapshot, onBack, focusReturn, b
             : { kind: "measure-state" as const, state: unreadable.has(row.thread_id) ? "unreadable" as const : "unmeasured" as const },
           action: { label: t("largeThreads.review"), run: () => setTarget(row.thread_id) } };
       }) }} />}
-      {loading ? <p role="status">{t("common.loading")}</p> : !pending && snapshot.cursor ? back(commands.more,t("threads.more")) : null}
+      {!snapshot.loaded ? loading && <p role="status">{t("common.loading")}</p>
+        : !pending && snapshot.cursor && back(commands.more, t("threads.more"), pageBlock(snapshot.moreBlock, t("common.loadingRows")))}
       <p class="muted caption">{t("largeThreads.note")}</p>
       <LargeThreadsConsultForm t={t} scope={consultScope} enabled={canConsult} submit={commands.consult} />
     </div>
