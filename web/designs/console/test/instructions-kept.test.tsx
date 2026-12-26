@@ -90,7 +90,8 @@ it('keeps the layers of a refused read with its Retry, holds every write, and re
     p.t.ownerError(call.id, 'io_failed', 'unreadable');
     await failed;
     const reads = p.t.calls('layer.list').length;
-    expect(host.textContent).toContain('Global policy');
+    // The refusal is the section's alone: the kept rows' controls are held without words of their own.
+    expect([host.textContent?.includes('Global policy'), host.textContent?.includes(tr('instructions.unavailable')), toggle().getAttribute('aria-disabled')]).toEqual([true, false, 'true']);
     act(() => toggle().click());
     // A read is asked inside the event that asks it: none was asked after the refusal.
     expect([p.t.calls('layer.update').length, p.t.calls('layer.list').length]).toEqual([0, reads]);
