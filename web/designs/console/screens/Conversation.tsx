@@ -35,7 +35,7 @@ import type { OutputState } from "../../../ui-core/src/shell-activity";
 import { useClockText } from "./clock-display";
 import { Section as TypedSection } from "../system/section/Section";
 import type { ContinuationSpec, ListRowSpec, MetricRowSpec, PropertyRowSpec, PropertyValue, SectionState } from "../system/section/spec";
-import { panelPageState, panelReadStatus, sectionRetry, subjectState } from "./panel-read";
+import { panelPageState, panelReadStatus, sectionRetry, subjectState, usageSectionRead } from "./panel-read";
 import { DefinitionListOverlay, SchedulePanel, useDefinitionList } from "./SchedulePanel";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { ACTION_PENDING, blocked, ConnectionStatus, control, LOST_CONNECTION, menuEntryBlock, running } from "../system/connection-status";
@@ -990,7 +990,7 @@ function replySection({ model, side, decisions, pages, context, live, details, p
   return { state, rows, count, more, retry: sectionRetry(pages ? () => pages.refresh(side) : undefined, model.connection.value !== "connected"), title: t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply") };
 }
 
-function useThreadAnalytics(model: AppModel | undefined, context: ThreadContext, demanded: boolean, detail: ThreadHandle["detail"]["value"] | undefined) {
+function useThreadAnalytics(model: AppModel | undefined, context: ThreadContext, demanded: boolean, handle: InspectorHandle | undefined) {
   const [lease, setLease] = useState<{ context: ThreadContext; observation: ReturnType<AppModel["observeThreadAnalytics"]> }>();
   useEffect(() => {
     if (!model || !demanded) return;
@@ -1006,16 +1006,18 @@ function useThreadAnalytics(model: AppModel | undefined, context: ThreadContext,
   const status = observation?.status.value;
   // The model the Thread's newest ended attempt reported, from the accepted Thread detail as the context gauge reads it
   // (Studio issue 637). The section's first load waits for that detail too, so the row comes with the section.
+  const detail = handle?.detail.value;
   const details = detail?.value;
   const selection = details?.last_reported_selection;
   const modelRow: MetricRowSpec = { family: "metric", id: "model", label: t("details.model"),
     value: selection?.model ? { kind: "reported-model", model: selection.model, name: selection.model_name } : { kind: "missing" } };
   const rows = usage && details ? [modelRow, ...conversationUsageRows(t, usage), requestMetric(t, summary)] : [];
   const disconnected = model.connection.value !== "connected";
-  return { t, subject: "usage", language: model.lang.value, spec: { title: t("panel.usage"), rows,
-    state: subjectState({ loaded: !!usage && !!details, firstLoading: !status || status.loading || !details && !detail?.error,
-      error: status?.usageFailed ? "usage-read-failed" : details ? undefined : detail?.error,
-      readiness: disconnected ? "unavailable" : "ready" }), retry: sectionRetry(observation?.retry, disconnected) } } as const;
+  const read = usageSectionRead(
+    { loaded: !!usage, loading: !status || status.loading, error: status?.usageFailed ? "usage-read-failed" : undefined, retry: observation?.retry },
+    { loaded: !!details, loading: !details && detail?.error === undefined, error: detail?.error, retry: handle && (() => handle.retryRead("thread")) },
+    disconnected);
+  return { t, subject: "usage", language: model.lang.value, spec: { title: t("panel.usage"), rows, ...read } } as const;
 }
 
 
@@ -1622,8 +1624,7 @@ function useInspectorUsage(context: ThreadContext) {
   const runtime = useContext(InspectorRuntime);
   const model = runtime?.model.data.ownerContext === context.owner ? runtime.model : undefined;
   const demanded = useInspectorDemand(context, !!runtime?.visible);
-  const handle = runtime?.panelHandle?.threadId === context.threadId ? runtime.panelHandle : undefined;
-  return useThreadAnalytics(model, context, demanded, handle?.detail.value);
+  return useThreadAnalytics(model, context, demanded, runtime?.panelHandle);
 }
 
 function InspectorSettingsScope({ context, sections, runtime, details, saved, action, instance }: {

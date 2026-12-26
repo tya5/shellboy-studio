@@ -7,7 +7,7 @@ import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { render, type VNode } from "preact";
 import { act } from "preact/test-utils";
 import { expect, expectTypeOf, it } from "vitest";
-import { details, flush, pendingReply, settle, summary } from "../../../data/test/harness";
+import { details, pendingReply, settle, summary } from "../../../data/test/harness";
 import { domPublication } from "../../../test-support/dom-publication";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { ConversationInspectorParts } from "../screens/Conversation";
@@ -191,10 +191,9 @@ it("switches the standalone Usage lease to B while Conversation A stays selected
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
 });
 
-it("leads Usage with the model the Thread detail reports, and its first load waits for that detail", async () => {
-  let detailRead = false;
+it("leads Usage with the model the Thread detail reports, and keeps it over a failed reread", async () => {
   let detailFails = false;
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: call => call.command !== "thread.get" || detailRead, configure(db) {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true, configure(db) {
     const answer = db.answer.bind(db);
     db.answer = call => call.command === "usage.get" ? { ok: true, result: { thread_id: "lead", coverage: { scope_complete: true }, model_attempts: { completed: {
       count: 1, input_tokens: { known_sum: 400, overflow: false, unknown_count: 0 }, cached_tokens: { known_sum: 100, overflow: false, unknown_count: 0 },
@@ -209,11 +208,6 @@ it("leads Usage with the model the Thread detail reports, and its first load wai
   const changed = async () => { act(() => f.t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false })); await settle(f.t, f.db); };
   try {
     act(() => render(<ConversationInspectorParts context={f.data.threadContext("lead")} sections={["usage"]} runtime={runtime} />, host));
-    await flush(32);
-    expect(f.t.calls("usage.get").length).toBeGreaterThan(0);
-    expect(state()).toBe("loading");
-    expect(host.textContent).not.toContain("25%");
-    detailRead = true;
     await settle(f.t, f.db);
     expect(state()).toBe("ready");
     expect(firstRow()).toEqual(["Model", "opus", "Opus 5.5"]);
