@@ -2,7 +2,7 @@
 import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import { signal } from "@preact/signals-core";
 import { act } from "preact/test-utils";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { render } from "../../../test/mounted-render";
 import { domPublication } from "../../../test-support/dom-publication";
 import { signalArrival } from "../../../test-support/signal-arrival";
@@ -48,28 +48,28 @@ async function mount(lang: "en" | "ja" = "en", command?: string) {
 }
 
 it.each(["en", "ja"] as const)("waits for the exact same-name replacement before sending a fresh file edit (%s)", async lang => {
-  const { t, tr, host, replace, dispose } = await mount(lang);
+  const { model, t, tr, host, replace, dispose } = await mount(lang);
   try {
     const field = () => host.querySelector<HTMLInputElement>(`input[aria-label="${tr("config.conn.base_url")}"]`)!;
-    const opening = field();
-    act(() => { opening.focus(); opening.value = "https://stale.invalid"; });
+    const type = (value: string) => act(() => { field().value = value; field().dispatchEvent(new Event("input", { bubbles: true })); });
+    const enter = () => act(() => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    act(() => field().focus());
+    type("https://stale.invalid");
     const held = await replace();
-    // While the replacement's settings are read the field holds without words: a background read is never a reason (Studio issue 624).
-    expect([field().disabled, host.textContent!.includes(tr("common.loading"))]).toEqual([true, false]);
-    act(() => { opening.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    // While the replacement's settings are read the field stays typeable and says nothing: a background read is never a
+    // reason (Studio issue 624), and a draft is never taken away (decision 8085062239). Enter sends nothing until the
+    // replacement confirms the snapshot the draft was typed against (#676).
+    expect([field().disabled, field().value, host.textContent!.includes(tr("common.loading"))]).toEqual([false, "https://stale.invalid", false]);
+    enter();
     expect(t.calls("config.set")).toHaveLength(0);
-    const ready = domPublication(host, () => field() && !field().disabled);
+    const ready = signalArrival(() => model.config.confirmed.value || undefined);
     t.ok(held.id, facts("B", "env"));
     await ready.promise;
     expect(t.calls("config.set")).toHaveLength(0);
     const request = t.request("config.set", () => true);
-    act(() => {
-      field().blur();
-      field().focus();
-      field().value = "https://fresh.invalid";
-      field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-      field().blur();
-    });
+    type("https://fresh.invalid");
+    enter();
+    act(() => field().blur());
     const b = await request;
     expect(b.selected_instance).toBe("i2");
     expect(b.args).toEqual({ expected_hash: "B", changes: [{ field: "connections.shared.base_url", value: "https://fresh.invalid" }] });
@@ -143,7 +143,7 @@ it.each([true, false])("keeps both original settlements visible when the first s
 });
 
 it("keeps an expired Clear confirmation sheet until its own close, and a new one sends (Studio 660)", async () => {
-  const { t, tr, host, button, click, replace, dispose } = await mount();
+  const { model, t, tr, host, button, click, replace, dispose } = await mount();
   const menu = () => button(tr("config.connectionActions", { name: "shared" }));
   const sheet = () => host.querySelector<HTMLDialogElement>('dialog[open][role="alertdialog"]');
   const confirm = () => sheet()!.querySelector<HTMLButtonElement>(".work-sheet-confirmation")!;
@@ -154,8 +154,8 @@ it("keeps an expired Clear confirmation sheet until its own close, and a new one
     expect(buttonAccessibleName(confirm())).toBe(tr("config.clearKey"));
     expect(sheet()!.textContent).toContain(tr("sheet.clearKey.effect"));
     const held = await replace();
-    const baseUrl = () => host.querySelector<HTMLInputElement>(`input[aria-label="${tr("config.conn.base_url")}"]`);
-    const expired = domPublication(host, () => host.textContent!.includes(tr("config.targetExpired")) && !!baseUrl() && !baseUrl()!.disabled);
+    // The replacement's snapshot is confirmed once its read answers; only then is the menu usable (#676).
+    const expired = domPublication(host, () => host.textContent!.includes(tr("config.targetExpired")) && model.config.confirmed.peek());
     t.ok(held.id, facts("B"));
     await expired.promise;
     expect(sheet()!.querySelector('[data-sheet-outcome="changed"]')!.textContent).toContain(tr("config.targetExpired"));
@@ -345,4 +345,35 @@ it.each(["close", "leave"] as const)("a secret value is discarded by the row's o
       expect((await request).args).toMatchObject({ changes: [{ value: "partial" }] });
     }
   } finally { dispose(); }
+});
+
+it("sends a secret value that did not go out only on Enter, and the row's close still discards it (Studio 660, 676)", async () => {
+  const { model, tr, host, button, click, dispose } = await mount();
+  const save = vi.spyOn(model.ops, "configSet").mockResolvedValue({ ok: false, error: { kind: "unavailable", message: "not sent" } } as never);
+  try {
+    act(() => { host.querySelector<HTMLElement>("details > summary")!.click(); });
+    const group = host.querySelector<HTMLElement>("[role=group][data-setting-id]")!;
+    const add = () => click([...group.querySelectorAll<HTMLButtonElement>("button")].find(node => buttonAccessibleName(node) === tr("config.add"))!);
+    const type = (input: HTMLInputElement, value: string) => act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const value = () => group.querySelector<HTMLInputElement>("input[type=password]")!;
+    const enter = () => act(async () => { value().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    const leave = async () => { act(() => value().focus()); await act(async () => { button(tr("config.check")).focus(); }); };
+    add();
+    type(group.querySelector<HTMLInputElement>(".close-row input")!, "X-Report");
+    act(() => value().focus());
+    type(value(), "partial");
+    await enter();
+    expect([save.mock.calls.length, value().value, host.textContent!.includes(tr("config.notSent"))]).toEqual([1, "partial", true]);
+    await leave(); await leave();
+    expect(save).toHaveBeenCalledTimes(1);
+    await enter();
+    expect(save).toHaveBeenCalledTimes(2);
+    type(value(), "another");
+    act(() => value().focus());
+    const close = [...group.querySelectorAll<HTMLButtonElement>("button")].find(node => buttonAccessibleName(node) === tr("common.close"))!;
+    act(() => close.focus());
+    click(close);
+    expect(value()).toBeNull();
+    expect(save).toHaveBeenCalledTimes(2);
+  } finally { save.mockRestore(); dispose(); }
 });

@@ -137,25 +137,29 @@ type PropertyUpdate = {
 type RejectedField = { readonly field: string; readonly reason: string };
 
 type PropertyEditorSpec = SwitchSpec | PropertyUpdate | { readonly kind: "copy"; readonly text: string; readonly label: string } | {
-  readonly kind: "connection-input";
-  readonly saved: string;
+  /**
+   * A text setting whose typed text the screen's draft owner keeps (Studio issue 676): the field shows `text`, is never
+   * disabled, and Enter (`commit(true)`), leaving it (`commit(false)`) and Escape (`discard`) ask that owner.
+   */
+  readonly kind: "config-text";
+  readonly text: string;
   readonly numeric: boolean;
   readonly describedBy?: string;
-  readonly disabled: boolean;
-  readonly rejection?: RejectedField;
-  readonly begin: () => ((raw: string) => "expired" | void) | undefined;
+  readonly input: (text: string) => void;
+  readonly commit: (enter: boolean) => void;
+  readonly discard: () => void;
 } | {
   readonly kind: "config-model";
   readonly readConnections: () => readonly string[];
   readonly browse: AppModel["browseModels"];
   readonly readChoice: () => ConnectionModel;
-  readonly disabled: boolean;
+  readonly control: Control;
   readonly change: (value: ConnectionModel) => void;
   readonly chooserLabel: string;
 } | {
   readonly kind: "config-effort";
   readonly current: string;
-  readonly disabled: boolean;
+  readonly control: Control;
   readonly rejection?: RejectedField;
   readonly change: (value: string) => void;
 } | {
@@ -173,14 +177,8 @@ type PropertyEditorSpec = SwitchSpec | PropertyUpdate | { readonly kind: "copy";
 } | {
   readonly kind: "config-index-content";
   readonly selected: readonly string[];
-  readonly disabled: boolean;
+  readonly control: Control;
   readonly change: (selected: readonly string[]) => void;
-} | {
-  readonly kind: "config-integer";
-  readonly current?: number;
-  readonly disabled: boolean;
-  readonly rejection?: RejectedField;
-  readonly commit: (raw: string) => void;
 } | {
   readonly kind: "location";
   readonly path: string;

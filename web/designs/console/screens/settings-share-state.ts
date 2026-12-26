@@ -1,4 +1,4 @@
-import type { AppModel, MessageKey } from "../../../ui-core/src";
+import type { AppModel, MessageKey, SettingAdmission } from "../../../ui-core/src";
 import { lastAcceptedPage } from "../../../ui-core/src/accepted-page";
 import { settingsPreview, type ImportScope, type ImportedSettings, type SettingsImportFailure } from "../../../ui-core/src/settings-share";
 
@@ -12,7 +12,7 @@ export type ShareState = {
   removed: readonly ImportScope[]; omitted: readonly string[]; ack?: string; receipt?: { hash: string; wrote: boolean };
   skipped: readonly string[]; request?: Request;
 };
-export type ShareFacts = { read: Read; connected: boolean; supported: boolean; saving: boolean; saved: AppModel["config"]["lastSaved"]["value"] };
+export type ShareFacts = { read: Read; connected: boolean; supported: boolean; admission: SettingAdmission; saved: AppModel["config"]["lastSaved"]["value"] };
 export type ShareIntent = { type: "toggle" | "reset" | "omitRefused" | "apply" | "export" | "start" }
   | { type: "pick"; file: File } | { type: "ack"; checked: boolean } | { type: "skip" | "unskip"; name: string }
   | { type: "key"; input: HTMLInputElement | null };
@@ -38,12 +38,15 @@ function importFailureMessage(error: SettingsImportFailure): ShareState["error"]
 }
 
 export function projectShare(state: ShareState, input: ShareFacts) {
-  const { read, supported, connected, saving, saved } = input;
+  const { read, supported, connected, admission, saved } = input;
+  const saving = admission === "busy";
   const facts = read.value;
   const { file, removed, receipt, ack, skipped, refusal } = state;
   const hash = receipt?.hash;
   const accepted = lastAcceptedPage(read);
   const ready = supported && connected && !!accepted?.file.valid && !!accepted.file.contentHash;
+  // Connected, but this instance has not confirmed the shown settings yet: nothing is sent, and nothing is said (#676).
+  const held = ready && admission === "waiting";
   const locked = !!state.request || saving;
   const plan = file && facts ? settingsPreview(file.imported, facts, removed.map(({ sourcePath }) => sourcePath)) : undefined;
   const warningIdentity = plan?.routingIdentity;
@@ -63,7 +66,7 @@ export function projectShare(state: ShareState, input: ShareFacts) {
   const block = locked ? "activity.actionPending" : !connected ? "activity.actionDisconnected" : !ready ? "config.fileUnavailable"
     : hash ? "share.alreadyApplied" : needsConfirmation ? "share.confirmRoutingNeeded"
     : refusal?.removal || !plan?.canApply || plan.limit ? "share.resolvePreview" : undefined;
-  return { hash, ready, locked, plan, warningIdentity, needsConfirmation, confirmed, defaultConnection, defaultModel, defaultSource, next, restart, invalidated, block } as const;
+  return { hash, ready, held, locked, plan, warningIdentity, needsConfirmation, confirmed, defaultConnection, defaultModel, defaultSource, next, restart, invalidated, block } as const;
 }
 
 export function transitionShare(state: ShareState, facts: ShareFacts, event: ShareEvent): ShareState {
@@ -81,7 +84,7 @@ export function transitionShare(state: ShareState, facts: ShareFacts, event: Sha
     case "skip": return { ...state, skipped: [...state.skipped, event.name] };
     case "unskip": return { ...state, skipped: state.skipped.filter(name => name !== event.name) };
     case "pick": return !view.locked && view.ready && state.open ? begin(reset(state), { kind: "file" }) : state;
-    case "apply": return !view.block && view.plan ? begin({ ...state, refusal: undefined }, { kind: "apply", plan: view.plan }) : state;
+    case "apply": return !view.block && !view.held && view.plan ? begin({ ...state, refusal: undefined }, { kind: "apply", plan: view.plan }) : state;
     case "key": return !view.locked && view.next && event.present ? begin(state, { kind: "key", name: view.next }) : state;
     case "start": return state;
     case "export": return view.ready ? { ...state, omitted: [], error: undefined } : state;

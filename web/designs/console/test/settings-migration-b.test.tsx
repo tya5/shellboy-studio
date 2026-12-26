@@ -11,7 +11,7 @@ import { readConfigFacts } from "../../../ui-core/src/config";
 import { ModelPicker } from "../../../ui-core/src/model-picker";
 import { CoreSettings, coreState } from "../screens/CoreSettings";
 import { AppQuit } from "../screens/AppConnection";
-import { ConnectionStatus } from "../system/connection-status";
+import { ConnectionStatus, READY, running } from "../system/connection-status";
 import type { QuitView } from "../screens/app-connection-state";
 import { ConnectionModelBinding } from "../system/components/ModelPicker/ConnectionModelBinding";
 import { SettingsShareBinding, SettingsShareView } from "../screens/SettingsShare";
@@ -56,7 +56,7 @@ it("replaces each connection's rows as it answers and shows the accepted ones at
       : { ok: false, source: fixtureSource, error: { kind: "owner", code: "io_failed", message: outcome.refused } }); });
   })));
   const names = ["second", "third"], select = vi.fn();
-  draw(<ConnectionModelBinding readConnections={() => names} browse={modelLists(signal(catalogOwner), modelList, names)} readChoice={() => current} t={t} label="Default model" saving={false} onSave={select} />);
+  draw(<ConnectionModelBinding readConnections={() => names} browse={modelLists(signal(catalogOwner), modelList, names)} readChoice={() => current} t={t} label="Default model" control={{ state: READY }} onSave={select} />);
   const trigger = button(host, "first / saved");
   const rows = () => [...host.querySelectorAll(".model-picker-list button")].map(node => node.getAttribute("aria-label"));
   click(trigger);
@@ -87,7 +87,7 @@ it("replaces each connection's rows as it answers and shows the accepted ones at
 it("keeps an agent's accepted rows when a later answer is empty and unconfirmed (#589)", () => mount(async (host, draw) => {
   let models = ["Sonnet"];
   const modelList = vi.fn<ModelList>(async args => ({ ok: true, source: fixtureSource, value: { api: "acp", connection: args!.connection!, models } }));
-  draw(<ConnectionModelBinding readConnections={() => ["first"]} browse={modelLists(signal(catalogOwner), modelList, ["first"], "agent")} readChoice={() => current} t={t} label="Default model" saving={false} onSave={nothing} />);
+  draw(<ConnectionModelBinding readConnections={() => ["first"]} browse={modelLists(signal(catalogOwner), modelList, ["first"], "agent")} readChoice={() => current} t={t} label="Default model" control={{ state: READY }} onSave={nothing} />);
   // The opening reads in an effect; the second act lets that answer arrive.
   const open = async () => { click(button(host, "first / saved")); await act(async () => {}); };
   const rows = () => [...host.querySelectorAll(".model-picker-list button")].map(node => node.getAttribute("aria-label"));
@@ -103,7 +103,7 @@ it("keeps an agent's accepted rows when a later answer is empty and unconfirmed 
 it("loads the configured connection on open, restores focus on Escape, and stages only an explicit pair selection", () => mount(async (host, draw) => {
   const modelList = vi.fn<ModelList>(async args => ({ ok: true, source: fixtureSource, value: { api: "responses", connection: args!.connection!, models: ["saved"] } }));
   const onSave = vi.fn();
-  draw(<ConnectionModelBinding readConnections={() => ["first"]} browse={modelLists(signal(catalogOwner), modelList)} readChoice={() => current} t={t} label="Default model" saving={false} onSave={onSave} />);
+  draw(<ConnectionModelBinding readConnections={() => ["first"]} browse={modelLists(signal(catalogOwner), modelList)} readChoice={() => current} t={t} label="Default model" control={{ state: READY }} onSave={onSave} />);
   const trigger = button(host, "first / saved");
   expect(modelList).not.toHaveBeenCalled();
   click(trigger);
@@ -125,7 +125,7 @@ it("returns the focus to the chooser's trigger after a choice, also while the sa
   const browse = modelLists(signal(catalogOwner), modelList);
   const saving = signal(false);
   const Chooser = () => <ConnectionModelBinding readConnections={() => ["first"]} browse={browse} readChoice={() => current} t={t}
-    label="Default model" saving={saving.value} onSave={() => { saving.value = true; }} />;
+    label="Default model" control={{ state: saving.value ? running(t("activity.actionPending")) : READY }} onSave={() => { saving.value = true; }} />;
   draw(<Chooser />);
   click(button(host, "first / saved"));
   await act(async () => {});
@@ -140,7 +140,7 @@ it("names the blocked Settings chooser without adding a trigger caption", () => 
   const modelList = vi.fn<ModelList>();
   const browse = modelLists(signal(catalogOwner), modelList);
   const chooser = (saving: boolean, connections: string[]) => <ConnectionModelBinding readConnections={() => connections}
-    browse={browse} readChoice={() => current} t={t} label="Default model" saving={saving} onSave={nothing} />;
+    browse={browse} readChoice={() => current} t={t} label="Default model" control={{ state: saving ? running(t("activity.actionPending")) : READY }} onSave={nothing} />;
   // No connection is the standing reason, also while a save runs (Studio issue 624).
   const reason = t("model.empty");
   for (const saving of [true, false]) {
@@ -163,7 +163,7 @@ it("retires held and published catalog rows on replacement even with the same co
   let receipt!: Promise<Reply>;
   const modelList = vi.fn<ModelList>(() => receipt = new Promise(resolve => { complete = resolve; }));
   const onSave = vi.fn();
-  draw(<ConnectionModelBinding readConnections={() => ["first"]} browse={modelLists(owner, modelList)} readChoice={() => current} t={t} label="Default model" saving={false} onSave={onSave} />);
+  draw(<ConnectionModelBinding readConnections={() => ["first"]} browse={modelLists(owner, modelList)} readChoice={() => current} t={t} label="Default model" control={{ state: READY }} onSave={onSave} />);
   click(button(host, "first / saved"));
   const a = { complete, receipt };
   act(() => { owner.value = connected("core-b"); });
@@ -352,7 +352,7 @@ it("allows replacement B to Stop while A's shutdown is held and ignores A's late
 
 const profile = { default_connection: "proxy", default_model: "chat", connections: { proxy: { api: "responses", base_url: "https://fixture.test/v1" } } };
 const shareFacts = (hash: string, values: Record<string, unknown> = {}, sources: Record<string, string> = {}): ShareFacts => ({
-  connected: true, supported: true, saving: false, saved: undefined,
+  connected: true, supported: true, admission: "ready", saved: undefined,
   read: { loading: false, error: undefined, value: readConfigFacts({ file: { valid: true, content_hash: hash, values, credential_source: sources } }) },
 });
 function picked(input: ShareFacts, imported = profile) {

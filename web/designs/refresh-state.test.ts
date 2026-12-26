@@ -20,7 +20,7 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "ui-core/src/accepted-page.ts": [3, "the shared section owner (subjectState, readSubjectState): loading only before the first accepted page"],
   "ui-core/src/apps.ts": [2, "busy/loading only before the first accepted page or for an explicit refresh"],
   "ui-core/src/branch-compare.ts": [1, "own `stale`: the compared path changed, not a read in flight"],
-  "ui-core/src/config.ts": [3, "model picker status is `pending` only when no accepted page serves the current owner (before the first page, after a failed read or an owner change), never during a hint re-read; the editor's own read flag on cancel; configSubjectState: loading only before the first accepted config cut, through subjectState. Writes decide from the last accepted page and Core refuses a stale hash (#532)"],
+  "ui-core/src/config.ts": [2, "the snapshot publishes its lifecycle's read activity as the editor's own read flag; model picker status is `pending` only while that read runs and no cut confirmed by the current instance serves the owner, never during a hint re-read. Writes decide from the confirmed cut and Core refuses a stale hash (#532, Studio issue 676)"],
   "ui-core/src/headings.ts": [3, "read scheduling, not display"],
   "ui-core/src/insights.ts": [7, "read scheduling; bucket ranking marked stale only for other bounds or a failure; storage cleanup decides from the last accepted read through qualifiedResource (#532)"],
   "ui-core/src/large-threads-consult.ts": [1, "own `stale`: the list changed since a manual cut, no read in flight"],

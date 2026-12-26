@@ -1,9 +1,11 @@
 import type { Operations } from "../../data/src";
+import type { ServerFrame } from "../../data/src/protocol";
 import { ConfigEditor, configSubjectState } from "../src/config";
 import { describe, expect, it, vi } from "vitest";
 import { flush, settle } from "../../data/test/harness";
 import { fieldOf, isHidden } from "../src";
 import { fixtureModel } from "./fixture";
+import { signalArrival } from "../../test-support/signal-arrival";
 
 const HASH = "a".repeat(64);
 const values = {
@@ -80,15 +82,16 @@ describe("config editing", () => {
     t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
     const held = t.calls("config.get").at(-1)!;
     model.applyRoute({ view: "settings", section: "connections" });
+    await flush();
+    expect(t.cancels().slice(cancels)).not.toContain(held.id);
+    // A resync is a new read generation: it retires the read in flight and asks once; the mark waits behind it (#668).
     t.push({ t: "resync" });
     t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
-    expect(t.calls("config.get")).toHaveLength(before + 1);
-    expect(t.cancels().slice(cancels)).not.toContain(held.id);
     await settle(t, db);
-    expect(t.calls("config.get")).toHaveLength(before + 2);
+    expect(t.calls("config.get")).toHaveLength(before + 3);
     model.applyRoute({ view: "settings", section: "general" });
     await settle(t, db);
-    expect(t.calls("config.get")).toHaveLength(before + 2);
+    expect(t.calls("config.get")).toHaveLength(before + 3);
   });
 
   it("keeps a save pending on a stale expected hash after acknowledgment", async () => {
@@ -292,10 +295,11 @@ describe("on-the-spot config settings", () => {
 it("gives the config Settings sections one state for every read: no cut is never ready or empty (#558 step 11)", () => {
   const facts = {} as NonNullable<Parameters<typeof configSubjectState>[0]["value"]>;
   const error = { kind: "owner", code: "internal", message: "read failed" } as NonNullable<Parameters<typeof configSubjectState>[0]["error"]>;
-  // [canEdit, loading, cut, error] -> state. Without the capability nothing reads config; a read that ended with no cut is
+  // [canEdit, loading, cut, error] -> state. Without the capability nothing reads config; without a cut or a refusal the
+  // first read is still wanted, since a read the connection ended is no result (#668, #676); a refusal with no cut is
   // failed, and stays failed when the connection (and with it the capability) is lost afterwards (#603).
   const table: [boolean, boolean, boolean, boolean, string][] = [
-    [true, true, false, false, "loading"], [true, true, false, true, "failed"], [true, false, false, false, "failed"], [true, false, false, true, "failed"],
+    [true, true, false, false, "loading"], [true, true, false, true, "failed"], [true, false, false, false, "loading"], [true, false, false, true, "failed"],
     [true, true, true, false, "ready"], [true, false, true, false, "ready"], [true, true, true, true, "stale"], [true, false, true, true, "stale"],
     [false, true, false, false, "unavailable"], [false, false, false, false, "unavailable"], [false, true, false, true, "failed"], [false, false, false, true, "failed"],
     [false, false, true, false, "ready"], [false, true, true, false, "ready"], [false, false, true, true, "stale"], [false, true, true, true, "stale"],
@@ -303,4 +307,144 @@ it("gives the config Settings sections one state for every read: no cut is never
   for (const [canEdit, loading, cut, failed, state] of table)
     expect([canEdit, loading, cut, failed, configSubjectState({ loading, value: cut ? facts : undefined, error: failed ? error : undefined }, canEdit)])
       .toEqual([canEdit, loading, cut, failed, state]);
+});
+
+describe("Settings snapshot and drafts (Studio issue 676)", () => {
+  const LIMIT = ["limits", "data_max_bytes"] as const;
+  const hello = (instance_id: string, data_dir = "/temp/owner-a"): ServerFrame => ({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir,
+    owner: { state: "connected", info: { protocol_version: 5, instance_id, operation_epoch: `${instance_id}.0`, capabilities: ["history.window", "events.named_request_fence", "config.edit"] } } });
+  const lose = async (made: Awaited<ReturnType<typeof open>>) => {
+    const lost = signalArrival(() => made.model.connection.value === "connected" ? undefined : true);
+    made.t.drop();
+    await lost.promise;
+  };
+  const shownLimit = (model: Awaited<ReturnType<typeof open>>["model"]) => (model.config.read.peek().value?.file.values?.limits as { data_max_bytes?: number } | undefined)?.data_max_bytes;
+
+  it("keeps the values and the draft over a loss, and sends nothing until the returned instance confirms the snapshot", async () => {
+    const made = await open();
+    const { model, t, db } = made;
+    model.config.inputDraft(LIMIT, "int", "2048", "1024");
+    await lose(made);
+    expect([shownLimit(model), model.config.confirmed.peek()]).toEqual([1024, false]);
+    await model.config.commitDraft(LIMIT, true);
+    expect(t.calls("config.set")).toHaveLength(0);
+    expect(model.config.draft(LIMIT)).toMatchObject({ text: "2048", base: { value: 1024 } });
+    expect(model.config.draft(LIMIT)?.attempt).toBeUndefined();
+    const reads = t.calls("config.get").length;
+    t.open(); t.push(hello("i2"));
+    await settle(t, db);
+    expect(t.calls("config.get")).toHaveLength(reads + 1);
+    expect([shownLimit(model), model.config.confirmed.peek(), model.config.draft(LIMIT)?.text]).toEqual([1024, true, "2048"]);
+    const write = t.request("config.set", () => true);
+    void model.config.commitDraft(LIMIT, true);
+    const call = await write;
+    expect(call.selected_instance).toBe("i2");
+    expect(call.args).toEqual({ expected_hash: HASH, changes: [{ field: "limits.data_max_bytes", value: 2048 }] });
+  });
+
+  it("sends nothing at the first Enter when the value changed elsewhere, keeps the text, and saves over it at the second", async () => {
+    const { model, t, db, setRead } = await open();
+    model.config.inputDraft(LIMIT, "int", "2048", "1024");
+    const other = "c".repeat(64);
+    setRead(got({ file: { ...got().file, content_hash: other, values: { ...values, limits: { data_max_bytes: 4096 } } } }));
+    t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
+    await settle(t, db);
+    await model.config.commitDraft(LIMIT, true);
+    expect(t.calls("config.set")).toHaveLength(0);
+    expect(model.config.draft(LIMIT)).toMatchObject({ text: "2048", base: { value: 4096 }, conflict: { value: 4096 } });
+    await model.config.commitDraft(LIMIT, false);
+    expect(t.calls("config.set")).toHaveLength(0);
+    const write = t.request("config.set", () => true);
+    void model.config.commitDraft(LIMIT, true);
+    expect((await write).args).toEqual({ expected_hash: other, changes: [{ field: "limits.data_max_bytes", value: 2048 }] });
+    expect(model.config.draft(LIMIT)?.conflict).toBeUndefined();
+  });
+
+  it("keeps a refused read's snapshot with its failure, holds writes, and reads again only on Retry", async () => {
+    const { model, t, db } = await open();
+    model.config.inputDraft(LIMIT, "int", "2048", "1024");
+    const refused = t.request("config.get", () => true);
+    t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
+    const held = await refused;
+    db.answered.add(held.id);
+    t.ownerError(held.id, "io_failed", "unreadable");
+    await settle(t, db);
+    const reads = t.calls("config.get").length;
+    expect([shownLimit(model), model.config.read.peek().error?.message, model.config.confirmed.peek()]).toEqual([1024, "unreadable", false]);
+    await model.config.commitDraft(LIMIT, true);
+    expect(t.calls("config.set")).toHaveLength(0);
+    expect(model.config.draft(LIMIT)?.text).toBe("2048");
+    model.config.retry();
+    await settle(t, db);
+    expect(t.calls("config.get")).toHaveLength(reads + 1);
+    expect([model.config.read.peek().error, model.config.confirmed.peek()]).toEqual([undefined, true]);
+  });
+
+  it.each([["the text that was sent", "2048"], ["text typed after it", "8192"]])("a save that landed while its answer was lost is not a change elsewhere: %s", async (_name, text) => {
+    const made = await open();
+    const { model, t, db, setRead } = made;
+    model.config.inputDraft(LIMIT, "int", "2048", "1024");
+    const sent = t.request("config.set", () => true);
+    const saving = model.config.commitDraft(LIMIT, true);
+    db.answered.add((await sent).id);
+    const landed = "d".repeat(64);
+    setRead(got({ file: { ...got().file, content_hash: landed, values: { ...values, limits: { data_max_bytes: 2048 } } } }));
+    await lose(made);
+    await saving;
+    expect(model.config.draft(LIMIT)?.text).toBe("2048");
+    if (text !== "2048") model.config.inputDraft(LIMIT, "int", text, "1024");
+    t.open(); t.push(hello("i2"));
+    await settle(t, db);
+    expect(shownLimit(model)).toBe(2048);
+    if (text === "2048") { expect(model.config.draft(LIMIT)).toBeUndefined(); return; }
+    expect(model.config.draft(LIMIT)).toMatchObject({ text, base: { value: 2048 } });
+    const write = t.request("config.set", () => true);
+    void model.config.commitDraft(LIMIT, true);
+    expect((await write).args).toEqual({ expected_hash: landed, changes: [{ field: "limits.data_max_bytes", value: 8192 }] });
+  });
+
+  it("never sends a refused text again by itself: leaving the field waits for Enter or for new text", async () => {
+    const { model, t, db } = await open(() => ({ ok: false, code: "config_invalid", message: "too small" }));
+    const commit = async (enter: boolean) => { void model.config.commitDraft(LIMIT, enter); await settle(t, db); return t.calls("config.set").length; };
+    model.config.inputDraft(LIMIT, "int", "2048", "1024");
+    expect(await commit(true)).toBe(1);
+    expect(await commit(false)).toBe(1);
+    t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
+    await settle(t, db);
+    expect(await commit(false)).toBe(1);
+    expect(model.config.draft(LIMIT)?.text).toBe("2048");
+    expect(await commit(true)).toBe(2);
+    model.config.inputDraft(LIMIT, "int", "4096", "1024");
+    expect(await commit(false)).toBe(3);
+  });
+
+  it("sends one save at a time: text typed during it stays and is then typed against the saved value", async () => {
+    const { model, t, db, setRead } = await open();
+    model.config.inputDraft(LIMIT, "int", "2048", "1024");
+    const sent = t.request("config.set", () => true);
+    void model.config.commitDraft(LIMIT, true);
+    const write = await sent;
+    db.answered.add(write.id);
+    expect(model.config.admission.peek()).toBe("busy");
+    model.config.inputDraft(LIMIT, "int", "4096", "1024");
+    await model.config.commitDraft(LIMIT, true);
+    expect(t.calls("config.set")).toHaveLength(1);
+    const landed = "e".repeat(64);
+    setRead(got({ file: { ...got().file, content_hash: landed, values: { ...values, limits: { data_max_bytes: 2048 } } } }));
+    t.ok(write.id, { written: true, content_hash: landed, restart_required: false, changes: [] });
+    t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
+    await settle(t, db);
+    expect(model.config.draft(LIMIT)).toEqual({ path: LIMIT, kind: "int", text: "4096", base: { value: 2048 } });
+    expect(model.config.admission.peek()).toBe("ready");
+  });
+
+  it("drops the snapshot's drafts when another data directory answers", async () => {
+    const made = await open();
+    const { model, t, db } = made;
+    model.config.inputDraft(LIMIT, "int", "2048", "1024");
+    await lose(made);
+    t.open(); t.push(hello("i3", "/temp/owner-b"));
+    await settle(t, db);
+    expect(model.config.draft(LIMIT)).toBeUndefined();
+  });
 });

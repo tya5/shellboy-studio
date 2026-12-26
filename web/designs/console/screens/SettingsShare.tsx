@@ -9,14 +9,15 @@ import { Button } from "../system/components/Button";
 import { Check } from "../system/components/Check";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
+import { Rich } from "./Rich";
 import { Section } from "../system/section/Section";
 import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import { SheetParts } from "../system/components/WorkSheet";
 import type { PropertyRowSpec } from "../system/section/spec";
 
 import { initShare, projectShare, transitionShare, type ShareEvent, type ShareFacts, type ShareIntent, type ShareState } from "./settings-share-state";
-import { ownerScope, scopeKey } from "../../../ui-core/src/owner-connection";
-import { ACTION_PENDING, ConnectionStatus, LOST_CONNECTION, blocked, control, running } from "../system/connection-status";
+import { ownerLacks, ownerScope, scopeKey } from "../../../ui-core/src/owner-connection";
+import { ACTION_PENDING, ConnectionStatus, HELD, LOST_CONNECTION, blocked, control, running } from "../system/connection-status";
 
 function importLimitMessage(limit: SettingsImportLimit): [MessageKey, Record<string, string | number>] {
   switch (limit.kind) {
@@ -35,8 +36,8 @@ export function SettingsShare(props: ShareProps) {
 
 function ShareForm({ model, firstRun = false, settingId, inSheet }: ShareProps) {
   return <SettingsShareBinding firstRun={firstRun} settingId={settingId} inSheet={inSheet} language={model.lang.value} t={model.t.value}
-    facts={() => ({ read: model.config.read.value, connected: model.connection.value === "connected", supported: model.data.capabilities.value.includes(CAPABILITY_CONFIG),
-      saving: model.config.fieldSaving.value, saved: model.config.lastSaved.value })}
+    facts={() => ({ read: model.config.read.value, connected: model.connection.value === "connected", supported: !ownerLacks(model.data, CAPABILITY_CONFIG),
+      admission: model.config.admission.value, saved: model.config.lastSaved.value })}
     applyChanges={(hash, changes) => model.config.applyChanges(hash, changes)} ops={model.ops} claim={() => model.bandFeedback.peek().claim()}
     onStart={() => model.setup.takeAutoShow()}
     restartControl={<RestartAfterSetup model={model} />} />;
@@ -115,7 +116,7 @@ export function SettingsShareView({ state, facts, t, firstRun, settingId, inShee
 }) {
   const { file, open, error, omitted, refusal, removed, skipped } = state;
   const { supported } = facts;
-  const { hash, plan, warningIdentity, needsConfirmation, confirmed, defaultConnection, defaultModel, defaultSource, next, restart, invalidated, ready, locked, block } = projectShare(state, facts);
+  const { hash, plan, warningIdentity, needsConfirmation, confirmed, defaultConnection, defaultModel, defaultSource, next, restart, invalidated, ready, held, locked, block } = projectShare(state, facts);
   const connectionStatus = useContext(ConnectionStatus);
   const pending = locked ? running(t(ACTION_PENDING)) : undefined;
   // Each action is projected once from the Share facts; the page band and the sheet's option rows draw the same control (Studio 640).
@@ -146,7 +147,7 @@ export function SettingsShareView({ state, facts, t, firstRun, settingId, inShee
       <div class="band"><div><strong>{t("share.importAction")}</strong><p class="muted caption">{file?.name ?? t("share.noFile")}</p></div>
         <Button variant="ghost" aria-expanded={importControl.expanded} state={importControl.state} onClick={() => onIntent({ type: "toggle" })}>{t("threadSettings.change")}</Button></div></>}
     </> : null}
-    {!supported ? <Notice tone="wait">{t("config.readonlyError")}</Notice> : null}
+    {!supported ? <Notice tone="wait"><Rich text={t("config.unavailable")} /></Notice> : null}
     {error ? <Notice tone="bad">{t(...error)}</Notice> : null}
     {omitted.length ? <Notice tone="wait">{t("share.omitted", { names: omitted.join(", ") })}</Notice> : null}
     {open && refusal ? <Notice tone="bad" actions={refusal.removal ? <Button variant="ghost" state={pending} onClick={() => onIntent({ type: "omitRefused" })}>{t(refusal.removal.wholeConnection ? "share.removeRefusedConnection" : "share.removeRefused", { field: refusal.removal.label })}</Button> : undefined}>{refusal.diagnostic ? t("share.refusedField", { field: refusal.diagnostic, reason: refusal.reason }) : refusal.reason}</Notice> : null}
@@ -168,7 +169,7 @@ export function SettingsShareView({ state, facts, t, firstRun, settingId, inShee
           }} />
         </div>)}
         {warningIdentity ? <Check checked={!needsConfirmation} onChange={checked => onIntent({ type: "ack", checked })}>{t("share.confirmRouting")}</Check> : null}
-        <div class="setup-actions"><Button variant="primary" reasonSlot {...control(blocked(block, t), connectionStatus)} onClick={() => onIntent({ type: "apply" })}>{t("share.apply")}</Button><Button variant="ghost" state={pending} onClick={() => onIntent({ type: "reset" })}>{t("share.cancel")}</Button></div>
+        <div class="setup-actions"><Button variant="primary" reasonSlot {...(held && !locked ? { state: HELD } : control(blocked(block, t), connectionStatus))} onClick={() => onIntent({ type: "apply" })}>{t("share.apply")}</Button><Button variant="ghost" state={pending} onClick={() => onIntent({ type: "reset" })}>{t("share.cancel")}</Button></div>
       </> : null}
       {hash && !confirmed ? invalidated ? <Notice tone="wait">{t("share.changed")}</Notice> : <Notice>{t("share.applying")}</Notice> : null}
       {restart && confirmed && !next ? restartControl : null}

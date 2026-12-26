@@ -117,12 +117,12 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
         expect(button(opened!, "config.removeConnection")).toBeUndefined();
         const close = button(opened!, "common.close")!;
         expect(document.activeElement).toBe(heading);
-        const target = outcome === "lost receipt" ? root.querySelector<HTMLButtonElement>('button[data-setting-id="connections.add"]')! : trigger;
-        const closed = focusAt(target);
+        // A lost connection keeps the snapshot and with it the open connection, so focus returns to its own trigger (#676).
+        const closed = focusAt(trigger);
         act(() => { close.click(); });
         await closed;
         expect(dialog()).toBeNull();
-        expect(document.activeElement).toBe(outcome === "lost receipt" ? root.querySelector('button[data-setting-id="connections.add"]') : trigger);
+        expect(document.activeElement).toBe(trigger);
       }
     }
     expect(t.calls("config.get").map(call => call.id).slice(0, readsBefore.length)).toEqual(readsBefore);

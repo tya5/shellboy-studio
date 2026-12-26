@@ -35,6 +35,15 @@ export function recordInfo(data: OwnerSource): OwnerInfo | undefined {
   return (data as unknown as ShellboyData).ownerRecord.value;
 }
 
+/**
+ * The connected owner proves it has no such operation. A lost connection proves nothing: that is the status bar's fact
+ * (Studio issue 676).
+ */
+export function ownerLacks(data: OwnerSource, capability: string): boolean {
+  const info = ownerInfo(data);
+  return info !== undefined && !info.capabilities.includes(capability);
+}
+
 /** `ownerInfo` without subscribing, for a check at the moment of an action or a reply. */
 export function peekOwnerInfo(data: OwnerSource): OwnerInfo | undefined {
   return connectedInfo(raw(data).owner.peek());

@@ -534,7 +534,9 @@ export class AppModel {
       this.branchCompare.context(JSON.stringify([scope, route.view, route.threadId]), connected && this.source.connection.value === "open" && !!id && route.view === "branches" && this.source.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW));
     }));
     this.senderTitles = new SenderTitles(this.ops, this.ownerContext, this.source.retainedBudget);
-    this.config = new ConfigEditor(this.ops);
+    this.config = new ConfigEditor(this.ops, { observePageTransport: notify => this.source.observePageTransport(notify),
+      readable: () => this.source.availability.peek() === "connected" && this.source.capabilities.peek().includes(CAPABILITY_CONFIG) });
+    this.disposers.push(() => this.config.dispose());
     this.ops.onConfigWrite = fields => this.config.trackConfigWrite(fields);
     this.disposers.push(() => { this.ops.onConfigWrite = undefined; });
     this.disposers.push(effect(() => {

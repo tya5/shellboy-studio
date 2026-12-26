@@ -3,7 +3,7 @@ import { AgentCommandEditor, AgentConnectionCheck, agentLaunchExplanation, type 
 import type { ComponentChildren } from "preact";
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { SUBJECT_READY, subjectState } from "../../../ui-core/src/accepted-page";
-import { isImeKeydown, CAPABILITY_CONFIG, formatRoute, CONNECTION_FIELDS, CONNECTION_SECRETS, connectionWords, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConnectionAdmission, type ConnectionIntent, type ConnectionReceipt, type SettledReceipt, type MessageKey } from "../../../ui-core/src";
+import { isImeKeydown, CAPABILITY_CONFIG, formatRoute, CONNECTION_FIELDS, CONNECTION_SECRETS, connectionWords, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConfigKind, type ConnectionAdmission, type ConnectionIntent, type ConnectionReceipt, type SettledReceipt, type MessageKey } from "../../../ui-core/src";
 import { Button, IconButton } from "../system/components/Button";
 import { Section } from "../system/section/Section";
 import { Field } from "../system/components/Field";
@@ -13,6 +13,7 @@ import type { MenuEntry } from "../system/components/Menu";
 import { PageHeader } from "../system/components/PageHeader";
 import { Disclosure } from "../system/components/Disclosure";
 import { visibleFocusTarget } from "../system/focus";
+import { ownerLacks } from "../../../ui-core/src/owner-connection";
 import { SheetParts, WorkSheet } from "../system/components/WorkSheet";
 import { Rich } from "./Rich";
 import { ACTION_PENDING, type Control, HELD, READY, running } from "../system/connection-status";
@@ -20,7 +21,7 @@ import { ACTION_PENDING, type Control, HELD, READY, running } from "../system/co
 type T = AppModel["t"]["value"];
 
 /** A connection action's control from its admission (Studio issue 624): a background read holds it without words. */
-function admissionControl(t: T, admission: ConnectionAdmission): Control {
+export function admissionControl(t: T, admission: ConnectionAdmission): Control {
   switch (admission) {
     case "ready": return { state: READY };
     case "busy": return { state: running(t(ACTION_PENDING)) };
@@ -61,7 +62,27 @@ export function settingFeedbackSpec({ model, paths }: { model: AppModel; paths: 
   // While the save runs the row's controls are running; no wait line comes and goes under it (Studio issue 629).
   const text = errorText ?? (config.changedElsewhere.value === field ? t("config.changedElsewhere") : restart === undefined ? null : t(restart ? "config.restartOwner" : "config.applyNow"));
   return text === null ? undefined : { kind: errorText ? "error" : "status", message: text,
-    undo: saved?.undo.length && !errorText ? { run: () => void config.undoLast(), control: { state: config.fieldSaving.value ? running(t(ACTION_PENDING)) : READY } } : undefined };
+    undo: saved?.undo.length && !errorText ? { run: () => void config.undoLast(), control: admissionControl(t, config.admission.value) } : undefined };
+}
+
+/**
+ * A text setting over the config owner's draft (Studio issue 676): it shows the typed text, else the saved one. `commit`
+ * asks the owner, which sends nothing without write authority or when the saved value changed under the text.
+ */
+export function configTextEditor(model: AppModel, path: readonly string[], kind: ConfigKind, saved: string, commit: (enter: boolean) => void, describedBy?: string): NonNullable<PropertyRowSpec["editor"]> {
+  const config = model.config;
+  const draft = config.draft(path);
+  return { kind: "config-text", text: draft ? draft.text : saved, numeric: kind === "int", describedBy,
+    input: text => config.inputDraft(path, kind, text, saved), commit, discard: () => config.discardDraft(path) };
+}
+
+/** The saved value that differed when the person pressed Enter; it stands under the row until the next Enter saves. */
+export function draftConflictFeedback(model: AppModel, path: readonly string[]): PropertyRowSpec["feedback"] {
+  const conflict = model.config.draft(path)?.conflict;
+  if (!conflict) return undefined;
+  const t = model.t.value, saved = conflict.value;
+  return { kind: "status", message: saved === undefined || saved === null ? t("config.unsetElsewhere")
+    : t("config.changedElsewhereTo", { value: isHidden(saved) ? t("config.hiddenValue") : showConfigValue(saved) }) };
 }
 
 /** A settled receipt's words. A settling receipt has none: its controls are `running` (Studio issue 629). */
@@ -87,7 +108,7 @@ export function settledReceipt(model: AppModel, receipt: ConnectionReceipt | und
 function ConnectionSecretField({ model, intent, label, json, onClose }: { model: AppModel; intent: ConnectionIntent; label: string; json: boolean; onClose(): void }) {
   const t = model.t.value;
   const [raw, setRaw] = useState("");
-  const submittedByEnter = useRef(false);
+  const attempted = useRef<string>();
   const config = model.config;
   const admission = config.connectionAdmission(intent.name, intent.kind, intent);
   const receipt = intent.receipt.value;
@@ -95,14 +116,14 @@ function ConnectionSecretField({ model, intent, label, json, onClose }: { model:
   const busy = receipt !== undefined && receipt.state !== "notSent";
   const settled = settledReceipt(model, receipt);
   useLayoutEffect(() => { if (expired) setRaw(""); }, [expired]);
-  const submit = () => { if (raw && !expired) void config.submitConnectionAction(intent, { raw, kind: json ? "secret-json" : "secret" }, () => setRaw("")); };
-  // Enter or leaving the row commits; the close at its inline end is part of the row and discards. A press on it leaves the
+  const submit = () => { if (!raw || expired) return; attempted.current = raw; void config.submitConnectionAction(intent, { raw, kind: json ? "secret-json" : "secret" }, () => setRaw("")); };
+  // Enter or leaving the row commits, but leaving never sends a value again that did not go out: that takes Enter or a new
+  // value (Studio issue 676). The close at the row's inline end is part of the row and discards. A press on it leaves the
   // focus where it is: a browser that does not focus a pressed button would otherwise report the row as left (Studio 660).
   return <><div class="close-row" onFocusOut={e => {
     if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-    if (!submittedByEnter.current) submit();
-    submittedByEnter.current = false;
-  }}>{expired ? <Notice tone="wait">{t("config.targetExpired")}</Notice> : <Field ariaLabel={label} type="password" autoComplete="new-password" placeholder={json ? t("config.enterJson") : t("config.newValue")} value={raw} disabled={admission !== "ready" || busy} onInput={e => { submittedByEnter.current = false; setRaw(e.currentTarget.value); }} onKeyDown={e => { if (!isImeKeydown(e) && e.key === "Enter") { submittedByEnter.current = true; submit(); } }} />}
+    if (raw !== attempted.current) submit();
+  }}>{expired ? <Notice tone="wait">{t("config.targetExpired")}</Notice> : <Field ariaLabel={label} type="password" autoComplete="new-password" placeholder={json ? t("config.enterJson") : t("config.newValue")} value={raw} disabled={admission !== "ready" || busy} onInput={e => setRaw(e.currentTarget.value)} onKeyDown={e => { if (!isImeKeydown(e) && e.key === "Enter") submit(); }} />}
     <IconButton glyph="settings.close" label={t("common.close")} onMouseDown={e => e.preventDefault()} onClick={onClose} /></div>
     {!expired && settled ? <span role="status">{receiptLabel(model, settled)}</span> : null}</>;
 }
@@ -119,8 +140,7 @@ function HiddenControl({ model, path, label, json, t, name }: { model: AppModel;
 function connectionEditor(model: AppModel, path: readonly string[], spec: typeof CONNECTION_FIELDS[number], describedBy: string | undefined): Pick<PropertyRowSpec, "editor" | "feedback"> {
   const t = model.t.value, config = model.config, name = path[1]!, field = fieldOf(path);
   const current = valueAt(config.read.value.value?.file.values, path);
-  const admission = config.connectionAdmission(name, "edit");
-  const disabled = admission !== "ready", own = admissionControl(t, admission);
+  const own = admissionControl(t, config.connectionAdmission(name, "edit"));
   const open = () => config.openConnectionAction(name, "edit", path);
   const save = (raw: string) => { const intent = open(); if (intent) void config.submitConnectionAction(intent, { raw, kind: spec.kind }); };
   const remove = () => { const intent = open(); if (intent) void config.submitConnectionAction(intent); };
@@ -129,26 +149,14 @@ function connectionEditor(model: AppModel, path: readonly string[], spec: typeof
   // While the write settles the row's controls are running; only its outcome is a line (Studio issue 629).
   const outcome = settledReceipt(model, shown);
   const undo = shown?.undo && outcome?.outcome === "confirmed" ? shown : undefined;
-  const issue = config.fieldError.value;
   return {
     editor: spec.kind === "bool" ? { kind: "config-boolean", current: typeof current === "boolean" ? current : undefined, control: own, change: on => save(String(on)), inherit: "inherit" in spec ? remove : undefined }
       : spec.kind === "choice" ? { kind: "config-choice", current: typeof current === "string" ? current : undefined, choices: spec.options, control: own, change: save }
-      : { kind: "connection-input", numeric: spec.kind === "int", describedBy, saved: current == null ? "" : showConfigValue(current), disabled,
-        rejection: outcome?.outcome === "rejected" || outcome?.outcome === "expired" ? { field, reason: receiptLabel(model, outcome) } : issue?.field === field ? issue : undefined,
-        begin: () => {
-          const intent = open();
-          if (!intent) return undefined;
-          return raw => {
-            const expired = config.connectionAdmission(name, "edit", intent) === "expired";
-            void config.submitConnectionAction(intent, { raw, kind: spec.kind });
-            if (expired) return "expired";
-          };
-        },
-      },
-    feedback: outcome ? { kind: "status", message: receiptLabel(model, outcome), undo: undo ? { control: own, run: () => {
+      : configTextEditor(model, path, spec.kind, current == null ? "" : showConfigValue(current), enter => void config.commitConnectionDraft(path, enter), describedBy),
+    feedback: draftConflictFeedback(model, path) ?? (outcome ? { kind: "status", message: receiptLabel(model, outcome), undo: undo ? { control: own, run: () => {
       const intent = config.openConnectionAction(name, "undo", path, undo);
       if (intent) void config.submitConnectionAction(intent);
-    } } : undefined } : undefined,
+    } } : undefined } : undefined),
   };
 }
 
@@ -278,7 +286,8 @@ function ConnectionDetailRows({ model, name, facts, rows, secrets, toolbar, onCo
   const failure = check?.check?.failure;
   const status = check?.check?.httpStatus;
   const checkError = check?.state === "rejected" || check?.state === "expired" || check?.state === "unconfirmed" || check?.state === "notSent" || check?.check?.ok === false;
-  const checkFeedback = availability === "unavailable" ? t("config.fileUnavailable")
+  // Until the live instance confirmed the snapshot Check is held without words; the status bar or the section says why (#676).
+  const checkFeedback = availability === "waiting" && !check ? null : availability === "unavailable" ? t("config.fileUnavailable")
     : failure ? <Rich text={t(`setup.test.fail.${failure.kind}`, { status: status === undefined ? t("setup.status.none") : t("setup.status", { n: status }) })} />
     : check?.state === "queued" || check?.state === "sent" ? t("config.action.testing")
     : check?.state === "expired" ? t("config.targetExpired")
@@ -292,7 +301,8 @@ function ConnectionDetailRows({ model, name, facts, rows, secrets, toolbar, onCo
   };
   return <>
     <PageHeader title={name} toolbar={toolbar} titleAction={menu.length ? <DetailActionMenu label={t("config.connectionActions", { name })} entries={menu} captureIntent /> : undefined} />
-    <Section t={t} subject="connection-properties" language={model.lang.value} spec={{ title: t("set.section.connections"), state: subjectState({ loaded: !!facts, firstLoading: !facts, readiness: "ready" }), rows: [
+    <Section t={t} subject="connection-properties" language={model.lang.value} spec={{ title: t("set.section.connections"), state: subjectState({ loaded: !!facts, firstLoading: !facts, readiness: "ready", error: config.read.value.error }),
+      retry: { run: () => config.retry() }, rows: [
       ...rows.main,
       ...(valueAt(values, ["default_connection"]) === name ? [{ family: "property" as const, id: "default-model", label: t("set.models.defaultModel"),
         value: { kind: "scope" as const, name: typeof defaultModel === "string" ? defaultModel : t("config.noDefaultModel") },
@@ -377,11 +387,14 @@ export function ConnectionActionSurface({ model, intent, opener, onClose, getSur
 export function ConfigPanel({ model, children }: { model: AppModel; children: ComponentChildren }) {
   const t = model.t.value;
   const supported = model.data.capabilities.value.includes(CAPABILITY_CONFIG);
+  // Only an instance that is connected and lacks the capability proves it; a loss is the status bar's, a refusal the
+  // section's (decision 8084754240 point 5).
+  const unsupported = ownerLacks(model.data, CAPABILITY_CONFIG);
   const read = model.config.read.value;
   const facts = read.value;
   if (supported && read.loading && !facts && !read.error) return <p class="muted" role="status">{t("common.loading")}</p>;
   return <>
-    {!supported ? <Notice><Rich text={t("config.unavailable")} /></Notice> : read.error ? <Notice tone="bad">{t("config.readonlyError")}</Notice> : null}
+    {unsupported ? <Notice><Rich text={t("config.unavailable")} /></Notice> : null}
     {supported && facts && !facts.file.valid ? <Notice tone="bad">{t("config.invalid", { error: facts.file.error ?? "" })}</Notice> : null}
     {children}
   </>;

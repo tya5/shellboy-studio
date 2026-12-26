@@ -127,30 +127,17 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
   };
 }
 
-function ConfigInteger({ editor, label, t }: { editor: Extract<NonNullable<PropertyRowSpec["editor"]>, { kind: "config-integer" }>; label: string; t: Translate }) {
-  const [revision, setRevision] = useState(0);
-  const raw = editor.current === undefined ? "" : String(editor.current);
-  useLayoutEffect(() => { if (editor.rejection) setRevision(value => value + 1); }, [editor.rejection]);
-  return <Field key={revision} ariaLabel={label} class="mono" inputMode="numeric" value={raw} disabled={editor.disabled}
-    placeholder={t("config.notSet")}
-    onKeyDown={event => { if (!isImeKeydown(event) && event.key === "Enter") editor.commit(event.currentTarget.value); }}
-    onBlur={event => { if (event.currentTarget.value !== raw) editor.commit(event.currentTarget.value); }} />;
-}
-
-function ConnectionInput({ editor, label, t }: { editor: Extract<NonNullable<PropertyRowSpec["editor"]>, { kind: "connection-input" }>; label: string; t: Translate }) {
-  const [revision, setRevision] = useState(0);
-  const [expired, setExpired] = useState(false);
-  const opening = useRef<ReturnType<typeof editor.begin>>();
-  useLayoutEffect(() => { if (editor.rejection) setRevision(n => n + 1); }, [editor.rejection]);
-  const commit = (raw: string) => { if (opening.current?.(raw) === "expired") setExpired(true); };
-  return <div class="section-property-editor">
-    <Field key={revision} ariaLabel={label} aria-describedby={editor.describedBy} class="mono" inputMode={editor.numeric ? "numeric" : undefined}
-      placeholder={t("config.notSet")} value={editor.saved} disabled={editor.disabled}
-      onFocus={() => { opening.current = editor.begin(); if (opening.current) setExpired(false); }}
-      onKeyDown={event => { if (!isImeKeydown(event) && event.key === "Enter") commit(event.currentTarget.value); }}
-      onBlur={event => { if (event.currentTarget.value !== editor.saved) commit(event.currentTarget.value); opening.current = undefined; }} />
-    {expired && <p class="muted caption" role="status">{t("config.targetExpired")}</p>}
-  </div>;
+/** A text setting over its draft (Studio issue 676): typing is local, so the field is never disabled. */
+function ConfigText({ editor, label, t }: { editor: Extract<NonNullable<PropertyRowSpec["editor"]>, { kind: "config-text" }>; label: string; t: Translate }) {
+  return <Field ariaLabel={label} aria-describedby={editor.describedBy} class="mono" inputMode={editor.numeric ? "numeric" : undefined}
+    placeholder={t("config.notSet")} value={editor.text}
+    onInput={event => editor.input(event.currentTarget.value)}
+    onKeyDown={event => {
+      if (isImeKeydown(event)) return;
+      if (event.key === "Enter") editor.commit(true);
+      if (event.key === "Escape") editor.discard();
+    }}
+    onBlur={() => editor.commit(false)} />;
 }
 
 /**
@@ -164,14 +151,14 @@ function shared(own: Control, by: string | undefined): Control {
 function PropertyEditor({ editor, label, value, t, blockedBy }: { blockedBy?: string; label: string; value: ComponentChildren; editor: NonNullable<PropertyRowSpec["editor"]>; t: Translate }) {
   const connectionStatus = useContext(ConnectionStatus);
   if (editor.kind === "copy") return <>{value}<CopyButton text={editor.text} label={editor.label} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></>;
-  if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} browse={editor.browse} t={t} label={editor.chooserLabel} saving={editor.disabled} readChoice={editor.readChoice} onSave={editor.change} />;
+  if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} browse={editor.browse} t={t} label={editor.chooserLabel} control={shared(editor.control, blockedBy)} readChoice={editor.readChoice} onSave={editor.change} />;
   if (editor.kind === "config-effort") {
-    // Its own save runs: the segments are running, and no line comes and goes under them (Studio issue 629).
+    // While its own save runs the segments are running, and no line comes and goes under them (Studio issue 629).
     return <EffortControl label={label} value={editor.current} reset={editor.rejection}
       labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }}
-      state={editor.disabled ? running(t(ACTION_PENDING)) : undefined} onSelect={editor.change} onCommit={editor.change} />;
+      state={shared(editor.control, blockedBy).state} onSelect={editor.change} onCommit={editor.change} />;
   }
-  if (editor.kind === "connection-input") return <ConnectionInput editor={editor} label={label} t={t} />;
+  if (editor.kind === "config-text") return <ConfigText editor={editor} label={label} t={t} />;
   if (editor.kind === "config-choice") {
     const own = shared(editor.control, blockedBy);
     return <ButtonGroup label={label}>
@@ -187,10 +174,9 @@ function PropertyEditor({ editor, label, value, t, blockedBy }: { blockedBy?: st
       {editor.inherit && <Button variant="outline" {...inherit} reasonSlot aria-pressed={editor.current === undefined} onClick={editor.inherit}>{t("config.inherit")}</Button>}
     </ButtonGroup>;
   }
-  if (editor.kind === "config-index-content") return <fieldset class="settings-checks" disabled={editor.disabled}><legend>{label}</legend>
+  if (editor.kind === "config-index-content") return <fieldset class="settings-checks" disabled={shared(editor.control, blockedBy).state.kind !== "ready"}><legend>{label}</legend>
     {INDEX_CONTENT.map(kind => <Check key={kind} checked={editor.selected.includes(kind)} onChange={on => editor.change(on ? [...editor.selected, kind] : editor.selected.filter(value => value !== kind))}>{t(`set.kind.${kind}`)}</Check>)}
   </fieldset>;
-  if (editor.kind === "config-integer") return <ConfigInteger editor={editor} label={label} t={t} />;
   if (editor.kind === "update") return <PropertyUpdate blockedBy={blockedBy} editor={editor} label={label} value={value} t={t} />;
   if (editor.kind === "switch") return <Switch label={editor.label} stateLabel={t(editor.on ? "schedule.on" : "schedule.off")} checked={editor.on} describedBy={editor.describedBy} {...controlOf(editor.block, connectionStatus)} onChange={editor.change} />;
   if (editor.kind === "location") return <LocationPath key={editor.path} path={editor.path}>
@@ -363,8 +349,9 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
       {values?.map(row => row.family === "list" ? null : <dl key={row.id} class="section-value-row" data-row-family={row.family} data-value-text={row.value.kind === "reported-model" || undefined} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>
         <dt>{row.family === "property" && row.compositionKey ? <CompositionKey part={row.compositionKey} label={row.label} /> : row.label}</dt><dd data-tone={row.value.kind === "agent-reply" && row.value.outcome !== "received" ? "bad" : undefined}>{row.family === "property" && row.editor ? <PropertyEditor blockedBy={row.sharedBlocker?.edit ? rowBlocker(row) : undefined} editor={row.editor} label={row.label} value={formatProperty(row.value, t, language, clock)} t={t} /> : formatProperty(row.value, t, language, clock)}</dd>
         {valueNote(row.value, t) && <dd class="section-value-note">{valueNote(row.value, t)}</dd>}
-        {row.family === "property" && row.help && <dd class="section-value-help" id={row.help.id}>{row.help.text}{row.help.link && <> <a class="nav-link" href={row.help.link.href}>{row.help.link.label}</a></>}</dd>}
+        {/* A message has its own row right under its setting, before the help; the field and label never move (Studio issue 676). */}
         {row.family === "property" && row.feedback && <dd id={row.feedback.id} role={row.feedback.kind === "error" ? "alert" : "status"}>{row.feedback.message}{row.feedback.undo && <Button {...shared(row.feedback.undo.control, row.sharedBlocker?.undo ? rowBlocker(row) : undefined)} variant="ghost" onClick={row.feedback.undo.run}>{t("config.undo")}</Button>}</dd>}
+        {row.family === "property" && row.help && <dd class="section-value-help" id={row.help.id}>{row.help.text}{row.help.link && <> <a class="nav-link" href={row.help.link.href}>{row.help.link.label}</a></>}</dd>}
       </dl>)}
       {active && spec.view ? <div data-embedded-view={spec.view.kind}><EmbeddedView view={spec.view} title={spec.title} t={t} language={language} /></div> : null}
       {active && capped && <div data-section-slot="continuation-lane"><Button variant="list-action" buttonRef={opener} data-section-slot="show-all" onClick={() => page?.open({ id: subject })}>

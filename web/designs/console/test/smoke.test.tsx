@@ -2233,7 +2233,8 @@ describe("Settings controls previously colocated with Threads", () => {
     expect(document.activeElement).toBe(field);
   });
 
-  it("Settings restores refused text and custom effort even when Core returns the same values", async () => {
+  // A refused write keeps the typed text: a draft ends only when the person ends it (decision 8084754240 point 4, #676).
+  it("Settings keeps refused text and restores custom effort even when Core returns the same values", async () => {
     const values = { default_connection: "proxy", connections: { proxy: { base_url: "https://example.invalid", default_effort: "custom-original" } } };
     const file = { values, content_hash: "unchanged", valid: true, present: true };
     const { model, t, db } = await fixtureModel({ route: "settings", section: "connections", operationEpoch: "settings-epoch", capabilities: ["config.edit"], configure(db) {
@@ -2250,7 +2251,7 @@ describe("Settings controls previously colocated with Threads", () => {
     };
     const url = () => el.querySelector<HTMLInputElement>('[data-setting-id="connections.proxy.base_url"] input')!;
     await commit(url(), "https://refused.invalid");
-    expect(url().value).toBe(values.connections.proxy.base_url);
+    expect(url().value).toBe("https://refused.invalid");
     expect(text(el)).toContain("Refused by Core");
     act(() => model.applyRoute({ view: "settings", section: "general" }));
     await act(async () => { await settle(t, db); });
@@ -2261,13 +2262,15 @@ describe("Settings controls previously colocated with Threads", () => {
     expect(t.calls("config.set")).toHaveLength(2);
   });
 
-  it("Settings says editing isn't available on a v0.10.0 owner, and draws no control", async () => {
+  // No answer Studio has proves an age, so the words name what is unavailable, not a version (decision 8084754240 point 5).
+  it("Settings says reading config isn't available without its operation, and draws no control", async () => {
     const made = await fixtureModel({ route: "settings", section: "storage" });
     const el = draw(made.model);
     await act(async () => {
       await settle(made.t, made.db);
     });
-    expect(text(el)).toContain("this Shellboy (v0.10.0) has no operation for it");
+    expect(text(el)).toContain("Reading and changing config.toml through Core isn't available.");
+    expect(text(el)).not.toContain("v0.10.0");
     expect(el.querySelector(".subview-main section[data-section-state=unavailable] [data-section-slot=status]")?.textContent).toBe(made.model.t.value("common.notReadable"));
     expect(text(el)).not.toContain("Logical warning");
     expect(el.querySelector(".subview-main input")).toBeNull();
@@ -2294,13 +2297,15 @@ describe("Settings controls previously colocated with Threads", () => {
     expect(input.value).toBe("1024");
     await act(async () => {
       input.value = "2048";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       await settle(t, db);
     });
     expect(t.calls("config.set").map(call => call.args)).toEqual([{ expected_hash: "before", changes: [{ field: "limits.data_warning_bytes", value: 2048 }] }]);
-    expect(input.value).toBe("1024");
+    // The typed text stays while the save is unconfirmed, and its draft ends when the reread shows it saved (#676).
+    expect([input.value, model.config.draft(["limits", "data_warning_bytes"])?.text]).toEqual(["2048", "2048"]);
     await act(async () => { t.push({ t: "changed", thread_ids: [], list: false, config_changed: true }); await settle(t, db); });
-    expect(input.value).toBe("2048");
+    expect([input.value, model.config.draft(["limits", "data_warning_bytes"])]).toEqual(["2048", undefined]);
   });
 
   it("Settings saves a connection/model choice atomically, rereads, and undoes both fields", async () => {
@@ -2727,7 +2732,10 @@ describe("Settings", () => {
     } finally { style.mockRestore(); }
   });
   it("opens sharing from Connections and returns focus to its page action", async () => {
-    const { el, model } = await open("connections");
+    const made = await fixtureModel({ route: "settings", section: "connections", operationEpoch: "settings-epoch", capabilities: ["config.edit"] });
+    const { model } = made;
+    const el = draw(model);
+    await act(async () => { await settle(made.t, made.db); });
     const t = model.t.value;
     const share = [...el.querySelectorAll("button")].find(b => text(b) === t("share.title"))!;
     act(() => share.click());
@@ -2737,6 +2745,49 @@ describe("Settings", () => {
     act(() => [...dialog!.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === t("common.close"))!.click());
     expect(el.querySelector("dialog[open]")).toBeNull();
     expect(document.activeElement).toBe(share);
+  });
+  it.each(["with a snapshot", "without one"])("shows a refused read on the Connections list with Retry, %s", async kind => {
+    let refuse = kind === "without one";
+    const file = { present: true, valid: true, content_hash: "kept", values: { connections: { proxy: { api: "responses" } } } };
+    const { model, t, db } = await fixtureModel({ route: "settings", section: "connections", operationEpoch: "settings-epoch", capabilities: ["config.edit"], configure(db) {
+      const answer = db.answer.bind(db);
+      db.answer = call => call.command !== "config.get" ? answer(call) : refuse ? { ok: false, code: "io_failed", message: "unreadable" } : { ok: true, result: { file, loaded: file } };
+    } });
+    const el = draw(model);
+    await act(async () => { await settle(t, db); });
+    if (!refuse) {
+      refuse = true;
+      await act(async () => { t.push({ t: "changed", thread_ids: [], list: false, config_changed: true }); await settle(t, db); });
+    }
+    const tr = model.t.value;
+    const section = () => el.querySelector('.subview-main section[data-section-state]');
+    const add = () => el.querySelector<HTMLButtonElement>('button[data-setting-id="connections.add"]')!;
+    expect(section()?.getAttribute("data-section-state")).toBe(kind === "without one" ? "failed" : "stale");
+    expect(text(section()!).includes("proxy")).toBe(kind !== "without one");
+    expect([add().getAttribute("aria-disabled"), add().getAttribute("aria-busy")]).toEqual(["true", null]);
+    refuse = false;
+    await act(async () => { [...section()!.querySelectorAll("button")].find(b => text(b) === tr("action.retry"))!.click(); await settle(t, db); });
+    expect(section()?.getAttribute("data-section-state")).toBe("ready");
+    expect(text(section()!)).toContain("proxy");
+    expect(add().getAttribute("aria-disabled")).toBeNull();
+  });
+  it("holds what acts at once without words while Core is away, and an open Share sheet makes no claim about Core", async () => {
+    const file = { present: true, valid: true, content_hash: "kept", values: { default_connection: "proxy", default_model: "chat", connections: { proxy: { api: "responses" } } } };
+    const { model, t, db } = await fixtureModel({ route: "settings", section: "connections", operationEpoch: "settings-epoch", capabilities: ["config.edit"], configure(db) {
+      const answer = db.answer.bind(db);
+      db.answer = call => call.command === "config.get" ? { ok: true, result: { file, loaded: file } } : answer(call);
+    } });
+    const el = draw(model);
+    await act(async () => { await settle(t, db); });
+    act(() => el.querySelector<HTMLButtonElement>('button[data-setting-id="connections.share"]')!.click());
+    const sheet = () => el.querySelector("dialog[open]")!;
+    await act(async () => { t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } }); await settle(t, db); });
+    expect(text(sheet())).toContain(model.t.value("sheet.share.effect"));
+    expect(text(sheet())).not.toContain("isn't available");
+    act(() => model.applyRoute({ view: "settings", section: "general" }));
+    const controls = [...el.querySelectorAll<HTMLButtonElement>('[data-setting-id="default_model"] button, [data-setting-id="default-effort"] button, [data-setting-id="ui.language"] button')];
+    expect(controls.length).toBeGreaterThan(3);
+    expect(controls.map(node => [node.getAttribute("aria-disabled"), node.getAttribute("aria-busy")])).toEqual(controls.map(() => ["true", null]));
   });
   it.each(["responses", "chat_completions", "anthropic_messages"])("edits an optional maximum output token count in %s", async (api) => {
     let maxTokens: number | undefined;
@@ -2768,7 +2819,7 @@ describe("Settings", () => {
     const description = el.querySelector(`[id="${input().getAttribute("aria-describedby")}"]`);
     expect(description?.textContent).toContain("Claude and similar models may be cut short");
     expect(description?.textContent).toContain("Anthropic Messages is recommended for Claude");
-    act(() => { input().focus(); input().value = "4096"; input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    act(() => { input().focus(); input().value = "4096"; input().dispatchEvent(new Event("input", { bubbles: true })); input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     await act(async () => { await settle(t, db); });
     expect(t.calls("config.set").map((call) => call.args)).toEqual([{ expected_hash: "before", changes: [{ field: "connections.proxy.max_tokens", value: 4096 }] }]);
     await act(async () => { mark(); await settle(t, db); });
@@ -2777,7 +2828,7 @@ describe("Settings", () => {
     openConnection(el, "proxy");
     expect(input().value).toBe("4096");
     expect(t.calls("config.get")).toHaveLength(reads + 1);
-    act(() => { input().focus(); input().value = ""; input().dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+    act(() => { input().focus(); input().value = ""; input().dispatchEvent(new Event("input", { bubbles: true })); input().dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
     await act(async () => { await settle(t, db); });
     expect(t.calls("config.set").at(-1)!.args).toEqual({ expected_hash: "saved", changes: [{ field: "connections.proxy.max_tokens" }] });
     await act(async () => { mark(); await settle(t, db); });

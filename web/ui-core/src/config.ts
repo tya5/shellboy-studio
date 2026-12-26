@@ -2,8 +2,10 @@
 // sits behind a capability. Only fields the person changed are sent. Nothing the owner hid is ever
 // sent back: a value containing the placeholder never becomes a change, here or on the owner.
 import { batch, computed, signal, type Signal } from "@preact/signals-core";
-import { Cancel, type OpError, type Operations, type AgentCheckFacts, type AgentReplyResult, type DispatchHooks, type TestFacts } from "../../data/src";
-import { lastAcceptedPage, subjectState, type SubjectState } from "./accepted-page";
+import type { OpError, Operations, AgentCheckFacts, AgentReplyResult, DispatchHooks, PageTransport, TestFacts } from "../../data/src";
+import type { Cancel } from "../../data/src/operations";
+import { followTransport, initialLifecycle, readActivity, ReadLifecycle, type Lifecycle, type ReadResult, type Request } from "../../data/src/read-lifecycle";
+import { readFailed, subjectState, type SubjectState } from "./accepted-page";
 import type { ConfigKey } from "./resources";
 import type { MessageKey } from "./i18n";
 
@@ -185,19 +187,15 @@ interface ConfigRead {
   error: OpError | undefined;
 }
 
-/** A config read that ended without a cut and without an owner error (the connection moved under it). */
-const CONFIG_READ_ENDED = "config-read-ended";
-
 /**
- * The display state of a Settings section that shows the config read. Without the config capability nothing reads
- * it, so no cut is unavailable; with it, a read in flight before the first cut is loading, and no cut otherwise is a
- * failed read.
+ * The display state of a Settings section that shows the config snapshot (Studio issue 676). The last accepted cut stays
+ * over a loss, a new instance of the same data directory and a refused read; a refusal is the section's failure with
+ * Retry. Without a cut or a refusal the first read is still wanted, so it is loading (a read the connection ended is no
+ * result, #668); without the capability nothing reads it.
  */
-export function configSubjectState(read: ConfigRead, canEdit: boolean): SubjectState {
+export function configSubjectState(read: ConfigRead, canEdit: boolean, emptyAllowed = false): SubjectState {
   const loaded = read.value !== undefined;
-  const firstLoading = canEdit && read.loading && !loaded && read.error === undefined;
-  return subjectState({ loaded, firstLoading, readiness: !loaded && !canEdit ? "unavailable" : "ready",
-    error: loaded || firstLoading || !canEdit ? read.error : read.error ?? CONFIG_READ_ENDED });
+  return subjectState({ loaded, firstLoading: true, emptyAllowed, readiness: !loaded && !canEdit ? "unavailable" : "ready", error: read.error });
 }
 
 const parseInt10 = (raw: string): number | undefined => {
@@ -230,7 +228,8 @@ function settingValue(raw: string, kind: ConfigKind | "secret" | "secret-json"):
 }
 
 export type ConnectionActionKind = "check" | "clear" | "remove" | "edit" | "undo" | "agent-save" | "agent-check" | "agent-try";
-export type ConnectionAdmission = "ready" | "waiting" | "unavailable" | "expired" | "busy";
+export type SettingAdmission = "ready" | "waiting" | "busy";
+export type ConnectionAdmission = SettingAdmission | "unavailable" | "expired";
 type ConnectionStamp = Readonly<{ owner: object; instance: string; hash: string; loadedHash: string; credential: unknown; agentDefinition?: string | undefined }>;
 export type ConnectionIntent = Readonly<{
   kind: ConnectionActionKind;
@@ -260,27 +259,213 @@ export type ReceiptProgress = Readonly<{ kind: "settling"; receipt: ConnectionRe
 type ConnectionAttempt = { intent: ConnectionIntent };
 type AttemptSlot = { attempt: ConnectionAttempt; pending: boolean };
 type CommandDraft = { intent: ConnectionIntent; value: string } | { name: string; expired: true };
+/**
+ * What the person typed in one text setting (Studio issue 676). `base` is the saved value shown when typing began; a field
+ * whose saved value was never shown has none and cannot be saved yet. `conflict` is the accepted value that differed at
+ * Enter: nothing was sent, and the next Enter saves over it. `attempt` is the last text sent whose value no read has shown
+ * yet; `ended` once its answer was a refusal, was lost or proved nothing. Only a confirmed read says whether it landed.
+ */
+export type ConfigDraft = Readonly<{ path: readonly string[]; kind: ConfigKind; text: string; base?: { readonly value: unknown };
+  conflict?: { readonly value: unknown }; attempt?: { readonly text: string; readonly ended?: true } }>;
+
+/** Leaving the field saves what the person typed; it never confirms a conflict, nor sends an ended attempt's text again. */
+const needsEnter = (draft: ConfigDraft): boolean => draft.conflict !== undefined || draft.attempt?.text === draft.text;
+/** The config reader's view of the store: its qualified owner lifecycle and whether a read can start now. */
+export type ConfigSource = { observePageTransport(notify: (event: PageTransport) => void): () => void; readable(): boolean };
 
 export class ConfigEditor {
   readonly read: Signal<ConfigRead> = signal({ loading: false, value: undefined, error: undefined });
   readonly lastSaved: Signal<SavedSetting | undefined> = signal(undefined);
   readonly fieldError: Signal<{ field: string; reason: string } | undefined> = signal(undefined);
   readonly fieldSaving: Signal<boolean> = signal(false);
-  private inFlight?: Cancel;
-  private publication: Promise<void> | undefined;
-  private readAgain = false;
   readonly pendingField: Signal<string | undefined> = signal(undefined);
   private shown = false;
   private session = 0;
   readonly changedElsewhere = signal<string | undefined>(undefined);
   private confirmation?: { field: string; expected: string; instance: string | undefined; observed?: string; saved?: SavedSetting; onConfirmed?: () => void };
+  /** The one owner of the config snapshot: kept over a loss, a new instance and a refusal; dropped by a move (#676). */
+  private readonly snapshot = new ReadLifecycle<ConfigFacts>(life => this.publishSnapshot(life));
+  private readonly life = signal<Lifecycle<ConfigFacts>>(initialLifecycle());
+  private settledWaiters: (() => void)[] = [];
+  private readonly stopTransport: () => void;
+  readonly drafts = signal<ReadonlyMap<string, ConfigDraft>>(new Map());
 
-  private readonly connectionGeneration = signal(0);
-
-  /** A config mark or resync invalidates the shared configuration snapshot. */
+  /** A config mark or resync: the snapshot is read again once when someone is looking. */
   configChanged(): void {
-    this.connectionGeneration.value++;
-    if (this.shown) void this.refresh();
+    this.snapshot.dispatch({ type: "demand", request: this.configRequest("hint") });
+  }
+
+  /** The Settings section's Retry after a refused read. */
+  retry(): void {
+    this.snapshot.dispatch({ type: "demand", request: { ...this.configRequest("restart"), action: "retry" } });
+  }
+
+  /**
+   * Write authority (decision 8084754240 point 2): a cut the live instance confirmed, with no refusal after it. A kept
+   * cut is shown but authorizes nothing; every write path asks this, not only its button.
+   */
+  readonly confirmed = computed(() => {
+    const life = this.life.value;
+    return !!life.cut && !life.cut.unconfirmed && life.mode.readiness === "ready" && !life.failure;
+  });
+
+  /** A write that has not settled: this editor sends one at a time. */
+  private readonly writing = computed(() => this.fieldSaving.value || !!this.currentSlot.value?.pending);
+  /**
+   * What acts at once on the settings now (#676): `busy` while an own write runs, `waiting` until the live instance has
+   * confirmed the snapshot. Every settings control that is not a text field is drawn from this one answer.
+   */
+  readonly admission = computed<SettingAdmission>(() => this.writing.value ? "busy" : this.confirmed.value ? "ready" : "waiting");
+
+  private configRequest(intent: "reconcile" | "hint" | "restart"): Request<ConfigFacts> {
+    return { intent, execute: cancel => this.readConfig(cancel) };
+  }
+
+  private async readConfig(cancel: Cancel): Promise<ReadResult<ConfigFacts>> {
+    const out = await this.ops.configGet({ cancel });
+    if (cancel.cancelled) return { kind: "cancelled" };
+    // A read the connection ended is no result: the cut stays and the transport's next ready asks again (#668).
+    if (!out.ok) return readFailed(out.error) ? { kind: "failed", error: out.error } : { kind: "cancelled" };
+    const value = readConfigFacts(out.value);
+    // A reply that is still current came from the instance observed now: a new instance retires the open read through the
+    // transport before its own instance is observed, so an earlier instance's reply never commits here (#590, #676).
+    const instance = this.configInstance;
+    return { kind: "accepted", value, depth: 1, complete: true, leases: [], replace: "all",
+      commit: () => { this.acceptedInstance = instance; },
+      afterPublish: () => this.settleAccepted(value, instance) };
+  }
+
+  private publishSnapshot(life: Lifecycle<ConfigFacts>): void {
+    batch(() => {
+      this.life.value = life;
+      this.read.value = { loading: readActivity(life, () => false).loading, value: life.cut?.value, error: life.failure?.error };
+      this.retireOpeningIntents();
+      const slot = this.currentSlot.peek();
+      const attempt = slot?.pending ? slot.attempt : undefined;
+      const receipt = attempt?.intent.receipt.peek();
+      if (attempt && receipt?.state === "confirmed" && this.connectionReceiptState(receipt) !== "readback") this.releaseAttempt(attempt);
+    });
+    if (!life.current && this.settledWaiters.length) {
+      const waiters = this.settledWaiters;
+      this.settledWaiters = [];
+      for (const settle of waiters) settle();
+    }
+  }
+
+  private settleAccepted(value: ConfigFacts, instance: string | undefined): void {
+    const hash = value.file.contentHash;
+    const saved = this.lastSaved.peek();
+    if (saved && hash !== saved.hash) this.lastSaved.value = undefined;
+    const pending = this.confirmation;
+    if (pending && pending.instance === instance && hash !== pending.expected) {
+      pending.observed = hash;
+      this.confirmWrite();
+    }
+    this.settleDrafts();
+  }
+
+  /**
+   * The accepted cut decides what became of each draft (#676), whatever answer its save got:
+   * - it shows the attempt's value: the save landed. The draft ends, or text typed since is now typed against that value.
+   * - it shows the typed value: the setting is what the person wants, so the draft ends.
+   * - otherwise the attempt ends once no write is pending; the text stays and the person sends it again.
+   */
+  private settleDrafts(): void {
+    const facts = this.read.peek().value;
+    if (!facts) return;
+    const before = this.drafts.peek();
+    const after = new Map<string, ConfigDraft>();
+    for (const [field, draft] of before) {
+      const { attempt, conflict: _answered, ...typed } = draft;
+      const saved = valueAt(facts.file.values, draft.path);
+      const shows = (text: string) => { const parsed = settingValue(text, draft.kind); return parsed.ok && same(saved, parsed.value); };
+      if (attempt && shows(attempt.text)) {
+        if (draft.text !== attempt.text) after.set(field, { ...typed, base: { value: saved } });
+      } else if (attempt && !attempt.ended && this.writing.peek()) after.set(field, draft);
+      else if (!shows(draft.text)) after.set(field, attempt && !attempt.ended ? { ...draft, attempt: { ...attempt, ended: true } } : draft);
+    }
+    if (after.size !== before.size || [...after].some(([field, draft]) => before.get(field) !== draft)) this.drafts.value = after;
+  }
+
+  /** The draft of one text setting, if the person typed in it. */
+  draft(path: readonly string[]): ConfigDraft | undefined {
+    return this.drafts.value.get(fieldOf(path));
+  }
+
+  /** Typing is local: it is never refused, whatever the connection (#676). Typing the saved text back ends the draft. */
+  inputDraft(path: readonly string[], kind: ConfigKind, text: string, savedText: string): void {
+    const field = fieldOf(path);
+    const drafts = new Map(this.drafts.peek());
+    const prior = drafts.get(field);
+    const facts = this.read.peek().value;
+    if (text === savedText && !prior?.conflict && !(prior?.attempt && !prior.attempt.ended)) drafts.delete(field);
+    else drafts.set(field, prior ? { ...prior, text } : { path: [...path], kind, text, base: facts && { value: valueAt(facts.file.values, path) } });
+    this.drafts.value = drafts;
+  }
+
+  discardDraft(path: readonly string[]): void {
+    const field = fieldOf(path);
+    if (!this.drafts.peek().has(field)) return;
+    const drafts = new Map(this.drafts.peek());
+    drafts.delete(field);
+    this.drafts.value = drafts;
+  }
+
+  /**
+   * Enter (or leaving the field) asks to save the draft. Nothing is sent without write authority or a base; the text
+   * stays. When the accepted value is no longer the one the text was typed against, nothing is sent: the row shows the
+   * new saved value, and only the next Enter saves over it. Returns the text to send, or undefined.
+   */
+  admitDraft(path: readonly string[], enter: boolean): string | undefined {
+    const field = fieldOf(path);
+    const draft = this.drafts.peek().get(field);
+    const facts = this.read.peek().value;
+    if (!draft || !draft.base || !facts || this.admission.peek() !== "ready" || draft.attempt && !draft.attempt.ended) return;
+    if (!enter && needsEnter(draft)) return;
+    const current = valueAt(facts.file.values, path);
+    const drafts = new Map(this.drafts.peek());
+    if (!same(current, draft.base.value)) {
+      drafts.set(field, { ...draft, base: { value: current }, conflict: { value: current } });
+      this.drafts.value = drafts;
+      return;
+    }
+    const { conflict: _settled, ...rest } = draft;
+    drafts.set(field, { ...rest, attempt: { text: draft.text } });
+    this.drafts.value = drafts;
+    return draft.text;
+  }
+
+  /** Enter or leaving a setting's field: its draft is saved if the owner admits it (#676). */
+  async commitDraft(path: readonly string[], enter: boolean): Promise<void> {
+    const text = this.admitDraft(path, enter);
+    if (text === undefined) return;
+    const kind = this.drafts.peek().get(fieldOf(path))!.kind;
+    const out = await this.saveField(path, text, kind);
+    if (out.kind === "unchanged") this.discardDraft(path);
+    else if (out.kind === "admitted") this.settleDrafts();
+    else this.endAttempt(path, text);
+  }
+
+  /** The same for a connection's text field, through the connection's own write intent. */
+  async commitConnectionDraft(path: readonly string[], enter: boolean): Promise<void> {
+    const text = this.admitDraft(path, enter);
+    if (text === undefined) return;
+    const kind = this.drafts.peek().get(fieldOf(path))!.kind;
+    const intent = this.openConnectionAction(path[1]!, "edit", path);
+    if (!intent) { this.endAttempt(path, text); return; }
+    await this.submitConnectionAction(intent, { raw: text, kind });
+    const receipt = intent.receipt.peek();
+    if (!receipt) this.discardDraft(path);
+    else if (receipt.state === "confirmed") this.settleDrafts();
+    else this.endAttempt(path, text);
+  }
+
+  /** The send was refused, was lost or never went out: the text stays, and only the person sends it again. */
+  private endAttempt(path: readonly string[], text: string): void {
+    const field = fieldOf(path);
+    const draft = this.drafts.peek().get(field);
+    if (!draft?.attempt || draft.attempt.ended || draft.attempt.text !== text) return;
+    this.drafts.value = new Map(this.drafts.peek()).set(field, { ...draft, attempt: { text, ended: true } });
   }
 
   private confirmWrite(): void {
@@ -318,7 +503,18 @@ export class ConfigEditor {
     };
   }
 
-  constructor(private readonly ops: Pick<Operations, "configGet" | "configSet" | "agentConnectionTest" | "agentTryReply" | "settingsConnectionTest" | "credentialsClear">) {}
+  constructor(private readonly ops: Pick<Operations, "configGet" | "configSet" | "agentConnectionTest" | "agentTryReply" | "settingsConnectionTest" | "credentialsClear">,
+    private readonly source: ConfigSource) {
+    this.stopTransport = source.observePageTransport(event => {
+      // Another data directory: its snapshot and every draft go before anything is asked (#668, #676).
+      if (event === "owner-moved") this.drafts.value = new Map();
+      this.snapshot.dispatch(followTransport(event, this.configRequest("reconcile"), { keep: true, unconfirmOnLoss: true }));
+    });
+  }
+
+  dispose(): void {
+    this.stopTransport();
+  }
 
   private readonly agentContext = signal<{ instance: string; epoch: string }>();
   private configInstance: string | undefined;
@@ -333,10 +529,6 @@ export class ConfigEditor {
     this.changedElsewhere.value = undefined;
     this.fileAttempt = undefined;
     this.configInstance = instance;
-    this.acceptedInstance = undefined;
-    this.inFlight?.cancel();
-    this.inFlight = undefined;
-    if (this.shown) void this.refresh();
   }
   observeAgentOwner(context?: { instance: string; epoch: string }): void {
     const before = this.agentContext.peek();
@@ -349,8 +541,8 @@ export class ConfigEditor {
   }
   agentWritable(hash: string): boolean {
     const context = this.agentContext.value;
-    const facts = lastAcceptedPage(this.read.value);
-    return !!context && this.acceptedInstance === context.instance
+    const facts = this.read.value.value;
+    return !!context && this.confirmed.value && this.acceptedInstance === context.instance
       && facts?.file.valid === true && facts.file.contentHash === hash;
   }
   async saveAgent(name: string, argv: string[], hash: string, adding: boolean, owner: string | undefined, onConfirmed?: () => void) {
@@ -486,7 +678,6 @@ export class ConfigEditor {
   }
 
   private readonly settingsOwner = signal<{ instance: string; epoch: string }>();
-  private settingsPublishedOwner: object | undefined;
   private readonly closedConnectionIntents = new WeakSet<ConnectionIntent>();
 
   closeConnectionAction(intent: ConnectionIntent): void {
@@ -511,10 +702,6 @@ export class ConfigEditor {
       this.retireOpeningIntents();
       this.detachRetiredAttempt();
     });
-    if (context && this.shown && this.configInstance === context.instance) {
-      this.connectionGeneration.value++;
-      void this.refresh();
-    }
   }
 
   private detachRetiredAttempt() {
@@ -535,8 +722,9 @@ export class ConfigEditor {
     const read = this.read.value;
     const facts = read.value;
     if (intent && (this.closedConnectionIntents.has(intent) || (this.presentedConfirmation.value?.intent === intent && this.presentedConfirmation.value.expired) || owner !== intent.stamp.owner || read.error)) return "expired";
-    if (!owner || read.error) return "unavailable";
-    if (this.settingsPublishedOwner !== owner) return "waiting";
+    // Until the live instance has confirmed the snapshot (after a loss, a new instance or a refusal) nothing acts on it;
+    // the control is held without words, and the status bar or the section says why (#676).
+    if (!owner || !this.confirmed.value) return "waiting";
     if (intent && (!facts || !this.matchesStamp(intent, facts))) return "expired";
     const path = ["connections", name];
     const target = valueAt(facts?.file.values ?? facts?.loaded.values, path);
@@ -550,7 +738,7 @@ export class ConfigEditor {
       || (kind === "clear" && facts.loaded.credentialSource?.[name] !== "stored")
       || ((kind === "edit" || kind === "undo" || kind === "remove" || kind === "agent-save") && !facts.file.valid)) return intent ? "expired" : "unavailable";
     if (intent?.undo && (this.settingsReceipt.value !== intent.undo && !reserved || this.connectionReceiptState(intent.undo) !== "confirmed")) return "expired";
-    if (!reserved && (this.fieldSaving.value || this.currentSlot.value?.pending)) return "busy";
+    if (!reserved && this.writing.value) return "busy";
     return "ready";
   }
 
@@ -609,8 +797,8 @@ export class ConfigEditor {
     const owner = this.settingsOwner.value;
     const read = this.read.value;
     if (owner !== receipt.intent.stamp.owner || read.error) return "written";
-    if (this.settingsPublishedOwner === owner && read.value?.file.contentHash === receipt.hash) return "confirmed";
-    if (this.settingsPublishedOwner === owner && read.value?.file.contentHash !== receipt.intent.stamp.hash) return "written";
+    if (this.confirmed.value && read.value?.file.contentHash === receipt.hash) return "confirmed";
+    if (this.confirmed.value && read.value?.file.contentHash !== receipt.intent.stamp.hash) return "written";
     return "readback";
   }
 
@@ -696,7 +884,7 @@ export class ConfigEditor {
     const loaded = instance === this.acceptedInstance ? read.value?.loaded : undefined;
     return {
       loaded,
-      status: loaded && lastAcceptedPage(read) && this.settingsPublishedOwner === this.settingsOwner.value ? "ready" as const
+      status: loaded && this.confirmed.value ? "ready" as const
         : read.loading ? "pending" as const : "unavailable" as const,
     };
   }
@@ -714,7 +902,9 @@ export class ConfigEditor {
   ensure(): void {
     if (this.shown) return;
     this.shown = true;
-    void this.refresh();
+    const request = this.configRequest("reconcile");
+    if (this.snapshot.state.mode.attachment === "retired") this.snapshot.dispatch({ type: "demand", request, newScope: true, keep: true, available: this.source.readable() });
+    else this.snapshot.dispatch({ type: "demand", request, warm: true });
   }
 
   /** Nobody is looking: the read stops. A write already sent finishes. */
@@ -733,78 +923,27 @@ export class ConfigEditor {
     this.lastSaved.value = undefined;
     this.fieldError.value = undefined;
     this.changedElsewhere.value = undefined;
-    this.inFlight?.cancel();
-    this.inFlight = undefined;
-    this.readAgain = false;
-    if (this.read.peek().loading) this.read.value = { ...this.read.peek(), loading: false };
+    // The read in flight ends as no result; the snapshot and the drafts stay for the next look (#676).
+    this.snapshot.dispatch({ type: "cool" });
   }
 
-  settleLoadedConnections() { return this.inFlight ? this.publication : undefined; }
-
-  private refresh(): void {
-    if (this.inFlight) {
-      this.readAgain = true;
-      return;
-    }
-    this.publication = this.readConnections();
-  }
-
-  private async readConnections(): Promise<void> {
-    const cancel = (this.inFlight = new Cancel());
-    do {
-      this.readAgain = false;
-      this.read.value = { ...this.read.peek(), loading: true };
-      const instance = this.configInstance;
-      const settingsOwner = this.settingsOwner.peek();
-      const generation = this.connectionGeneration.peek();
-      const out = await this.ops.configGet({ cancel });
-      if (cancel.cancelled) return;
-      if (generation !== this.connectionGeneration.peek() || settingsOwner !== this.settingsOwner.peek()) {
-        if (!this.readAgain) this.read.value = { ...this.read.peek(), loading: false };
-        continue;
-      }
-      if (out.ok) {
-        const value = readConfigFacts(out.value);
-        this.acceptedInstance = instance;
-        this.settingsPublishedOwner = settingsOwner;
-        const hash = value.file.contentHash;
-        batch(() => {
-          this.read.value = { loading: false, value, error: undefined };
-          this.retireOpeningIntents();
-        });
-        const saved = this.lastSaved.peek();
-        if (saved && hash !== saved.hash) this.lastSaved.value = undefined;
-        const pending = this.confirmation;
-        if (pending && pending.instance === instance && hash !== pending.expected) {
-          pending.observed = hash;
-          this.confirmWrite();
-        }
-      } else {
-        batch(() => {
-          this.read.value = { ...this.read.peek(), loading: false, error: out.error };
-          this.retireOpeningIntents();
-        });
-      }
-      const slot = this.currentSlot.peek();
-      const attempt = slot?.pending ? slot.attempt : undefined;
-      const receipt = attempt?.intent.receipt.peek();
-      if (attempt && receipt?.state === "confirmed" && this.connectionReceiptState(receipt) !== "readback") this.releaseAttempt(attempt);
-    } while (!cancel.cancelled && this.readAgain);
-    if (this.inFlight === cancel) this.inFlight = undefined;
+  /** The read in flight, if any: a write that waits for it plans from the snapshot it publishes (#532). */
+  settleLoadedConnections(): Promise<void> | undefined {
+    return this.snapshot.state.current ? new Promise(settle => this.settledWaiters.push(settle)) : undefined;
   }
 
   /** Save a single setting using the same write/read path as a model pair. */
-  async saveField(path: readonly string[], raw: string, kind: ConfigKind | "secret" | "secret-json"): Promise<void> {
-    if (this.fieldSaving.peek()) return;
+  async saveField(path: readonly string[], raw: string, kind: ConfigKind | "secret" | "secret-json"): Promise<ConfigWriteOutcome | { kind: "unchanged" }> {
+    if (this.fieldSaving.peek()) return { kind: "not-submitted" };
     const field = fieldOf(path);
     const sensitive = kind === "secret" || kind === "secret-json";
-    if (sensitive && !raw) return;
+    if (sensitive && !raw) return { kind: "not-submitted" };
     const before = valueAt(this.read.peek().value?.file.values, path);
     const parsed = settingValue(raw, kind);
-    if (!parsed.ok) { this.fieldError.value = { field, reason: parsed.error }; return; }
+    if (!parsed.ok) { this.fieldError.value = { field, reason: parsed.error }; return { kind: "not-submitted" }; }
     const { value } = parsed;
-    if (!sensitive && same(before, value)) return;
-    await this.writeSetting(path, [configWrite(field, value)], !sensitive && !isHidden(before));
+    if (!sensitive && same(before, value)) return { kind: "unchanged" };
+    return this.writeSetting(path, [configWrite(field, value)], !sensitive && !isHidden(before));
   }
 
   async saveModelPair(connectionPath: readonly string[], modelPath: readonly string[], connection: string, model: string): Promise<void> {
@@ -820,7 +959,7 @@ export class ConfigEditor {
 
   private reserveGuardedWrite() {
     const read = this.read.peek();
-    if (this.fieldSaving.peek() || this.currentSlot.peek()?.pending || read.error || !read.value?.file.valid) return;
+    if (this.admission.peek() !== "ready" || !read.value?.file.valid) return;
     this.fieldSaving.value = true;
     return read.value.file;
   }
@@ -849,7 +988,11 @@ export class ConfigEditor {
     this.fieldError.value = undefined;
     this.changedElsewhere.value = undefined;
     try {
-      const out = await (dispatch ? this.ops.configSet(file.contentHash, changes, undefined, dispatch) : this.ops.configSet(file.contentHash, changes));
+      // The write goes to the instance that confirmed the snapshot, and only while it still does (#676).
+      const owner = this.settingsOwner.peek();
+      const hooks = dispatch ?? (owner && { selectedInstance: owner.instance, onSent: () => {},
+        canSend: () => this.settingsOwner.peek() === owner && this.confirmed.peek() });
+      const out = await (hooks ? this.ops.configSet(file.contentHash, changes, undefined, hooks) : this.ops.configSet(file.contentHash, changes));
       if (!this.shown || session !== this.session || this.confirmation !== pending || this.configInstance !== pending.instance) return { kind: "refused" };
       if (!out.ok) {
         if (!reportOutcome) this.fieldError.value = { field, reason: out.error.message };

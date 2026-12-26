@@ -5,22 +5,21 @@ import type { ConnectionCatalogue } from "../../../../../ui-core/src/model-picke
 import { Notice } from "../Notice";
 import { ConnectionModelList, ModelChooser, modelLabel, type ConnectionModel } from "./ConnectionModelList";
 import { projectModelList } from "../../../../../ui-core/src/model-list";
-import { ACTION_PENDING, running } from "../../connection-status";
+import type { Control } from "../../connection-status";
 
-export function ConnectionModelBinding({ readConnections, browse, t, label, saving, readChoice, onSave }: {
-  readConnections(): readonly string[]; browse: AppModel["browseModels"]; t: Translate; label: string; saving: boolean;
+export function ConnectionModelBinding({ readConnections, browse, t, label, control, readChoice, onSave }: {
+  readConnections(): readonly string[]; browse: AppModel["browseModels"]; t: Translate; label: string; control: Control;
   readChoice(): ConnectionModel; onSave(choice: ConnectionModel): void;
 }) {
   const open = useSignal(false);
   const choice = readChoice();
   const hasConnections = readConnections().length > 0;
   const close = () => { open.value = false; };
-  // Its own save runs: the trigger is running, and no line comes and goes under it (Studio issue 629). No connection to
-  // choose from is the standing reason it names, also while saving.
-  const state = saving ? running(t(ACTION_PENDING)) : undefined;
-  const reason = hasConnections ? undefined : t("model.empty");
+  // Whatever holds or runs it, no line comes and goes under the trigger (Studio issue 629). No connection to choose from
+  // is the standing reason it names, also while saving.
+  const reason = hasConnections ? control.reason : t("model.empty");
   return <><ModelChooser label={label} trigger={choice.connection && choice.model ? modelLabel(choice) : t("model.change")}
-    open={open.value} state={state} reason={reason}
+    open={open.value} state={control.state} reason={reason}
     onToggle={() => { open.value = !open.value; }} onClose={close}>
     {open.value && <ModelCatalog readConnections={readConnections} browse={browse} readChoice={readChoice}
       t={t} close={close} onSelect={next => { close(); onSave(next); }} />}

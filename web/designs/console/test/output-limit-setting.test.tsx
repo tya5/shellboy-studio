@@ -50,43 +50,32 @@ it('focuses a pending connection setting request after SettingsView mounts its t
  expect(target).not.toBeNull();expect(document.activeElement).toBe(target);
 });
 
-it.each(['read-only', 'temporarily disabled'] as const)('consumes the reveal when its %s destination is mounted', async state => {
+// A text field is never disabled (decision 8085062239), so the only destination that cannot take the reveal is a read-only
+// row: the reveal is consumed there and does not steal focus when the row becomes editable later.
+it('consumes the reveal when its read-only destination is mounted', async () => {
  const name = 'alpha.prod';
  const id = fieldOf(["connections", name, "request_timeout_ms"]);
  const values = { connections: { alpha: { api: 'responses' }, [name]: { api: 'responses', request_timeout_ms: 4096 } } };
- let valid = state !== 'read-only';
- let saved = false;
+ let valid = false;
  const m = await fixtureModel({ route: 'settings', section: 'general', operationEpoch: 'settings-epoch', capabilities: ['config.edit'], configure(db) {
   const before = db.answer.bind(db);
-  db.answer = call => call.command === 'config.get' ? { ok: true, result: { loaded: { values }, file: { present: true, valid, content_hash: saved ? 'saved' : String(valid), values } } } : before(call);
+  db.answer = call => call.command === 'config.get' ? { ok: true, result: { loaded: { values }, file: { present: true, valid, content_hash: String(valid), values } } } : before(call);
  } });
  const root = document.createElement('div'); document.body.append(root);
  const prefs = signal<Prefs>({ design: 'console', theme: 'console', lang: 'en', weights: { cached: 0.1, output: 5 } });
  const unmount = mount(root, { model: m.model, designs: DESIGNS, prefs, updatePrefs: () => {}, submitToken: async () => true });
  dispose = () => { unmount(); m.model.dispose(); };
  await act(async () => settle(m.t, m.db));
- let save: Promise<void> | undefined;
- let held: ReturnType<typeof m.t.calls>[number] | undefined;
- if (valid) {
-  const saving = m.t.request('config.set', call => (call.args as { changes: { field: string; value: unknown }[] }).changes.some(change => change.field === fieldOf(['connections', name, 'max_tokens']) && change.value === 8192));
-  save = m.model.config.saveField(['connections', name, 'max_tokens'], '8192', 'int');
-  held = await saving;
-  m.db.answered.add(held.id);
- }
  await act(async () => m.model.navigateToSettingFocus({ view: 'settings', section: 'connections' }, id));
  const target = () => [...root.querySelectorAll<HTMLElement>('details[open] [data-setting-id]')].find(el => el.dataset.settingId === id);
  expect(target()).toBeDefined();
- expect(target()?.querySelector('input:not(:disabled)')).toBeNull();
+ expect(target()?.querySelector('input')).toBeNull();
  const tr = m.model.t.value;
  const back = [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === tr('panel.backToTab', { tab: tr('set.section.connections') }))!;
  back.focus();
- if (held) {
-  await act(async () => { m.t.ok(held.id, { written: true, content_hash: 'saved', restart_required: false, changes: [] }); await save; saved = true; m.t.push({ t: 'changed', thread_ids: [], list: false, config_changed: true }); await settle(m.t, m.db); });
- } else {
-  valid = true;
-  await act(async () => { m.t.push({ t: 'changed', thread_ids: [], list: false, config_changed: true }); await settle(m.t, m.db); });
- }
- expect(target()?.querySelector('input:not(:disabled)')).toBeTruthy();
+ valid = true;
+ await act(async () => { m.t.push({ t: 'changed', thread_ids: [], list: false, config_changed: true }); await settle(m.t, m.db); });
+ expect(target()?.querySelector('input')).toBeTruthy();
  expect(document.activeElement).toBe(back);
 });
 

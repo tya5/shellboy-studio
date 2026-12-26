@@ -26,12 +26,13 @@ it.each([
   const side = { present: true, contentHash: "accepted", redacted: [], values: {
     default_connection: "proxy", default_model: "chat-model", embedding: { connection: "proxy", model: "embedding-model" }, connections: { proxy: {} },
   } };
-  const show = (canEdit: boolean) => act(() => {
+  // The picker follows the file's validity; the page's write authority only holds it (Studio issue 676).
+  const show = (valid: boolean) => act(() => {
     model.config.read.value = { loading: false, error: undefined, value: {
-      path: undefined, loaded: side, file: { ...side, valid: true, error: undefined }, credentialSet: {}, differs: false, differing: undefined, restartAll: false,
+      path: undefined, loaded: side, file: { ...side, valid, error: undefined }, credentialSet: {}, differs: false, differing: undefined, restartAll: false,
     } };
     render(<OverlayHost><SectionLayoutContext.Provider value={{ ...context, narrow: false, t: model.t.value }}>
-      <SettingsScreen context={context} canEdit={canEdit} />
+      <SettingsScreen context={context} canEdit />
     </SectionLayoutContext.Provider></OverlayHost>, host);
   });
   const row = () => host.querySelector(`[data-setting-id="${settingId}"]`);
