@@ -52,6 +52,7 @@ export function StartupTroubleshooting({ state, t, dataDir, onRetry }: { state: 
     ...(state.startup_diagnostic && state.startup_diagnostic !== (failure?.kind === "protocol_mismatch" ? failure.message.message : failure?.message) ? [{ key: t("desktop.failure.diagnostic"), value: state.startup_diagnostic }] : []),
     ...startupLocationFacts(state, dataDir, t),
   ];
+  const details = [title, ...rows.map(row => `${row.key}: ${row.value}`), ...(state.startup_stage ? [`stage: ${state.startup_stage}`] : [])].join("\n");
   return <main class="startup-troubleshooting">
     <PageHeader title={t("desktop.failure.title")} />
     <EmptyState role="status.error" title={title} body={guidance ? t(`desktop.failure.${guidance}`) : undefined}>
@@ -59,8 +60,12 @@ export function StartupTroubleshooting({ state, t, dataDir, onRetry }: { state: 
         if (!onRetry()) setFeedback(t("core.notSent"));
       }}>{t("desktop.failure.retry")}</Button>
     </EmptyState>
-    <Section t={t} subject="startup-diagnostics" spec={{ title: t("desktop.failure.details"), state: "ready", rows: diagnosticRows(rows) }} />
-    <CopyDetails t={t} text={[title, ...rows.map(row => `${row.key}: ${row.value}`), ...(state.startup_stage ? [`stage: ${state.startup_stage}`] : [])].join("\n")} />
+    <Section t={t} subject="startup-diagnostics" spec={{ title: t("desktop.failure.details"), state: "ready", rows: diagnosticRows(rows),
+      headingAction: { kind: "action", label: t("desktop.failure.copy"), run: async () => {
+        try { await navigator.clipboard.writeText(details); setFeedback(t("desktop.failure.copied")); }
+        catch { setFeedback(t("desktop.failure.copyUnavailable")); }
+      } },
+    }} />
     <p role="status">{feedback}</p>
   </main>;
 }

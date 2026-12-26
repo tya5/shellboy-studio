@@ -51,3 +51,7 @@
 .btn-picker-value{min-block-size:var(--size-touch);max-inline-size:100%;min-inline-size:var(--size-touch)}
 .btn-picker-value-text{min-inline-size:0;overflow:hidden;text-overflow:ellipsis}
 .btn-picker-value-cue{display:inline-flex;flex:none}
+
+/* Hang the first Text action without changing its hit box or the caption's edge. */
+.action-row:not([data-section-slot="actions"] > .action-row) > .btn-text:first-child,
+.action-row:not([data-section-slot="actions"] > .action-row) > .btn-with-reason:first-child > .btn-text{margin-inline-start:calc(-1 * (var(--button-inline-padding) + var(--button-border-width)))}

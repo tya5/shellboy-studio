@@ -8,8 +8,7 @@ import { Notice } from "../system/components/Notice";
 import { countFromCut, readFailed } from "../../../ui-core/src/accepted-page";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "../system/components/Button";
-import { ACTION_PENDING, blocked, ConnectionStatus, control, LOST_CONNECTION, running } from "../system/connection-status";
-import { CopyButton } from "../system/components/CopyButton";
+import { ACTION_PENDING, blocked, LOST_CONNECTION, running } from "../system/connection-status";
 import { Section } from "../system/section/Section";
 import type { ListRowSpec, PropertyRowSpec } from "../system/section/spec";
 import { Icon } from "../system/components/Icon";
@@ -304,7 +303,6 @@ export type ArtifactDetailViewState = {
 
 export function ArtifactDetailView({ view, onIntent }: { view: ArtifactDetailViewState; onIntent(event: DetailIntent): void }) {
   const { t, lang, cut, selection, version, action, platform, revealStatus, preview, failed, openFailed, disconnected } = view;
-  const openControl = control(blocked(disconnected ? LOST_CONNECTION : undefined, t), useContext(ConnectionStatus));
   const row = cut.header;
   const artifact = row?.artifact_id;
   const { action: reveal, feedback } = artifactRevealView(t, platform, revealStatus, () => onIntent({ type: "reveal" }));
@@ -312,31 +310,31 @@ export function ArtifactDetailView({ view, onIntent }: { view: ArtifactDetailVie
   if (!row) return <Section t={t} language={lang} subject="artifact-history" spec={{ title: t("artifact.versions"),
     state: subjectState({ loaded: !!cut.loaded, firstLoading: cut.loading, error: cut.error, readiness: cut.transportReady === false ? "unavailable" : "ready" }),
     failureSubject: t("artifact.versions"), retry, rows: [] }} />;
-  return <>
-    <Section t={t} language={lang} subject="artifact-detail" spec={{ title: row.latest.title, state: "ready", rows: [
+  return <div class="stack">
+    <Section t={t} language={lang} subject="artifact-detail" spec={{ title: row.latest.title, state: "ready",
+      headingAction: action?.kind === "open" ? { kind: "action", label: t("artifact.open"), block: blocked(disconnected ? LOST_CONNECTION : undefined, t), run: () => onIntent({ type: "open" }) } : undefined,
+      rows: [
       { family: "property", id: "mime", label: "MIME", value: { kind: "scope", name: version?.mime ?? t("artifact.unknownMime") } },
       { family: "property", id: "created", label: t("artifact.created"), value: { kind: "time", iso: row.created_at } },
       { family: "property", id: "updated", label: t("artifact.updated"), value: { kind: "time", iso: row.updated_at } },
-      ...(version ? [{ family: "property", id: "uri", label: "URI", value: { kind: "path", path: version.uri } } satisfies PropertyRowSpec] : []),
+      ...(version ? [{ family: "property", id: "uri", label: "URI", value: { kind: "path", path: version.uri }, editor: { kind: "copy", text: version.uri, label: t("artifact.copyPath") } } satisfies PropertyRowSpec] : []),
     ] }} />
-    {selection !== undefined ? <Button variant="ghost" onClick={() => onIntent({ type: "select", version: undefined })}>{t("artifact.latest")}</Button> : null}
     {version ? <>
-      <CopyButton text={version.uri} label={t("artifact.copyPath")} copiedLabel={t("code.copied")} failedLabel={t("code.copyFailed")} />
       {platform ? <>{reveal}{feedback}</> : null}
       {action && (action.kind === "app" || action.kind === "page") && artifact && selection === undefined ? <a class="nav-link" href={formatRoute({ view: "apps", appName: artifact })}>{t(action.kind === "app" ? "artifact.openApp" : "artifact.openPage")}</a> : null}
       {action?.kind === "link" ? <a class="nav-link" href={action.href} target="_blank" rel="noopener noreferrer">{t("artifact.open")}</a> : null}
       {action?.kind === "preview" ? <PreviewView t={t} mime={action.mime} title={version.title} content={preview} /> : null}
-      {action?.kind === "open" ? <Button variant="ghost" {...openControl} onClick={() => onIntent({ type: "open" })}>{t("artifact.open")}</Button> : null}
       {openFailed ? <Notice tone="bad">{t("artifact.openFailed")}</Notice> : null}
     </> : failed ? <Notice tone="bad">{t("artifact.failed")}</Notice> : <p role="status">{t("artifact.loading")}</p>}
-    {(row.latest.version > 1 || readFailed(cut.error)) && <Section t={t} language={lang} subject="artifact-history" spec={{ title: t("artifact.versions"),
+    {(selection !== undefined || row.latest.version > 1 || readFailed(cut.error)) && <Section t={t} language={lang} subject="artifact-history" spec={{ title: t("artifact.versions"),
+      headingAction: selection === undefined ? undefined : { kind: "action", label: t("artifact.latest"), run: () => onIntent({ type: "select", version: undefined }) },
       failureSubject: t("artifact.versions"), retry, state: subjectState({ loaded: !!cut.loaded, firstLoading: false, error: cut.error, readiness: "ready" }),
       rows: cut.items.filter(item => item.version < row.latest.version).map((item): ListRowSpec => ({
         family: "list", id: `${row.artifact_id}:v${item.version}`, title: `v${item.version}`,
-        mark: { kind: "icon", icon: "artifact.unknown" }, line2: { right: { kind: "time", iso: item.created_at } },
-        selected: selection === item.version, target: { kind: "choose", choose: () => onIntent({ type: "select", version: item.version }) },
+        mark: { kind: "icon", icon: "artifact.unknown" },
+        selected: selection === item.version, target: { kind: "choose", date: { kind: "time", iso: item.created_at }, choose: () => onIntent({ type: "select", version: item.version }) },
       })),
       more: cut.cursor === undefined ? undefined : { hidden: "unknown", pending: cut.loadingMore, blocked: cut.loadingMore ? "busy" : undefined, open: () => onIntent({ type: "more" }) },
     }} />}
-  </>;
+  </div>;
 }

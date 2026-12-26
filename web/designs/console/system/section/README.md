@@ -48,3 +48,7 @@ A card's `actions` are one row of Text actions at the card's inline end, drawn w
 A `completeFacts` card contains a fixed inventory of facts, not a paged list. It renders all rows at once and accepts neither a continuation nor a list count. Do not use it to bypass paging on ordinary lists.
 
 The ready-only `form` view owns one labeled field and one primary submit at the inline end, followed by any scoped refusal. The action Control owns its unavailable or running reason. Do not use it for independently saved fields or an action that belongs in a sheet.
+
+For a table view, the Section continuation's first glyph aligns with the first cell text, including the compact and stacked table insets. List continuations and Retry keep their own placement (#636).
+
+A text `headingAction` may supply a full accessible `name` containing its visible `label`; use it when the card title supplies the object of a short action word. (#636).

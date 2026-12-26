@@ -218,6 +218,7 @@ it('waits for launcher facts before offering a Core retry', async () => {
     await step(() => f.t.push({ t: 'launcher_state', state: { ...phase, phase: 'failed', failure: { kind: 'exited_before_ready', message } } }));
     const troubleshooting = host.querySelector('main.startup-troubleshooting');
     expect(troubleshooting).not.toBeNull();
+    expect(troubleshooting?.querySelector('[data-section-slot=action-lane] button')?.textContent).toBe(f.model.t.value('desktop.failure.copy'));
     expect([...troubleshooting!.querySelectorAll('dd')].some(value => value.textContent === message)).toBe(true);
     expect(host.querySelector('.startup-progress [role=status]')).toBeNull();
     await step(() => button(host, 'Retry').click());

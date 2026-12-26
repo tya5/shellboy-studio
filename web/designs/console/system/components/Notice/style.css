@@ -10,3 +10,5 @@
 .notice.notice-banner .notice-text{flex:1 1 auto}
 .notice.notice-advisory{background:var(--accent-bg);font:var(--type-caption)}
 .notice.notice-advisory .notice-text{flex:1 1 auto}
+
+.notice-between-blocks{padding-block:var(--space-16)}

@@ -26,7 +26,8 @@ type Blockable = { readonly block?: Block | undefined };
 export type IconActionSpec = Blockable & { readonly kind: "icon"; readonly icon: IconRole; readonly label: string; readonly run: (opener?: HTMLButtonElement) => void };
 type SwitchSpec = Blockable & { readonly kind: "switch"; readonly on: boolean; readonly label: string; readonly describedBy?: string; readonly change: (on: boolean) => void };
 type MenuEntrySpec = { readonly id: string; readonly label: string; readonly icon: IconRole; readonly destructive?: boolean; readonly modalHandoff?: boolean; readonly disabled?: boolean; readonly disabledReason?: string } & Invoke;
-type HeadingAction = (IconActionSpec & { readonly compact?: boolean }) | { readonly kind: "menu"; readonly label: string; readonly items: readonly MenuEntrySpec[] } | (Blockable & { readonly kind: "action"; readonly label: string; readonly buttonRef?: Ref<HTMLButtonElement> } & Invoke);
+type TextHeadingAction = Blockable & { readonly kind: "action"; readonly label: string; readonly name?: string; readonly buttonRef?: Ref<HTMLButtonElement> } & Invoke;
+type HeadingAction = (IconActionSpec & { readonly compact?: boolean }) | { readonly kind: "menu"; readonly label: string; readonly items: readonly MenuEntrySpec[] } | TextHeadingAction;
 
 type Code = { readonly kind: "command"; readonly command: string };
 type Path = { readonly kind: "path"; readonly path: string; readonly home?: string };
@@ -42,7 +43,7 @@ type KindIcon = { readonly kind: "icon"; readonly icon: IconRole };
 type ShortValue = StatusKind | { readonly kind: "guide-config-owned" } | { readonly kind: "attachment-kind"; readonly image: boolean } | { readonly kind: "definition-state"; readonly enabled: boolean } | { readonly kind: "instruction-state"; readonly state: "applied" | "next-reply" | "previously-applied" | "off" };
 type RowTarget = { readonly kind: "none" } | { readonly kind: "open"; readonly open: (opener: HTMLButtonElement) => void; readonly triggerRef?: (button: HTMLButtonElement | null) => void } | { readonly kind: "link"; readonly href: string; readonly navigate?: () => void }
   /** One option of a single-choice list; the row's `selected` is the chosen option. */
-  | { readonly kind: "choose"; readonly choose: () => void; readonly disabled?: boolean; readonly reason?: string };
+  | { readonly kind: "choose"; readonly choose: () => void; readonly disabled?: boolean; readonly reason?: string; readonly date?: Time };
 
 /** The row's own selection checkbox, before the title. */
 type RowCheckSpec = { readonly label: string; readonly checked: boolean; readonly toggle: () => void };
