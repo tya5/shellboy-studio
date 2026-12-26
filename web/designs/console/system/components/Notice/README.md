@@ -47,4 +47,4 @@ For a tree continuation, use `treeAction` to announce the message without placin
 
 A continuation lane keeps its outer element and action mounted in both healthy and failed states; only a settled refusal adds the Notice presentation.
 
-Use `NoticeActions` to keep related compact Retry and Text actions together when they wrap below the message. Do not add a second notice or a separate reason below a disabled Retry.
+Use `NoticeActions` to keep related compact Retry and Text actions together when they wrap below the message. Grouped controls use the same centering and inset as direct controls; a leading Retry aligns by its icon box, not the glyph artwork. Do not add a second notice or a separate reason below a disabled Retry.

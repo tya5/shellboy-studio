@@ -1,21 +1,10 @@
 /* Composition of Notice with the compact Button treatments. */
 .notice:is(.bad,.wait):not(.notice-banner){--notice-hit:var(--size-control)}
 .notice:is(.bad,.wait):not(.notice-banner) > .notice-text:has(+ :is(.btn-retry,.btn-text,.notice-actions)){flex:0 1 auto;max-inline-size:100%}
-.notice:is(.bad,.wait):not(.notice-banner) > .notice-text:has(+ :is(.btn-retry,.btn-text)) ~ :is(.btn-retry,.btn-text){padding:0;border:0;margin-block:calc((max(1lh, var(--size-icon-small)) - var(--notice-hit)) / 2)}
-@container app (max-width:899px){
-  .notice:is(.bad,.wait):not(.notice-banner){--notice-hit:var(--size-touch)}
-}
-
+.notice:is(.bad,.wait):not(.notice-banner) > .notice-text:has(+ :is(.btn-retry,.btn-text)) ~ :is(.btn-retry,.btn-text),
+.notice:is(.bad,.wait):not(.notice-banner) > .notice-actions > :is(.btn-retry,.btn-text){padding:0;border:0;margin-block:calc((max(1lh, var(--size-icon-small)) - var(--notice-hit)) / 2)}
 .notice:is(.bad,.wait):not(.notice-banner) > .notice-actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);max-inline-size:100%}
 @container app (max-width:899px){
-  /* The painted Retry icon occupies twenty of its 24 SVG units. Center its
-     full-height control on that visual line without changing the touch target. */
-  .notice:is(.bad,.wait):not(.notice-banner) > .notice-actions{
-    --notice-action-ink:calc(var(--size-icon-small) * 5 / 6);
-    flex:1 1 100%;
-    margin-block:calc(var(--notice-action-ink) - (1lh + var(--notice-hit)) / 2) calc((var(--notice-action-ink) - var(--notice-hit)) / 2);
-  }
-  .notice:is(.bad,.wait):not(.notice-banner) > .notice-actions > :is(.btn-retry,.btn-text){padding:0;border:0}
-  /* The leading glyph starts two units inside the SVG, including its stroke. */
-  .notice-actions > .btn-retry:first-child > .i{margin-inline-start:calc(-1 * var(--size-icon-small) / 12)}
+  .notice:is(.bad,.wait):not(.notice-banner){--notice-hit:var(--size-touch)}
+  .notice:is(.bad,.wait):not(.notice-banner) > .notice-actions{flex:1 1 100%}
 }
