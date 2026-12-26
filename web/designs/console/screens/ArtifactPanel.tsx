@@ -321,7 +321,7 @@ export function ArtifactDetailView({ view, onIntent }: { view: ArtifactDetailVie
     ] }} />
     {selection !== undefined ? <Button variant="ghost" onClick={() => onIntent({ type: "select", version: undefined })}>{t("artifact.latest")}</Button> : null}
     {version ? <>
-      <CopyButton text={version.uri} label={t("artifact.copyPath")} copiedLabel={t("code.copied")} failedLabel={t("guide.copyFailed")} />
+      <CopyButton text={version.uri} label={t("artifact.copyPath")} copiedLabel={t("code.copied")} failedLabel={t("code.copyFailed")} />
       {platform ? <>{reveal}{feedback}</> : null}
       {action && (action.kind === "app" || action.kind === "page") && artifact && selection === undefined ? <a class="nav-link" href={formatRoute({ view: "apps", appName: artifact })}>{t(action.kind === "app" ? "artifact.openApp" : "artifact.openPage")}</a> : null}
       {action?.kind === "link" ? <a class="nav-link" href={action.href} target="_blank" rel="noopener noreferrer">{t("artifact.open")}</a> : null}

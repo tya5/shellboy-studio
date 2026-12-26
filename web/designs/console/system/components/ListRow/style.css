@@ -69,6 +69,8 @@ div.panel-list-main { cursor:default; }
 .panel-list-leading { color:var(--muted); }
 .list-row[data-row-family="list"] > .panel-list-main > .panel-list-leading:has(> svg){display:grid;align-items:center;justify-items:start;align-self:center;grid-column:1;grid-row:1}
 .list-row[data-row-family="list"] > .panel-list-main > .panel-list-leading > svg{display:block}
+/* Convert Icon's 24-unit viewBox inset to a percentage of the glyph box, including the stroke. */
+.list-row[data-row-family="list"] > .panel-list-main > .panel-list-leading > svg.i{translate:calc((var(--icon-stroke) / 2 - var(--icon-left-inset)) * 100% / 24) 0}
 .panel-list-meta { font:var(--type-caption); color:var(--muted); overflow-wrap:anywhere; }
 @container app (max-width:899px) {
   .list-row[data-panel-row-marked] > .btn-icon { min-height:var(--size-touch); min-width:var(--size-touch); }
