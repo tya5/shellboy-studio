@@ -971,13 +971,20 @@ async function readGone(ops: Operations, ids: readonly string[]): Promise<{ gone
   return readEach(ops, ids);
 }
 
-/** Only an ID for which Core itself answers `thread_not_found` counts as gone. */
+/** Only an ID for which Core itself answers `thread_not_found` counts as gone. At most LANE_CONCURRENCY reads are out. */
 async function readEach(ops: Operations, ids: readonly string[]): Promise<{ gone: string[]; settled: boolean }> {
-  const answers = await Promise.all(ids.map(id => ops.threadDeletePreview(ops.threadContext(id))));
-  return {
-    gone: ids.filter((_, i) => { const out = answers[i]!; return !out.ok && notFound(out.error); }),
-    settled: answers.every(out => out.ok || notFound(out.error)),
+  const gone: string[] = [];
+  let settled = true, next = 0;
+  const reader = async () => {
+    while (next < ids.length) {
+      const id = ids[next++]!;
+      const out = await ops.threadDeletePreview(ops.threadContext(id));
+      if (!out.ok && notFound(out.error)) gone.push(id);
+      else if (!out.ok) settled = false;
+    }
   };
+  await Promise.all(Array.from({ length: Math.min(LANE_CONCURRENCY, ids.length) }, reader));
+  return { gone: ids.filter(id => gone.includes(id)), settled };
 }
 
 function emptySelection(): SelectionState {

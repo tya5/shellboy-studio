@@ -9,9 +9,8 @@
 .side-body{flex:1;min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
 .side-header{flex:none}
 .side-middle{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
-/* The Thread list's failure (Studio 653): below the scrolling rows, its room taken from their bottom; the rail hides it. */
+/* The Thread list's failure (Studio 653): below the scrolling rows, its room taken from their bottom. */
 .side-feedback{flex:none;padding:var(--space-8)}
-.nav-collapsed .side-feedback{display:none}
 .brand{box-sizing:border-box;flex:none;height:var(--header-fit-wide);min-height:var(--header-fit-wide);display:flex;align-items:center;gap:var(--space-8);padding:var(--space-12) var(--space-16);padding-inline-start:calc((var(--size-shell-column) - var(--size-brand-mark)) / 2);font:var(--type-heading);border-bottom:1px solid var(--line)}
 .brand .brand-logo{width:var(--size-brand-mark);height:var(--size-brand-mark)}
 .brand>.btn{margin-inline-start:auto}
@@ -24,8 +23,9 @@
 @container app (min-width:900px){
 .shell.nav-collapsed{grid-template-columns:var(--size-shell-rail) minmax(0,1fr)}
 /* The rail shows the brand mark, the fixed destinations and the toggle. Everything arrangeable is region content and is hidden by its container,
-   never by part class: .side-region here, and the pinned App slot through its own hidden attribute (AppSidebar appsHidden). */
-.nav-collapsed .brand-label,.nav-collapsed .nav-label,.nav-collapsed .nav-item .count,.nav-collapsed .side-region{display:none}
+   never by part class: .side-region here, and the pinned App slot through its own hidden attribute (AppSidebar appsHidden).
+   The Thread list's failure container goes with the list; the rail's toggle carries its mark (Studio 653). */
+.nav-collapsed .brand-label,.nav-collapsed .nav-label,.nav-collapsed .nav-item .count,.nav-collapsed .side-region,.nav-collapsed .side-feedback{display:none}
 .nav-collapsed .nav{padding-inline:0}
 .nav-collapsed .nav-item{box-sizing:border-box;width:var(--size-shell-column);justify-content:center;padding-inline:0}
 }
