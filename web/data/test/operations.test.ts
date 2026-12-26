@@ -300,6 +300,19 @@ describe("Operations", () => {
       : { ok: false, error: { kind: "invalid_response" } });
   });
 
+  it("thread get reads the last reported selection only in Core's shape", async () => {
+    const read = async (last_reported_selection: unknown) => {
+      const { t, ops } = setup();
+      const outcome = ops.threadGet(fixtureThread("a"));
+      t.ok(t.calls("thread.get")[0]!.id, details("a", { last_reported_selection }));
+      return (await outcome).ok;
+    };
+    for (const selection of [undefined, {}, { model: "opus", model_name: "Opus 5.5", effort: "high" }, { effort: "high" }])
+      expect(await read(selection), JSON.stringify(selection)).toBe(true);
+    for (const selection of [null, "opus", { model: 1 }, { model_name: "Opus 5.5" }, { model: "opus", effort: 2 }])
+      expect(await read(selection), JSON.stringify(selection)).toBe(false);
+  });
+
   it("thread get and current positional history read", async () => {
     const { t, ops } = setup();
     const g = ops.threadGet(fixtureThread("a"));

@@ -34,7 +34,7 @@ import { HistoryBodies } from "../../../ui-core/src/history-bodies";
 import type { OutputState } from "../../../ui-core/src/shell-activity";
 import { useClockText } from "./clock-display";
 import { Section as TypedSection } from "../system/section/Section";
-import type { ContinuationSpec, ListRowSpec, MetricRowSpec, PropertyRowSpec, PropertyValue, ReportedModel, SectionState } from "../system/section/spec";
+import type { ContinuationSpec, ListRowSpec, MetricRowSpec, PropertyRowSpec, PropertyValue, SectionState } from "../system/section/spec";
 import { panelPageState, panelReadStatus, sectionRetry, subjectState } from "./panel-read";
 import { DefinitionListOverlay, SchedulePanel, useDefinitionList } from "./SchedulePanel";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
@@ -990,7 +990,7 @@ function replySection({ model, side, decisions, pages, context, live, details, p
   return { state, rows, count, more, retry: sectionRetry(pages ? () => pages.refresh(side) : undefined, model.connection.value !== "connected"), title: t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply") };
 }
 
-function useThreadAnalytics(model: AppModel | undefined, context: ThreadContext, demanded: boolean) {
+function useThreadAnalytics(model: AppModel | undefined, context: ThreadContext, demanded: boolean, detail: ThreadHandle["detail"]["value"] | undefined) {
   const [lease, setLease] = useState<{ context: ThreadContext; observation: ReturnType<AppModel["observeThreadAnalytics"]> }>();
   useEffect(() => {
     if (!model || !demanded) return;
@@ -999,34 +999,23 @@ function useThreadAnalytics(model: AppModel | undefined, context: ThreadContext,
     return () => next.close();
   }, [model, context, demanded]);
   const observation = lease?.context === context ? lease.observation : undefined;
-  const reported = useReportedModel(model, context.threadId);
   if (!model || !demanded) return null;
   const t = model.t.value;
   const usage = observation?.usage.value;
   const summary = usage?.summary;
   const status = observation?.status.value;
-  const modelRow: MetricRowSpec[] = reported.value ? [{ family: "metric", id: "model", label: t("details.model"), value: reported.value }] : [];
-  const rows = usage ? [...modelRow, ...conversationUsageRows(t, usage), requestMetric(t, summary)] : [];
+  // The model the Thread's newest ended attempt reported, from the accepted Thread detail as the context gauge reads it
+  // (Studio issue 637). The section's first load waits for that detail too, so the row comes with the section.
+  const details = detail?.value;
+  const selection = details?.last_reported_selection;
+  const modelRow: MetricRowSpec = { family: "metric", id: "model", label: t("details.model"),
+    value: selection?.model ? { kind: "reported-model", model: selection.model, name: selection.model_name } : { kind: "missing" } };
+  const rows = usage && details ? [modelRow, ...conversationUsageRows(t, usage), requestMetric(t, summary)] : [];
   const disconnected = model.connection.value !== "connected";
   return { t, subject: "usage", language: model.lang.value, spec: { title: t("panel.usage"), rows,
-    state: subjectState({ loaded: !!usage && !reported.pending, firstLoading: !status || status.loading || reported.pending,
-      error: status?.usageFailed ? "usage-read-failed" : undefined,
+    state: subjectState({ loaded: !!usage && !!details, firstLoading: !status || status.loading || !details && !detail?.error,
+      error: status?.usageFailed ? "usage-read-failed" : details ? undefined : detail?.error,
       readiness: disconnected ? "unavailable" : "ready" }), retry: sectionRetry(observation?.retry, disconnected) } } as const;
-}
-
-/** The model the Thread's newest ended attempt reported, from this tab's execution image only (Studio issue 637). The last
- *  image's value stays while a new image is on its way, so a reconnect or an owner change is not a display state;
- *  `pending` holds the section until the first image arrives, so the row comes with the section. A tab that has not
- *  held the Thread's execution demand has no image and no row. */
-function useReportedModel(model: AppModel | undefined, threadId: string): { value?: ReportedModel | { kind: "missing" }; pending: boolean } {
-  const last = useRef<{ threadId: string; value: ReportedModel | { kind: "missing" } }>();
-  const demand = model?.executionFor(threadId);
-  if (demand?.execution) {
-    const selection = demand.execution.last_reported_selection;
-    last.current = { threadId, value: selection?.model ? { kind: "reported-model", model: selection.model, name: selection.model_name } : { kind: "missing" } };
-  }
-  const kept = last.current?.threadId === threadId ? last.current.value : undefined;
-  return { value: kept, pending: !!demand && !kept };
 }
 
 
@@ -1633,7 +1622,8 @@ function useInspectorUsage(context: ThreadContext) {
   const runtime = useContext(InspectorRuntime);
   const model = runtime?.model.data.ownerContext === context.owner ? runtime.model : undefined;
   const demanded = useInspectorDemand(context, !!runtime?.visible);
-  return useThreadAnalytics(model, context, demanded);
+  const handle = runtime?.panelHandle?.threadId === context.threadId ? runtime.panelHandle : undefined;
+  return useThreadAnalytics(model, context, demanded, handle?.detail.value);
 }
 
 function InspectorSettingsScope({ context, sections, runtime, details, saved, action, instance }: {

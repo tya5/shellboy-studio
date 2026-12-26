@@ -63,6 +63,7 @@ import type {
   UsageGetArgs,
   WorkItem,
 } from "./protocol";
+import { validReportedSelection } from "./protocol";
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -361,7 +362,9 @@ const decodeDetails: Decoder<ThreadDetails> = (v) =>
       ? { ok: false, reason: "thread detail last_end_message is not an answer marker" }
       : !validAwaitingOwnAsk(v.pending_replies)
         ? { ok: false, reason: "thread detail pending_replies.awaiting_own_ask is not a list of message ID pairs" }
-        : { ok: true, value: v as ThreadDetails }
+        : v.last_reported_selection !== undefined && !validReportedSelection(v.last_reported_selection)
+          ? { ok: false, reason: "thread detail last_reported_selection is not a reported selection" }
+          : { ok: true, value: v as ThreadDetails }
     : { ok: false, reason: "thread.get result lacks thread_id or title" };
 const stopSettlementFailures: readonly unknown[] = ["storage", "invariant"];
 const decodeShellPage = pageOf<ShellEntry, ShellListFilters>((v) =>
