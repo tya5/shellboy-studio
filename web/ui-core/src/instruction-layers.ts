@@ -1,6 +1,6 @@
 import { batch, computed, signal, type ReadonlySignal } from '@preact/signals-core';
 import { Cancel, layerIdentity, type InstructionLayer, type LayerWrite, type OpError, type Operations, type PageTransport } from '../../data/src';
-import { followTransport, initialLifecycle, readActivity, ReadLifecycle, type Lifecycle, type ReadResult, type Request } from '../../data/src/read-lifecycle';
+import { followTransport, initialLifecycle, ReadLifecycle, type Lifecycle, type ReadResult, type Request } from '../../data/src/read-lifecycle';
 import { retainedStringBytes, type RetainedBudget } from '../../data/src/retained-budget';
 import { readFailed } from './accepted-page';
 
@@ -28,7 +28,6 @@ export class InstructionLayers {
   readonly rows: ReadonlySignal<Rows | undefined> = computed(() => this.life.value.cut?.value);
   /** The last read's refusal; a read the connection ended is none. */
   readonly error: ReadonlySignal<OpError | undefined> = computed(() => this.life.value.failure?.error);
-  readonly loading: ReadonlySignal<boolean> = computed(() => readActivity(this.life.value, () => false).loading);
   /** Write authority (decision 8084754240 point 2): a cut the live instance confirmed, with no refusal after it. */
   readonly confirmed: ReadonlySignal<boolean> = computed(() => {
     const life = this.life.value;
@@ -43,9 +42,6 @@ export class InstructionLayers {
   private scope?: string;
   /** The instance whose walk the cut is; a write goes there and only while the cut is confirmed. */
   private instance?: string;
-  private walks = 0;
-  /** A changed write waits for a walk numbered from here. */
-  private awaiting?: number;
   private operation?: object;
 
   constructor(private readonly ops: Pick<Operations, 'instructionLayers' | 'writeInstruction' | 'threadContext'>, private readonly budget: RetainedBudget,
@@ -78,7 +74,6 @@ export class InstructionLayers {
 
   private endWrite() {
     this.operation = undefined;
-    this.awaiting = undefined;
     this.write.value = { kind: 'done' };
   }
 
@@ -87,7 +82,7 @@ export class InstructionLayers {
       this.life.value = life;
       const write = this.write.peek();
       // The walk after a changed write was refused: whether it landed is not known.
-      if (write.kind === 'awaiting' && life.failure && !life.current) { this.awaiting = undefined; this.write.value = { kind: 'unavailable', target: write.target }; }
+      if (write.kind === 'awaiting' && life.failure && !life.current) this.write.value = { kind: 'unavailable', target: write.target };
     });
   }
 
@@ -97,7 +92,6 @@ export class InstructionLayers {
 
   /** The whole checked walk is one read: it is accepted only when every page is in and checked. */
   private async load(cancel: Cancel): Promise<ReadResult<Rows>> {
-    const number = ++this.walks;
     const thread = this.scope;
     const instance = this.source.instance();
     const rows: InstructionLayer[] = [];
@@ -141,7 +135,8 @@ export class InstructionLayers {
         commit: () => {
           this.instance = instance;
           const write = this.write.peek();
-          if (write.kind === 'awaiting' && this.awaiting !== undefined && number >= this.awaiting) { this.awaiting = undefined; this.write.value = { kind: 'done' }; }
+          // Only the current read commits, and the receipt retired every read begun before it: this walk read the write.
+          if (write.kind === 'awaiting') this.write.value = { kind: 'done' };
         } };
     } finally { if (!kept) { unpin?.(); hold.release(); } }
   }
@@ -172,8 +167,7 @@ export class InstructionLayers {
         this.write.value = receipt === 'unchanged' ? { kind: 'done' } : { kind: 'failed', target: write.target, error: receipt };
         return;
       }
-      // The write-readback barrier: the read in flight began before the write; only a walk started now settles it.
-      this.awaiting = this.walks + 1;
+      // The write-readback barrier: the read in flight began before the write and is retired; the walk asked now settles it.
       this.write.value = { kind: 'awaiting', target: write.target };
       this.lifecycle.dispatch({ type: 'demand', request: this.walk('reconcile'), replace: true });
     });

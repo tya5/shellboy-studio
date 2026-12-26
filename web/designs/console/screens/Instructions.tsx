@@ -56,7 +56,7 @@ type InstructionListProps = {
   model: ViewModel; instance?: string; thread?: string; focus?: string; rows?: readonly InstructionLayer[];
   /** The error of the last read; only a read that failed while connected is a failure (`readFailed`). */
   error?: OpError; lost?: boolean; retry?(): void;
-  /** The live instance has confirmed the rows: nothing acts on them before (#678). */
+  /** The live instance has confirmed the rows: no write before (#678). */
   confirmed: boolean;
   /** The data directory's lifetime: another one ends the open sheet and its text. */
   directory: number;
