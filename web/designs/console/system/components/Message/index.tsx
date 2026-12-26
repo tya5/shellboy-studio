@@ -1,6 +1,4 @@
 import { IconButton } from "../Button";
-import type { MenuEntry } from "../Menu";
-import { RowMenu, RowMenuTrigger, useRowMenu } from "../useRowMenu";
 import { characterAssets } from "../../character-assets";
 import { createContext, h, type ComponentChild, type ComponentChildren } from "preact";
 import { memo } from "preact/compat";
@@ -154,16 +152,9 @@ export function Markdown({ text, copyLabel, copiedLabel, copyFailedLabel, live =
   return <div class="message-markdown" data-reading-body="" onClick={viewer ? event => openMarkdownImage(event, viewer) : undefined}>{blocks.stable.map(block => <MarkdownBlock key={keyed(block)} text={block} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} />)}{blocks.tail ? <MarkdownBlock key={keyed(blocks.tail)} text={blocks.tail} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} /> : null}</div>;
 }
 
-type MessageActionMenu = { label: string; entries: MenuEntry[] };
-
-function MessageMenuSlot({ actions }: { actions: MessageActionMenu }) {
-  const menu = useRowMenu(actions);
-  return <span class="message-action-menu"><RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></span>;
-}
-
-export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailedLabel, live = false, actions, actionMenu, copyMessage, reserveActionLane, notice, children }: { reserveActionLane?: boolean; notice?: ComponentChildren; actions?: ComponentChildren; actionMenu?: MessageActionMenu; copyMessage?: string; bot: boolean; who: string | {readonly label:string;readonly href:string;readonly sourceId:string;readonly role:string;readonly fallbackId?:string}; at?: string | undefined; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; children?: ComponentChildren }) {
+export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailedLabel, live = false, actions, copyMessage, reserveActionLane, notice, children }: { reserveActionLane?: boolean; notice?: ComponentChildren; actions?: ComponentChildren; copyMessage?: string; bot: boolean; who: string | {readonly label:string;readonly href:string;readonly sourceId:string;readonly role:string;readonly fallbackId?:string}; at?: string | undefined; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; children?: ComponentChildren }) {
   return (
-    <div class="msg" data-row-menu-owner={actionMenu ? "" : undefined}>
+    <div class="msg">
       <div class={bot ? "av message-bot" : "av"}>
         {bot ? <img class="character-avatar" src={characterAssets.neutral} alt="" /> : <Icon role="message.user" />}
       </div>
@@ -171,7 +162,6 @@ export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailed
         <div class="message-sender">
           {typeof who === "string" ? who : <a href={who.href} title={who.sourceId} aria-label={`${who.role}: ${who.label} (${who.sourceId})`}>{who.label}{who.fallbackId ? <> <code class="sender-id">{who.fallbackId}</code></> : null}</a>}
           {at ? <small class="mono">{at}</small> : null}
-          {actionMenu ? <MessageMenuSlot actions={actionMenu} /> : null}
         </div>
         <Markdown text={text} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} live={live} />
         {notice ? <div class="message-notice">{notice}</div> : null}
