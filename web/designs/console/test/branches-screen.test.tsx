@@ -890,8 +890,9 @@ describe("Branches screen", () => {
     const read = await receipt;
     expect(read.args).toEqual({ operation_id: id });
     const destination = () => el.querySelector(rewind ? '[href="#/conversation/removed-part"]' : '[href="#/conversation/recovered-child"]');
-    const done = domPublication(el, () => !!button("Check outcome") || !!destination()
-      || (offPoint && !el.textContent!.includes("Destination: rel")));
+    // The body stays through the return (Studio issue 651), so wait for the receipt check itself to settle.
+    const done = domPublication(el, () => !model.branches.heldActions().some(row => row.running) && (!!button("Check outcome") || !!destination()
+      || (offPoint && !el.textContent!.includes("Destination: rel"))));
     try {
       await act(async () => {
         if (scenario === "no saved outcome") t.ownerError(read.id, "not_found", "No receipt");
@@ -1120,7 +1121,7 @@ describe("Branches screen", () => {
     expect(t.calls("thread.rewind").map(call => call.args)).toEqual([{ thread_id: "alt", node_id: "r6", dry_run: true }]);
   });
 
-  it("resolves the same deep link again on owner replacement, not on ordinary refresh", async () => {
+  it("keeps the chosen point over a deep link on owner replacement, as on an ordinary refresh (Studio issue 651)", async () => {
     const { el, model, t, point, flush, refresh } = await open();
     await act(async () => model.applyRoute({ view: "branches", threadId: "rel", nodeId: "r3" }));
     await flush();
@@ -1130,7 +1131,8 @@ describe("Branches screen", () => {
     expect(el.querySelector(".branch-pinned")).toBeNull();
     await act(async () => t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "replacement", capabilities: ["history.window"] } } }));
     await flush();
-    expect(text(el.querySelector(".branch-pinned"))).toContain("Group them by area.");
+    expect(el.querySelector(".branch-pinned")).toBeNull();
+    expect(point("Compare provider behavior")?.closest("[data-selected]")).not.toBeNull();
   });
 
   it("keeps the phone family view until two lanes are selected and returns to it on Back", async () => {

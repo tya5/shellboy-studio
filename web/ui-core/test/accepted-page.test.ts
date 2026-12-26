@@ -42,6 +42,7 @@ describe("subjectState", () => {
     ["disconnected with a retained empty cut", read({ readiness: "unavailable", emptyAllowed: true }), "empty"],
     ["a read the lost connection ended, rows retained", read({ error: { kind: "connection_lost", message: "lost" } }), "ready"],
     ["a read not sent for no connection, rows retained", read({ error: { kind: "not_connected", message: "closed" } }), "ready"],
+    ["a retired read (Studio issue 651), rows retained", read({ error: { kind: "cancelled", message: "Read session retired" } }), "ready"],
     ["failed while connected, then disconnected", read({ error: { kind: "x" }, readiness: "unavailable" }), "stale"],
     ["disconnected with no cut", read({ loaded: false, firstLoading: true, readiness: "unavailable" }), "unavailable"],
     ["failed before a cut while connected, then disconnected: still failed, with its Retry", read({ loaded: false, error: { kind: "x" }, readiness: "unavailable" }), "failed"],

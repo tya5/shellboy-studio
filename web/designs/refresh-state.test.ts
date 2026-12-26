@@ -33,7 +33,7 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "designs/console/screens/AppFrame.tsx": [2, "props that receive first-load flags only (`!loaded && loading`)"],
   "designs/console/screens/Apps.tsx": [1, "first load (`!loaded`)"],
   "designs/console/screens/Awaiting.tsx": [1, "Refresh waits only for first load, an explicit Refresh or More"],
-  "designs/console/screens/Branches.tsx": [1, "first load of the family"],
+  "designs/console/screens/Branches.tsx": [3, "first load of the family; the comparison's own `stale` schedules the refresh of a side the lost connection left unfinished (Studio issue 651), not a display state"],
   "designs/console/screens/Conversation.tsx": [15, "body/output reads (incl. destructured shell output `loading`, and a delegated tool's saved-result body read, Studio #571); first load through panelReadStatus"],
   "designs/console/screens/EnrolledInbox.tsx": [2, "first load (`!loaded`)"],
   "designs/console/screens/Inbox.tsx": [5, "first load (`!loaded`); a waiting question names the current action only while the read that decides it runs (Studio #602)"],

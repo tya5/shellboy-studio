@@ -3,6 +3,7 @@
 import { signal } from "@preact/signals-core";
 import { Cancel, type HistoryItem, type HistoryWindowResult, type Operations, type OwnerContext, type ThreadContext } from "../../data/src";
 import type { BranchFamily, BranchItem } from "./branches";
+import { readFailed } from "./accepted-page";
 
 export const compareInteger = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 const revision = (v: unknown): v is number => typeof v === "string" && v.length > 0 || compareInteger(v);
@@ -36,9 +37,23 @@ export class BranchCompare {
   // Cancelled requests still occupy capacity until their promises settle.
   private active = new Map<number, CompareInvocation>();
   constructor(private readonly ops: Operations, private readonly owner: OwnerContext) {}
+  /**
+   * Another key (Thread, view, data directory) starts over. Readiness alone (the connection) keeps the pair and what
+   * its sides show (Studio issue 651): losing it retires the reads in flight; on its return a side they left unfinished
+   * marks the comparison stale, so the screen's existing refresh demand reads it again.
+   */
   context(key: string, ready: boolean): void {
-    if (key === this.contextKey && ready === this.ready) return;
-    this.contextKey = key; this.ready = ready; this.invalidate(true);
+    if (key !== this.contextKey) { this.contextKey = key; this.ready = ready; this.invalidate(true); return; }
+    if (ready === this.ready) return;
+    this.ready = ready;
+    if (!ready) {
+      ++this.epoch;
+      const old = this.cancel; this.cancel = new Cancel();
+      old.cancel();
+      return;
+    }
+    const s = this.state.peek();
+    if (s.sides.some(side => side.busy)) this.state.value = { ...s, stale: true };
   }
   private invalidate(clear: boolean): void {
     const epoch = ++this.epoch;
@@ -95,7 +110,7 @@ export class BranchCompare {
       const point = await this.ops.historyWindow(context, { node_id: anchor, before: 0, after: 0, excerpt_chars: 0 }, { cancel: token.cancel });
       if (!this.valid(token)) return;
       if (!point.ok) {
-        if (point.error.kind !== "cancelled") this.update(i, { error: "anchorUnavailable" });
+        if (readFailed(point.error)) this.update(i, { error: "anchorUnavailable" });
         return;
       }
       const p = point.value; const node = p.items[0]; const ordinal = node?.selection?.ordinal;
@@ -110,7 +125,7 @@ export class BranchCompare {
     const out = await this.ops.historyWindow(side.context, { ordinal, expect_node_id: expected, before: 0, after: 49, excerpt_chars: 256 }, { cancel: token.cancel });
     if (!this.valid(token)) return;
     if (!out.ok) {
-      if (out.error.kind !== "cancelled") this.update(index, { error: "pathChanged" });
+      if (readFailed(out.error)) this.update(index, { error: "pathChanged" });
       return;
     }
     const p: HistoryWindowResult = out.value;

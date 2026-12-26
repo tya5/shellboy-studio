@@ -7,8 +7,8 @@ import { useClockPane, useClockText } from "./clock-display";
 // their Core-ID keys across re-reads, loading shows only on the first read and on Show more, and the selection,
 // its open actions and the scroll position survive event refreshes.
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { CAPABILITY_HISTORY_WINDOW, type HistoryItem } from "../../../data/src";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { HistoryItem } from "../../../data/src";
 import { readFailed } from "../../../ui-core/src/accepted-page";
 import { anchorCandidate, branchTitle, headNeed, formatAge, formatRoute, leavingRows, plainExcerpt, type AppModel, type BranchFamily, type BranchItem, type BranchTarget, type CompareSide, type Lane, type LaneGraph, type LaneNeed, type LaneRow, type NodeExcerpt, type RewindFacts, type Translate } from "../../../ui-core/src";
 import { BranchLanes, LaneName, LaneTinted, type LaneMark, type LaneRowView } from "../system/components/BranchLanes";
@@ -24,7 +24,19 @@ import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { StatusMark } from "../system/components/StatusMark";
 import { useThreadRows } from "./thread-rows";
-import { READY, running } from "../system/connection-status";
+import { ConnectionStatus, HELD, LOST_CONNECTION, READY, blocked, control, running, type Control, type ControlState } from "../system/connection-status";
+
+/**
+ * A Branches action's control (Studio issue 651): its own run first, then the lost connection, named by the status
+ * bar, then the new instance's re-read of the shown family, which holds it without words.
+ */
+function useActionControl(model: AppModel): (run: ControlState | undefined) => Control {
+  const status = useContext(ConnectionStatus);
+  const lost = model.connection.value !== "connected";
+  const qualified = model.branches.qualified.value;
+  const t = model.t.value;
+  return run => run ? { state: run } : lost ? control(blocked(LOST_CONNECTION, t), status) : qualified ? { state: READY } : { state: HELD };
+}
 
 const markOf = (l: Lane): LaneMark => ({ column: l.column, tone: l.tone });
 const conversation = (threadId: string) => formatRoute({ view: "conversation", threadId });
@@ -85,6 +97,7 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
   const rewind = b.rewind.value;
   const fork = b.fork.value;
   const error = b.actionError.value;
+  const gate = useActionControl(model);
   const previewShown = rewind.kind === "ready" || rewind.kind === "rewinding" || rewind.kind === "failed";
   if (previewShown) {
     return <>
@@ -93,7 +106,7 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
       {rewind.kind === "failed" ? <Notice tone="bad">{t("branches.rewindFailed", { message: rewind.error.message })}</Notice> : null}
       {rewindPrompt && <Field label={t("branches.forkRequest")} value={rewindPrompt} onInput={e => b.setRequestDraft("rewind", target, e.currentTarget.value)} />}
       <div class="branch-buttons">
-        <Button variant="warn" state={rewind.kind === "rewinding" ? running(t("activity.actionPending")) : undefined} onClick={() => void b.confirmRewind()}>{t("branches.rewindConfirm", { lane })}</Button>
+        <Button variant="warn" {...gate(rewind.kind === "rewinding" ? running(t("activity.actionPending")) : undefined)} onClick={() => void b.confirmRewind()}>{t("branches.rewindConfirm", { lane })}</Button>
         <Button variant="ghost" state={rewind.kind === "rewinding" ? running(t("activity.actionPending")) : undefined} onClick={() => b.clearActions()}>{t("branches.cancel")}</Button>
       </div>
     </>;
@@ -101,8 +114,8 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
   return <>
     {fork.kind !== "forking" && <Field label={t("branches.forkRequest")} value={prompt} onInput={(e) => b.setRequestDraft("fork", target, e.currentTarget.value)} />}
     <div class="branch-buttons">
-      <Button variant="primary" state={fork.kind === "forking" ? running(t("activity.actionPending")) : undefined} onClick={() => void b.forkAt(target)}><Icon role="branch.mark" size="small" /><span data-icon-label="">{t("branches.forkHere")}</span></Button>
-      <Button variant="ghost" state={rewind.kind === "previewing" ? running(t("common.loadingRows")) : undefined} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
+      <Button variant="primary" {...gate(fork.kind === "forking" ? running(t("activity.actionPending")) : undefined)} onClick={() => void b.forkAt(target)}><Icon role="branch.mark" size="small" /><span data-icon-label="">{t("branches.forkHere")}</span></Button>
+      <Button variant="ghost" {...gate(rewind.kind === "previewing" ? running(t("common.loadingRows")) : undefined)} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
     </div>
     <p class="caption muted">{t("branches.forkNote", { n: ordinal !== undefined ? ordinal + 1 : "?", lane })}</p>
     {fork.kind === "failed" ? <Notice tone="bad">{t("branches.forkFailed", { message: fork.error.message })}</Notice> : null}
@@ -118,7 +131,7 @@ function afterSplit(pages: readonly (readonly HistoryItem[])[]): HistoryItem[] {
   return pages.flatMap((page) => page.slice(1));
 }
 
-function CompareSideView({ t, language, side, lane, name, now, onMore }: { t: Translate; language: string; side: CompareSide; lane: Lane | undefined; name: string; now: AppModel["coarseNow"] | undefined; onMore: () => void }) {
+function CompareSideView({ t, language, side, lane, name, now, gate, onMore }: { t: Translate; language: string; side: CompareSide; lane: Lane | undefined; name: string; now: AppModel["coarseNow"] | undefined; gate: (run: ControlState | undefined) => Control; onMore: () => void }) {
   const mark = lane ? markOf(lane) : { column: 0, tone: 0 };
   const rows = afterSplit(side.pages);
   const count = side.total !== undefined && side.ordinal !== undefined ? side.total - side.ordinal - 1 : undefined;
@@ -133,7 +146,7 @@ function CompareSideView({ t, language, side, lane, name, now, onMore }: { t: Tr
       <span class="caption muted mono">#{(row.selection?.ordinal ?? 0) + 1}</span>
       <span><b>{who(t, row.kind)}</b> {plainExcerpt(row.excerpt) ?? t("branches.unread")}</span>
     </li>)}</ol>
-    {side.next !== undefined && side.pages.length < 4 ? <Button variant="list-action" state={side.busy ? running(t("common.loading")) : undefined} onClick={onMore}>{t("branches.compareMore")}</Button> : null}
+    {side.next !== undefined && side.pages.length < 4 ? <Button variant="list-action" {...gate(side.busy ? running(t("common.loading")) : undefined)} onClick={onMore}>{t("branches.compareMore")}</Button> : null}
     <a class="nav-link branch-open" href={conversation(side.item.threadId)}><span data-icon-label="">{t("branches.openConversation")}</span><Icon role="app.open" size="small" /></a>
   </LaneTinted>;
 }
@@ -146,8 +159,9 @@ function Compare({ model, family, graph, name, held, visible }: { model: AppMode
   const c = model.branchCompare;
   const s = c.state.value;
   const now = visible ? model.coarseNow : undefined;
+  const gate = useActionControl(model);
   if (s.selected.length !== 2) return <p class="muted">{t("branches.pickTwo")}</p>;
-  if (!model.data.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW)) return <p class="muted">{t("branches.compareNeedsReads")}</p>;
+  if (!model.branches.windows.value) return <p class="muted">{t("branches.compareNeedsReads")}</p>;
   const pair = s.selected.map((id) => family.items.find((i) => i.threadId === id));
   if (s.unavailable || (pair[0] && pair[1] && !anchorCandidate(pair[0], pair[1], family))) return <Notice tone="wait">{t("branches.cantCompare")}</Notice>;
   const sides = s.selected.map((id) => {
@@ -162,7 +176,7 @@ function Compare({ model, family, graph, name, held, visible }: { model: AppMode
   const split = first?.ordinal;
   return <>
     {split !== undefined ? <p class="branch-shared"><Icon role="branch.mark" size="small" /><span>{anchor?.excerpt ? t("branches.shared", { n: split + 1, text: (plainExcerpt(anchor.excerpt) ?? "").replace(/[.。]+$/u, "") }) : t("branches.sharedNoText", { n: split + 1 })}</span></p> : null}
-    <div class="branch-sides">{sides.map((side, index) => side ? <CompareSideView language={model.lang.value} key={side.item.threadId} t={t} side={side} lane={graph.byId.get(side.item.threadId)} name={name(side.item)} now={now} onMore={() => void c.more(index)} /> : null)}</div>
+    <div class="branch-sides">{sides.map((side, index) => side ? <CompareSideView language={model.lang.value} key={side.item.threadId} t={t} side={side} lane={graph.byId.get(side.item.threadId)} name={name(side.item)} now={now} gate={gate} onMore={() => void c.more(index)} /> : null)}</div>
   </>;
 }
 
@@ -182,7 +196,9 @@ export function Branches({ model }: { model: AppModel }) {
   const linesPane = useClockPane();
   const comparePane = useClockPane();
   const now = linesPane.visible ? model.coarseNow : undefined;
-  const supported = model.data.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW);
+  // The shown cut's own fact, so rows keep their look while Core is away (Studio issue 651).
+  const supported = b.windows.value;
+  const gate = useActionControl(model);
   const [phoneView, setPhoneView] = useState<"family" | "compare">("family");
   const scroller = useRef<HTMLDivElement>(null);
   const savedScroll = useRef(0);
@@ -227,13 +243,14 @@ export function Branches({ model }: { model: AppModel }) {
 
   // Read the comparison when the pair changes, or when either side's tip or size changes in a re-read.
   useEffect(() => {
-    if (!family || compare.selected.length !== 2 || compare.sides.some((x) => x.busy)) return;
+    // A side the lost connection left unfinished is busy and stale: read it again (Studio issue 651).
+    if (!family || compare.selected.length !== 2 || (compare.sides.some((x) => x.busy) && !compare.stale)) return;
     const fresh = compare.selected.every((id) => {
       const side = compare.sides.find((x) => x.item.threadId === id);
       const item = family.items.find((i) => i.threadId === id);
       return side && item && side.item.tipNodeId === item.tipNodeId && side.item.pathNodes === item.pathNodes;
     });
-    if (!fresh && !compare.unavailable && family.threadId) void c.refresh(family.context, family);
+    if ((!fresh || compare.stale) && !compare.unavailable && family.threadId) void c.refresh(family.context, family);
   }, [family, compare, supported]);
   const pairKey = compare.selected.join("|");
   for (const side of compare.sides) if (side.pages.length && !side.busy && !side.error) held.current.set(`${pairKey}|${side.item.threadId}`, side);
@@ -308,11 +325,11 @@ export function Branches({ model }: { model: AppModel }) {
       const from = row.from!, to = row.to!;
       const admission = b.expansion(row.key).kind;
       const busy = admission === "opening";
-      const button = admission === "ready" || admission === "blocked" || busy;
+      const button = admission === "ready" || admission === "blocked" || admission === "reading" || admission === "lost" || busy;
       return { ...base, run: {
         text: from === to ? t("branches.runOne", { n: from + 1 }) : <CountPhrase locale={model.lang.value} pattern={t("branches.run", { from: from + 1, to: to + 1 })} facts={{ n: countFact(to - from + 1) }} />,
         action: admission === "unavailable" ? undefined : admission === "limit" ? t("branches.openedMax") : openFailed.has(row.key) ? t("branches.showFailed") : t("branches.showMore"),
-        control: busy ? { state: running(t("common.loadingRows")) } : admission === "blocked" ? { state: READY, reason: t("branches.expansionBlocked") } : { state: READY },
+        control: busy ? { state: running(t("common.loadingRows")) } : admission === "lost" ? gate(undefined) : admission === "reading" ? { state: HELD } : admission === "blocked" ? { state: READY, reason: t("branches.expansionBlocked") } : { state: READY },
         label: t("branches.showMoreAria", { from: from + 1, to: to + 1 }),
         ...(button ? { onOpen: () => void b.open(row.key) } : {}),
       }, leavingNote: targetOrdinal !== undefined ? t("branches.leavingNote", { lane: laneName, n: targetOrdinal + 1 }) : undefined };

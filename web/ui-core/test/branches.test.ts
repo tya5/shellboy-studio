@@ -206,6 +206,110 @@ describe("Branches over the fake transport", () => {
 
 });
 
+describe("Branches while Core restarts (Studio issue 651)", () => {
+  const capabilities = ["history.window", "events.named_request_fence"];
+  const hello = (instance_id: string, data_dir = "/temp/owner-a") => ({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir,
+    owner: { state: "connected", info: { protocol_version: 5, instance_id, operation_epoch: `${instance_id}.0`, capabilities } } }) as const;
+  const opened = async () => {
+    const made = await fixtureModel({ route: "branches", threadId: "lead", configure(db) {
+      const answer = db.answer.bind(db);
+      db.answer = call => {
+        const args = call.args as { node_id?: string; expect_node_id?: string };
+        const node = args.node_id === "n100" ? { node_id: "n100", kind: "user", excerpt: "step 21", selection: { ordinal: 100 } }
+          : args.expect_node_id === "n225" ? { node_id: "n225", kind: "user", selection: { ordinal: 225 } } : undefined;
+        return call.command === "history.window" && node ? { ok: true, result: { thread_id: "lead", revision: 1, total: 226, items: [node] } } : answer(call);
+      };
+    } });
+    made.model.applyRoute({ view: "branches", threadId: "lead", nodeId: "n100" });
+    made.model.branchCompare.choose("lead");
+    made.model.branchCompare.choose("fork-a");
+    await settle(made.t, made.db);
+    const b = made.model.branches;
+    expect(b.family.value).toBeDefined();
+    expect(b.target.value).toEqual({ threadId: "lead", nodeId: "n100" });
+    expect(b.state.value.error).toBeUndefined();
+    return { ...made, b, shown: () => ({ family: b.family.value, graph: b.graphFamily.value, target: b.target.value, error: b.state.value.error, pair: made.model.branchCompare.state.value.selected }) };
+  };
+
+  it("loss keeps the lines, the timeline, the selected point and the pair, and blocks the actions", async () => {
+    const { t, db, model, b, shown } = await opened();
+    try {
+      const before = shown();
+      t.drop();
+      await flush();
+      expect(shown()).toEqual(before);
+      expect(shown().family).toBe(before.family);
+      const writes = t.calls("thread.fork").length + t.calls("thread.rewind").length;
+      await b.forkAt(b.target.value!);
+      await b.previewRewind(b.target.value!);
+      expect(t.calls("thread.fork").length + t.calls("thread.rewind").length).toBe(writes);
+      expect(b.rewind.value.kind).toBe("idle");
+      expect(model.branches.windows.value).toBe(true);
+      void db;
+    } finally { model.dispose(); }
+  });
+
+  it("a return on the same directory keeps everything until the new instance's family replaces it in place", async () => {
+    const { t, db, model, b, shown } = await opened();
+    try {
+      const before = shown();
+      const reads = t.calls("thread.branches").length;
+      t.drop(); await flush();
+      t.open(); t.push(hello("i2"));
+      await flush();
+      expect(t.calls("thread.branches").length).toBe(reads + 1);
+      expect(shown()).toEqual(before);
+      await settle(t, db);
+      const after = shown();
+      expect(after.family).not.toBe(before.family);
+      expect(after.family?.items.map(i => i.threadId)).toEqual(before.family?.items.map(i => i.threadId));
+      expect(after).toMatchObject({ target: before.target, error: undefined, pair: before.pair });
+      void b.forkAt(b.target.value!);
+      await settle(t, db);
+      expect(t.calls("thread.fork").at(-1)?.operation_id).toMatch(/^i2\.0:/);
+    } finally { model.dispose(); }
+  });
+
+  it("a return on another directory starts over", async () => {
+    const { t, db, model, b, shown } = await opened();
+    try {
+      t.drop(); await flush();
+      t.open(); t.push(hello("i2", "/temp/owner-b"));
+      await flush();
+      expect(shown()).toMatchObject({ family: undefined, graph: undefined, target: undefined, pair: [] });
+      await settle(t, db);
+      expect(b.family.value).toBeDefined();
+    } finally { model.dispose(); }
+  });
+
+  it("an old success or failure that arrives after a new instance is no result; a real refusal is a failure", async () => {
+    const { t, db, model, b, shown } = await opened();
+    try {
+      const before = shown();
+      for (const late of ["ok", "error"] as const) {
+        t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+        await flush();
+        const old = t.calls("thread.branches").at(-1)!;
+        db.answered.add(old.id);
+        t.push({ t: "owner", event: "restarted", owner: hello(late === "ok" ? "i2" : "i3").owner });
+        if (late === "ok") t.ok(old.id, { ...fixtureBranches, items: fixtureBranches.items.slice(0, 1) });
+        else t.ownerError(old.id, "invalid_state", "old failure");
+        await flush();
+        expect(shown()).toMatchObject({ target: before.target, error: undefined, pair: before.pair });
+        expect(shown().family?.items).toHaveLength(before.family!.items.length);
+        await settle(t, db);
+      }
+      const plain = db.answer;
+      db.answer = c => c.command === "thread.branches" ? { ok: false, code: "invalid_state", message: "refused" } : plain(c);
+      t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+      await settle(t, db);
+      expect(b.state.value.error).toMatchObject({ kind: "owner", code: "invalid_state" });
+      expect(shown().family?.items).toHaveLength(before.family!.items.length);
+      expect(shown().target).toEqual(before.target);
+    } finally { model.dispose(); }
+  });
+});
+
 describe("leaving these views cancels their reads", () => {
   it("Branches: leaving, and then a hint does nothing; returning reads", async () => {
     const { t, db, model } = await fixtureModel();

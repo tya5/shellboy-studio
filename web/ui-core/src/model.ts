@@ -46,7 +46,7 @@ import { translator, type Lang, type MessageKey, type Translate } from "./i18n";
 import { pressFailureKey } from "./reply-failure";
 import { AppsModel } from "./apps";
 import { observeHistoryBranchMarks } from "./history-branch-marks";
-import { Branches, ThreadActions } from "./branching"
+import { Branches, branchScope, ThreadActions } from "./branching"
 import { BandFeedback, type FeedbackClaim } from "./band-feedback";
 import { CAPABILITY_CONFIG, ConfigEditor } from "./config";
 import { Insights } from "./insights";
@@ -510,15 +510,17 @@ export class AppModel {
     this.branches = new Branches(this.ops, this.source.retainedBudget, () => { const owner = this.source.owner.peek(); return owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined; }, () => this.selectedId.peek(), () => this.source.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW), () => {
       const owner = this.source.owner.peek();
       return owner.state === "connected" ? owner.info.operation_epoch ?? undefined : undefined;
-    });
+    }, () => branchScope(this.source.sidebarOwner.peek(), this.source.ownerDataDir.peek()));
     this.branchCompare = new BranchCompare(this.ops, this.source.ownerContext);
     this.disposers.push(effect(() => {
       const owner = this.source.owner.value;
       const route = this.route.value;
       const connected = owner.state === "connected";
       const id = connected ? owner.info.instance_id : undefined;
-      // Choosing a message (route nodeId) keeps the comparison; another Thread or owner starts over.
-      this.branchCompare.context(JSON.stringify([id, route.view, route.threadId]), connected && this.source.connection.value === "open" && !!id && route.view === "branches" && this.source.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW));
+      // Choosing a message (route nodeId) keeps the comparison; another Thread or data directory starts over, and a
+      // lost or new instance of the same directory only pauses its reads (Studio issue 651).
+      const scope = branchScope(this.source.sidebarOwner.value, this.source.ownerDataDir.value);
+      this.branchCompare.context(JSON.stringify([scope, route.view, route.threadId]), connected && this.source.connection.value === "open" && !!id && route.view === "branches" && this.source.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW));
     }));
     this.senderTitles = new SenderTitles(this.ops, this.ownerContext, this.source.retainedBudget);
     this.config = new ConfigEditor(this.ops);
