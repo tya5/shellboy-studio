@@ -38,3 +38,5 @@ An inline-formatted reason is passed as already rendered content. The Notice doe
 
 A resolved branch Check can use the existing success Notice in the Branches page even when its source point is not selected. Keep the child link (for a rewind, the branch holding the removed messages) and Discard together in that Notice; do not put an unresolved receipt there as a success.
 Opening or discarding that result dismisses only the Notice. Any unsent follow-up remains in its own Send row, where it can be explicitly discarded.
+
+A failed read or operation uses the same bad Notice in the owning column. Retry follows its message; when wrapped, the first icon or text aligns with the message with the ordinary visual gap and equal top and bottom padding. The same alignment applies to the warning tone. Keep the full touch target. An operation refusal does not acquire a read Retry.

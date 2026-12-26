@@ -218,7 +218,8 @@ export type SectionSpec = {
    * Reads the Section's facts again; offered beside the status of a read that failed while connected (`stale`, `failed`).
    * It stays over a lost connection, blocked by the status bar's connection status like every other action (Studio issue 603).
    */
-  readonly retry?: { readonly run: () => void; readonly blockedBy?: "connection" };
+  readonly failureSubject?: string;
+  readonly retry?: { readonly run: () => void; readonly blockedBy?: "connection"; readonly busy?: boolean };
   readonly more?: ContinuationSpec;
   readonly settingId?: string;
   readonly count?: CountFact; readonly headingAction?: HeadingAction; readonly headingRef?: Ref<HTMLHeadingElement>;

@@ -34,6 +34,7 @@ import { StatusMark } from "../components/StatusMark";
 import { RowMenu, RowMenuTrigger, useRowMenu } from "../components/useRowMenu";
 import { Switch } from "../components/Switch";
 import type { ListRowSpec, PropertyValue, PropertyRowSpec, SectionSpec, LabelOnlySectionSpec, ViewSpec } from "./spec";
+import { Notice } from "../components/Notice";
 import "./list-section.css";
 
 const stateLabel = {
@@ -301,10 +302,9 @@ export function Section({ spec, labelOnly, t, subject, clock, hiddenPagingStatus
   const status = state === "ready" ? (!pagingAnnouncement && more?.pending && !more.owner ? t(stateLabel.loading) : undefined)
     : state === "empty" ? undefined : t(stateLabel[state]);
   const statusLine = <p class="section-status" role="status" data-section-slot="status">{status}</p>;
-  // Retry sits at the trailing end of its status line, in its own column, so nothing below moves when a read fails or
-  // recovers (Studio issue 603). The status text and its reading order stay as they are.
-  const retry = spec.retry && (state === "stale" || state === "failed") ? <Button variant="retry" class="section-status-retry" data-section-slot="retry"
-    {...controlOf(spec.retry.blockedBy === "connection" ? { kind: "connection" } : undefined, connectionStatus)} onClick={spec.retry.run}>{t("action.retry")}</Button> : undefined;
+  const failed = state === "stale" || state === "failed";
+  const retry = spec.retry && (state === "stale" || state === "failed") ? <Button variant="retry" data-section-slot="retry"
+    {...controlOf(spec.retry.blockedBy === "connection" ? { kind: "connection" } : spec.retry.busy ? { kind: "running", words: t("common.loadingRows") } : undefined, connectionStatus)} onClick={spec.retry.run}>{t("action.retry")}</Button> : undefined;
   const continuationProps = { "data-section-slot": "continuation", onClick: more?.open,
     ...controlOf(pageBlock(more?.pending ? "busy" : more?.blocked, t("common.loadingRows")), connectionStatus) };
   // A continuation that failed reads again, so it is a Retry; it stays the same button in the same lane (Studio issue 624).
@@ -329,7 +329,7 @@ export function Section({ spec, labelOnly, t, subject, clock, hiddenPagingStatus
       <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count} locale={language} /></Heading></div><span class="section-action-lane" data-section-slot="action-lane">{action}</span></div>}
     <div data-section-body="" data-reserved-control={list?.some(row => row.control) || undefined}>
       {pagingAnnouncement && <p class="section-status section-status-hidden" role="status" data-section-slot="status">{more.pending ? t(stateLabel.loading) : null}</p>}
-      {status && (retry ? <div class="section-status-line" data-section-slot="status-line">{statusLine}{retry}</div> : statusLine)}
+      {status && (failed ? <Notice tone="bad" actions={retry}><span data-section-slot="status">{spec.failureSubject ? t(state === "stale" ? "section.namedStale" : "section.namedFailure", { subject: spec.failureSubject }) : status}</span></Notice> : statusLine)}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
       {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock, connectionStatus)} sectionFamily="list" />)}
       {values?.map(row => row.family === "list" ? null : <dl key={row.id} class="section-value-row" data-row-family={row.family} data-value-text={row.value.kind === "reported-model" || undefined} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>

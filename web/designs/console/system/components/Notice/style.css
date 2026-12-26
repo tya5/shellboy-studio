@@ -10,3 +10,10 @@
 .notice.notice-banner .notice-text{flex:1 1 auto}
 .notice.notice-advisory{background:var(--accent-bg);font:var(--type-caption)}
 .notice.notice-advisory .notice-text{flex:1 1 auto}
+
+.notice:is(.bad,.wait):not(.notice-banner){--notice-hit:var(--size-control)}
+.notice:is(.bad,.wait):not(.notice-banner) .notice-text{flex:0 1 auto;max-inline-size:100%}
+.notice:is(.bad,.wait):not(.notice-banner) > [data-notice-action]{padding:0;border:0;margin-block:calc((max(1lh, var(--size-icon-small)) - var(--notice-hit)) / 2)}
+@container app (max-width:899px){
+  .notice:is(.bad,.wait):not(.notice-banner){--notice-hit:var(--size-touch)}
+}
