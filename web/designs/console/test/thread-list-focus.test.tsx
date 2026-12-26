@@ -14,11 +14,15 @@ type Screen = "sidebar";
 type Rig = Awaited<ReturnType<typeof fixtureModel>> & { host: HTMLElement; list: HTMLElement; screen: Screen };
 type PreviewResult = { ok: true; value: ThreadDeletePreview };
 
+/** The open sheet's text, and one fact's value by its name (Studio 640 sheet parts). */
+const sheetText = () => document.querySelector("dialog[open]")?.textContent ?? "";
+const fact = (label: string) => [...document.querySelectorAll('dialog[open] [data-sheet-part="facts"] dt')].find(dt => dt.textContent === label)?.nextElementSibling?.textContent;
+
 function preview(threadCount: number, idsHash: string): PreviewResult {
   return { ok: true, value: {
     deletable_now: true,
     preview_marker: { thread_count: threadCount, ids_hash: idsHash },
-    selection: { thread_count: threadCount, descendant_thread_count: 0, surviving_descendant_thread_count: 0 },
+    selection: { thread_count: threadCount, descendant_thread_count: threadCount, surviving_descendant_thread_count: threadCount },
     blockers: { live_run_count: 0, stopping_run_count: 0, truncated: false },
     preview_marker_unavailable_reason: undefined,
   } };
@@ -179,7 +183,7 @@ describe("screen-owned thread-list focus", () => {
 
       const dialogA = await openDelete(rig, rowA!);
       expect(pending.has(idA)).toBe(true);
-      expect(dialogA.querySelector(".delete-preview")).toBeNull();
+      expect(dialogA.querySelector("[data-sheet-part]")).toBeNull();
       expect(dialogA.querySelector(".work-sheet-confirmation")?.getAttribute("aria-disabled")).toBe("true");
       await act(async () => { dialogA.querySelector<HTMLButtonElement>(".work-sheet-actions button")!.click(); });
       expect(dialogA.isConnected).toBe(false);
@@ -208,13 +212,13 @@ describe("screen-owned thread-list focus", () => {
       rig.model.ops.threadDeletePreview = vi.fn(() => new Promise<PreviewResult>(done => { resolve = done; })) as never;
       rig.model.ops.threadDelete = vi.fn(async () => ({ ok: true, value: {} })) as never;
       const dialog = await openDelete(rig, rowLinks(rig)[0]!);
-      expect(dialog.querySelector(".delete-preview")).toBeNull();
+      expect(dialog.querySelector("[data-sheet-part]")).toBeNull();
       await act(async () => {
         rig.t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "replacement", capabilities: [] } } });
         resolve(preview(111, "old-owner"));
       });
       expect(dialog.isConnected).toBe(false);
-      expect(rig.host.querySelector('.delete-preview')).toBeNull();
+      expect(rig.host.querySelector('[data-sheet-part]')).toBeNull();
       expect(rig.model.ops.threadDelete).not.toHaveBeenCalled();
     } finally { await unmount(rig); }
   });
@@ -272,8 +276,8 @@ describe("sidebar exact-set delete", () => {
     const { rig, open, button, click, hint } = await setup();
     try {
       await open();
-      expect(rig.host.querySelector(".delete-preview")?.textContent).toContain("Unselected descendants will remain");
-      expect(rig.host.querySelector(".delete-preview")?.textContent).toContain("Improve history search");
+      expect(sheetText()).toContain("Unselected descendants remain");
+      expect(sheetText()).toContain("Improve history search");
       expect(rig.t.calls("thread.delete_set")).toHaveLength(0);
       await click(button("Cancel")!);
       expect(rig.db.threads).toHaveProperty("lead");
@@ -357,7 +361,9 @@ describe("sidebar exact-set delete", () => {
       block();
       await hint("lead");
       expect(rig.t.calls("thread.delete_set_preview")).toHaveLength(2);
-      expect(rig.host.querySelector(".delete-preview")?.textContent).toContain("synthetic-run");
+      // The blocking Run counts in the set's Stopping Runs fact, and the refusal stands above the footer (Studio 640).
+      expect(fact("Stopping Runs")).toBe("1");
+      expect(rig.host.querySelector("dialog[open] [data-sheet-outcome=refused]")?.textContent).toContain(rig.model.t.value("thread.deleteBlocked"));
       expect(confirmable()).toBe(false);
       expect(rig.t.calls("thread.delete_set")).toHaveLength(0);
     } finally { await unmount(rig); }
@@ -374,7 +380,7 @@ describe("sidebar exact-set delete", () => {
       expect(rig.t.calls("thread.delete_set_preview").map(c => c.args)).toEqual([
         { thread_ids: ["broken", "lead"] }, { thread_ids: ["broken"] },
       ]);
-      expect(rig.host.querySelector(".delete-preview")?.textContent).not.toContain("Improve history search");
+      expect(sheetText()).not.toContain("Improve history search");
       expect(confirmable()).toBe(true);
       expect(rig.t.calls("thread.delete_set")).toHaveLength(0);
     } finally { await unmount(rig); }
@@ -385,7 +391,7 @@ describe("sidebar exact-set delete", () => {
     try {
       wrongSet();
       await open();
-      expect(rig.host.querySelector(".delete-preview")?.textContent).toContain("mismatched exact-set deletion preview");
+      expect(sheetText()).toContain("mismatched exact-set deletion preview");
       expect(confirmable()).toBe(false);
       expect(rig.t.calls("thread.delete_set")).toHaveLength(0);
     } finally { await unmount(rig); }
@@ -404,7 +410,7 @@ describe("sidebar exact-set delete", () => {
     const { rig, open, button } = await setup();
     try {
       await open();
-      const list = rig.host.querySelector(".delete-preview-set ul");
+      const list = rig.host.querySelector('dialog[open] [data-sheet-part="facts"]');
       expect(list).not.toBeNull();
       const release = await holdDelete(rig, () => button("Delete selected Threads")!.click());
       const confirm = rig.host.querySelector<HTMLButtonElement>("dialog[open] .work-sheet-confirmation")!;
@@ -412,7 +418,7 @@ describe("sidebar exact-set delete", () => {
       const described = (confirm.getAttribute("aria-describedby") ?? "").split(" ").map(id => document.getElementById(id)?.textContent).join(" ");
       expect(described).toContain(rig.model.t.value("activity.actionPending"));
       expect(rig.host.querySelector("dialog[open] [role=status]")).toBeNull();
-      expect(rig.host.querySelector(".delete-preview-set ul")).toBe(list);
+      expect(rig.host.querySelector('dialog[open] [data-sheet-part="facts"]')).toBe(list);
       await release();
       expect(rig.host.querySelector("dialog[open][role=alertdialog]")).toBeNull();
     } finally { await unmount(rig); }
@@ -443,7 +449,7 @@ describe("sidebar exact-set delete", () => {
       expect(sheet).not.toBeNull();
       expect(answerReread).toBeDefined();
       // Before that preview answers, the deleted Threads' rows are gone, the remaining row stays, and nothing can be confirmed.
-      const codes = () => [...sheet!.querySelectorAll(".delete-preview-set > ul > li")].map(li => li.querySelector("code")?.textContent);
+      const codes = () => [...sheet!.querySelectorAll('[data-sheet-part="facts"] code')].map(code => code.textContent);
       expect(codes()).toEqual(["hold"]);
       expect(confirmable()).toBe(false);
       await act(async () => { const answered = answerReread!(); await settle(rig.t, rig.db); await answered; });

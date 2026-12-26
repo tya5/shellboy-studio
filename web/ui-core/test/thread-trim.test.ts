@@ -273,7 +273,7 @@ it.each([true, false])("a closed sheet hands a sent Trim's failure to its owner,
   if (ready.kind !== "ready") throw new Error("no preview");
   const confirming = review.confirm(ready.preview, error => closed.push(error.message));
   await entered.result;
-  expect(review.view.value).toEqual({ kind: "confirming", sent: sentBeforeClose });
+  expect(review.view.value).toEqual({ kind: "confirming", sent: sentBeforeClose, preview: ready.preview });
   review.retire();
   release.settle(undefined);
   await confirming;

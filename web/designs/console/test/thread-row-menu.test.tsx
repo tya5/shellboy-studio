@@ -45,7 +45,7 @@ function expectModalLayerStack() {
 const row = { thread_id: "t1", title: "One", cwd: "/tmp", state: "idle", activity: "idle", updated_at: "now", excerpt: "" } as ThreadSummary;
 const rowMenu = { label: "Thread row menu", entries: [{ key: "archive", label: "Archive", icon: "action.archive" }] satisfies MenuEntry[] };
 function menuModel() {
-  return { t: { value: (key: string) => key }, bandFeedback: signal(new BandFeedback(new ThreadActionScope())), selectedId: { value: undefined }, controls: { value: undefined }, ops: { threadContext: (threadId: string) => ({ owner: { endpoint: "test" }, threadId }), threadArchive: vi.fn(async () => ({ ok: true })), threadUnarchive: vi.fn(async () => ({ ok: true })) } } as unknown as AppModel;
+  return { t: { value: (key: string) => key }, lang: { value: "en" }, bandFeedback: signal(new BandFeedback(new ThreadActionScope())), selectedId: { value: undefined }, controls: { value: undefined }, ops: { threadContext: (threadId: string) => ({ owner: { endpoint: "test" }, threadId }), threadArchive: vi.fn(async () => ({ ok: true })), threadUnarchive: vi.fn(async () => ({ ok: true })) } } as unknown as AppModel;
 }
 function expectVisibleMenu() {
   const popover = document.body.querySelector<HTMLElement>(".popover-panel");
@@ -146,7 +146,7 @@ describe("Thread row menu and delete", () => {
     const invokingControl = document.createElement("button");
     document.body.append(host, invokingControl);
     const actions = new ThreadActions(model.ops, new ThreadActionScope());
-    const target = { threadId: row.thread_id, opener: invokingControl };
+    const target = { threadId: row.thread_id, title: row.title, opener: invokingControl };
     actions.deletion.value = target;
     act(() => render(<ThreadDeleteDialog model={model} actions={actions} target={target} getReturnFocusTarget={() => invokingControl} onClose={onClose} />, host));
     const dialog = host.querySelector<HTMLDialogElement>("dialog[role=alertdialog]")!;

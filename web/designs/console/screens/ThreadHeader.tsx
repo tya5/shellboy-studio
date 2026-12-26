@@ -24,7 +24,7 @@ type HeaderModel = Pick<AppModel, "t" | "selectedRow" | "selectedId" | "controls
 type HeaderActions = Pick<ThreadActions, "run"> & { scope: Pick<ThreadActions["scope"], "key" | "admit"> };
 
 export function ThreadHeader({ model, trimModel, actions, fallback, settings, onSettings, onList, listButtonRef, phonePanelToggle, onDelete, onEditTags, onMove, renameRef }: {
-  renameRef?: Ref<(admit: RenameAdmission) => void>; phonePanelToggle?: ComponentChildren; model: HeaderModel; trimModel?: AppModel; actions: HeaderActions; fallback: () => HTMLElement | null; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string, opener: HTMLElement | null) => void; onEditTags: (id: string, opener: HTMLElement | null) => void; onMove: (id: string, title: string | undefined, parent: string | undefined, opener: HTMLElement | null) => void;
+  renameRef?: Ref<(admit: RenameAdmission) => void>; phonePanelToggle?: ComponentChildren; model: HeaderModel; trimModel?: AppModel; actions: HeaderActions; fallback: () => HTMLElement | null; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string, title: string | undefined, opener: HTMLElement | null) => void; onEditTags: (id: string, opener: HTMLElement | null) => void; onMove: (id: string, title: string | undefined, parent: string | undefined, opener: HTMLElement | null) => void;
 }) {
   const t = model.t.value;
   const selected = model.selectedRow.value;
@@ -69,7 +69,7 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
     ...(settingsEntry ? [settingsEntry] : []),
     ...(row && trimInstance ? [{ key: "trim", modalHandoff: true, icon: "analytics.compaction" as const, label: t("thread.trim"),
       onSelect: (opener: HTMLElement | null) => setTrim({ threadId: row.thread_id, instance: trimInstance, scope: actions.scope.key, opener }) }] : []),
-    ...(row ? threadMenuEntries(model, row, (target, opener) => onDelete(target.thread_id, opener), actions, { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: opener => onEditTags(row.thread_id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => onMove(row.thread_id, row.title, row.parent_thread_id, opener) } : {}) }) : []),
+    ...(row ? threadMenuEntries(model, row, (target, opener) => onDelete(target.thread_id, target.title, opener), actions, { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: opener => onEditTags(row.thread_id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => onMove(row.thread_id, row.title, row.parent_thread_id, opener) } : {}) }) : []),
   ] : [];
   if (phone) entries.push({ key: "settings", icon: "settings.applicationPanel", label: t("settings.open"), onSelect: onSettings });
   return <>
@@ -80,7 +80,7 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
       actions={<Button variant="ghost" icon label={t(settings ? "settings.close" : "settings.open")} aria-expanded={settings} data-settings-toggle onClick={onSettings}><Icon role="settings.applicationPanel" /></Button>}>
       <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={listButtonRef} onClick={onList}><Icon role="nav.openThreadList" /></Button></span>
     </ConversationHeader>
-    {trimOpen && trim && trimModel ? <ThreadTrim model={trimModel} threadId={trim.threadId} instance={trim.instance}
+    {trimOpen && trim && trimModel ? <ThreadTrim model={trimModel} threadId={trim.threadId} threadTitle={title} instance={trim.instance}
       onClose={() => setTrim(undefined)} getReturnFocusTarget={() => visibleFocusTarget(trim.opener) ?? visibleFocusTarget(titleButton.current) ?? fallback()} /> : null}
     <HeaderEditor key={actions.scope.key} handle={editor} cwd={cwd} title={title} model={model} actions={actions} titleButton={titleButton} fallback={fallback} />
   </>;

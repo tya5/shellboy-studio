@@ -271,6 +271,10 @@ describe("routes, prefs, commands, words", () => {
     expect(activityLabel("ja", "recovery")).toBe("復旧待ち");
     expect(activityLabel("en", "new_word")).toBe("new_word");
   });
+  it("a sheet's 元に戻せません is one unbreakable phrase (Studio 640)", () => {
+    // Chrome's auto-phrase breaks after 元に at some widths; the word joiner keeps the phrase on one line.
+    for (const [key, text] of Object.entries(MESSAGES.ja)) if (key.startsWith("sheet.")) expect(text.replaceAll("元に\u2060戻せません", ""), key).not.toContain("戻せません");
+  });
   it("no text glyph marks in the wording", () => {
     for (const lang of LANGS) for (const text of Object.values(MESSAGES[lang])) expect(text).not.toMatch(/[◉⁂↳⋯├└✓✔✗●○■□▶▷]/u);
   });

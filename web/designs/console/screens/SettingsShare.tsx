@@ -3,7 +3,6 @@ import type { ComponentChildren } from "preact";
 import { useSignal } from "@preact/signals";
 import { useContext, useEffect, useRef } from "preact/hooks";
 import { CAPABILITY_CONFIG, formatRoute, type AppModel, type MessageKey } from "../../../ui-core/src";
-import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import type { FeedbackClaim } from "../../../ui-core/src/band-feedback";
 import { exportableSettings, parseSharedSettings, SETTINGS_FILE_LIMIT, type ConfigPreviewValue, type SettingsImportLimit } from "../../../ui-core/src/settings-share";
 import { Button } from "../system/components/Button";
@@ -11,6 +10,8 @@ import { Check } from "../system/components/Check";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
 import { Section } from "../system/section/Section";
+import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
+import { SheetParts } from "../system/components/WorkSheet";
 import type { PropertyRowSpec } from "../system/section/spec";
 
 import { initShare, projectShare, transitionShare, type ShareEvent, type ShareFacts, type ShareIntent, type ShareState } from "./settings-share-state";
@@ -25,15 +26,15 @@ function importLimitMessage(limit: SettingsImportLimit): [MessageKey, Record<str
   }
 }
 
-type ShareProps = { model: AppModel; firstRun?: boolean; settingId?: string };
+type ShareProps = { model: AppModel; firstRun?: boolean; settingId?: string; inSheet?: boolean };
 
 export function SettingsShare(props: ShareProps) {
   const owner = ownerScope(props.model.data);
   return <ShareForm key={scopeKey(owner)} {...props} />;
 }
 
-function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
-  return <SettingsShareBinding firstRun={firstRun} settingId={settingId} t={model.t.value}
+function ShareForm({ model, firstRun = false, settingId, inSheet }: ShareProps) {
+  return <SettingsShareBinding firstRun={firstRun} settingId={settingId} inSheet={inSheet} language={model.lang.value} t={model.t.value}
     facts={() => ({ read: model.config.read.value, connected: model.connection.value === "connected", supported: model.data.capabilities.value.includes(CAPABILITY_CONFIG),
       saving: model.config.fieldSaving.value, saved: model.config.lastSaved.value })}
     applyChanges={(hash, changes) => model.config.applyChanges(hash, changes)} ops={model.ops} claim={() => model.bandFeedback.peek().claim()}
@@ -45,8 +46,8 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
  * `claim` takes the band when Apply or a key is pressed: a failure that arrives once this form is gone (its sheet closed,
  * the page left) goes there in the form's own words (Studio 635); an open form shows it itself, as before.
  */
-export function SettingsShareBinding({ firstRun, settingId, t, facts, applyChanges, ops, claim, onStart, restartControl }: {
-  firstRun: boolean; settingId?: string; t: AppModel["t"]["value"]; facts(): ShareFacts;
+export function SettingsShareBinding({ firstRun, settingId, inSheet, language, t, facts, applyChanges, ops, claim, onStart, restartControl }: {
+  firstRun: boolean; settingId?: string; inSheet?: boolean | undefined; language?: string | undefined; t: AppModel["t"]["value"]; facts(): ShareFacts;
   applyChanges: AppModel["config"]["applyChanges"]; ops: Pick<AppModel["ops"], "credentialsSet">;
   claim(): FeedbackClaim; onStart(): void; restartControl?: ComponentChildren;
 }) {
@@ -104,10 +105,11 @@ export function SettingsShareBinding({ firstRun, settingId, t, facts, applyChang
         () => settle(request, band, { type: "failed", id }));
     }
   }
-  return <SettingsShareView state={state.value} facts={facts()} t={t} firstRun={firstRun} settingId={settingId} restartControl={restartControl} onIntent={onIntent} />;
+  return <SettingsShareView state={state.value} facts={facts()} t={t} firstRun={firstRun} settingId={settingId} inSheet={inSheet} language={language} restartControl={restartControl} onIntent={onIntent} />;
 }
 
-export function SettingsShareView({ state, facts, t, firstRun, settingId, restartControl, onIntent }: {
+export function SettingsShareView({ state, facts, t, firstRun, settingId, inSheet, language = "en", restartControl, onIntent }: {
+  inSheet?: boolean | undefined; language?: string | undefined;
   state: ShareState; facts: ShareFacts; t: AppModel["t"]["value"]; firstRun: boolean; settingId?: string;
   restartControl?: ComponentChildren; onIntent(intent: ShareIntent): void;
 }) {
@@ -130,13 +132,16 @@ export function SettingsShareView({ state, facts, t, firstRun, settingId, restar
   }));
   const previewTitle = file && !hash ? t("share.preview", { name: file.name }) : undefined;
   return <div class="stack" role="region" aria-label={t("share.title")} data-setting-id={settingId}>
-    <h3>{t("share.title")}</h3>
-    {!previewTitle && <p class="muted caption">{t("share.intro")}</p>}
+    {inSheet ? null : <h3>{t("share.title")}</h3>}
+    {!previewTitle && !inSheet && <p class="muted caption">{t("share.intro")}</p>}
     {!firstRun ? <>
-      <div class="band"><div><strong>{t("share.export")}</strong><p class="muted caption">{t("share.portable")}</p></div>
+      {inSheet ? <SheetParts t={t} language={language} title={t("share.title")} effect={previewTitle ? undefined : t("sheet.share.effect")} options={[
+        { family: "list", id: "export", title: t("share.export"), description: t("share.portable"), target: { kind: "none" }, action: { label: t("sheet.trim.exportAction"), run: () => onIntent({ type: "export" }) } },
+        { family: "list", id: "import", title: t("share.importAction"), description: file?.name ?? t("share.noFile"), target: { kind: "none" }, action: { label: file ? t("threadSettings.change") : t("sheet.share.choose"), run: () => onIntent({ type: "toggle" }) } },
+      ]} /> : <>      <div class="band"><div><strong>{t("share.export")}</strong><p class="muted caption">{t("share.portable")}</p></div>
         <Button variant="ghost" reasonSlot {...control(blocked(locked ? ACTION_PENDING : !ready ? !facts.connected ? LOST_CONNECTION : "config.fileUnavailable" : undefined, t), connectionStatus)} onClick={() => onIntent({ type: "export" })}>{t("share.export")}</Button></div>
       <div class="band"><div><strong>{t("share.importAction")}</strong><p class="muted caption">{file?.name ?? t("share.noFile")}</p></div>
-        <Button variant="ghost" aria-expanded={open} state={pending} onClick={() => onIntent({ type: "toggle" })}>{t("threadSettings.change")}</Button></div>
+        <Button variant="ghost" aria-expanded={open} state={pending} onClick={() => onIntent({ type: "toggle" })}>{t("threadSettings.change")}</Button></div></>}
     </> : null}
     {!supported ? <Notice tone="wait">{t("config.readonlyError")}</Notice> : null}
     {error ? <Notice tone="bad">{t(...error)}</Notice> : null}

@@ -57,5 +57,5 @@
 .sheet-step-reference{align-self:flex-start}
 
 .work-sheet:has(> [data-sheet-outcome="result"]) > .work-sheet-body:empty{display:none}
-/* Sentences break at phrase boundaries, as the rows' names do. Build (leader 9f4b0a72): 元に戻せません must never break inside; auto-phrase alone breaks it after 元に at 390. */
+/* Sentences break at phrase boundaries, as the rows' names do. 元に戻せません never breaks inside: auto-phrase alone would break it after 元に, so its words hold a word joiner (U+2060). */
 .sheet-effect{word-break:auto-phrase}

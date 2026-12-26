@@ -7,7 +7,7 @@ import { ShellPriority } from "./ShellPriority";
 import type { ComponentChildren, ComponentProps, Ref } from "preact";
 import type { Lang, Translate } from "../../../ui-core/src/i18n";
 import { BrandLogo } from "../system/components/BrandLogo";
-import { Button } from "../system/components/Button";
+import { Button, IconButton } from "../system/components/Button";
 import { Icon } from "../system/components/Icon";
 import { ThreadGroup } from "../system/components/ThreadGroup";
 import { Tooltip } from "../system/components/Tooltip";
@@ -32,7 +32,7 @@ export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onCl
       <div class="brand">
         <BrandLogo />
         <span class="brand-label">{t("brand")}</span>
-        {narrow ? <Tooltip label={t("threads.close")}><Button variant="ghost" icon buttonRef={closeRef} label={t("threads.close")} onClick={onClose}><Icon role="settings.close" /></Button></Tooltip> : null}
+        {narrow ? <IconButton glyph="settings.close" buttonRef={closeRef} label={t("threads.close")} onClick={onClose} /> : null}
       </div>
     </div>
     <ShellPriority sidebar slots={apps} hidden={appsHidden}>

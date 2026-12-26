@@ -13,7 +13,7 @@ import { Icon } from "../system/components/Icon";
 import { countFromCut, readSubjectState, SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import { sectionRetry } from "./panel-read";
 import { Switch } from "../system/components/Switch";
-import { WorkSheet } from "../system/components/WorkSheet";
+import { SheetParts, WorkSheet } from "../system/components/WorkSheet";
 import "./schedule-detail.css";
 
 
@@ -84,8 +84,8 @@ function useDefinitionPanel({ model, kind, open, observation, readOnly, publicat
   };
   const target = confirm && confirm.threadId === handle?.threadId ? resource?.value?.get(confirm.id) : undefined;
   const reason = confirm ? reasonFor(confirm.id, confirm.threadId) : undefined;
-  const notices: DefinitionNotices = { t, feedback: feedback?.key, confirm: confirm ? {
-    name: target ? nameOf(target) : undefined, reason, close: () => setConfirm(undefined),
+  const notices: DefinitionNotices = { t, language: model.lang.value, feedback: feedback?.key, confirm: confirm ? {
+    name: target ? nameOf(target) : undefined, command: target?.command, next: target?.next ?? undefined, reason, close: () => setConfirm(undefined),
     returnFocus: () => confirm.opener?.isConnected ? confirm.opener : null,
     remove: () => { setConfirm(undefined); void act(confirm.threadId, confirm.id, "remove"); },
   } : undefined };
@@ -112,8 +112,8 @@ function useDefinitionPanel({ model, kind, open, observation, readOnly, publicat
 }
 
 type DefinitionNotices = {
-  t: AppModel["t"]["value"]; feedback?: "activity.actionRefused" | "schedule.unconfirmed" | "schedule.failed";
-  confirm?: { name?: string; reason?: ReturnType<DefinitionPanelModel["definitionActionReason"]> | "activity.actionPending" | "activity.actionRefused"; close(): void; returnFocus(): HTMLElement | null; remove(): void };
+  t: AppModel["t"]["value"]; language: string; feedback?: "activity.actionRefused" | "schedule.unconfirmed" | "schedule.failed";
+  confirm?: { name?: string; command?: string | undefined; next?: string | undefined; reason?: ReturnType<DefinitionPanelModel["definitionActionReason"]> | "activity.actionPending" | "activity.actionRefused"; close(): void; returnFocus(): HTMLElement | null; remove(): void };
 };
 
 /** The last action's refusal line, rendered from useDefinitionPanel's data. */
@@ -122,11 +122,17 @@ function DefinitionFeedback({ notices: { t, feedback } }: { notices: DefinitionN
 }
 
 /** The removal confirmation sheet, rendered from useDefinitionPanel's data. */
-function DefinitionConfirmation({ notices: { t, confirm } }: { notices: DefinitionNotices }) {
+function DefinitionConfirmation({ notices: { t, language, confirm } }: { notices: DefinitionNotices }) {
   const connectionStatus = useContext(ConnectionStatus);
-  return confirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("schedule.confirm")} close={{ label: t("threadSettings.cancel"), focus: "initial" }} getReturnFocusTarget={confirm.returnFocus} onClose={confirm.close}>
-    <p>{confirm.name !== undefined ? t("schedule.removeCopy", { name: confirm.name }) : t("schedule.none")}</p>
-    <Button variant="warn" reasonSlot {...control(blocked(confirm.reason, t), connectionStatus)} onClick={confirm.remove}>{t("schedule.remove")}</Button>
+  // The removal is the footer's delete confirmation; its blocked reason stands at the start of the footer (Studio 640).
+  const removal = control(blocked(confirm?.reason, t), connectionStatus);
+  return confirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("schedule.remove")}
+    close={{ label: t("common.close"), placement: "compact-footer", focus: "initial", cancel: { label: t("threadSettings.cancel") } }}
+    confirmation={{ label: t("schedule.remove"), visible: true, state: removal.state, reason: removal.reason, activate: confirm.remove }}
+    getReturnFocusTarget={confirm.returnFocus} onClose={confirm.close}>
+    <SheetParts t={t} language={language} title={t("schedule.remove")} effect={t("sheet.schedule.effect")}
+      facts={[{ family: "property", id: "name", label: t("sheet.schedule.name"), value: { kind: "scope", name: confirm.name ?? t("schedule.none") } } satisfies PropertyRowSpec, ...(confirm.command ? [{ family: "property", id: "command", label: t("sheet.schedule.command"), value: { kind: "command", command: confirm.command } } satisfies PropertyRowSpec] : []),
+        ...(confirm.next ? [{ family: "property", id: "next", label: t("sheet.schedule.next"), value: { kind: "time", iso: confirm.next } } satisfies PropertyRowSpec] : [])]} />
   </WorkSheet> : null;
 }
 

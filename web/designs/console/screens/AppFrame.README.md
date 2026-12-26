@@ -25,3 +25,5 @@ never inserts a row above accepted groups. The scoped Index cut owns displayed m
 until qualified replacement facts arrive or the scope is retired.
 
 The header opens application Settings; neither the header nor its quick settings popover offers a theme shortcut. Theme selection lives in Settings > Appearance.
+
+The narrow drawer's close is the shared `IconButton` with the `settings.close` icon, the same close icon as every sheet's (#640).

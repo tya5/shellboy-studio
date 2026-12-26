@@ -24,6 +24,9 @@ Leave through the desktop sidebar or the phone bottom navigation. The existing
 Escape shortcut still returns to Conversation; it ignores IME composition and
 already-handled key events. See the [Settings mock](../../../mocks/studio-353/README.md).
 
+The Settings popover's "All settings" is navigation to a route, so it is a plain `.nav-link`
+(accent text, underline on hover), not a framed button (#640, Button README "Do not use for").
+
 ## Conversation Analytics and Settings
 
 The selected Thread's Analytics panel reads ungrouped `usage.get` facts and at most
