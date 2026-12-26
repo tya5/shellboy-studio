@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../../../ui-core/src/refusal-words";
 import { isImeKeydown } from "../../../../../ui-core/src";
 import type { ThreadActions } from "../../../../../ui-core/src/branching";
 import { useMemo, useState } from "preact/hooks";
@@ -33,9 +34,9 @@ export function ThreadTagEditor({ model, actions: org, threadId, opener, fallbac
   const pending = applying ? running(t("activity.actionPending")) : undefined;
   const apply = () => {
     const claim = model.bandFeedback.peek().claim();
-    void org.applyTags(draft.id, error => claim.settle(model.t.peek()(error.kind === "owner" && error.code === "input_limit" ? "org.tag.limit" : "org.tag.failed", { message: error.message })));
+    void org.applyTags(draft.id, error => claim.settle(refusalWords(model.t.peek(), "thread.tag", error, "band")));
   };
-  const refusal = action.kind === "failed" ? t(action.limit ? "org.tag.limit" : "org.tag.failed", { message: action.message })
+  const refusal = action.kind === "failed" ? refusalWords(t, "thread.tag", action.error)
     : action.kind === "missing" ? t("org.tag.missing", { targets: action.targets.join(", ") }) : undefined;
   // The Thread first; the entry and the toggles stay in the body, Apply stands in the footer after Cancel (Studio 660).
   return <WorkSheet t={t} open committedReturn title={t("sheet.title.tags")} close={{ placement: "compact-footer", cancel: { label: t("core.cancel"), state: pending } }}

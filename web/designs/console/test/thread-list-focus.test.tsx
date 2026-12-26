@@ -241,10 +241,10 @@ describe("screen-owned thread-list focus", () => {
         const dialog = await openDelete(rig, rowLinks(rig)[0]!);
         expect(model.ops.threadDeletePreview).toHaveBeenCalledTimes(1);
         expect(dialog.querySelector("[data-sheet-body]")?.textContent).toBe("");
-        const painted = domPublication(slot, () => slot.textContent?.includes("Trim refused after Close") === true);
+        const painted = domPublication(slot, () => slot.textContent?.includes("Work is still in progress.") === true);
         try { await act(async () => { t.ownerError(sent.id, "invalid_state", "Trim refused after Close"); }); await painted.promise; }
         finally { painted.dispose(); }
-        expect(slot.textContent).toContain("Trim refused after Close");
+        expect(slot.textContent).toContain("Work is still in progress.");
       } else {
         await act(async () => { t.drop(); });
         const failure = model.bandFeedback.peek().feedback.peek();
@@ -270,7 +270,7 @@ describe("screen-owned thread-list focus", () => {
       band.claim().settle("Earlier action failed");
       rig.model.ops.threadDeletePreview = vi.fn(async () => ({ ok:false, error:{ message:"Preview refused" } })) as never;
       const dialog = await openDelete(rig, rowLinks(rig)[0]!);
-      expect(dialog.querySelector('[role="alert"]')?.textContent).toBe("Preview refused");
+      expect(dialog.querySelector('[role="alert"]')?.textContent).toBe("Couldn't read this.");
       expect(dialog.textContent).not.toContain("Loading");
       expect(band.feedback.peek()).toBe("Earlier action failed");
     } finally { await unmount(rig); }
@@ -393,7 +393,7 @@ describe("sidebar exact-set delete", () => {
       const slot = rig.host.querySelector("footer.status [data-band-notice]")!;
       expect(slot.textContent).toBe("");
       await act(async () => finishStop());
-      expect(slot.textContent).toContain("late Stop failure");
+      expect(slot.textContent).toContain("Stop the model didn't go through.");
     } finally { await unmount(rig); }
   });
 
@@ -401,7 +401,7 @@ describe("sidebar exact-set delete", () => {
   // only the connection (Studio 653).
   it("shows a sent Delete refusal exactly once at the Thread list's foot after Close", async () => {
     const { rig, open, button } = await setup();
-    const message = "Late selected Delete refusal";
+    const message = "A Run is running or stopping. Delete after it ends.";
     const foot = () => rig.host.querySelector("#thread-sidebar .side-feedback");
     try {
       await open();
@@ -417,7 +417,7 @@ describe("sidebar exact-set delete", () => {
       expect(rig.host.textContent).not.toContain(message);
       const painted = domPublication(rig.host, () => foot()?.textContent?.includes(message) === true);
       try {
-        await act(async () => { rig.t.ownerError(sent.id, "invalid_state", message); });
+        await act(async () => { rig.t.ownerError(sent.id, "invalid_state", "Late selected Delete refusal"); });
         await painted.promise;
       } finally { painted.dispose(); }
       expect([...rig.host.querySelectorAll('[role="alert"]')].filter(node => node.textContent?.includes(message)))
@@ -432,7 +432,7 @@ describe("sidebar exact-set delete", () => {
   // #666: an unconfirmed delete is one record; Core is asked by the delete preview of its IDs when it is reachable again.
   it.each([["kept", false], ["deleted", true]] as const)("asks once on reconnect about an unconfirmed Delete whose Threads Core %s", async (_, applied) => {
     const { rig, open, button } = await setup();
-    const words = rig.model.t.value("refusal.threadDelete.unconfirmed");
+    const words = `${rig.model.t.value("refusal.action.thread.delete")} ${rig.model.t.value("refusal.threadDelete.unconfirmed")}`;
     const foot = () => rig.host.querySelector("#thread-sidebar .side-feedback");
     try {
       await open();
@@ -565,7 +565,7 @@ describe("sidebar exact-set delete", () => {
     try {
       wrongSet();
       await open();
-      expect(sheetText()).toContain("mismatched exact-set deletion preview");
+      expect(sheetText()).toContain("Couldn't read the answer.");
       expect(confirmable()).toBe(false);
       expect(rig.t.calls("thread.delete_set")).toHaveLength(0);
     } finally { await unmount(rig); }

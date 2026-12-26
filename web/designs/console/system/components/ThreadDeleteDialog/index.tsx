@@ -70,7 +70,7 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
         if (!sameSelection() || model.connection.peek() !== "connected") return;
         if (out.ok) { ready.current = out.value; setView({ preview: out.value, ready: true }); }
         else {
-          setError(out.error.message);
+          setError(refusalWords(t, "thread.delete.preview", out.error));
           if (ids.length === 1 && out.error.kind === "owner" && out.error.code === "thread_not_found") onMissing?.(ids[0]!, out.error.message);
         }
       });
@@ -115,7 +115,7 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
       if (out.ok) { onAccepted?.(ids); return; }
       const error = out.error;
       // An unconfirmed delete is not permission to send a second one: its Threads stay locked until Core answers (Studio 666).
-      const message = refusalWords(t, "thread.delete", error);
+      const message = refusalWords(t, "thread.delete", error, alive.current ? undefined : "band");
       if (alive.current) setError(message);
       else report(message);
       if (error.kind === "unconfirmed") actions.deleteOutcome.hold(ids, message);
@@ -163,7 +163,7 @@ function SingleDeleteDialog({ model, actions, target, getReturnFocusTarget, onCl
     void actions.run(ops => ops.threadDeletePreview(ops.threadContext(target.threadId)), outcome => {
       if (closed || actions.deletion.peek() !== target) return;
       if (outcome.ok) setPreview({ target, value: outcome.value });
-      else setRefusal({ target, message: outcome.error.message });
+      else setRefusal({ target, message: refusalWords(t, "thread.delete.preview", outcome.error) });
     });
     return () => { closed = true; };
   }, [target, actions, held]);
@@ -178,7 +178,7 @@ function SingleDeleteDialog({ model, actions, target, getReturnFocusTarget, onCl
       return ops.threadDelete(threadId, marker);
     }, outcome => {
       if (outcome.ok) { actions.deleteOutcome.deleted([threadId]); return; }
-      const message = refusalWords(t, "thread.delete", outcome.error);
+      const message = refusalWords(t, "thread.delete", outcome.error, "band");
       report(message);
       if (outcome.error.kind === "unconfirmed") actions.deleteOutcome.hold([threadId], message);
     });
@@ -187,7 +187,7 @@ function SingleDeleteDialog({ model, actions, target, getReturnFocusTarget, onCl
   const reason = preview?.preview_marker_unavailable_reason;
   return <DeleteSheet model={model} title={t("sheet.title.deleteThread")} actions={actions} getReturnFocusTarget={() => getReturnFocusTarget(target.threadId)} onClose={onClose}
     described={!!preview} confirmation={{ label: t("thread.deleteConfirm"), visible: deletable, activate: confirm }}
-    outcome={refusal?.target === target ? { kind: "refused", message: refusal.message } : preview && !deletable ? { kind: "refused", message: reason ? reason === "input_limit" ? t("thread.blocker.inputLimit") : t("thread.blocker.other", { reason }) : t("thread.deleteBlocked") } : undefined}>
+    outcome={refusal?.target === target ? { kind: "refused", message: refusal.message } : preview && !deletable ? { kind: "refused", message: reason ? reason === "input_limit" ? t("thread.blocker.inputLimit") : t("thread.blocker.other") : t("thread.deleteBlocked") } : undefined}>
     {preview ? <SheetParts t={t} language={model.lang.value} title={t("sheet.title.deleteThread")} effect={t("sheet.delete.single")} effectId="thread-delete-description"
       facts={[
         // The Thread first, by its name and the short ID the product uses elsewhere. A single delete sends descendants: false,

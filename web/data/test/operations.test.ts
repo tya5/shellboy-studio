@@ -101,10 +101,10 @@ describe("Operations", () => {
     const { t, ops } = setup();
     for (const [response, accepted] of [[valid, true], [wrong, false]] as const) {
       const call = t.request("index.shrink", packet => {
-        const args = packet.args as { revert?: boolean; cancel?: boolean };
-        return packet.selected_instance === "i1" && args.revert === (action === "revert") && args.cancel === (action === "cancel");
+        const args = packet.args as { revert?: boolean; cancel?: boolean; requeue?: string };
+        return packet.selected_instance === "i1" && args.revert === (action === "revert") && args.cancel === (action === "cancel") && args.requeue === (action === "revert" ? "paused" : undefined);
       });
-      const result = ops.changeIndexShrink(action, { selectedInstance: "i1", canSend: () => true, onSent() {} });
+      const result = ops.changeIndexShrink(action === "revert" ? { revert: "paused" } : action, { selectedInstance: "i1", canSend: () => true, onSent() {} });
       const request = await call;
       t.ok(request.id, response);
       await expect(result).resolves.toMatchObject(accepted ? { ok: true, value: { kind: action } } : { ok: false, error: { kind: "invalid_response" } });

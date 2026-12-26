@@ -12,7 +12,7 @@ type State = "ready" | "uploading" | "accepted" | "refused" | "unconfirmed" | "n
 type Managed = { id: string };
 // `note` is one area-note line; its crop is an ordinary image attachment.
 // The browser keeps the bytes until the draft leaves: a new Core instance needs them uploaded again.
-interface DraftImage { id: number; file: File; name: string; size: number; kind: "image" | "file"; state: State; reason?: string; managed?: Managed; note?: string }
+interface DraftImage { id: number; file: File; name: string; size: number; kind: "image" | "file"; state: State; reason?: string | OpError; managed?: Managed; note?: string }
 type Step<Payload, Done extends string> = { kind: "none" | "refused" | Done } | { kind: "uncertain"; id: string; payload: Payload };
 export type PathPayload = { thread: string; path: string; kind: "image" | "file" };
 export type DraftMessagePayload = { command: "message.send"; args: MessageSendArgs } | { command: "draft.submit"; thread: string; draft: Record<string, unknown> };
@@ -135,7 +135,7 @@ export class PageDrafts {
     const change = (reduce: (draft: PageDraft) => PageDraft) => { if (this.generation === generation) this.change(target, reduce); };
     const id = draft.id ?? ops.localMutationKey();
     change(prior => ({ ...prior, id, preparingImages: true }));
-    const update = (image: DraftImage, state: State, reason?: string, managed?: Managed) => change(prior => ({ ...prior,
+    const update = (image: DraftImage, state: State, reason?: string | OpError, managed?: Managed) => change(prior => ({ ...prior,
       images: prior.images.map(row => row.id === image.id ? { ...row, state, reason, managed } : row.state === "ready" || row.state === "refused" ? { ...row, state: "notProcessed", reason: undefined } : row),
     }));
     let prepared = false;
@@ -148,10 +148,10 @@ export class PageDrafts {
         const call = (action: Record<string, unknown>) => ops.draftImage(instance, id, action);
         const begin = await call({ type: "begin", encoded_bytes: file.size, ...(image.kind === "file" ? { kind: "file", filename: file.name } : {}) });
         if (!begin.ok || begin.value.type !== "begun" || typeof begin.value.upload_id !== "string") {
-          update(image, "refused", begin.ok ? "Core did not confirm an upload ID" : begin.error.message); break;
+          update(image, "refused", begin.ok ? "Core did not confirm an upload ID" : begin.error); break;
         }
         const upload_id = begin.value.upload_id;
-        let issue: string | undefined;
+        let issue: string | OpError | undefined;
         for (let offset = 0; offset < file.size;) {
           if (!current()) { issue = "Attachment transfer stopped after leaving the conversation"; break; }
           try {
@@ -162,13 +162,13 @@ export class PageDrafts {
             const append = await call({ type: "append", upload_id, offset, base64: btoa(binary) });
             offset += bytes.length;
             if (!append.ok || append.value.type !== "appended" || append.value.received_bytes !== offset) {
-              issue = append.ok ? "Core did not confirm the attachment chunk" : append.error.message; break;
+              issue = append.ok ? "Core did not confirm the attachment chunk" : append.error; break;
             }
           } catch { issue = "Could not read the selected attachment"; break; }
         }
         if (issue || !current()) { update(image, "refused", issue ?? "Attachment transfer stopped after leaving the conversation"); break; }
         const commit = await call({ type: "commit", upload_id });
-        if (!commit.ok) { update(image, draftOutcomeUncertain(commit.error) ? "unconfirmed" : "refused", commit.error.message); break; }
+        if (!commit.ok) { update(image, draftOutcomeUncertain(commit.error) ? "unconfirmed" : "refused", commit.error); break; }
         const managed = commit.value.attachment as (Partial<Managed> & { kind?: unknown }) | undefined;
         if (commit.value.type !== "committed" || typeof managed?.id !== "string" || (managed.kind ?? "image") !== image.kind) {
           update(image, "unconfirmed", "Core did not confirm the committed attachment"); break;

@@ -271,7 +271,7 @@ describe("on-the-spot config settings", () => {
     void model.config.saveField(["default_model"], "model-b", "text");
     await settle(t, db);
     expect(model.config.pendingField.peek()).toBeUndefined();
-    expect(model.config.fieldError.peek()?.reason).toBe("Core file changed");
+    expect(model.config.fieldError.peek()?.reason).toBe("This doesn't match the current state. Check what is shown.");
     expect(t.calls("config.get")).toHaveLength(reads);
     expect(t.calls("config.set")).toHaveLength(1);
   });
@@ -287,7 +287,7 @@ describe("on-the-spot config settings", () => {
     await settle(t, db);
     expect(t.calls("config.get")).toHaveLength(reads);
     expect(editor.pendingField.peek()).toBeUndefined();
-    expect(editor.fieldError.peek()).toEqual({ field: "default_model", reason: "blocked by Core policy" });
+    expect(editor.fieldError.peek()).toEqual({ field: "default_model", reason: "Change the setting didn't go through." });
     expect(model.config.read.value.value?.file.values?.default_model).toBe("model-a");
   });
 });

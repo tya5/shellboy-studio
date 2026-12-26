@@ -127,7 +127,7 @@ export class Branches {
   private admittedEntry = false;
   private routeNode: string | undefined;
   readonly rewind: Signal<RewindState> = signal({ kind: "idle" });
-  readonly actionError: Signal<string | undefined> = signal(undefined);
+  readonly actionError: Signal<{ operation: "thread.fork" | "thread.rewind" | "draft.submit"; error: OpError } | undefined> = signal(undefined);
   private readonly requests: RetainedMap<string, string>;
   private readonly requestPins = new Map<string, () => void>();
 
@@ -161,7 +161,6 @@ export class Branches {
   private readonly recoveryRevision = signal(0);
   private readonly attempts = new Map<string, BranchAttempt>();
   private previewCancel = new Cancel();
-  private refusal(message: string): void { this.actionError.value = message; }
   private projectionEpoch = 0;
   private ownerGeneration = 0;
   private readonly observedOwner = signal<string | undefined>(undefined);
@@ -926,7 +925,7 @@ export class Branches {
       if (attempt.kind === "fork") this.fork.value = { kind: "failed", error };
       else if (attempt.facts) this.rewind.value = { kind: "failed", error, target: attempt.target, facts: attempt.facts };
     }
-    if (this.visible(token)) this.actionError.value = error.message;
+    if (this.visible(token)) this.actionError.value = { operation: followUp ? "draft.submit" : attempt.kind === "fork" ? "thread.fork" : "thread.rewind", error };
   }
 }
 export type MoveState =
@@ -935,9 +934,9 @@ export type MoveState =
   | { kind: "preview"; threadId: string; parent: string }
   | { kind: "moving"; threadId: string; parent: string }
   | { kind: "moved"; threadId: string; parent: string }
-  | { kind: "refused"; threadId: string; parent: string; message: string };
+  | { kind: "refused"; threadId: string; parent: string; error: OpError };
 
-export type TagAction = { kind: "idle" } | { kind: "running" } | { kind: "missing"; targets: readonly string[] } | { kind: "failed"; limit: boolean; message: string };
+export type TagAction = { kind: "idle" } | { kind: "running" } | { kind: "missing"; targets: readonly string[] } | { kind: "failed"; error: OpError };
 
 export interface TagDraft {
   id: number;
@@ -949,7 +948,7 @@ export interface TagDraft {
 }
 
 type SelectedThread = { title: string; archived: boolean };
-type SelectionArchive = { kind: "pending" } | { kind: "error"; message: string } | { kind: "result"; verb: "archive" | "unarchive"; result: { archived?: string[]; unarchived?: string[]; already?: string[]; not_found?: string[] } };
+type SelectionArchive = { kind: "pending" } | { kind: "error"; error: OpError; verb: "archive" | "unarchive" } | { kind: "result"; verb: "archive" | "unarchive"; result: { archived?: string[]; unarchived?: string[]; already?: string[]; not_found?: string[] } };
 type SelectionState = {
   session?: object;
   /** The open review's identity; closing and reopening the review makes a new one (Studio 640). */
@@ -1137,7 +1136,7 @@ export class ThreadActions {
     }, out => {
       const state = this.selection.peek();
       if (state.archive !== attempt) return;
-      if (!out.ok) { this.selectionState.value = { ...state, archive: { kind: "error", message: out.error.message } }; return; }
+      if (!out.ok) { this.selectionState.value = { ...state, archive: { kind: "error", error: out.error, verb } }; return; }
       const confirmed = (verb === "archive" ? out.value.archived : out.value.unarchived) ?? [];
       const selected = subtractSubmitted(state.selected, start.selected, confirmed.filter(id => ids.includes(id)));
       this.selectionState.value = { ...state, selected, archive: { kind: "result", verb, result: out.value } };
@@ -1168,7 +1167,7 @@ export class ThreadActions {
         return;
       }
       if (!out.ok) {
-        this.move.value = { kind: "refused", threadId: m.threadId, parent: m.parent, message: out.error.message };
+        this.move.value = { kind: "refused", threadId: m.threadId, parent: m.parent, error: out.error };
         return;
       }
       this.move.value = { kind: "moved", threadId: m.threadId, parent: m.parent };
@@ -1237,7 +1236,7 @@ export class ThreadActions {
       if (!out.ok && !(current.id === draft.id && current.open)) closed(out.error);
       if (current.id !== draft.id) return;
       if (!out.ok) {
-        this.tagDraft.value = { ...current, action: { kind: "failed", limit: out.error.kind === "owner" && out.error.code === "input_limit", message: out.error.message } };
+        this.tagDraft.value = { ...current, action: { kind: "failed", error: out.error } };
       } else {
         const missing = out.value.not_found;
         this.tagDraft.value = { ...current, add: [], remove: new Set(),

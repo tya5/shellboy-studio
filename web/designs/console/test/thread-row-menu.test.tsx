@@ -98,7 +98,7 @@ describe("Thread row menu and delete", () => {
       return model.bandFeedback.peek().feedback.value;
     };
     expect(await retry(async () => ({ ok: true, value: { thread_id: "t1" } }))).toBe("action.retryNoRun");
-    expect(await retry(async () => ({ ok: false, error: { kind: "owner", message: "thread not found" } }))).toBe("thread not found");
+    expect(await retry(async () => ({ ok: false, error: { kind: "owner", code: "thread_not_found", message: "thread not found" } }))).toBe("refusal.action.run.retry refusal.code.thread_not_found");
   });
   it("never sends Retry after the agent's refusal (#566)", async () => {
     const refusal = JSON.stringify({ message: "The agent refused to continue the Turn.", details: { agent_failure_reason: { agent_stopped: { stop_reason: "refusal" } } } });

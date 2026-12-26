@@ -77,9 +77,9 @@ it("replaces each connection's rows as it answers and shows the accepted ones at
   expect(rows()).toEqual(["second / new", "third / t"]);
   await answers.get("third")!({ refused: "Third unavailable" });
   expect(rows()).toEqual(["second / new", "third / t"]);
-  expect(host.textContent).toContain("Third unavailable");
+  expect(host.textContent).not.toContain("Third unavailable");
   // The failure is one row of its own connection, before the rows it keeps (#589).
-  expect(host.querySelector('[role="group"][aria-label="third"] .notice')?.textContent).toBe("third: Third unavailable");
+  expect(host.querySelector('[role="group"][aria-label="third"] .notice')?.textContent).toBe("third: Couldn't get the models from this connection. Check the connection.");
   click(button(host, "second / new"));
   expect(select).toHaveBeenCalledExactlyOnceWith({ connection: "second", model: "new" });
 }));
@@ -193,7 +193,7 @@ const work: WorkItem[] = [{ kind: "run", id: "run-1", thread_id: "a", thread_tit
 const coreFacts: CoreSettingsFacts = { owner: scopeOf(catalogOwner), instance: "core", managed: true, starting: false, canStart: false, canStop: true,
   shown: { instance_id: "core", managed: { ready_at_ms: null, restarted_after: null } }, work: { instance: "core", rows: work, complete: true }, proof: true, failed: false };
 const stopped: LauncherState = { phase: "stopped", instance_id: null, ready_at_ms: null, automatic_restart_available: true, restarted_after: null, failure: null };
-const tuiRefusal: Outcome<true> = { ok: false, error: { kind: "owner", code: "invalid_state", message: "shutdown is only available for serve owners" } };
+const tuiRefusal: Outcome<true> = { ok: false, error: { kind: "owner", code: "invalid_state", message: "shutdown is only available for serve owners", details: { reason: "not_a_serve_owner" } } };
 
 it("qualifies Restart against instance and work coverage and ignores a shutdown failure from a replaced owner", () => {
   const review = transitionCoreSettings({ sequence: 0 }, coreFacts, { type: "restart" });
@@ -258,11 +258,11 @@ it("stops the exact external owner and displays its typed refusal", () => mount(
   expect(button(host, t("core.stop")).getAttribute("aria-disabled")).toBe("true");
   expect(launcherAction).not.toHaveBeenCalled();
   await act(async () => { answer(tuiRefusal); });
-  expect(host.textContent).toContain("shutdown is only available for serve owners");
+  expect(host.textContent).toContain("This Core can't be stopped from here.");
   expect(button(host, t("core.stop"))).toBeUndefined();
   draw(null);
   draw(<CoreSettings model={model} />);
-  expect(host.textContent).toContain("shutdown is only available for serve owners");
+  expect(host.textContent).toContain("This Core can't be stopped from here.");
   expect(button(host, t("core.stop"))).toBeUndefined();
 }));
 

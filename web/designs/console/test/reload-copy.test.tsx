@@ -136,7 +136,7 @@ it("settles a restored unresolved send in its own Notice without taking the empt
   });
   expect(second.box().value).toBe("");
   const notice = second.host.querySelector('[data-send-state="refused"] .notice')!;
-  expect(notice?.textContent).toContain("Restored receipt refused");
+  expect(notice?.textContent).toContain("This wasn't done.");
   for (const key of ["composer.retry", "composer.editSend", "composer.discard"] as const)
     expect([...notice.querySelectorAll("button")].map(b => b.textContent?.trim())).toContain(second.model.t.value(key));
   expect(sends(second)).toHaveLength(0);
@@ -179,7 +179,7 @@ it("shows a refused send again as the page showed it: Not sent beside a newer dr
   const second = await reload(first, storage);
   await act(async () => { await settle(second.t, second.db); });
   expect(second.box().value).toBe("Newer B");
-  expect(second.shown().text).toContain("Core is busy");
+  expect(second.shown().text).toContain("Send didn't go through.");
   // Its retry takes a new ID, as before the reload.
   const refusedId = second.model.ownSendIn("lead")!.operationId;
   const retried = second.t.request("message.send", () => true);
@@ -199,7 +199,7 @@ it("shows a refused send again as the page showed it: Not sent beside a newer dr
   const fourth = await reload(third, storage2);
   await act(async () => { await settle(fourth.t, fourth.db); });
   expect(fourth.box().value).toBe("Refused into an empty composer");
-  expect(fourth.shown().text).toContain("Core is busy");
+  expect(fourth.shown().text).toContain("Send didn't go through.");
 });
 
 it("keeps only the text of a send with an image, as a draft without attachments, and creates or sends nothing", async () => {

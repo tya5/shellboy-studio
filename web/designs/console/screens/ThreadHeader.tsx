@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { SavedSettingsAction } from "../../../data/src";
 import { useThreadSettingsEntry } from "./thread-settings-destination";
 import { visibleFocusTarget } from "../system/focus";
@@ -117,10 +118,10 @@ function HeaderEditor({ handle, cwd, title, model, actions, titleButton, fallbac
       return ops.threadSetTitle(attempt.threadId, title, undefined, receipt && { canSend: receipt.isCurrent, onSent() {} });
     }, result => {
       if (shown.current === attempt) {
-        const next = result.ok ? undefined : { ...attempt, busy: false, error: result.error.message };
+        const next = result.ok ? undefined : { ...attempt, busy: false, error: refusalWords(model.t.peek(), "thread.rename", result.error) };
         shown.current = next;
         setDraft(next);
-      } else if (!result.ok) claim.settle(model.t.peek()("action.failed", { action: model.t.peek()("header.rename"), message: result.error.message }));
+      } else if (!result.ok) claim.settle(refusalWords(model.t.peek(), "thread.rename", result.error, "band"));
     });
   };
   const opener = edit?.opener;

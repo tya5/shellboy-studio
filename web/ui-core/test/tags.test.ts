@@ -35,7 +35,7 @@ describe("single-Thread tag editing", () => {
     await Promise.resolve();
     t.ownerError(t.calls("thread.tag").at(-1)!.id, "conflict", "tag refused");
     await tagging;
-    expect(actions.tagDraft.peek().action).toMatchObject({ kind: "failed", message: "tag refused" });
+    expect(actions.tagDraft.peek().action).toMatchObject({ kind: "failed", error: { kind: "owner", code: "conflict", message: "tag refused" } });
     actions.pickParent("lead", "Lead", undefined);
     actions.previewMove(actions.move.peek() as Extract<typeof actions.move.value, { kind: "picking" }>, "other");
     const moving = actions.confirmMove(actions.move.peek(), error => closed.push(`move: ${error.message}`));

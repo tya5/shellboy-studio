@@ -44,8 +44,8 @@ it("requires an admitted kind for catalog, typed, and effort writes", () => {
   const save = picker(listed, { type: "write", scope, demand: httpDemand, permitted: true, choice: catalog });
   expect(save.write).toMatchObject({ thread: "lead", changes: model });
   expect(picker(save.state, { type: "write", scope, demand: httpDemand, permitted: true, choice: catalog }).write).toBeUndefined();
-  const refusal = picker(save.state, { type: "written", scope, receipt: save.write!.receipt, error: { kind: "owner", message: "Rejected" } }).state;
-  expect(refusal.view).toMatchObject({ connections: [{ connection: "provider", state: "listed", models: ["listed"] }], error: { kind: "owner", message: "Rejected" } });
+  const refusal = picker(save.state, { type: "written", scope, receipt: save.write!.receipt, error: { kind: "owner", error: { kind: "owner", code: "fixture", message: "Rejected" } } }).state;
+  expect(refusal.view).toMatchObject({ connections: [{ connection: "provider", state: "listed", models: ["listed"] }], error: { kind: "owner", error: { kind: "owner", code: "fixture", message: "Rejected" } } });
   const again = picker(refusal, { type: "list", scope, demand: httpDemand }).state;
   const failed = picker(again, { type: "listed", demand: httpDemand, receipt, scope, outcome: { error: "provider: unavailable" } }).state;
   expect(failed.view.connections).toMatchObject([{ state: "failed", error: "provider: unavailable" }]);
@@ -99,7 +99,7 @@ it("keeps a later catalog and picker session safe from late results and owner AB
   const retired = picker(save.state, { type: "scope", scope: other }).state;
   expect(picker(retired, { type: "write", scope, demand: httpDemand, permitted: true, choice: catalog }).write).toBeUndefined();
   const reopened = picker(retired, { type: "open", scope }).state;
-  expect(picker(reopened, { type: "written", scope, receipt: save.write!.receipt, error: { kind: "owner", message: "old refusal" } }).state.view).toEqual(reopened.view);
+  expect(picker(reopened, { type: "written", scope, receipt: save.write!.receipt, error: { kind: "owner", error: { kind: "owner", code: "fixture", message: "old refusal" } } }).state.view).toEqual(reopened.view);
 });
 
 it("keeps independent pairing hosts and rejects stale results for the same host", () => {

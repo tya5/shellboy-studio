@@ -1,7 +1,7 @@
 import { coreWorkKey } from "../../../data/src/store";
 import type { OwnerScope } from "../../../ui-core/src/owner-connection";
 import type { RunningCore } from "../../../data/src/store-session";
-import type { Outcome, WorkItem } from "../../../data/src";
+import type { OpError, Outcome, WorkItem } from "../../../data/src";
 import { LOST_CONNECTION } from "../system/connection-status";
 
 export type Snapshot = { instance: string; rows: readonly WorkItem[]; complete: boolean };
@@ -10,8 +10,8 @@ type Command = { action: "start" } | { action: "restart" | "stop"; instance?: st
 type Request = { id: number; command: Command; owner: OwnerScope };
 export type CoreSettingsState = {
   sequence: number; restartStamp?: string; request?: Request; shutdown?: Request;
-  feedback?: { message: string; instance: string } | { key: "core.notSent" };
-  refusal?: { instance: string; message: string };
+  feedback?: { error: OpError; instance: string } | { key: "core.notSent" };
+  refusal?: { instance: string; error: OpError };
 };
 export type CoreSettingsFacts = {
   owner: OwnerScope; instance?: string; managed: boolean; starting: boolean; canStart: boolean; canStop: boolean;
@@ -61,9 +61,10 @@ export function transitionCoreSettings(previous: CoreSettingsState, facts: CoreS
       const next = { ...state, shutdown: undefined };
       if (event.result.ok) return next;
       const { error } = event.result;
-      if (error.kind === "owner" && error.code === "invalid_state" && error.message === "shutdown is only available for serve owners")
-        return { ...next, refusal: { instance: event.request.command.instance, message: `invalid_state: ${error.message}` } };
-      return { ...next, feedback: { instance: event.request.command.instance, message: error.message } };
+      if (error.kind === "owner" && error.code === "invalid_state" && error.details && typeof error.details === "object"
+        && "reason" in error.details && error.details.reason === "not_a_serve_owner")
+        return { ...next, refusal: { instance: event.request.command.instance, error } };
+      return { ...next, feedback: { instance: event.request.command.instance, error } };
     }
   }
 }

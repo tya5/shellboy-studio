@@ -499,7 +499,7 @@ it("keeps Index Confirm across a held read and equal publication but retires it 
   expect(host.querySelector("[data-panel-row-id=older][data-row-selected=true]")).not.toBeNull();
   show({ ...listing(), error: { kind: "invalid_response", message: "unreadable" } });
   expect(named(host, t("studioStorage.delete"))).toBeUndefined();
-  expect(host.textContent).toContain("unreadable");
+  expect(host.textContent).toContain("Couldn't read the answer.");
   show(listing());
   expect(named(host, t("studioStorage.delete"))).toBeUndefined();
   act(() => named(host, t("storage.sheet.remove", { name: "older" }))!.click());
@@ -593,7 +593,7 @@ it.each(["running", "shrink", "conversion ended", "paused", "auto history"])("ch
    if (running) {
     publish(5, false, { shrink: undefined });
     const refusal = "The conversion already finished";
-    await observe(() => t.ownerError(dispatch.id, "invalid_state", refusal), () => host.querySelector('[data-sheet-outcome="refused"]')?.textContent?.includes(refusal) === true);
+    await observe(() => t.ownerError(dispatch.id, "invalid_state", refusal), () => host.querySelector('[data-sheet-outcome="refused"]')?.textContent?.includes("This can't be done right now.") === true);
     expect(host.querySelector('[data-panel-row-id="index"]')?.textContent).not.toContain(refusal);
     expect(named(host, label)).toBeUndefined();
    }
@@ -663,7 +663,7 @@ it("shows Index Reading, offers catalogue Retry on refusal and never previews an
   expect(host.textContent).toContain(t("common.loading"));
   expect(session.state.peek().review).toBeUndefined();
   draw({ ...reading, loading: false, error: { kind: "invalid_response", message: "catalogue refused" } });
-  expect(host.textContent).toContain("catalogue refused");
+  expect(host.textContent).toContain("Couldn't read the answer.");
   act(() => named(host, t("action.retry"))!.click());
   expect(retry).toHaveBeenCalledOnce();
   expect(session.state.peek().review).toBeUndefined();

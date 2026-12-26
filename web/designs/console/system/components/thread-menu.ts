@@ -1,5 +1,6 @@
+import { refusalWords } from "../../../../ui-core/src/refusal-words";
 import type { ThreadActions } from "../../../../ui-core/src/branching";
-import type { Operations } from "../../../../data/src";
+import type { OpError, Operations } from "../../../../data/src";
 import { SIDEBAR_PIN_TAG } from "../../../../ui-core/src/sidebar";
 import type { ThreadSummary } from "../../../../data/src";
 import { recoveryFacts, isRefusal, threadControls, type AppModel } from "../../../../ui-core/src";
@@ -15,27 +16,26 @@ export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "co
   const archived = row.archived_at !== undefined;
   const controls = (model.selectedId.value === row.thread_id ? model.controls.value : undefined) ?? threadControls({ threadId: row.thread_id, summary: row, ownerId: undefined });
   const refused = "reason" in controls.retry && controls.retry.reason === "recovery.continue";
-  type Result = { ok: boolean; error?: { message: string } };
+  type Result = { ok: boolean; error?: OpError };
   // A success publishes nothing: the row, list or status shows the result (Studio 552).
-  const feedback = (action: string, result: Result) => result.ok ? undefined : result.error?.message ?? model.t.value("action.failed", { action });
-  const report = (action: string, work: (ops: Operations) => Promise<Result>) => {
+  const feedback = (action: Parameters<typeof refusalWords>[1], result: Result) => result.ok ? undefined : refusalWords(model.t.value, action, result.error ?? { kind: "bridge", code: "unavailable", message: "" }, "band");
+  const report = (action: Parameters<typeof refusalWords>[1], work: (ops: Operations) => Promise<Result>) => {
     const publish = model.bandFeedback.peek().claim().settle;
     return actions.run(work, result => publish(feedback(action, result)));
   };
   const runAction = (verb: "stop" | "retry") => {
-    const action = model.t.value(verb === "stop" ? "action.stop" : "action.retry");
+    const action = verb === "stop" ? "run.stop" : "run.retry";
     const publish = model.bandFeedback.peek().claim().settle;
     void actions.run(ops => ops.threadGet(ops.threadContext(row.thread_id)), details => {
       if (verb === "retry" && details.ok && isRefusal(recoveryFacts(details.value))) {
-        publish(feedback(action, { ok: false, error: { message: model.t.value("recovery.agentFailure.refused") } }));
+        publish(model.t.value("recovery.agentFailure.refused"));
         return;
       }
       // The Run read at press, through the same projection as the selected Thread's controls (Studio 558 #5).
       const run = details.ok ? threadControls({ threadId: row.thread_id, summary: row, detail: details.value, ownerId: undefined }).stopRun : undefined;
       const id = run && "runId" in run ? run.runId : undefined;
       if (!id) {
-        const result = verb === "retry" && !details.ok ? details : { ok: false, error: { message: model.t.value(verb === "stop" ? "action.stopRefused" : "action.retryNoRun") } };
-        publish(feedback(action, result));
+        publish(!details.ok ? feedback(action, details) : model.t.value(verb === "stop" ? "action.stopRefused" : "action.retryNoRun"));
         return;
       }
       void actions.run(ops => verb === "stop" ? ops.runStop(id) : ops.runRetry(id), result => publish(feedback(action, result)));
@@ -48,13 +48,17 @@ export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "co
   return [
     ...(opts?.onMove ? [{ key: "move", modalHandoff: true, icon: "thread.move" as const, label: model.t.value("org.move"), establish: establish(opts.onMove) }] : []),
     ...(opts?.onEditTags ? [
-      { key: "pin", icon: "thread.pinned" as const, label: pinLabel, onSelect: () => void report(pinLabel, async ops => {
+      { key: "pin", icon: "thread.pinned" as const, label: pinLabel, onSelect: () => void report(pinned ? "thread.unpin" : "thread.pin", async ops => {
         const result = await ops.threadTag({ thread_ids: [row.thread_id], ...(pinned ? { remove: [SIDEBAR_PIN_TAG] } : { add: [SIDEBAR_PIN_TAG] }) });
         return result.ok && result.value.not_found.includes(row.thread_id) ? { ok: false } : result;
       }) },
       { key: "edit-tags", modalHandoff: true, icon: "action.editTags" as const, label: model.t.value("sidebar.editTags"), establish: establish(opts.onEditTags) },
     ] : []),
-    { key: "archive", icon: archived ? "action.unarchive" : "action.archive", label: archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), onSelect: () => void report(archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), ops => archived ? ops.threadUnarchive([row.thread_id], { descendants: true }) : ops.threadArchive([row.thread_id], { descendants: true })) },
+    { key: "archive", icon: archived ? "action.unarchive" : "action.archive", label: archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), onSelect: () => {
+      const publish = model.bandFeedback.peek().claim().settle;
+      return actions.run(ops => archived ? ops.threadUnarchive([row.thread_id], { descendants: true }) : ops.threadArchive([row.thread_id], { descendants: true }),
+        result => publish(result.ok ? undefined : refusalWords(model.t.value, archived ? "thread.unarchive" : "thread.archive", result.error, "band")));
+    } },
     { key: "stop", icon: "action.stop", label: model.t.value("action.stop"), disabled: "reason" in controls.stopRun, onSelect: () => runAction("stop") },
     { key: "retry", icon: "action.retry", label: model.t.value("action.retry"), disabled: "reason" in controls.retry,
       ...(refused ? { disabledReason: model.t.value("recovery.continue") } : {}), onSelect: () => runAction("retry") },

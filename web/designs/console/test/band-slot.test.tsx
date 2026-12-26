@@ -226,12 +226,12 @@ describe('errors persist without a timer', () => {
     let outcome: { ok: boolean; error?: { kind: string; code: string; message: string } } = { ok: false, error: { kind: 'owner', code: 'not_found', message: 'no such thread' } };
     f.model.ops.threadArchive = vi.fn(async () => outcome) as never;
     await step(() => void f.model.archive('lead'));
-    expect(slot()[0]!.textContent).toContain('no such thread');
+    expect(slot()[0]!.textContent).toContain("This couldn't be found.");
     vi.useFakeTimers();
     vi.advanceTimersByTime(24 * 60 * 60 * 1000);
     vi.useRealTimers();
     await step(() => {});
-    expect(slot()[0]!.textContent).toContain('no such thread');
+    expect(slot()[0]!.textContent).toContain("This couldn't be found.");
     outcome = { ok: true };
     await step(() => void f.model.archive('lead'));
     expect(f.model.bandFeedback.value.feedback.value).toBeUndefined();

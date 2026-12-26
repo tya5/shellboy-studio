@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { batch, useSignal } from "@preact/signals";
 import type { Ref } from "preact";
 import { useContext, useEffect, useRef } from "preact/hooks";
@@ -111,7 +112,7 @@ export function CoreSettingsView({ view, heading, opener, returnRestartFocus, on
   const { state, facts, t, lang, pending, dataDir } = view;
   const { shown, lifecycle, label, stageLabel, allowed, desktop, read, canStart, showStop, showRestart } = facts;
   const { restartStamp } = state;
-  const feedback = state.feedback && ("key" in state.feedback ? t(state.feedback.key) : state.feedback.instance === shown?.instance_id ? state.feedback.message : undefined);
+  const feedback = state.feedback && ("key" in state.feedback ? t(state.feedback.key) : state.feedback.instance === shown?.instance_id ? refusalWords(t, "owner.shutdown", state.feedback.error) : undefined);
   const work = coreWorkView(read);
   const workState = coreWorkState(facts, state);
   const { refused } = workState;
@@ -148,7 +149,7 @@ export function CoreSettingsView({ view, heading, opener, returnRestartFocus, on
     <PageHeader title={t("set.section.core")} description={t("set.sub.core")} />
     <Section t={t} language={lang} subject="core-status" spec={{ title: label, headingRef: heading, state: SUBJECT_READY, rows: properties, actions }} />
       {lifecycle?.failure ? <Notice tone="bad">{lifecycle.failure.kind === "protocol_mismatch" ? protocolRefusalText(lifecycle.failure.message, t) : lifecycle.failure.message}</Notice> : restartedAfter ? <Notice tone="wait">{t("core.restarted", { reason: restartedAfter })}</Notice> : null}
-      {refused ? <Notice tone="wait" title={t("core.refused")}>{refused.message}</Notice> : null}
+      {refused ? <Notice tone="wait" title={t("core.refused")}>{refusalWords(t, "owner.shutdown", refused.error)}</Notice> : null}
       {feedback ? <Notice tone="bad">{feedback}</Notice> : null}
       {manual && command ? <Section t={t} language={lang} subject="core-manual" spec={{ title: t("core.manualStart"), state: SUBJECT_READY, view: { kind: "copyable-command", command } }} /> : null}
     {pending.length > 0 && <>

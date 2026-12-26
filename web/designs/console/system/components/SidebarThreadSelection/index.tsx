@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../../../ui-core/src/refusal-words";
 import type { ThreadActions } from "../../../../../ui-core/src/branching";
 import { returnFocusAfterCommit, visibleFocusTarget } from "../../focus";
 import { useId, useMemo, useRef } from "preact/hooks";
@@ -51,7 +52,7 @@ export function SidebarSelectionBar({ selection }: Props) {
   if (!session) return null;
   const archiveRunning = archive?.kind === "pending";
   const archiveResult = archive?.kind === "result" ? archive : undefined;
-  const archiveError = archive?.kind === "error" ? archive.message : undefined;
+  const archiveError = archive?.kind === "error" ? refusalWords(t, archive.verb === "archive" ? "thread.archive" : "thread.unarchive", archive.error) : undefined;
   const archivedIds = [...selected].filter(([, item]) => item.archived).map(([id]) => id);
   const activeIds = [...selected].filter(([, item]) => !item.archived).map(([id]) => id);
   return <>
@@ -63,7 +64,7 @@ export function SidebarSelectionBar({ selection }: Props) {
     <IconButton glyph="settings.close" label={t("common.close")} onClick={event => { if (actions.closeSelection(session)) returnFocusAfterCommit(() => visibleFocusTarget(startControl.current?.querySelector("button")) ?? getHeading(), event.currentTarget); }} />
     </SelectionBar>
     {atLimit ? <p class="muted caption" id={limitDescription}>{t("org.selectionLimit", { n: DELETE_SET_LIMIT })}</p> : null}
-    {archiveError ? <Notice tone="bad">{t("org.failed", { message: archiveError })}</Notice> : null}
+    {archiveError ? <Notice tone="bad">{archiveError}</Notice> : null}
     {archiveResult ? <Notice>{t(archiveResult.verb === "archive" ? "org.archivedResult" : "org.unarchivedResult", { n: (archiveResult.verb === "archive" ? archiveResult.result.archived : archiveResult.result.unarchived)?.length ?? 0, already: archiveResult.result.already?.length ?? 0 })}{archiveResult.result.not_found?.length ? ` ${t("org.notFound", { n: archiveResult.result.not_found.length })}` : ""}</Notice> : null}
   </>;
 }

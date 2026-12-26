@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { EnrolledRoute } from "../../../ui-core/src/route";
 import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { followVisibleViewport } from "../system/visible-viewport";
@@ -400,7 +401,7 @@ function OwnSendNotice({ model, record }: { model: AppModel; record: import("../
   const t = model.t.value;
   const refused = record.state === "refused";
   const detailId = useId();
-  const details = refused && record.failure ? sendFailureDetails(t, record.failure) : undefined;
+  const details = refused && record.failure ? sendFailureDetails(t, record.failure, true) : undefined;
   const retry = model.canResend(record);
   const unavailable = { kind: "unavailable" } as const;
   return <Notice tone={refused ? "bad" : "wait"} actions={<NoticeActions>
@@ -881,7 +882,7 @@ function useAttachmentRemoval(model: AppModel, live: boolean) {
 function AttachmentRemovalOverlay({ model, live, refusal, thread, instance, target, pending, description, committedRemoval, attachmentHeading, cancel, remove }: ReturnType<typeof useAttachmentRemoval>["overlay"]) {
   const t = model.t.value;
   return <>
-      {live && refusal && refusal.thread === thread && refusal.instance === instance && <Notice tone="bad"><OwnerDiagnostic t={t} message={refusal.error.message}
+      {live && refusal && refusal.thread === thread && refusal.instance === instance && <Notice tone="bad">{refusalWords(t, "draft.submit", refusal.error)} <OwnerDiagnostic t={t} message={refusal.error.message}
         code={"code" in refusal.error ? refusal.error.code : undefined} hint={refusal.error.kind === "owner" ? refusal.error.hint : undefined} /></Notice>}
       {target && <WorkSheet t={t} open committedReturn role="alertdialog" title={t("attachment.removeNamed", { name: target.name })}
         dismissOnOutside={false} describedBy={description}

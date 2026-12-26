@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { PropertyRowSpec } from "../system/section/spec";
 import { AgentCommandEditor, AgentConnectionCheck, agentLaunchExplanation, type AgentConnectionCheckState } from "./AgentConnectionSettings";
 import type { ComponentChildren } from "preact";
@@ -99,7 +100,7 @@ export function receiptLabel(model: AppModel, { outcome, receipt }: SettledRecei
     case "written": return t("config.writtenNotVerified");
     case "notSent": return t("config.notSent");
     case "unconfirmed": return t("config.sentUnconfirmed");
-    case "rejected": return receipt.error?.message ?? t("config.action.failed");
+    case "rejected": return receipt.error ? refusalWords(t, "config.set", receipt.error) : t("config.action.failed");
     case "confirmed": return t(receipt.intent.kind === "clear" ? "config.action.cleared" : "config.saved");
   }
 }

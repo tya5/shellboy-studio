@@ -86,7 +86,7 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
         if (call.command !== "thread.set") return answer(call);
         const args = call.args as { thread_id: string; parent_thread_id: string };
         return args.parent_thread_id === "child"
-          ? { ok: false, code: "invalid_argument", message: "That move would create a cycle" }
+          ? { ok: false, code: "invalid_state", message: "That move would create a cycle" }
           : { ok: true, result: { ...db.details[args.thread_id], parent_thread_id: args.parent_thread_id } };
       };
     },
@@ -146,7 +146,7 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
     button("Move", el.querySelector("dialog[data-picker-sheet][open]")!);
     await act(async () => settle(t, db));
     expect(moves().at(-1)).toEqual({ thread_id: "lead", parent_thread_id: "child" });
-    expect(alerts()?.querySelector('[role="alert"]')?.textContent).toContain("That move would create a cycle");
+    expect(alerts()?.querySelector('[role="alert"]')?.textContent).toContain("A thread can't be moved under itself or its own threads.");
     expect(link("lead")?.getAttribute("aria-level")).toBe("2");
     // A refused move has no action left, so no footer: the heading icon closes it (Studio 640).
     button("Close", alerts());
@@ -2256,13 +2256,13 @@ describe("Settings controls previously colocated with Threads", () => {
     const url = () => el.querySelector<HTMLInputElement>('[data-setting-id="connections.proxy.base_url"] input')!;
     await commit(url(), "https://refused.invalid");
     expect(url().value).toBe("https://refused.invalid");
-    expect(text(el)).toContain("Refused by Core");
+    expect(text(el)).toContain("Change the setting didn't go through.");
     act(() => model.applyRoute({ view: "settings", section: "general" }));
     await act(async () => { await settle(t, db); });
     const effort = () => el.querySelector<HTMLInputElement>('[data-setting-id="default-effort"] input')!;
     await commit(effort(), "custom-refused");
     expect(effort().value).toBe("custom-original");
-    expect(text(el)).toContain("Refused by Core");
+    expect(text(el)).toContain("Change the setting didn't go through.");
     expect(t.calls("config.set")).toHaveLength(2);
   });
 
