@@ -196,7 +196,7 @@ export function StorageCollectionReviewView({ port, publication, category, local
       ...(managed ? [sheetFact("total", t("storage.sheet.total"), sheetSize(facts?.managedFileBytes))] : []),
       sheetFact("reclaim", t("storage.sheet.reclaim"), managed ? { kind: "unknown-until-run" } : sheetSize(facts?.reclaimableBytes, facts?.reclaimableIsLowerBound)),
       ...(attempt ? [sheetFact("pending", t("storage.sheet.state"), sheetText(t(ACTION_PENDING)))] : []),
-      ...(!request && !attempt && !outcome && !accepted ? [sheetFact("status", t("storage.sheet.state"), sheetText(publication.error?.message ?? t(!publication.value && available ? "common.loading" : "config.cardUnavailable")))] : []),
+      ...(!request && !attempt && !outcome && !accepted ? [sheetFact("status", t("storage.sheet.state"), sheetText(publication.error ? refusalWords(t, "read", publication.error) : t(!publication.value && available ? "common.loading" : "config.cardUnavailable")))] : []),
     ]}
       effect={request ? t(managed ? "storage.sheet.managedEffect" : "storage.sheet.rawEffect") : undefined} />
   </WorkSheet>;

@@ -1,4 +1,4 @@
-import { refusalWords, type RefusalOperation } from "./refusal-words";
+import { refusalDiagnostic, refusalWords, type RefusalOperation } from "./refusal-words";
 import type { PendingHoldCut } from "../../data/src/pending-hold";
 import { HISTORY_IMAGE_CAPABILITY } from "../../data/src/history-image";
 import type { EnrolledAnswers } from "../../data/src/enrolled-answers";
@@ -182,7 +182,6 @@ function latestAssistant(rows: readonly import("../../data/src").HistoryItem[]) 
   return assistantsByRows.get(rows);
 }
 
-export const errorMessage = (e: OpError): string => e.message;
 
 
 type RetainedReceivedAsk = { fact: ReceivedAsk; exact?: boolean };
@@ -388,7 +387,7 @@ export class AppModel {
   private readonly reloadCopy: CopyMirror | undefined;
   /** The receipt question in flight per connection and operation. */
   private readonly receiptQuestions = new Map<string, Promise<boolean>>();
-  readonly threadOpenError = computed(() => this.selection.value.error);
+  readonly threadOpenError = computed(() => { const error = this.selection.value.error; return error && refusalWords(this.t.value, "read", error); });
   readonly storageConsult: AppRequests;
   private readonly appRequests: AppRequests;
   readonly appRequestState: AppRequests["view"];
@@ -564,11 +563,11 @@ export class AppModel {
         untracked(() => void this.config.configChanged());
       }
     }));
-    this.setup = new ConnectionSetup(this.ops);
-    this.embedding = new EmbeddingSetup(this.ops, this.setup);
+    this.setup = new ConnectionSetup(this.ops, () => this.t.peek());
+    this.embedding = new EmbeddingSetup(this.ops, this.setup, () => this.t.peek());
     this.ownSendHolds = new RetainedMap(this.source.retainedBudget);
     this.receivedAsks = new RetainedMap(this.source.retainedBudget, undefined, true);
-    this.apps = new AppsModel(this.ops, this.source);
+    this.apps = new AppsModel(this.ops, this.source, () => this.t.peek());
 
     this.sidebarRow = projectThread;
     this.pendingCount = computed(() => countFromCut({ loaded: this.pending.loaded?.value, complete: this.pending.complete?.value }, this.pending.items.value.length));
@@ -866,7 +865,7 @@ export class AppModel {
             let outcome: TrimAskSettlement | undefined;
             if (exact && this.trimAsk.peek() === exact) {
               if (!out.ok) outcome = { kind: "failed", error: out.error };
-              else if (!fact) outcome = { kind: "failed", error: { kind: "invalid_response", message: "Core returned no matching Ask receipt" } };
+              else if (!fact) outcome = { kind: "failed", error: { kind: "invalid_response", diagnosticText: "Core returned no matching Ask receipt" } };
               else if (fact.reply_state === "ignored" || fact.reply_state === "cancelled") outcome = { kind: "closed" };
               else if (fact.reply_state === "replied") {
                 const body = await this.ops.askReplyBody(handle.context, fact.reply_node_id, instance, cancel);
@@ -1370,7 +1369,7 @@ export class AppModel {
         const out = await this.ops.historyGet(handle.context, { node_id: nodeId, ...(cursor !== undefined && { cursor }) }, { cancel: token.cancel });
         if (token.cancel.cancelled || !current() || !qualified() || tokens.get(cacheKey) !== token) return;
         if (!out.ok) {
-          if (out.error.kind !== "cancelled") set({ text: cursor === undefined ? undefined : text, loading: false, error: errorMessage(out.error), continuation: cursor });
+          if (out.error.kind !== "cancelled") set({ text: cursor === undefined ? undefined : text, loading: false, error: refusalWords(this.t.peek(), "read", out.error), continuation: cursor });
           return;
         }
         if (out.value.node_id !== nodeId) {
@@ -1746,7 +1745,7 @@ export class AppModel {
         // attachment that still waits for its message, so the step is refused and the next Send takes a new ID (#613).
         if (!draftOutcomeUncertain(attached.error) || draftStepExpired(attached.error)) this.pageDrafts.settleAttachment(draftTarget, pathAttachment.key, step.id, "refused");
         this.pageDrafts.finishImages(draftTarget);
-        this.returnSend(record, { message: errorMessage(attached.error) });
+        this.returnSend(record, { message: refusalWords(this.t.peek(), "attachment.add", attached.error) });
         return false;
       }
       this.pageDrafts.settleAttachment(draftTarget, pathAttachment.key, step.id, "confirmed");
@@ -1767,7 +1766,7 @@ export class AppModel {
     const out: Outcome<MessageAccepted> = payload.command === "draft.submit" && withImages
       ? await this.ops.submitAttachmentDraft(payload.thread, instance, payload.draft, dispatchCurrent, operationId)
       : payload.command === "message.send" ? await this.ops.messageSend(payload.args, operationId, selected)
-      : { ok: false, error: { kind: "not_applied", message: "Image draft is no longer available" } };
+      : { ok: false, error: { kind: "not_applied", diagnosticText: "Image draft is no longer available" } };
     if (!live()) return false;
     if (out.ok) {
       this.publishOwnSend(record, out.value, out.ownerOperationId);
@@ -1784,7 +1783,7 @@ export class AppModel {
       if (now.state === "connected" && now.info.instance_id !== instance) void this.checkSendReceipt(unconfirmed);
       return false;
     }
-    this.refuseSend(record, { message: refusalWords(this.t.peek(), "draft.submit", out.error), diagnostic: { message: out.error.message, ...(out.error.kind === "owner" ? { code: out.error.code, hint: out.error.hint } : out.error.kind === "bridge" ? { code: out.error.code } : {}), operationId: out.ownerOperationId }, ...(out.error.kind === "owner" && needsConnectionSetup(out.error.code, out.error.details) ? { configuration: true } : {}) });
+    this.refuseSend(record, { message: refusalWords(this.t.peek(), "draft.submit", out.error), diagnostic: refusalDiagnostic(out.error, out.ownerOperationId), ...(out.error.kind === "owner" && needsConnectionSetup(out.error.code, out.error.details) ? { configuration: true } : {}) });
     return false;
   }
 
@@ -1901,7 +1900,7 @@ export class AppModel {
     const key = pressFailureKey(cancel ? "withdraw" : "answer", error);
     if (error.kind === "unconfirmed" || error.kind === "invalid_response") return { disposition: "unconfirmed", error: { key } };
     const pointer = cancel ? undefined : answerErrorPointer(error);
-    return { disposition: "failed", error: { key }, ...pointer && { field: { pointer, message: errorMessage(error) } } };
+    return { disposition: "failed", error: { key }, ...pointer && { field: { pointer, message: refusalWords(this.t.peek(), cancel ? "message.cancel" : "message.reply", error) } } };
   }
 
   private async submitReply(id: string, text: ReplyInput): Promise<PanelFailure | undefined> {

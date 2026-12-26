@@ -201,7 +201,7 @@ describe("Desktop navigation", () => {
       expect(exit?.args).toBeUndefined();
       expect(quitButton(el)!.disabled).toBe(true);
       await act(async () => { t.push({ t: "result", id: exit!.id, error: { code: "not_allowed", message: "Quitting Studio requires the desktop launcher" } }); });
-      expect(el.textContent).toContain("Quitting Studio requires the desktop launcher");
+      expect(el.textContent).toContain("Couldn't quit Studio.");
       expect(quitButton(el)!.disabled).toBe(false);
       expect(t.isOpen).toBe(true);
       act(() => quitButton(el)!.click());
@@ -1829,7 +1829,7 @@ describe("Analytics", () => {
     await act(async () => {
       await settle(t, db);
     });
-    expect(text(el)).toContain("Reading stopped");
+    expect(text(el)).toContain("What was read can no longer be used. Read it again.");
     expect(el.querySelectorAll("figure.chart-figure path.chart-fill").length).toBeGreaterThan(0);
   });
   it("says Not read until something has been read", async () => {
@@ -2462,7 +2462,7 @@ describe("Apps", () => {
     const choice = dialog?.querySelector("select");
     expect(choice?.value).toBe("retired");
     expect(choice?.getAttribute("aria-invalid")).toBe("true");
-    expect(dialog?.textContent).toContain("That choice is no longer offered");
+    expect(dialog?.textContent).toContain("Couldn't open the app.");
     expect(model.apps.tabs.value).toHaveLength(0);
     model.dispose();
   });

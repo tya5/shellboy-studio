@@ -18,7 +18,7 @@ it("decides from the accepted schedule while a held list reads, and refuses only
   expect(held.state.definitions.schedule).toMatchObject({ loading: true });
   expect(transitionDefinitionAction(facts(held.state), "lead", row, "disable")).toEqual({ ...before, state: facts(held.state) });
 
-  const failed = settleDefinition(held.state, held.receipt, scope, { ok: false, error: { kind: "connection_lost", message: "lost" } })!.state;
+  const failed = settleDefinition(held.state, held.receipt, scope, { ok: false, error: { kind: "connection_lost", diagnosticText: "lost" } })!.state;
   const refused = transitionDefinitionAction(facts(failed), "lead", row, "disable");
   expect(refused).toMatchObject({ reason: "activity.actionRefused" });
   expect(refused).not.toHaveProperty("command");

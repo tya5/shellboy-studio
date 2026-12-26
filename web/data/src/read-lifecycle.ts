@@ -384,7 +384,7 @@ export class ReadLifecycle<C> {
       case "start": {
         const { demand } = effect;
         void demand.work.request.execute(demand.work.cancel, demand.work.cut, demand.work.replanning).then(result => this.dispatch({ type: "reply", demand, result }), err => {
-          this.dispatch({ type: "reply", demand, result: { kind: "failed", error: { kind: "invalid_response", message: String(err) } } });
+          this.dispatch({ type: "reply", demand, result: { kind: "failed", error: { kind: "invalid_response", diagnosticText: String(err) } } });
         });
         break;
       }

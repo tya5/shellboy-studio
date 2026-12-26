@@ -16,7 +16,7 @@ export function OwnerDiagnostic({ t, code, message, hint, operationId }: {
 export function ReadDiagnostic({ t, error, ownerOperationId, log }: { t: Translate; error: OpError; ownerOperationId?: string; log?: boolean }) {
   const code = error.kind === "owner" || error.kind === "bridge" ? error.code : undefined;
   const hint = error.kind === "owner" ? error.hint : undefined;
-  const message = t("common.readError", { message: error.message });
+  const message = error.diagnosticText;
   if (log) return <div data-owner-diagnostic=""><LogBlock text={[
     code ? `${t("diagnostic.code")} ${code}` : undefined,
     message,

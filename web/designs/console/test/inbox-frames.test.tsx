@@ -23,7 +23,7 @@ const empty: InboxViewState = {
 };
 /** The You facts over one accepted cut: the count is the cut's (model.pendingCount), exact only when the cut is complete. */
 const humanPage = (items: InboxViewState["human"]["items"], complete = true) => ({ ...empty.human, items, count: { count: items.length, exact: complete } });
-const error = { kind: "owner", code: "synthetic", message: "Synthetic error" } as const;
+const error = { kind: "owner", code: "synthetic", diagnosticText: "Synthetic error" } as const;
 let host: HTMLElement | undefined;
 const draw = (view: InboxViewState, onIntent = vi.fn()) => {
   host ??= document.body.appendChild(document.createElement("div"));
@@ -40,7 +40,7 @@ it("does not confirm empty during unresolved or failed startup, and keeps publis
   expect(button(root, t("inbox.more"))).toBeDefined();
   draw({ ...empty, human: { ...empty.human, loaded: false, error, count: undefined } });
   expect(root.querySelector(".empty-state-root")).toBeNull();
-  expect(root.querySelector(".qlist [role=alert]")?.textContent).toContain(error.message);
+  expect(root.querySelector(".qlist [role=alert]")?.textContent).toContain(t("refusal.read"));
   draw({ ...empty, human: { ...empty.human, error } });
   expect(root.querySelector(".empty-state-root")).not.toBeNull();
   expect(root.querySelector(".qlist [role=alert]")?.textContent).toContain(t("section.namedStale", { subject: t("inbox.readQuestions") }));
@@ -126,7 +126,7 @@ it.each([["sending", { sending: "answer" as const }, false], ["waiting for the r
     act(() => action.click());
   }
   expect(onIntent).not.toHaveBeenCalled();
-  const failed = { kind: "unconfirmed", message: "Synthetic unknown outcome" } as const;
+  const failed = { kind: "unconfirmed", diagnosticText: "Synthetic unknown outcome" } as const;
   draw({ ...view, actions: new Map([[question.id, { failure: { action: "answer" as const, error: failed } }]]) }, onIntent);
   expect(root.querySelector("textarea")).toBe(box);
   expect(box.value).toBe("kept draft");
@@ -139,19 +139,19 @@ it.each([["sending", { sending: "answer" as const }, false], ["waiting for the r
 // question open, Core holds no reply for it: one sentence, whatever the failure was, never Core's or the link's words.
 // Only a too long answer is said, because the person can act on it.
 it.each([
-  ["answer", { kind: "unconfirmed", message: "connection lost after sending; the mutation may have been applied" }, "inbox.answerNotAccepted"],
-  ["answer", { kind: "owner", code: "invalid_state", message: "Core is shutting down" }, "inbox.answerNotAccepted"],
-  ["decline", { kind: "owner", code: "busy", message: "capacity" }, "inbox.answerNotAccepted"],
-  ["answer", { kind: "owner", code: "input_limit", message: "reply text exceeds the limit" }, "inbox.answerTooLong"],
-  ["withdraw", { kind: "unconfirmed", message: "connection lost after sending; the mutation may have been applied" }, "inbox.withdrawNotAccepted"],
-  ["withdraw", { kind: "invalid_response", message: "already_admitted" }, "inbox.withdrawNotAccepted"],
+  ["answer", { kind: "unconfirmed", diagnosticText: "connection lost after sending; the mutation may have been applied" }, "inbox.answerNotAccepted"],
+  ["answer", { kind: "owner", code: "invalid_state", diagnosticText: "Core is shutting down" }, "inbox.answerNotAccepted"],
+  ["decline", { kind: "owner", code: "busy", diagnosticText: "capacity" }, "inbox.answerNotAccepted"],
+  ["answer", { kind: "owner", code: "input_limit", diagnosticText: "reply text exceeds the limit" }, "inbox.answerTooLong"],
+  ["withdraw", { kind: "unconfirmed", diagnosticText: "connection lost after sending; the mutation may have been applied" }, "inbox.withdrawNotAccepted"],
+  ["withdraw", { kind: "invalid_response", diagnosticText: "already_admitted" }, "inbox.withdrawNotAccepted"],
 ] as const)("says nothing during the wait after a failed %s, then only what is known (%j)", (action, error, key) => {
   const view = { ...empty, human: humanPage([question]), local: visible({}, question.id), editDraft: () => true, drafts: new Map([[question.id, { text: "kept draft" }]]) };
   const root = draw({ ...view, actions: new Map([[question.id, { waiting: true as const, failure: { action, error } }]]) }, vi.fn());
   expect(root.querySelector('.q [role="alert"]')).toBeNull();
   draw({ ...view, actions: new Map([[question.id, { failure: { action, error } }]]) }, vi.fn());
   expect(root.querySelector('.q [role="alert"]')?.textContent).toBe(t(key));
-  expect(root.textContent).not.toContain(error.message);
+  expect(root.textContent).not.toContain(error.diagnosticText);
 });
 
 // Studio issue 602, decision 8028744707 point 4: a waiting question whose deciding read is not running gives the true

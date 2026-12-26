@@ -547,7 +547,7 @@ describe("Branches screen", () => {
       await act(async () => t.push({ t: "changed", thread_ids: ["rel"], list: false, config_changed: false }));
       await flush();
       expect(pressured).toBe(true);
-      expect(model.branches.state.value.error?.message).toContain("Branch graph");
+      expect(model.branches.state.value.error?.diagnosticText).toContain("Branch graph");
       expect(text(row("rel|tip"))).toBe(prior);
       expect(row("rel|n|r9")).toBe(oldCoordinate);
       expect(row("rel|n|replacement-coordinate")).toBeNull();

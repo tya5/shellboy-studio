@@ -77,6 +77,7 @@ export function captureDecode<T>(raw: unknown, decode: (owned: unknown, visits: 
     const capture = createInputCapture();
     return { ok: true, value: decode(capture(raw), capture.visits ?? 0) };
   } catch (error) {
-    return { ok: false, error: { kind: "invalid_response", message: error instanceof InputCaptureError ? error.reason : "invalid-input" } };
+    const reason = error instanceof InputCaptureError ? error.reason : "invalid-input";
+    return { ok: false, error: { kind: "invalid_response", diagnosticText: reason, reason } };
   }
 }

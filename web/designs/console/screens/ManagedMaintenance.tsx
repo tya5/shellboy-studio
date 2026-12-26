@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { StorageFacts } from "../../../ui-core/src/resources";
 import type { LauncherState } from "../../../data/src/protocol";
 
@@ -110,7 +111,7 @@ export function useManagedMaintenanceReview({ t, facts, current: read, action, l
       storageStep(t, "vacuum", t("storage.sheet.shrinkStep"), location.command("storage vacuum")), storageStep(t, "verify", t("storage.sheet.verifyStep"))]
     : [storageStep(t, "logs", t("storage.sheet.logsStep"), location.command("storage clear --logs"))];
   return { rowStatus, sheet: { t, opening, label, outcome, confirming, canStart, run, start: () => { if (isCurrent()) start(); },
-    language, vacuum, managedView, amount, location, waiting, available, managed, readError: storage.error?.message,
+    language, vacuum, managedView, amount, location, waiting, available, managed, readError: storage.error && refusalWords(t, "read", storage.error),
     startupDiagnostic: lifecycle?.startup_diagnostic, steps } };
 }
 

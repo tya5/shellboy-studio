@@ -329,7 +329,7 @@ describe("the flow", () => {
     const s = m.model.setup;
     s.choose("local");
     await run(m, s.runTest());
-    expect(s.test.value).toEqual({ kind: "error", message: "try later" });
+    expect(s.test.value).toEqual({ kind: "error", message: "Couldn't read this." });
   });
 
   it("Local sends nothing until the address is confirmed, probes no port and needs no key", async () => {
@@ -386,7 +386,7 @@ describe("the flow", () => {
     await run(m, s.runTest());
     s.setModel("m");
     await run(m, s.save());
-    expect(s.saveState.value).toMatchObject({ kind: "failed", message: "disk is read-only" });
+    expect(s.saveState.value).toMatchObject({ kind: "failed", message: "Change the setting didn't go through." });
     await run(m, s.save());
     expect(s.saveState.value.kind).toBe("saved");
     expect(m.t.calls("credentials.set")).toHaveLength(1);

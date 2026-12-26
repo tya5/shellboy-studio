@@ -53,7 +53,7 @@ it.each(['toggle', 'edit', 'remove'] as const)('sends the accepted registration 
     expect(call.args).toMatchObject({ id: 'policy', owner: 'user', registration_id: 'R1' });
     m.core(call);
     await flush();
-    expect(host.textContent).toContain(conflict);
+    expect(host.textContent).toContain(tr("refusal.code.operation_conflict"));
     expect(row().textContent).toBe(before);
     expect(row().querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true');
   } finally { m.dispose(); }

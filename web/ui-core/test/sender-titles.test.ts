@@ -89,7 +89,7 @@ describe('bounded current sender title resolution',()=>{
   });
   it('retains ID fallback after a failed read and does not retry automatically',async ()=>{
     const r=rig();r.resolver.update('owner/view',['one']);await flush();
-    r.calls[0]!.resolve({ok:false,error:{kind:'owner',code:'unsupported',message:'synthetic'}});
+    r.calls[0]!.resolve({ok:false,error:{kind:'owner',code:'unsupported',diagnosticText:'synthetic'}});
     await flush();for(let n=0;n<20;n++)r.resolver.update('owner/view',['one']);await flush();
     expect(r.calls).toHaveLength(1);expect(r.resolver.values.value.get('one')).toEqual({state:'unresolved'});
   });

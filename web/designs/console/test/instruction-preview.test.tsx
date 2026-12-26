@@ -17,7 +17,7 @@ const hash = 'a'.repeat(64);
 const cursor = { offset: 5, hash };
 const first = { text: '# \u00e9\n', offset: 0, bytes: 10, hash, next: cursor };
 const last = { text: 'fresh', offset: 5, bytes: 10, hash };
-const refusal = { kind: 'owner', code: 'operation_conflict', message: 'Instruction layer content changed; restart at the first page' } as const;
+const refusal = { kind: 'owner', code: 'operation_conflict', diagnosticText: 'Instruction layer content changed; restart at the first page' } as const;
 const open = (state = closedInstructionPreview) => step(state, { type: 'open', target });
 function demand(state: InstructionPreviewState): InstructionRead {
   if (state.kind !== 'loading') throw new Error('expected a pending instruction page');
@@ -115,7 +115,7 @@ it('binds the saved path to exact pages, renders complete content or refusal, an
     expect(continuation.token().cancelled).toBe(false);
     expect(dialog()?.querySelector('.message-markdown')).toBeNull();
     await continuation.reply({ ok: false, error: refusal });
-    expect(dialog()?.querySelector('[role=alert]')?.textContent).toBe(refusal.message);
+    expect(dialog()?.querySelector('[role=alert]')?.textContent).toBe(t("refusal.code.operation_conflict"));
     expect(dialog()?.querySelector('.message-markdown')).toBeNull();
     close();
     expect(dialog()).toBeNull();

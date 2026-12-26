@@ -152,7 +152,7 @@ it("names the sidebar's first Thread in the order the bands are shown, and only 
   const data = (pins: ListedMember[] | "pending" | "failed", list: Band, archive: Band = { members: [], complete: true }) => {
     const rows = Array.isArray(pins) ? pins : [];
     return { pinnedMembership: signal(rows), pinnedThreadIds: signal(rows.map(row => row.thread_id)), pinSetAccepted: signal(Array.isArray(pins)),
-      pinnedError: signal(pins === "failed" ? { kind: "owner", code: "io_failed", message: "" } : undefined),
+      pinnedError: signal(pins === "failed" ? { kind: "owner", code: "io_failed", diagnosticText: "" } : undefined),
       listMembership: signal(list), archiveMembership: signal(archive) } as unknown as Parameters<typeof firstSidebarThread>[0];
   };
   const member = (id: string, extra: Record<string, unknown> = {}) => listedMember(summary(id, extra));
@@ -396,7 +396,7 @@ it.each([false, true])("numbers a read Retry, retained children, and any More in
   const child = summary("child", { parent_thread_id: "parent" });
   const page: ChildPageState = { parent: fixtureThread("parent"), rows: [child], items: ["child"], loaded: true,
     loading: false, loadingMore: false, stale: true, partial, nextCursor: partial ? "next" : undefined,
-    action: partial ? "more" : undefined, error: { kind: "owner", code: "io_failed", message: "Refused" } };
+    action: partial ? "more" : undefined, error: { kind: "owner", code: "io_failed", diagnosticText: "Refused" } };
   const tree = sidebarTree({ pages: new Map([[childPageKey("parent", "exclude"), page]]), awaiting: [], ancestry: [],
     pinSet: true, pins: [], pinIds: [], listed: [parent], archived: [], flat: false, visible: true,
     closed: [], open: [JSON.stringify(["all", "parent"])], allMore: false, archiveMore: false });

@@ -40,7 +40,7 @@ describe("PageRun continuation", () => {
         expect(before.complete).toBe(true);
         const reread = pages.refresh();
         expect(pages.state.value).toMatchObject({ items: rows, header: rows.length, complete: true, loading: true });
-        pending.shift()!({ ok: false, error: { kind: "owner", code: "busy", message: "busy" } });
+        pending.shift()!({ ok: false, error: { kind: "owner", code: "busy", diagnosticText: "busy" } });
         await reread;
         expect(pages.state.value).toMatchObject({ items: rows, header: rows.length, complete: true, error: { code: "busy" } });
         void pages.refresh();
@@ -118,7 +118,7 @@ describe("PageRun continuation", () => {
       expect(read?.cursor).toBe(cursor);
       return read!.finish;
     };
-    const transport = { kind: "connection_lost", message: "Connection lost" } satisfies OpError;
+    const transport = { kind: "connection_lost", diagnosticText: "Connection lost" } satisfies OpError;
     try {
       take()({ ok: true, value: { page: { items: [1], next_cursor: "retained" } } });
       await flush();

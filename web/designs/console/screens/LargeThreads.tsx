@@ -21,7 +21,7 @@ import { ownerInfo, peekOwnerInfo } from "../../../ui-core/src/owner-connection"
 
 export function LargeThreads({ model, onBack }: { model: AppModel; onBack(): void }) {
   // One review for the page's life: its kept list outlives a loss and a new instance (Studio #670).
-  const [review] = useState(() => new LargeThreadReview(model.data, model.ops));
+  const [review] = useState(() => new LargeThreadReview(model.data, model.ops, () => model.t.peek()));
   useLayoutEffect(() => () => review.retire(), [review]);
   const [focusReturn] = useState(createCommittedFocusReturn);
   // The store retires the scope with its owner: a review of the current owner's rows needs the current one.

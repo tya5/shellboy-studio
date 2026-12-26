@@ -65,7 +65,7 @@ it.each(["answered", "failed"] as const)("qualifies the exact marker after a del
   await review.confirm(before, unexpectedClosed);
   expect(commits).toHaveLength(0);
   observed!(kind === "answered" ? { kind, text: "response", partial: true }
-    : { kind, error: { kind: "invalid_response", message: "fixture refusal" } });
+    : { kind, error: { kind: "invalid_response", diagnosticText: "fixture refusal" } });
   expect(review.askView.value?.kind).toBe(kind);
   const fresh = cut("fresh");
   next = Promise.resolve({ ok: true, source: trimSource, value: fresh });
@@ -83,7 +83,7 @@ it("rejects a stale or substituted Docs destination before Ask reaches Core", as
   const moved = { ...source, path: "/project/other" };
   let published: readonly GuideSource[] | undefined = undefined;
   const qualified = () => writableGuideDestination(published, identity) !== undefined;
-  const error = { kind: "cancelled", message: "Destination changed" } as const;
+  const error = { kind: "cancelled", diagnosticText: "Destination changed" } as const;
   const entered = deferred<Parameters<Operations["askThread"]>[2]>();
   const proceed = deferred<void>();
   let requests = 0;
@@ -176,7 +176,7 @@ it.each([true, false])("settles a sent Trim after a same-instance epoch roll (ac
   const preview = cut("reviewed");
   const receipt = deferred<Outcome<{ gcJobId: string }>>();
   const sent = deferred<void>();
-  const failure = { kind: "invalid_response", message: "fixture refusal" } as const;
+  const failure = { kind: "invalid_response", diagnosticText: "fixture refusal" } as const;
   const review = new ThreadTrimReview({
     async previewThreadTrim() { return { ok: true, source: trimSource, value: preview }; },
     async askThread() { throw new Error("Unexpected Ask"); },
@@ -221,7 +221,7 @@ it("retires an unsent Trim on epoch roll without overwriting the fresh review", 
       entered.settle(undefined);
       await release.result;
       if (!dispatch.canSend()) {
-        return { ok: false, error: { kind: "cancelled", message: "fixture pre-send cancellation" } };
+        return { ok: false, error: { kind: "cancelled", diagnosticText: "fixture pre-send cancellation" } };
       }
       sends.push(cut);
       dispatch.onSent();
@@ -251,7 +251,7 @@ it("retires an unsent Trim on epoch roll without overwriting the fresh review", 
 it.each([true, false])("a closed sheet hands a sent Trim's failure to its owner, and never sends an unsent one (Studio 635): sent %s", async sentBeforeClose => {
   const release = deferred<void>();
   const entered = deferred<void>();
-  const failure = { kind: "owner", code: "conflict", message: "fixture prune refusal" } as const;
+  const failure = { kind: "owner", code: "conflict", diagnosticText: "fixture prune refusal" } as const;
   const sends: string[] = [];
   const closed: string[] = [];
   const review = new ThreadTrimReview({
@@ -262,7 +262,7 @@ it.each([true, false])("a closed sheet hands a sent Trim's failure to its owner,
       entered.settle(undefined);
       await release.result;
       if (!sentBeforeClose) {
-        if (!dispatch.canSend()) return { ok: false, error: { kind: "cancelled", message: "fixture pre-send cancellation" } };
+        if (!dispatch.canSend()) return { ok: false, error: { kind: "cancelled", diagnosticText: "fixture pre-send cancellation" } };
         sends.push(preview.marker);
       }
       return { ok: false, error: failure };
@@ -271,7 +271,7 @@ it.each([true, false])("a closed sheet hands a sent Trim's failure to its owner,
   await review.preview();
   const ready = review.view.value;
   if (ready.kind !== "ready") throw new Error("no preview");
-  const confirming = review.confirm(ready.preview, error => closed.push(error.message));
+  const confirming = review.confirm(ready.preview, error => closed.push(error.diagnosticText));
   await entered.result;
   expect(review.view.value).toEqual({ kind: "confirming", sent: sentBeforeClose, preview: ready.preview });
   review.retire();

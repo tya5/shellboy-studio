@@ -60,7 +60,7 @@ describe("Operations", () => {
     expect(call.selected_instance).toBe("i1");
     expect(call.args).toEqual({ thread_ids: ["one"] });
     t.ownerError(call.id, code, "Fixture refusal");
-    await expect(pending).resolves.toMatchObject({ ok: false, error: { kind: "owner", code, message: "Fixture refusal" } });
+    await expect(pending).resolves.toMatchObject({ ok: false, error: { kind: "owner", code, diagnosticText: "Fixture refusal" } });
   });
 
   it("qualifies Trim facts and settles only the confirmed Thread and marker", async () => {
@@ -80,7 +80,7 @@ describe("Operations", () => {
     const accepted = await pending;
     expect(accepted).toMatchObject({ ok: true, value: { threadId: "trim-target", marker,
       sourceIds: ["node-a", "node-b"], logicalBytes: 321, spills: 1, protectedSources: 3, spillRetrievalLost: true } });
-    if (!accepted.ok) throw new Error(accepted.error.message);
+    if (!accepted.ok) throw new Error(accepted.error.diagnosticText);
     t.onCall = call => { if (call.command === "thread.prune") t.announce(call.id, "i1:trim"); };
     for (const [returned, valid] of [["c".repeat(64), false], [marker, true]] as const) {
       const confirmCall = t.request("thread.prune", packet => {
@@ -225,7 +225,7 @@ describe("Operations", () => {
     const item = { node_id: "n", kind: "assistant_response", selection: { ordinal: 0 }, items: [{ kind: "text", item_identity: "body", text_complete: true, text: "short" }] };
     Object.defineProperty(item.items[0], "text", { enumerable: true, get: () => { reads++; return "x".repeat(20000); } });
     const pending = ops.historyWindow(fixtureThread("a"), {  }); t.okRaw(t.calls()[0]!.id, { thread_id: "a", revision: 1, total: 1, items: [item] });
-    await expect(pending).resolves.toMatchObject({ ok: false, error: { kind: "invalid_response", message: "invalid-input" } }); expect(reads).toBe(1);
+    await expect(pending).resolves.toMatchObject({ ok: false, error: { kind: "invalid_response", diagnosticText: "invalid-input" } }); expect(reads).toBe(1);
   });
 
   it("public Work capture never invokes metadata toJSON", async () => {
@@ -356,7 +356,7 @@ describe("Operations", () => {
       id: t.calls()[0]!.id,
       response: { protocol_version: 5, operation_id: "o", ok: false, error: { code: "not_found", message: "no", hint: "list" } },
     });
-    expect(await p).toEqual({ ok: false, source: { ...fixtureSource, thread: fixtureThread("zzz") }, ownerOperationId: "o", error: { kind: "owner", code: "not_found", message: "no", hint: "list" } });
+    expect(await p).toEqual({ ok: false, source: { ...fixtureSource, thread: fixtureThread("zzz") }, ownerOperationId: "o", error: { kind: "owner", code: "not_found", diagnosticText: "no", hint: "list" } });
   });
 
   it("rejects undecodable results loudly instead of passing them on", async () => {
@@ -466,7 +466,7 @@ describe("Operations", () => {
 
   it.each([
     ["completed", { result: { thread_id: "a", message_id: "m" } }, { ok: true, value: { message_id: "m" } }],
-    ["failed", { error: { code: "invalid_argument", message: "refused" } }, { ok: false, error: { kind: "not_applied", message: "refused" } }],
+    ["failed", { error: { code: "invalid_argument", message: "refused" } }, { ok: false, error: { kind: "not_applied", diagnosticText: "refused" } }],
   ] as const)("a receipt an earlier instance saved settles a send (%s)", async (state, outcome, expected) => {
     const { t, ops } = setup();
     const settled = ops.sendReceipt("earlier-send", "a");
@@ -502,7 +502,7 @@ describe("Operations added for the presentation", () => {
       ...(cwd === undefined ? {} : { cwd }),
     });
     const result = await body;
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw new Error(result.error.diagnosticText);
     expect(Object.hasOwn(result.value, "cwd")).toBe(cwd !== undefined);
     expect(result.value.cwd).toBe(cwd);
   });
@@ -690,11 +690,11 @@ describe("Reads for Analytics and Settings", () => {
     const { t, ops } = setup();
     const result = ops.memoryStatus();
     t.push({ t: "result", id: t.calls("status")[0]!.id, error: { code: "busy", message: "synthetic" } });
-    expect(await result).toEqual({ ok: false, source: fixtureSource, error: { kind: "busy", message: "synthetic" } });
+    expect(await result).toEqual({ ok: false, source: fixtureSource, error: { kind: "busy", diagnosticText: "synthetic" } });
   });
 
   it("recognizes only a definite owner admission refusal as owner busy", () => {
-    const error = { kind: "owner", code: "invalid_state", message: "synthetic" } as const;
+    const error = { kind: "owner", code: "invalid_state", diagnosticText: "synthetic" } as const;
     const details = { phase: "admission", request_may_have_been_applied: false };
     expect(memoryReadIssue({ ...error, details })).toBe("owner_busy");
     expect(memoryReadIssue({ ...error, details: { ...details, request_may_have_been_applied: true } })).toBeUndefined();
@@ -703,14 +703,14 @@ describe("Reads for Analytics and Settings", () => {
   });
 
   it("classifies request-level connection loss separately from owner unsupported errors", () => {
-    expect(memoryReadIssue({ kind: "connection_lost", message: "synthetic" })).toBe("disconnected");
-    expect(memoryReadIssue({ kind: "not_connected", message: "synthetic" })).toBe("disconnected");
-    expect(memoryReadIssue({ kind: "owner", code: "app_not_running", message: "synthetic" })).toBe("disconnected");
-    expect(memoryReadIssue({ kind: "owner", code: "invalid_argument", message: "synthetic", details: { reason: "unknown_field", name: "memory", command: "status" } })).toBe("unsupported");
-    expect(memoryReadIssue({ kind: "invalid_response", message: "synthetic" })).toBe("invalid_response");
-    expect(memoryReadIssue({ kind: "busy", message: "synthetic" })).toBeUndefined();
-    expect(memoryReadIssue({ kind: "owner", code: "storage_busy", message: "synthetic" })).toBeUndefined();
-    expect(memoryReadIssue({ kind: "owner", code: "invalid_argument", message: "synthetic", details: { reason: "unknown_field", name: "other", command: "status" } })).toBeUndefined();
+    expect(memoryReadIssue({ kind: "connection_lost", diagnosticText: "synthetic" })).toBe("disconnected");
+    expect(memoryReadIssue({ kind: "not_connected", diagnosticText: "synthetic" })).toBe("disconnected");
+    expect(memoryReadIssue({ kind: "owner", code: "app_not_running", diagnosticText: "synthetic" })).toBe("disconnected");
+    expect(memoryReadIssue({ kind: "owner", code: "invalid_argument", diagnosticText: "synthetic", details: { reason: "unknown_field", name: "memory", command: "status" } })).toBe("unsupported");
+    expect(memoryReadIssue({ kind: "invalid_response", diagnosticText: "synthetic" })).toBe("invalid_response");
+    expect(memoryReadIssue({ kind: "busy", diagnosticText: "synthetic" })).toBeUndefined();
+    expect(memoryReadIssue({ kind: "owner", code: "storage_busy", diagnosticText: "synthetic" })).toBeUndefined();
+    expect(memoryReadIssue({ kind: "owner", code: "invalid_argument", diagnosticText: "synthetic", details: { reason: "unknown_field", name: "other", command: "status" } })).toBeUndefined();
   });
 
   it("model.list needs a connection and a model array", async () => {

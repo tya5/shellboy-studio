@@ -417,7 +417,7 @@ describe("following and leaving", () => {
     r.owner.answered.add(pending.id);
     r.t.ownerError(pending.id, "io_failed", "synthetic read failure"); await flush();
     expect(r.w.pendingNavigation).toBe(false);
-    expect(r.w.error.value).toBe("synthetic read failure");
+    expect(r.w.error.value).toMatchObject({ diagnosticText: "synthetic read failure" });
     r.w.retry(); await r.settle();
     expect(r.w.following.value).toBe(true);
     expect(r.w.error.value).toBeUndefined();

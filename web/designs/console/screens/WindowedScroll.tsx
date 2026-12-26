@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { historyViewportRange } from "./historyViewportRange";
 import type { HistoryViewportRange } from "../../../ui-core/src/history-branch-marks";
 import { useShellExtent } from "../system/shell-extent";
@@ -446,7 +447,7 @@ export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onV
       {win.pathChanged.value ? <Notice tone="wait" actions={<IconButton glyph="settings.close" label={t("common.close")} onClick={() => { win.pathChanged.value = false; }} />}>{t("convo.pathChanged")}</Notice> : null}
       {error !== undefined ? (
         <Notice tone="bad" actions={<Button variant="retry" onClick={() => win.retry()}>{t("action.retry")}</Button>}>
-          {t("convo.loadError", { message: error })}
+          {typeof error === "string" ? t("refusal.read") : refusalWords(t, "read", error)}
         </Notice>
       ) : null}
       <HistoryTotal t={t} total={total} />

@@ -1199,13 +1199,13 @@ export class ShellboyData {
   /** Track one Thread (detail, history, live preview). */
   openThread(context: ThreadContext, nextOrdinal: () => number): Outcome<ThreadHandle> {
     return this.binding.thread(context, thread => this.openBoundThread(thread, nextOrdinal),
-      (): Outcome<never> => ({ ok: false, error: { kind: "not_applied", message: "Thread belongs to a different owner context" } }));
+      (): Outcome<never> => ({ ok: false, error: { kind: "not_applied", diagnosticText: "Thread belongs to a different owner context" } }));
   }
 
   /** An inspector lease shares the existing bounded Thread entry without consuming its live tail. */
   observeThread(context: ThreadContext): Outcome<Pick<ThreadHandle, "context" | "threadId" | "detail" | "savedSettings" | "captureSavedSettings" | "work" | "workBodies" | "definitions" | "observeDefinitions" | "panelReads" | "setWorkActive" | "retryRead" | "close">> {
     return this.binding.thread(context, thread => this.openBoundThread(thread),
-      (): Outcome<never> => ({ ok: false, error: { kind: "not_applied", message: "Thread belongs to a different owner context" } }));
+      (): Outcome<never> => ({ ok: false, error: { kind: "not_applied", diagnosticText: "Thread belongs to a different owner context" } }));
   }
 
   private openBoundThread(context: BoundThread, nextOrdinal?: () => number): Outcome<ThreadHandle> {
@@ -1213,7 +1213,7 @@ export class ShellboyData {
     let entry = this.entries.get(threadId);
     if (!entry) {
       if (!this.admitWatch(threadId))
-        return { ok: false, error: { kind: "busy", message: `At most ${MAX_WATCHED_THREADS} Threads can be watched at once` } };
+        return { ok: false, error: { kind: "busy", diagnosticText: `At most ${MAX_WATCHED_THREADS} Threads can be watched at once` } };
       entry = new ThreadEntry(context, this.schedule, this.retainedBudget);
       entry.retainHandle();
       this.entries.set(threadId, entry);
@@ -1355,7 +1355,7 @@ export class ShellboyData {
             || (placement.terminal !== undefined && placement.terminal.reply_id !== args.terminal_reply_id)
             || placement.outstanding_inputs.length !== ids.length
             || placement.outstanding_inputs.some((input, i) => input.client_operation_id !== ids[i])) {
-            return { ok: false, error: { kind: 'invalid_response', message: 'History placement does not match its owner or request' } };
+            return { ok: false, error: { kind: 'invalid_response', diagnosticText: 'History placement does not match its owner or request' } };
           }
         }
         return settleWindow(e.observation.peek(), receipt, {

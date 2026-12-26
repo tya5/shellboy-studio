@@ -65,7 +65,7 @@ describe('Analytics selected-bucket screen path', () => {
       if (rejectFirstPage) {
         const refused = t.calls('usage.get').filter(call => (call.args as { group_by?: string }).group_by === 'thread').at(-1)!;
         await act(async () => { db.answered.add(refused.id); t.ownerError(refused.id, 'busy', 'owner refused'); await flush(); });
-        expect(section.textContent).toContain('owner refused');
+        expect(section.textContent).toContain("Couldn't read this.");
         expect(section.querySelectorAll('tbody tr')).toHaveLength(0);
         const retry = [...section.querySelectorAll('button')].find(button => button.textContent === 'Retry')!;
         await act(async () => { retry.click(); });

@@ -59,6 +59,6 @@ it.each(["cancel", "pause", "close", "ABA"] as const)("rejects delayed saved res
 });
 
 function mustOpen<T>(result: Outcome<T>): T {
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw new Error(result.error.diagnosticText);
   return result.value;
 }

@@ -28,15 +28,15 @@ describe("threadChildren", () => {
     expect(of(true, page({ partial: true, loadingMore: true }))).toMatchObject({ complete: false, coverageReason: "panel.partial", state: "ready" });
     expect(of(true, page({ rows: [], items: [], partial: true, loadingMore: true }))).toMatchObject({ coverageReason: "panel.partial" });
     expect(of(true, page({ rows: [], items: [], partial: true, firstLoading: true, loaded: false }))).toMatchObject({ coverageReason: "common.loading", state: "loading", count: undefined });
-    expect(of(true, page({ rows: [], error: { kind: "owner", code: "internal", message: "read failed" } }))).toMatchObject({ state: "failed", coverageReason: "sidebar.childReadFailed" });
+    expect(of(true, page({ rows: [], error: { kind: "owner", code: "internal", diagnosticText: "read failed" } }))).toMatchObject({ state: "failed", coverageReason: "sidebar.childReadFailed" });
     // A lost connection is the status bar's fact (#603): the accepted cut keeps its state and its exact count (#558 step 10).
     expect(of(true, page(), false)).toMatchObject({ state: "ready", count: { count: 1, exact: true } });
     expect(of(true, page(), false).coverageReason).toBeUndefined();
-    expect(of(true, page({ error: { kind: "connection_lost", message: "lost" } }), false)).toMatchObject({ state: "ready", complete: true });
+    expect(of(true, page({ error: { kind: "connection_lost", diagnosticText: "lost" } }), false)).toMatchObject({ state: "ready", complete: true });
   });
   // #603: the connection never turns failed into unavailable, and the continuation stays in place, blocked.
   it("keeps its state and its continuation over a lost connection", () => {
-    const failure = { kind: "owner", code: "internal", message: "read failed" } as const;
+    const failure = { kind: "owner", code: "internal", diagnosticText: "read failed" } as const;
     const facts = ({ state, coverageReason, continuation, readRetry }: ReturnType<typeof of>) => ({ state, coverageReason, continuation, readRetry });
     for (const [name, connected, lost] of [
       ["failed first read", page({ rows: [], items: [], loaded: false, error: failure, action: "retry" }), page({ rows: [], items: [], loaded: false, error: failure, action: "offline" })],
@@ -92,7 +92,7 @@ describe("threadDecisions", () => {
       children: children(false), archivedChildren: [], human: { items: [], loaded: true, complete: true },
       owed: { items: [], cursor: page.complete ? undefined : "next", loaded: true, loading: false, loadingMore: false, ...page } as never,
       sent: { items: [], loaded: true, complete: true, loading: false, loadingMore: false, error: page.error } as never }).cards;
-    for (const [connected, error] of [[true, undefined], [false, undefined], [true, { kind: "owner", message: "failed" }]] as const) {
+    for (const [connected, error] of [[true, undefined], [false, undefined], [true, { kind: "owner", diagnosticText: "failed" }]] as const) {
       expect(requests(connected, { complete: true, error }).owed_by.count).toEqual({ count: 0, exact: true });
       expect(requests(connected, { complete: true, error }).asked_by.count).toEqual({ count: 0, exact: true });
       expect(requests(connected, { complete: false, error }).owed_by.count).toEqual({ count: 0, exact: false });
@@ -100,7 +100,7 @@ describe("threadDecisions", () => {
   });
   // #603: a first read that failed while connected stays failed, with its Retry, when the connection is lost afterwards.
   it("keeps a failed first read failed over a lost connection", () => {
-    const failure = { kind: "owner", code: "internal", message: "read failed" };
+    const failure = { kind: "owner", code: "internal", diagnosticText: "read failed" };
     const cards = (connected: boolean) => threadDecisions({ context: { owner, threadId: "lead" }, owner, connected,
       children: children(false), archivedChildren: [], human: { items: [], loaded: false, error: failure },
       owed: { items: [], loaded: false, loading: false, loadingMore: false, error: failure } as never,
@@ -125,7 +125,7 @@ describe("threadDecisions", () => {
       ["complete", { children: children(true, {}), human: { loaded: true, complete: true, items: [own] } }, { count: 1, exact: true }],
       ["complete, no children", { children: children(false), human: { loaded: true, complete: true } }, { count: 0, exact: true }],
       ["complete kept after a loss", { children: children(true, {}), human: { loaded: true, complete: true }, connected: false }, { count: 0, exact: true }],
-      ["complete kept after a failure", { children: children(true, { error: { kind: "owner", code: "failed", message: "failed" } }), human: { loaded: true, complete: true, error: { kind: "owner" } } }, { count: 0, exact: true }],
+      ["complete kept after a failure", { children: children(true, { error: { kind: "owner", code: "failed", diagnosticText: "failed" } }), human: { loaded: true, complete: true, error: { kind: "owner" } } }, { count: 0, exact: true }],
     ];
     for (const [name, row, expected] of table) expect(card(row), name).toEqual(expected);
   });

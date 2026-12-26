@@ -53,7 +53,7 @@ it("replaces each connection's rows as it answers and shows the accepted ones at
   const answers = new Map<string, (models: string[] | { refused: string }) => Promise<void>>();
   const modelList = vi.fn<ModelList>(args => new Promise(resolve => answers.set(args!.connection!, async outcome => {
     await act(async () => { resolve(Array.isArray(outcome) ? { ok: true, source: fixtureSource, value: { api: "responses", connection: args!.connection!, models: outcome } }
-      : { ok: false, source: fixtureSource, error: { kind: "owner", code: "io_failed", message: outcome.refused } }); });
+      : { ok: false, source: fixtureSource, error: { kind: "owner", code: "io_failed", diagnosticText: outcome.refused } }); });
   })));
   const names = ["second", "third"], select = vi.fn();
   draw(<ConnectionModelBinding readConnections={() => names} browse={modelLists(signal(catalogOwner), modelList, names)} readChoice={() => current} t={t} label="Default model" control={{ state: READY }} onSave={select} />);
@@ -193,7 +193,7 @@ const work: WorkItem[] = [{ kind: "run", id: "run-1", thread_id: "a", thread_tit
 const coreFacts: CoreSettingsFacts = { owner: scopeOf(catalogOwner), instance: "core", managed: true, starting: false, canStart: false, canStop: true,
   shown: { instance_id: "core", managed: { ready_at_ms: null, restarted_after: null } }, work: { instance: "core", rows: work, complete: true }, proof: true, failed: false };
 const stopped: LauncherState = { phase: "stopped", instance_id: null, ready_at_ms: null, automatic_restart_available: true, restarted_after: null, failure: null };
-const tuiRefusal: Outcome<true> = { ok: false, error: { kind: "owner", code: "invalid_state", message: "shutdown is only available for serve owners", details: { reason: "not_a_serve_owner" } } };
+const tuiRefusal: Outcome<true> = { ok: false, error: { kind: "owner", code: "invalid_state", diagnosticText: "shutdown is only available for serve owners", details: { reason: "not_a_serve_owner" } } };
 
 it("qualifies Restart against instance and work coverage and ignores a shutdown failure from a replaced owner", () => {
   const review = transitionCoreSettings({ sequence: 0 }, coreFacts, { type: "restart" });
@@ -300,9 +300,9 @@ it("shows the shared Quit state on Settings: disabled while quitting, then the b
   const show = (view: QuitView) => draw(<AppQuit.Provider value={{ quit, view }}><LoginStartup t={t} desktop linkOpen /></AppQuit.Provider>);
   show({ quitting: true });
   expect(button(host, t("launcher.exit")).disabled).toBe(true);
-  show({ quitting: false, problem: { reason: "Quitting Studio requires the desktop launcher" } });
+  show({ quitting: false, problem: { error: { kind: "bridge", code: "unavailable", diagnosticText: "Quitting Studio requires the desktop launcher" } } });
   expect(button(host, t("launcher.exit")).disabled).toBe(false);
-  expect(host.textContent).toContain("Quitting Studio requires the desktop launcher");
+  expect(host.textContent).toContain(t("refusal.action.studio.quit"));
   show({ quitting: false, problem: { key: "launcher.exitNotSent" } });
   expect(host.textContent).toContain(t("launcher.exitNotSent"));
 }));
@@ -347,7 +347,7 @@ it("allows replacement B to Stop while A's shutdown is held and ignores A's late
   act(() => { owner.value = connected("core-b"); });
   expect(button(host, t("core.stop")).getAttribute("aria-disabled")).not.toBe("true");
   await act(async () => { answerA(tuiRefusal); await held; });
-  expect(host.textContent).not.toContain(tuiRefusal.error.message);
+  expect(host.textContent).not.toContain(tuiRefusal.error.diagnosticText);
   expect(button(host, t("core.stop")).getAttribute("aria-disabled")).not.toBe("true");
   click(button(host, t("core.stop")));
   expect(shutdown.mock.calls).toEqual([["core"], ["core-b"]]);
@@ -397,7 +397,7 @@ it("keeps Share ready and confirmed across a held re-read; a failed read or a ch
   after.saved = { hash: "saved", field: "", path: [], undo: [], restartRequired: false };
   expect(projectShare(receipt, after)).toMatchObject({ confirmed: true, invalidated: false });
   expect(projectShare(receipt, held(after))).toMatchObject({ ready: true, confirmed: true, invalidated: false });
-  const failed: ShareFacts = { ...after, read: { ...after.read, error: { kind: "invalid_response", message: "unreadable" } } };
+  const failed: ShareFacts = { ...after, read: { ...after.read, error: { kind: "invalid_response", diagnosticText: "unreadable" } } };
   expect(projectShare(receipt, failed)).toMatchObject({ ready: false, confirmed: false, invalidated: true });
   const elsewhere = { ...shareFacts("elsewhere", profile, { proxy: "stored" }), saved: after.saved };
   expect(projectShare(receipt, held(elsewhere))).toMatchObject({ confirmed: false, invalidated: true });
@@ -457,8 +457,8 @@ it("hands a refusal that arrives after the share form is gone to the band, in it
   click(button(host, t("share.apply")));
   expect(applyChanges).toHaveBeenCalledOnce();
   draw(null);
-  await act(async () => { refuse({ kind: "refused", error: { kind: "owner", code: "config_invalid", message: "Core is busy" } }); });
-  expect(band.feedback.value).toBe(t("action.failed", { action: t("share.title"), message: "Core is busy" }));
+  await act(async () => { refuse({ kind: "refused", error: { kind: "owner", code: "config_invalid", diagnosticText: "Core is busy" } }); });
+  expect(band.feedback.value).toBe(`${t("refusal.action.config.set")} ${t("refusal.row.config.set.config_invalid")}`);
 }));
 
 it("applies refusals to the submitted scope, even when a new config regroups the preview", () => mount((host, draw) => {
@@ -472,10 +472,10 @@ it("applies refusals to the submitted scope, even when a new config regroups the
   const index = request.plan.operations.findIndex(({ change }) => change.field === "connections.proxy.api_key_env");
   expect(index).toBeGreaterThanOrEqual(0);
   const latest = shareFacts("now-missing");
-  const event = { type: "applyResult", id: request.id, result: { kind: "refused", error: { kind: "owner", code: "invalid_argument", message: "The field path was refused", details: { written: false, change_index: index } } } } as const;
+  const event = { type: "applyResult", id: request.id, result: { kind: "refused", error: { kind: "owner", code: "invalid_argument", diagnosticText: "The field path was refused", details: { written: false, change_index: index } } } } as const;
   const refused = transitionShare(submitted, latest, event);
   draw(<SettingsShareView state={refused} facts={latest} t={t} firstRun onIntent={nothing} />);
-  expect(host.textContent).toContain("The field path was refused");
+  expect(host.textContent).toContain(t("refusal.action.config.set"));
   expect(host.textContent).not.toContain(secretLikeName);
   expect(button(host, t("share.apply")).getAttribute("aria-disabled")).toBe("true");
   const omitted = transitionShare(refused, latest, { type: "omitRefused" });

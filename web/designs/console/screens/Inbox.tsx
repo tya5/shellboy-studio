@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { EnrolledRoute } from "../../../ui-core/src/route";
 import { countFact } from "../system/components/StableValue";
 import { ThreadGroup } from "../system/components/ThreadGroup";
@@ -8,7 +9,7 @@ import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { useEffect, useId, useLayoutEffect, useMemo, useState } from "preact/hooks";
 import { CONNECTION_STATUS_ID } from "./AppConnection";
 import { ACTION_PENDING, HELD, READY, type ControlState } from "../system/connection-status";
-import { errorMessage, statusLabel, type AppModel } from "../../../ui-core/src";
+import { statusLabel, type AppModel } from "../../../ui-core/src";
 import { readFailed, panelPageState, countFromCut, type CountCut, type CountEvidence } from "../../../ui-core/src/accepted-page";
 import { LoadingRows } from "../system/components/LoadingRows";
 import { Button } from "../system/components/Button";
@@ -217,7 +218,7 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
   // field with Core's words (Studio issue 625).
   const failed = action?.failure && !action.waiting ? action.failure : undefined;
   const field = failed && answerErrorPointer(failed.error);
-  const failure = failed && { message: field ? errorMessage(failed.error) : t(openFailureKey(failed.action === "withdraw" ? "withdraw" : "answer", failed.error)), field };
+  const failure = failed && { message: field ? refusalWords(t, failed.action === "withdraw" ? "message.cancel" : "message.reply", failed.error) : t(openFailureKey(failed.action === "withdraw" ? "withdraw" : "answer", failed.error)), field };
   const threadTitle = (id: string | null, sender?: string) => id ? rows.get(id)?.summary.title : sender || t("inbox.unknownSender");
   const questionRow = (row: InboxRow) => <QuestionItem locale={locale} key={row.id} title={row.title} count={row.count} age={row.age} question={row.question} current={row.current} blockedBy={row.blockedBy} onClick={row.pick} />;
   const renderRow = (p: typeof visible[number]) => {
@@ -245,7 +246,7 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
           <ListDivider flush locale={locale} label={t("inbox.recipientYou")} count={countFact(pending.count)} />
           {readFailed(pending.error) ? <Notice tone="bad" actions={pending.canRetry ? <Button variant="retry"
             state={retryState(pending.loading || pending.moreBlocked === "busy", t("inbox.loadingQuestions"))} onClick={() => onIntent({ type: "retryHuman" })}>{t("action.retry")}</Button> : undefined}>
-            <span id={failureId}>{failureMessage(t("inbox.readQuestions"), pending.loaded)}{!pending.loaded && pending.error?.kind === "owner" && pending.error.code !== "internal" && pending.error.message.trim() ? ` ${errorMessage(pending.error)}` : null}</span>
+            <span id={failureId}>{!pending.loaded && pending.error ? refusalWords(t, "read", pending.error) : failureMessage(t("inbox.readQuestions"), pending.loaded)}</span>
           </Notice> : null}
           {visible.filter(p => p.recipient === "human").map(renderRow)}
           {pending.loading && !pending.loaded && !pending.error ? <LoadingRows rows={1} label={t("inbox.loadingQuestions")} /> : null}

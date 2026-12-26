@@ -67,7 +67,7 @@ interface Pending {
 }
 
 function unconfirmed(pending: Pending, message: string, reason?: string): OpError {
-  return { kind: "unconfirmed", message, ...(pending.operationId ? { operationId: pending.operationId } : {}), ...(reason !== undefined && { reason }) };
+  return { kind: "unconfirmed", diagnosticText: message, ...(pending.operationId ? { operationId: pending.operationId } : {}), ...(reason !== undefined && { reason }) };
 }
 
 /**
@@ -184,7 +184,7 @@ export class Link implements BridgeActions {
 
   measurementCall(threadId: string, instance: string, operationId: string) {
     if (this.measurementSlots.peek().has(instance)) {
-      const promise = Promise.resolve<CallReply>({ ok: false, error: { kind: "busy", message: "Measurement has not settled" } });
+      const promise = Promise.resolve<CallReply>({ ok: false, error: { kind: "busy", diagnosticText: "Measurement has not settled" } });
       return { promise, cancelUnsent: () => {}, wasSent: () => false };
     }
     this.measurementSlots.value = new Set(this.measurementSlots.peek()).add(instance);
@@ -209,7 +209,7 @@ export class Link implements BridgeActions {
 
   call(command: string, args: unknown, options: CallOptions = {}): CallHandle {
     return this.callWire(command, args, options, (reply): CallReply => "retired" in reply
-      ? { ok: false, error: { kind: "invalid_response", message: "Unexpected measurement retirement" } }
+      ? { ok: false, error: { kind: "invalid_response", diagnosticText: "Unexpected measurement retirement" } }
       : reply);
   }
 
@@ -222,9 +222,9 @@ export class Link implements BridgeActions {
       return { promise, cancel() {} };
     };
     if (this.conn.value !== "open")
-      return fail({ kind: "not_connected", message: "not connected to Studio" });
+      return fail({ kind: "not_connected", diagnosticText: "not connected to Studio" });
     if (this.queue.length + this.inFlight.size >= MAX_OUTSTANDING)
-      return fail({ kind: "busy", message: "too many calls waiting" });
+      return fail({ kind: "busy", diagnosticText: "too many calls waiting" });
     const id = this.nextId++;
     const frame: ClientFrame & { t: "call" } = { t: "call", id, command, args };
     if (options.operationId !== undefined) frame.operation_id = options.operationId;
@@ -253,7 +253,7 @@ export class Link implements BridgeActions {
       if (!this.transport.send(p.frame)) {
         this.inFlight.delete(id);
         this.waiting.delete(id);
-        return fail({ kind: "not_connected", message: "not connected to Studio" });
+        return fail({ kind: "not_connected", diagnosticText: "not connected to Studio" });
       }
       p.sent = true;
     } else this.pump();
@@ -269,7 +269,7 @@ export class Link implements BridgeActions {
         } else return;
         resolve(q >= 0 && retireUnsent
           ? { ok: true, retired: true }
-          : { ok: false, error: { kind: "cancelled", message: "cancelled" } });
+          : { ok: false, error: { kind: "cancelled", diagnosticText: "cancelled" } });
       },
     };
   }
@@ -278,14 +278,14 @@ export class Link implements BridgeActions {
     while (this.inFlight.size - this.waiting.size < MAX_IN_FLIGHT && this.queue.length > 0) {
       const p = this.queue.shift()!;
       if (p.canSend && !p.canSend()) {
-        p.resolve({ ok: false, error: { kind: "cancelled", message: "Write cancelled before dispatch" } });
+        p.resolve({ ok: false, error: { kind: "cancelled", diagnosticText: "Write cancelled before dispatch" } });
         continue;
       }
       this.inFlight.set(p.id, p);
       if (!this.transport.send(p.frame)) {
         // Closed between check and send: nothing reached the bridge.
         this.inFlight.delete(p.id);
-        p.resolve({ ok: false, error: { kind: "not_connected", message: "not connected to Studio" } });
+        p.resolve({ ok: false, error: { kind: "not_connected", diagnosticText: "not connected to Studio" } });
         continue;
       }
       p.sent = true;
@@ -308,7 +308,7 @@ export class Link implements BridgeActions {
     if (frame.t === "measurement_retired") {
       p.resolve(p.frame.command === "thread.size" || p.frame.command === "bridge.thread_size.stop"
         ? { ok: true, retired: true }
-        : { ok: false, error: { kind: "invalid_response", message: "Unexpected measurement retirement" } });
+        : { ok: false, error: { kind: "invalid_response", diagnosticText: "Unexpected measurement retirement" } });
       this.pump();
       return;
     }
@@ -335,7 +335,7 @@ export class Link implements BridgeActions {
     this.waiting.delete(id);
     p.resolve({ ok: false, error: p.mutation && p.sent
       ? unconfirmed(p, `unreadable reply (${reason}); the mutation may have been applied`)
-      : { kind: "invalid_response", message: reason } });
+      : { kind: "invalid_response", diagnosticText: reason } });
     this.pump();
   }
 
@@ -353,10 +353,10 @@ export class Link implements BridgeActions {
         error:
           p.mutation && p.sent
             ? unconfirmed(p, "connection lost after sending; the mutation may have been applied")
-            : { kind: "connection_lost", message: "connection lost before the reply" },
+            : { kind: "connection_lost", diagnosticText: "connection lost before the reply" },
       });
     for (const p of queued)
-      p.resolve({ ok: false, error: { kind: "not_connected", message: "connection closed before sending" } });
+      p.resolve({ ok: false, error: { kind: "not_connected", diagnosticText: "connection closed before sending" } });
     this.emit({ kind: "closed" });
   }
 

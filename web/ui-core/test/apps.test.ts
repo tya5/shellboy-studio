@@ -1,3 +1,4 @@
+import { translator as refusalTranslator } from "../src/i18n";
 import { signalArrival } from "../../test-support/signal-arrival";
 import { peekOwnerScope, scopeInfo } from "../src/owner-connection";
 import { fixtureReadSession } from "../../data/test/read-session";
@@ -431,7 +432,7 @@ describe("owner-qualified Apps admission", () => {
   function owner() {
     const t = new FakeTransport();
     const data = new ShellboyData({ ownerContext: { endpoint: "test" }, connect: () => t, retainedBudget: new RetainedBudget(), deferWatch: () => {} });
-    const apps = new AppsModel(new Operations(data.link, () => "id", undefined, undefined, fixtureReadSession), data);
+    const apps = new AppsModel(new Operations(data.link, () => "id", undefined, undefined, fixtureReadSession), data, () => refusalTranslator("en"));
     const select = (instance_id: string) => t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", owner: { state: "connected", info: { instance_id, protocol_version: 5, capabilities: [] } } });
     data.start();
     t.open();
@@ -539,7 +540,7 @@ describe("owner-qualified Apps admission", () => {
     const rejected = apps.reload(one.tab.id), accepted = apps.reload(two.tab.id);
     t.ownerError((await bad).id, "invalid_params", "No longer valid", { parameter: "note" });
     t.ok((await good).id, { name: "board", url: "/a/new-two/index.html", params: { note: "two" } });
-    expect(await rejected).toEqual({ kind: "refused", refusal: { message: "No longer valid", field: "note" } });
+    expect(await rejected).toEqual({ kind: "refused", refusal: { message: "Couldn't open the app.", field: "note" } });
     expect(await accepted).toMatchObject({ kind: "accepted", tab: { url: "/a/new-two/index.html" } });
     expect(apps.tabs.value.find(tab => tab.query === "note=one")?.launchRefusal?.field).toBe("note");
     expect(apps.tabs.value.find(tab => tab.query === "note=two")?.launchRefusal).toBeUndefined();

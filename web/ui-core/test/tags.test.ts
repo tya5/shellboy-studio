@@ -30,15 +30,15 @@ describe("single-Thread tag editing", () => {
     actions.openTagsFor("lead");
     const draftId = actions.tagDraft.peek().id;
     actions.addTag("urgent", draftId);
-    const tagging = actions.applyTags(draftId, error => closed.push(`tag: ${error.message}`));
+    const tagging = actions.applyTags(draftId, error => closed.push(`tag: ${error.diagnosticText}`));
     actions.openTags(false, draftId);
     await Promise.resolve();
     t.ownerError(t.calls("thread.tag").at(-1)!.id, "conflict", "tag refused");
     await tagging;
-    expect(actions.tagDraft.peek().action).toMatchObject({ kind: "failed", error: { kind: "owner", code: "conflict", message: "tag refused" } });
+    expect(actions.tagDraft.peek().action).toMatchObject({ kind: "failed", error: { kind: "owner", code: "conflict", diagnosticText: "tag refused" } });
     actions.pickParent("lead", "Lead", undefined);
     actions.previewMove(actions.move.peek() as Extract<typeof actions.move.value, { kind: "picking" }>, "other");
-    const moving = actions.confirmMove(actions.move.peek(), error => closed.push(`move: ${error.message}`));
+    const moving = actions.confirmMove(actions.move.peek(), error => closed.push(`move: ${error.diagnosticText}`));
     await Promise.resolve();
     actions.cancelMove(actions.move.peek());
     t.ownerError(t.calls("thread.set").at(-1)!.id, "conflict", "move refused");
@@ -53,7 +53,7 @@ describe("single-Thread tag editing", () => {
     actions.openTagsFor("lead");
     const first = actions.tagDraft.peek().id;
     actions.addTag("urgent", first);
-    const tagging = actions.applyTags(first, error => closed.push(error.message));
+    const tagging = actions.applyTags(first, error => closed.push(error.diagnosticText));
     actions.openTags(false, first);
     actions.openTagsFor("other");
     const reopened = actions.tagDraft.peek();
@@ -69,7 +69,7 @@ describe("single-Thread tag editing", () => {
     const closed: string[] = [];
     actions.pickParent("lead", "Lead", undefined);
     actions.previewMove(actions.move.peek() as Extract<typeof actions.move.value, { kind: "picking" }>, "other");
-    const moving = actions.confirmMove(actions.move.peek(), error => closed.push(error.message));
+    const moving = actions.confirmMove(actions.move.peek(), error => closed.push(error.diagnosticText));
     await Promise.resolve();
     actions.cancelMove(actions.move.peek());
     actions.pickParent("other", "Other", undefined);

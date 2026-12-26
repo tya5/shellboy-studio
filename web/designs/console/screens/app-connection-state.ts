@@ -1,11 +1,12 @@
+import type { OpError } from "../../../data/src";
 import type { LauncherState, StartupStage } from "../../../data/src/protocol";
 import type { CallReply } from "../../../data/src/link";
 import type { ConnectionView } from "../../../ui-core/src/model";
 import { ownerRefusal, type OwnerScope } from "../../../ui-core/src/owner-connection";
 
 /** The one Quit state shared by the startup and Settings Quit buttons (#528). */
-export type QuitState = { phase: "not-sent" } | { phase: "quitting" } | { phase: "refused"; reason: string } | { phase: "quit"; databaseRunning: boolean };
-export type QuitAnswer = { kind: "accepted" } | { kind: "not-sent" } | { kind: "refused"; reason: string } | { kind: "unknown" };
+export type QuitState = { phase: "not-sent" } | { phase: "quitting" } | { phase: "refused"; error: OpError } | { phase: "quit"; databaseRunning: boolean };
+export type QuitAnswer = { kind: "accepted" } | { kind: "not-sent" } | { kind: "refused"; error: OpError } | { kind: "unknown" };
 export type AppConnectionState = { wasConnected: boolean; managedShellShown?: true; quit?: QuitState };
 export type AppConnectionEvent = { type: "connection"; connection: ConnectionView; managedShellShown?: boolean }
   | { type: "quitSent" } | { type: "quitAnswer"; answer: QuitAnswer; databaseRunning: boolean };
@@ -19,7 +20,7 @@ export function quitAnswer(reply: CallReply): QuitAnswer {
   if (reply.ok) return { kind: "accepted" };
   const { error } = reply;
   if (error.kind === "not_connected") return { kind: "not-sent" };
-  return error.kind === "bridge" || error.kind === "busy" ? { kind: "refused", reason: error.message } : { kind: "unknown" };
+  return error.kind === "bridge" || error.kind === "busy" ? { kind: "refused", error } : { kind: "unknown" };
 }
 
 export function transitionAppConnection(state: AppConnectionState, event: AppConnectionEvent): { state: AppConnectionState; stopLink?: true } {
@@ -35,7 +36,7 @@ export function transitionAppConnection(state: AppConnectionState, event: AppCon
   switch (answer.kind) {
     case "accepted": return { state: { ...state, quit: { phase: "quit", databaseRunning: event.databaseRunning } }, stopLink: true };
     case "not-sent": return { state: { ...state, quit: { phase: "not-sent" } } };
-    case "refused": return { state: { ...state, quit: { phase: "refused", reason: answer.reason } } };
+    case "refused": return { state: { ...state, quit: { phase: "refused", error: answer.error } } };
     case "unknown": return { state: { ...state, quit: undefined } };
   }
 }
@@ -53,7 +54,7 @@ export function projectAppConnection(state: AppConnectionState, { connection, ow
   return { status, refusal, startup, quit: quitView(state.quit) };
 }
 
-export type QuitProblem = { key: "launcher.exitNotSent" } | { reason: string };
+export type QuitProblem = { key: "launcher.exitNotSent" } | { error: OpError };
 export type QuitView = { ended?: { databaseRunning: boolean }; quitting: boolean; problem?: QuitProblem };
 
 /** What both Quit buttons and the App chrome show for the shared Quit state. */
@@ -61,7 +62,7 @@ export function quitView(quit: QuitState | undefined): QuitView {
   return {
     ended: quit?.phase === "quit" ? { databaseRunning: quit.databaseRunning } : undefined,
     quitting: quit?.phase === "quitting",
-    problem: quit?.phase === "not-sent" ? { key: "launcher.exitNotSent" } : quit?.phase === "refused" ? { reason: quit.reason } : undefined,
+    problem: quit?.phase === "not-sent" ? { key: "launcher.exitNotSent" } : quit?.phase === "refused" ? { error: quit.error } : undefined,
   };
 }
 

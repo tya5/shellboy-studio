@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { ComponentChildren, Ref } from "preact";
 import type { GuideSource, OpError } from "../../../data/src";
 import type { Translate } from "../../../ui-core/src/i18n";
@@ -21,7 +22,7 @@ export function GuideSourcesView({ view, add, browseButton, returnFocus, picker,
   const pending = guideSheetPending(state);
   const sheetError = guideSheetError(state);
   const sectionError = sheetError ? undefined : state.error;
-  const words = (error: NonNullable<GuideSourcesState["error"]>) => "changed" in error ? t("guide.sourceChanged") : error.message;
+  const words = (error: NonNullable<GuideSourcesState["error"]>) => "changed" in error ? t("guide.sourceChanged") : "refusal" in error ? refusalWords(t, error.action === "add" ? "guide.add" : "guide.remove", error.refusal) : error.message;
   return <>
     <div data-setting-id="guide.sources">
       <Section t={t} subject="guide-sources" spec={{ title: t("guide.sources"),
@@ -38,7 +39,7 @@ export function GuideSourcesView({ view, add, browseButton, returnFocus, picker,
             run: opener => onIntent({ type: "open", editor: { kind: "remove", source } }, opener) },
         })),
       }} />
-      {sectionError && <Notice tone="bad">{"changed" in sectionError ? words(sectionError) : t("action.failed", { action: t(sectionError.action === "add" ? "guide.addSource" : "guide.removeSource"), message: words(sectionError) })}</Notice>}
+      {sectionError && <Notice tone="bad">{words(sectionError)}</Notice>}
     </div>
     {editor && <WorkSheet t={t} open title={t(editor.kind === "add" ? "guide.addSource" : "guide.removeSource")}
       close={{ placement: "footer", cancel: { label: t("threadSettings.cancel"), state: pending ? running(t(ACTION_PENDING)) : undefined } }} onClose={() => onIntent({ type: "close" })} role={editor.kind === "remove" ? "alertdialog" : "dialog"}

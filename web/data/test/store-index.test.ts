@@ -10,7 +10,7 @@ const page = (...rows: ThreadSummary[]) => ({ rows, lease: { close() {}, warm() 
 const shown: IndexValue = { filter, pages: [page(row("a"), row("omitted")), page(row("b"))], items: ["a", "omitted", "b"], shape: [rowShape(row("a")), rowShape(row("b"))], boundary: cutReceipt };
 const cut = { value: shown, depth: 3, complete: false, cursor: "old-tail" };
 const scope = { ...cutReceipt, leased: true };
-const refusal: OpError = { kind: "owner", code: "invalid_cursor", message: "refused" };
+const refusal: OpError = { kind: "owner", code: "invalid_cursor", diagnosticText: "refused" };
 
 describe("Child total settlement", () => {
   const receipt = { epoch: 2, hint: 3, lease: {} };

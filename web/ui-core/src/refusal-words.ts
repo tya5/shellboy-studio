@@ -37,13 +37,30 @@ const GENERAL = {
   "schedule.change": "refusal.action.schedule.change",
   "service.change": "refusal.action.service.change",
   "read": "refusal.read",
+  "studio.quit": "refusal.action.studio.quit",
+  "studio.storage.delete": "refusal.action.studio.storage.delete",
+  "rescue.open": "refusal.action.rescue.open",
+  "rescue.close": "refusal.action.rescue.close",
+  "app.open": "refusal.action.app.open",
+  "app.call": "refusal.action.app.call",
+  "guide.add": "refusal.action.guide.add",
+  "guide.remove": "refusal.action.guide.remove",
+  "instruction.change": "refusal.action.instruction.change",
+  "attachment.remove": "refusal.action.attachment.remove",
   "model.list": "refusal.read",
   "thread.delete.preview": "refusal.read",
 } as const satisfies Record<string, MessageKey>;
 
 export type RefusalOperation = keyof typeof GENERAL;
 
+export const refusalGeneral = (t: Translate, operation: RefusalOperation): string => t(GENERAL[operation]);
+
 const SHARED: Partial<Record<string, MessageKey>> = {
+  // These codes have no universal wording beyond the operation's general sentence.
+  "invalid_argument": undefined,
+  "self_wait": undefined,
+  "cursor_encoding_mismatch": undefined,
+  "protocol_mismatch": undefined,
   "invalid_state": "refusal.code.invalid_state",
   "config_invalid": "refusal.code.config_invalid",
   "app_not_running": "refusal.code.app_not_running",
@@ -138,10 +155,20 @@ export function ownerRefusalKey(operation: RefusalOperation, error: Extract<OpEr
   return detailKey(operation, error.code, error.details) ?? ownKey(OPERATION[operation], error.code) ?? ownKey(SHARED, error.code);
 }
 
+/** Only existing diagnostic surfaces receive this projection, never a refusal summary. */
+export function refusalDiagnostic(error: OpError, operationId?: string) {
+  return {
+    message: error.diagnosticText,
+    code: error.kind === "owner" || error.kind === "bridge" ? error.code : undefined,
+    hint: error.kind === "owner" ? error.hint : undefined,
+    operationId,
+  };
+}
+
 /** Refusal summaries are localized from typed evidence. Raw owner text stays with the diagnostic. */
 export function refusalWords(t: Translate, operation: RefusalOperation, error: OpError, place?: "band"): string {
   if (error.kind === "cancelled") return "";
-  const general = t(GENERAL[operation]);
+  const general = refusalGeneral(t, operation);
   const code = error.kind === "owner" ? error.code : error.kind;
   const details = error.kind === "owner" ? error.details : undefined;
   const key = error.kind === "owner" ? ownerRefusalKey(operation, error) : ownKey(OPERATION[operation], code) ?? STUDIO[error.kind];
@@ -151,5 +178,6 @@ export function refusalWords(t: Translate, operation: RefusalOperation, error: O
   const total = operation === "thread.delete" ? field(field(details, "disabled_schedules"), "total") : undefined;
   const extra = typeof total === "number" && Number.isSafeInteger(total) && total >= 1
     ? t(total === 1 ? "refusal.disabledOne" : "refusal.disabledMany", { n: total }) : undefined;
-  return [place === "band" || !words ? general : undefined, words, extra].filter(Boolean).join(t("refusal.sentenceSeparator"));
+  return [place === "band" || !words ? general : undefined, words, extra]
+    .reduce<string>((left, right) => !right ? left : left ? t("refusal.joinSentences", { left, right }) : right, "");
 }

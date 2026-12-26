@@ -5,14 +5,14 @@ import { refusalWords } from "../src/refusal-words";
 describe("refusalWords (Studio 653, Studio 666 operation rows)", () => {
   const t = translator("ja");
   it("gives Delete its own words for a stale preview and an unconfirmed delete", () => {
-    expect(refusalWords(t, "thread.delete", { kind: "owner", code: "preview_stale", message: "deletion preview target set changed; request a new preview" }))
+    expect(refusalWords(t, "thread.delete", { kind: "owner", code: "preview_stale", diagnosticText: "deletion preview target set changed; request a new preview" }))
       .toBe("削除の確認内容はもう使えません。もう一度「削除」を開いて一覧を確認してください。");
-    expect(refusalWords(t, "thread.delete", { kind: "unconfirmed", message: "Connection ended before reply" }))
+    expect(refusalWords(t, "thread.delete", { kind: "unconfirmed", diagnosticText: "Connection ended before reply" }))
       .toBe(t("refusal.threadDelete.unconfirmed"));
   });
 
   it("chooses an operation row over a shared row and a real Core detail over both", () => {
-    const error = { kind: "owner", code: "invalid_state", message: "diagnostic only" } as const;
+    const error = { kind: "owner", code: "invalid_state", diagnosticText: "diagnostic only" } as const;
     expect(refusalWords(t, "thread.delete", error)).toContain("実行中または停止処理中");
     expect(refusalWords(t, "thread.delete", { ...error, details: { reason: "owner_shutting_down" } })).toBe("Core を停止中です。");
     expect(refusalWords(t, "thread.delete", { ...error, details: { reason: "future_reason" } })).toContain("実行中または停止処理中");
@@ -21,7 +21,7 @@ describe("refusalWords (Studio 653, Studio 666 operation rows)", () => {
 
   it("joins English band and disabled-schedules sentences with a space", () => {
     const en = translator("en");
-    const archive = { kind: "owner", code: "input_limit", message: "diagnostic only" } as const;
+    const archive = { kind: "owner", code: "input_limit", diagnosticText: "diagnostic only" } as const;
     const remove = { ...archive, code: "preview_stale", details: { disabled_schedules: { total: 1 } } };
     expect(refusalWords(en, "thread.archive", archive, "band"))
       .toBe("Archive didn't go through. Too many threads at once. Archive them in smaller groups.");
@@ -30,7 +30,7 @@ describe("refusalWords (Studio 653, Studio 666 operation rows)", () => {
   });
 
   it("joins Japanese band and disabled-schedules sentences without a space", () => {
-    const archive = { kind: "owner", code: "input_limit", message: "diagnostic only" } as const;
+    const archive = { kind: "owner", code: "input_limit", diagnosticText: "diagnostic only" } as const;
     const remove = { ...archive, code: "preview_stale", details: { disabled_schedules: { total: 1 } } };
     expect(refusalWords(t, "thread.archive", archive, "band"))
       .toBe("アーカイブできませんでした。一度にアーカイブできる数を超えています。小さく分けてください。");
@@ -40,7 +40,7 @@ describe("refusalWords (Studio 653, Studio 666 operation rows)", () => {
 
   it("reports only the exact number of schedules and services turned off by a refused delete", () => {
     const en = translator("en");
-    const error = { kind: "owner", code: "preview_stale", message: "diagnostic only" } as const;
+    const error = { kind: "owner", code: "preview_stale", diagnosticText: "diagnostic only" } as const;
     const many = { ...error, details: { disabled_schedules: { total: 148, items: [] } } };
     expect(refusalWords(en, "thread.delete", many)).toMatch(/148 schedules and services were turned off\. Turn on the ones you still need\.$/);
     expect(refusalWords(t, "thread.delete", many)).toContain("148 件オフ");

@@ -146,12 +146,12 @@ it("offers any live Thread as a parent, page by page and by filter, and keeps sh
     act(() => filter("other"));
     await f.idle();
     expect(options()).toEqual([none, TITLE]);
-    expect(f.host.textContent).toContain("Core is busy");
+    expect(f.host.textContent).toContain("Couldn't read this.");
     refuse = false;
     act(() => filter(""));
     await f.idle();
     expect(options()).toEqual([none, "Newest"]);
-    expect(f.host.textContent).not.toContain("Core is busy");
+    expect(f.host.textContent).not.toContain("Couldn't read this.");
     act(() => filter("qui"));
     await f.idle();
     await act(async () => { f.button(TITLE)!.click(); });

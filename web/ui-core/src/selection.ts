@@ -1,7 +1,7 @@
-import type { Outcome, ThreadHandle, ThreadSummary } from "../../data/src";
+import type { OpError, Outcome, ThreadHandle, ThreadSummary } from "../../data/src";
 import { formatRoute, START_ROUTE, type Route } from "./route";
 
-export type Selection<H extends Pick<ThreadHandle, "threadId"> = ThreadHandle> = { route: Route; last?: string; active?: { handle: H; paused: boolean }; error?: string };
+export type Selection<H extends Pick<ThreadHandle, "threadId"> = ThreadHandle> = { route: Route; last?: string; active?: { handle: H; paused: boolean }; error?: OpError };
 export const initialSelection = (): Selection => ({ route: START_ROUTE });
 export const selectedThread = (s: Selection<Pick<ThreadHandle, "threadId">>, newest?: string) => (s.route.view === "enrolled" ? undefined : s.route.threadId) ?? s.last ?? newest;
 
@@ -10,7 +10,7 @@ export function requestedOpen(s: Selection<Pick<ThreadHandle, "threadId">>, rout
 }
 
 export function settleOpen<H extends Pick<ThreadHandle, "threadId">>(s: Selection<H>, out: Outcome<H>) {
-  if (!out.ok) return { kind: "refused", state: { ...s, error: out.error.message } } as const;
+  if (!out.ok) return { kind: "refused", state: { ...s, error: out.error } } as const;
   return { kind: "admitted", previous: s.active?.handle,
     state: { ...s, last: out.value.threadId, active: { handle: out.value, paused: false }, error: undefined } } as const;
 }

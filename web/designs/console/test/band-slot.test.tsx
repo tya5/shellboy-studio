@@ -77,7 +77,7 @@ describe('header-to-view invariant and the always-present band slot', () => {
     await step(() => refuseOpen(f));
     const body = host.querySelector('.view .conversation-column-chrome')!;
     expect(body.textContent).toContain(f.model.t.value('convo.openFailed'));
-    expect(body.textContent).toContain('Fixture open refusal');
+    expect(body.textContent).toContain("Couldn't read this.");
     expect(host.querySelector('.view .dock')).toBeNull();
   });
 

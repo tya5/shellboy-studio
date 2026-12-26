@@ -59,7 +59,7 @@ it.each([
 const detachedRefusal = "Rescue removal was refused";
 it.each<{ outcome: string; reply: CallReply }>([
   { outcome: "success", reply: accepted },
-  { outcome: "refusal", reply: { ok: false, error: { kind: "bridge", code: "busy", message: detachedRefusal } } },
+  { outcome: "refusal", reply: { ok: false, error: { kind: "bridge", code: "busy", diagnosticText: detachedRefusal } } },
 ])("keeps a reopened Studio confirmation independent of the dismissed delete's $outcome", async ({ reply }) => {
   const rescue = signal<RescueState | null>({ starting: false, closing: false, session: null, thread: null,
     problem: null, seed_problem: null, totals: { reports: null, rescue: { count: 1, bytes: 42 }, logs: { count: 2, bytes: 91 }, guides: null } });
@@ -80,7 +80,7 @@ it.each<{ outcome: string; reply: CallReply }>([
     click(findButton(sheet(host), t("core.cancel")));
     click(opener);
     await act(async () => { completeRescue(reply); });
-    if (!reply.ok) expect(host.querySelector('[role="alert"]')?.textContent).toContain(detachedRefusal);
+    if (!reply.ok) expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't delete these files.");
     expect(sheet(host)).not.toBeNull();
     expect(sheet(host).querySelector('[role="alert"]')).toBeNull();
     expect(findButton(sheet(host), t("studioStorage.delete")).getAttribute("aria-disabled")).toBeNull();

@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { ComponentChildren } from "preact";
 import type { RescueState } from "../../../data/src";
 import type { AppModel } from "../../../ui-core/src";
@@ -25,6 +26,6 @@ export function RescueChat({ view, onIntent, children }: { view: RescueChatView;
     {state.problem && state.problem !== local.dismissed && <Notice tone="bad" actions={
       <IconButton glyph="settings.close" label={t("rescue.dismiss")} onClick={() => onIntent("dismiss")} />
     }>{state.problem}</Notice>}
-    {local.feedback && <Notice tone="bad">{local.feedback.message}</Notice>}
+    {local.feedback && <Notice tone="bad">{refusalWords(t, local.feedback.command.action === "open" ? "rescue.open" : "rescue.close", local.feedback.error)}</Notice>}
   </HelpChatArea>;
 }

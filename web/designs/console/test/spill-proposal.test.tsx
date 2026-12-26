@@ -17,7 +17,7 @@ async function decode(rows:readonly HistoryItem[]){
   const transport=new FakeTransport(),link=new Link(transport);link.start();transport.open();
   const pending=new Operations(link,()=> 'proposal', () => true, undefined, fixtureReadSession).historyWindow(fixtureThread('synthetic-thread'), {  });
   transport.ok(transport.calls()[0]!.id,JSON.parse(JSON.stringify({thread_id:'synthetic-thread',revision:7,total:rows.length,items:rows})));
-  const result=await pending;link.stop();if(!result.ok)throw new Error(result.error.message);return result.value.items;
+  const result=await pending;link.stop();if(!result.ok)throw new Error(result.error.diagnosticText);return result.value.items;
 }
 it.each(['execution','call'] as const)('retains scoped %s identity and open DOM across decoded replacement',async kind=>{
   const setup=await fixtureModel(),host=document.createElement('div');document.body.append(host);let cleanup=()=>{};

@@ -46,7 +46,7 @@ function expectModalLayerStack() {
 const row = { thread_id: "t1", title: "One", cwd: "/tmp", state: "idle", activity: "idle", updated_at: "now", excerpt: "" } as ThreadSummary;
 const rowMenu = { label: "Thread row menu", entries: [{ key: "archive", label: "Archive", icon: "action.archive" }] satisfies MenuEntry[] };
 function menuModel() {
-  return { t: { value: (key: string) => key }, lang: { value: "en" }, bandFeedback: signal(new BandFeedback()), threadDelete: new ThreadDeleteOutcome(() => {}), selectedId: { value: undefined }, controls: { value: undefined }, ops: { threadContext: (threadId: string) => ({ owner: { endpoint: "test" }, threadId }), threadArchive: vi.fn(async () => ({ ok: true })), threadUnarchive: vi.fn(async () => ({ ok: true })) } } as unknown as AppModel;
+  return { t: { value: (key: string, params?: { left: string; right: string }) => key === "refusal.joinSentences" && params ? `${params.left} ${params.right}` : key }, lang: { value: "en" }, bandFeedback: signal(new BandFeedback()), threadDelete: new ThreadDeleteOutcome(() => {}), selectedId: { value: undefined }, controls: { value: undefined }, ops: { threadContext: (threadId: string) => ({ owner: { endpoint: "test" }, threadId }), threadArchive: vi.fn(async () => ({ ok: true })), threadUnarchive: vi.fn(async () => ({ ok: true })) } } as unknown as AppModel;
 }
 function expectVisibleMenu() {
   const popover = document.body.querySelector<HTMLElement>(".popover-panel");

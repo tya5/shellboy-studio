@@ -956,7 +956,7 @@ describe("rolling Overview", () => {
       }
       f.t.ownerError(f.call().id, "busy", "owner refused");
       await flush();
-      expect(f.panel()?.attempt).toMatchObject({ state: "failed", error: { message: "owner refused" } });
+      expect(f.panel()?.attempt).toMatchObject({ state: "failed", error: { diagnosticText: "owner refused" } });
       expect(f.panel()?.displayed).toBeUndefined();
       f.insights.retryBucket();
       expect(f.call().args).not.toHaveProperty("cursor");
@@ -1274,7 +1274,7 @@ it.each(["busy", "cursor_expired"] as const)("retains Analytics figures and uses
     const kept = daily.state.peek().groups;
     t.ownerError(held.id, code, "unchanged owner detail");
     await signalArrival(() => daily.state.value.status === "failed" ? true : undefined).promise;
-    expect(daily.state.peek()).toMatchObject({ status: "failed", error: { message: "unchanged owner detail" }, canContinue: false });
+    expect(daily.state.peek()).toMatchObject({ status: "failed", error: { diagnosticText: "unchanged owner detail" }, canContinue: false });
     const count = calls().length;
     t.drop();
     expect(daily.state.peek()).toMatchObject({ status: "failed", retryBlocked: true, groups: kept });

@@ -1,3 +1,4 @@
+import { translator as refusalTranslator } from "../src/i18n";
 import { expect, it, vi } from "vitest";
 import { fixtureSource, fixtureThread } from "../../data/test/read-session";
 import { flush, summary } from "../../data/test/harness";
@@ -21,7 +22,7 @@ async function kept(threadSize: Operations["threadSize"] = vi.fn(measurement)) {
     owner: { state: "connected", info: { protocol_version: 5, instance_id: instance, operation_epoch: epoch, capabilities: ["history.window", "events.named_request_fence"] } } });
   const read = () => t.request("thread.list", listed);
   const first = read();
-  const review = new LargeThreadReview(data, { threadContext: fixtureThread, threadList: model.ops.threadList.bind(model.ops), threadSize });
+  const review = new LargeThreadReview(data, { threadContext: fixtureThread, threadList: model.ops.threadList.bind(model.ops), threadSize }, () => refusalTranslator("en"));
   const reads = () => t.calls("thread.list").filter(listed).length;
   const answer = async (call: { id: number }, ids: string[], next_cursor?: string) => {
     t.ok(call.id, { items: ids.map(id => summary(id)), ...(next_cursor ? { next_cursor } : {}) });
@@ -82,7 +83,7 @@ it("shows a refused confirming read as the list's failure; the kept rows stay un
     const again = f.read();
     f.t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", operation_epoch: "epoch-2", capabilities: ["history.window", "events.named_request_fence"] } } });
     f.t.ownerError((await again).id, "io_failed", "List refused");
-    await until(() => f.review.listError.value === "List refused");
+    await until(() => f.review.listError.value === refusalTranslator("en")("refusal.code.io_failed"));
     expect([...f.review.rows.value.keys()]).toEqual(["a"]);
     expect(f.review.confirmed.value).toBe(false);
     expect(f.review.moreBlock.value).toBe("unavailable");
@@ -135,7 +136,7 @@ it("retries the loaded depth, and a failed retry leaves rows, sizes, order and c
     f.t.ok(head.id, { items: [summary("a")], next_cursor: "next" });
     f.t.ownerError((await tail).id, "io_failed", "List refused");
     await retried;
-    expect(f.review.snapshot).toMatchObject({ rows: before.rows, sizes: before.sizes, cursor: before.cursor, listError: "List refused" });
+    expect(f.review.snapshot).toMatchObject({ rows: before.rows, sizes: before.sizes, cursor: before.cursor, listError: refusalTranslator("en")("refusal.code.io_failed") });
     expect([...f.review.rows.value.keys()]).toEqual(["a", "b"]);
   } finally { f.close(); }
 });
@@ -152,7 +153,7 @@ it("ends a Measure all walk at a loss and does not start it again at the return"
     expect(threadSize).toHaveBeenCalledOnce();
     f.t.drop();
     expect(stop).toHaveBeenCalledOnce();
-    finish({ ok: false, source: { ...fixtureSource, thread: fixtureThread("a") }, error: { kind: "cancelled", message: "Connection lost" } });
+    finish({ ok: false, source: { ...fixtureSource, thread: fixtureThread("a") }, error: { kind: "cancelled", diagnosticText: "Connection lost" } });
     await walk;
     expect(f.review.snapshot).toMatchObject({ pending: undefined, error: undefined });
     const again = f.read();

@@ -5,9 +5,9 @@ type Selection = { group: DeletableGroup; total: StudioStorageTotal };
 type ListRequest = { kind: "list"; id: number; epoch: number };
 type DeleteRequest = { kind: "delete"; id: number; epoch: number; selection: Selection };
 type Request = ListRequest | DeleteRequest;
-type Failure = { title: "studioStorage.failed" | "studioStorage.partial" | "studioStorage.unconfirmed"; reason: string };
+type Failure = { title: "studioStorage.failed" | "studioStorage.partial" | "studioStorage.unconfirmed"; error: OpError };
 /** The page's failure: a failed read has only its reason; a delete that failed after its sheet closed keeps its title (Studio 635). */
-type PageFailure = { title?: Failure["title"]; reason: string };
+type PageFailure = { title?: Failure["title"]; error: OpError };
 export type StudioStorageState = {
   epoch: number; sequence: number; feedback?: PageFailure; selection?: Selection;
   list?: ListRequest; deletion?: DeleteRequest; failure?: Failure;
@@ -49,7 +49,7 @@ export function transitionStudioStorage(state: StudioStorageState, totals: Studi
       const { request, error } = event;
       if (request.epoch !== state.epoch) return state;
       if (request.kind === "list") return state.list?.id === request.id
-        ? { ...state, list: undefined, feedback: error && { reason: error.message } } : state;
+        ? { ...state, list: undefined, feedback: error && { error } } : state;
       if (state.deletion?.id !== request.id) return state;
       const sameConfirmation = state.selection === request.selection;
       if (!error) return { ...state, deletion: undefined, selection: sameConfirmation ? undefined : state.selection };
@@ -57,8 +57,8 @@ export function transitionStudioStorage(state: StudioStorageState, totals: Studi
       const title = code === "inventory_partially_removed" ? "studioStorage.partial"
         : code === "inventory_failed" || code === "busy" || code === "not_applied" || code === "not_connected"
           ? "studioStorage.failed" : "studioStorage.unconfirmed";
-      if (!sameConfirmation) return { ...state, deletion: undefined, feedback: { title, reason: error.message } };
-      return { ...state, deletion: undefined, failure: { title, reason: error.message } };
+      if (!sameConfirmation) return { ...state, deletion: undefined, feedback: { title, error } };
+      return { ...state, deletion: undefined, failure: { title, error } };
     }
   }
 }

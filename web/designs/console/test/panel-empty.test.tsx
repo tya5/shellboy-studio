@@ -33,10 +33,10 @@ it.each([
 });
 
 it.each([
-  { name: "initial failure", loaded: false, complete: false, error: { kind: "owner", code: "busy", message: "Refused" }, label: "section.readFailed" },
+  { name: "initial failure", loaded: false, complete: false, error: { kind: "owner", code: "busy", diagnosticText: "Refused" }, label: "section.readFailed" },
   { name: "refreshing accepted empty", loaded: true, complete: true, loading: true },
-  { name: "refresh failure over accepted empty", loaded: true, complete: true, error: { kind: "owner", code: "busy", message: "Refused" }, label: "activity.refreshFailed" },
-  { name: "expired empty partial cut", loaded: true, complete: false, error: { kind: "owner", code: "cursor_expired", message: "Expired" }, label: "activity.refreshFailed" },
+  { name: "refresh failure over accepted empty", loaded: true, complete: true, error: { kind: "owner", code: "busy", diagnosticText: "Refused" }, label: "activity.refreshFailed" },
+  { name: "expired empty partial cut", loaded: true, complete: false, error: { kind: "owner", code: "cursor_expired", diagnosticText: "Expired" }, label: "activity.refreshFailed" },
   // A lost connection is the status bar's fact: no sentence is inserted (#603).
   { name: "transport loss over accepted empty", loaded: true, complete: true, disconnected: true },
 ] as const)("does not render artifact Empty during $name", scenario => {

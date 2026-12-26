@@ -1748,7 +1748,7 @@ it("renders first-load offline and hands continuation focus back to the parent o
     const more = button()!;
     act(() => { more.focus(); more.click(); });
     expect(requestPage).toHaveBeenCalledExactlyOnceWith({ parent: "parent", archiveMode: "only" }, "more");
-    const continuationError = { kind: "owner", code: "io_failed", message: "fixture" } as const;
+    const continuationError = { kind: "owner", code: "io_failed", diagnosticText: "fixture" } as const;
     const refused = { ...empty, loaded: true, continuationError, action: "retry" } as const;
     await act(async () => { show(refused); accept(); });
     expect(host.querySelector('.notice-text[role="alert"]')?.textContent).toBe(labels.moreFailure);

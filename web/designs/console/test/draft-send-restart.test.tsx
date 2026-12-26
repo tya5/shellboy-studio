@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 // @vitest-environment happy-dom
 // Studio #613 (decision 8020536758): an open draft send ends by what Core saved, whichever instance answers; its draft waits
 // until then and is never lost by it.
@@ -162,7 +163,7 @@ it.each(cases)("a refused receipt ends the send and leaves the draft editable (%
   expect(f.box().readOnly).toBe(false);
   expect(staged(f, kind)).toBe(true);
   expect(buttonNamed(f.host, f.model.t.value("composer.send"))!.getAttribute("aria-disabled")).not.toBe("true");
-  expect(f.host.textContent).toContain(f.model.t.value("composer.failed", { message: "This wasn't done." }));
+  expect(f.host.textContent).toContain(refusalWords(f.model.t.value, "draft.submit", { kind: "not_applied", diagnosticText: "fixture" }));
 });
 
 it.each(["socket", "owner frame"] as const)("after the instance that minted the path send's ID has ended, Retry is not offered and Discard keeps the draft (%s)", async restart => {
@@ -184,10 +185,10 @@ it("a refusal that arrives while another Thread is open is not shown in that Thr
   await act(async () => { f.t.drop(); await settle(f.t, f.db); });
   await act(async () => { f.t.open(); f.t.push(hello("i2")); await settle(f.t, f.db); });
   expect(f.t.calls("operation.get")).toHaveLength(2);
-  expect(f.host.textContent).not.toContain(f.model.t.value("composer.failed", { message: "This wasn't done." }));
+  expect(f.host.textContent).not.toContain(refusalWords(f.model.t.value, "draft.submit", { kind: "not_applied", diagnosticText: "fixture" }));
   // Back in its Thread: the draft is editable and the refusal is said there (#618).
   await act(async () => { f.model.applyRoute({ view: "conversation", threadId: "lead" }); await settle(f.t, f.db); });
-  expect(f.host.textContent).toContain(f.model.t.value("composer.failed", { message: "This wasn't done." }));
+  expect(f.host.textContent).toContain(refusalWords(f.model.t.value, "draft.submit", { kind: "not_applied", diagnosticText: "fixture" }));
   expect(f.box().readOnly).toBe(false);
 });
 

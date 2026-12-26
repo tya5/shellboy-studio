@@ -9,8 +9,8 @@ describe("Workspace selection", () => {
   it("keeps the old route and handle when an explicit Thread admission is refused", () => {
     const old = applySelectionRoute(active, { view: "conversation", threadId: "lead" }).state;
     expect(requestedOpen(old, next)).toBe("next");
-    const refusal = settleOpen(old, { ok: false, error: { kind: "busy", message: "unavailable" } });
-    expect(refusal).toMatchObject({ kind: "refused", state: { route: old.route, active: { handle: lead }, error: "unavailable" } });
+    const refusal = settleOpen(old, { ok: false, error: { kind: "busy", diagnosticText: "unavailable" } });
+    expect(refusal).toMatchObject({ kind: "refused", state: { route: old.route, active: { handle: lead }, error: { kind: "busy", diagnosticText: "unavailable" } } });
     const admitted = settleOpen(refusal.state, { ok: true, value: { threadId: "next" } });
     expect(admitted).toMatchObject({ kind: "admitted", previous: lead });
     const published = applySelectionRoute(admitted.state, next);

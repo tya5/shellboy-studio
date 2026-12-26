@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { CONNECTION_STATUS_ID } from "./AppConnection";
 import { running } from "../system/connection-status";
 import { CountPhrase, countFact } from "../system/components/StableValue";
@@ -151,7 +152,7 @@ function BucketDrilldown({ model, t, bucket }: { model: AppModel; t: Translate; 
     {attempt.state === "idle" ? <Notice tone="wait">{t("analytics.bucketWaiting")}</Notice> : null}
     {attempt.state === "reading" ? <Notice tone="wait" actions={<Button variant="ghost" onClick={() => model.insights.stopBucket()}>{t("analytics.stop")}</Button>}>{t("analytics.bucketLoading")}</Notice> : null}
     {attempt.state === "settled" && attempt.stopped ? <Notice tone="wait" actions={attempt.continuation ? <Button variant="ghost" onClick={() => model.insights.continueBucket()}>{t("analytics.continue")}</Button> : undefined}>{t("analytics.stopped", { n: attempt.windows })}</Notice> : null}
-    {attempt.state === "failed" ? <Notice tone="bad" actions={<Button variant="retry" onClick={() => model.insights.retryBucket()}>{t("analytics.retry")}</Button>}>{t("analytics.failed", { message: attempt.error?.message ?? "" })}</Notice> : null}
+    {attempt.state === "failed" ? <Notice tone="bad" actions={<Button variant="retry" onClick={() => model.insights.retryBucket()}>{t("analytics.retry")}</Button>}>{attempt.error ? refusalWords(t, "read", attempt.error) : t("refusal.read")}</Notice> : null}
     <Field as="select" label={t("analytics.bucketScope")} value={threadId ?? ""} options={options} onFocus={() => setScopeOpened(true)} onSelectChange={threadId => {
       model.insights.setBucketThread(threadId ? model.data.threadContext(threadId) : undefined);
     }} />

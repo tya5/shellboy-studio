@@ -1,3 +1,4 @@
+import type { OpError } from "../../../data/src";
 import type { AppModel, MessageKey, SettingAdmission } from "../../../ui-core/src";
 import { lastAcceptedPage } from "../../../ui-core/src/accepted-page";
 import { settingsPreview, type ImportScope, type ImportedSettings, type SettingsImportFailure } from "../../../ui-core/src/settings-share";
@@ -8,7 +9,7 @@ type ApplyResult = Awaited<ReturnType<AppModel["config"]["applyChanges"]>>;
 type Request = { id: number } & ({ kind: "file" } | { kind: "apply"; plan: Plan } | { kind: "key"; name: string });
 export type ShareState = {
   sequence: number; open: boolean; file?: { name: string; imported: ImportedSettings };
-  error?: [MessageKey, Record<string, string | number>?]; refusal?: { removal?: ImportScope; diagnostic?: string; reason: string };
+  error?: [MessageKey, Record<string, string | number>?]; refusal?: { removal?: ImportScope; diagnostic?: string; error: OpError };
   removed: readonly ImportScope[]; omitted: readonly string[]; ack?: string; receipt?: { hash: string; wrote: boolean };
   skipped: readonly string[]; request?: Request;
 };
@@ -105,7 +106,7 @@ export function transitionShare(state: ShareState, facts: ShareFacts, event: Sha
       const index = details?.change_index;
       const at = details?.written === false && typeof index === "number" && Number.isSafeInteger(index) && index >= 0 ? index : undefined;
       const removal = at === undefined ? undefined : candidate.operations[at]?.scope;
-      return { ...next, refusal: { removal, diagnostic: typeof details?.field === "string" ? details.field : removal?.label, reason: failure.message } };
+      return { ...next, refusal: { removal, diagnostic: typeof details?.field === "string" ? details.field : removal?.label, error: failure } };
     }
     case "keyResult": return state.request?.id === event.id && state.request.kind === "key"
       ? { ...state, request: undefined, error: event.stored ? undefined : ["share.failed"] } : state;

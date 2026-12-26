@@ -42,7 +42,7 @@ export async function readWholeFamily(ops: Operations, context: import("../../da
   restart: for (let attempt = 0; ; attempt++) {
     const pages: Record<string, unknown>[] = [];
     const staging = budget?.reserve(0, () => {});
-    if (budget && !staging) return { ok: false, error: { kind: "busy", message: "Family does not fit the retained read budget" } };
+    if (budget && !staging) return { ok: false, error: { kind: "busy", diagnosticText: "Family does not fit the retained read budget" } };
     const unpin = staging?.pin();
     let bytes = 0;
     try {
@@ -54,7 +54,7 @@ export async function readWholeFamily(ops: Operations, context: import("../../da
           return { ok: false, error: out.error };
         }
         bytes += retainedStringBytes(JSON.stringify(out.value));
-        if (staging && !staging.resize(bytes)) return { ok: false, error: { kind: "busy", message: "Family does not fit the retained read budget" } };
+        if (staging && !staging.resize(bytes)) return { ok: false, error: { kind: "busy", diagnosticText: "Family does not fit the retained read budget" } };
         pages.push(out.value);
         cursor = typeof out.value.next_cursor === "string" ? out.value.next_cursor : undefined;
         if (cursor === undefined) break;
@@ -66,7 +66,7 @@ export async function readWholeFamily(ops: Operations, context: import("../../da
         && row.divergence.parentSelectionRevision !== revisions.get(row.parentId));
       if (inconsistent) {
         if (attempt < BRANCH_RESTARTS) continue;
-        return { ok: false, error: { kind: "invalid_response", message: "Branch parent path changed during read" } };
+        return { ok: false, error: { kind: "invalid_response", diagnosticText: "Branch parent path changed during read" } };
       }
       return { ok: true, family };
     } finally { pages.length = 0; staging?.release(); unpin?.(); }
@@ -455,7 +455,7 @@ export class Branches {
 
   private async readCut(family: BranchFamily, target: BranchTarget | undefined, cancel: Cancel, stage: (out: HistoryWindowResult) => boolean) {
     const paths = new Map<string, number>();
-    const busy: OpError = { kind: "busy", message: "Branch History staging does not fit the retained read budget" };
+    const busy: OpError = { kind: "busy", diagnosticText: "Branch History staging does not fit the retained read budget" };
     for (const { item: { threadId, pathNodes }, start } of laneGraph(family).lanes) {
       const ordinals = new Set(this.disclosed.get(threadId));
       if (this.lanes.nodeAt(threadId, start) !== undefined) ordinals.add(start);
@@ -579,7 +579,7 @@ export class Branches {
             this.answeredBy = owner;
             const accepted = this.families.set(key, out.family, retainedStringBytes(key) + retainedStringBytes(JSON.stringify(out.family)));
             if (accepted) this.acceptedFrom.value = owner;
-            this.familyState.value = { threadId, loading: false, error: accepted ? undefined : { kind: "busy", message: "Family does not fit the retained read budget" } };
+            this.familyState.value = { threadId, loading: false, error: accepted ? undefined : { kind: "busy", diagnosticText: "Family does not fit the retained read budget" } };
             if (accepted && !this.admittedEntry) {
               this.admittedEntry = true;
               this.select(threadId, this.routeNode);
@@ -596,7 +596,7 @@ export class Branches {
 
   private async projectFamily(family: BranchFamily): Promise<void> {
     if (!this.graphShown) return;
-    const refused = () => { this.familyState.value = { ...this.familyState.peek(), error: { kind: "busy", message: "Branch graph does not fit the retained read budget" } }; };
+    const refused = () => { this.familyState.value = { ...this.familyState.peek(), error: { kind: "busy", diagnosticText: "Branch graph does not fit the retained read budget" } }; };
     if (!this.historyWindow()) { batch(() => { if (!this.admitGraph(family, [], true, new Map(), false)) refused(); }); return; }
     const prior = this.projection.peek();
     const cancel = new Cancel();
@@ -626,7 +626,7 @@ export class Branches {
       if (!cut) {
         const threadId = this.state.peek().threadId;
         if (threadId && this.projectionRetries++ < BRANCH_RESTARTS) void this.read(threadId);
-        else this.familyState.value = { threadId, loading: false, error: { kind: "invalid_response", message: "Branch path changed during read" } };
+        else this.familyState.value = { threadId, loading: false, error: { kind: "invalid_response", diagnosticText: "Branch path changed during read" } };
         return;
       }
       if (cut.error) {
@@ -852,7 +852,7 @@ export class Branches {
     } };
     const destination = attempt.destination;
     const args = { thread_id: target.threadId, node_id: target.nodeId };
-    const out = !receipt || !canSend() ? { ok: false as const, error: { kind: "cancelled" as const, message: "Write cancelled before dispatch" } }
+    const out = !receipt || !canSend() ? { ok: false as const, error: { kind: "cancelled" as const, diagnosticText: "Write cancelled before dispatch" } }
       : followUp ? await this.ops.messageSend({ thread_id: destination!, text: this.requests.get(id)! }, receipt, dispatch)
       : kind === "fork" ? await this.ops.threadFork(args, receipt, dispatch)
       : await this.ops.threadRewind(args, receipt, dispatch);

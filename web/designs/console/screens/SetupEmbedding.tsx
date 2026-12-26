@@ -105,7 +105,7 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
                   {(["setup.embed.warn.1", "setup.embed.warn.2", "setup.embed.warn.3"] as const).map((k) => <li key={k}>{t(k)}</li>)}
                 </ul>
               </Notice>
-              {save.kind === "failed" ? <Notice tone="bad">{t("setup.embed.failed", { message: save.message })}</Notice> : null}
+              {save.kind === "failed" ? <Notice tone="bad">{save.message}</Notice> : null}
               <div class="setup-actions">
                 <Button variant="primary" state={save.kind === "saving" ? running(t("setup.embed.saving")) : saveBlock ? { kind: "unavailable", by: saveNotice } : undefined} onClick={() => void e.save()}>{t("setup.embed.on")}</Button>
                 <a class="nav-link" href={formatRoute({ view: "conversation" })}>{t("setup.embed.skip")}</a>
