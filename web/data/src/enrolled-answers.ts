@@ -6,6 +6,7 @@ import { PageRun } from "./page-run";
 import { HUMAN_PAGE_LIMIT, HUMAN_RETAINED } from "./human-inbox";
 import type { ShellboyData } from "./store";
 import type { PageRunStore } from "./page-run";
+import { CopyMirror, type SessionCopy } from "./session-copy";
 
 /** The operations the enrolled Inbox uses from the selected owner's store; never the full store (Studio 558 step 12). */
 export type EnrolledStore = PageRunStore & Pick<ShellboyData, "ownerContext" | "observeNamedRequests" | "watchEnrolledQuestions">;
@@ -35,6 +36,9 @@ type Cursor = Pick<Identity, "grant" | "instance"> & { cursor: string; depth: nu
 const sameScope = (a: Cursor | Scope | Identity, b: Cursor | Scope | Identity) => a.grant === b.grant && a.instance === b.instance;
 const key = (v: QuestionId) => JSON.stringify([v.thread_id, v.message_id]);
 const messageOf = (id: string) => (JSON.parse(id) as [string, string])[1];
+/** The reload copy's scope is the enrolled endpoint and grant; another instance under the same grant is the same scope (#650). */
+const copyScope = (scope: Pick<Scope, "owner" | "grant">) => JSON.stringify(["enrolled", scope.owner, scope.grant]);
+const copyTarget = (id: string) => JSON.stringify(["question", id]);
 
 function question(raw: unknown, epoch: string): Question | undefined {
   const row = object(raw);
@@ -113,9 +117,38 @@ export class EnrolledAnswers {
       && !(action && ("sending" in action || "waiting" in action));
   });
 
+  /** The tab's reload copy of the half-written answers of the confirmed grant (Studio #650). */
+  private readonly reloadCopy: CopyMirror | undefined;
+
   constructor(private readonly endpoint: () => string | undefined, private readonly store: () => EnrolledStore | undefined,
     private readonly enable: (intent?: "recheck") => void, private readonly request: EnrolledRequest, private readonly denyOwner: (endpoint: string) => void,
-    private readonly nonce: () => string) {}
+    private readonly nonce: () => string, copy?: SessionCopy) {
+    const mirror = this.reloadCopy = copy && new CopyMirror(copy);
+    // The copy follows the drafts; it writes only under the grant whose copy was read when its first page confirmed it.
+    if (mirror) effect(() => {
+      const scope = this.scope.value, drafts = this.drafts.value;
+      const values = new Map([...drafts].map(([id, text]) => [copyTarget(id), { text }]));
+      untracked(() => mirror.sync(scope && copyScope(scope), values));
+    });
+  }
+
+  /**
+   * Reads the reload copy of a grant the remote just confirmed, once, in the step that binds the drafts to it (#650). A
+   * restored answer is a draft like a typed one: the same bound, and it is sent only from a page that lists its question.
+   */
+  private restoreCopy(scope: Pick<Scope, "owner" | "grant">): void {
+    const entries = this.reloadCopy?.activate(copyScope(scope));
+    if (!entries) return;
+    const drafts = new Map(this.drafts.peek());
+    for (const [target, value] of entries) {
+      let id: unknown;
+      try { id = (JSON.parse(target) as unknown[])[1]; } catch { continue; }
+      const text = value && typeof value === "object" ? (value as { text?: unknown }).text : undefined;
+      if (typeof id !== "string" || typeof text !== "string" || text === "" || drafts.has(id) || drafts.size >= HUMAN_RETAINED) continue;
+      drafts.set(id, text);
+    }
+    this.drafts.value = drafts;
+  }
 
   observe(): () => void {
     this.observing = true;
@@ -151,8 +184,10 @@ export class EnrolledAnswers {
             if (!scope || scope.data !== data || !sameScope(scope, header)) {
               // A restarted remote Core under the same grant keeps the person's half-written answer; it goes only
               // when a complete page no longer holds its question, as under one instance (Studio issue 602).
-              this.retireScope(!!scope && scope.data === data && scope.grant === header.grant);
+              const sameGrant = !!scope && scope.data === data && scope.grant === header.grant;
+              this.retireScope(sameGrant);
               this.scope.value = { owner, data, grant: header.grant, instance: header.instance };
+              if (!sameGrant) this.restoreCopy({ owner, grant: header.grant });
             }
             const listed = new Set(cut.items.map(key));
             const brought = new Set(cut.items.filter(row => read.brought.has(row.message_id)).map(key));
@@ -286,6 +321,7 @@ export class EnrolledAnswers {
         this.retire(value);
         if (value === "sign_in_needed") this.denyOwner(owner);
       } else if (value === "grant_changed") {
+        this.reloadCopy?.revoke();
         this.retireScope();
         this.binding.peek()?.pages.reread();
       } else this.binding.peek()?.pages.rereadKept();
@@ -324,7 +360,9 @@ export class EnrolledAnswers {
     return page.items.find(row => id === undefined ? row.message_id === messageId : key(row) === id);
   }
 
+  /** The grant no longer answers: its reload copy goes with its drafts (#650). */
   private retire(permission: "read_only" | "sign_in_needed"): void {
+    this.reloadCopy?.revoke();
     this.access.value = permission;
     this.retireScope();
     this.binding.peek()?.pages.deny();

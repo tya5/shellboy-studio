@@ -15,7 +15,7 @@ import { createUpdatePreference } from "./update-preference";
 // Entry point: session exchange, preferences, routing to the fragment, the selected design.
 // The only module that touches browser globals besides the WebSocket transport and the design.
 import { effect } from "@preact/signals-core";
-import { DEFAULT_RETAINED_BYTES, defaultBridgeUrl, ShellboyData, WebSocketTransport } from "../data/src";
+import { DEFAULT_RETAINED_BYTES, defaultBridgeUrl, SessionCopy, ShellboyData, WebSocketTransport } from "../data/src";
 import { DESIGNS } from "../designs/registry";
 import { AppModel, parseRoute, Preferences, type DesignContext, type PrefStore } from "../ui-core/src";
 
@@ -99,16 +99,19 @@ async function main(): Promise<void> {
   };
   enrolledRequest.watchDenial = notify => { denials.add(notify); return () => denials.delete(notify); };
   const owners = standalone ? undefined : new OwnerSwitch(data.retainedBudget, enrolledRequest);
+  // What the person typed survives a reload of this tab, best effort; page memory stays its owner (Studio #650).
+  const copy = new SessionCopy(() => sessionStorage);
   const enrolledAnswers = owners && new EnrolledAnswers(() => owners.remote.value?.endpoint,
     () => owners.session.value?.data, intent => { const owner = owners.remote.peek(); if (owner) owners.enableAwaiting(owner, intent); },
     owners.request, endpoint => { for (const deny of denials) deny(endpoint); },
-    () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""));
+    () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""), copy);
   effect(() => { if (bridgeOpen(data)) void showAuthMode(); });
   if (owners) followEnrolledOwner(data, owners);
   const model = new AppModel({
     scheduler,
     data,
     enrolledAnswers,
+    copy,
     lang: prefs.value.lang,
     unreadPreferences: preferences.unreadMarks(() => document.visibilityState === "visible"),
     onNavigate: (hash) => {

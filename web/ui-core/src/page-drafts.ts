@@ -61,6 +61,8 @@ export class PageDrafts {
   clear(target: DraftTarget) { this.change(target, () => empty); }
   finishImages(target: DraftTarget) { this.change(target, draft => ({ ...draft, preparingImages: false })); }
   get(target?: DraftTarget): PageDraft { return target ? this.entries.value.get(key(target)) ?? empty : empty; }
+  /** Every Thread's draft, read reactively (the reload copy of #650 follows it). */
+  all(): ReadonlyMap<string, Pick<PageDraft, "text">> { return this.entries.value; }
   private change(target: DraftTarget, reduce: (draft: PageDraft) => PageDraft) {
     const next = new Map(this.entries.peek());
     const id = key(target), draft = reduce(next.get(id) ?? empty);

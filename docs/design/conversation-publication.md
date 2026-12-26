@@ -241,6 +241,32 @@ Thread), so visiting another Thread changes nothing about it. Which owner a
 connection reaches (same instance, new instance, another directory) is the store's
 one answer, `ownerConnection`.
 
+What the person typed survives a reload of its tab, best effort (decision on #650).
+Page memory stays the only owner; the tab's `sessionStorage` holds a copy
+(`SessionCopy`, `CopyMirror`) of three things only: the text of each Thread's
+composer; the half-written Inbox answers, local and enrolled, per exact question
+(text or typed fields); and the record of a plain-text send that is open, refused
+with its text, or returned with its reason. The copy is keyed by scope and target.
+Scope is the owner-confirmed data directory, or the enrolled endpoint and grant
+that a page from the remote confirmed. A Thread's text and its send are one value,
+so a draft that becomes a send is one write. Not copied: accepted rows, diagnostics
+other than a returned send's reason, read state, images, files, paths, and area
+notes. The copy of a scope is read once, in the step that binds page memory to it:
+the first connection of the page or another data directory (`draftsOverConnection`),
+or a first enrolled page under another grant. Nothing was typed in that activation
+yet, and the admission of a typed entry applies (the retained budget of a send, the
+bound of the Inbox drafts). After a reload an open plain send is Unconfirmed under
+its original ID and instance; its receipt and History decide it, and only the person
+sends it again. A refused one and a returned one come back as the page showed them.
+A send with files or a path keeps only its text, as a draft without attachments. The
+copy follows page memory and writes only for the scope it read, so another scope's
+copy stays until that scope is active again; a page that ends (dispose) is not the
+person clearing anything and leaves the copy as it is. A grant that no longer
+answers removes its copy; sign-out removes every copy before the page navigates away.
+Storage that refuses never refuses typing or Send; a refused write removes the old
+copy if it can. A tab without inherited session storage starts empty; a duplicated
+tab starts with a copy and is independent from then on.
+
 ## Handoff Record Transition Contract
 
 Handoff source identity compares all own record keys shallowly; the `transferred`

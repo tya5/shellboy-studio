@@ -1,0 +1,128 @@
+/**
+ * A copy of what the person typed, in the tab's session storage, so that it survives a reload of that tab, best effort
+ * (Studio #650). Page memory stays the only owner: the copy of a scope is read once, in the step that binds page memory
+ * to that scope, and written after page memory changes. Scope is the owner-confirmed data directory, or the enrolled
+ * endpoint and grant. Typing and Send never wait for the storage and are never refused by it.
+ */
+export interface CopyStorage {
+  readonly length: number;
+  key(index: number): string | null;
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+const PREFIX = "shellboy-studio.reload";
+const entryKey = (scope: string, target: string) => JSON.stringify([PREFIX, scope, target]);
+/** The scope and target of one of our keys, or undefined for any other key of the storage. */
+function parseKey(key: string): [scope: string, target: string] | undefined {
+  if (!key.startsWith(`["${PREFIX}",`)) return undefined;
+  try {
+    const parts: unknown = JSON.parse(key);
+    return Array.isArray(parts) && parts.length === 3 && parts[0] === PREFIX && typeof parts[1] === "string" && typeof parts[2] === "string"
+      ? [parts[1], parts[2]] : undefined;
+  } catch { return undefined; }
+}
+
+export class SessionCopy {
+  constructor(private readonly storage: () => CopyStorage | undefined) {}
+
+  private keys(scope?: string): string[] {
+    const storage = this.store();
+    if (!storage) return [];
+    try {
+      const keys: string[] = [];
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i), parsed = key === null ? undefined : parseKey(key);
+        if (parsed && (scope === undefined || parsed[0] === scope)) keys.push(key!);
+      }
+      return keys;
+    } catch { return []; }
+  }
+  private store(): CopyStorage | undefined {
+    try { return this.storage(); } catch { return undefined; }
+  }
+
+  /** Every entry of a scope, by target. An entry that cannot be read is dropped alone. */
+  read(scope: string): Map<string, unknown> {
+    const entries = new Map<string, unknown>(), storage = this.store();
+    if (!storage) return entries;
+    for (const key of this.keys(scope)) {
+      try {
+        const raw = storage.getItem(key);
+        if (raw !== null) { entries.set(parseKey(key)![1], JSON.parse(raw)); continue; }
+      } catch { /* Dropped below. */ }
+      this.remove(key);
+    }
+    return entries;
+  }
+
+  /**
+   * Writes one target's copy, or removes it. When the write is refused, the old copy is removed if possible, so that
+   * an older text comes back only when both fail. True when the storage now holds this value.
+   */
+  write(scope: string, target: string, value: unknown): boolean {
+    const storage = this.store(), key = entryKey(scope, target);
+    if (!storage) return false;
+    if (value === undefined) return this.remove(key);
+    try { storage.setItem(key, JSON.stringify(value)); return true; } catch { this.remove(key); return false; }
+  }
+
+  /** The copies of one scope go: its grant was revoked. */
+  removeScope(scope: string): void { for (const key of this.keys(scope)) this.remove(key); }
+  /** Every copy goes: the person signed out. */
+  clear(): void { for (const key of this.keys()) this.remove(key); }
+
+  private remove(key: string): boolean {
+    try { this.store()?.removeItem(key); return true; } catch { return false; }
+  }
+}
+
+/**
+ * Keeps the copy of the one active scope equal to page memory, writing only the targets that changed. It is bound to a
+ * scope by `activate`, in the step that restores that scope's copy; while the page's current scope is another one it
+ * writes nothing, so leaving a scope never touches its copy.
+ */
+export class CopyMirror {
+  private scope: string | undefined;
+  private written = new Map<string, string>();
+  constructor(private readonly copy: SessionCopy) {}
+
+  /** Binds the mirror to a scope and returns that scope's copy, to be restored into page memory in the same step. */
+  activate(scope: string): Map<string, unknown> {
+    const entries = this.copy.read(scope);
+    this.scope = scope;
+    this.written = new Map([...entries].map(([target, value]) => [target, JSON.stringify(value)]));
+    return entries;
+  }
+
+  /** Page memory of `scope` is now `values`; nothing is written unless `scope` is the activated one. */
+  sync(scope: string | undefined, values: ReadonlyMap<string, unknown>): void {
+    const active = this.scope;
+    if (active === undefined || scope !== active) return;
+    for (const [target, value] of values) {
+      const text = JSON.stringify(value);
+      if (this.written.get(target) === text) continue;
+      if (this.copy.write(active, target, value)) this.written.set(target, text);
+      else this.written.delete(target);
+    }
+    for (const target of [...this.written.keys()]) {
+      if (values.has(target)) continue;
+      this.copy.write(active, target, undefined);
+      this.written.delete(target);
+    }
+  }
+
+  /** Page memory ends without the person (the page is disposed): the copy stays as it is for the next page. */
+  suspend(): void {
+    this.scope = undefined;
+    this.written = new Map();
+  }
+
+  /** The active scope's copies go (a revoked grant) and the mirror writes nothing until a scope is activated again. */
+  revoke(): void {
+    if (this.scope !== undefined) this.copy.removeScope(this.scope);
+    this.scope = undefined;
+    this.written = new Map();
+  }
+}

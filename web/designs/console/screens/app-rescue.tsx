@@ -69,7 +69,8 @@ export function AppRescueConversation({ main, session, thread, transport }: { ma
       schedule: callback => void scheduler.frame(callback),
     });
     // The preference has one owner: the main app's model, which the page's preferences keep current. Rescue mirrors it, it never resolves its own.
-    const model = new AppModel({ data, scheduler, lang: main.lang.peek() });
+    // Rescue's Core has its own data directory, so its reload copy is its own scope of the same tab copy (#650).
+    const model = new AppModel({ data, scheduler, lang: main.lang.peek(), copy: main.sessionCopy });
     const followLanguage = effect(() => { model.lang.value = main.lang.value; });
     model.applyRoute({ view: "conversation", threadId: thread });
     model.start();

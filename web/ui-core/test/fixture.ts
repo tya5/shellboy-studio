@@ -347,7 +347,7 @@ function answerConnectionKind(db: FakeOwnerDb, kind: "http" | "agent") {
     file: { ...side, valid: true, error: null }, differs: false, differing_fields: [], restart: { all_fields_require_restart: true } } } : before(c);
 }
 
-export async function fixtureModel(options: { scheduler?: import("../src/design").DesignScheduler; nowMs?: () => number; unreadPreferences?: import("../src/model").AppModelOptions["unreadPreferences"]; realPending?: boolean; pending?: PendingAdapter; route?: ViewName; threadId?: string; section?: Route["section"]; lang?: Lang; usage?: Record<string, unknown>; capabilities?: string[]; initialOwner?: import("../../data/src/protocol").OwnerState; configure?: (db: FakeOwnerDb) => void; configureData?: (data: ShellboyData) => void; schedule?: (publish: () => void) => void; settle?: boolean; ownerResponds?: (call: CallFrame) => boolean; announceMutations?: boolean; desktop?: boolean; pathBrowse?: import("../../data/src/protocol").PathBrowse; operationEpoch?: string; unopened?: boolean; ownerContext?: import("../../data/src").OwnerContext; connectionKind?: "http" | "agent" } = {}) {
+export async function fixtureModel(options: { scheduler?: import("../src/design").DesignScheduler; nowMs?: () => number; unreadPreferences?: import("../src/model").AppModelOptions["unreadPreferences"]; realPending?: boolean; pending?: PendingAdapter; route?: ViewName; threadId?: string; section?: Route["section"]; lang?: Lang; usage?: Record<string, unknown>; capabilities?: string[]; initialOwner?: import("../../data/src/protocol").OwnerState; configure?: (db: FakeOwnerDb) => void; configureData?: (data: ShellboyData) => void; schedule?: (publish: () => void) => void; settle?: boolean; ownerResponds?: (call: CallFrame) => boolean; announceMutations?: boolean; desktop?: boolean; pathBrowse?: import("../../data/src/protocol").PathBrowse; operationEpoch?: string; unopened?: boolean; copy?: import("../../data/src/session-copy").SessionCopy; dataDir?: string; newId?: () => string; ownerContext?: import("../../data/src").OwnerContext; connectionKind?: "http" | "agent" } = {}) {
   const t = new FakeTransport();
   const db = fixtureDb();
   answerInsights(db, options.usage);
@@ -357,7 +357,7 @@ export async function fixtureModel(options: { scheduler?: import("../src/design"
   if (options.connectionKind) answerConnectionKind(db, options.connectionKind);
   options.configure?.(db);
   let operationSequence = 0;
-  const data = new ShellboyData({ pageFiles: { request: (path, init) => globalThis.fetch(path, init), download() { throw new Error("Unexpected download"); } }, ownerContext: options.ownerContext ?? { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, schedule: options.schedule, newId: () => `op-${++operationSequence}` });
+  const data = new ShellboyData({ pageFiles: { request: (path, init) => globalThis.fetch(path, init), download() { throw new Error("Unexpected download"); } }, ownerContext: options.ownerContext ?? { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, schedule: options.schedule, newId: options.newId ?? (() => `op-${++operationSequence}`) });
   if (options.announceMutations !== false) {
     let receipt = 0;
     const mutations = new Set(["config.set", "credentials.set", "credentials.clear", "message.send", "message.reply", "message.cancel", "owner.shutdown", "run.retry", "run.stop", "schedule.enable", "schedule.disable", "schedule.remove", "service.start", "service.stop", "shell.background", "shell.stop", "thread.archive", "thread.create", "thread.delete", "thread.delete_set", "thread.fork", "thread.reparent", "thread.rewind", "thread.set", "thread.tag", "thread.unarchive", "turn.interrupt"]);
@@ -368,14 +368,14 @@ export async function fixtureModel(options: { scheduler?: import("../src/design"
   }
   if (options.ownerResponds) respondAsOwner(t, db, options.ownerResponds);
   options.configureData?.(data);
-  const model = new AppModel({ data, scheduler: options.scheduler ?? idleScheduler, unreadPreferences: options.unreadPreferences, lang: options.lang, ...(options.realPending ? {} : { pending: options.pending ?? noPending }), nowMs: options.nowMs ?? (() => NOW), offsetMinutes: () => 540 });
+  const model = new AppModel({ data, scheduler: options.scheduler ?? idleScheduler, unreadPreferences: options.unreadPreferences, lang: options.lang, ...(options.realPending ? {} : { pending: options.pending ?? noPending }), nowMs: options.nowMs ?? (() => NOW), offsetMinutes: () => 540, copy: options.copy });
   if (options.route === "conversation" && options.threadId) model.applyRoute({ view: "conversation", threadId: options.threadId });
   else if (options.route) model.applyRoute({ view: options.route, ...(options.section && { section: options.section }), ...(options.route === "analytics" && options.threadId ? { threadId: options.threadId } : {}) });
   model.start();
   // A page whose socket has not opened yet: no hello, nothing read (Studio issue 600).
   if (options.unopened) return { t, db, model, data };
   t.open();
-  t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", desktop: options.desktop, core_management: options.desktop, path_browse: options.pathBrowse, data_dir: "/temp/owner-a", owner: options.initialOwner ?? { state: "connected", info: { protocol_version: 5, instance_id: "i1", operation_epoch: options.operationEpoch ?? "epoch-1", capabilities: [...options.capabilities ?? ["history.window"], "events.named_request_fence", ...options.connectionKind ? ["config.edit"] : []] } } });
+  t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", desktop: options.desktop, core_management: options.desktop, path_browse: options.pathBrowse, data_dir: options.dataDir ?? "/temp/owner-a", owner: options.initialOwner ?? { state: "connected", info: { protocol_version: 5, instance_id: "i1", operation_epoch: options.operationEpoch ?? "epoch-1", capabilities: [...options.capabilities ?? ["history.window"], "events.named_request_fence", ...options.connectionKind ? ["config.edit"] : []] } } });
   // `settle` gives up after 50 rounds; a test that walks further keeps answering itself.
   if (!options.ownerResponds && options.settle !== false) await settle(t, db).catch(() => undefined);
   return { t, db, model, data };

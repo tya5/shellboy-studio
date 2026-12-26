@@ -14,6 +14,7 @@ export * from "./replies";
 export * from "./pairing";
 
 export * from "./human-inbox";
+export { CopyMirror, SessionCopy, type CopyStorage } from "./session-copy";
 
 export * from "./artifacts";
 export * from "./activity";
