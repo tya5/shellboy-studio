@@ -8,19 +8,11 @@ import type { OwnSend, OwnSendEntry } from "./model";
  */
 export type OwnSendRow = Readonly<{ kind: "unconfirmed"; text: string; operationId: string }> | Readonly<{ kind: "none" }>;
 export function ownSendRow(record: OwnSendEntry | undefined, threadId: string | undefined): OwnSendRow {
-  return record?.state === "unconfirmed" && record.thread === threadId ? { kind: "unconfirmed", text: record.text, operationId: record.operationId } : { kind: "none" };
+  return record?.state === "unconfirmed" && record.kind !== "plain" && record.thread === threadId ? { kind: "unconfirmed", text: record.text, operationId: record.operationId } : { kind: "none" };
 }
 
 export function ownSendAtTail(row: OwnSend): boolean {
-  if (row.slotKey) return !row.preparing && row.place === "tail";
-  return row.state === "refused" || !row.preparing && row.state !== "unconfirmed" && row.place === "tail";
-}
-
-export function ownSendInPending(rows: readonly OwnSend[]): OwnSend | undefined {
-  for (let i = rows.length - 1; i >= 0; --i) {
-    const row = rows[i]!;
-    if (!row.slotKey && (row.state === "unconfirmed" || !row.preparing && row.place === "pending" && row.state !== "refused")) return row;
-  }
+  return !row.preparing && row.place === "tail" && (row.kind === "plain" || row.state !== "unconfirmed");
 }
 
 export type OwnSendTailRow = Readonly<{ kind: "own"; row: OwnSend }>

@@ -50,7 +50,7 @@ export function AppRescue({ t, state, mainReady, readRescue, send, scope, childr
 /** Rescue's one footer row: always mounted, it changes in place between idle and an unconfirmed own send (no Work panel, so no open control or count). */
 export function RescueHeldRow({ model }: { model: AppModel }) {
   const t = model.t.value;
-  const record = model.legacyPendingSend(model.selectedId.value);
+  const record = model.attachmentFooterSend(model.selectedId.value);
   const send = ownSendRow(record, model.selectedId.value);
   return send.kind === "unconfirmed" && record?.state === "unconfirmed"
     ? <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")} text={send.text} rowActions={unconfirmedSendActions(model, record)} />
