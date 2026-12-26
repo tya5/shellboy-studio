@@ -663,7 +663,8 @@ export interface ReadOptions {
   waits?: boolean;
 }
 
-export type ThreadSize = { history: number; total: number; measuredAt: string };
+/** One measurement of a Thread's logical size: Core's History, raw output and managed files groups, each own plus shared bytes, and their sum. */
+export type ThreadSize = { total: number; history: number; raw: number; managed: number; measuredAt: string };
 function decodeThreadSize(threadId: string, raw: unknown): Decoded<ThreadSize | null> {
   const invalid = { ok: false, reason: "Invalid Thread size result" } as const;
   if (!isObject(raw) || raw.thread_id !== threadId) return invalid;
@@ -676,7 +677,7 @@ function decodeThreadSize(threadId: string, raw: unknown): Decoded<ThreadSize | 
     return own + shared;
   });
   const total = amounts.reduce((a, b) => a + b, 0);
-  return Number.isSafeInteger(total) ? { ok: true, value: { total, history: amounts[0]!, measuredAt: raw.measured_at } } : invalid;
+  return Number.isSafeInteger(total) ? { ok: true, value: { total, history: amounts[0]!, raw: amounts[1]!, managed: amounts[2]!, measuredAt: raw.measured_at } } : invalid;
 }
 
 /** Cancels whatever registered with it. Later registrations run at once. */

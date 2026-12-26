@@ -10,10 +10,10 @@ import { activityStatusLabel } from "../../../ui-core/src";
 import { translator } from "../../../ui-core/src/i18n";
 import { SectionPages } from "../system/section/navigation";
 import { Section } from "../system/section/Section";
-import { running } from "../system/connection-status";
+import { ConnectionStatus, running } from "../system/connection-status";
 import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import type { ListRowSpec, SectionState } from "../system/section/spec";
-import { buttonAccessibleName } from "./fixtures/accessible-name";
+import { accessibleDescription, buttonAccessibleName } from "./fixtures/accessible-name";
 
 const t = translator("en");
 
@@ -237,4 +237,65 @@ it("keeps the focused paging control through refusal and reread, then focuses th
     await act(async () => { show("accepted", true); finish(["new"]); });
     expect(document.activeElement).toBe(host.querySelector('a[href="#new"]'));
   } finally { act(() => render(null, host)); host.remove(); }
+});
+
+it("blocks an action row in place like a Button and never a row that only opens a page (Studio #671)", () => {
+  const host = document.createElement("div");
+  const open = vi.fn();
+  const action = (block?: { kind: "connection" } | { kind: "running"; words: string }): ListRowSpec => ({ family: "list", id: "trim", title: "Trim", navigation: true, target: { kind: "open", open }, block });
+  const paint = (row: ListRowSpec) => render(<ConnectionStatus.Provider value="connection-status"><Section t={t} subject="actions" labelOnly spec={{ title: "Actions", state: "ready", rows: [row] }} /></ConnectionStatus.Provider>, host);
+  try {
+    paint(action({ kind: "connection" }));
+    const row = host.querySelector<HTMLButtonElement>("[data-panel-row-navigation] > button")!;
+    expect([row.disabled, row.getAttribute("aria-disabled"), row.getAttribute("aria-describedby")]).toEqual([false, "true", "connection-status"]);
+    expect(row.querySelector(".panel-list-chevron")).not.toBeNull();
+    row.click();
+    paint(action({ kind: "running", words: "Deleting" }));
+    expect(host.querySelector("[data-panel-row-navigation] > button")).toBe(row);
+    expect([row.getAttribute("aria-busy"), host.querySelector(`#${CSS.escape(row.getAttribute("aria-describedby")!)}`)?.textContent]).toEqual(["true", "Deleting"]);
+    row.click();
+    expect(open).not.toHaveBeenCalled();
+    paint(action());
+    expect([row.getAttribute("aria-disabled"), row.getAttribute("aria-describedby")]).toEqual([null, null]);
+    row.click();
+    expect(open).toHaveBeenCalledOnce();
+  } finally { render(null, host); }
+});
+
+it("draws a Storage row's measured words, count phrase and clock in the size lane, its check apart from its target (Studio #671)", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const toggle = vi.fn(), open = vi.fn();
+  const row = (id: string, storageValue: Extract<ListRowSpec, { storageValue: object }>["storageValue"], extra: Partial<ListRowSpec> = {}) => ({ family: "list", id, title: id, target: { kind: "none" }, storageValue, ...extra }) as ListRowSpec;
+  try {
+    render(<Section t={t} subject="sizes" spec={{ title: "Sizes", state: "ready", completeFacts: true, rows: [
+      row("measuring", { kind: "measure-state", state: "measuring" }, { check: { label: "measuring", checked: false, toggle }, target: { kind: "open", open } }),
+      row("count", { kind: "count-phrase", pattern: t("largeThreads.measuredCount"), facts: { measured: countFact(1, true), count: countFact(3, true) } }),
+      row("clock", { kind: "clock-time", iso: "2026-12-25T01:20:00Z", localDate: "2026-12-26" }),
+    ] }} />, host);
+    const value = (id: string) => host.querySelector(`[data-panel-row-id="${id}"] [data-storage-size]`)?.textContent;
+    expect([value("measuring"), value("count"), host.querySelector('[data-panel-row-id="clock"] time')?.getAttribute("datetime")])
+      .toEqual([t("largeThreads.rowMeasuring"), "1 / 3", "2026-12-25T01:20:00Z"]);
+    host.querySelector<HTMLInputElement>('[data-panel-row-id="measuring"] input[type=checkbox]')!.click();
+    expect([toggle.mock.calls.length, open.mock.calls.length]).toEqual([1, 0]);
+    host.querySelector<HTMLButtonElement>('[data-panel-row-id="measuring"] [data-panel-row-trigger]')!.click();
+    expect([toggle.mock.calls.length, open.mock.calls.length]).toEqual([1, 1]);
+  } finally { render(null, host); host.remove(); }
+});
+
+it("keeps each card action in its place, naming its own reason without a line in the card (Studio #671)", () => {
+  const host = document.createElement("div");
+  const run = vi.fn();
+  const paint = (words?: string) => render(<Section t={t} subject="measure" spec={{ title: "Measure", state: "ready", completeFacts: true, rows: [],
+    actions: { items: [{ label: "Measure all", run, block: words ? { kind: "reason", words } : undefined }, { label: "Measure selected", run, block: { kind: "unavailable" } }] } }} />, host);
+  try {
+    paint();
+    const [all, selected] = [...host.querySelectorAll<HTMLButtonElement>('[data-section-slot="actions"] button')];
+    expect([all!.getAttribute("aria-disabled"), selected!.disabled, accessibleDescription(all!)]).toEqual([null, true, ""]);
+    paint("This list may be out of date.");
+    expect([...host.querySelectorAll('[data-section-slot="actions"] button')]).toEqual([all, selected]);
+    expect([all!.getAttribute("aria-disabled"), accessibleDescription(all!), all!.nextElementSibling?.getAttribute("role")]).toEqual(["true", "This list may be out of date.", "tooltip"]);
+    expect([...host.querySelector('[data-section-slot="actions"]')!.children].map(el => el.className)).toEqual(["action-row"]);
+    all!.click();
+    expect(run).not.toHaveBeenCalled();
+  } finally { render(null, host); }
 });

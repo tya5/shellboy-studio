@@ -1,6 +1,8 @@
 # Tooltip
 
-Use for an icon button that already has an accessible name or a focusable, visually truncated text label whose full text must remain available. The visual label opens on pointer hover and keyboard focus, in the popover layer so clipped Work groups do not cut it off. Escape dismisses it without moving focus.
+Use for an icon button that already has an accessible name, a focusable, visually truncated text label whose full text must remain available, or the reason of an action that cannot be pressed now (Button `reason` with `tooltipSlot`). The visual label opens on pointer hover and keyboard focus, in the popover layer so clipped Work groups do not cut it off. Escape dismisses it without moving focus.
+
+Touch has no hover, so a bubble that only names or completes its trigger opens nothing there. The reason of an action that declines stands nowhere else: with `tap` (Button sets it while there is a reason) a tap on the trigger opens the same bubble and runs nothing. A tap elsewhere, focus leaving, Escape, a scroll or the end of the reason closes it; no timer does (#671). The bubble is in the popover layer, so nothing moves.
 
 If the tooltip repeats the trigger's accessible name, pass only `label`; the bubble stays hidden from assistive technology. If it adds information, such as Send's keyboard shortcut, pass `descriptionId` and set the trigger's `aria-describedby` to that same ID. Keep the trigger's accessible name unchanged. An optional caller-owned class hook supports layout-specific placement without styling Tooltip's internal wrapper class.
 

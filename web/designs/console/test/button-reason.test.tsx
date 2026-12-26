@@ -61,6 +61,22 @@ it("keeps focus and describes a blocked text action without activating it", () =
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
+it("shows a text action's reason as its tooltip where a caption would push content, keeping the button (Studio issue 671)", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const draw = (reason?: string) => act(() => render(<Button variant="ghost" tooltipSlot reason={reason}>Measure all</Button>, host));
+  try {
+    draw();
+    const button = host.querySelector("button")!;
+    button.focus();
+    draw("This list may be out of date.");
+    expect([host.querySelector("button"), document.activeElement]).toEqual([button, button]);
+    expect([button.getAttribute("aria-disabled"), description(button), host.querySelector(".caption")]).toEqual(["true", "This list may be out of date.", null]);
+    expect(button.nextElementSibling?.getAttribute("role")).toBe("tooltip");
+    draw();
+    expect([host.querySelector("button"), description(button)]).toEqual([button, ""]);
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
 it("does not turn a raw icon action's accessible name into an enabled hint", () => {
   const host = document.body.appendChild(document.createElement("div"));
   const draw = (reason?: string) => act(() => render(
@@ -144,4 +160,40 @@ it("composes the running words into the description without a visible line and k
     act(() => send.click());
     expect(activate).toHaveBeenCalledTimes(1);
   } finally { act(() => render(null, host)); host.remove(); }
+});
+
+// Touch has no hover: the reason of an action that declines opens by a tap, and only by the person's act (Studio issue 671).
+it("shows a declined action's reason on tap without running it, until a tap elsewhere or the reason ends", () => {
+  const matches = Element.prototype.matches;
+  const spy = vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
+    return selector === ":popover-open" ? this.hasAttribute("data-open") : selector === ":focus-visible" ? false : matches.call(this, selector);
+  });
+  HTMLElement.prototype.showPopover = function () { this.setAttribute("data-open", ""); };
+  HTMLElement.prototype.hidePopover = function () { this.removeAttribute("data-open"); };
+  const host = document.body.appendChild(document.createElement("div"));
+  const activate = vi.fn();
+  const draw = (reason?: string) => act(() => render(<Button variant="ghost" tooltipSlot reason={reason} onClick={activate}>Measure all</Button>, host));
+  const touch = (target: Element, type: string, bubbles = true) => { const event = new MouseEvent(type, { bubbles }); Object.defineProperty(event, "pointerType", { value: "touch" }); target.dispatchEvent(event); };
+  const tap = (target: HTMLElement) => act(() => { touch(target, "pointerdown"); touch(target, "pointerup"); touch(target.parentElement!, "pointerleave", false); target.focus(); target.click(); });
+  const shown = () => { const open = host.querySelector(".tooltip-bubble[data-open]"); return open && open.textContent; };
+  try {
+    draw("Cannot measure in this Core session.");
+    const button = host.querySelector("button")!;
+    expect(shown()).toBeNull();
+    tap(button);
+    expect([shown(), activate.mock.calls.length]).toEqual(["Cannot measure in this Core session.", 0]);
+    act(() => touch(document.body, "pointerdown"));
+    expect(shown()).toBeNull();
+    tap(button);
+    draw();
+    expect(shown()).toBeNull();
+    draw("Another reason");
+    expect(shown()).toBeNull();
+    draw();
+    tap(button);
+    expect([shown(), activate.mock.calls.length]).toEqual([null, 1]);
+  } finally {
+    act(() => render(null, host)); host.remove(); spy.mockRestore();
+    delete (HTMLElement.prototype as Partial<HTMLElement>).showPopover; delete (HTMLElement.prototype as Partial<HTMLElement>).hidePopover;
+  }
 });

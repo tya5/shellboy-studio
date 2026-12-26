@@ -57,7 +57,7 @@ earlier sheet runs, a newer sheet's confirmation is `unavailable`; the owner's T
 holds that delete, so closing the sheet or its selection (Large Threads closes it on every dismiss)
 does not end the hold, only the delete's own settlement does. Its facts are each requested
 Thread by its name and short ID, then the Running and Stopping Runs and, only when there are any,
-the scheduled executions it stops, summed over the set. Cancel returns focus
+the scheduled executions it stops, summed over the set. Opened from Large Threads, where the person decides on space, its effect sentence also says that shared History makes the measured total not the amount returned to disk (#671). Cancel returns focus
 to the selection bar Delete control or the sidebar heading if it is gone.
 
 Owner lifetime: the accepted-owner transition retires the shared Thread action controller before exposing the replacement. Submit through that controller; any follow-on operation must also be admitted by it. Retirement discards local intent and late receipts, not mutations already sent to Core. The Console remains mounted. If focus was inside the retired action surface, return it to its surviving opener or the Thread list.

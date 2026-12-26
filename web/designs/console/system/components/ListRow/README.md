@@ -19,7 +19,7 @@ supply their native link or checkbox layout; the action stays a sibling of those
 controls. For Thread rows, `afterActions` keeps trailing metadata in its existing
 position. Panel rows can use this slot for an always-visible, independently
 labelled action after the selection button, such as revealing an artifact.
-Storage-only rows use the remaining title space before the intrinsic byte-size and fixed disclosure columns. The disclosure lane remains reserved even when the row cannot open, and an optional fact has a separate line. Ordinary navigation and checkout/action rows keep their existing columns.
+Storage-only rows use the remaining title space before the intrinsic value and fixed disclosure columns. The disclosure lane remains reserved even when the row cannot open, and an optional fact has a separate line. A Storage row may carry the selection checkbox (`check`) in its own leading column, a sibling of the row target: the checkbox selects, the target opens (Large Threads, Studio #671). Ordinary navigation and checkout/action rows keep their existing columns.
 An execution row gives ExecutionLine the available trigger width. The disclosure cue, when present, is a separate trailing sibling inside the trigger; the menu stays outside the trigger in its own lane. Do not put ExecutionLine in the ordinary leading-icon slot.
 Do not use for conversation message bodies.
 
@@ -91,6 +91,8 @@ Hover, press and keyboard focus apply to the
 whole target. On a push to detail, the screen owns returning focus to the row.
 Do not use this mode for expanding content inline, selecting a value, or rows
 with independent trailing actions or menus.
+
+A button target's `state` (a `ControlState`, as a Button's) blocks a row that starts an action: the row stays in place and focusable, `aria-disabled` (and `aria-busy` while running), muted with its chevron, its activation declined, and the named status or running words join its description. Only Section's `block` on such a row sets it (Section README); a row that only opens a page to read is never blocked.
 
 References: [Apple HIG: Lists and tables](https://developer.apple.com/design/human-interface-guidelines/lists-and-tables) and [Material 3: Lists](https://m3.material.io/components/lists/guidelines).
 

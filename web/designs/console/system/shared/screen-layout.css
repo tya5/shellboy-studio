@@ -3,6 +3,8 @@
 .status .right{margin-left:auto;align-self:stretch;display:flex;align-items:center}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:var(--space-12)}
 .stack{display:flex;flex-direction:column;gap:var(--space-12);min-width:0}
+/* One element around a page's header and content that is not a box: the page column spaces them itself (PageHeader README). */
+.page-part{display:contents}
 @container app (width < 900px){
   .top .menu{display:inline-flex}
   .grid{grid-template-columns:minmax(0,1fr)}
