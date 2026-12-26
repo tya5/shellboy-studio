@@ -3,10 +3,11 @@ import type { ComponentProps } from "preact";
 import { Section } from '../system/section/Section';
 import type { ListRowSpec } from '../system/section/spec';
 import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { Cancel, layerIdentity, type InstructionLayer, type LayerSource, type LayerWrite } from '../../../data/src';
+import { Cancel, layerIdentity, type InstructionLayer, type LayerSource, type LayerWrite, type OpError } from '../../../data/src';
 import { formatRoute, type AppModel } from '../../../ui-core/src';
 import { resolveInstruction, type WriteState } from '../../../ui-core/src/instruction-layers';
-import { subjectState } from '../../../ui-core/src/accepted-page';
+import { readFailed, subjectState } from '../../../ui-core/src/accepted-page';
+import { sectionRetry } from './panel-read';
 import { Button } from '../system/components/Button';
 import { Field, MultilineField } from '../system/components/Field';
 import { Notice } from '../system/components/Notice';
@@ -15,26 +16,31 @@ import { PhoneSectionOpener } from '../system/components/SectionNav';
 import { WorkSheet } from '../system/components/WorkSheet';
 import { InstructionPreviewSheet, readInstructionPreview } from './InstructionPreview';
 import { closedInstructionPreview, transitionInstructionPreview as advance, type InstructionPreviewState } from './instruction-preview-state';
-import { ownerInfo, type OwnerSource, type ScreenData } from "../../../ui-core/src/owner-connection";
-import { ACTION_PENDING, type Block, ConnectionStatus, control, UNAVAILABLE } from "../system/connection-status";
+import { recordInfo, type OwnerSource, type ScreenData } from "../../../ui-core/src/owner-connection";
+import { ACTION_PENDING, type Block, blocked, ConnectionStatus, control, LOST_CONNECTION, UNAVAILABLE } from "../system/connection-status";
 
-type Model = Pick<AppModel, 't' | 'instructionLayers'> & { data: OwnerSource & Pick<ScreenData, 'capabilities' | 'configChanged'>;
+type Model = Pick<AppModel, 't' | 'instructionLayers' | 'connection'> & { data: OwnerSource & Pick<ScreenData, 'configChanged' | 'connectionGeneration'>;
   ops: Pick<AppModel['ops'], 'threadContext' | 'layerFilePage'> };
 type Intent = { kind: 'add'; opener: HTMLElement } | { kind: 'edit' | 'remove' | 'preview'; row: InstructionLayer; opener: HTMLElement };
 const nameOf = (row: InstructionLayer) => (row.source.kind === 'file' ? row.source.path.split(/[\\/]/).filter(Boolean).at(-1)
   : row.source.text.split(/\r?\n/).find(line => line.trim())?.trim()) || row.id;
 
 function useInstructionRead({ model, thread, revision, focus, enabled = true, canWrite }: { model: Model; thread?: string; revision?: number; focus?: string; enabled?: boolean; canWrite?: () => boolean }) {
-  const owner = ownerInfo(model.data);
-  const instance = owner && model.data.capabilities.value.includes('config.edit') ? owner.instance_id ?? undefined : undefined;
+  // The rows belong to the Core record: a lost connection keeps them, another instance or a record without
+  // `config.edit` drops them, and every return asks once (Studio issue 603).
+  const record = recordInfo(model.data);
+  const instance = record?.capabilities.includes('config.edit') ? record.instance_id ?? undefined : undefined;
+  const lost = model.connection.value !== 'connected';
   const hint = model.data.configChanged.value;
+  const connection = model.data.connectionGeneration.value;
   const port = model.instructionLayers;
-  useLayoutEffect(() => { if (enabled) port.observe(instance ? { instance, thread, revision, hint } : undefined); }, [port, instance, thread, revision, hint, enabled]);
+  useLayoutEffect(() => { if (enabled) port.observe(instance ? { instance, thread, revision, hint, connection } : undefined); }, [port, instance, thread, revision, hint, connection, enabled]);
   useLayoutEffect(() => enabled ? () => port.observe() : undefined, [port, enabled]);
   const publication = port.publication.value;
-  const props: InstructionListProps = { model, instance, thread, focus,
+  const props: InstructionListProps = { model, instance, thread, focus, lost,
     rows: enabled ? port.rows(instance, thread) : undefined, write: enabled ? port.write.value : undefined,
-    error: enabled && !!publication && 'error' in publication, submit: change => enabled && (!canWrite || canWrite()) && !!instance && port.submit(change, instance) };
+    error: enabled && publication && 'error' in publication ? publication.error : undefined, retry: () => port.retry(),
+    submit: change => enabled && (!canWrite || canWrite()) && !!instance && port.submit(change, instance) };
   return props;
 }
 
@@ -49,10 +55,12 @@ export function useThreadInstructions(input: Parameters<typeof useInstructionRea
 
 type ViewModel = Pick<Model, 't' | 'ops'>;
 type InstructionListProps = {
-  model: ViewModel; instance?: string; thread?: string; focus?: string; rows?: readonly InstructionLayer[]; error?: boolean;
+  model: ViewModel; instance?: string; thread?: string; focus?: string; rows?: readonly InstructionLayer[];
+  /** The error of the last read; only a read that failed while connected is a failure (`readFailed`). */
+  error?: OpError; lost?: boolean; retry?(): void;
   write?: WriteState; submit(change: LayerWrite): boolean;
 };
-function useInstructionList({ model, instance, thread, focus, rows, error = false, write = { kind: 'done' }, submit: admit }: InstructionListProps) {
+function useInstructionList({ model, instance, thread, focus, rows, error, lost = false, retry, write = { kind: 'done' }, submit: admit }: InstructionListProps) {
   const t = model.t.value;
   const pending = write.kind === 'writing' || write.kind === 'awaiting';
   const failure = write.kind === 'failed' || write.kind === 'unavailable' ? write : undefined;
@@ -74,9 +82,12 @@ function useInstructionList({ model, instance, thread, focus, rows, error = fals
   }, [focus, rows]);
   const phoneOpener = useContext(PhoneSectionOpener);
   const usePaneHeading = !thread && Boolean(phoneOpener);
-  // Its own write runs, or the layers cannot be read: one block for every action of the list (Studio issue 624).
-  const block: Block | undefined = pending ? { kind: 'running', words: t(ACTION_PENDING) } : !rows || error ? { kind: 'reason', words: t('instructions.unavailable') } : undefined;
-  const entry = { disabled: !!block, disabledReason: block?.kind === 'running' || block?.kind === 'reason' ? block.words : undefined };
+  // Its own write runs, the connection is lost, or the layers cannot be read: one block for every action of the list
+  // (Studio issues 603, 624). Only the lost connection blocks the kept rows; it is named by the status bar.
+  const failed = readFailed(error);
+  const block: Block | undefined = pending ? { kind: 'running', words: t(ACTION_PENDING) } : lost ? blocked(LOST_CONNECTION, t)
+    : !rows || failed ? { kind: 'reason', words: t('instructions.unavailable') } : undefined;
+  const entry = { disabled: !!block, disabledReason: block && 'words' in block ? block.words : undefined };
   const submit = (change: LayerWrite) => {
     if (!block && !intentChanged && admit(change)) close();
   };
@@ -103,8 +114,9 @@ function useInstructionList({ model, instance, thread, focus, rows, error = fals
       feedback: failure?.target === id ? { kind: 'error', message: failureText } : undefined };
   }) ?? [] : [];
   const section: ComponentProps<typeof Section> = { t, subject: 'instructions', spec: { title: t('instructions.title'), headingRef: heading, rows: list,
-    // No instance is no readable owner (or no config.edit): not a failed read (#603).
-    state: subjectState({ loaded: !!rows, firstLoading: !rows, error: error || undefined, emptyAllowed: !list.length, readiness: instance ? 'ready' : 'unavailable' }),
+    // No instance is no record with config.edit; a lost connection keeps the rows and is no failure (#603).
+    state: subjectState({ loaded: !!rows, firstLoading: !rows, error, emptyAllowed: !list.length, readiness: instance && !lost ? 'ready' : 'unavailable' }),
+    retry: sectionRetry(instance ? retry : undefined, lost),
     headingAction: thread ? undefined : { kind: 'action', label: t('instructions.add'), buttonRef: add,
       block: block ?? (!instance ? { kind: 'reason', words: t('instructions.unavailable') } : undefined), run: opener => { if (opener) setIntent({ kind: 'add', opener }); } },
   } };

@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { translator } from "../../../ui-core/src/i18n";
 import { artifactAction, ArtifactDetailView, type ArtifactDetailViewState } from "../screens/ArtifactPanel";
+import { ConnectionStatus } from "../system/connection-status";
 import { artifactReadIn, selectedArtifactVersion, transitionArtifactRead as step, transitionArtifactVersion as stepVersion, type ArtifactRead } from "../screens/artifact-panel-state";
 
 const t = translator("en");
@@ -12,7 +13,7 @@ const version = (uri: string, mime: string | null, number = 2) => ({ version: nu
 function facts(latest: ReturnType<typeof version>): ArtifactDetailViewState {
   return { t, lang: "en", cut: { loading: false, header: { artifact_id: "report", thread_id: "lead", latest, created_at: at, updated_at: at },
     items: [{ version: 1, created_at: at }] }, selection: undefined, version: latest, action: artifactAction(latest, true),
-    platform: undefined, revealStatus: undefined, preview: undefined, failed: false, openFailed: false };
+    platform: undefined, revealStatus: undefined, preview: undefined, failed: false, openFailed: false, disconnected: false };
 }
 
 it.each([
@@ -83,4 +84,24 @@ it("accepts only the selected version for the exact Thread and artifact, and ret
   expect(selectedArtifactVersion(exact, request.scope, row)?.uri).toBe(draft.uri);
   const reset = stepVersion(exact, { type: "select", version: undefined });
   expect(selectedArtifactVersion(stepVersion(reset, { type: "result", request, value: reply }), request.scope, row)?.uri).toBe(latest.uri);
+});
+
+it("keeps a desktop PDF's Open in place while the connection is lost, blocked by the status bar (Studio issue 603)", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const status = host.appendChild(document.createElement("span"));
+  status.id = "connection-status";
+  const onIntent = vi.fn();
+  const open = () => [...host.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === t("artifact.open"))!;
+  const show = (disconnected: boolean) => act(() => render(<ConnectionStatus.Provider value="connection-status">
+    <ArtifactDetailView view={{ ...facts(version("/work/report.pdf", "application/pdf")), disconnected }} onIntent={onIntent} />
+  </ConnectionStatus.Provider>, host));
+  try {
+    show(false);
+    expect(open().getAttribute("aria-disabled")).toBeNull();
+    show(true);
+    expect([open().disabled, open().getAttribute("aria-disabled"), open().getAttribute("aria-describedby")?.split(" ")])
+      .toEqual([false, "true", expect.arrayContaining(["connection-status"])]);
+    act(() => open().click());
+    expect(onIntent).not.toHaveBeenCalled();
+  } finally { render(null, host); host.remove(); }
 });

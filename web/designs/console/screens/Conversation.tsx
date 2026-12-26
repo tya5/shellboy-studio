@@ -90,7 +90,7 @@ import type { RowAction, RowActions } from "../system/components/ConversationRow
 import { WorkSheet } from "../system/components/WorkSheet";
 import { OutputLimitNotice as OutputLimitNoticeRow } from "../system/components/OutputLimitNotice";
 import { ownSendRow } from "../../../ui-core/src/own-send-presentation";
-import { peekOwnerInfo, ownerScope, scopeInfo, scopeKey } from "../../../ui-core/src/owner-connection";
+import { peekOwnerInfo, ownerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
 
 type OpenThreadSettings = (field: SettingsDestination["field"]) => void;
 
@@ -1015,7 +1015,7 @@ function useThreadAnalytics(model: AppModel | undefined, context: ThreadContext,
   const disconnected = model.connection.value !== "connected";
   const read = usageSectionRead(
     { loaded: !!usage, loading: !status || status.loading, error: status?.usageFailed ? "usage-read-failed" : undefined, retry: observation?.retry },
-    { loaded: !!details, loading: !details && detail?.error === undefined, error: detail?.error, retry: handle && (() => handle.retryRead("thread")) },
+    { loaded: !!details, loading: !details && !readFailed(detail?.error), error: detail?.error, retry: handle && (() => handle.retryRead("thread")) },
     disconnected);
   return { t, subject: "usage", language: model.lang.value, spec: { title: t("panel.usage"), rows, ...read } } as const;
 }
@@ -1320,7 +1320,9 @@ function PublishedInspectorParts({ context, sections, runtime }: {
   const owner = ownerScope(model.data);
   const instance = scopeInfo(owner)?.instance_id ?? undefined;
   return <>
-    {sections.includes("settings") && settings?.details && settings.saved ? <InspectorSettingsScope key={JSON.stringify([scopeKey(owner), context.threadId])}
+    {/* The Thread tab follows the Core record's directory: a lost connection and a new instance of the same directory keep
+       it and what it shows (Studio issue 603); another directory starts it again. */}
+    {sections.includes("settings") && settings?.details && settings.saved ? <InspectorSettingsScope key={JSON.stringify([model.data.ownerDataDir.value, context.threadId])}
       context={context} sections={sections} runtime={bound} details={settings.details} saved={settings.saved} action={settings.action} instance={instance} />
     : <InspectorRuntime.Provider value={bound}><InspectorTab context={context} sections={sections} parts={inspectorParts} /></InspectorRuntime.Provider>}
     <AttachmentRemovalOverlay {...removal.overlay} />

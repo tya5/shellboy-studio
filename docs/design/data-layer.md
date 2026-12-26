@@ -189,6 +189,17 @@ a reader's `ReadLifecycle`. `PageRun` uses it, and so can any composite reader
   child list's lane in the index shows it as offline. The section's Retry is the
   way out.
 
+The Core record (`ownerRecord`, read through `recordInfo`) holds the facts of the
+last connected owner: instance, capabilities, and the hello's `desktop` and
+`core_management`. A lost connection keeps it; the next connected owner replaces
+it (Studio issue 603). What a screen shows reads the record. Whether an action may
+run now reads the connection, so a control keeps its place and only the
+connection blocks it. Readers that are not `PageRun`s follow the same events: the
+Thread's usage keeps its value over a loss and over a new instance of the same
+directory until that instance answers, and drops it on a move. The instruction
+layers ask once on every return. The message bodies already read for Work rows
+stay over a loss; a move drops them.
+
 ```ts
 const ownerContext = Object.freeze({ endpoint: defaultBridgeUrl() });
 const data = new ShellboyData({ ownerContext, connect: endpoint => new WebSocketTransport({ url: endpoint }), retainedBudget });

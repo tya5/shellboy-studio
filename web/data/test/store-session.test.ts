@@ -26,7 +26,7 @@ describe("store session transitions", () => {
       owner: connected(change === "operation epoch" ? "new" : "old"),
     } });
     expect(next).toMatchObject({ kind: "announcement", refreshTracked: true, restarted: false });
-    expect(next.state.sidebarOwner).toBe(initial.sidebarOwner);
+    expect(next.state.ownerRecord?.instance_id).toBe(initial.ownerRecord?.instance_id);
     expect(next.state.readEpoch).not.toBe(before.readEpoch);
   });
 
@@ -41,8 +41,9 @@ describe("store session transitions", () => {
     );
     expect(admitted).toMatchObject({ owner: owner("i1"), desktop: true, desktopDiagnostic: "setup failed" });
     const closed = sessionLifecycle(admitted, { kind: "closed" }).state;
-    expect(closed).toMatchObject({ owner: { state: "unknown" }, sidebarOwner: "i1", desktop: false,
-      coreManagement: false, desktopDiagnostic: null, bridgeVersion: "test", listen: "fixture", dataDir: "/fixture",
+    // `desktop` and `coreManagement` are facts of the Core record: they stay until the next hello (Studio issue 603).
+    expect(closed).toMatchObject({ owner: { state: "unknown" }, ownerRecord: { instance_id: "i1" }, desktop: true,
+      coreManagement: true, desktopDiagnostic: null, bridgeVersion: "test", listen: "fixture", dataDir: "/fixture",
       pathBrowse: "available", enrolledOwner: "https://enrolled.example", bridgeError: { code: "invalid_watch", message: "too many" },
       invalidFrames: { count: 1, last: "unknown frame" } });
     expect(ownerIdentityChange(closed, owner("i1"), "/fixture")).toBeUndefined();
@@ -67,16 +68,16 @@ describe("store session transitions", () => {
   it("retires prior qualification on actual lifecycle events", () => {
     const apply = (state: SessionState, event: Lifecycle) => sessionLifecycle(state, event).state;
     const first = apply(initSession(), { kind: "hello", frame: { t: "hello", enrolled_owner: null, bridge_version: "test", owner: owner("a") } });
-    expect(first.sidebarOwner).toBe("a");
+    expect(first.ownerRecord?.instance_id).toBe("a");
     const restarted = apply(first, { kind: "owner", frame: { t: "owner", event: "restarted", owner: owner("b") } });
-    expect(restarted.sidebarOwner).toBe("b");
+    expect(restarted.ownerRecord?.instance_id).toBe("b");
     expect(shouldRequalifyRead(restarted, first.readEpoch, true)).toBe(true);
     const resynced = apply(restarted, { kind: "resync" });
     expect(shouldRequalifyRead(resynced, restarted.readEpoch, true)).toBe(true);
     expect(shouldRequalifyRead(resynced, resynced.readEpoch, true)).toBe(false);
     const closed = apply(resynced, { kind: "closed" });
     expect(closed.readEpoch).toBeGreaterThan(resynced.readEpoch);
-    expect(closed.sidebarOwner).toBe("b");
+    expect(closed.ownerRecord?.instance_id).toBe("b");
     expect(shouldRequalifyRead(closed, resynced.readEpoch, true)).toBe(false);
     const opened = apply(closed, { kind: "open" });
     expect(opened.readEpoch).toBeGreaterThan(closed.readEpoch);
