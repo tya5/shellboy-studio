@@ -520,7 +520,7 @@ describe("sidebar exact-set delete", () => {
       await click(button("Delete")!);
       expect(rig.model.threadDelete.unconfirmed.value).toBeUndefined();
       expect(rig.t.calls("thread.delete_set_preview").length).toBeGreaterThan(previews);
-      expect(document.querySelector("dialog[open] [data-sheet-outcome=refused]")?.textContent).toContain(words);
+      expect(document.querySelector("dialog[open] [data-sheet-outcome=refused]")).toBeNull();
       expect(confirmable()).toBe(true);
       expect(rig.t.calls("thread.delete_set")).toHaveLength(1);
     } finally { await unmount(rig); }
