@@ -17,7 +17,9 @@
 
 .work-sheet-actions{display:flex;justify-content:flex-end;gap:var(--space-8)}
 
-.work-sheet-footer-close{box-sizing:border-box;gap:var(--space-12);max-inline-size:calc(100% - 2 * var(--space-12))}
+/* Every sheet's width follows the viewport the same way; a header-close sheet no longer falls back to the UA dialog margin (2em + 6px). */
+.work-sheet{box-sizing:border-box;max-inline-size:calc(100% - 2 * var(--space-12))}
+.work-sheet-footer-close{gap:var(--space-12)}
 
 /* Keep the shared outward focus ring inside each WorkSheet scrollport. */
 .work-sheet-body, .work-sheet [data-picker-layout] > * { padding:calc(var(--focus-stroke) + var(--focus-offset)); }
@@ -26,3 +28,34 @@
 
 /* Image viewer placement: centered, up to the viewer width. */
 .work-sheet:has(> .work-sheet-body > [data-image-viewer]){box-sizing:border-box;inline-size:min(var(--size-image-viewer),calc(100% - 2 * var(--space-12)));max-inline-size:none;max-block-size:calc(100dvh - 2 * var(--space-12));inset:50% auto auto 50%;margin:0;transform:translate(-50%,-50%)}
+
+/* The footer (Studio 640) stands outside the scrolling body, ends at the sheet's padding in every sheet, and
+   holds an optional note at its start (on its own row above the buttons in a narrow app). */
+.work-sheet-footer{display:flex;flex:none;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--space-8) var(--space-12)}
+.work-sheet-footer[hidden]{display:none}
+.work-sheet-note{margin-inline-end:auto;min-inline-size:0;font:var(--type-caption);color:var(--muted)}
+@container app (width < 900px){.work-sheet-note{flex-basis:100%}}
+/* The body owns the one gap between its blocks; paragraphs and lists bring none, and a text action stands at the start. */
+.work-sheet-body :is(p, ul, ol, blockquote){margin-block:0}
+.work-sheet-body :is(.work-sheet-body, .stack, .work-sheet-region) > .btn{align-self:flex-start}
+.work-sheet-region:not([hidden]){display:flex;flex-direction:column;gap:var(--space-12)}
+/* One rhythm for every sheet: heading, body, failure and footer stand space-12 apart, and the body's text starts at the
+   heading's x and ends at the footer's: the focus-ring padding of the scrollport is taken back from the sheet padding. */
+:where(.work-sheet:not([data-picker-sheet]):not(:has(> .work-sheet-body > :is([data-phone-panel], [data-image-viewer]))))[open]{gap:var(--space-12)}
+:where(.work-sheet:not([data-picker-sheet]):not(:has(> .work-sheet-body > :is([data-phone-panel], [data-image-viewer])))) > .work-sheet-body{margin-inline:calc(-1 * (var(--focus-stroke) + var(--focus-offset)))}
+/* Sheet parts (Studio 640, 655). Rows of Facts and Options stand flat on the title's x; the card frame is the page's, not the sheet's. */
+/* The outcome is the last part: one part gap after the body's last part (taking back the body's focus room), and the footer stands as far from it as from the body. */
+.work-sheet-outcome{flex:none;display:flex;flex-direction:column;margin-block:calc(-1 * (var(--focus-stroke) + var(--focus-offset))) calc(var(--focus-stroke) + var(--focus-offset))}
+:is(.sheet-facts, .sheet-options, .sheet-choices) > .sect{padding:0;border:0;border-radius:0;background:none;gap:0}
+.sheet-steps{display:flex;flex-direction:column;gap:var(--space-8);margin:0;padding:0;list-style:none;counter-reset:sheet-step}
+.sheet-steps > li{display:flex;flex-direction:column;gap:var(--space-4);counter-increment:sheet-step}
+.sheet-steps:has(> li:nth-child(2)) .sheet-step-text::before{content:counter(sheet-step) ". "}
+.sheet-command{display:flex;align-items:flex-start;gap:var(--space-8);padding:var(--space-4) var(--space-4) var(--space-4) var(--space-8);border:1px solid var(--line);border-radius:var(--radius);background:var(--inset)}
+.sheet-command code{flex:1 1 auto;min-inline-size:0;overflow-wrap:anywhere;white-space:pre-wrap;font:var(--type-code)}
+
+.sheet-instructions{display:flex;flex-direction:column;gap:var(--space-8)}
+.sheet-step-reference{align-self:flex-start}
+
+.work-sheet:has(> [data-sheet-outcome="result"]) > .work-sheet-body:empty{display:none}
+/* Sentences break at phrase boundaries, as the rows' names do. Build (leader 9f4b0a72): 元に戻せません must never break inside; auto-phrase alone breaks it after 元に at 390. */
+.sheet-effect{word-break:auto-phrase}

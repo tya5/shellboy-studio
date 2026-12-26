@@ -38,7 +38,7 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
   <Section t={t} subject="studio-storage" spec={{ title: t("studioStorage.title"), headingRef: heading, state: "ready", rows }} />
   {selection && <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false}
     title={failure ? t(failure.title) : t("studioStorage.confirm", { group: t(`studioStorage.${selection.group}`) })}
-    close={{ label: t(failure || pending ? "common.close" : "core.cancel"), placement: "compact-footer", focus: { transition: failure ? "failure" : "confirm" } }}
+    close={{ label: t("common.close"), placement: "compact-footer", focus: { transition: failure ? "failure" : "confirm" }, cancel: { label: t("core.cancel"), state: pending ? running(t(ACTION_PENDING)) : undefined } }}
     onClose={() => onIntent({ type: "close" })} getReturnFocusTarget={() => returnFocus(selection.group)}
     footerActions={failure
       ? <Button variant="retry" state={sheetAction} onClick={() => onIntent({ type: "delete" })}>{t("studioStorage.retry")}</Button>

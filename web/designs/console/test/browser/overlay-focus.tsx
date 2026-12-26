@@ -59,7 +59,7 @@ try {
   const returnFocus = () => null;
   const field = <Field ariaLabel="Focused field" />;
   render(<OverlayHost>{mode === "picker"
-    ? <Picker title="Picker results" cancelLabel="Cancel" chooseLabel="Choose" onClose={close} onChoose={close} returnFocus={returnFocus} results={field} choice={null} />
+    ? <Picker title="Picker results" closeLabel="Close" cancel={{ label: "Cancel" }} chooseLabel="Choose" onClose={close} onChoose={close} returnFocus={returnFocus} results={field} choice={null} />
     : <WorkSheet open title="Edit tags" close={{ label: "Close" }} onClose={close} getReturnFocusTarget={returnFocus}>{field}</WorkSheet>}
   </OverlayHost>, fixture);
   const dialog = await opened();

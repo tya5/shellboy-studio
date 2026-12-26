@@ -1,4 +1,5 @@
 import type { CountFact, ExactCountFact } from "../components/StableValue";
+import type { ControlState } from "../connection-status";
 import type { AnalyticsCell } from "./analytics-table";
 import type { CompositionPart } from "../components/CompositionBar";
 import type { ExecutionFacts } from "../components/WorkElementRow";
@@ -41,12 +42,15 @@ type KindIcon = { readonly kind: "icon"; readonly icon: IconRole };
 type ShortValue = StatusKind | { readonly kind: "guide-config-owned" } | { readonly kind: "attachment-kind"; readonly image: boolean } | { readonly kind: "definition-state"; readonly enabled: boolean } | { readonly kind: "instruction-state"; readonly state: "applied" | "next-reply" | "previously-applied" | "off" };
 type RowTarget = { readonly kind: "none" } | { readonly kind: "open"; readonly open: (opener: HTMLButtonElement) => void; readonly triggerRef?: (button: HTMLButtonElement | null) => void } | { readonly kind: "link"; readonly href: string; readonly navigate?: () => void }
   /** One option of a single-choice list; the row's `selected` is the chosen option. */
-  | { readonly kind: "choose"; readonly choose: () => void; readonly disabled?: boolean };
+  | { readonly kind: "choose"; readonly choose: () => void; readonly disabled?: boolean; readonly reason?: string };
 
 /** The row's own selection checkbox, before the title. */
 type RowCheckSpec = { readonly label: string; readonly checked: boolean; readonly toggle: () => void };
 /** One text action in its own trailing column, for a row that is not itself the way to its page. */
-type RowActionSpec = { readonly label: string; readonly run: (opener: HTMLButtonElement) => void };
+/** `state`: the action's own control state (Button README); ready when absent. `copy`: the action copies this text (CopyButton). */
+type RowActionSpec = { readonly label: string; readonly state?: ControlState } & (
+  | { readonly run: (opener: HTMLButtonElement) => void; readonly copy?: never }
+  | { readonly copy: { readonly text: string; readonly copiedLabel: string; readonly failedLabel: string }; readonly run?: never });
 /** A measured size, or the word for a size that is not known yet. */
 type MeasuredSize = Size | { readonly kind: "measure-state"; readonly state: "unmeasured" | "measuring" | "unreadable" };
 type NoMarkFacts = { readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageTotal?: never; readonly pendingInput?: never };
@@ -71,6 +75,7 @@ export type ListRowSpec = {
   /** A selectable item: check, title, the archived word in its own column, then its size. */
   | ({ readonly check: RowCheckSpec; readonly size: MeasuredSize; readonly archived?: boolean; readonly description?: never } & NoMarkFacts)
   | (NoMarkFacts & OtherAnatomy & { readonly mark?: never })
+  | ({ readonly target: Extract<RowTarget, { kind: "choose" }>; readonly mark?: never } & OtherAnatomy & NoMarkFacts)
   /** A titled choice with wrapped supporting text and no leading mark. */
   | ({ readonly description: string; readonly check?: never; readonly size?: never; readonly archived?: never } & NoMarkFacts)
   | ({ readonly mark: { readonly kind: "execution" } & Omit<ExecutionFacts, "title">; readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageTotal?: never; readonly pendingInput?: never } & OtherAnatomy)
@@ -91,6 +96,7 @@ type NumberValue = { readonly kind: "count-fact"; readonly fact: CountFact } | C
 export const INDEX_CONTENT = ["user", "summary", "assistant_response", "tool_result", "spill", "event"] as const;
 
 export type PropertyValue = NumberValue | Path | Code | Scope | { readonly kind: "count-phrase"; readonly pattern: string; readonly facts: Readonly<Record<string, CountFact>> } | ShortValue
+  | { readonly kind: "unknown-until-run" }
   | { readonly kind: "expiry"; readonly ms: number }
   | { readonly kind: "unreported-resource"; readonly reason?: string }
   | { readonly kind: "agent-reply"; readonly outcome: "received" | "failed" | "uncertain" }

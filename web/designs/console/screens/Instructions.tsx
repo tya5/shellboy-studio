@@ -133,7 +133,7 @@ export function InstructionOverlay({ model, instance, intent, close, returnFocus
     {failure !== undefined ? <Notice tone="bad">{failure}</Notice> : null}
     {intent && instance && (intent.kind === 'preview' ? <Preview {...{ model, instance, intent, close, returnFocus }} />
       : intent.kind === 'remove' ? <WorkSheet open role="alertdialog" title={t('instructions.confirm', { name: nameOf(intent.row) })}
-        close={{ label: t('core.cancel'), placement: 'footer', focus: 'initial' }} onClose={close} getReturnFocusTarget={returnFocus}
+        close={{ label: t('common.close'), placement: 'footer', focus: 'initial', cancel: { label: t('core.cancel') } }} onClose={close} getReturnFocusTarget={returnFocus}
         footerActions={<Button variant="stop-confirm" {...control(intentChanged ? { kind: 'reason', words: t('instructions.targetChanged') } : block, useContext(ConnectionStatus))} onClick={() => submit({ kind: 'remove', row: intent.row })}>{t('instructions.remove')}</Button>}>
         <p>{t('instructions.removeNote')}</p>
         {intentChanged && <Notice tone="bad">{t('instructions.targetChanged')}</Notice>}
@@ -158,7 +158,7 @@ function EditLayer({ model, intent, close, returnFocus, block, submit, intentCha
   const [text, setText] = useState(row?.source.kind === 'text' ? row.source.text : '');
   const form = useId();
   const save = control(intentChanged ? { kind: 'reason', words: t('instructions.targetChanged') } : block, useContext(ConnectionStatus));
-  return <WorkSheet open title={t(row ? 'instructions.edit' : 'instructions.add')} close={{ label: t('core.cancel'), placement: 'footer', focus: 'initial' }} onClose={close}
+  return <WorkSheet open title={t(row ? 'instructions.edit' : 'instructions.add')} close={{ label: t('common.close'), placement: 'footer', focus: 'initial', cancel: { label: t('core.cancel') } }} onClose={close}
     getReturnFocusTarget={returnFocus} footerActions={<Button type="submit" form={form} variant="primary" {...save} state={save.state.kind === 'ready' && !(kind === 'file' ? file.trim() : text.trim()) ? UNAVAILABLE : save.state}>{t('instructions.save')}</Button>}>
     {intentChanged && <Notice tone="bad">{t('instructions.targetChanged')}</Notice>}
     <form class="stack" id={form} onSubmit={event => {

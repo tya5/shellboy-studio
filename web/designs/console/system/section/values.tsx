@@ -61,6 +61,7 @@ export function formatProperty(value: PropertyValue | ReportedModel, t: Translat
     case "missing": return t("analytics.noValue");
     // The agent's name for the model is the row's own line under the value (valueNote).
     case "reported-model": return value.model;
+    case "unknown-until-run": return t("sheet.unknownUntilRun");
     case "time": return new Date(value.iso).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" });
     case "delivery": return deliveryStateLabel(t, value.state);
     case "index-content": return value.selected.map(kind => { const id = INDEX_CONTENT.find(value => value === kind); return id ? t(`set.kind.${id}`) : kind; }).join(", ");

@@ -16,7 +16,7 @@ type Confirmation = { label: string; visible: boolean; state?: ControlState | un
  */
 function DeleteSheet({ model, getReturnFocusTarget, onClose, sent = false, described, confirmation, children }: SheetProps & { sent?: boolean; described: boolean; confirmation: Confirmation; children: ComponentChildren }) {
   const t = model.t.value;
-  return <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false} title={t("thread.deletePreview")} close={{ label: t(sent ? "common.close" : "thread.deleteCancel"), placement: "compact-footer", focus: "initial" }}
+  return <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false} title={t("thread.deletePreview")} close={{ label: t("common.close"), placement: "compact-footer", focus: "initial", cancel: { label: t("thread.deleteCancel"), state: sent ? running(t(ACTION_PENDING)) : undefined } }}
     confirmation={confirmation} describedBy={described ? "thread-delete-description" : undefined} getReturnFocusTarget={getReturnFocusTarget} onClose={onClose}>{children}</WorkSheet>;
 }
 

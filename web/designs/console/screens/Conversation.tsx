@@ -468,7 +468,7 @@ function RunStopConfirmation({ model, target, close, confirm }: { model: AppMode
   const block = control(blocked(model.connection.value === "connected" ? undefined : LOST_CONNECTION, t), useContext(ConnectionStatus));
   return <WorkSheet open role="alertdialog" dismissOnOutside={false}
     footerActions={<Button variant="stop-confirm" reasonSlot {...block} onClick={() => { close(); confirm(target.runId); }}>{t("action.stopEverything")}</Button>}
-    title={t("action.stopEverything")} close={{ label: t("thread.deleteCancel"), placement: "footer", focus: "initial" }} describedBy={description} onClose={close} getReturnFocusTarget={() => target.opener}>
+    title={t("action.stopEverything")} close={{ label: t("common.close"), placement: "footer", focus: "initial", cancel: { label: t("thread.deleteCancel") } }} describedBy={description} onClose={close} getReturnFocusTarget={() => target.opener}>
     <p id={description}>{t("action.stopEverythingDescription")}</p>
   </WorkSheet>;
 }
@@ -851,7 +851,8 @@ function AttachmentRemovalOverlay({ model, live, refusal, thread, instance, targ
         code={"code" in refusal.error ? refusal.error.code : undefined} hint={refusal.error.kind === "owner" ? refusal.error.hint : undefined} /></Notice>}
       {target && <WorkSheet open committedReturn role="alertdialog" title={t("attachment.removeNamed", { name: target.name })}
         dismissOnOutside={false} describedBy={description}
-        close={{ label: t(pending && committedRemoval.current === target.id ? "common.close" : "thread.deleteCancel"), placement: "compact-footer", focus: "initial" }}
+        close={{ label: t("common.close"), placement: "compact-footer", focus: "initial",
+          cancel: { label: t("thread.deleteCancel"), state: pending && committedRemoval.current === target.id ? running(t(ACTION_PENDING)) : undefined } }}
         onClose={cancel} getReturnFocusTarget={() => {
           if (committedRemoval.current !== target.id && target.opener.isConnected) return target.opener;
           return attachmentHeading.current?.closest("section")?.querySelector<HTMLElement>(`[data-panel-row-id="${CSS.escape(target.id)}"] [data-panel-row-trigger]`) ?? attachmentHeading.current;

@@ -144,3 +144,10 @@ div.panel-list-main { cursor:default; }
 .list-row label[data-row-check-label] { cursor: pointer; }
 
 .panel-list-end-count{display:flex;align-items:center;justify-content:center;flex:0 0 var(--size-touch);min-inline-size:0;overflow:hidden}
+/* Rows inside a sheet's parts (WorkSheet `SheetParts`, Studio 640/655). A choice row draws no card fill; its title takes the free
+   width and its reason or value wraps beside it. An option row has the same space above its title as below its description. */
+[data-sheet-part="choices"] .list-row[data-row-family="list"][data-card-row]{background:none}
+[data-sheet-part="choices"] .list-row[data-row-family="list"][data-card-row] > .panel-list-main:has(> .panel-list-choice){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content) var(--size-icon-small);inline-size:100%}
+[data-sheet-part="choices"] .list-row[data-row-family="list"][data-card-row] .panel-list-title{grid-column:1;white-space:normal;overflow-wrap:anywhere}
+[data-sheet-part="choices"] .list-row[data-row-family="list"][data-card-row] .panel-list-value{grid-column:2;inline-size:auto;white-space:normal;overflow-wrap:anywhere}
+[data-sheet-part="options"] .list-row[data-row-family="list"][data-card-row] > .panel-list-main{padding-block:var(--space-8);min-block-size:0}
