@@ -64,7 +64,7 @@ try {
     assert(await evalPage(`${local}.querySelector('[data-panel-row-id]').innerText.includes('This Studio') && ${remote}.querySelector('[data-panel-row-id]').innerText.includes(${JSON.stringify(remoteLabel)})`));
     await snap("studio-434-both.png");
     await evalPage(`${remote}.querySelector('[data-panel-row-trigger]').click()`);
-    await waitFor(`document.querySelector('section.view[aria-label="Owner B duty"] [data-remote-history]')?.innerText.includes('Saved question B') && document.querySelector('#composer').disabled`);
+    await waitFor(`document.querySelector('section.view[aria-label="Owner B duty"] .convo .scroll-frame .scroll')?.innerText.includes('Saved question B') && !document.querySelector('#composer')`);
     const stopped = once(b.bridge, "exit");
     b.bridge.kill();
     await Promise.race([stopped, once(limit, "abort").then(() => { throw Error("B did not stop"); })]);

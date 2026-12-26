@@ -297,6 +297,8 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
       await removed.promise;
     } finally { removed.dispose(); }
     await listed.promise;
+    const threadTools = tab(t("layout.threadTools"));
+    expect(threadTools).toBeDefined();
     const enrolledHistory = domPublication(host, () => host.textContent?.includes("Only the enrolled route") ?? false);
     try {
       act(() => expect(owners.open(session.data.threadContext(listedId))).toBe(true));
@@ -305,7 +307,7 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
       expect(selectedPage.textContent).toContain("Only the enrolled route");
       expect(selectedPage.closest("[hidden]")).toBeNull();
       expect(tab("main-monitor")).toBeUndefined();
-      expect(tab(t("layout.threadTools"))).toBeUndefined();
+      expect(tab(t("layout.threadTools"))).toBe(threadTools);
       expect(frame()).toBeNull();
     } finally { enrolledHistory.dispose(); }
   } finally {

@@ -3437,12 +3437,11 @@ it("publishes exact named requests to the mounted Inbox and Decisions without re
   } finally { model.dispose(); }
 });
 
-it("keeps the cold-start Inbox badge live and reads a new baseline only when it returns after eviction", async () => {
+it("keeps the cold-start Inbox badge live and keeps its demand when opening an enrolled Thread", async () => {
   const recipient = { kind: "name", name: "human" } as const;
   const first = { ...pendingReply("badge-first", "lead", recipient, "Badge-only question"), order_key: ["2026-12-13T01:00:00Z", "badge-first"] };
-  const second = { ...pendingReply("badge-second", "lead", recipient, "New baseline question"), order_key: ["2026-12-13T02:00:00Z", "badge-second"] };
   const human = (call: { command: string; args?: unknown }) => call.command === "message.list" && (call.args as { to?: string })?.to === "human";
-  const { model, t, data } = await fixtureModel({ route: "settings", realPending: true, capabilities: ["history.window", "events.named_request_fence"], ownerResponds: call => !human(call) });
+  const { model, t, data } = await fixtureModel({ route: "conversation", threadId: "lead", realPending: true, capabilities: ["history.window", "events.named_request_fence"], ownerResponds: call => !human(call) });
   const publish = (id: number, items: (typeof first)[], cursor: string) => t.okRaw(id, { items, limit: 16, filters: { reply_state: "awaiting" }, change_cursor: cursor });
   const badge = (el: HTMLElement) => el.querySelector('a[href="#/inbox"]')?.getAttribute("aria-label");
   const endpoint = "https://enrolled.example";
@@ -3472,22 +3471,10 @@ it("keeps the cold-start Inbox badge live and reads a new baseline only when it 
     const reads = t.calls("message.list").filter(human).length;
     expect(reads).toBe(1);
     await act(async () => { expect(owners.open(session.data.threadContext(remoteId))).toBe(true); });
-    expect(badge(el)).toBeUndefined();
+    expect(badge(el)).toMatch(/Inbox, 1/);
     expect(data.owner.peek().state).toBe("connected");
-    expect(t.watches().at(-1)?.named).toBeUndefined();
-    await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], index_changed: true, list: false, config_changed: false }); });
+    expect(t.watches().at(-1)?.named).toEqual({ fence: { page_cursor: "badge-fence" } });
     expect(t.calls("message.list").filter(human)).toHaveLength(reads);
-    const baseline = t.request("message.list", call => human(call) && (call.args as { include_change_cursor?: boolean }).include_change_cursor === true);
-    await act(async () => { owners.selectLocal(); });
-    expect(badge(el)).toBe("Inbox");
-    await act(async () => {
-      const admitted = signalArrival(() => model.pending.items.value.some(row => row.id === second.message_id) || undefined);
-      publish((await baseline).id, [first, second], "returned-fence");
-      await admitted.promise;
-    });
-    expect(badge(el)).toMatch(/Inbox, 2/);
-    expect(t.watches().at(-1)?.named).toEqual({ fence: { page_cursor: "returned-fence" } });
-    expect(t.calls("message.list").filter(human)).toHaveLength(reads + 1);
   } finally { list.close(); owners.selectLocal(); session.data.retireReadOwner(); model.dispose(); }
 });
 

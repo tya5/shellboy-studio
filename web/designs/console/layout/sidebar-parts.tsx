@@ -48,7 +48,7 @@ function OwnerSection({ owner, context, stateId, children }: { owner: OwnerConte
 
 type SidebarProps = PartProps & { slots: SidebarSlots; selection: ComponentChildren };
 const catalogue = {
-  "thread-tools": ({ context, slots }: SidebarProps) => context.owners?.selected.value ? null : slots["thread-tools"](),
+  "thread-tools": ({ slots }: SidebarProps) => slots["thread-tools"](),
   "thread-list": ({ context, slots }: SidebarProps) => {
     const {model, owners} = context;
     const data = model.data;
@@ -86,7 +86,7 @@ export function SidebarParts({parts, ...props}: SidebarProps & { parts: ConsoleL
   const t = context.model.t.value;
   const remote = context.owners?.remote.value;
   const sections = {
-    "thread-tools": { label: t("layout.threadTools"), available: !context.owners?.selected.value },
+    "thread-tools": { label: t("layout.threadTools"), available: true },
     "thread-list": { label: ownerLabel(context.model.data.ownerContext, context), available: true },
     "remote-thread-list": { label: remote ? ownerLabel(remote, context) : "", available: !!remote },
     awaiting: { label: t("sidebar.needsYou"), available: !!remote },

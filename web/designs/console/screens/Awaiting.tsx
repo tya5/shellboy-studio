@@ -75,7 +75,7 @@ export function AwaitingPlacement({ model, owners, local, remote, close }: {
       } },
     { owner: remote, label: new URL(remote.endpoint).host, data, signInNeeded: owners.signInNeeded.value,
       enrolled: { state: owners.state.value, refresh: () => owners.refreshAwaiting(remote) },
-      open: thread => { if (owners.openAwaiting(thread)) close(); } },
+      open: thread => { if (owners.openAwaiting(thread)) { if (model.route.peek().view !== "conversation") model.showView("conversation"); close(); } } },
   ];
   // The band's total stands only while every owner's cut proves it (Studio issue 654).
   const total = provenAwaitingTotal(bindings.map(binding => {

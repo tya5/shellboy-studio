@@ -152,9 +152,8 @@ const workOf = (n: number) => threadWork({ read: { value: { items: Array.from({ 
 
 it("updates one visible status and polite announcement as accepted activity completes", () => {
   const clock = signal(0);
-  const history = <section data-accepted-history />;
   const show = (activity: "running" | "completed" | "waiting", interruptedByShutdown = false) => act(() => render(
-    <ConversationSurfaceView {...baseSurface} admitted history={history}
+    <ConversationSurfaceView {...baseSurface} admitted historyFallback="loading"
       status={<ConversationStatusView t={t} lang="en" activity={activity} status={activity === "completed" ? "idle" : activity} interruptedByShutdown={interruptedByShutdown}
         work={workOf(0)} clock={clock} />} />, host));
   const check = (expected: string) => {
@@ -164,7 +163,7 @@ it("updates one visible status and polite announcement as accepted activity comp
     const announcements = host.querySelectorAll('[data-conversation-announcement][role="status"][aria-live="polite"]');
     expect(announcements).toHaveLength(1);
     const announcement = announcements[0]!;
-    const accepted = host.querySelector("[data-accepted-history]")!;
+    const accepted = host.querySelector(".conversation-history-fallback")!;
     expect(accepted.contains(status) || accepted.contains(announcement)).toBe(false);
     expect(status.checkVisibility()).toBe(true);
     expect(status.hasAttribute("role")).toBe(false);
@@ -205,7 +204,7 @@ it("keeps the status row, held row and composer in place for 0 or N held message
   const open = vi.fn();
   const held = workOf;
   const show = (work: ReturnType<typeof held>, recovery = false) => act(() => render(
-    <ConversationSurfaceView {...baseSurface} t={ja} admitted history={<section data-accepted-history />}
+    <ConversationSurfaceView {...baseSurface} t={ja} admitted historyFallback="loading"
       status={<ConversationStatusView t={ja} lang="ja" activity={recovery ? "recovery" : "tools"} status={recovery ? "error" : "running"} interruptedByShutdown={false}
         work={work} clock={clock}
         recovery={recovery ? { reason: "provider: connection interrupted", actions: { list: [{ key: "retry", label: "retry", icon: "action.retry", variant: "retry", run: () => {} }], menuLabel: "More" }, open } : undefined} />}
@@ -261,7 +260,7 @@ it("takes an unconfirmed send into the held row in place, with the status row's 
   const open = vi.fn(), discard = vi.fn();
   const work = workOf(0);
   const show = (unconfirmed: boolean, recovery = false) => act(() => render(
-    <ConversationSurfaceView {...baseSurface} admitted history={<section data-accepted-history />}
+    <ConversationSurfaceView {...baseSurface} admitted historyFallback="loading"
       status={<ConversationStatusView t={t} lang="en" activity={recovery ? "recovery" : "idle"} status={recovery ? "error" : "idle"} interruptedByShutdown={false}
         work={work} clock={clock} recovery={recovery ? { reason: "provider: connection interrupted", actions: { list: [{ key: "retry", label: "retry", icon: "action.retry", variant: "retry", run: () => {} }], menuLabel: "More" }, open } : undefined} />}
       held={<ConversationHeldView t={t} lang="en" work={work} open={open}
@@ -324,7 +323,7 @@ it.each([0, 1])("#642 own Pending text does not borrow a Work state word (%s Wor
 
 it("renders the History fallback in the History viewport, never in the chrome (#547)", () => {
   for (const kind of ["loading", "unsupported"] as const) {
-    act(() => render(<ConversationSurfaceView {...baseSurface} admitted historyFallback={<ConversationHistoryView t={t} history={{ kind }} />}
+    act(() => render(<ConversationSurfaceView {...baseSurface} admitted historyFallback={kind}
       status={<div data-conversation-row="status" />} held={<div data-conversation-row="held" />} composer={<textarea />} />, host));
     const convo = host.querySelector(".convo")!;
     const fallback = convo.querySelector(".conversation-history-fallback")!;

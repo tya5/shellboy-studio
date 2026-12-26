@@ -9,7 +9,7 @@ import { Button } from "../system/components/Button";
 import { ConversationHeader } from "../system/components/ConversationHeader";
 import { Field } from "../system/components/Field";
 import { Icon } from "../system/components/Icon";
-import { StatusMark } from "../system/components/StatusMark";
+import { OwnerStateMark, ownerStateView, StatusMark } from "../system/components/StatusMark";
 import { SheetParts, threadFact, WorkSheet } from "../system/components/WorkSheet";
 import type { MenuEntry } from "../system/components/Menu";
 import { ThreadTrim } from "./ThreadTrim";
@@ -140,4 +140,20 @@ function HeaderEditor({ handle, cwd, title, model, actions, titleButton, fallbac
       <Field autoFocus ariaLabel={t("sheet.rename.field")} value={value} disabled={busy} onInput={event => setDraft({ ...edit, value: event.currentTarget.value })} />
     </form>
   </WorkSheet>;
+}
+
+/** Enrolled selection supplies title and status but no Thread commands. */
+export function EnrolledConversationHeader({ owners, t, phone, settings, onSettings, onList, listButtonRef }: {
+  owners: import("../../../ui-core/src/owner-switch").OwnerSwitch; t: AppModel["t"]["value"]; phone: boolean; settings: boolean;
+  onSettings(): void; onList(): void; listButtonRef: Ref<HTMLButtonElement>;
+}) {
+  const row = owners.threadRow.value;
+  const status = owners.category.value;
+  const ownerState = ownerStateView(owners.state.value, t);
+  const entries: MenuEntry[] = phone ? [{ key: "settings", icon: "settings.applicationPanel", label: t("settings.open"), onSelect: onSettings }] : [];
+  return <ConversationHeader label={t("thread.rowMenu")} title={<b>{row?.title}</b>} entries={entries}
+    status={ownerState ? <OwnerStateMark state={ownerState} /> : status ? <StatusMark status={status.mark} label={t(status.word)} word={!phone} /> : undefined}
+    actions={<Button variant="ghost" icon label={t(settings ? "settings.close" : "settings.open")} aria-expanded={settings} data-settings-toggle onClick={onSettings}><Icon role="settings.applicationPanel" /></Button>}>
+    <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={listButtonRef} onClick={onList}><Icon role="nav.openThreadList" /></Button></span>
+  </ConversationHeader>;
 }
