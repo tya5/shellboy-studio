@@ -19,9 +19,9 @@ your organization's policy.
 
 Double-click again to reopen the running Studio. Closing the browser tab
 doesn't stop Studio. Choose Quit Studio directly on the dedicated startup
-page. If the main Studio interface is open, choose Settings > Core > Quit
-Studio and confirm. The separate startup-failure page offers Retry and
-diagnostic details. If Studio's Core is starting, startup can continue in
+page. If the main Studio interface is open, choose Settings > Studio >
+Startup and quit > Quit Studio and confirm. The separate startup-failure
+page offers Retry and diagnostic details. If Studio's Core is starting, startup can continue in
 the background; Studio
 requests normal shutdown once Core is ready. Studio waits for its child to
 exit without forcing it, even if a stop request fails or the shutdown
