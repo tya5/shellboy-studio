@@ -71,7 +71,14 @@ rows' status column through the sidebar's one row-end geometry (the rail width a
 `shared/sidebar-thread-list.css`, read by rows and level headings alike); such a heading carries no count. Unreachable shows
 the status bar's lost-connection mark, sign-in needed the needs-action mark; the word (`owners.unavailable` /
 `owners.signIn`) is the mark's name and tooltip and is not written, at any width. `OwnerSwitch.state` reports the enrolled
-Studio's last answer; the transport reports a watch result only after validation. After loss, the transport reconnects at
+Studio's last answer, written where every enrolled request passes: `ready` clears it, `sign_in_needed` sets sign-in; no
+valid answer, a wrong owner, `unavailable`, `not_sent` or `unconfirmed` sets unreachable; a History read without a valid
+answer, `read_only`, `grant_changed`, an aborted request or one for an earlier enrollment changes nothing. The transport
+reports a watch result only after validation. A tree read never writes it, and neither does the flat list's read once that
+list has an accepted cut (#619): its answer belongs to its cut alone, so a failed list neither marks the Studio for the Inbox
+nor re-enters the link. Before its first accepted cut the flat list's read follows the rule above. Needs you's list is not
+such a read, and a shaped `sign_in_needed` from any read is a denial. A Studio nobody has asked shows nothing, and nothing
+polls for it. After loss, the transport reconnects at
 1, 2, 4, 8, then 10 seconds while it has watch demand. Empty demand, retirement and sign-in denial stop it. Only the first
 qualified watch answer re-enters the link, once; a qualified watch admits reads, not navigation. Authority comes from each
 accepted cut (#654): the top-level rows from the list's cut, a parent's children from that child page's cut. A cut kept over
@@ -80,6 +87,7 @@ says meanwhile; its rows and More stay where they are and do nothing, described 
 projection the heading, the rows and More read). The mark is the Studio's last answer, else unreachable while any shown cut is
 held. A list read refused under a healthy watch leaves Retry in More's place, the same node, and Retry stays usable (a child
 page's refusal shows its own failure and Retry, #659); its accepted
-read ends the mark. A list never accepted keeps its note in place of the rows, without a mark. The enrolled Refresh in Needs
+read ends the mark. A list never accepted keeps its note in place of the rows, without a mark, and so does this Studio's own retention refusal of
+the list (`owners.bounded`). The enrolled Refresh in Needs
 you rechecks sign-in and stands under sign-in too, after the list's sign-in note; opening or mounting does not undo a denial. This Studio's level has no
 slot: its state is the status bar's.

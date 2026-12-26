@@ -6,6 +6,7 @@ import type { HistoryItem } from "../../data/src/protocol";
 import type { RetainedBudget } from "../../data/src/retained-budget";
 import type { OwnerContext, ThreadContext } from "../../data/src";
 import { ShellboyData, type Handle } from "../../data/src/store";
+import { INDEX_RETENTION_REFUSAL } from "../../data/src/store-index";
 import type { ScreenData } from "./owner-connection";
 import { cutHeld } from "./sidebar";
 
@@ -47,13 +48,17 @@ export class OwnerSwitch {
   /**
    * The enrolled Studio's Thread list, from each accepted cut (Studio issue 654): which cuts admit nothing (`roots`, and the
    * child pages by key), and its level's mark. The mark is the Studio's last answer, else unreachable while any shown cut is held.
+   * This Studio's own retention refusal says nothing about the other Studio: its note stands in place of the list, without a
+   * mark (`bounded`, Studio issue 619).
    */
-  readonly list = computed<{ mark: EnrolledState; roots: boolean; pages: ReadonlySet<string> }>(() => {
+  readonly list = computed<{ mark: EnrolledState; roots: boolean; pages: ReadonlySet<string>; bounded: boolean }>(() => {
     const data = this.session.value?.data;
-    const roots = cutHeld(data?.listMembership.value);
+    const cut = data?.listMembership.value;
+    const bounded = cut?.error === INDEX_RETENTION_REFUSAL;
+    const roots = !bounded && cutHeld(cut);
     const pages = new Set<string>();
     for (const [key, page] of data?.childMembership.value ?? []) if (cutHeld(page)) pages.add(key);
-    return { mark: this.state.value ?? (roots || pages.size ? "unavailable" : undefined), roots, pages };
+    return { mark: this.state.value ?? (roots || pages.size ? "unavailable" : undefined), roots, pages, bounded };
   });
   /** Every enrolled request goes through this function; the session's transport and the Inbox both use it. */
   readonly request: EnrolledRequest;
@@ -64,8 +69,12 @@ export class OwnerSwitch {
       const reply = await request(path, body, signal);
       // Aborted by us, or sent to an earlier enrollment (also of the same endpoint): the value is unchanged.
       if (signal?.aborted || !enrollment || this.remote.peek() !== enrollment) return reply;
-      // A tree refusal belongs only to that cut; the watch owns enrollment reachability.
-      if (path !== "changes" && path !== "question-changes" && path !== "thread-tree") {
+      // A tree read's answer belongs only to its cut; the watch owns enrollment reachability. Once the flat list has an
+      // accepted cut, its answer is that cut's alone as well (Studio issue 619); before, it follows #608. Needs you's list
+      // is not such a read.
+      const listRead = path === "thread-tree" || path === "thread-list" && (body as { awaiting_human?: boolean }).awaiting_human !== true
+        && this.session.peek()?.data.threadList.peek().acceptedRows !== undefined;
+      if (path !== "changes" && path !== "question-changes" && !listRead) {
         const next = answerState(path, reply, enrollment.endpoint);
         if (next !== "unchanged") this.state.value = next;
       }

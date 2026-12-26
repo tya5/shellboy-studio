@@ -1,5 +1,4 @@
 import type { OwnerContext } from "../../../data/src";
-import { INDEX_RETENTION_REFUSAL } from "../../../data/src/store-index";
 import type { DesignContext } from "../../../ui-core/src";
 import { panelPageState } from "../../../ui-core/src/accepted-page";
 import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
@@ -59,9 +58,9 @@ function EnrolledOwnerList({ context, owners, data, stateId, close }: RemoteProp
   useChildReads(data, demand, totalDemand);
   const unavailable = !!list.error || data.availability.value === "ownerDown";
   const shown = !!list.members?.length;
-  const note = unavailable && !shown ? list.error === INDEX_RETENTION_REFUSAL ? "bounded" as const : "unavailable" as const : undefined;
   // Each accepted cut decides what its rows and More do, root and child pages apart (Studio issue 654); the heading's mark says why.
   const authority = owners.list.value;
+  const note = authority.bounded ? "bounded" as const : unavailable && !shown ? "unavailable" as const : undefined;
   const blockedBy = authority.roots ? stateId : undefined;
   const toggle = (keys: readonly string[], key: string, add: boolean) => add ? [...keys.filter(item => item !== key), key] : keys.filter(item => item !== key);
   const value: OwnerListValue = { t, lang: context.model.lang.value, present: projectThread, selected, clock: context.model.coarseNow, blockedBy,

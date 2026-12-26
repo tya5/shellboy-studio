@@ -174,3 +174,35 @@ it("keeps the list's note, without a mark, when no list was accepted", async () 
     expect([s.row("parent"), s.mark(), s.enrolled().querySelector('.side-note[role="status"]')?.textContent]).toEqual([undefined, undefined, s.t("owners.unavailable")]);
   } finally { s.close(); }
 });
+
+it("keeps a flat list's rows blocked after a refused re-read and leaves the Studio's reachability as it was (#619)", async () => {
+  const s = await mounted();
+  // An older Studio reads no trees: its list is one flat page.
+  const flatPage = () => ready({ limit: 50, filters: {}, items: roots, next_cursor: "roots-next" });
+  try {
+    await act(() => render(<App context={{ model: s.f.model, owners: s.owners, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)),
+      designs: DESIGNS, submitToken: async () => false, updatePrefs() {} }} />, s.host));
+    await act(() => s.enrolled().querySelector<HTMLButtonElement>(":scope > header > button")!.click());
+    await s.finish(await s.next("changes"), watchReady(endpoint, "opening"));
+    await s.finish(await s.next("thread-list"), flatPage());
+    await s.shown(() => !!s.row("r0") && !!s.bandMore());
+    const r0 = s.row("r0")!, more = s.bandMore()!;
+    const data = s.owners.session.peek()!.data;
+
+    // A change re-reads the list while the link stays; the read gets no answer.
+    const changed = watchReady(endpoint, "changed");
+    await s.finish(await s.next("changes"), { ...changed, page: { ...changed.page, thread_ids: ["elsewhere"] } });
+    await s.finish(await s.next("thread-list"), undefined);
+    await s.shown(() => s.mark() === "unavailable" && s.bandMore()?.textContent?.endsWith(s.t("action.retry")) === true);
+    expect(s.owners.state.peek()).toBeUndefined();
+    expect([s.row("r0"), s.bandMore(), blocked(r0, s.markId()), usable(more)]).toEqual([r0, more, true, true]);
+    expect(data.acceptsListedThread(data.threadContext("r0"))).toBe(false);
+
+    // Retry is accepted: the mark and the block end together.
+    act(() => more.click());
+    await s.finish(await s.next("thread-list"), flatPage());
+    await s.shown(() => s.mark() === undefined && usable(r0));
+    expect([s.row("r0"), s.bandMore()?.textContent]).toEqual([r0, s.t("threads.more")]);
+    expect(s.owners.open(data.threadContext("r0"))).toBe(true);
+  } finally { s.close(); }
+});
