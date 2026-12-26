@@ -51,7 +51,8 @@ const countText = (node: Element) => {
 };
 const t = translator("en");
 const noop = () => {};
-const filterData = { owner: signal({ state: "disconnected" }) } as unknown as ShellboyData;
+// The members FilterMenu reads while closed: its owner scope, its connection, the operations its catalogs ask and the list hint.
+const filterData = { owner: signal({ state: "disconnected" }), availability: signal("disconnected"), operations: {}, listHint: signal(0) } as unknown as ShellboyData;
 const longStatus = "Stopped because the owner is waiting for a recovery decision";
 const statusText: typeof t = (key, args) => key === "status.completed" ? longStatus : t(key, args);
 
@@ -101,16 +102,23 @@ Object.assign(window, {
   cappedTree() {
     const childrenFold = { label: "Child Threads", count: undefined, awaiting: undefined, running: undefined, urgency: undefined, open: true, onToggle: noop };
     const node = (depth: number, group?: ComponentChildren) => <ThreadItem sidebar current={false} href="#thread" linkId={`deep-${depth}`} title={`Thread ${depth}`} depth={depth} treePosition={{setsize: 1, posinset: 1}} status={undefined} statusLabel="" childrenFold={childrenFold} group={group}/>;
-    render(<div class="side-list" style={{ inlineSize: "var(--size-sidebar)" }}>{node(0)}{node(4, <div role="group">{node(5)}<ThreadItemLoadingRows rows={1}/><Notice lane="tree" treeAction actions={<ThreadItemContinuation retry={false} aria-level={6}>More</ThreadItemContinuation>} /></div>)}</div>, root);
+    render(<div class="side-list" style={{ inlineSize: "var(--size-sidebar)" }}>{node(0)}{node(2, <div role="group">{node(3)}</div>)}{node(4, <div role="group">{node(5)}<ThreadItemLoadingRows rows={1}/><Notice lane="tree" treeAction actions={<ThreadItemContinuation retry={false} aria-level={6}>More</ThreadItemContinuation>} /></div>)}</div>, root);
     const parent = root.querySelector('[aria-level="5"]')!;
     const group = parent.querySelector(':scope > [role="group"]')!;
     const lane = (el: Element) => el.querySelector('.thread-item-disclosure')!.getBoundingClientRect();
     const parentLane = lane(parent), childLane = lane(group);
+    // The guide under a parent whose depth is not capped: the reference for where a capped parent's guide stops.
+    const shallow = root.querySelector('[aria-level="3"]')!;
+    const shallowGroup = shallow.querySelector(':scope > [role="group"]')!;
+    const guideAt = (el: Element) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el, '::before').insetInlineStart);
     const loading = group.querySelector('.thread-loading-skeleton')!;
     const more = group.querySelector('button[aria-level="6"]')!;
     return {
-      guide: group.getBoundingClientRect().left + parseFloat(getComputedStyle(group, '::before').insetInlineStart),
+      guide: guideAt(group),
       disclosure: parentLane.left + parentLane.width / 2,
+      shallowGuide: guideAt(shallowGroup),
+      shallowDisclosure: lane(shallow).left + lane(shallow).width / 2,
+      column: parseFloat(getComputedStyle(more).getPropertyValue('--size-row-action')),
       childLane: childLane.left,
       loadingInset: loading.getBoundingClientRect().left + parseFloat(getComputedStyle(loading).paddingInlineStart),
       // The continuation's lane starts its words at the child titles' x: one row-action column past the capped indent (#654).
@@ -187,23 +195,28 @@ Object.assign(window, {
       </SectionLanguage.Provider>
     </main>, root);
     await document.fonts.ready;
-    const storage = root.querySelector('.section-storage-facts > span:first-child');
+    // A Storage row is a typed size/disclosure row (#655): the title takes the space before the intrinsic size and the
+    // reserved disclosure lane; an optional fact has its own line below them (Section and ListRow READMEs).
+    const storage = root.querySelector('.panel-storage-fact');
     const size = root.querySelector('[data-stable-value="size"]');
-    const storageRows = Array.from(storage!.closest('section')!.querySelectorAll(':scope > [data-section-body] > [data-row-family="list"]'), row => {
+    const storageRows = Array.from(root.querySelector('[data-storage-row]')!.closest('section')!.querySelectorAll(':scope > [data-section-body] > [data-row-family="list"]'), row => {
       const trigger = row.querySelector('.panel-list-main')!;
       const title = row.querySelector('[data-row-title]')!;
-      const line = row.querySelector('.section-storage-facts')!;
-      const caption = line.firstElementChild!;
-      const bytes = line.lastElementChild!;
-      const titleAvailable = trigger.getBoundingClientRect().right - title.getBoundingClientRect().left;
-      const captionAvailable = bytes.getBoundingClientRect().left - caption.getBoundingClientRect().left - parseFloat(getComputedStyle(line).columnGap);
+      const rowSize = row.querySelector('.panel-storage-size')!;
+      const disclosure = row.querySelector('.panel-storage-disclosure')!;
+      const fact = row.querySelector('.panel-storage-fact');
+      const titleAvailable = rowSize.getBoundingClientRect().left - parseFloat(getComputedStyle(trigger).columnGap) - title.getBoundingClientRect().left;
       const noPrematureEllipsis = (node: Element, available: number) => {
         const range = document.createRange();
         range.selectNodeContents(node);
         return range.getBoundingClientRect().width > available + 1 || countText(node).fits;
       };
-      return { fits: noPrematureEllipsis(title, titleAvailable) && noPrematureEllipsis(caption, captionAvailable)
-        && (!bytes.textContent || countText(bytes).fits), boxes: [box(title), box(caption), box(bytes)] };
+      return { fits: noPrematureEllipsis(title, titleAvailable) && countText(rowSize.firstElementChild!).fits
+        && (!fact || (noPrematureEllipsis(fact, trigger.getBoundingClientRect().right - fact.getBoundingClientRect().left)
+          && fact.getBoundingClientRect().top >= title.getBoundingClientRect().bottom - 1)),
+        // What must not move across when facts arrive: the columns. Where the title starts, where the size ends and the
+        // disclosure lane (reserved even when the row cannot open). Heights follow wrapping and the optional fact line.
+        boxes: [title.getBoundingClientRect().left, rowSize.getBoundingClientRect().right, disclosure.getBoundingClientRect().left, disclosure.getBoundingClientRect().width] };
     });
     const paged = root.querySelector('[data-section-slot="continuation"]');
     const capped = root.querySelector('[data-section-slot="show-all"]');
@@ -237,13 +250,13 @@ Object.assign(window, {
       <p>Content below the slots</p>
     </main>, root);
     await document.fonts.ready;
-    const selectors = { section: ['h3 > span:first-child', 'button', '[data-row-title]', '.panel-list-fact-left', '[data-panel-row-id=secondary]', '[data-panel-row-id=secondary] [data-row-title]'], divider: ['h3 > span:first-child', 'button'], page: ['h1', 'button'],
+    const selectors = { section: ['h3 > span:first-child', 'button', '[data-row-title]', '.panel-list-fact-left', '[data-panel-row-id=secondary]', '[data-panel-row-id=secondary] [data-row-title]'], divider: ['h3 > span:first-child', 'button'], page: ['h2', 'button'],
       nav: ['svg', '.nav-label'], thread: ['.tree-link', '.thread-item-name', '.children-chip button', '.thread-item-age'], question: ['b', '.mono'],
-      header: ['.conversation-header-title > button', '.conversation-header-actions'], filter: ['button svg', 'button + button'],
+      header: ['.conversation-header-name > button', '.conversation-header-actions'], filter: ['button svg', 'button + button'],
       history: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'], inspector: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'] };
     const boxes = Object.fromEntries([...Object.entries(selectors).map(([name, list]) => {
       const group = root.querySelector(`[data-case="${name}"]`)!;
-      return [name, [box(group), ...list.map(selector => box(group.querySelector(selector)!))]];
+      return [name, [box(group), ...list.map(selector => { const el = group.querySelector(selector); if (!el) throw new Error(`MISSING ${name} ${selector}`); return box(el); })]];
     }), ['below', box(root.querySelector('p')!)]]);
     const badges = Object.fromEntries(["nav", "thread", "filter"].map(name => {
       const node = root.querySelector(`[data-case="${name}"] [data-count-badge]`);
