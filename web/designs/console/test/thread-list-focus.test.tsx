@@ -221,24 +221,25 @@ describe("screen-owned thread-list focus", () => {
         replacements:{summaries:1,spills:0},shared_replacements_kept:{summaries:0,spills:0},source_node_ids:["original"],
         source_nodes:1,source_time_span:{first:"2026-01-01",last:"2026-01-02"} }); await settle(t,db); });
       const trim = rig.host.querySelector<HTMLDialogElement>('dialog[open][role="alertdialog"]')!;
-      const button = (label: "thread.trimConfirm" | "common.close") => [...trim.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === model.t.peek()(label))!;
+      const confirm = trim.querySelector<HTMLButtonElement>("[data-sheet-actions] .work-sheet-confirmation:not([hidden])")!;
+      const close = [...trim.querySelectorAll<HTMLButtonElement>("[data-sheet-head] button")].find(b => b.getAttribute("aria-label") === model.t.peek()("common.close"))!;
       const announce = t.onCall;
       t.onCall = call => {
         announce?.(call);
         if (call.command === "thread.prune") t.announce(call.id, "i1:trim");
       };
       const commit = prune(false);
-      await act(async () => { button("thread.trimConfirm").click(); });
+      await act(async () => { confirm.click(); });
       expect(t.calls("thread.prune")).toHaveLength(2);
       const sent = await commit;
-      await act(async () => { button("common.close").click(); });
+      await act(async () => { close.click(); });
       expect(trim.open).toBe(false);
       const slot = rig.host.querySelector("footer.status [data-band-notice]")!;
       if (order === "delete preview") {
         model.ops.threadDeletePreview = vi.fn(() => new Promise(() => {})) as never;
         const dialog = await openDelete(rig, rowLinks(rig)[0]!);
         expect(model.ops.threadDeletePreview).toHaveBeenCalledTimes(1);
-        expect(dialog.querySelector(".delete-preview")).toBeNull();
+        expect(dialog.querySelector("[data-sheet-body]")?.textContent).toBe("");
         const painted = domPublication(slot, () => slot.textContent?.includes("Trim refused after Close") === true);
         try { await act(async () => { t.ownerError(sent.id, "invalid_state", "Trim refused after Close"); }); await painted.promise; }
         finally { painted.dispose(); }
