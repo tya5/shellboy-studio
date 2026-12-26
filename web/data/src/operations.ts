@@ -655,6 +655,8 @@ export interface ReadOptions {
   canSend?: () => boolean;
   retain?: { scope: ReadScope; lease: ReadLease };
   onSent?: () => void;
+  /** Observe a newly decoded value before it can enter the cache. Cache hits do not call this. */
+  onFreshValue?: (value: unknown) => void;
   /** Cancels the call: dropped if queued, and a `cancel` frame if sent. */
   cancel?: Cancel;
   /** See `CallOptions.waits`. */
@@ -749,15 +751,20 @@ export class Operations {
   }
 
   private readBound<T>(command: string, args: unknown, decode: (raw: unknown) => Outcome<T>, read: ReadOptions | undefined, scope: BoundThread | undefined): Promise<AdmittedRead<T>> {
-    const { retain, ...options } = read ?? {};
+    const { retain, onFreshValue, ...options } = read ?? {};
+    const fresh = (raw: unknown) => {
+      const out = decode(raw);
+      if (out.ok) onFreshValue?.(out.value);
+      return out;
+    };
     const source = this.readReceipt(scope);
     const settle = (out: Outcome<T>) => this.settle(source, out);
     if (retain && this.cache) {
       return this.cache.read(retain.scope, ownerReadKey(command, args), retain.lease,
-        () => this.dispatch(command, args, decode, undefined, options, out => out), () => this.current(source))
+        () => this.dispatch(command, args, fresh, undefined, options, out => out), () => this.current(source))
         .then(settle);
     }
-    return this.dispatch(command, args, decode, undefined, options, settle);
+    return this.dispatch(command, args, fresh, undefined, options, settle);
   }
 
   private mutate<T>(command: string, args: unknown, decode: (raw: unknown) => Outcome<T>, mutation: Mutation): Promise<Outcome<T>> {
