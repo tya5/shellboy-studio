@@ -132,11 +132,11 @@ it("acts on a Storage sheet only from that sheet's own delete once another group
 const core = "core-a";
 const company = { name: "company", path: "/guides/company", readOnly: true };
 const team = { name: "team", path: "/guides/team", readOnly: false };
-const guideStart = initGuideSources(core);
+const guideStart = initGuideSources();
 const edit = () => transitionGuideSources(guideStart, core, { type: "open", editor: { kind: "add" } });
 
 it("projects configured, read-only, editable, pending, and owner-refused Guide states", () => mount((host, show) => {
-  const draw = (state = guideStart, rows = [company], readError?: string) => show(<GuideSourcesView view={{ t, state, rows, readError, canBrowse: false }} onIntent={nothing} returnFocus={noFocus} />);
+  const draw = (state = guideStart, rows = [company], readError?: string) => show(<GuideSourcesView view={{ t, state, rows, error: readError ? { kind: "invalid_response", message: readError } : undefined, canBrowse: false, confirmed: !readError, disconnected: false, loading: false }} onIntent={nothing} returnFocus={noFocus} />);
   draw();
   expect(host.textContent).toContain(t("guide.configOwned"));
   expect(button(host, t("guide.removeSource"))).toBeUndefined();
@@ -148,7 +148,7 @@ it("projects configured, read-only, editable, pending, and owner-refused Guide s
   const pending = transitionGuideSources(draft, core, { type: "save" });
   draw(pending, [company], "Registry read failed");
   expect(host.textContent).toContain(company.path);
-  expect(host.textContent).toContain("Registry read failed");
+  expect(host.querySelector('[data-setting-id="guide.sources"] .notice[role="alert"]')).not.toBeNull();
   expect([button(dialog(host), t("threadSettings.save"))?.getAttribute("aria-disabled"), button(dialog(host), t("threadSettings.save"))?.getAttribute("aria-busy")]).toEqual(["true", "true"]);
   const refused = transitionGuideSources(pending, core, { type: "result", request: pending.request!,
     result: { ok: false, error: { kind: "owner", code: "target_unavailable", message: "Docs folder is unavailable" } } });
@@ -186,7 +186,7 @@ it("keeps picked Guide paths local until Save and qualifies add/remove receipts"
 });
 
 it("closes while a Guide submission runs; its failure after close shows in the Guides section (Studio 635)", () => mount((host, show) => {
-  const draw = (state: GuideSourcesState) => show(<GuideSourcesView view={{ t, state, rows: [company, team], canBrowse: false }} onIntent={nothing} returnFocus={noFocus} />);
+  const draw = (state: GuideSourcesState) => show(<GuideSourcesView view={{ t, state, rows: [company, team], canBrowse: false, confirmed: true, disconnected: false, loading: false }} onIntent={nothing} returnFocus={noFocus} />);
   const pending = transitionGuideSources(transitionGuideSources(guideStart, core, { type: "open", editor: { kind: "remove", source: team } }), core, { type: "save" });
   draw(pending);
   expect(button(dialog(host), t("common.close"))?.getAttribute("aria-disabled")).toBeNull();
@@ -203,7 +203,7 @@ it("closes while a Guide submission runs; its failure after close shows in the G
 }));
 
 it("acts on a Guide sheet only from that sheet's own submission once another sheet was opened (Studio 635)", () => mount((host, show) => {
-  const draw = (state: GuideSourcesState) => show(<GuideSourcesView view={{ t, state, rows: [company, team], canBrowse: false }} onIntent={nothing} returnFocus={noFocus} />);
+  const draw = (state: GuideSourcesState) => show(<GuideSourcesView view={{ t, state, rows: [company, team], canBrowse: false, confirmed: true, disconnected: false, loading: false }} onIntent={nothing} returnFocus={noFocus} />);
   const sent = transitionGuideSources(transitionGuideSources(edit(), core, { type: "path", value: team.path }), core, { type: "save" });
   const reopened = transitionGuideSources(transitionGuideSources(sent, core, { type: "close" }), core, { type: "open", editor: { kind: "remove", source: team } });
   draw(reopened);
@@ -233,3 +233,12 @@ it("renders the published storage count compactly without changing the byte amou
   expect(count.closest("[data-storage-row]")?.querySelector('[data-stable-value="size"]')?.textContent).toBe(formatBytes(large.bytes));
   expect(count.parentElement?.textContent).toBe(t("studioStorage.items", { count: "12.3K" }));
 }));
+
+it("retires an interrupted removal without a sheet error or a late receipt", () => {
+  const opened = transitionGuideSources(guideStart, core, { type: "open", editor: { kind: "remove", source: team } });
+  const pending = transitionGuideSources(opened, core, { type: "save" });
+  const interrupted = transitionGuideSources(pending, undefined, { type: "interrupted", message: "Unconfirmed" });
+  expect(interrupted).toMatchObject({ editor: undefined, request: undefined, error: undefined });
+  expect(transitionGuideSources(interrupted, core, { type: "result", request: pending.request!,
+    result: { ok: false, error: { kind: "owner", code: "invalid_argument", message: "Late answer" } } })).toBe(interrupted);
+});

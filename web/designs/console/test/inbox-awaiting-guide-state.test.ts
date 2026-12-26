@@ -1,19 +1,9 @@
-// Studio #558 step 11, third group: the Inbox, Awaiting and Guide sources states come from the carriers.
+// Studio #558 step 11, third group: the Inbox and Awaiting states come from the carriers.
 // Each table is the old inline rule's output (origin/main daf2b09ea9) for every input the reader can publish,
 // so the move renders nothing differently.
 import { expect, it } from "vitest";
 import { countFromCut, ownerPageState } from "../../../ui-core/src/accepted-page";
-import { guideSourcesState } from "../screens/GuideRegistrationContent";
 import { inboxEmptiness } from "../screens/Inbox";
-
-it("Guide sources: [rows, read error] -> state", () => {
-  const table: [readonly unknown[] | undefined, string | undefined, string][] = [
-    [undefined, undefined, "loading"], [undefined, "", "loading"], [undefined, "read failed", "failed"],
-    [[], undefined, "empty"], [[], "", "empty"], [[], "read failed", "stale"],
-    [[{}], undefined, "ready"], [[{}], "", "ready"], [[{}], "read failed", "stale"],
-  ];
-  for (const [rows, readError, state] of table) expect([rows, readError, guideSourcesState(rows, readError)]).toEqual([rows, readError, state]);
-});
 
 it("Awaiting you, one owner: [page, sign-in needed] -> state", () => {
   type Page = { loaded: boolean; unavailable: boolean; emptyAllowed: boolean } | undefined;

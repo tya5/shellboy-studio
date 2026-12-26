@@ -92,11 +92,13 @@ it("passes the selected Guide source and expected path through its Remove comman
   const { call, ops } = commandSink();
   type Input = Parameters<typeof GuideSourceEditor>[0]["model"];
   const instance = signal("guide-core");
+  const proof = { instance: instance.value, hint: 0, rows: [source] };
+  const connection = { serial: 1, identity: undefined };
   const model: Input = { t: signal(t), lang: signal("en"), details: signal(undefined),
     data: screenData({ owner: signal(owner(instance.value)), pathBrowse: signal(undefined), availability: signal("connected"), connection: signal("open") }),
-    guideSources: { owner: () => instance.value, value: { rows: [source], error: undefined }, watchPicker: () => () => {} },
+    guideSources: { owner: () => instance.value, proof: () => instance.value === proof.instance ? proof : undefined, writeConnection: () => instance.value === proof.instance ? connection : undefined, retry: () => {}, value: { rows: [source], error: undefined, loading: false }, watchPicker: () => () => {} },
     ops };
-  const { host, close } = mount(<GuideSourceEditor model={model} instance={instance.value} rows={[source]} />);
+  const { host, close } = mount(<GuideSourceEditor model={model} />);
   try {
     click(findButton(host, t("guide.removeSource")));
     expect(call).not.toHaveBeenCalled();

@@ -19,6 +19,7 @@ export type CorePathViewState = {
   locale: Lang;
   initial?: string;
   chooseLabel?: string;
+  chooseBlocked?: boolean;
   choiceNote?: string;
   workingFolder?: string;
   guidePlaces?: readonly { name: string; path: string }[];
@@ -42,7 +43,7 @@ export function CorePathPickerView({ view, onIntent, returnFocus, onResultKeyDow
   returnFocus(): HTMLElement | null;
   onResultKeyDown?: JSX.KeyboardEventHandler<HTMLDivElement>;
 }) {
-  const { state, t, locale, initial, chooseLabel, choiceNote, workingFolder, guidePlaces, placesOpen } = view;
+  const { state, t, locale, initial, chooseLabel, chooseBlocked, choiceNote, workingFolder, guidePlaces, placesOpen } = view;
   const { kind, listing, typed, staged, hidden, filter, error, sort } = state;
   const busy = !!state.request;
   const mac = typeof navigator !== "undefined" && /Macintosh|Mac OS X/.test(navigator.userAgent);
@@ -67,7 +68,7 @@ export function CorePathPickerView({ view, onIntent, returnFocus, onResultKeyDow
     onSort: () => onIntent({ type: "sort", key }) }));
   const places = [[t("picker.home"), listing?.home], [t("picker.threadFolder"), workingFolder], [t("picker.root"), listing?.ancestors[0]?.path ?? listing?.directory]] as const;
   return <Picker title={t(kind === "folder" ? "picker.folder" : "picker.file")} chooseLabel={chooseLabel ?? t("picker.use")} t={t} cancel={{ label: t("threadSettings.cancel") }}
-    onClose={() => onIntent({ type: "close" })} returnFocus={returnFocus} chooseDisabled={!choice} onChoose={() => { if (choice) onIntent({ type: "choose" }); }}
+    onClose={() => onIntent({ type: "close" })} returnFocus={returnFocus} chooseDisabled={!choice || chooseBlocked === true} onChoose={() => { if (choice) onIntent({ type: "choose" }); }}
     onKeyDown={event => {
       if (!parent || busy || !pickerParentShortcut(event, mac)) return;
       event.preventDefault(); event.stopPropagation();
