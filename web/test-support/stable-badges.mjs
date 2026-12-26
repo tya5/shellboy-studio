@@ -171,11 +171,14 @@ try {
       }
     }
     const variant = (value, width, expected) => evaluate(`badgeVariant(${JSON.stringify(value) ?? 'undefined'},${width},${JSON.stringify(placement)},"work",${JSON.stringify(expected) ?? 'undefined'})`);
+    const runs = await evaluate(`badgeModes(${JSON.stringify(placement)})`);
+    assert.deepEqual(runs.map(run => run.mode), ['all', 'active', 'icons'], `${name}: walking the width down must show each tab mode once, widest first ${JSON.stringify(runs)}`);
+    const widths = Object.fromEntries(runs.map(run => [run.mode, Math.round((run.widest + run.narrowest) / 2)]));
     if (!captureOnly) {
       const retained = await evaluate('otherSlots(`${enrolledRetention}+`)');
       assert(retained.band.count.fits && retained.band.count.text.trimEnd().endsWith('+'),
         `${name}: the rendered band count at enrolled retention must show its lower-bound marker`);
-      for (const [width, mode] of [[500, 'all'], [330, 'active'], [176, 'icons']]) {
+      for (const [mode, width] of Object.entries(widths)) {
         const absent = await variant(undefined, width, mode);
         modes.add(absent.mode);
         for (const [source, expected] of [[1, '1'], ['2+', '2+'], [99, '9+'], ['999+', '9+']]) {
@@ -232,7 +235,8 @@ try {
     }
     if (out) {
       for (const [tag, value] of [['absent', undefined], ['one', 1], ['many', 12]]) {
-        await variant(value, vw < 500 ? 330 : 500, captureOnly ? undefined : vw < 500 ? 'active' : 'all');
+        const mode = vw < 500 ? 'active' : 'all';
+        await variant(value, widths[mode], captureOnly ? undefined : mode);
         const screenshot = await call('Page.captureScreenshot', { format: 'png' });
         await writeFile(join(out, `${name}-${tag}.png`), Buffer.from(screenshot.data, 'base64'));
       }
