@@ -14,7 +14,7 @@ import { buttonAccessibleName } from "./fixtures/accessible-name";
 const t = translator("en");
 const nothing = () => {};
 const noFocus = () => null;
-const button = (root: ParentNode, label: string) => [...root.querySelectorAll("button")].find(node => buttonAccessibleName(node) === label);
+const button = (root: ParentNode, label: string) => [...root.querySelectorAll("button")].find(node => (node.querySelector(".panel-list-title")?.textContent ?? buttonAccessibleName(node)) === label);
 const dialog = (root: ParentNode) => root.querySelector<HTMLDialogElement>("dialog[open]")!;
 const name = (node: Element) => document.getElementById(node.getAttribute("aria-labelledby")!)?.textContent;
 const refusal = (code: string, message: string): OpError => ({ kind: "bridge", code, message });
@@ -27,8 +27,7 @@ function mount(check: (host: HTMLElement, show: (node: ComponentChildren) => voi
 const empty = { count: 0, bytes: 0 };
 const initial = { reports: empty, rescue: { count: 2, bytes: 96 }, logs: empty, guides: { count: 2, bytes: 256 } } satisfies StudioStorageTotals;
 const remaining = { ...initial, rescue: { count: 1, bytes: 40 } };
-const rescueButton = () => t("studioStorage.deleteGroup", { group: t("studioStorage.rescue") });
-const amount = (total: { count: number; bytes: number }) => t("studioStorage.amount", { count: total.count, size: formatBytes(total.bytes) });
+const rescueButton = () => t("studioStorage.rescue");
 const openStudio = () => transitionStudioStorage(initStudioStorage(), initial, { type: "connection", open: true });
 
 it("keeps published Studio totals independent of refusal or acknowledgement and preserves the return-focus rule", () => mount((host, show) => {
@@ -36,13 +35,13 @@ it("keeps published Studio totals independent of refusal or acknowledgement and 
   const draw = (state = base, totals: StudioStorageTotals | null = initial) => show(<StudioStorageView view={{ state, totals, t }}
     onIntent={nothing} returnFocus={noFocus} />);
   draw();
-  expect(button(host, t("studioStorage.deleteGroup", { group: t("studioStorage.guides") }))).toBeUndefined();
+  expect(button(host, t("studioStorage.guides"))).toBeUndefined();
   expect(host.textContent).toContain(t("studioStorage.items", { count: initial.guides.count }));
   const opener = button(host, rescueButton())!;
   const selecting = transitionStudioStorage(base, initial, { type: "select", group: "rescue" });
   draw(selecting);
   expect(document.activeElement).toBe(button(dialog(host), t("core.cancel")));
-  expect(dialog(host).textContent).toContain(amount(initial.rescue));
+  expect(dialog(host).querySelector("[data-sheet-part=facts]")?.textContent).toContain(formatBytes(initial.rescue.bytes));
   const removing = transitionStudioStorage(selecting, initial, { type: "delete" });
   draw(removing, remaining);
   const deleteButton = button(dialog(host), t("studioStorage.delete"))!;
@@ -56,11 +55,11 @@ it("keeps published Studio totals independent of refusal or acknowledgement and 
   expect(dialog(host).querySelector('[role="status"]')).toBeNull();
   const partial = transitionStudioStorage(removing, remaining, { type: "result", request: removing.deletion!, error: refusal("inventory_partially_removed", "Some items remain") });
   draw(partial, remaining);
-  expect(name(dialog(host))).toBe(t("studioStorage.partial"));
+  expect(name(dialog(host))).toBe(t("studioStorage.rescue"));
+  expect(dialog(host).querySelector("[data-sheet-outcome]")?.textContent).toContain(t("studioStorage.partial"));
   expect(dialog(host).querySelector('[role="alert"]')?.textContent).toContain("Some items remain");
   expect(button(dialog(host).querySelector<HTMLElement>('[role="alert"]')!, t("studioStorage.retry"))).toBeDefined();
   const rescueRow = host.querySelector('[data-panel-row-id="rescue"]');
-  expect(rescueRow?.textContent).toContain(t("studioStorage.items", { count: remaining.rescue.count }));
   expect(rescueRow?.querySelector('[data-stable-value="size"]')?.textContent).toBe(formatBytes(remaining.rescue.bytes));
   const retry = transitionStudioStorage(partial, remaining, { type: "delete" });
   const accepted = transitionStudioStorage(retry, remaining, { type: "result", request: retry.deletion! });
@@ -68,12 +67,12 @@ it("keeps published Studio totals independent of refusal or acknowledgement and 
   expect(dialog(host)).toBeNull();
   expect(host.querySelector('[data-panel-row-id="rescue"] [data-stable-value="size"]')?.textContent).toBe(formatBytes(remaining.rescue.bytes));
   draw(accepted, { ...remaining, rescue: empty });
-  expect(opener.getAttribute("aria-disabled")).toBe("true");
+  expect(opener.isConnected).toBe(false);
   draw(selecting);
   draw(transitionStudioStorage(selecting, null, { type: "connection", open: false }), null);
   expect(dialog(host)).toBeNull();
   expect(studioStorageReturnToOpener(remaining.rescue)).toBe(true);
-  expect(studioStorageReturnToOpener(empty)).toBe(true);
+  expect(studioStorageReturnToOpener(empty)).toBe(false);
   expect(studioStorageReturnToOpener(null)).toBe(false);
   expect(studioStorageReturnToOpener({ ...empty, reason: "unreadable" })).toBe(false);
 }));
@@ -227,10 +226,10 @@ it("renders the published storage count compactly without changing the byte amou
   const draw = (totals: StudioStorageTotals | null) => show(<StudioStorageView view={{ state: openStudio(), totals, t }}
     onIntent={nothing} returnFocus={noFocus} />);
   draw(null);
-  expect(host.textContent).toContain(t("studioStorage.unavailable"));
+  expect(host.textContent).toContain(t("common.notReported"));
   draw({ ...initial, guides: large });
   const count = host.querySelector('[title="12,345"]')!;
   expect(count.getAttribute("aria-label")).toBe("12,345");
-  expect(count.parentElement?.parentElement?.querySelector('[data-stable-value="size"]')?.textContent).toBe(formatBytes(large.bytes));
+  expect(count.closest("[data-storage-row]")?.querySelector('[data-stable-value="size"]')?.textContent).toBe(formatBytes(large.bytes));
   expect(count.parentElement?.textContent).toBe(t("studioStorage.items", { count: "12.3K" }));
 }));

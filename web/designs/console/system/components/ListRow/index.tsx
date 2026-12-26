@@ -46,7 +46,8 @@ type PanelRowBase = {
   readonly id: string;
   readonly settingId?: string;
   readonly sectionFamily?: "list";
-  readonly titleLane?: "fill" | "pending-input";
+  readonly titleLane?: "pending-input";
+  readonly storage?: { readonly size: ComponentChildren; readonly title?: ComponentChildren; readonly depth?: 1 | 2 | 3; readonly fact?: ComponentChildren };
   /** Noninteractive holder fact, before the separate subtitle and action. */
   readonly holder?: ComponentChildren;
   readonly title: string;
@@ -91,7 +92,7 @@ export function ListRow(props: PanelRow) {
   return <Row {...props} />;
 }
 
-function Row({ check, description, target, execution, trailingValue, leading, meta, icon, subtitle, facts, holder, stacked, command, title, id, settingId, sectionFamily, titleLane, navigation, card, waiting, selected, endCount,
+function Row({ check, description, target, execution, trailingValue, storage, leading, meta, icon, subtitle, facts, holder, stacked, command, title, id, settingId, sectionFamily, titleLane, navigation, card, waiting, selected, endCount,
   actions, menuLabel, afterActions, wrapTitle, children, error, feedback }: PanelRow) {
   const entries: MenuEntry[] | undefined = actions?.map(action => ({ key: action.key, label: action.label, icon: action.icon, destructive: action.destructive, modalHandoff: action.modalHandoff,
     disabled: action.disabled, disabledReason: action.disabledReason, onSelect: action.run, href: action.href }));
@@ -112,7 +113,7 @@ function Row({ check, description, target, execution, trailingValue, leading, me
   const status = facts?.status ? <span class="panel-list-secondary-status" data-section-slot="value" data-truncatable="">{facts.status.label}</span> : null;
   const hasFacts = !!holder || !!subtitle || !!line || !!status || !!children;
   const sub = subtitle || line ? <span class="panel-list-subtitle" data-truncatable={subtitle ? "" : undefined}>{subtitle ?? line}</span> : null;
-  const titleLine = <span class="panel-list-title" data-truncatable="" data-row-title data-icon-label={icon && !stacked ? "" : undefined}>{title}</span>;
+  const titleLine = <span class="panel-list-title" data-truncatable="" data-row-title data-icon-label={icon && !stacked ? "" : undefined}>{storage?.title ?? title}</span>;
   const primary = execution ? <><ExecutionLine {...execution} statusWord={false} />{target.kind !== "read-only" && !options && <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span>}</> : <>{leading !== undefined ? <span class="panel-list-leading">{leading}</span> : icon ? <Icon role={icon} size="small" /> : null}
     {description !== undefined ? <>{titleLine}<span class="panel-list-description">{description}</span></> : command || meta ? <span class="panel-list-copy">{titleLine}
       {command ? <span class="panel-list-title mono muted caption" data-truncatable="">{command}</span> : null}
@@ -121,11 +122,11 @@ function Row({ check, description, target, execution, trailingValue, leading, me
       {typeof stacked === "object" && stacked.label ? <><span class="panel-list-party" data-truncatable="">{stacked.label}</span>{sub ? <span aria-hidden="true">·</span> : null}</> : null}
       {holder && <span class="panel-list-holder" data-section-slot="holder">{holder}</span>}{sub}{status}{children}</span> : <>{sub}{children}</>}
     {trailingValue && <span class="panel-list-value" data-section-slot="value" data-truncatable="">{trailingValue}</span>}
-    {choice ? <span class="panel-list-choice">{selected ? <Icon role="list.chosen" size="small" /> : null}</span>
+    {storage ? <><span class="panel-storage-size" data-storage-size="">{storage.size}</span><span class="panel-storage-disclosure" data-storage-disclosure="" aria-hidden="true">{target.kind !== "read-only" && <Icon role="list.openDetail" size="small" />}</span>{storage.fact && <span class="panel-storage-fact">{storage.fact}</span>}</> : choice ? <span class="panel-list-choice">{selected ? <Icon role="list.chosen" size="small" /> : null}</span>
       : !trailingValue && (navigation || marked) && target.kind !== "read-only" ? <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span> : null}</>;
   const countId = useId();
   const trigger = { "aria-describedby": endCount ? countId : undefined, class: "panel-list-main", "data-panel-row-trigger": "", "data-wrap-title": wrapTitle || undefined, ...tip.handlers };
-  return <><div class="list-row" data-row-menu-owner="" data-panel-row-id={id} data-setting-id={settingId} data-row-family={sectionFamily} data-row-title-lane={titleLane} data-has-row-control={!!afterActions || undefined} data-panel-row-marked={marked || undefined} data-panel-row-check={check ? "" : undefined} data-panel-row-described={description !== undefined || undefined}
+  return <><div class="list-row" data-row-menu-owner="" data-panel-row-id={id} data-storage-row={!!storage || undefined} data-storage-depth={storage?.depth} data-setting-id={settingId} data-row-family={sectionFamily} data-row-title-lane={titleLane} data-has-row-control={!!afterActions || undefined} data-panel-row-marked={marked || undefined} data-panel-row-check={check ? "" : undefined} data-panel-row-described={description !== undefined || undefined}
     data-panel-row-navigation={navigation || undefined} data-card-row={card || undefined} data-panel-row-stacked={!!stacked || undefined}
     data-waiting={waiting || undefined} data-row-selected={selected || undefined} data-menu-open={menu.open || undefined}
     aria-current={selected && !choice ? "true" : undefined} {...menu.rowHandlers}>

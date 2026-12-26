@@ -56,19 +56,13 @@ row({ ...execution, line2: { right: { kind: "duration", ms: 100 } } });
 // @ts-expect-error Execution facts cannot be paired with ordinary row values.
 row({ ...execution, value: { kind: "thread-status", state: "idle" } });
 
-const storage = { family: "list", id: "storage", title: "Storage", target: { kind: "none" }, mark: { kind: "icon", icon: "artifact.unknown" } } as const;
-row({ ...storage, storageTotal: { count: countFact(3), bytes: 0 } });
-row({ ...storage, storageTotal: { unavailable: "Unavailable" } });
-// @ts-expect-error The storage anatomy needs an exact typed count, not a bare number.
-row({ ...storage, storageTotal: { count: 3, bytes: 0 } });
-// @ts-expect-error A storage total is either known or unavailable, not both.
-row({ ...storage, storageTotal: { count: countFact(3), bytes: 0, unavailable: "Unavailable" } });
-// @ts-expect-error The storage anatomy owns both secondary lanes.
-row({ ...storage, storageTotal: { unavailable: "Unavailable" }, line2: { right: { kind: "size", bytes: 3 } } });
-// @ts-expect-error The storage anatomy has no title value.
-row({ ...storage, storageTotal: { count: countFact(3), bytes: 0 }, value: { kind: "guide-config-owned" } });
-// @ts-expect-error A known continuation needs a count fact, not a bare number.
-accepts({ ...ready, more: { hidden: 3, open() {} } });
+const storage = { family: "list", id: "storage", title: "Storage", target: { kind: "none" } } as const;
+row({ ...storage, storageSize: { kind: "bytes", bytes: 0, lowerBound: true } });
+row({ ...storage, storageSize: { kind: "unreported" }, storageFact: "Size unavailable" });
+// @ts-expect-error An unreported size cannot also supply bytes.
+row({ ...storage, storageSize: { kind: "unreported", bytes: 0 } });
+// @ts-expect-error Storage rows own the size and disclosure lanes.
+row({ ...storage, storageSize: { kind: "bytes", bytes: 0 }, control: { kind: "icon", icon: "action.delete", label: "Delete", run() {} } });
 
 // @ts-expect-error A lower bound cannot authorize a numbered continuation.
 accepts({ ...ready, more: { hidden: countFact(3, false), open() {} } });

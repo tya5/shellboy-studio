@@ -71,7 +71,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
   const size = row.size && (row.size.kind === "size" ? <ByteSizeValue bytes={row.size.bytes} />
     : t(row.size.state === "measuring" ? "largeThreads.rowMeasuring" : row.size.state === "unreadable" ? "largeThreads.unreadable" : "largeThreads.unmeasured"));
   const value = row.value && (row.value.kind === "guide-config-owned" ? t("guide.configOwned") : row.value.kind === "instruction-state" ? instructionState(t, row.value.state) : row.value.kind === "definition-state" ? t(row.value.enabled ? "schedule.on" : "schedule.off") : row.value.kind === "attachment-kind" ? t(row.value.image ? "panel.attachmentImage" : "panel.attachmentFile") : (row.value.kind === "thread-status" ? row.value.label : undefined) ?? activityStatusLabel(t, row.value.state));
-  const storage = row.storageTotal;
+  const storage = row.storageSize;
   const holder = row.pendingInput?.holder;
   const line = row.line2;
   const left = line?.left;
@@ -89,17 +89,17 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     : undefined;
   return {
     execution: mark?.kind === "execution" ? { facts: { title: row.title, ...mark }, t, clock } : undefined,
-    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!mark && (!!storage || !!row.pendingInput || !!line || !topValue), titleLane: storage ? "fill" : row.pendingInput ? "pending-input" : undefined, trailingValue: row.target.kind === "choose" ? row.target.reason : topValue ? value : size,
+    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!mark && (!!row.pendingInput || !!line || !topValue), titleLane: row.pendingInput ? "pending-input" : undefined, trailingValue: row.target.kind === "choose" ? row.target.reason : topValue ? value : size,
     check: row.check && { label: row.check.label, checked: row.check.checked, onToggle: row.check.toggle }, description: row.description, endCount: row.endCount,
     holder: holder && <>{t("panel.heldBy")}: {holder.kind === "run" ? holder.label ?? t("core.run") : holder.label ?? t("output.shellSummary")}</>,
     error: row.feedback?.kind === "error" ? row.feedback.message : undefined,
     menuLabel: row.menu?.label,
     actions: row.menu?.items.map(item => ({ key: item.id, icon: item.icon, label: item.label, disabled: item.disabled, disabledReason: item.disabledReason,
       destructive: item.destructive, modalHandoff: item.modalHandoff, run: item.run, href: item.href })),
-    subtitle: row.archived ? t("largeThreads.archived") : storage ? <span class="section-storage-facts" data-section-slot="line2">
-      <span data-truncatable="">{storage.unavailable !== undefined ? storage.unavailable : <CountPhrase locale={language} pattern={t("studioStorage.items")} facts={{ count: storage.count }} />}</span>
-      <ByteSizeValue bytes={storage.bytes} />
-    </span> : undefined,
+    subtitle: row.archived ? t("largeThreads.archived") : undefined,
+    storage: storage && { depth: row.storageDepth, fact: typeof row.storageFact === "object" ? <CountPhrase locale={language} pattern={row.storageFact.pattern} facts={{ count: row.storageFact.count }} /> : row.storageFact,
+      title: row.storageKey ? <CompositionKey part={row.storageKey} label={row.title} /> : undefined,
+      size: storage.kind === "unreported" ? t("common.notReported") : <span data-tone={storage.atLimit ? "bad" : undefined}>{storage.lowerBound && "≥ "}<ByteSizeValue bytes={storage.bytes} /></span> },
     facts: line || row.valuePlacement === "secondary" ? {
       left: leftText,
       right: right?.kind === "time" ? { kind: "full-timestamp", iso: right.iso, label: new Date(right.iso).toLocaleString(language) }
@@ -301,7 +301,7 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
   const full = page?.active?.id === subject && page?.active?.group === undefined;
   const cap = 5;
   const hidden = list && hiddenCount(Math.min(cap, list.length), list.length, spec.count);
-  const capped = !!page && !full && hidden !== undefined;
+  const capped = !!page && !full && hidden !== undefined && !list?.some(row => row.storageSize);
   const showAll = (fact: CountFact) => <span><CountPhrase locale={language} pattern={t("panel.showAll")} facts={{ n: fact }} /></span>;
   const rows = active || state === "retained-unavailable" ? list?.slice(0, capped ? cap : undefined) : undefined;
   useLayoutEffect(() => () => page?.retire({ id: subject }), [subject]);

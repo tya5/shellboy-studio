@@ -36,7 +36,7 @@ type Scope = { readonly kind: "scope"; readonly name: string };
 type Excerpt = { readonly kind: "excerpt"; readonly text: string };
 type Time = { readonly kind: "time"; readonly iso: string };
 type Duration = { readonly kind: "duration"; readonly ms: number } | { readonly kind: "elapsed"; readonly startedAt: string };
-type Size = { readonly kind: "size"; readonly bytes: number };
+type Size = { readonly kind: "size"; readonly bytes: number; readonly lowerBound?: boolean };
 type StatusKind = { readonly kind: "thread-status"; readonly state: StatusKey; readonly label?: string } | { readonly kind: "execution-status"; readonly state: ShellStatusKey };
 type KindIcon = { readonly kind: "icon"; readonly icon: IconRole };
 type ShortValue = StatusKind | { readonly kind: "guide-config-owned" } | { readonly kind: "attachment-kind"; readonly image: boolean } | { readonly kind: "definition-state"; readonly enabled: boolean } | { readonly kind: "instruction-state"; readonly state: "applied" | "next-reply" | "previously-applied" | "off" };
@@ -56,7 +56,7 @@ type RowActionSpec = { readonly label: string; readonly state?: ControlState } &
   | { readonly copy: { readonly text: string; readonly copiedLabel: string; readonly failedLabel: string }; readonly run?: never });
 /** A measured size, or the word for a size that is not known yet. */
 type MeasuredSize = Size | { readonly kind: "measure-state"; readonly state: "unmeasured" | "measuring" | "unreadable" };
-type NoMarkFacts = { readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageTotal?: never; readonly pendingInput?: never };
+type NoMarkFacts = { readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageSize?: never; readonly pendingInput?: never };
 type OtherAnatomy = { readonly check?: never; readonly size?: never; readonly archived?: never; readonly description?: never };
 
 export type ListRowSpec = {
@@ -81,13 +81,16 @@ export type ListRowSpec = {
   | ({ readonly target: Extract<RowTarget, { kind: "choose" }>; readonly mark?: never } & OtherAnatomy & NoMarkFacts)
   /** A titled choice with wrapped supporting text and no leading mark. */
   | ({ readonly description: string; readonly check?: never; readonly size?: never; readonly archived?: never } & NoMarkFacts)
-  | ({ readonly mark: { readonly kind: "execution" } & Omit<ExecutionFacts, "title">; readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageTotal?: never; readonly pendingInput?: never } & OtherAnatomy)
-  | ({ readonly mark: StatusKind | KindIcon; readonly value?: ShortValue; readonly valuePlacement?: "secondary"; readonly storageTotal?: never;
+  | ({ readonly mark: { readonly kind: "execution" } & Omit<ExecutionFacts, "title">; readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageSize?: never; readonly pendingInput?: never } & OtherAnatomy)
+  | ({ readonly mark: StatusKind | KindIcon; readonly value?: ShortValue; readonly valuePlacement?: "secondary"; readonly storageSize?: never;
   readonly pendingInput?: { readonly holder?: { readonly kind: "shell"; readonly label?: string } | { readonly kind: "run"; readonly label?: string } };
   readonly line2?: { readonly left?: Code | Path | Party | Scope | Excerpt | { readonly kind: "connection"; readonly model?: string; readonly default: boolean; readonly credential: "stored" | "env" | "none" | "unknown" } | { readonly kind: "revision"; readonly version: number } | { readonly kind: "delivery"; readonly state: string }; readonly right?: Time | { readonly kind: "clock-time"; readonly iso: string } | { readonly kind: "compact-date"; readonly iso: string } | Duration | Size | Count; };
   } & OtherAnatomy)
-  | ({ readonly mark: KindIcon; readonly storageTotal: { readonly count: ExactCountFact; readonly bytes: number; readonly unavailable?: never } | { readonly unavailable: string; readonly count?: never; readonly bytes?: never };
-      readonly line2?: never; readonly value?: never; readonly valuePlacement?: never; readonly pendingInput?: never } & OtherAnatomy)
+  | ({ readonly target: Exclude<RowTarget, { kind: "choose" }>; readonly mark?: never;
+      readonly storageSize: { readonly kind: "bytes"; readonly bytes: number; readonly lowerBound?: boolean; readonly atLimit?: boolean } | { readonly kind: "unreported" };
+      readonly storageDepth?: 1 | 2 | 3; readonly storageKey?: CompositionPart | "overhead"; readonly storageFact?: string | { readonly count: ExactCountFact; readonly pattern: string };
+      readonly line2?: never; readonly value?: never; readonly valuePlacement?: never; readonly pendingInput?: never;
+      readonly control?: never; readonly action?: never; readonly menu?: never } & OtherAnatomy)
 );
 
 type NumberValue = { readonly kind: "count-fact"; readonly fact: CountFact } | Count | Time | Duration | Size

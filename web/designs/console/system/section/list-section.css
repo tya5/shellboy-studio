@@ -51,9 +51,6 @@
 
 
 
-.section-storage-facts{--size-storage-bytes:9ch;display:grid;grid-template-columns:minmax(0,1fr) var(--size-storage-bytes);gap:var(--space-8);color:var(--muted);font:var(--type-caption)}
-.section-storage-facts > span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.section-storage-facts > [data-stable-value="size"]{text-align:end;font-variant-numeric:tabular-nums}
 
 [data-section-body] > [role="alert"]:has([data-section-slot="status"]) + [data-row-family]{margin-block-start:var(--space-8)}
 /* Facts in a sheet (WorkSheet `SheetParts`, Studio 640): rows divided by a line; a fact's name takes the free width and wraps,

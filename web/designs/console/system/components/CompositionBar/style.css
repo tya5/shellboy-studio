@@ -9,3 +9,7 @@
 .composition-key { display: inline-flex; align-items: center; gap: var(--space-8); }
 .composition-key-swatch { inline-size: var(--size-chart-swatch); block-size: var(--size-chart-swatch); flex: none; }
 .composition-thresholds { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-12); }
+
+[data-storage-row] .composition-key{position:relative;display:inline}
+[data-storage-row] .panel-list-title:has(.composition-key){overflow:visible}
+[data-storage-row] .composition-key-swatch{position:absolute;inset-inline-end:calc(100% + var(--space-8));inset-block-start:calc((1lh - var(--size-chart-swatch)) / 2)}

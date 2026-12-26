@@ -7,3 +7,5 @@ Styles: style.css in this directory. It owns the chart, swatches, and wrapping `
 The bracket sits below the track with a gap so the track edge cannot read as a top stroke. Only the bottom span and upward end ticks are drawn; they align to the logical portion, not the hatched overhead.
 
 The keyed paint map in `index.tsx` supplies both swatches and segment colors. The overhead hatch is the track background and is visible only where the logical segments do not fill it.
+
+In Storage Breakdown, a key hangs before its indented label and centers on the first line. Rows without a key keep their level’s text alignment; do not reserve swatch space in other cards.

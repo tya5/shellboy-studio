@@ -4,18 +4,23 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import type { LauncherState } from "../../../data/src/protocol";
-import type { OwnerView } from "../../../data/src/store";
+
 import { translator } from "../../../ui-core/src/i18n";
 import type { ReadState } from "../../../ui-core/src/insights";
 import { readStorage, type StorageFacts } from "../../../ui-core/src/resources";
+import { OverlayHost } from "../system/components/OverlayHost";
 import { ManagedMaintenanceReview } from "../screens/ManagedMaintenance";
 
 it.each(["en", "ja"] as const)("keeps Confirm across a storage re-read, retires it on a failed read, and keeps progress and outcome separate (%s)", async lang => {
   const host = document.body.appendChild(document.createElement("div"));
   const elsewhere = document.body.appendChild(document.createElement("button"));
   const t = translator(lang);
-  const label = t("storage.cleanupShrinkReview");
-  const button = (text: string) => [...host.querySelectorAll("button")].find(node => node.textContent === text);
+  const label = t("res.reusable");
+  const opener = document.body.appendChild(document.createElement("button"));
+  let opening: { opener: HTMLButtonElement; close(): void } | undefined;
+  let closedStatus: string | undefined;
+  const status = (words: string | undefined) => { closedStatus = words; };
+  const button = (text: string) => [...host.querySelectorAll("button")].find(node => !node.hidden && node.textContent === text);
   const owner = scopeOf({ state: "connected", info: { protocol_version: 95, instance_id: "i1", capabilities: [] } });
   const initial: LauncherState = { phase: "running", instance_id: "i1", ready_at_ms: 1, automatic_restart_available: true, restarted_after: null, failure: null };
   let launcher = initial;
@@ -26,14 +31,16 @@ it.each(["en", "ja"] as const)("keeps Confirm across a storage re-read, retires 
     expect(canSend()).toBe(true);
     return new Promise<"refused" | "uncertain" | undefined>(resolve => receipts.push(resolve));
   });
-  const draw = () => render(<ManagedMaintenanceReview t={t} action="vacuum" label={label} facts={inputs()}
-    current={inputs} start={() => {}} send={send} fallback="CLI">Vacuum</ManagedMaintenanceReview>, host);
+  const draw = () => render(<OverlayHost><ManagedMaintenanceReview t={t} action="vacuum" label={label} facts={inputs()}
+    current={inputs} start={() => {}} send={send} opening={opening} status={status} /></OverlayHost>, host);
   try {
     act(draw);
-    const opener = button(label)!;
-    const confirm = () => button(t("storage.maintenanceRun"));
-    act(() => opener.click());
+    const toggle = () => { opening = opening ? undefined : { opener, close: toggle }; draw(); };
+    const confirm = () => button(t("storage.sheet.shrink"));
+    act(toggle);
     const shown = confirm()!;
+    expect(host.textContent).toContain(t("storage.sheet.shrink"));
+
     act(() => { shown.focus(); storage = { ...storage, loading: true }; draw(); });
     expect(confirm()).toBe(shown);
     act(() => { storage = { ...storage, loading: false, value: readStorage({ db_bytes: 4096 }) }; draw(); });
@@ -43,11 +50,11 @@ it.each(["en", "ja"] as const)("keeps Confirm across a storage re-read, retires 
     expect(confirm()).toBeUndefined();
     expect(document.activeElement).toBe(elsewhere);
     act(() => { storage = { ...storage, error: undefined }; draw(); });
-    act(() => opener.click());
-    act(() => opener.click());
+    act(toggle);
+    act(toggle);
     act(() => { confirm()!.focus(); confirm()!.click(); });
     expect(confirm()).toBeUndefined();
-    expect(document.activeElement).toBe(opener);
+    expect(host.querySelector("dialog[open]")).not.toBeNull();
     const intent = send.mock.calls[0]![0];
     expect(intent.action).toBe("vacuum");
     expect(send).toHaveBeenCalledWith(intent, "i1", expect.any(Function));
@@ -55,8 +62,8 @@ it.each(["en", "ja"] as const)("keeps Confirm across a storage re-read, retires 
     expect(host.textContent).not.toContain(t("storage.maintenanceWaiting"));
     expect(host.textContent).toContain(t("storage.maintenanceUnavailable"));
     act(() => { launcher = initial; draw(); });
-    act(() => opener.click());
-    act(() => opener.click());
+    act(toggle);
+    act(toggle);
     act(() => confirm()!.click());
     const nextIntent = send.mock.calls[1]![0];
     expect(nextIntent.intent_id).not.toBe(intent.intent_id);
@@ -72,14 +79,19 @@ it.each(["en", "ja"] as const)("keeps Confirm across a storage re-read, retires 
     expect(host.textContent).not.toContain(t("storage.maintenancePhase.stopping"));
     act(() => { launcher = { ...initial, phase: "stopping", maintenance: { attempt_id: nextIntent.intent_id, action: "vacuum", phase: "stopping", outcome: null } }; draw(); });
     expect(host.textContent).toContain(t("storage.maintenancePhase.stopping"));
+    act(toggle);
+    expect(closedStatus).toBe(t("storage.maintenancePhase.stopping"));
     act(() => { launcher = { ...initial, phase: "failed", instance_id: null, ready_at_ms: null, maintenance: {
       attempt_id: nextIntent.intent_id, action: "vacuum", phase: "start_failed", outcome: { kind: "exited", success: true, status: "exit status: 0", error: null, stderr: "", truncated: true, report: {
         kind: "vacuum", bytes_freed: 4096, db_file_bytes_before: 8192, db_file_bytes_after: 4096, quick_check: "ok",
       } },
     } }; draw(); });
-    expect(host.textContent).toContain(t("storage.maintenanceBytes", { freed: "4 KiB", before: "8 KiB", after: "4 KiB" }));
+    expect(closedStatus).toBe(t("storage.maintenancePhase.start_failed"));
+    act(toggle);
+    expect(host.querySelector("[data-sheet-outcome]")?.textContent).toContain("8 KiB");
+    expect(host.querySelector("[data-sheet-outcome]")?.textContent).toContain("4 KiB");
     expect(host.textContent).toContain(t("storage.maintenancePhase.start_failed"));
     expect(host.textContent).not.toContain(t("storage.maintenanceWaiting"));
     expect(host.textContent).toContain(t("storage.maintenanceTruncated"));
-  } finally { act(() => render(null, host)); host.remove(); elsewhere.remove(); }
+  } finally { act(() => render(null, host)); host.remove(); elsewhere.remove(); opener.remove(); }
 });
