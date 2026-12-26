@@ -96,9 +96,14 @@ function ConnectionSecretField({ model, intent, label, json, onClose }: { model:
   const settled = settledReceipt(model, receipt);
   useLayoutEffect(() => { if (expired) setRaw(""); }, [expired]);
   const submit = () => { if (raw && !expired) void config.submitConnectionAction(intent, { raw, kind: json ? "secret-json" : "secret" }, () => setRaw("")); };
-  // The editor's close is the icon at the inline end of its row, in every phase (Studio 660).
-  return <><div class="close-row">{expired ? <Notice tone="wait">{t("config.targetExpired")}</Notice> : <Field ariaLabel={label} type="password" autoComplete="new-password" placeholder={json ? t("config.enterJson") : t("config.newValue")} value={raw} disabled={admission !== "ready" || busy} onInput={e => { submittedByEnter.current = false; setRaw(e.currentTarget.value); }} onKeyDown={e => { if (!isImeKeydown(e) && e.key === "Enter") { submittedByEnter.current = true; submit(); } }} onBlur={() => { if (!submittedByEnter.current) submit(); submittedByEnter.current = false; }} />}
-    <IconButton glyph="settings.close" label={t("common.close")} onClick={onClose} /></div>
+  // Enter or leaving the row commits; the close at its inline end is part of the row and discards. A press on it leaves the
+  // focus where it is: a browser that does not focus a pressed button would otherwise report the row as left (Studio 660).
+  return <><div class="close-row" onFocusOut={e => {
+    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+    if (!submittedByEnter.current) submit();
+    submittedByEnter.current = false;
+  }}>{expired ? <Notice tone="wait">{t("config.targetExpired")}</Notice> : <Field ariaLabel={label} type="password" autoComplete="new-password" placeholder={json ? t("config.enterJson") : t("config.newValue")} value={raw} disabled={admission !== "ready" || busy} onInput={e => { submittedByEnter.current = false; setRaw(e.currentTarget.value); }} onKeyDown={e => { if (!isImeKeydown(e) && e.key === "Enter") { submittedByEnter.current = true; submit(); } }} />}
+    <IconButton glyph="settings.close" label={t("common.close")} onMouseDown={e => e.preventDefault()} onClick={onClose} /></div>
     {!expired && settled ? <span role="status">{receiptLabel(model, settled)}</span> : null}</>;
 }
 
@@ -320,8 +325,8 @@ export function ConnectionActionSurface({ model, intent, opener, onClose, getSur
   const phase = model.config.confirmationPhase(intent);
   const receipt = intent.receipt.value;
   const admission = model.config.connectionAdmission(intent.name, intent.kind, intent);
-  const shown = useRef(true);
-  useLayoutEffect(() => () => { shown.current = false; }, []);
+  const gone = useRef<{ sent: boolean }>();
+  useLayoutEffect(() => () => { gone.current = { sent: intent.receipt.peek()?.state === "sent" }; }, []);
   const retired = phase === "expired" || phase === "settled";
   const focusReturn = () => visibleFocusTarget(opener) ?? getSurvivingFocusTarget();
   const close = () => { model.config.closeConnectionAction(intent); onClose(); };
@@ -335,32 +340,35 @@ export function ConnectionActionSurface({ model, intent, opener, onClose, getSur
       : phase !== "expired" ? t("config.removeConnectionBody", { name: intent.name }) : null}
   </Notice>;
   const cancel = retired ? undefined : { label: t("core.cancel"), state: phase === "open" ? undefined : running(t(ACTION_PENDING)) };
-  const confirmation = (label: string, activate: () => void) => ({ label, visible: !retired, state: actionControl.reason ? HELD : actionControl.state, activate });
+  const confirmation = (label: string) => ({ label, visible: !retired, state: actionControl.reason ? HELD : actionControl.state, activate: send });
   // A cleared key shows in the connection's API key row; the sheet closes on it (Studio 660).
   const cleared = clear && outcome?.outcome === "confirmed";
   useLayoutEffect(() => { if (cleared) close(); }, [cleared]);
-  // Closing the sheet does not stop a sent removal: a failure that arrives once the sheet is gone goes to the band in the
-  // sheet's own words (Studio 635). The claim at press supersedes older results there.
-  const removeConnection = () => {
+  // Closing the sheet does not stop a sent action: a failure that arrives once the sheet is gone goes to the band in the
+  // sheet's own words (Studio 635). The claim at press supersedes older results there. An action the close withdrew before
+  // it was sent also ends expired; that is the person's own act, not a failure.
+  const words = clear ? { unconfirmed: "config.keyRemovalUnconfirmed", failed: "config.keyNotRemoved" } as const
+    : { unconfirmed: "config.connectionRemovalUnconfirmed", failed: "config.connectionNotRemoved" } as const;
+  const send = () => {
     const claim = model.bandFeedback.peek().claim();
     void model.config.submitConnectionAction(intent).then(() => {
       const settled = settledReceipt(model, intent.receipt.peek());
-      if (shown.current || (settled?.outcome !== "rejected" && settled?.outcome !== "unconfirmed")) return;
-      const title = model.t.peek()(settled.outcome === "unconfirmed" ? "config.connectionRemovalUnconfirmed" : "config.connectionNotRemoved", { name: intent.name });
+      if (!gone.current || !settled || !(settled.outcome === "rejected" || settled.outcome === "unconfirmed" || settled.outcome === "expired" && gone.current.sent)) return;
+      const title = model.t.peek()(settled.outcome === "unconfirmed" ? words.unconfirmed : words.failed, { name: intent.name });
       claim.settle(`${title}: ${receiptLabel(model, settled)}`);
     });
   };
   // Clearing the saved key is the shared confirmation sheet (Studio 660); its failure stands above the footer.
   if (clear) return <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} committedReturn title={t("config.clearKey")}
     close={{ placement: "compact-footer", focus: "initial", cancel }} onClose={close} getReturnFocusTarget={focusReturn}
-    confirmation={confirmation(t("config.clearKey"), () => void model.config.submitConnectionAction(intent))}
-    outcome={phase === "expired" ? { kind: "refused", message: t("config.targetExpired") } : outcome && outcome.outcome !== "confirmed" ? { kind: "refused", message: receiptLabel(model, outcome) } : undefined}>
+    confirmation={confirmation(t("config.clearKey"))}
+    outcome={phase === "expired" ? { kind: "changed", message: t("config.targetExpired") } : outcome && outcome.outcome !== "confirmed" ? { kind: "refused", message: receiptLabel(model, outcome) } : undefined}>
     <SheetParts t={t} language={model.lang.value} title={t("config.clearKey")} effect={t("sheet.clearKey.effect")}
       facts={[{ family: "property", id: "connection", label: t("sheet.connection"), value: { kind: "scope", name: intent.name } }]} />
   </WorkSheet>;
   return <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} committedReturn
     close={{ placement: "compact-footer", focus: "initial", cancel }}
-    title={t(receipt?.state === "unconfirmed" ? "config.connectionRemovalUnconfirmed" : receipt?.state === "rejected" ? "config.connectionNotRemoved" : "config.confirmRemoveConnection", { name: intent.name })} onClose={close} getReturnFocusTarget={focusReturn} confirmation={confirmation(t("config.removeConnection"), removeConnection)}>
+    title={t(receipt?.state === "unconfirmed" ? words.unconfirmed : receipt?.state === "rejected" ? words.failed : "config.confirmRemoveConnection", { name: intent.name })} onClose={close} getReturnFocusTarget={focusReturn} confirmation={confirmation(t("config.removeConnection"))}>
     {feedback}
   </WorkSheet>;
 }
