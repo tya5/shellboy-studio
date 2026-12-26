@@ -64,15 +64,14 @@ export function bindRouteTools(ports: Ports) {
       });
     }),
   );
-  const selectedFamily = computed(() => {
-    const view = ports.route.value.view;
-    return ports.connection.value === "connected" && view === "branches" ? ports.selectedThreadContext.value?.threadId : undefined;
-  });
+  // The route's Thread, also while Core is away: loss keeps the Branches body (Studio issue 651).
+  const selectedFamily = computed(() => ports.route.value.view === "branches" ? ports.selectedThreadContext.value?.threadId : undefined);
   disposers.push(effect(() => {
     const id = selectedFamily.value;
-    const owner = ports.data.owner.value;
     const node = ports.route.value.nodeId;
-    untracked(() => ports.branches.show(owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined, id, id !== undefined, node));
+    // Branches reads the live instance and its data directory itself; a loss, a return or a move shows again.
+    ports.data.owner.value; ports.data.ownerDataDir.value; ports.data.sidebarOwner.value;
+    untracked(() => ports.branches.show(id, id !== undefined, node));
   }));
   disposers.push(ports.data.link.subscribe(event => {
     const id = selectedFamily.peek();

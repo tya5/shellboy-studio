@@ -57,9 +57,11 @@ const opError = (error: unknown): error is OpError => typeof error === "object" 
 /**
  * The one rule for what ended a read (#603): a read that failed while connected is a failure of its subject.
  * A read the lost connection ended is not: the connection is one fact with one visible place, the status bar.
+ * Nor is a retired or cancelled read (`cancelled`, as `Operations` settles a read of a retired session): it is
+ * no result, so it changes nothing (Studio issue 651).
  */
 export function readFailed(error: unknown): boolean {
-  return error !== undefined && !(opError(error) && lostConnection(error));
+  return error !== undefined && !(opError(error) && (lostConnection(error) || error.kind === "cancelled"));
 }
 
 /**

@@ -63,6 +63,24 @@ describe("limited Branches compare contracts", () => {
     c.context(context, context !== ""); for (const done of release) done(); await pending;
     expect(calls).toHaveLength(2); expect(c.state.value.sides).toEqual([]); expect(calls.every(x => x.cancel.cancelled)).toBe(true);
   });
+  it("the lost connection keeps the pair and what its sides show; the return marks an unfinished side for the refresh (Studio issue 651)", async () => {
+    const { c, calls, handle, normal } = fixture(); await c.refresh(root, family());
+    const shown = c.state.value;
+    c.context("owner-a/branches/a", false); c.context("owner-a/branches/a", true);
+    expect(c.state.value).toBe(shown);
+    const release: (() => void)[] = [];
+    handle((kind, args) => new Promise(resolve => release.push(() => resolve(normal(kind, args)))));
+    const more = c.more(0);
+    c.context("owner-a/branches/a", false); release.forEach(f => f()); await more;
+    expect(calls.at(-1)!.cancel.cancelled).toBe(true);
+    expect(c.state.value).toMatchObject({ selected: ["a", "b"], stale: false });
+    expect(c.state.value.sides.map(x => [x.pages.length, x.busy])).toEqual([[1, true], [1, false]]);
+    c.context("owner-a/branches/a", true);
+    expect(c.state.value.stale).toBe(true);
+    handle(undefined); await c.refresh(root, family());
+    expect(c.state.value.stale).toBe(false);
+    expect(c.state.value.sides.map(x => [x.pages.length, x.busy])).toEqual([[1, false], [1, false]]);
+  });
   it("owner ABA and leaving discard late errors without new requests", async () => {
     const { c, calls, handle } = fixture(); const release: (() => void)[] = [];
     handle(() => new Promise(resolve => release.push(() => resolve({ ok: false, error: { message: "late" } }))));
