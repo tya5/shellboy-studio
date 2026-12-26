@@ -1,47 +1,60 @@
-import { computed, effect, signal, untracked } from "@preact/signals-core";
-import { Cancel, type Outcome, type OwnerView, type ThreadReadOutcome, type ShellboyData, type ThreadContext } from "../../data/src";
+import { computed, signal } from "@preact/signals-core";
+import { Cancel, type Outcome, type PageTransport, type ThreadReadOutcome, type ShellboyData, type ThreadContext } from "../../data/src";
 import type { CompactListResult } from "../../data/src/protocol";
+import { readFailed } from "./accepted-page";
 import { settleCompactions, type CompactionRead } from "./thread-compactions";
 import { usageFacts, type UsageFacts } from "./usage";
 
-type ReadableOwner = Extract<OwnerView, { state: "connected" }>;
-type Receipt = { owner: ReadableOwner };
-type State = { usage?: UsageFacts; compactions: CompactionRead; owner?: OwnerView;
+type Receipt = { readonly read: true };
+type State = { usage?: UsageFacts; compactions: CompactionRead; readable: boolean;
   pending?: Receipt | undefined; again?: boolean; closed?: boolean;
   status: { loading: boolean; usageLoaded: boolean; usageFailed: boolean } };
-type Event = { type: "owner" | "hint"; owner: ReadableOwner | undefined } | { type: "close" }
-  | { type: "completed"; receipt: Receipt; owner: ReadableOwner | undefined; usage?: UsageFacts; recent: Outcome<CompactListResult> };
-export const initialThreadAnalytics: State = { compactions: { failed: false }, status: { loading: true, usageLoaded: false, usageFailed: false } };
+/**
+ * `transport` is the store's qualified owner lifecycle (Studio #668); `hint` is a data change or the section's Retry.
+ * `completed` carries the accepted usage, or the error of a read that gave none.
+ */
+type Event = { type: "transport"; event: PageTransport } | { type: "hint" } | { type: "close" }
+  | { type: "completed"; receipt: Receipt; usage?: UsageFacts; error?: unknown; recent: Outcome<CompactListResult> };
+export const initialThreadAnalytics: State = { compactions: { failed: false }, readable: false, status: { loading: true, usageLoaded: false, usageFailed: false } };
+const INVALID_USAGE = "invalid-usage";
 
+/**
+ * The Thread's usage over the owner's lifecycle (Studio issue 603). The accepted usage stays over a lost connection and
+ * over a new instance of the same data directory until that instance's answer replaces it; another data directory drops
+ * it. A cancelled or unanswered read is no result: the first load stays loading, and the return asks again once.
+ */
 export function transitionThreadAnalytics(state: State, event: Event): State {
   if (state.closed) return state;
-  if (event.type === "close") return { ...initialThreadAnalytics, closed: true };
-  if (event.type !== "completed") {
-    if (!event.owner) return initialThreadAnalytics;
-    if (event.type === "owner" && state.owner === event.owner) return state;
-    if (state.pending?.owner === event.owner) return state.again ? state : { ...state, again: true };
-    return { ...(state.owner === event.owner ? state : initialThreadAnalytics), owner: event.owner, pending: { owner: event.owner }, again: false };
+  const read = (next: State): State => ({ ...next, readable: true, pending: { read: true }, again: false });
+  switch (event.type) {
+    case "close": return { ...initialThreadAnalytics, closed: true };
+    case "transport":
+      switch (event.event) {
+        case "unavailable": return { ...state, readable: false, pending: undefined, again: false };
+        case "available": return state.readable && state.pending ? state : read(state);
+        case "returned":
+        case "owner-replaced": return read(state);
+        case "owner-moved": return read(initialThreadAnalytics);
+      }
+    case "hint":
+      if (!state.readable) return state;
+      return state.pending ? state.again ? state : { ...state, again: true } : read(state);
+    case "completed": {
+      if (state.pending !== event.receipt) return state;
+      const next = { ...state, compactions: settleCompactions(state.compactions, event.recent), pending: state.again ? { read: true } as const : undefined, again: false };
+      if (event.usage) return { ...next, usage: event.usage, status: { loading: false, usageLoaded: true, usageFailed: false } };
+      return readFailed(event.error) ? { ...next, status: { ...state.status, loading: false, usageFailed: true } } : next;
+    }
   }
-  if (state.pending !== event.receipt) return state;
-  if (event.receipt.owner !== event.owner) return initialThreadAnalytics;
-  return { ...state, ...(event.usage && { usage: event.usage }), compactions: settleCompactions(state.compactions, event.recent),
-    pending: state.again ? { owner: event.owner } : undefined, again: false,
-    status: { loading: false, usageLoaded: state.status.usageLoaded || !!event.usage,
-      usageFailed: !event.usage } };
 }
 
 type UsageGet = ShellboyData["operations"]["usageGet"];
 export type ThreadUsageRead = (context: ThreadContext, query: Parameters<UsageGet>[1], read?: Parameters<UsageGet>[2]) => Promise<ThreadReadOutcome<Record<string, unknown>>>;
 
-export function observeThreadAnalytics(data: Pick<ShellboyData, "availability" | "connection" | "owner" | "ownerContext" | "watchHints"> & { operations: Pick<ShellboyData["operations"], "compactList"> & { usageGet: ThreadUsageRead } }, context: ThreadContext) {
+export function observeThreadAnalytics(data: Pick<ShellboyData, "observePageTransport" | "ownerContext" | "watchHints"> & { operations: Pick<ShellboyData["operations"], "compactList"> & { usageGet: ThreadUsageRead } }, context: ThreadContext) {
   if (data.ownerContext !== context.owner) throw new Error("Analytics requires its Thread owner");
   const { threadId } = context;
   const state = signal(initialThreadAnalytics);
-  const readable = computed(() => {
-    const owner = data.owner.value;
-    return data.connection.value === "open" && owner.state === "connected" ? owner : undefined;
-  });
-  const output = computed(() => state.value.owner === readable.value ? state.value : initialThreadAnalytics);
   let cancel: Cancel | undefined;
   const advance = (event: Event) => {
     const before = state.peek();
@@ -56,18 +69,18 @@ export function observeThreadAnalytics(data: Pick<ShellboyData, "availability" |
     void Promise.all([
       data.operations.usageGet(context, {}, { cancel: ownCancel }),
       data.operations.compactList(context, { limit: 3 }, { cancel: ownCancel }),
-    ]).then(([totals, recent]) => advance({ type: "completed", receipt, owner: readable.peek(),
-      ...(totals.ok && { usage: usageFacts(totals.value) }),
-      recent,
-    }));
+    ]).then(([totals, recent]) => {
+      const usage = totals.ok ? usageFacts(totals.value) : undefined;
+      advance({ type: "completed", receipt, recent, ...(usage ? { usage } : { error: totals.ok ? INVALID_USAGE : totals.error }) });
+    });
   };
   const hints = data.watchHints(threadId, kind => {
-    if (kind === "data") advance({ type: "hint", owner: readable.peek() });
+    if (kind === "data") advance({ type: "hint" });
   });
-  const stop = effect(() => { const owner = readable.value; untracked(() => advance({ type: "owner", owner })); });
-  return { context, availability: data.availability, usage: computed(() => output.value.usage), compactions: computed(() => output.value.compactions),
-    status: computed(() => output.value.status),
+  const stopTransport = data.observePageTransport(event => advance({ type: "transport", event }));
+  return { context, usage: computed(() => state.value.usage), compactions: computed(() => state.value.compactions),
+    status: computed(() => state.value.status),
     /** Reads again after a failed read, as a hint would: its Section's Retry (#603). */
-    retry: () => advance({ type: "hint", owner: readable.peek() }),
-    close: () => { stop(); advance({ type: "close" }); hints?.close(); } };
+    retry: () => advance({ type: "hint" }),
+    close: () => { stopTransport(); advance({ type: "close" }); hints?.close(); } };
 }

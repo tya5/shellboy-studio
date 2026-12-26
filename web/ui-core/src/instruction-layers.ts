@@ -2,21 +2,23 @@ import { batch, signal } from '@preact/signals-core';
 import { Cancel, layerIdentity, type InstructionLayer, type LayerWrite, type OpError, type Operations } from '../../data/src';
 import { RetainedMap, retainedStringBytes, type RetainedBudget } from '../../data/src/retained-budget';
 
-type Demand = { instance: string; thread?: string; revision?: number; hint: number };
-type Publication = { hint: number; revision?: number } & ({ rows: readonly InstructionLayer[] } | { error: OpError });
+/** `connection` is the store's connection generation: every return asks once, also to the same instance (Studio issue 603). */
+type Demand = { instance: string; thread?: string; revision?: number; hint: number; connection: number };
+type Generation = { hint: number; revision?: number; connection: number };
+type Publication = Generation & ({ rows: readonly InstructionLayer[] } | { error: OpError });
 type Receipt = 'changed' | 'unchanged';
 export type WriteState = { kind: 'writing' | 'awaiting'; target: string } | { kind: 'done' }
   | { kind: 'failed'; target: string; error: OpError } | { kind: 'unavailable'; target: string };
 const invalid = (message: string): OpError => ({ kind: 'invalid_response', message });
 const target = (write: LayerWrite) => write.kind === 'add' ? write.id : layerIdentity(write.row);
-const keyOf = (demand: Demand) => JSON.stringify([demand.instance, demand.thread ?? null]);
-const sameGeneration = (a: { hint: number; revision?: number } | undefined, b: Demand) => a?.hint === b.hint && a.revision === b.revision;
+const keyOf = (demand: Pick<Demand, 'instance' | 'thread'>) => JSON.stringify([demand.instance, demand.thread ?? null]);
+const sameGeneration = (a: Generation | undefined, b: Demand) => a?.hint === b.hint && a.revision === b.revision && a.connection === b.connection;
 export const resolveInstruction = (rows: readonly InstructionLayer[] | undefined, target: InstructionLayer) =>
   rows?.find(row => layerIdentity(row) === layerIdentity(target) && row.registration === target.registration);
 
 type Read = { demand: Demand };
 type State = { demand?: Demand; read?: Read; publication?: Publication; write: WriteState };
-type Event = { type: 'demand'; demand?: Demand; cached?: Publication }
+type Event = { type: 'demand'; demand?: Demand; cached?: Publication } | { type: 'retry' }
   | { type: 'submit'; target: string }
   | { type: 'receipt'; result: Receipt | OpError }
   | { type: 'publication'; read: Read; result: { rows: readonly InstructionLayer[] } | { error: OpError } };
@@ -38,6 +40,8 @@ export function transitionInstructionLayers(state: State, event: Event): { state
         publication: sameScope ? state.publication : event.cached };
       return !sameScope && sameGeneration(event.cached, demand) ? { state: next } : start(next, demand);
     }
+    case 'retry':
+      return state.demand && !state.read ? start(state, state.demand) : { state };
     case 'submit':
       return { state: { ...state, write: { kind: 'writing', target: event.target } } };
     case 'receipt': {
@@ -49,9 +53,9 @@ export function transitionInstructionLayers(state: State, event: Event): { state
     }
     case 'publication': {
       if (state.read !== event.read) return { state };
-      const { hint, revision } = event.read.demand;
+      const { hint, revision, connection } = event.read.demand;
       const { write } = state;
-      return { state: { ...state, read: undefined, publication: { hint, revision, ...event.result },
+      return { state: { ...state, read: undefined, publication: { hint, revision, connection, ...event.result },
         write: write.kind !== 'awaiting' ? write : 'error' in event.result ? { kind: 'unavailable', target: write.target } : { kind: 'done' } } };
     }
   }
@@ -71,7 +75,7 @@ export class InstructionLayers {
   }
 
   rows(instance: string | undefined, thread?: string) {
-    return instance ? this.retained.get(keyOf({ instance, thread, hint: 0 }))?.rows : undefined;
+    return instance ? this.retained.get(keyOf({ instance, thread }))?.rows : undefined;
   }
 
   observe(next?: Demand) {
@@ -85,6 +89,9 @@ export class InstructionLayers {
     }
     this.advance({ type: 'demand', demand: next, cached: key ? this.retained.peek(key) : undefined });
   }
+
+  /** A Section's Retry after a failed read: the current demand is read again. */
+  retry() { this.advance({ type: 'retry' }); }
 
   dispose() { this.observe(); this.retained.clear(); }
 
@@ -115,7 +122,7 @@ export class InstructionLayers {
     const publish = (result: { rows: readonly InstructionLayer[] } | { error: OpError }) => batch(() => {
       if (this.state.read !== read) return;
       staging?.release();
-      if ('rows' in result && !this.retained.set(key, { hint: demand.hint, revision: demand.revision, ...result }, bytes)) {
+      if ('rows' in result && !this.retained.set(key, { hint: demand.hint, revision: demand.revision, connection: demand.connection, ...result }, bytes)) {
         result = { error: invalid('Instruction list exceeds retained capacity') };
       }
       this.advance({ type: 'publication', read, result });

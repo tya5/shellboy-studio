@@ -1,6 +1,6 @@
 import type { NamedWatch } from "./named-request-cut";
 import type { LinkEvent } from "./link";
-import type { OwnerLocations, OwnerState, PathBrowse, LauncherState, RescueState, ReleaseNoticeState, StartupStage } from "./protocol";
+import type { OwnerInfo, OwnerLocations, OwnerState, PathBrowse, LauncherState, RescueState, ReleaseNoticeState, StartupStage } from "./protocol";
 import type { StartupProgressRecord } from "./startup-progress";
 
 export type OwnerView = { state: "unknown" } | OwnerState;
@@ -20,7 +20,11 @@ export function admitSessionWatch(occupied: ReadonlySet<string>, cold: Iterable<
 export type SessionState = {
   owner: OwnerView;
   locations?: OwnerLocations;
-  sidebarOwner?: string | null;
+  /**
+   * The Core record (Studio issue 603): the facts of the last connected owner, kept over a lost connection and replaced
+   * by the next connected owner. Display readers use it; whether something may run now is the connection's.
+   */
+  ownerRecord?: OwnerInfo;
   /** The data directory of the last connected owner; `dataDir` is the bridge's, known before its owner connects. */
   ownerDataDir?: string;
   desktop: boolean;
@@ -111,9 +115,9 @@ export function shouldRequalifyRead(state: SessionState, receipt: number, bridge
  */
 export function ownerIdentityChange(state: SessionState, owner: OwnerState, dataDir: string | undefined): "first" | "replaced" | "moved" | undefined {
   if (owner.state !== "connected") return;
-  if (state.sidebarOwner === undefined) return "first";
+  if (state.ownerRecord === undefined) return "first";
   if (dataDir !== state.ownerDataDir) return "moved";
-  if (owner.info.instance_id !== state.sidebarOwner) return "replaced";
+  if (owner.info.instance_id !== state.ownerRecord.instance_id) return "replaced";
 }
 
 export type Lifecycle = { kind: "open" | "closed" | "stop" | "resync" }
@@ -128,8 +132,10 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
     case "resync":
       return { kind: event.kind, state: { ...state, readEpoch } } as const;
     case "closed": {
-      const facts = { owner: { state: "unknown" } as const, locations: undefined, desktop: false, desktopDiagnostic: null, launcher: null,
-        rescue: null, releaseNotice: null, startupStage: null, startupProgress: null, coreManagement: false };
+      // `desktop` and `coreManagement` are facts of the Core record and stay over a closed socket; whether their actions
+      // may run now is the connection's (Studio issue 603). The next hello replaces them.
+      const facts = { owner: { state: "unknown" } as const, locations: undefined, desktopDiagnostic: null, launcher: null,
+        rescue: null, releaseNotice: null, startupStage: null, startupProgress: null };
       return { kind: "closed", state: { ...state, ...facts, readEpoch } } as const;
     }
     case "hello":
@@ -146,12 +152,12 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
         bundledServicesVersion: frame.bundled_services_version, dataDir,
         listen: typeof frame.listen === "string" ? frame.listen : undefined,
       } : {};
-      const sidebarOwner = owner.state === "connected" ? owner.info.instance_id : state.sidebarOwner;
+      const ownerRecord = owner.state === "connected" ? owner.info : state.ownerRecord;
       const ownerDataDir = owner.state === "connected" ? dataDir : state.ownerDataDir;
       const locations = owner.state === "connected" ? owner.info.locations : undefined;
       const connectionGeneration = state.connectionGeneration + Number(owner.state === "connected" &&
         (frame.t === "hello" || state.owner.state !== "connected" || restarted || identity === "replaced" || identity === "moved"));
-      return { kind: "announcement", state: { ...state, ...startup, owner, locations, sidebarOwner, ownerDataDir, readEpoch, connectionGeneration }, identity, restarted,
+      return { kind: "announcement", state: { ...state, ...startup, owner, locations, ownerRecord, ownerDataDir, readEpoch, connectionGeneration }, identity, restarted,
         unavailable: owner.state !== "connected", refreshTracked: owner.state === "connected" } as const;
     }
   }

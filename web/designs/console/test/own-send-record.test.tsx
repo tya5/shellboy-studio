@@ -42,7 +42,12 @@ it("shows a draft's attachments without the desktop launcher fact; only adding t
     Object.defineProperty(input, "files", { configurable: true, value: [png("shot.png")] });
     act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(host.querySelectorAll(".image-thumbnail")).toHaveLength(1);
+    // A closed socket keeps the desktop fact of the Core record, so the picker keeps its place (Studio issue 603).
     act(() => t.drop());
+    expect([!!host.querySelector('input[type="file"]'), host.querySelectorAll(".image-thumbnail").length]).toEqual([true, 1]);
+    // A hello without the desktop launcher takes the picker away; the draft's attachments stay.
+    act(() => { t.open(); t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", desktop: false, data_dir: "/temp/owner-a",
+      owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", operation_epoch: "epoch-1", capabilities: ["history.window"] } } }); });
     expect([host.querySelector('input[type="file"]'), host.querySelectorAll(".image-thumbnail").length]).toEqual([null, 1]);
   } finally { dispose(); }
 });

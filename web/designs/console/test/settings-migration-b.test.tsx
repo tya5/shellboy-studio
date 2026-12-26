@@ -11,6 +11,7 @@ import { readConfigFacts } from "../../../ui-core/src/config";
 import { ModelPicker } from "../../../ui-core/src/model-picker";
 import { CoreSettings, coreState } from "../screens/CoreSettings";
 import { AppQuit } from "../screens/AppConnection";
+import { ConnectionStatus } from "../system/connection-status";
 import type { QuitView } from "../screens/app-connection-state";
 import { ConnectionModelBinding } from "../system/components/ModelPicker/ConnectionModelBinding";
 import { SettingsShareBinding, SettingsShareView } from "../screens/SettingsShare";
@@ -295,6 +296,23 @@ it("shows the shared Quit state on Settings: disabled while quitting, then the b
   expect(host.textContent).toContain("Quitting Studio requires the desktop launcher");
   show({ quitting: false, problem: { key: "launcher.exitNotSent" } });
   expect(host.textContent).toContain(t("launcher.exitNotSent"));
+}));
+
+it("keeps Quit in place over a closed link, blocked by the status bar, and quits again once the link is open (Studio issue 603)", () => mount((host, draw) => {
+  const { model, connection } = coreInput({ ...stopped, phase: "running", instance_id: "core" });
+  const quit = vi.fn();
+  connection.value = "closed";
+  draw(<ConnectionStatus.Provider value="connection-status"><AppQuit.Provider value={{ quit, view: { quitting: false } }}><CoreSettings model={model} /></AppQuit.Provider></ConnectionStatus.Provider>);
+  const exit = () => button(host, t("launcher.exit"));
+  expect([exit().disabled, exit().getAttribute("aria-disabled"), exit().getAttribute("aria-describedby")?.split(" ")])
+    .toEqual([false, "true", expect.arrayContaining(["connection-status"])]);
+  click(exit());
+  expect(sheet(host)).toBeNull();
+  act(() => { connection.value = "open"; });
+  expect(exit().getAttribute("aria-disabled")).toBeNull();
+  click(exit());
+  click(button(sheet(host), t("launcher.exit")));
+  expect(quit).toHaveBeenCalledTimes(1);
 }));
 
 it("reads Connecting to Core only while Link really attempts a connection", () => {

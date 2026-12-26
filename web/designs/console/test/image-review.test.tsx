@@ -202,7 +202,7 @@ it("opens Outputs image previews in the viewer and keeps the preview image a dir
   const latest = { version: 1, title: "Launch chart", uri: "/work/chart.png", mime: "image/png", created_at: "2026-12-17T00:00:00Z" };
   const view = { t, lang: "en" as const, cut: { loading: false, header: { artifact_id: "chart", thread_id: "lead", latest, created_at: latest.created_at, updated_at: latest.created_at }, items: [] },
     selection: undefined, version: latest, action: artifactAction(latest, true), platform: undefined, revealStatus: undefined,
-    preview: { kind: "image" as const, value: "blob:chart" }, failed: false, openFailed: false };
+    preview: { kind: "image" as const, value: "blob:chart" }, failed: false, openFailed: false, disconnected: false };
   try {
     await act(async () => render(<ConversationImageViewer model={model}><ArtifactDetailView view={view} onIntent={() => {}} /></ConversationImageViewer>, host));
     const opener = host.querySelector<HTMLButtonElement>(".artifact-preview > .image-viewer-open")!;

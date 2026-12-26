@@ -1,6 +1,6 @@
 import { fixtureReadSession, fixtureSource } from "../../data/test/read-session";
 import { computed, signal, type ReadonlySignal } from "@preact/signals-core";
-import { Operations, type OwnerView } from "../../data/src";
+import { Operations, type OwnerView, type PageTransport } from "../../data/src";
 import { Link, MAX_IN_FLIGHT } from "../../data/src/link";
 import { FakeTransport } from "../../data/test/harness";
 import { expect, it, vi } from "vitest";
@@ -376,21 +376,45 @@ const analyticsCompactions = (id: string) => ({ items: [{ event_id: id }], limit
   filters: { thread_id: "lead" }, more: false, period: null, coverage: { candidate_limit_reached: false } });
 
 it("rejects an old analytics settlement while the replacement receipt is pending", () => {
-  const oldOwner = connected("a"), currentOwner = connected("b");
-  const old = transitionThreadAnalytics(initialThreadAnalytics, { type: "owner", owner: oldOwner });
-  const current = transitionThreadAnalytics(old, { type: "owner", owner: currentOwner });
-  const retired = transitionThreadAnalytics(current, { type: "completed", owner: currentOwner, receipt: old.pending!,
+  const old = transitionThreadAnalytics(initialThreadAnalytics, { type: "transport", event: "available" });
+  const current = transitionThreadAnalytics(old, { type: "transport", event: "owner-moved" });
+  const retired = transitionThreadAnalytics(current, { type: "completed", receipt: old.pending!,
     usage: usageFacts(analyticsTotals(7))!, recent: { ok: true, value: analyticsCompactions("retired") } });
   expect(retired.usage).toBeUndefined();
   expect(retired.compactions.cut).toBeUndefined();
   expect(retired.status).toMatchObject({ loading: true, usageLoaded: false });
-  const accepted = transitionThreadAnalytics(retired, { type: "completed", owner: currentOwner, receipt: current.pending!,
+  const accepted = transitionThreadAnalytics(retired, { type: "completed", receipt: current.pending!,
     usage: usageFacts(analyticsTotals(19))!, recent: { ok: true, value: analyticsCompactions("replacement") } });
   expect(accepted.usage?.attempts).toBe(19);
 });
 
+it("keeps the usage over a loss and a new instance of the same directory, drops it on a move, and takes a cancelled or unanswered read as no result (Studio issue 603)", () => {
+  const step = transitionThreadAnalytics;
+  const recent = { ok: true as const, value: analyticsCompactions("e") };
+  const settle = (state: typeof initialThreadAnalytics, outcome: { usage?: ReturnType<typeof usageFacts>; error?: unknown }) =>
+    step(state, { type: "completed", receipt: state.pending!, recent, ...outcome.usage ? { usage: outcome.usage } : { error: outcome.error } });
+  const shown = settle(step(initialThreadAnalytics, { type: "transport", event: "available" }), { usage: usageFacts(analyticsTotals(7)) });
+  expect(shown).toMatchObject({ usage: { attempts: 7 }, status: { loading: false, usageFailed: false } });
+  const lost = step(shown, { type: "transport", event: "unavailable" });
+  expect([lost.usage, lost.pending]).toEqual([shown.usage, undefined]);
+  expect(step(lost, { type: "hint" })).toBe(lost);
+  expect(step(lost, { type: "completed", receipt: shown.pending ?? { read: true }, recent, error: { kind: "connection_lost", message: "lost" } })).toBe(lost);
+  const replaced = step(lost, { type: "transport", event: "owner-replaced" });
+  expect([replaced.usage, !!replaced.pending]).toEqual([shown.usage, true]);
+  const cancelled = settle(replaced, { error: { kind: "cancelled", message: "Read session retired" } });
+  expect(cancelled).toMatchObject({ usage: { attempts: 7 }, pending: undefined, status: { usageFailed: false } });
+  const refused = settle(step(cancelled, { type: "hint" }), { error: { kind: "owner", code: "internal", message: "refused" } });
+  expect(refused).toMatchObject({ usage: { attempts: 7 }, status: { usageFailed: true } });
+  const moved = step(refused, { type: "transport", event: "owner-moved" });
+  expect([moved.usage, !!moved.pending, moved.status.loading]).toEqual([undefined, true, true]);
+  // A first read the loss ended stays loading, and the return asks again.
+  const first = settle(step(initialThreadAnalytics, { type: "transport", event: "available" }), { error: { kind: "connection_lost", message: "lost" } });
+  expect(first.status).toEqual({ loading: true, usageLoaded: false, usageFailed: false });
+  expect(step(step(first, { type: "transport", event: "unavailable" }), { type: "transport", event: "returned" }).pending).toBeDefined();
+});
+
 it("publishes exact analytics pairs without a lifecycle duplicate and admits one trailing data refresh", async () => {
-  const owner = signal<OwnerView>({ state: "unreachable" });
+  let transport: ((event: PageTransport) => void) | undefined;
   let notify: ((kind: "owner" | "data") => void) | undefined;
   const pairs = [
     { count: 7, event: "retired" }, { count: 19, event: "replacement" },
@@ -408,7 +432,8 @@ it("publishes exact analytics pairs without a lifecycle duplicate and admits one
     compactList.mockImplementationOnce((_context, args) => { pair.compactSent.resolve(args); return pair.compact.promise; });
   }
   const context = { owner: { endpoint: "test" }, threadId: "lead" };
-  const result = observeThreadAnalytics({ owner, ownerContext: context.owner, availability: signal("connected"), connection: signal("open"), operations: { usageGet, compactList },
+  const result = observeThreadAnalytics({ ownerContext: context.owner, operations: { usageGet, compactList },
+    observePageTransport: receive => { transport = receive; receive("unavailable"); return () => { transport = undefined; }; },
     watchHints: (id, receive) => { expect(id).toBe("lead"); notify = receive; return { cool() {}, close() {} }; } }, context);
   const accepted = computed(() => ({ count: result.usage.value?.attempts, events: result.compactions.value.cut?.rows.map(row => row.id),
     status: result.status.value }));
@@ -426,9 +451,11 @@ it("publishes exact analytics pairs without a lifecycle duplicate and admits one
   }
   try {
     expect(usageGet).not.toHaveBeenCalled();
-    owner.value = connected("a"); notify!("owner");
+    notify!("owner");
+    expect(usageGet).not.toHaveBeenCalled();
+    transport!("returned");
     await expectDispatch(pairs[0]!, 1);
-    owner.value = connected("b"); notify!("owner");
+    transport!("owner-replaced");
     await expectDispatch(pairs[1]!, 2);
     expect(usageGet.mock.calls[0]?.[2]?.cancel?.cancelled).toBe(true);
     expect((await accept(pairs[1]!)).status).toMatchObject({ loading: false, usageLoaded: true });

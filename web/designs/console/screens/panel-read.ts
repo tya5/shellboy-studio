@@ -1,5 +1,5 @@
 // The section read owner moved to ui-core (#558); screens keep this import path.
-import { subjectState } from "../../../ui-core/src/accepted-page";
+import { readFailed, subjectState } from "../../../ui-core/src/accepted-page";
 export { panelPageState, panelReadStatus, subjectState, type SubjectRead } from "../../../ui-core/src/accepted-page";
 
 /** A Section's Retry: there while its read failed, blocked by the status bar's connection status while it is lost (#603). */
@@ -18,8 +18,9 @@ export type SectionInput = { readonly loaded: boolean; readonly loading: boolean
  */
 export function usageSectionRead(usage: SectionInput, detail: SectionInput, disconnected: boolean) {
   const reads = [usage, detail];
-  const failed = reads.find(read => read.error !== undefined);
-  const missing = reads.some(read => !read.loaded && read.error !== undefined);
+  // Only a read that failed while connected is a failure; a cancelled or unanswered one is no result (#603).
+  const failed = reads.find(read => readFailed(read.error));
+  const missing = reads.some(read => !read.loaded && readFailed(read.error));
   return {
     state: subjectState({ loaded: usage.loaded && detail.loaded, firstLoading: !missing && reads.some(read => !read.loaded && read.loading),
       error: failed?.error, readiness: disconnected ? "unavailable" : "ready" }),

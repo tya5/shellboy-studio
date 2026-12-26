@@ -22,10 +22,11 @@ const attachment = { attachment_id: 'managed', source_node_id: 'source', thread_
 const usageOf = (input: number) => ({ ok: true as const, result: { thread_id: 'lead', coverage: { scope_complete: true }, model_attempts: { completed: { count: input / 1000,
   input_tokens: { known_sum: input, overflow: false, unknown_count: 0 }, output_tokens: { known_sum: 10, overflow: false, unknown_count: 0 }, cached_tokens: { known_sum: 0, overflow: false, unknown_count: 0 } } } } });
 
-async function mountPanel({ tabs, failCommands = { value: false }, shellState = 'running' }: {
+async function mountPanel({ tabs, failCommands = { value: false }, shellState = 'running', usageInput = { value: 160000 } }: {
   tabs: 'all' | 'work' | 'thread';
   failCommands?: { value: boolean };
   shellState?: string;
+  usageInput?: { value: number };
 }) {
   const original = ResizeObserver;
   vi.stubGlobal('ResizeObserver', class extends original {
@@ -43,7 +44,7 @@ async function mountPanel({ tabs, failCommands = { value: false }, shellState = 
         { kind: 'message', id: 'queued', thread_id: 'lead', message_id: 'queued', state: 'accepted', excerpt: 'Queued' });
       const answer = db.answer.bind(db);
       const work = db.work.lead;
-      db.answer = call => call.command === 'usage.get' && !(call.args as { group_by?: string }).group_by ? usageOf(160000)
+      db.answer = call => call.command === 'usage.get' && !(call.args as { group_by?: string }).group_by ? usageOf(usageInput.value)
         : call.command === 'status' ? (db.work.lead = work, answer(call))
         : call.command === 'schedule.list' ? { ok: true, result: { thread_id: 'lead', items: [{ ...definition, schedule_id: 'nightly', command: 'make nightly', cron: '0 2 * * *', at: null, next_at: null }] } }
         : call.command === 'service.list' ? { ok: true, result: { thread_id: 'lead', items: [{ ...definition, service_id: 'docs', name: 'docs-preview', command: 'npm run docs' }] } }
@@ -74,36 +75,61 @@ type Via = 'owner' | 'socket';
 const lose = (f: Awaited<ReturnType<typeof mountPanel>>['f'], via: Via) => {
   if (via === 'socket') f.t.drop(); else f.t.push({ t: 'owner', event: 'unreachable', owner: { state: 'unreachable' } });
 };
-const restore = (f: Awaited<ReturnType<typeof mountPanel>>['f'], via: Via, instance: string) => {
+const restore = (f: Awaited<ReturnType<typeof mountPanel>>['f'], via: Via, instance: string, dataDir = '/temp/owner-a') => {
   const owner = { state: 'connected' as const, info: { protocol_version: 5, instance_id: instance, capabilities } };
   if (via === 'owner') { f.t.push({ t: 'owner', event: 'connected', owner }); return; }
   f.t.open();
-  f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: '0.0.1', ...bridgeFacts, data_dir: '/temp/owner-a', owner });
+  f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: '0.0.1', ...bridgeFacts, data_dir: dataDir, owner });
 };
-
-// What holders still drop over a loss, named by the step of decision 8020050344 that keeps it; each step removes its names.
-// Step 2 keeps `desktop` and `core_management` over a closed socket; step 5 keeps the message bodies and the Instructions rows.
-const heldByLaterSteps = (names: readonly string[], via: Via) => names
-  .filter(name => !['Review rulesThreadApplied', 'Review rules', ...via === 'socket' ? ['Attach files', 'Remove photo.png'] : []].includes(name))
-  .map(name => name === 'PendingAccepted' ? 'QueuedAccepted' : name);
+const usageSection = (panel: HTMLElement, t: (key: 'panel.usage') => string) => panel.querySelector<HTMLElement>(`section[aria-label="${t('panel.usage')}"]`)!;
+const usageView = (panel: HTMLElement, t: (key: 'panel.usage') => string) => {
+  const section = usageSection(panel, t);
+  return [section.dataset.sectionState, section.querySelectorAll('[data-metric-row], dt').length, section.textContent];
+};
 
 it.each([['owner', 'i1'], ['owner', 'i2'], ['socket', 'i1'], ['socket', 'i2']] as const)('keeps every action of the right panel and the composer in its place while lost and on the return (%s, instance %s)', async (via, instance) => {
   const { f, host, panel, answered, dispose, t } = await mountPanel({ tabs: 'all' });
   try {
     const before = actions(host).map(actionName);
+    const usage = usageView(panel, t);
+    expect(usage[0]).toBe('ready');
     // Actions placed by their rows: the composer's, the running shell's menu, "Stop everything", a managed attachment's
     // remove button, the Thread settings, a service's stop and a schedule's menu.
     expect(before).toEqual(expect.arrayContaining([t('composer.images.attach'), 'c / example-model', t('composer.stop'), t('composer.send'), t('activity.runningActions'),
       t('action.shellMenu'), t('attachment.removeNamed', { name: 'photo.png' }), 'Change Title', 'Change Model', 'Stop docs-preview', 'Actions for make nightly']));
     act(() => { lose(f, via); });
     await answered();
-    expect(actions(host).map(actionName)).toEqual(heldByLaterSteps(before, via));
+    // Nothing a person sees goes: the Instructions rows, the composer's "+" and the attachment's Remove stay, blocked.
+    expect(actions(host).map(actionName)).toEqual(before);
+    expect(usageView(panel, t)).toEqual(usage);
     act(() => { restore(f, via, instance); });
+    expect(usageView(panel, t)).toEqual(usage);
     await answered();
     expect(actions(host).map(actionName)).toEqual(before);
+    expect(usageView(panel, t)).toEqual(usage);
     // The Thread reads follow the owner back, also to another instance.
     const commands = panel.querySelector<HTMLElement>(`section[aria-label="${t('contextCommands.heading')}"]`)!;
     expect([commands.dataset.sectionState, commands.textContent?.includes('git-status')]).toEqual(['ready', true]);
+  } finally { dispose(); }
+});
+
+it('keeps the Usage rows until the answer of a new instance replaces them, and drops them on a move (Studio issue 603)', async () => {
+  const usageInput = { value: 160000 };
+  const { f, panel, answered, dispose, t } = await mountPanel({ tabs: 'all', usageInput });
+  try {
+    const shown = usageView(panel, t);
+    act(() => { lose(f, 'socket'); });
+    await answered();
+    usageInput.value = 320000;
+    act(() => { restore(f, 'socket', 'i2'); });
+    expect(usageView(panel, t)).toEqual(shown);
+    await answered();
+    const replaced = usageView(panel, t);
+    expect([replaced[0], replaced[1], replaced[2] === shown[2]]).toEqual(['ready', shown[1], false]);
+    act(() => { lose(f, 'socket'); });
+    await answered();
+    act(() => { restore(f, 'socket', 'i3', '/temp/owner-b'); });
+    expect(usageSection(panel, t)?.textContent ?? '').not.toContain(replaced[2]);
   } finally { dispose(); }
 });
 

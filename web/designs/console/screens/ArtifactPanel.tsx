@@ -8,7 +8,7 @@ import { Notice } from "../system/components/Notice";
 import { countFromCut, readFailed } from "../../../ui-core/src/accepted-page";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "../system/components/Button";
-import { ACTION_PENDING, blocked, running } from "../system/connection-status";
+import { ACTION_PENDING, blocked, ConnectionStatus, control, LOST_CONNECTION, running } from "../system/connection-status";
 import { CopyButton } from "../system/components/CopyButton";
 import { Section } from "../system/section/Section";
 import type { ListRowSpec, PropertyRowSpec } from "../system/section/spec";
@@ -278,7 +278,7 @@ export function ArtifactDetail({ model, platform }: { model: AppModel; platform:
       case "more": void model.artifacts.history.more(); return;
       case "reveal": if (localPlatform) void reveal.reveal(); return;
       case "open": {
-        if (!target || action?.kind !== "open") return;
+        if (!target || action?.kind !== "open" || model.connection.peek() !== "connected") return;
         const request = { scope: contentScope };
         setOpen(state => transitionArtifactRead(state, { type: "request", request }));
         const publish = (value: boolean) => {
@@ -289,7 +289,8 @@ export function ArtifactDetail({ model, platform }: { model: AppModel; platform:
     }
   };
   return <ArtifactDetailView view={{ t: model.t.value, lang: model.lang.value, cut, selection, version, action, platform: localPlatform,
-    revealStatus: reveal.status, preview, failed: result === "refused", openFailed: artifactReadIn(open, contentScope)?.result === false }} onIntent={intent} />;
+    revealStatus: reveal.status, preview, failed: result === "refused", openFailed: artifactReadIn(open, contentScope)?.result === false,
+    disconnected: model.connection.value !== "connected" }} onIntent={intent} />;
 }
 
 export type ArtifactDetailViewState = {
@@ -297,10 +298,13 @@ export type ArtifactDetailViewState = {
   selection: number | undefined; version: ArtifactVersion | undefined; action: ReturnType<typeof artifactAction>;
   platform: ArtifactRevealPlatform | undefined; revealStatus: RevealStatus | undefined; preview: PreviewContent | undefined;
   failed: boolean; openFailed: boolean;
+  /** Open is placed by the version and the desktop record; the lost connection only blocks it (Studio issue 603). */
+  disconnected: boolean;
 };
 
 export function ArtifactDetailView({ view, onIntent }: { view: ArtifactDetailViewState; onIntent(event: DetailIntent): void }) {
-  const { t, lang, cut, selection, version, action, platform, revealStatus, preview, failed, openFailed } = view;
+  const { t, lang, cut, selection, version, action, platform, revealStatus, preview, failed, openFailed, disconnected } = view;
+  const openControl = control(blocked(disconnected ? LOST_CONNECTION : undefined, t), useContext(ConnectionStatus));
   const row = cut.header;
   const artifact = row?.artifact_id;
   const { action: reveal, feedback } = artifactRevealView(t, platform, revealStatus, () => onIntent({ type: "reveal" }));
@@ -322,7 +326,7 @@ export function ArtifactDetailView({ view, onIntent }: { view: ArtifactDetailVie
       {action && (action.kind === "app" || action.kind === "page") && artifact && selection === undefined ? <a class="nav-link" href={formatRoute({ view: "apps", appName: artifact })}>{t(action.kind === "app" ? "artifact.openApp" : "artifact.openPage")}</a> : null}
       {action?.kind === "link" ? <a class="nav-link" href={action.href} target="_blank" rel="noopener noreferrer">{t("artifact.open")}</a> : null}
       {action?.kind === "preview" ? <PreviewView t={t} mime={action.mime} title={version.title} content={preview} /> : null}
-      {action?.kind === "open" ? <Button variant="ghost" onClick={() => onIntent({ type: "open" })}>{t("artifact.open")}</Button> : null}
+      {action?.kind === "open" ? <Button variant="ghost" {...openControl} onClick={() => onIntent({ type: "open" })}>{t("artifact.open")}</Button> : null}
       {openFailed ? <Notice tone="bad">{t("artifact.openFailed")}</Notice> : null}
     </> : failed ? <Notice tone="bad">{t("artifact.failed")}</Notice> : <p role="status">{t("artifact.loading")}</p>}
     {(row.latest.version > 1 || readFailed(cut.error)) && <Section t={t} language={lang} subject="artifact-history" spec={{ title: t("artifact.versions"),

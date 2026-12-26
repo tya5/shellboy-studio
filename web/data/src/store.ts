@@ -620,7 +620,10 @@ export class ShellboyData {
   /** The last read of the open Threads' rows was not accepted: rule 3 of Studio issue 593 asks for it again. */
   private openRowsOwed = false;
   /** Accepted owner identity for tree focus and reveal, unchanged by transport gaps. */
-  readonly sidebarOwner = computed(() => this.session.value.sidebarOwner);
+  /** The Core record's instance: the last connected owner's, kept over a lost connection (Studio issue 603). */
+  readonly sidebarOwner = computed(() => this.session.value.ownerRecord?.instance_id);
+  /** The Core record (Studio issue 603): the last connected owner's facts, for display. Read it through `recordInfo`. */
+  readonly ownerRecord = computed(() => this.session.value.ownerRecord);
   private readonly threadActionScopeSig = signal(new ThreadActionScope(false));
   readonly threadActionScope: ReadonlySignal<ThreadActionScope> = this.threadActionScopeSig;
   private exactReadSequence = 0;
@@ -1751,7 +1754,8 @@ export class ShellboyData {
   }
 
   private markSessionStale(): void {
-    for (const entry of this.entries.values()) this.retireWorkLabels(entry);
+    // The loss ends the body reads in flight; the bodies already read stay with their rows (Studio issue 603).
+    for (const entry of this.entries.values()) this.endWorkLabelReads(entry);
     this.markAllStale();
   }
 
@@ -1767,6 +1771,7 @@ export class ShellboyData {
     if (moved) {
       this.directoryEpoch = this.readQualificationEpoch;
       for (const entry of this.entries.values()) {
+        this.retireWorkLabels(entry);
         const state = entry.observation.peek();
         entry.publishDetail({ ...state, savedSettings: undefined, savedSettingsCurrent: false }, this.readQualificationEpoch);
       }
@@ -2850,12 +2855,16 @@ export class ShellboyData {
     return demand;
   }
 
-  private retireWorkLabels(entry: ThreadEntry): void {
+  private endWorkLabelReads(entry: ThreadEntry): void {
     const effects = entry.labelEffects;
     entry.labelEffects = undefined;
     effects?.detach();
     effects?.cancel.cancel();
     effects?.lease.close();
+  }
+
+  private retireWorkLabels(entry: ThreadEntry): void {
+    this.endWorkLabelReads(entry);
     entry.workState.value = retireLabels(entry.workState.peek());
   }
 

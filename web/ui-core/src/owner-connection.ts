@@ -27,6 +27,14 @@ export function ownerInfo(data: OwnerSource): OwnerInfo | undefined {
   return connectedInfo(raw(data).owner.value);
 }
 
+/**
+ * The Core record (Studio issue 603): the last connected owner's facts, kept over a lost connection and replaced by the
+ * next connected owner. What a screen shows reads it; whether an action may run now reads `model.connection`.
+ */
+export function recordInfo(data: OwnerSource): OwnerInfo | undefined {
+  return (data as unknown as ShellboyData).ownerRecord.value;
+}
+
 /** `ownerInfo` without subscribing, for a check at the moment of an action or a reply. */
 export function peekOwnerInfo(data: OwnerSource): OwnerInfo | undefined {
   return connectedInfo(raw(data).owner.peek());
