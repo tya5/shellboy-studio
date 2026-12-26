@@ -35,14 +35,6 @@ describe("parseServerFrame", () => {
       expect(parseServerFrame(j(f)).ok, j(f)).toBe(true);
   });
 
-  it("reads the execution image's reported selection only in Core's shape", () => {
-    const frame = (last_reported_selection: unknown) => j({ t: "execution", selection: 1, execution: { thread_id: "a", run_id: null, turn_id: null, recovering: false, last_reported_selection } });
-    for (const selection of [undefined, {}, { model: "opus", model_name: "Opus 5.5", effort: "high" }, { effort: "high" }])
-      expect(parseServerFrame(frame(selection)).ok, j(selection)).toBe(true);
-    for (const selection of [null, "opus", { model: 1 }, { model_name: "Opus 5.5" }, { model: "opus", effort: 2 }])
-      expect(parseServerFrame(frame(selection)).ok, j(selection)).toBe(false);
-  });
-
   it("requires a typed launcher failure", () => {
     const frame = (failure: unknown) => j({ t: "launcher_state", state: {
       phase: "failed", instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure,
