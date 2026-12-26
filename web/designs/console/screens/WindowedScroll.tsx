@@ -78,7 +78,7 @@ function useMountedViewport(inputs: Omit<import("./conversationViewport").Conver
 
 export type WindowScrollModel = Pick<AppModel,'t'|'shells'|'handle'|'senderPageSelected'|'bodyState'>;
 
-export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes, onVisibleHistoryRange, onViewportCommitted, reveal }: { model: WindowScrollModel; win: ConversationWindow; renderAcceptedView: (ref: WindowAcceptedSnapshot) => ComponentChildren; reveal?: ScrollReveal | undefined; onViewportCommitted?: (snapshot: WindowAcceptedSnapshot) => void; onVisibleNodes?: (snapshot: WindowAcceptedSnapshot, ids: readonly string[]) => void; onVisibleHistoryRange?: (snapshot: WindowAcceptedSnapshot, demand: HistoryViewportRange | undefined) => void }) {
+export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onVisibleNodes, onVisibleHistoryRange, onViewportCommitted, reveal }: { model: WindowScrollModel; win: ConversationWindow; hasOwnSend?: boolean; renderAcceptedView: (ref: WindowAcceptedSnapshot) => ComponentChildren; reveal?: ScrollReveal | undefined; onViewportCommitted?: (snapshot: WindowAcceptedSnapshot) => void; onVisibleNodes?: (snapshot: WindowAcceptedSnapshot, ids: readonly string[]) => void; onVisibleHistoryRange?: (snapshot: WindowAcceptedSnapshot, demand: HistoryViewportRange | undefined) => void }) {
   const scheduler = useContext(SchedulerContext);
   const port: ScrollViewPort<object> = win;
   const t = model.t.value;
@@ -442,7 +442,7 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
       <div ref={fallbackProbe} class="conversation-height-token" aria-hidden="true" />
       {range && range.last + 1 < total ? <LoadingRows label={t("convo.loading")} rows={1} /> : null}
       {total === 0 && status === "loading" ? <LoadingRows label={t("convo.loading")} rows={5} /> : null}
-      {total === 0 && !accepted?.replyRows?.length && status === "ready" ? <EmptyState role="empty.conversation" title={t("convo.empty")} body={t("convo.emptyBody")} /> : null}
+      {total === 0 && !accepted?.replyRows?.length && status === "ready" && !hasOwnSend ? <EmptyState role="empty.conversation" title={t("convo.empty")} body={t("convo.emptyBody")} /> : null}
     </div>
       {!win.following.value ? (
         <div class="jump-newest">

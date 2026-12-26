@@ -3,6 +3,7 @@
 .av.message-bot{color:var(--accent)}
 .message-sender{font-weight:600;display:flex;align-items:baseline;gap:var(--space-8)}
 .message-sender small{font:var(--type-caption);color:var(--muted)}
+.message-notice{margin-block-start:var(--space-8)}
 .message-markdown{min-width:0;overflow-wrap:anywhere}
 .message-markdown>:first-child{margin-top:var(--space-2)}
 .message-markdown>:last-child{margin-bottom:0}

@@ -161,7 +161,7 @@ function MessageMenuSlot({ actions }: { actions: MessageActionMenu }) {
   return <span class="message-action-menu"><RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></span>;
 }
 
-export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailedLabel, live = false, actions, actionMenu, copyMessage, children }: { actions?: ComponentChildren; actionMenu?: MessageActionMenu; copyMessage?: string; bot: boolean; who: string | {readonly label:string;readonly href:string;readonly sourceId:string;readonly role:string;readonly fallbackId?:string}; at?: string | undefined; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; children?: ComponentChildren }) {
+export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailedLabel, live = false, actions, actionMenu, copyMessage, notice, children }: { notice?: ComponentChildren; actions?: ComponentChildren; actionMenu?: MessageActionMenu; copyMessage?: string; bot: boolean; who: string | {readonly label:string;readonly href:string;readonly sourceId:string;readonly role:string;readonly fallbackId?:string}; at?: string | undefined; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; children?: ComponentChildren }) {
   return (
     <div class="msg" data-row-menu-owner={actionMenu ? "" : undefined}>
       <div class={bot ? "av message-bot" : "av"}>
@@ -174,6 +174,7 @@ export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailed
           {actionMenu ? <MessageMenuSlot actions={actionMenu} /> : null}
         </div>
         <Markdown text={text} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} live={live} />
+        {notice ? <div class="message-notice">{notice}</div> : null}
         {children}
         {(copyMessage && text) || actions ? <div class="msg-acts">
           {copyMessage && text ? <span class="message-copy"><CopyButton text={text} label={copyMessage} copiedLabel={copiedLabel} failedLabel={copyFailedLabel} /></span> : null}

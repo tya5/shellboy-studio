@@ -26,8 +26,11 @@ afterEach(() => { cleanup?.(); cleanup = undefined; });
 const connected = (instance: string) => ({ state: "connected" as const, info: { protocol_version: 5, instance_id: instance, operation_epoch: `${instance}.0`, capabilities: ["history.window"] } });
 const hello = (instance: string) => ({ t: "hello" as const, enrolled_owner: null, bridge_version: "0.0.1", desktop: true, data_dir: "/temp/owner-a", owner: connected(instance) });
 
-async function mount(kind: Kind) {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, operationEpoch: "i1.0", configure(db) { db.history.lead = []; } });
+async function mount(kind: Kind | "plain") {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, operationEpoch: "i1.0", configure(db) {
+    db.history.lead = [];
+    if (kind === "plain") db.threads.lead = { ...db.threads.lead!, state: "completed", activity: "completed" };
+  } });
   const { db } = f;
   let serial = 0;
   // What Core answers to the receipt questions, in order; a question with no answer queued finds no receipt.
@@ -55,7 +58,7 @@ async function mount(kind: Kind) {
     box().dispatchEvent(new Event("input", { bubbles: true }));
     const target = f.model.composerTarget()!;
     if (kind === "path") f.model.pageDrafts.selectPath(target, { path: "/fixture/notes.txt", name: "notes.txt", bytes: 11, kind: "file" }, f.model.ops.localMutationKey());
-    else f.model.pageDrafts.pick(target, [png()]);
+    else if (kind === "files") f.model.pageDrafts.pick(target, [png()]);
   });
   return { ...f, host, box, receipts };
 }
@@ -93,6 +96,50 @@ const savedReceipt = (id: string, state: "completed" | "failed") => ({ operation
 
 const staged = (f: Awaited<ReturnType<typeof mount>>, kind: Kind) => kind === "path"
   ? f.host.textContent?.includes("notes.txt") === true : f.host.querySelector('img[alt="staged.png"]') !== null;
+
+it("keeps the first refusal in its Message and brings back welcome only after Discard", async () => {
+  const f = await mount("plain");
+  const { model, t, db, host } = f;
+  const welcome = () => host.querySelector(".empty-state-root");
+  const sendRow = () => host.querySelector("[data-pending-own-message]");
+  const edit = (text: string) => { f.box().value = text; f.box().dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(async () => { await settle(t, db); });
+  expect(welcome()).not.toBeNull();
+  respondAsOwner(t, db, call => call.command !== "message.send");
+  const awaited = t.request("message.send", () => true);
+  act(() => buttonNamed(host, model.t.value("composer.send"))!.click());
+  const call = await awaited;
+  expect(welcome()).toBeNull();
+  expect(sendRow()?.querySelector(".message-sender small")?.textContent).toBe(model.t.value("composer.pending.sending"));
+  expect(host.querySelector(".composer-hint")?.textContent).not.toBe(model.t.value("composer.pending.sending"));
+  act(() => edit("A newer draft"));
+  db.answered.add(call.id);
+  await act(async () => { t.push({ t: "result", id: call.id, error: { code: "invalid_argument", message: "Example refusal" } }); await settle(t, db); });
+  const notice = sendRow()?.querySelector(".msg .message-notice .notice.bad");
+  expect(notice?.querySelector(".notice-text")?.textContent).toBe("Example refusal");
+  expect(notice?.querySelector("button.btn-retry")).toBeInstanceOf(HTMLButtonElement);
+  expect(host.querySelector(".composer-hint")?.textContent ?? "").not.toContain("Example refusal");
+  expect(welcome()).toBeNull();
+  act(() => buttonNamed(host, model.t.value("composer.discard"))!.click());
+  expect(sendRow()).toBeNull();
+  expect(welcome()).not.toBeNull();
+  expect(f.box().value).toBe("A newer draft");
+});
+
+it("keeps welcome while the first image is still preparing in the composer", async () => {
+  const f = await mount("files");
+  const { model, t, db, host } = f;
+  await act(async () => { await settle(t, db); });
+  expect(host.querySelector(".empty-state-root")).not.toBeNull();
+  const preparing = t.request("draft.image", () => true);
+  act(() => buttonNamed(host, model.t.value("composer.send"))!.click());
+  const upload = await preparing;
+  expect(model.ownSendIn("lead")).toMatchObject({ state: "sending", preparing: true });
+  expect(host.querySelector(".empty-state-root")).not.toBeNull();
+  expect(host.querySelector("[data-pending-own-message]")).toBeNull();
+  db.answered.add(upload.id);
+  await act(async () => { t.push({ t: "result", id: upload.id, error: { code: "invalid_argument", message: "Fixture ends preparation" } }); await settle(t, db); });
+});
 
 const cases = (["files", "path"] as const).flatMap(kind => (["socket", "owner frame"] as const).map(restart => [kind, restart] as const));
 
@@ -149,6 +196,7 @@ it.each(cases)("without a receipt the send stays Unconfirmed with Check outcome 
   await sendOverRestart(f, kind, restart);
   expect(f.t.calls("operation.get")).toHaveLength(1);
   expect(f.model.ownSendIn("lead")?.state).toBe("unconfirmed");
+  expect(f.host.querySelector(".empty-state-root")).toBeNull();
   expect(buttonNamed(f.host, f.model.t.value("composer.checkReceipt"))).toBeDefined();
   expect(buttonNamed(f.host, f.model.t.value("composer.discard"))).toBeDefined();
   expect(f.box().value).toBe(TEXT);

@@ -6,6 +6,7 @@ import { ACTION_PENDING, ConnectionStatus, LOST_CONNECTION, blocked, control } f
 import type { ComponentChildren, ComponentProps } from "preact";
 import { draftControls, draftHasContent, draftMessageText, isComposerImage } from "../../../ui-core/src/page-drafts";
 import { formatBytes, type AppModel } from "../../../ui-core/src";
+import { ownSendAtTail } from "../../../ui-core/src/own-send-presentation";
 import { isOpenSend, type OwnSend, type OwnSendEntry, type SendFailure } from "../../../ui-core/src/model";
 import { Button } from "../system/components/Button";
 import type { RowAction } from "../system/components/ConversationRow";
@@ -65,7 +66,7 @@ export function ConversationComposerView({ t, connectionStatus, turn, allowStop,
     run: turn && allowStop && canStop ? () => stopModel(turn) : undefined,
   };
   const controls = draftControls(draft);
-  const failure = record?.state === "refused" || record?.state === "returned" ? record.failure : undefined;
+  const failure = record?.state === "returned" ? record.failure : undefined;
   const picker = useRef<HTMLButtonElement>(null);
   const [sources, setSources] = useState<"pointer" | "keyboard">();
   const [picking, setPicking] = useState(false);
@@ -85,7 +86,7 @@ export function ConversationComposerView({ t, connectionStatus, turn, allowStop,
   // The state of this Thread's open send decides the words of a blocked Send; the bound's words are only for a real bound (#618).
   const open = record && isOpenSend(record) ? record : undefined;
   const ownBlock = open?.state === "sending" ? "composer.pending.sending" : open?.state === "unconfirmed" ? "composer.pending.unconfirmed"
-    : open ? "composer.failed" : "composer.pending.capacity";
+    : open ? "composer.pending.failed" : "composer.pending.capacity";
   const sendBlock = disconnected ? LOST_CONNECTION : ownSendBlocked ? ownBlock
     : lost ? "composer.images.lost" : !hasTarget ? "composer.chooseThread" : !controls.canSend ? "activity.actionPending" : undefined;
   const pickerBlock = disconnected ? LOST_CONNECTION : !hasTarget ? "composer.chooseThread"
@@ -94,7 +95,7 @@ export function ConversationComposerView({ t, connectionStatus, turn, allowStop,
   // Send's own reason or the connection first; its Thread's own send while it runs, and its own images, dim it (Studio issues 603, 618, 624).
   const sending = record?.state === "sending" || !!draft.preparingImages;
   const sendControl = control(sendBlock === "composer.pending.sending" ? { kind: "running", words: t(sendBlock) }
-    : sendBlock !== undefined ? blocked(sendBlock, key => t(key, failure && { message: failure.message }))
+    : sendBlock !== undefined ? blocked(sendBlock, t)
     : sending ? { kind: "running", words: t(ACTION_PENDING) } : undefined, connectionStatus);
   const corePickerBlock = pickerBlock ?? (!local ? (coreBrowseReason ?? "picker.unavailable") : draft.pathAttachment ? "picker.pathAlreadyStaged" : undefined);
   const toggleSources = (method: "pointer" | "keyboard") => {
@@ -113,7 +114,7 @@ export function ConversationComposerView({ t, connectionStatus, turn, allowStop,
   return <>
       {picking && local && hasTarget && corePicker(() => setPicking(false), () => picker.current)}
       <Composer label={t("composer.label")} placeholder={t("composer.placeholder")} shortcutHint={t("composer.hint")}
-        feedback={failure ? t("composer.failed", { message: failure.message }) : record ? t(`composer.pending.${record.state === "sending" ? "sending" : "unconfirmed"}`) : undefined}
+        feedback={failure ? t("composer.failed", { message: failure.message }) : record?.state === "unconfirmed" ? t("composer.pending.unconfirmed") : record?.state === "sending" && !ownSendAtTail(record) ? t("composer.pending.sending") : undefined}
         feedbackDetail={failure ? failedSendDetail(t, failure) : undefined}
         feedbackActions={failure?.configuration ? configurationRecovery : undefined}
         draftStatus={text => {

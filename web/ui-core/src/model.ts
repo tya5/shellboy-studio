@@ -1385,6 +1385,10 @@ export class AppModel {
     const rows = this.shownSends.value.filter(row => row.thread === thread);
     return { accepted: rows.filter(row => row.state === "accepted"), pending: rows.find(row => row.state !== "accepted") };
   }
+  /** Conversation content, including a send presented outside the History tail. */
+  conversationHasOwnSend(thread: string): boolean {
+    return this.ownSends.value.some(row => row.thread === thread && shownSend(row) && !row.preparing);
+  }
   ownSendTail(thread: string | undefined): readonly OwnSend[] {
     return this.shownSends.value.filter(row => row.thread === thread && ownSendAtTail(row));
   }
