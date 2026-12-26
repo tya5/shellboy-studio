@@ -391,6 +391,8 @@ export class ShellboyData {
   readonly pathBrowse = computed(() => this.session.value.pathBrowse);
   readonly coreManagement = computed(() => this.session.value.coreManagement);
   readonly bundledServicesVersion = computed(() => this.session.value.bundledServicesVersion);
+  /** The Core record's running Core, for display (Studio issue 674). */
+  readonly runningCore = computed(() => this.session.value.runningCore);
   private readonly coreWorkLife = signal<ReadState<CoreWorkCut>>(initialLifecycle());
   private readonly coreWorkReader = new ReadLifecycle<CoreWorkCut>(life => { this.coreWorkLife.value = life; });
   private coreWorkRefs = 0;
@@ -434,14 +436,32 @@ export class ShellboyData {
       if (event === "returned") this.coreWorkReader.dispatch(unavailable);
       if (managed || event === "owner-moved") this.coreWorkReader.dispatch(followTransport(event, this.coreWorkRequest(), { keep: true, unconfirmOnLoss: true }));
       if (!managed) this.coreWorkReader.dispatch(unavailable);
+      this.dropEndedCoreWork();
     });
+  }
+
+  /**
+   * The list stays over a lost connection as long as the session still knows a running Core. Without one it would read as
+   * still running (Studio issue 674). Whether the reader may read stays the transport's alone.
+   */
+  private dropEndedCoreWork(): void {
+    const { owner, runningCore } = this.session.peek();
+    if (!runningCore && owner.state !== "connected" && this.coreWorkLife.peek().cut) this.coreWorkReader.dispatch({ type: "cancel", drop: true });
+  }
+
+  /** Stop a Core started outside Studio. After its accepted answer nothing of that Core stays once its connection ends. */
+  async shutdownCore(instance: string): Promise<Outcome<true>> {
+    const result = await this.operations.ownerShutdown(instance);
+    if (result.ok) this.sessionEvent({ kind: "coreEnded", instance });
+    return result;
   }
 
   private coreWorkRequest(): Request<CoreWorkCut> {
     return { intent: "hint", execute: cancel => this.walkCoreWork(cancel) };
   }
 
-  private refreshCoreWork(): void {
+  /** The list-change hint, and the Retry of a read that failed. */
+  refreshCoreWork(): void {
     this.coreWorkReader.dispatch({ type: "demand", request: this.coreWorkRequest() });
   }
 
@@ -1924,7 +1944,10 @@ export class ShellboyData {
   }
 
   private sessionEvent(event: SessionEvent): void {
-    this.applyWatch(transitionSession(this.session.peek(), event));
+    batch(() => {
+      this.applyWatch(transitionSession(this.session.peek(), event));
+      this.dropEndedCoreWork();
+    });
   }
 
   private applyWatch({ state, command }: ReturnType<typeof transitionSession>): void {

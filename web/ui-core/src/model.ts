@@ -244,7 +244,7 @@ export class AppModel {
   }
   selectPickerEffort(effort: string): Promise<void> { return this.picker.write({ kind: "effort", effort }); }
   readonly coreActivityThread = signal<string>();
-  readonly coreShutdownRefusal = signal<{ owner: OwnerScope; message: string }>();
+  readonly coreShutdownRefusal = signal<{ instance: string; message: string }>();
   /** The data layer as screens hold it: no raw owner view, link state or link (Studio 558 step 12). */
   readonly data: ScreenData;
   private readonly source: ShellboyData;

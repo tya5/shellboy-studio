@@ -17,6 +17,30 @@ export function admitSessionWatch(occupied: ReadonlySet<string>, cold: Iterable<
   return "refuse";
 }
 
+/** `managed`: what the launcher said about the Core it started; absent for a Core started outside Studio. */
+export type RunningCore = { readonly instance_id: string; readonly managed?: Pick<LauncherState, "ready_at_ms" | "restarted_after"> };
+
+/**
+ * The running Core from its three facts: the record kept so far, the owner and the launcher's last frame. A connected owner
+ * names the Core that runs, whatever the launcher says. The launcher proves the end of the Core it started only once that
+ * Core is no longer connected; its frames may skip phases, so a restart may show no `stopped`.
+ */
+function currentCore(kept: RunningCore | undefined, owner: OwnerView, launcher: LauncherState | null): RunningCore | undefined {
+  const connected = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
+  const core = connected !== undefined && connected !== kept?.instance_id ? { instance_id: connected } : kept;
+  if (!launcher) return core;
+  switch (launcher.phase) {
+    case "stopping": return core;
+    case "running": {
+      const { instance_id, ready_at_ms, restarted_after } = launcher;
+      return instance_id === null || connected !== undefined && connected !== instance_id ? core : { instance_id, managed: { ready_at_ms, restarted_after } };
+    }
+    // This Core runs, and this Studio did not start it: a Studio started again finds the Core of the one before.
+    case "external": return connected !== undefined ? { instance_id: connected } : core?.managed ? undefined : core;
+    default: return core?.managed && connected === undefined ? undefined : core;
+  }
+}
+
 export type SessionState = {
   owner: OwnerView;
   locations?: OwnerLocations;
@@ -25,6 +49,11 @@ export type SessionState = {
    * by the next connected owner. Display readers use it; whether something may run now is the connection's.
    */
   ownerRecord?: OwnerInfo;
+  /**
+   * The Core last known to run, for display (Studio issue 674): kept over a lost connection, a hello and an unreachable
+   * owner, which prove nothing, and dropped at its proven end. What may run now is read from `owner` and `launcher`.
+   */
+  runningCore?: RunningCore;
   /** The data directory of the last connected owner; `dataDir` is the bridge's, known before its owner connects. */
   ownerDataDir?: string;
   desktop: boolean;
@@ -63,6 +92,8 @@ export function initSession(): SessionState {
 export type SessionEvent =
   | { kind: "frame"; frame: Extract<Frame, { t: "startup_stage" | "rescue_state" | "release_notice" | "launcher_state" | "launcher_diagnostic" | "owner_locations" | "error" }> }
   | { kind: "invalidFrame"; reason: string }
+  /** Core accepted the shutdown of this instance. */
+  | { kind: "coreEnded"; instance: string }
   | { kind: "queueWatch" }
   | { kind: "flushWatch"; demand: WatchDemand };
 
@@ -71,6 +102,7 @@ type SessionCommand = { kind: "deferWatch" } | ({ kind: "watch" } & Watch);
 export function transitionSession(state: SessionState, event: SessionEvent): { state: SessionState; command?: SessionCommand } {
   switch (event.kind) {
     case "invalidFrame": return { state: { ...state, invalidFrames: { count: state.invalidFrames.count + 1, last: event.reason } } };
+    case "coreEnded": return { state: state.runningCore?.instance_id === event.instance ? { ...state, runningCore: undefined } : state };
     case "queueWatch": return state.watchQueued ? { state }
       : { state: { ...state, watchQueued: true }, command: { kind: "deferWatch" } };
     case "flushWatch": return deliverWatch(state, event.demand);
@@ -80,7 +112,7 @@ export function transitionSession(state: SessionState, event: SessionEvent): { s
         case "startup_stage": return { state: { ...state, startupStage: f.stage, startupProgress: f.progress ?? null } };
         case "rescue_state": return { state: { ...state, rescue: f.state } };
         case "release_notice": return { state: { ...state, releaseNotice: f.state } };
-        case "launcher_state": return { state: { ...state, launcher: f.state } };
+        case "launcher_state": return { state: { ...state, launcher: f.state, runningCore: currentCore(state.runningCore, state.owner, f.state) } };
         case "launcher_diagnostic": return { state: { ...state, desktopDiagnostic: f.message } };
         case "owner_locations": {
           const owner = state.owner;
@@ -135,7 +167,8 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
       // `desktop` and `coreManagement` are facts of the Core record and stay over a closed socket; whether their actions
       // may run now is the connection's (Studio issue 603). The next hello replaces them.
       const facts = { owner: { state: "unknown" } as const, locations: undefined, desktopDiagnostic: null, launcher: null,
-        rescue: null, releaseNotice: null, startupStage: null, startupProgress: null };
+        rescue: null, releaseNotice: null, startupStage: null, startupProgress: null,
+        runningCore: currentCore(state.runningCore, { state: "unknown" }, state.launcher) };
       return { kind: "closed", state: { ...state, ...facts, readEpoch } } as const;
     }
     case "hello":
@@ -153,11 +186,14 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
         listen: typeof frame.listen === "string" ? frame.listen : undefined,
       } : {};
       const ownerRecord = owner.state === "connected" ? owner.info : state.ownerRecord;
+      // A Studio without a launcher knows no Core it started.
+      const kept = state.runningCore && frame.t === "hello" && frame.desktop !== true ? { instance_id: state.runningCore.instance_id } : state.runningCore;
+      const runningCore = currentCore(kept, owner, state.launcher);
       const ownerDataDir = owner.state === "connected" ? dataDir : state.ownerDataDir;
       const locations = owner.state === "connected" ? owner.info.locations : undefined;
       const connectionGeneration = state.connectionGeneration + Number(owner.state === "connected" &&
         (frame.t === "hello" || state.owner.state !== "connected" || restarted || identity === "replaced" || identity === "moved"));
-      return { kind: "announcement", state: { ...state, ...startup, owner, locations, ownerRecord, ownerDataDir, readEpoch, connectionGeneration }, identity, restarted,
+      return { kind: "announcement", state: { ...state, ...startup, owner, locations, ownerRecord, runningCore, ownerDataDir, readEpoch, connectionGeneration }, identity, restarted,
         unavailable: owner.state !== "connected", refreshTracked: owner.state === "connected" } as const;
     }
   }
