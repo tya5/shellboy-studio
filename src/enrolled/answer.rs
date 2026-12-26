@@ -20,7 +20,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use shellboy::protocol::{
-    Command, DeliveryStatus, MessageDetails, MessageReplyArgs, MessageTarget,
+    Command, DeliveryStatus, ErrorCode, MessageDetails, MessageReplyArgs, MessageTarget,
 };
 use shellboy_protocol::sender::SenderKind;
 use std::future::Future;
@@ -94,13 +94,13 @@ struct Answer {
     text: String,
 }
 
-/// What one press proves: Core holds this attempt's reply, or not. Whether the question is still open is decided by the
-/// next read, never by the failure (Studio issue 625).
+/// Delivery evidence for this submission, independent of whether the question is still open.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Outcome {
     Answered,
     NotAnswered,
+    NotApplied,
 }
 
 async fn bounded<O: Owner, T>(
@@ -154,18 +154,22 @@ async fn answer<O: Owner>(
 ) -> Result<Response, StatusCode> {
     let bearer = bearer(&headers)?;
     let Ok(_permit) = state.global.try_acquire() else {
-        return Ok(json_response(Outcome::NotAnswered));
+        return Ok(json_response(Outcome::NotApplied));
     };
     let target = &request.target;
     if !target.valid() || request.text.trim().is_empty() || request.text.len() > TEXT_LIMIT {
-        return Ok(json_response(Outcome::NotAnswered));
+        return Ok(json_response(Outcome::NotApplied));
     }
     let result = bounded(&state, async {
         let (_, key) = answer_grant(&state, bearer, Some(&target.grant)).await?;
         let operation = receipt::operation(&key, target);
-        if receipt::answered(state.owner.as_ref(), target, &operation).await {
-            answer_grant(&state, bearer, Some(&target.grant)).await?;
-            return Ok::<_, StatusCode>(Outcome::Answered);
+        match receipt::lookup(state.owner.as_ref(), target, &operation).await {
+            receipt::Lookup::Answered => {
+                answer_grant(&state, bearer, Some(&target.grant)).await?;
+                return Ok::<_, StatusCode>(Outcome::Answered);
+            }
+            receipt::Lookup::NotFound => (),
+            receipt::Lookup::Unknown => return Ok(Outcome::NotAnswered),
         }
         let evidence = state
             .owner
@@ -185,8 +189,11 @@ async fn answer<O: Owner>(
                 .and_then(|result| serde_json::from_value::<MessageDetails>(result).ok()),
             _ => None,
         };
-        if !details.is_some_and(|details| eligible(&details, target)) {
+        let Some(details) = details else {
             return Ok(Outcome::NotAnswered);
+        };
+        if !eligible(&details, target) {
+            return Ok(Outcome::NotApplied);
         }
         // The exact message's recipient is immutable. Core owns the final pending-state race.
         answer_grant(&state, bearer, Some(&target.grant)).await?;
@@ -211,6 +218,20 @@ async fn answer<O: Owner>(
             {
                 Outcome::Answered
             }
+            Ok(reply)
+                if reply.operation_id == operation
+                    && !reply.ok
+                    && reply.error.is_some_and(|error| {
+                        matches!(
+                            error.code,
+                            ErrorCode::TargetUnavailable
+                                | ErrorCode::InvalidArgument
+                                | ErrorCode::InputLimit
+                        )
+                    }) =>
+            {
+                Outcome::NotApplied
+            }
             _ => Outcome::NotAnswered,
         })
     })
@@ -221,12 +242,12 @@ async fn answer<O: Owner>(
     }))
 }
 
-// Each fixed request binds its route, response shape and one failure state at either relay edge.
+// The two relay edges differ for an answer: only a refusal before forwarding proves non-delivery.
 trait RelayOperation: Serialize {
     type Reply: serde::de::DeserializeOwned + Serialize;
     const PATH: &'static str;
-    /// The state when the request does not reach the remote or its reply does not come back.
     const FAILED: &'static str;
+    const NOT_FORWARDED: &'static str = Self::FAILED;
     fn grant(&self) -> Option<&str> {
         None
     }
@@ -242,6 +263,7 @@ impl RelayOperation for Answer {
     type Reply = Outcome;
     const PATH: &'static str = ANSWER;
     const FAILED: &'static str = "not_answered";
+    const NOT_FORWARDED: &'static str = "not_applied";
     fn grant(&self) -> Option<&str> {
         Some(&self.target.grant)
     }
@@ -257,11 +279,11 @@ async fn relay<O: Owner, R: RelayOperation>(
     let owner = upstream.origin.origin().ascii_serialization();
     let response = |state| json_response(serde_json::json!({"state": state, "owner": owner}));
     let Ok(_permit) = state.global.try_acquire() else {
-        return Ok(response(R::FAILED));
+        return Ok(response(R::NOT_FORWARDED));
     };
     let mut slot = match bounded(&state, upstream.session.lock()).await {
         Ok(slot) => slot,
-        Err(_) => return Ok(response(R::FAILED)),
+        Err(_) => return Ok(response(R::NOT_FORWARDED)),
     };
     let Some(session) = slot.as_ref().filter(|s| auth::same(&s.browser, &browser)) else {
         return Ok(response("sign_in_needed"));
@@ -279,7 +301,7 @@ async fn relay<O: Owner, R: RelayOperation>(
         upstream.request(R::PATH).bearer_auth(&session.bearer),
         &request,
     ) else {
-        return Ok(response(R::FAILED));
+        return Ok(response(R::NOT_FORWARDED));
     };
     match upstream_request::<R::Reply>(request, &state.cancel, super::BODY_LIMIT).await {
         Ok(result) => Ok(json_response(

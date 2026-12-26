@@ -4,7 +4,7 @@ use super::{Owner, Target};
 use hmac::{Hmac, KeyInit, Mac};
 use serde_json::Value;
 use sha2::Sha256;
-use shellboy::protocol::{Command, MessageReplied};
+use shellboy::protocol::{Command, ErrorCode, MessageReplied};
 use shellboy_protocol::receipt::{OperationReceiptDetails, OperationReplayPolicy, OperationTarget};
 
 // The pinned Core epoch is part of the attempt, not refreshed on retry.
@@ -42,22 +42,46 @@ fn answered_by(receipt: OperationReceiptDetails, target: &Target, operation: &st
         && matches_reply(receipt.outcome.get("result"), target)
 }
 
-pub(super) async fn answered(owner: &impl Owner, target: &Target, operation: &str) -> bool {
-    owner
+pub(super) enum Lookup {
+    Answered,
+    NotFound,
+    Unknown,
+}
+
+pub(super) async fn lookup(owner: &impl Owner, target: &Target, operation: &str) -> Lookup {
+    let mut lookup_id = None;
+    let reply = owner
         .call_selected(
             &target.instance,
             Command::OperationGet(OperationTarget {
                 operation_id: operation.to_owned(),
             }),
             None,
-            None,
+            Some(&mut |id| lookup_id = Some(id.to_owned())),
         )
-        .await
-        .ok()
-        .filter(|reply| reply.ok)
-        .and_then(|reply| reply.result)
-        .and_then(|value| serde_json::from_value(value).ok())
-        .is_some_and(|receipt| answered_by(receipt, target, operation))
+        .await;
+    let Ok(reply) = reply else {
+        return Lookup::Unknown;
+    };
+    if Some(reply.operation_id.as_str()) != lookup_id.as_deref() {
+        return Lookup::Unknown;
+    }
+    if !reply.ok
+        && reply
+            .error
+            .is_some_and(|error| error.code == ErrorCode::OperationNotFound)
+    {
+        return Lookup::NotFound;
+    }
+    if reply.ok
+        && reply
+            .result
+            .and_then(|value| serde_json::from_value(value).ok())
+            .is_some_and(|receipt| answered_by(receipt, target, operation))
+    {
+        return Lookup::Answered;
+    }
+    Lookup::Unknown
 }
 
 #[cfg(test)]

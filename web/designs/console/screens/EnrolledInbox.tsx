@@ -44,7 +44,7 @@ function EnrolledQuestions({ answers, owner, ja, t, blockedBy }: { answers: Enro
   const page = answers.state.value, permission = answers.permission.value, current = answers.current.value;
   const captions = {
     answered: ja ? `${owner} で回答済み` : `Answered on ${owner}`,
-    not_answered: t("inbox.answerNotAccepted"),
+    not_applied: t("inbox.answerNotAccepted"),
   };
   const reference = (excerpt: string) => excerpt.trim() || (ja ? "本文のない質問" : "Question with no text");
   const failure = answers.failure.value;
