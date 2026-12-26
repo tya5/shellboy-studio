@@ -21,7 +21,7 @@ const hex = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{64}
 
 type Identity = { grant: string; instance: string; epoch: string };
 type QuestionId = { thread_id: string; message_id: string };
-type Question = QuestionId & Partial<NamedRow> & { epoch: string; excerpt: string; text_answer: boolean };
+type Question = QuestionId & Partial<NamedRow> & { epoch: string; excerpt: string; text_answer: boolean; created_at?: string };
 type Target = Identity & QuestionId & { attempt: string };
 /** An unproved delivery waits for the existing read. Only a definite refusal leaves immediate feedback. */
 type Action = { sending: true } | { waiting: true } | { failure: "not_applied" };
@@ -38,7 +38,8 @@ function question(raw: unknown, epoch: string): Question | undefined {
   const row = object(raw);
   if (!row || !id(row.thread_id) || !id(row.message_id) || typeof row.excerpt !== "string" || typeof row.text_answer !== "boolean") return;
   const { thread_id, message_id, excerpt, text_answer } = row;
-  return { epoch, thread_id, message_id, excerpt, text_answer, ...(isNamedOrder(row.order_key) && { order_key: row.order_key }) };
+  return { epoch, thread_id, message_id, excerpt, text_answer,
+    ...(typeof row.created_at === "string" && Number.isFinite(Date.parse(row.created_at)) && { created_at: row.created_at }), ...(isNamedOrder(row.order_key) && { order_key: row.order_key }) };
 }
 
 type QuestionHeader = Identity & { fence?: string };
