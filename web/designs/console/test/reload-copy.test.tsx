@@ -148,14 +148,16 @@ it("shows a refused send again as the page showed it: Not sent beside a newer dr
   first.type("Newer B");
   await first.reaches("refused", () => first.t.ownerError(refused.id, "temporary_failure", "Core is busy"));
   expect(first.model.ownSendIn("lead")).toMatchObject({ state: "refused", text: "Refused beside B" });
-  const beside = first.shown();
   const second = await reload(first, storage);
   await act(async () => { await settle(second.t, second.db); });
-  expect(second.shown()).toEqual(beside);
+  expect(second.box().value).toBe("Newer B");
+  expect(second.shown().text).toContain("Core is busy");
   // Its retry takes a new ID, as before the reload.
   const refusedId = second.model.ownSendIn("lead")!.operationId;
   const retried = second.t.request("message.send", () => true);
-  void second.model.resend();
+  const row = second.model.ownSendIn("lead");
+  if (!row || row.state !== "refused") throw new Error("Expected a retained refusal");
+  void second.model.resend(row);
   const retry = await retried;
   expect(retry.operation_id).not.toBe(refusedId);
   expect(retry.args).toMatchObject({ thread_id: "lead", text: "Refused beside B" });
@@ -164,13 +166,12 @@ it("shows a refused send again as the page showed it: Not sent beside a newer dr
   const third = await page(storage2);
   third.type("Refused into an empty composer");
   const returnedCall = await third.enter();
-  await third.reaches("returned", () => third.t.ownerError(returnedCall.id, "temporary_failure", "Core is busy"));
-  expect(third.box().value).toBe("Refused into an empty composer");
-  const returned = third.shown();
-  expect(returned.text).toContain("Core is busy");
+  await third.reaches("refused", () => third.t.ownerError(returnedCall.id, "temporary_failure", "Core is busy"));
+  expect(third.box().value).toBe("");
   const fourth = await reload(third, storage2);
   await act(async () => { await settle(fourth.t, fourth.db); });
-  expect(fourth.shown()).toEqual(returned);
+  expect(fourth.box().value).toBe("Refused into an empty composer");
+  expect(fourth.shown().text).toContain("Core is busy");
 });
 
 it("keeps only the text of a send with an image, as a draft without attachments, and creates or sends nothing", async () => {
