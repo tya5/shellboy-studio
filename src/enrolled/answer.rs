@@ -221,7 +221,7 @@ async fn answer<O: Owner>(
             Ok(reply)
                 if reply.operation_id == operation
                     && !reply.ok
-                    && reply.error.is_some_and(|error| {
+                    && reply.error.as_ref().is_some_and(|error| {
                         matches!(
                             error.code,
                             ErrorCode::TargetUnavailable

@@ -301,18 +301,10 @@ async fn relay_distinguishes_busy_from_unknown_after_forwarding() {
         .acquire_many(u32::try_from(state.global.available_permits()).unwrap())
         .await
         .unwrap();
-    let busy = envelope(
-        relay(
-            State(state.clone()),
-            headers.clone(),
-            Json(Answer {
-                target: request.target.clone(),
-                text: request.text.clone(),
-            }),
-        )
-        .await,
-    )
-    .await;
+    let busy_request =
+        serde_json::from_value::<Answer>(serde_json::to_value(&request).unwrap()).unwrap();
+    let busy =
+        envelope(relay(State(state.clone()), headers.clone(), Json(busy_request)).await).await;
     assert_eq!(busy, json!({"state":"not_applied", "owner":origin}));
     drop(permits);
     let exchange = tokio::spawn(relay(State(state.clone()), headers, Json(request)));
