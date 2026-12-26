@@ -200,6 +200,19 @@ directory until that instance answers, and drops it on a move. The instruction
 layers ask once on every return. The message bodies already read for Work rows
 stay over a loss; a move drops them.
 
+Large Threads (`LargeThreadReview`, Studio #670) reads its list on a kept
+`PageRun`. Its rows, sizes and selection stay over a loss and a new instance;
+another data directory starts empty, its sizes, selection and messages too. A size stays
+with its Thread ID over a restart of the same data directory; only a complete,
+unchanged list proves a row gone and drops its size, and a row beyond the pages
+read keeps it, hidden. A size authorises nothing. Retry and Refresh read the
+loaded depth again (`refreshPrefix`); a failed read leaves rows, sizes and count
+as they are. Measure, export, archive, delete, trim and Consult ask one proof at
+the press, `confirmed`: the shown cut is the current instance's and Core
+management is live. While it is false their controls keep their place and focus
+and are blocked, an open review closes, and a Measure all walk ended by a loss is
+started again only by the person.
+
 ```ts
 const ownerContext = Object.freeze({ endpoint: defaultBridgeUrl() });
 const data = new ShellboyData({ ownerContext, connect: endpoint => new WebSocketTransport({ url: endpoint }), retainedBudget });
