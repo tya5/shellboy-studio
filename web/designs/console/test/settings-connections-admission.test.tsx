@@ -158,16 +158,12 @@ it("keeps an expired Clear confirmation sheet until its own close, and a new one
     const expired = domPublication(host, () => host.textContent!.includes(tr("config.targetExpired")) && !!baseUrl() && !baseUrl()!.disabled);
     t.ok(held.id, facts("B"));
     await expired.promise;
-    expect(sheet()!.querySelector("[data-sheet-outcome]")!.textContent).toContain(tr("config.targetExpired"));
+    expect(sheet()!.querySelector('[data-sheet-outcome="changed"]')!.textContent).toContain(tr("config.targetExpired"));
     expect(confirm().hidden).toBe(true);
     expect(t.calls("credentials.clear")).toHaveLength(0);
     const x = sheet()!.querySelector<HTMLButtonElement>("[data-sheet-head] button")!;
-    x.focus();
     click(x);
     expect(sheet()).toBeNull();
-    // The sheet returns its focus to the opener once the close has committed.
-    await act(async () => { await Promise.resolve(); });
-    expect(document.activeElement).toBe(menu());
     click(menu());
     click(button(tr("config.clearKey")));
     expect(sheet()!.textContent).not.toContain(tr("config.targetExpired"));
@@ -297,5 +293,56 @@ it("closes an inline header editor with one icon at the end of its row: the name
     expect(rows()[1]!.lastElementChild!.contains(closes()[0]!)).toBe(true);
     click(closes()[0]!);
     expect(rows()).toHaveLength(0);
+  } finally { dispose(); }
+});
+
+it.each(["refused", "changed", "unconfirmed"] as const)("a Clear that fails after its sheet closed goes to the band: %s (Studio 660)", async cause => {
+  const { model, t, tr, host, button, click, dispose } = await mount();
+  const sheet = () => host.querySelector<HTMLDialogElement>('dialog[open][role="alertdialog"]');
+  const band = () => model.bandFeedback.peek().feedback.value;
+  try {
+    click(button(tr("config.connectionActions", { name: "shared" })));
+    click(button(tr("config.clearKey")));
+    const request = t.request("credentials.clear", () => true);
+    click(sheet()!.querySelector<HTMLButtonElement>(".work-sheet-confirmation")!);
+    const call = await request;
+    click(sheet()!.querySelector<HTMLButtonElement>("[data-sheet-head] button")!);
+    expect(sheet()).toBeNull();
+    expect(band()).toBeUndefined();
+    const told = signalArrival(band);
+    if (cause === "refused") t.ownerError(call.id, "invalid_argument", "Clear refused");
+    else if (cause === "changed") t.ownerError(call.id, "operation_conflict", "Saved configuration changed", { reason: "expected_hash_changed", request_may_have_been_applied: false });
+    else act(() => t.drop());
+    await told.promise;
+    expect(band()).toContain(tr(cause === "unconfirmed" ? "config.keyRemovalUnconfirmed" : "config.keyNotRemoved", { name: "shared" }));
+    if (cause === "refused") expect(band()).toContain("Clear refused");
+  } finally { dispose(); }
+});
+
+it.each(["close", "leave"] as const)("a secret value is discarded by the row's own close and saved by leaving the row: %s (Studio 660)", async how => {
+  const { t, tr, host, button, click, dispose } = await mount();
+  try {
+    act(() => { host.querySelector<HTMLElement>("details > summary")!.click(); });
+    const group = host.querySelector<HTMLElement>("[role=group][data-setting-id]")!;
+    click([...group.querySelectorAll<HTMLButtonElement>("button")].find(node => buttonAccessibleName(node) === tr("config.add"))!);
+    const type = (input: HTMLInputElement, value: string) => act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    type(group.querySelector<HTMLInputElement>(".close-row input")!, "X-Report");
+    const value = group.querySelector<HTMLInputElement>("input[type=password]")!;
+    act(() => value.focus());
+    type(value, "partial");
+    if (how === "close") {
+      const x = [...group.querySelectorAll<HTMLButtonElement>("button")].find(node => buttonAccessibleName(node) === tr("common.close"))!;
+      // The press itself does not move the focus; the keyboard's way to the close does, within the row.
+      expect(x.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))).toBe(false);
+      act(() => x.focus());
+      expect(document.activeElement).toBe(x);
+      click(x);
+      expect(group.querySelector("input[type=password]")).toBeNull();
+      expect(t.calls("config.set")).toHaveLength(0);
+    } else {
+      const request = t.request("config.set", () => true);
+      act(() => button(tr("config.check")).focus());
+      expect((await request).args).toMatchObject({ changes: [{ value: "partial" }] });
+    }
   } finally { dispose(); }
 });

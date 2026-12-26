@@ -55,7 +55,7 @@ still stops the work (nothing sent yet, an export, an app launch, an Ask). While
 result shows in it: a refusal as the sheet's `outcome`, one bad Notice directly above the footer. A failure's next action
 follows its message inside that Notice, as in every failure Notice (Notice README, #659), always in the Retry
 form; the caller names its fixed Retry key (Trim keeps プレビューを取り直す: a new preview, nothing released). It is never a footer action.
-A change that asks the person to look again (Trim's stale preview) stands in the same slot as the `wait` Notice
+A change that asks the person to look again (Trim's stale preview, a connection that changed under its sheet) stands in the same slot as the `wait` Notice
 with the same action (`kind: "changed"`). Once it closed, a success shows
 only in the changed row or list, and a failure goes to the operation's owner outside the sheet: the bottom
 band (`AppModel.bandFeedback`, claimed when the action was pressed) or the page's own existing place for
