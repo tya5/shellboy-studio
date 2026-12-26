@@ -107,7 +107,7 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
   return <WorkSheet t={t} open title={label} dismissOnOutside={false} outcome={outcome} close={{ placement: "compact-footer", focus: "initial", cancel: confirming ? { label: t("core.cancel") } : undefined }}
     onClose={opening.close} getReturnFocusTarget={() => opening.opener}
     confirmation={canStart ? { visible: true, label: t("core.start"), variant: "primary", activate: () => { if (isCurrent()) start(); } }
-      : { visible: confirming, label: t(vacuum ? "storage.sheet.shrink" : "studioStorage.delete"), variant: vacuum ? "primary" : undefined, activate: run }}>
+      : { visible: confirming, label: t(vacuum ? "storage.sheet.startShrink" : "studioStorage.delete"), variant: vacuum ? "primary" : undefined, activate: run }}>
     <SheetParts t={t} language={language} title={label} facts={outcome?.kind === "result" && !confirming ? undefined : [
       sheetFact("amount", t(vacuum ? "storage.sheet.reusable" : "storage.sheet.deletable"), sheetSize(amount)),
       ...(location ? [sheetFact("path", t("storage.sheet.path"), { kind: "path", path: location.path }), ...(!managedView ? [sheetFact("shell", t("storage.sheet.shell"), sheetText(location.shell))] : [])] : []),

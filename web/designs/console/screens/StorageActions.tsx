@@ -37,9 +37,9 @@ export function StorageScratchReview({ model, group, facts, opening, reference }
   const title = t(`storage.cleanupGroup.${group}`);
   const location = storageLocation(model);
   const rollback = group === "rollbacks";
-  const steps = rollback ? location ? [storageStep(t, "verify", t("storage.cleanupVerifyProfile")), storageStep(t, "clear", t("storage.sheet.rollbackStep"), location.command("storage clear rollbacks"))]
+  const steps = rollback ? location ? [storageStep(t, "verify", t("storage.sheet.pathStep")), storageStep(t, "clear", t("storage.sheet.rollbackStep"), location.command("storage clear rollbacks"))]
     : [storageStep(t, "no-location", t("storage.cleanupProfileMissing"))]
-    : [storageStep(t, group, t(`storage.cleanupScratch.${group}`))];
+    : [storageStep(t, group, t(`storage.sheet.scratchStep.${group}`))];
   return <WorkSheet t={t} open title={title} dismissOnOutside={false} close={{ placement: "compact-footer" }} onClose={opening.close} getReturnFocusTarget={() => opening.opener}>
     <SheetParts t={t} language={model.lang.value} title={title} facts={[
       sheetFact("items", t("storage.sheet.items"), sheetCount(facts.count)), sheetFact("total", t("storage.sheet.total"), sheetSize(facts.bytes)),
@@ -136,8 +136,8 @@ export function StorageCollectionReviewView({ port, publication, category, local
   }, [opening, session]);
   const value = receipt?.ok ? receipt.value : undefined;
   const resultFacts: PropertyRowSpec[] = value?.kind === "managed" ? [
-    sheetFact("deleted", t("storage.sheet.items"), sheetCount(value.deleted)),
-    ...(value.failures ? [sheetFact("failures", t("storage.sheet.failures"), sheetCount(value.failures))] : []),
+    sheetFact("deleted", t("storage.sheet.filesDeleted"), sheetCount(value.deleted)),
+    sheetFact("failures", t("storage.sheet.filesNotDeleted"), sheetCount(value.failures)),
     ...value.refusals.map((reason, i) => sheetFact(`refusal-${i}`, t("storage.sheet.failures"), sheetText(reason))),
     ...(value.truncated ? [sheetFact("truncated", t("storage.sheet.state"), sheetText(t("storage.reclaimTruncated")))] : []),
   ] : value?.kind === "raw" ? [sheetFact("bytes", t("storage.sheet.reclaim"), sheetSize(value.bytes)), sheetFact("nodes", t("storage.sheet.items"), sheetCount(value.nodes))] : [];
@@ -229,17 +229,17 @@ export function StorageIndexReviewView({ port, catalogue, opening, status, local
     : v?.kind !== "remove" && v?.state && (apply || stop) ? t(`storage.cleanupIndexState.${v.state}`) : undefined;
   const details = [ ...(facts?.truncated || facts && facts.spaces.length < facts.spacesTotal ? [sheetFact("partial", t("storage.sheet.state"), sheetText(t("storage.cleanupIndexPartial")))] : []), ...(state ? [sheetFact("state", t("storage.sheet.state"), sheetText(state))] : []),
     ...(v?.kind === "run" ? [sheetFact("added", t("storage.sheet.added"), sheetSize(v.addedBytes))] : []),
-    ...(v?.kind === "remove" ? [sheetFact("bytes", t("storage.sheet.total"), sheetSize(v.vectorBytes))] : []),
-    ...(v?.kind === "revert" ? [sheetFact("missing", t("storage.sheet.missing"), sheetCount(v.missingSegments)), sheetFact("requeue", t("storage.sheet.state"), sheetText(t(v.requeue ? `storage.cleanupRequeue.${v.requeue}` : "storage.cleanupRequeueUnknown")))] : []),
+    ...(v?.kind === "remove" ? [sheetFact("bytes", t("storage.sheet.indexVectors"), sheetSize(v.vectorBytes))] : []),
+    ...(v?.kind === "revert" ? [sheetFact("missing", t("storage.sheet.missing"), sheetCount(v.missingSegments)), sheetFact("requeue", t("storage.sheet.indexRequeue"), sheetText(t(v.requeue === "automatic" ? "storage.sheet.indexAutomatic" : v.requeue ? `storage.cleanupRequeue.${v.requeue}` : "storage.cleanupRequeueUnknown")))] : []),
   ];
   return <WorkSheet t={t} open title={title} dismissOnOutside={false} outcome={outcome} close={{ placement: "compact-footer", cancel: apply && !stop ? { label: t("core.cancel") } : undefined }}
     onClose={opening.close} getReturnFocusTarget={() => opening.opener}
     confirmation={{ visible: stop || apply, variant: v?.kind === "remove" && !stop ? undefined : "primary",
-      label: t(stop ? "storage.cleanupIndexCancel" : v?.kind === "remove" ? "studioStorage.delete" : v?.kind === "revert" ? "storage.cleanupIndexConfirmRevert" : "storage.cleanupIndexConfirmShrink"),
+      label: t(stop ? "storage.cleanupIndexCancel" : v?.kind === "remove" ? "studioStorage.delete" : v?.kind === "revert" ? "storage.sheet.confirmRevert" : "storage.sheet.startShrink"),
       activate: () => { if (usable) submit(port, usable.request, catalogue, stop ? "cancel" : "apply"); } }}>
     <SheetParts t={t} language={locale} title={title} choices={facts && [choice("run", t("storage.sheet.shrink"), { kind: "run" }), choice("revert", t("storage.sheet.revert"), { kind: "revert" }), ...spaces.map(space => choice(space.id, t("storage.sheet.remove", { name: space.model ?? space.id }), { kind: "remove", space: space.id }))]}
       facts={details} options={retry ? [{ family: "list", id: "preview-retry", title: t("res.cat.index"), description: failure!, target: { kind: "none" },
-        action: { label: t("convo.retryLoad"), run: () => select(retry) } }] : undefined} effect={v && t(v.kind === "run" ? "storage.cleanupShrinkEffects" : v.kind === "revert" ? "storage.cleanupRevertEffects" : "storage.cleanupIndexEffect")} />
+        action: { label: t("convo.retryLoad"), run: () => select(retry) } }] : undefined} effect={v && t(v.kind === "run" ? "storage.sheet.indexShrink" : v.kind === "revert" ? "storage.sheet.indexRevert" : "storage.sheet.indexRemove")} />
   </WorkSheet>;
 }
 

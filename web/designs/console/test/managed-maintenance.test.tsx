@@ -36,10 +36,10 @@ it.each(["en", "ja"] as const)("keeps Confirm across a storage re-read, retires 
   try {
     act(draw);
     const toggle = () => { opening = opening ? undefined : { opener, close: toggle }; draw(); };
-    const confirm = () => button(t("storage.sheet.shrink"));
+    const confirm = () => button(t("storage.sheet.startShrink"));
     act(toggle);
     const shown = confirm()!;
-    expect(host.textContent).toContain(t("storage.sheet.shrink"));
+    expect(host.textContent).toContain(t("storage.sheet.startShrink"));
 
     act(() => { shown.focus(); storage = { ...storage, loading: true }; draw(); });
     expect(confirm()).toBe(shown);
