@@ -19,7 +19,7 @@ it('shows one ordered Thread list and previews a disabled layer without a write'
   const host = document.body.appendChild(document.createElement('div'));
   const named = (label: string) => [...host.querySelectorAll('button')].find(node => node.querySelector('[data-row-title]')?.textContent === label);
   try {
-    act(() => render(<OverlayHost><InstructionList {...{ model, submit }} instance="selected" thread="t"
+    act(() => render(<OverlayHost><InstructionList {...{ model, submit }} confirmed directory={0} instance="selected" thread="t"
       rows={[global, project, { ...local, enabled: false, source: { kind: 'text', text: 'Thread rules\nUse the project style.' } }]} /></OverlayHost>, host));
     expect([...host.querySelectorAll('[data-row-title]')].map(node => node.textContent))
       .toEqual(['Global policy', 'AGENTS.md', 'Thread rules']);
@@ -47,7 +47,7 @@ it.each(['remove', 'edit'] as const)('shows the %s sheet action beside Cancel an
   const host = document.body.appendChild(document.createElement('div'));
   const button = (label: string) => [...host.ownerDocument.querySelectorAll('dialog button')].find(node => node.textContent === label) as HTMLButtonElement | undefined;
   try {
-    act(() => render(<OverlayHost><InstructionList {...{ model, submit }} instance="selected" rows={[row]} /></OverlayHost>, host));
+    act(() => render(<OverlayHost><InstructionList {...{ model, submit }} confirmed directory={0} instance="selected" rows={[row]} /></OverlayHost>, host));
     act(() => host.querySelector<HTMLButtonElement>(`button[aria-label="${t('instructions.actions', { name: 'Global policy' })}"]`)!.click());
     act(() => [...host.ownerDocument.querySelectorAll('button')].find(node => node.textContent === t(kind === 'remove' ? 'instructions.remove' : 'instructions.edit'))!.click());
     const action = button(t(kind === 'remove' ? 'instructions.remove' : 'instructions.save'));

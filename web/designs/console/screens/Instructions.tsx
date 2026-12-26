@@ -19,34 +19,32 @@ import { closedInstructionPreview, transitionInstructionPreview as advance, type
 import { recordInfo, type OwnerSource, type ScreenData } from "../../../ui-core/src/owner-connection";
 import { ACTION_PENDING, type Block, blocked, ConnectionStatus, control, LOST_CONNECTION, UNAVAILABLE } from "../system/connection-status";
 
-type Model = Pick<AppModel, 't' | 'instructionLayers' | 'connection'> & { data: OwnerSource & Pick<ScreenData, 'configChanged' | 'connectionGeneration'>;
+type Model = Pick<AppModel, 't' | 'instructionLayers' | 'connection'> & { data: OwnerSource & Pick<ScreenData, 'configChanged'>;
   ops: Pick<AppModel['ops'], 'threadContext' | 'layerFilePage'> };
 type Intent = { kind: 'add'; opener: HTMLElement } | { kind: 'edit' | 'remove' | 'preview'; row: InstructionLayer; opener: HTMLElement };
 const nameOf = (row: InstructionLayer) => (row.source.kind === 'file' ? row.source.path.split(/[\\/]/).filter(Boolean).at(-1)
   : row.source.text.split(/\r?\n/).find(line => line.trim())?.trim()) || row.id;
 
 function useInstructionRead({ model, thread, revision, focus, enabled = true, canWrite }: { model: Model; thread?: string; revision?: number; focus?: string; enabled?: boolean; canWrite?: () => boolean }) {
-  // The rows belong to the Core record: a lost connection keeps them, another instance or a record without
-  // `config.edit` drops them, and every return asks once (Studio issue 603).
+  // The layers stay over a loss, a new instance and a refused read, unconfirmed until the live instance reads them again;
+  // another data directory drops them (#678). A record without `config.edit` asks nothing.
   const record = recordInfo(model.data);
   const instance = record?.capabilities.includes('config.edit') ? record.instance_id ?? undefined : undefined;
   const lost = model.connection.value !== 'connected';
   const hint = model.data.configChanged.value;
-  const connection = model.data.connectionGeneration.value;
   const port = model.instructionLayers;
-  useLayoutEffect(() => { if (enabled) port.observe(instance ? { instance, thread, revision, hint, connection } : undefined); }, [port, instance, thread, revision, hint, connection, enabled]);
+  useLayoutEffect(() => { if (enabled) port.observe(instance ? { thread, revision, hint } : undefined); }, [port, !!instance, thread, revision, hint, enabled]);
   useLayoutEffect(() => enabled ? () => port.observe() : undefined, [port, enabled]);
-  const publication = port.publication.value;
   const props: InstructionListProps = { model, instance, thread, focus, lost,
-    rows: enabled ? port.rows(instance, thread) : undefined, write: enabled ? port.write.value : undefined,
-    error: enabled && publication && 'error' in publication ? publication.error : undefined, retry: () => port.retry(),
-    submit: change => enabled && (!canWrite || canWrite()) && !!instance && port.submit(change, instance) };
+    rows: enabled ? port.rows.value : undefined, write: enabled ? port.write.value : undefined, confirmed: port.confirmed.value, directory: port.directory.value,
+    error: enabled ? port.error.value : undefined, retry: () => port.retry(),
+    submit: change => enabled && (!canWrite || canWrite()) && port.submit(change) };
   return props;
 }
 
 export function Instructions(input: Parameters<typeof useInstructionRead>[0]) {
   const props = useInstructionRead(input);
-  return <InstructionList key={JSON.stringify([props.instance, props.thread])} {...props} />;
+  return <InstructionList key={props.thread} {...props} />;
 }
 
 export function useThreadInstructions(input: Parameters<typeof useInstructionRead>[0]) {
@@ -58,9 +56,13 @@ type InstructionListProps = {
   model: ViewModel; instance?: string; thread?: string; focus?: string; rows?: readonly InstructionLayer[];
   /** The error of the last read; only a read that failed while connected is a failure (`readFailed`). */
   error?: OpError; lost?: boolean; retry?(): void;
+  /** The live instance has confirmed the rows: nothing acts on them before (#678). */
+  confirmed: boolean;
+  /** The data directory's lifetime: another one ends the open sheet and its text. */
+  directory: number;
   write?: WriteState; submit(change: LayerWrite): boolean;
 };
-function useInstructionList({ model, instance, thread, focus, rows, error, lost = false, retry, write = { kind: 'done' }, submit: admit }: InstructionListProps) {
+function useInstructionList({ model, instance, thread, focus, rows, error, lost = false, retry, confirmed, directory, write = { kind: 'done' }, submit: admit }: InstructionListProps) {
   const t = model.t.value;
   const pending = write.kind === 'writing' || write.kind === 'awaiting';
   const failure = write.kind === 'failed' || write.kind === 'unavailable' ? write : undefined;
@@ -71,6 +73,12 @@ function useInstructionList({ model, instance, thread, focus, rows, error, lost 
   const heading = useRef<HTMLHeadingElement>(null);
   const focused = useRef<string>();
   const close = () => setIntent(undefined);
+  // An open removal ends when its proof ends; another data directory ends every sheet, its text too (#678).
+  const shownDirectory = useRef(directory);
+  useLayoutEffect(() => {
+    if (shownDirectory.current !== directory) { shownDirectory.current = directory; close(); }
+    else if (!confirmed && intent?.kind === 'remove') close();
+  }, [directory, confirmed, intent]);
   const returnFocus = () => intent?.opener.isConnected ? intent.opener : add.current;
   useLayoutEffect(() => {
     if (!focus || focus === focused.current) return;
@@ -82,11 +90,12 @@ function useInstructionList({ model, instance, thread, focus, rows, error, lost 
   }, [focus, rows]);
   const phoneOpener = useContext(PhoneSectionOpener);
   const usePaneHeading = !thread && Boolean(phoneOpener);
-  // Its own write runs, the connection is lost, or the layers cannot be read: one block for every action of the list
-  // (Studio issues 603, 624). Only the lost connection blocks the kept rows; it is named by the status bar.
+  // Its own write runs, the connection is lost, the layers cannot be read, or the live instance has not confirmed them:
+  // one block for every action of the list (Studio issues 603, 624, #678). The lost connection is named by the status
+  // bar; kept rows waiting for their read are held in place without words.
   const failed = readFailed(error);
   const block: Block | undefined = pending ? { kind: 'running', words: t(ACTION_PENDING) } : lost ? blocked(LOST_CONNECTION, t)
-    : !rows || failed ? { kind: 'reason', words: t('instructions.unavailable') } : undefined;
+    : !rows || failed ? { kind: 'reason', words: t('instructions.unavailable') } : !confirmed ? { kind: 'reading' } : undefined;
   const entry = { disabled: !!block, disabledReason: block && 'words' in block ? block.words : undefined };
   const submit = (change: LayerWrite) => {
     if (!block && !intentChanged && admit(change)) close();
@@ -131,7 +140,7 @@ export function InstructionOverlay({ model, instance, intent, close, returnFocus
   const t = model.t.value;
   return <>
     {failure !== undefined ? <Notice tone="bad">{failure}</Notice> : null}
-    {intent && instance && (intent.kind === 'preview' ? <Preview {...{ model, instance, intent, close, returnFocus }} />
+    {intent && (intent.kind === 'preview' ? instance && <Preview {...{ model, instance, intent, close, returnFocus }} />
       : intent.kind === 'remove' ? <WorkSheet t={t} open role="alertdialog" title={t('instructions.confirm', { name: nameOf(intent.row) })}
         close={{ placement: 'footer', focus: 'initial', cancel: { label: t('core.cancel') } }} onClose={close} getReturnFocusTarget={returnFocus}
         footerActions={<Button variant="stop-confirm" {...control(intentChanged ? { kind: 'reason', words: t('instructions.targetChanged') } : block, useContext(ConnectionStatus))} onClick={() => submit({ kind: 'remove', row: intent.row })}>{t('instructions.remove')}</Button>}>

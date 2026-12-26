@@ -481,7 +481,9 @@ export class AppModel {
     }));
     this.emptyPanelReads = new ThreadPanelReads(this.source);
     this.ops = options.data.operations;
-    this.instructionLayers = new InstructionLayers(this.ops, this.source.retainedBudget);
+    this.instructionLayers = new InstructionLayers(this.ops, this.source.retainedBudget, { observePageTransport: notify => this.source.observePageTransport(notify),
+      readable: () => this.source.availability.peek() === "connected" && this.source.capabilities.peek().includes(CAPABILITY_CONFIG),
+      instance: () => { const owner = this.source.owner.peek(); return owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined; } });
     this.disposers.push(() => this.instructionLayers.dispose());
     this.guideSources = new GuideSources(this.source, this.route);
     this.disposers.push(() => this.guideSources.dispose());
