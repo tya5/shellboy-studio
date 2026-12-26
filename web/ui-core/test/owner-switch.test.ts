@@ -432,3 +432,40 @@ test("a restored history entry opens an unlisted Thread directly, but never with
     expect(model.conversationHeading(saved).title).toBeUndefined();
   } finally { target.stop(); model.follow(null); }
 });
+
+
+test("the enrolled title follows the existing same-owner list cut without a title read", async () => {
+  let result: unknown = page("first"), reads = 0;
+  let deliver!: (value: unknown) => void;
+  const poll = new Promise<(value: unknown) => void>(resolve => { deliver = resolve; });
+  const model = new OwnerSwitch(new RetainedBudget(), watchBaseline(owner.endpoint, async (path, _args, signal) => {
+    if (path === "thread-list") { reads++; return result; }
+    if (path === "changes") return new Promise(resolve => {
+      if ((_args as { cursor?: string }).cursor === "baseline") deliver(resolve);
+      signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+    });
+    throw new Error(`Unexpected read: ${path}`);
+  }), new WatchClock());
+  model.follow(owner.endpoint);
+  const enrolled = model.remote.peek()!;
+  model.enableAwaiting(enrolled);
+  const { data } = model.session.peek()!;
+  expect(model.listedQuestionTitle(owner.endpoint, "first")).toBeUndefined();
+  expect(reads).toBe(0);
+  const appeared = signalArrival(() => model.listedQuestionTitle(owner.endpoint, "first"));
+  const demand = data.trackThreadList();
+  try {
+    expect(await appeared.promise).toBe("first");
+    expect(model.listedQuestionTitle("https://other.example", "first")).toBeUndefined();
+    expect(reads).toBe(1);
+    result = page("different");
+    const withdrawn = signalArrival(() => model.listedQuestionTitle(owner.endpoint, "first") === undefined ? true : undefined);
+    try {
+      const change = watchReady(owner.endpoint, "next");
+      (await poll)({ ...change, page: { ...change.page, thread_ids: ["first"] } });
+      await withdrawn.promise;
+      expect(reads).toBe(2);
+      expect(model.listedQuestionTitle(owner.endpoint, "first")).toBeUndefined();
+    } finally { withdrawn.dispose(); }
+  } finally { appeared.dispose(); demand.close(); data.retireReadOwner(); }
+});

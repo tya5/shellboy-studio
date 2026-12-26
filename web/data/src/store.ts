@@ -998,13 +998,20 @@ export class ShellboyData {
 
   /** Each cut admits its own rows: none while it is kept unconfirmed or its last read failed (Studio issue 654). */
   acceptsListedThread(thread: ThreadContext): boolean {
+    return untracked(() => this.listAdmitsThread(thread));
+  }
+
+  listedThreadTitle(id: string): string | undefined {
+    return this.listAdmitsThread(this.threadContext(id)) ? this.threadRows.value.get(id)?.title : undefined;
+  }
+
+  private listAdmitsThread(thread: ThreadContext): boolean {
     if (thread.owner !== this.ownerContext || !this.canRead()) return false;
-    const list = this.threadList.peek();
+    const list = this.threadList.value;
     if (!list.unconfirmed && !list.error && list.acceptedRows?.some(row => row.thread_id === thread.threadId)) return true;
-    if (!this.enrolledTree.peek()) return false;
-    for (const pages of this.childPages.values()) {
-      const state = pages.state.peek();
-      if (!state.unconfirmed && !state.error && state.items.includes(thread.threadId)) return true;
+    if (!this.enrolledTree.value) return false;
+    for (const { cut } of this.childCuts.value.values()) {
+      if (!cut.unconfirmed && !cut.error && cut.items.includes(thread.threadId)) return true;
     }
     return false;
   }

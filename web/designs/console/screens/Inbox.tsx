@@ -169,7 +169,7 @@ function useEnrolledQuestions(source: EnrolledInput | undefined, t: AppModel["t"
     rows: (open && !permission ? page?.items ?? [] : []).map(row => ({ id: row.message_id, title: titleOf(row.thread_id) ?? t("inbox.titleUnavailable"), question: row.excerpt,
       age: source.now === undefined ? undefined : formatAge(row.created_at, source.now), blockedBy, pick: () => answers.pick(row.message_id) })),
     more: open && !permission && page?.cursor !== undefined ? { block: mark ? "unavailable" as const : pageContinuationBlock(page), busy: page.loadingMore, run: () => answers.more() } : undefined,
-    markId, picked, detailKey: picked && JSON.stringify([endpoint, page?.header?.grant, picked.epoch, picked.thread_id, picked.message_id]),
+    clearSelection: () => answers.clearSelection(), markId, picked, detailKey: picked && JSON.stringify([endpoint, page?.header?.grant, picked.thread_id, picked.message_id]),
     title: picked && titleOf(picked.thread_id), state, reason, failure: answers.failure.value && t("inbox.answerNotAccepted"),
     readOnlyNote: ja ? `${owner} で回答してください` : `Answer this question on ${owner}.`,
     send: () => { void answers.send(); }, draft: answers.draft.value,
@@ -180,13 +180,16 @@ function useEnrolledQuestions(source: EnrolledInput | undefined, t: AppModel["t"
 export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxViewState; onIntent(action: InboxIntent): void; enrolled?: EnrolledInput | undefined; locale?: string }) {
   const { t, directory, human: pending, groups, rows, local, ages } = view;
   const peer = useEnrolledQuestions(enrolled, t, locale ?? "en");
-  const [detailOwner, setDetailOwner] = useState<string>();
-  const requestedTarget = !!view.target || !!local.targetStatus;
-  const enrolledDetail = !requestedTarget && detailOwner === peer?.endpoint ? peer?.picked : undefined;
   const failureId = useId();
   const handoffFailureId = useId();
   const visible = [...pending.items, ...groups.flatMap(group => group.items)];
-  const current = (detailOwner !== undefined && !requestedTarget) || local.current === undefined ? undefined : visible.find(item => item.id === local.current) ?? (view.target?.id === local.current ? view.target : undefined);
+  const localQuestion = visible.find(item => item.id === local.current);
+  const detail = view.target && view.target.id === local.current ? { kind: "local" as const, question: view.target }
+    : local.targetStatus ? { kind: "targetStatus" as const, status: local.targetStatus }
+    : peer?.picked ? { kind: "enrolled" as const, question: peer.picked }
+    : { kind: "local" as const, question: localQuestion };
+  const current = detail.kind === "local" ? detail.question : undefined;
+  const enrolledDetail = detail.kind === "enrolled" ? detail.question : undefined;
   const readOnly = current !== undefined && current.recipient !== "human";
   // A question's send in flight, and its wait for the next read after the reply, block its actions but never its
   // editing (Studio issue 602).
@@ -221,11 +224,11 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
     const row = p.threadId && p.recipient === "human" ? rows.get(p.threadId) : undefined;
     const title = threadTitle(p.threadId, p.sender) || t("inbox.titleUnavailable");
     const pendingCount = countFact(row?.awaiting);
-    return questionRow({ id: p.id, title, count: pendingCount, age: ages.get(p.id), question: p.question, current: p.id === current?.id, pick: () => { setDetailOwner(undefined); onIntent({ type: "pick", id: p.id }); } });
+    return questionRow({ id: p.id, title, count: pendingCount, age: ages.get(p.id), question: p.question, current: p.id === current?.id, pick: () => { peer?.clearSelection(); onIntent({ type: "pick", id: p.id }); } });
   };
   const { humanEmpty, allEmpty } = inboxEmptiness(pending.count, directory, groups);
   const showHumanSection = !humanEmpty || readFailed(pending.error);
-  const showEmpty = !peer && !current && allEmpty;
+  const showEmpty = !view.target && !localQuestion && allEmpty;
   const retryState = (busy: boolean | undefined, label: string): ControlState => !pending.connected
     ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : busy ? { kind: "running", words: label } : READY;
   const failureMessage = (subject: string, loaded?: boolean) => t(loaded ? "section.namedStale" : "section.namedFailure", { subject });
@@ -265,16 +268,16 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
             {peer.loading ? <LoadingRows rows={1} label={t("inbox.loadingQuestions")} /> : null}
             {peer.empty ? <p role="status">{t("inbox.emptyTitle")}</p> : null}
             {peer.rows.map(row => questionRow({ ...row, current: enrolledDetail?.message_id === row.id,
-              pick: () => { row.pick(); setDetailOwner(peer.endpoint); if (requestedTarget) onIntent({ type: "clearTarget" }); } }))}
+              pick: () => { row.pick(); if (view.target || local.targetStatus) onIntent({ type: "clearTarget" }); } }))}
             {peer.more && <MoreButton block={peer.more.block} more={peer.more.busy} busyReason={t("inbox.loadingQuestions")} unavailableBy={peer.markId} failureId={peer.markId} onClick={peer.more.run}>{t("inbox.more")}</MoreButton>}
           </div>}
         </ThreadGroup>}
       </div>
       <div class="qdetail">
-        {local.targetStatus ? <p role="status" class="caption muted">{t(({
+        {detail.kind === "targetStatus" ? <p role="status" class="caption muted">{t(({
           loading: "common.loading", failed: "inbox.questionsFailed", partial: "panel.partial", unavailable: "panel.requestUnavailable",
-        } as const)[local.targetStatus])}</p> : null}
-        {peer && enrolledDetail && !view.target ? <QuestionCard key={peer.detailKey} id={`enrolled-${enrolledDetail.message_id}`}
+        } as const)[detail.status])}</p> : null}
+        {peer && enrolledDetail ? <QuestionCard key={peer.detailKey} id={`enrolled-${enrolledDetail.message_id}`}
           heading={<RequestParties t={t} from={{ kind: "thread", id: enrolledDetail.thread_id, title: peer.title, destination: { route: { view: "enrolled", endpoint: peer.endpoint, threadId: enrolledDetail.thread_id }, open: peer.openConversation } }} to={{ kind: "name", name: "human" }} />}
           label={t("inbox.waitingLabel")} waitingWord={statusLabel(t, "awaiting")} question={enrolledDetail.excerpt}
           answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} readOnlyNote={enrolledDetail.text_answer ? undefined : peer.readOnlyNote}

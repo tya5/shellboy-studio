@@ -210,7 +210,6 @@ it("keeps a draft per enrolled question, blocks a waiting one with its failure, 
     // Listed by that read: free again, with no claim about delivery.
     expect([model.draft.value, model.failure.value, model.canSend.value]).toEqual(["draft q", undefined, true]);
     void model.send(); await e.settled(); e.reply("answered"); await e.settled();
-    expect(model.answered.value?.question).toBe("Question q");
     expect([model.current.value?.message_id, model.failure.value, model.canSend.value]).toEqual(["q", undefined, false]);
     e.reads.at(-1)!.resolve(e.page([e.row("r")])); await e.settled();
     expect(e.answers).toHaveLength(2);

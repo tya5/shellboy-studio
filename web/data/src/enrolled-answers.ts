@@ -85,7 +85,6 @@ export class EnrolledAnswers {
    */
   private readonly drafts = signal<ReadonlyMap<string, string>>(new Map());
   private readonly actions = signal<ReadonlyMap<string, Action>>(new Map());
-  private readonly settled = signal<{ id: string; question: string }>();
   private observing = false;
   private readonly readGeneration = signal(0);
   readonly owner = computed(() => this.endpoint());
@@ -97,8 +96,6 @@ export class EnrolledAnswers {
     return scope && cut?.loaded && cut.header && sameScope(scope, cut.header)
       ? { value: cut.items.length, exact: cut.coverage === "complete" } : undefined;
   });
-  /** The question the remote last said was answered by this Studio. */
-  readonly answered = computed(() => this.liveScope() ? this.settled.value : undefined);
   readonly current = computed(() => this.visibleQuestion(this.focus.value));
   readonly draft = computed(() => { const question = this.current.value; return question ? this.drafts.value.get(key(question)) ?? "" : ""; });
   private readonly action = computed(() => { const question = this.current.value; return question && this.actions.value.get(key(question)); });
@@ -276,7 +273,6 @@ export class EnrolledAnswers {
       this.observing = false;
       stopWatch();
       stop();
-      this.settled.value = undefined;
       this.binding.peek()?.pages.cool();
     };
   }
@@ -289,6 +285,8 @@ export class EnrolledAnswers {
     else void binding.pages.refresh();
   }
   more(): void { void this.binding.peek()?.pages.more(); }
+  clearSelection(): void { this.focus.value = undefined; }
+
   pick(messageId: string): void {
     const question = this.visibleQuestion(undefined, messageId);
     if (!question || this.focus.peek() === key(question)) return;
@@ -314,7 +312,7 @@ export class EnrolledAnswers {
     const { owner, grant, instance, data } = scope;
     const { epoch, thread_id, message_id } = question;
     const id = key(question), text = this.draft.peek();
-    batch(() => { this.settled.value = undefined; this.setAction(id, { sending: true }); });
+    this.setAction(id, { sending: true });
     const target = { grant, instance, epoch, thread_id, message_id, attempt: this.nonce() };
     const reply = object(await this.request("answer", { target, text }).catch(() => undefined));
     // The reply belongs to the owner and grant it was sent under, whichever instance the list has read since; a
@@ -329,7 +327,6 @@ export class EnrolledAnswers {
       return;
     }
     batch(() => {
-      if (qualified?.state === "ready" && value === "answered" && this.observing) this.settled.value = { id, question: question.excerpt };
       // Without a definite refusal, keep the existing wait for a read begun after the reply (#602).
       this.setAction(id, { waiting: true });
       if (value === "read_only") this.refused(value);
@@ -392,7 +389,6 @@ export class EnrolledAnswers {
   /** Another scope: drafts, sends, waits and failures go, unless only the instance under the same grant changed. */
   private retireScope(keepDrafts = false): void {
     this.scope.value = undefined;
-    this.settled.value = undefined;
     if (!keepDrafts) batch(() => { this.drafts.value = new Map(); this.actions.value = new Map(); this.focus.value = undefined; });
   }
 }
