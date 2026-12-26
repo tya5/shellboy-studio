@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { GuideSourcesSettings, guideSearchRows } from "./GuideRegistration";
 import { configSubjectState } from "../../../ui-core/src/config";
 import { SUBJECT_READY, subjectState } from "../../../ui-core/src/accepted-page";
-import { isImeKeydown, CAPABILITY_CONFIG, DEFAULT_RETAINED_BYTES, RETAINED_MIB, parseRetainedBudgetMiB, fieldOf, SETTING_WORDS, type ShownConfigKey, formatRoute, isHidden, settingsSection, SETTINGS_SECTIONS, valueAt, translator, type ConfigKey, type MessageKey, type DesignContext, type SettingsSection } from "../../../ui-core/src";
+import { isImeKeydown, CAPABILITY_CONFIG, CONFIG_FIELDS, DEFAULT_RETAINED_BYTES, RETAINED_MIB, parseRetainedBudgetMiB, fieldOf, SETTING_WORDS, type ShownConfigKey, formatRoute, isHidden, settingsSection, settingText, SETTINGS_SECTIONS, valueAt, translator, type ConfigKey, type MessageKey, type DesignContext, type SettingsSection } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
@@ -235,11 +235,11 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
           const path = key.split(".");
           const label = SETTING_WORDS[key].label;
           const actual = valueAt(facts?.file.values ?? facts?.loaded.values, path);
-          const current = typeof actual === "number" ? actual : undefined;
+          const kind = CONFIG_FIELDS[key]!.kind;
+          const text = settingText(actual, kind);
           return { family: "property", id: key, ...search(key, label),
-            value: current !== undefined ? key.endsWith("_days") ? { kind: "days", n: current } : { kind: "size", bytes: current }
-              : { kind: "scope", name: t(isHidden(actual) ? "config.hiddenValue" : facts ? "config.notSet" : "common.notReadable") },
-            editor: editable ? configTextEditor(model, path, "int", current === undefined ? "" : String(current), enter => void config.commitDraft(path, enter)) : undefined,
+            value: { kind: "scope", name: text || t(isHidden(actual) ? "config.hiddenValue" : facts && text === "" ? "config.notSet" : "common.notReadable") },
+            editor: editable && text !== undefined ? configTextEditor(model, path, kind, text, enter => void config.commitDraft(path, enter)) : undefined,
             feedback: editable ? draftConflictFeedback(model, path) ?? settingFeedbackSpec({ model, paths: [path] }) : undefined,
           };
         };

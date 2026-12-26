@@ -110,7 +110,6 @@ export type PropertyValue = NumberValue | Path | Code | Scope | { readonly kind:
   | { readonly kind: "config-transition"; readonly before: ConfigPreviewValue; readonly after: ConfigPreviewValue }
   | { readonly kind: "delivery"; readonly state: string }
   | { readonly kind: "index-content"; readonly selected: readonly string[] }
-  | { readonly kind: "days"; readonly n: number }
   | { readonly kind: "milliseconds"; readonly ms: number }
   | { readonly kind: "cron"; readonly expression: string }
   | { readonly kind: "execution-result"; readonly state?: ShellStatusKey; readonly at?: string; readonly exit?: number }
@@ -143,7 +142,7 @@ type PropertyEditorSpec = SwitchSpec | PropertyUpdate | { readonly kind: "copy";
    */
   readonly kind: "config-text";
   readonly text: string;
-  readonly numeric: boolean;
+  readonly entry: "text" | "integer" | "size";
   readonly describedBy?: string;
   readonly input: (text: string) => void;
   readonly commit: (enter: boolean) => void;

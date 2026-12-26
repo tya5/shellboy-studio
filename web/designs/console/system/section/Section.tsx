@@ -127,9 +127,11 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
   };
 }
 
-/** A text setting over its draft (Studio issue 676): typing is local, so the field is never disabled. */
-function ConfigText({ editor, label, t }: { editor: Extract<NonNullable<PropertyRowSpec["editor"]>, { kind: "config-text" }>; label: string; t: Translate }) {
-  return <Field ariaLabel={label} aria-describedby={editor.describedBy} class="mono" inputMode={editor.numeric ? "numeric" : undefined}
+/** A text setting over its draft (Studio issue 676): typing is local, so the field is never disabled. A refused text is marked and described by its row's message. */
+function ConfigText({ editor, feedback, label, t }: { feedback?: PropertyRowSpec["feedback"]; editor: Extract<NonNullable<PropertyRowSpec["editor"]>, { kind: "config-text" }>; label: string; t: Translate }) {
+  const refused = feedback?.kind === "error";
+  return <Field ariaLabel={label} aria-describedby={[editor.describedBy, refused && feedback.id].filter(Boolean).join(" ") || undefined} aria-invalid={refused || undefined}
+    class="mono" inputMode={editor.entry === "integer" ? "numeric" : editor.entry === "size" ? "text" : undefined} enterKeyHint={editor.entry === "size" ? "done" : undefined}
     placeholder={t("config.notSet")} value={editor.text}
     onInput={event => editor.input(event.currentTarget.value)}
     onKeyDown={event => {
@@ -148,7 +150,7 @@ function shared(own: Control, by: string | undefined): Control {
   return by === undefined || own.state.kind === "running" ? own : { state: { kind: "unavailable", by } };
 }
 
-function PropertyEditor({ editor, label, value, t, blockedBy }: { blockedBy?: string; label: string; value: ComponentChildren; editor: NonNullable<PropertyRowSpec["editor"]>; t: Translate }) {
+function PropertyEditor({ editor, feedback, label, value, t, blockedBy }: { feedback?: PropertyRowSpec["feedback"]; blockedBy?: string; label: string; value: ComponentChildren; editor: NonNullable<PropertyRowSpec["editor"]>; t: Translate }) {
   const connectionStatus = useContext(ConnectionStatus);
   if (editor.kind === "copy") return <>{value}<CopyButton text={editor.text} label={editor.label} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></>;
   if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} browse={editor.browse} t={t} label={editor.chooserLabel} control={shared(editor.control, blockedBy)} readChoice={editor.readChoice} onSave={editor.change} />;
@@ -158,7 +160,7 @@ function PropertyEditor({ editor, label, value, t, blockedBy }: { blockedBy?: st
       labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }}
       state={shared(editor.control, blockedBy).state} onSelect={editor.change} onCommit={editor.change} />;
   }
-  if (editor.kind === "config-text") return <ConfigText editor={editor} label={label} t={t} />;
+  if (editor.kind === "config-text") return <ConfigText editor={editor} feedback={feedback} label={label} t={t} />;
   if (editor.kind === "config-choice") {
     const own = shared(editor.control, blockedBy);
     return <ButtonGroup label={label}>
@@ -347,7 +349,7 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
       {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock, connectionStatus)} sectionFamily="list" />)}
       {values?.map(row => row.family === "list" ? null : <dl key={row.id} class="section-value-row" data-row-family={row.family} data-value-text={row.value.kind === "reported-model" || undefined} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>
-        <dt>{row.family === "property" && row.compositionKey ? <CompositionKey part={row.compositionKey} label={row.label} /> : row.label}</dt><dd data-tone={row.value.kind === "agent-reply" && row.value.outcome !== "received" ? "bad" : undefined}>{row.family === "property" && row.editor ? <PropertyEditor blockedBy={row.sharedBlocker?.edit ? rowBlocker(row) : undefined} editor={row.editor} label={row.label} value={formatProperty(row.value, t, language, clock)} t={t} /> : formatProperty(row.value, t, language, clock)}</dd>
+        <dt>{row.family === "property" && row.compositionKey ? <CompositionKey part={row.compositionKey} label={row.label} /> : row.label}</dt><dd data-tone={row.value.kind === "agent-reply" && row.value.outcome !== "received" ? "bad" : undefined}>{row.family === "property" && row.editor ? <PropertyEditor blockedBy={row.sharedBlocker?.edit ? rowBlocker(row) : undefined} editor={row.editor} feedback={row.feedback} label={row.label} value={formatProperty(row.value, t, language, clock)} t={t} /> : formatProperty(row.value, t, language, clock)}</dd>
         {valueNote(row.value, t) && <dd class="section-value-note">{valueNote(row.value, t)}</dd>}
         {/* A message has its own row right under its setting, before the help; the field and label never move (Studio issue 676). */}
         {row.family === "property" && row.feedback && <dd id={row.feedback.id} role={row.feedback.kind === "error" ? "alert" : "status"}>{row.feedback.message}{row.feedback.undo && <Button {...shared(row.feedback.undo.control, row.sharedBlocker?.undo ? rowBlocker(row) : undefined)} variant="ghost" onClick={row.feedback.undo.run}>{t("config.undo")}</Button>}</dd>}

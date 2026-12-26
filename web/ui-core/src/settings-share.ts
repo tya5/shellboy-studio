@@ -20,7 +20,7 @@ const validName = (value: string) => /^[A-Za-z0-9_-]{1,64}$/.test(value) && !isH
 const valid = (key: string, value: unknown, spec: { kind: string; options?: readonly string[] }): boolean => {
   if (isHidden(value)) return false;
   if (spec.kind === "bool") return typeof value === "boolean";
-  if (spec.kind === "int") return Number.isSafeInteger(value);
+  if (spec.kind === "int" || spec.kind === "bytes") return Number.isSafeInteger(value);
   if (spec.kind === "float") return typeof value === "number" && Number.isFinite(value);
   if (spec.kind === "kinds") return Array.isArray(value) && value.every(v => typeof v === "string");
   if (typeof value !== "string" || (spec.options && !spec.options.includes(value))) return false;

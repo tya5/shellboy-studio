@@ -4,6 +4,7 @@
 import { batch, computed, signal, type Signal } from "@preact/signals-core";
 import type { OpError, Operations, AgentCheckFacts, AgentReplyResult, DispatchHooks, PageTransport, TestFacts } from "../../data/src";
 import type { Cancel } from "../../data/src/operations";
+import { exactSize, parseSize, type SizeError } from "./byte-size";
 import { followTransport, initialLifecycle, readActivity, ReadLifecycle, type Lifecycle, type ReadResult, type Request } from "../../data/src/read-lifecycle";
 import { readFailed, subjectState, type SubjectState } from "./accepted-page";
 import type { ConfigKey } from "./resources";
@@ -12,7 +13,7 @@ import type { MessageKey } from "./i18n";
 export const CAPABILITY_CONFIG = "config.edit";
 const PLACEHOLDER = "[redacted";
 
-export type ConfigKind = "text" | "int" | "float" | "bool" | "choice" | "name" | "kinds";
+export type ConfigKind = "text" | "int" | "bytes" | "float" | "bool" | "choice" | "name" | "kinds";
 
 export interface ConfigFieldSpec {
   kind: ConfigKind;
@@ -31,25 +32,25 @@ export const CONFIG_FIELDS: Partial<Record<ConfigKey, ConfigFieldSpec>> = {
   "embedding.model": { kind: "text" },
   "indexing.auto_history": { kind: "bool" },
   "indexing.auto_kinds": { kind: "kinds" },
-  "limits.disk_free_min_bytes": { kind: "int" },
-  "limits.attachment_file_bytes": { kind: "int" },
-  "limits.attachment_request_bytes": { kind: "int" },
-  "limits.shell_raw_bytes": { kind: "int" },
-  "limits.tool_excerpt_bytes": { kind: "int" },
-  "limits.shell_stdin_bytes": { kind: "int" },
-  "limits.draft_bytes": { kind: "int" },
+  "limits.disk_free_min_bytes": { kind: "bytes" },
+  "limits.attachment_file_bytes": { kind: "bytes" },
+  "limits.attachment_request_bytes": { kind: "bytes" },
+  "limits.shell_raw_bytes": { kind: "bytes" },
+  "limits.tool_excerpt_bytes": { kind: "bytes" },
+  "limits.shell_stdin_bytes": { kind: "bytes" },
+  "limits.draft_bytes": { kind: "bytes" },
   "embedding.batch_max_inputs": { kind: "int" },
   "embedding.batch_max_chars": { kind: "int" },
   "indexing.split_chars": { kind: "int" },
   "indexing.concurrency": { kind: "int" },
   "shell.kind": { kind: "choice", options: ["bash", "powershell"] },
   "shell.executable": { kind: "text" },
-  "limits.data_warning_bytes": { kind: "int" },
-  "limits.data_max_bytes": { kind: "int" },
+  "limits.data_warning_bytes": { kind: "bytes" },
+  "limits.data_max_bytes": { kind: "bytes" },
   "retention.tool_raw_days": { kind: "int" },
-  "retention.tool_raw_bytes": { kind: "int" },
+  "retention.tool_raw_bytes": { kind: "bytes" },
   "retention.clipboard_days": { kind: "int" },
-  "retention.clipboard_bytes": { kind: "int" },
+  "retention.clipboard_bytes": { kind: "bytes" },
 };
 
 /** The rows of one connection. Each key also names its label under `config.conn.`. */
@@ -210,14 +211,29 @@ type ConfigWriteOutcome = { kind: "admitted"; hash: string } | { kind: "refused"
 type ConfigWrite = { field: string; value?: unknown };
 const configWrite = (field: string, value: unknown): ConfigWrite => value === undefined ? { field } : { field, value };
 
-function settingValue(raw: string, kind: ConfigKind | "secret" | "secret-json"): { ok: true; value: unknown } | { ok: false; error: "placeholder" | "number" | "json" } {
+/** Why Studio does not send a typed value. A refusal from Core has Core's own words instead. */
+export type SettingError = "placeholder" | "number" | "json" | SizeError;
+
+/** A saved value as its field writes it; undefined when it cannot be written exactly, so it is no text to edit or to save. */
+export function settingText(value: unknown, kind: ConfigKind): string | undefined {
+  if (value === undefined || value === null) return "";
+  if (kind === "bytes") return typeof value === "number" ? exactSize(value) : undefined;
+  if (kind === "int" && !Number.isSafeInteger(value)) return undefined;
+  return showConfigValue(value);
+}
+
+function settingValue(raw: string, kind: ConfigKind | "secret" | "secret-json"): { ok: true; value: unknown } | { ok: false; error: SettingError } {
   const sensitive = kind === "secret" || kind === "secret-json";
   let value: unknown = raw;
-  let error: "placeholder" | "number" | "json" | undefined;
+  let error: SettingError | undefined;
   if (raw.includes(PLACEHOLDER)) error = "placeholder";
   else if (kind === "int" || kind === "float") {
     value = !raw.trim() ? undefined : kind === "int" ? parseInt10(raw.trim()) : Number(raw);
     if (raw.trim() && (typeof value !== "number" || !Number.isFinite(value))) error = "number";
+  } else if (kind === "bytes") {
+    const size = raw.trim() ? parseSize(raw) : { ok: true as const, value: undefined };
+    if (!size.ok) return size;
+    value = size.value;
   } else if (kind === "bool") value = raw === "true";
   else if (kind === "kinds") value = raw ? raw.split(",").filter(Boolean) : [];
   else if (kind === "secret-json") {
@@ -244,7 +260,7 @@ export type ConnectionReceipt = Readonly<{
   intent: ConnectionIntent;
   state: "queued" | "sent" | "notSent" | "expired" | "rejected" | "unconfirmed" | "confirmed";
   error?: OpError;
-  validation?: "placeholder" | "number" | "json";
+  validation?: SettingError;
   check?: TestFacts;
   agentCheck?: AgentCheckFacts;
   agentReply?: AgentReplyResult;
@@ -384,6 +400,7 @@ export class ConfigEditor {
       } else if (attempt && !attempt.ended && this.writing.peek()) after.set(field, draft);
       else if (!shows(draft.text)) after.set(field, attempt && !attempt.ended ? { ...draft, attempt: { ...attempt, ended: true } } : draft);
     }
+    for (const field of before.keys()) if (!after.has(field)) this.clearFieldError(field);
     if (after.size !== before.size || [...after].some(([field, draft]) => before.get(field) !== draft)) this.drafts.value = after;
   }
 
@@ -392,12 +409,18 @@ export class ConfigEditor {
     return this.drafts.value.get(fieldOf(path));
   }
 
+  /** A refusal is about the text it refused: it goes when that text is changed, discarded or saved after all (#669). */
+  private clearFieldError(field: string): void {
+    if (this.fieldError.peek()?.field === field) this.fieldError.value = undefined;
+  }
+
   /** Typing is local: it is never refused, whatever the connection (#676). Typing the saved text back ends the draft. */
   inputDraft(path: readonly string[], kind: ConfigKind, text: string, savedText: string): void {
     const field = fieldOf(path);
     const drafts = new Map(this.drafts.peek());
     const prior = drafts.get(field);
     const facts = this.read.peek().value;
+    this.clearFieldError(field);
     if (text === savedText && !prior?.conflict && !(prior?.attempt && !prior.attempt.ended)) drafts.delete(field);
     else drafts.set(field, prior ? { ...prior, text } : { path: [...path], kind, text, base: facts && { value: valueAt(facts.file.values, path) } });
     this.drafts.value = drafts;
@@ -406,6 +429,7 @@ export class ConfigEditor {
   discardDraft(path: readonly string[]): void {
     const field = fieldOf(path);
     if (!this.drafts.peek().has(field)) return;
+    this.clearFieldError(field);
     const drafts = new Map(this.drafts.peek());
     drafts.delete(field);
     this.drafts.value = drafts;

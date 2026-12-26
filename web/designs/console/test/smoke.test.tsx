@@ -2294,7 +2294,7 @@ describe("Settings controls previously colocated with Threads", () => {
     const section = [...el.querySelectorAll<HTMLElement>("[data-section]")].find(node => node.getAttribute("aria-label") === model.t.value("set.store.file"))!;
     expectSectionAnatomy(section.parentElement!, 1);
     const input = [...section.querySelectorAll<HTMLInputElement>("input")].find(node => node.getAttribute("aria-label") === model.t.value("set.store.warnBytes"))!;
-    expect(input.value).toBe("1024");
+    expect([input.value, input.inputMode, input.getAttribute("enterkeyhint")]).toEqual(["1 KiB", "text", "done"]);
     await act(async () => {
       input.value = "2048";
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -2305,7 +2305,52 @@ describe("Settings controls previously colocated with Threads", () => {
     // The typed text stays while the save is unconfirmed, and its draft ends when the reread shows it saved (#676).
     expect([input.value, model.config.draft(["limits", "data_warning_bytes"])?.text]).toEqual(["2048", "2048"]);
     await act(async () => { t.push({ t: "changed", thread_ids: [], list: false, config_changed: true }); await settle(t, db); });
-    expect([input.value, model.config.draft(["limits", "data_warning_bytes"])]).toEqual(["2048", undefined]);
+    expect([input.value, model.config.draft(["limits", "data_warning_bytes"])]).toEqual(["2 KiB", undefined]);
+  });
+
+  it("refuses a wrong size under its field, sends nothing, and ends the refusal with its text (Studio issue 669)", async () => {
+    let limits: Record<string, unknown> = { data_warning_bytes: 1024 ** 3, data_max_bytes: 2 ** 60 };
+    let hash = "before";
+    const { model, t, db } = await fixtureModel({ route: "settings", section: "storage", capabilities: ["config.edit"], configure(db) {
+      const answer = db.answer.bind(db);
+      db.answer = call => {
+        const file = { present: true, valid: true, content_hash: hash, values: { limits, retention: { tool_raw_days: 7 } } };
+        return call.command === "config.get" ? { ok: true, result: { file, loaded: file } } : answer(call);
+      };
+    } });
+    const el = draw(model);
+    await act(async () => { await settle(t, db); });
+    const row = (id: string) => el.querySelector<HTMLElement>(`[data-setting-id="${id}"]`)!;
+    const input = row("limits.data_warning_bytes").querySelector("input")!;
+    const type = async (value: string, enter: boolean) => act(async () => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      if (enter) input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await settle(t, db);
+    });
+    const message = () => row("limits.data_warning_bytes").querySelector("[role=alert], [role=status]")?.textContent ?? "";
+    const refused = () => [input.value, input.getAttribute("aria-invalid"), document.getElementById(input.getAttribute("aria-describedby") ?? "")?.textContent];
+    for (const [text, words] of [["512 MB", "Enter a size like 512 MiB."], ["0.1 KiB", "This size is not a whole number of bytes."], ["9000000 GiB", "This size is too large."]] as const) {
+      await type(text, true);
+      expect(refused()).toEqual([text, "true", words]);
+      await type(`${text} `, false);
+      expect([input.getAttribute("aria-invalid"), message()]).toEqual([null, ""]);
+    }
+    // The saved size in another spelling is no change: the field goes back to its one spelling.
+    await type("1024 MiB", true);
+    expect([input.value, message(), model.config.draft(["limits", "data_warning_bytes"])]).toEqual(["1 GiB", "", undefined]);
+    // A change elsewhere is named in the same exact spelling as the field.
+    await type("1.5 GiB", false);
+    limits = { ...limits, data_warning_bytes: 1024 ** 3 + 1 }; hash = "elsewhere";
+    await act(async () => { t.push({ t: "changed", thread_ids: [], list: false, config_changed: true }); await settle(t, db); });
+    await type("1.5 GiB", true);
+    expect([input.value, message()]).toEqual(["1.5 GiB", "Changed elsewhere to 1073741825 B."]);
+    expect(t.calls("config.set")).toHaveLength(0);
+    // A size Studio cannot hold exactly is neither shown as another number nor offered for editing.
+    expect(text(row("limits.data_max_bytes"))).toBe(`Logical maximum${model.t.value("common.notReadable")}`);
+    expect(row("limits.data_max_bytes").querySelector("input")).toBeNull();
+    const days = row("retention.tool_raw_days").querySelector("input")!;
+    expect([text(row("retention.tool_raw_days")), days.value, days.inputMode]).toEqual(["Raw output days", "7", "numeric"]);
   });
 
   it("Settings saves a connection/model choice atomically, rereads, and undoes both fields", async () => {

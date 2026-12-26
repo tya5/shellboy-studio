@@ -63,7 +63,6 @@ export function formatProperty(value: PropertyValue | ReportedModel, t: Translat
     case "time": return formatDateTime(value.iso, language);
     case "delivery": return deliveryStateLabel(t, value.state);
     case "index-content": return value.selected.map(kind => { const id = INDEX_CONTENT.find(value => value === kind); return id ? t(`set.kind.${id}`) : kind; }).join(", ");
-    case "days": return formatNumber(value.n, language);
     case "milliseconds": return t("contextCommands.timeoutMs", { ms: value.ms });
     case "duration": return formatDuration(value.ms);
     case "elapsed": { const start = parseTime(value.startedAt); return clock && start !== undefined ? <Elapsed clock={clock} started={start} /> : null; }

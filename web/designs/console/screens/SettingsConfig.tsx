@@ -3,7 +3,7 @@ import { AgentCommandEditor, AgentConnectionCheck, agentLaunchExplanation, type 
 import type { ComponentChildren } from "preact";
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { SUBJECT_READY, subjectState } from "../../../ui-core/src/accepted-page";
-import { isImeKeydown, CAPABILITY_CONFIG, formatRoute, CONNECTION_FIELDS, CONNECTION_SECRETS, connectionWords, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConfigKind, type ConnectionAdmission, type ConnectionIntent, type ConnectionReceipt, type SettledReceipt, type MessageKey } from "../../../ui-core/src";
+import { isImeKeydown, CAPABILITY_CONFIG, formatRoute, CONNECTION_FIELDS, CONNECTION_SECRETS, connectionWords, fieldOf, isHidden, isHiddenName, settingText, showConfigValue, valueAt, type SettingError, type AppModel, type ConfigFacts, type ConfigKind, type ConnectionAdmission, type ConnectionIntent, type ConnectionReceipt, type SettledReceipt, type MessageKey } from "../../../ui-core/src";
 import { Button, IconButton } from "../system/components/Button";
 import { Section } from "../system/section/Section";
 import { Field } from "../system/components/Field";
@@ -48,6 +48,11 @@ export function configRowValue(t: T, facts: ConfigFacts, path: readonly string[]
   return showConfigValue(v);
 }
 
+const SETTING_ERRORS: Record<SettingError, MessageKey> = {
+  number: "config.badNumber", json: "config.badJson", placeholder: "config.badPlaceholder",
+  size: "config.badSize", "size-fraction": "config.badSizeFraction", "size-large": "config.badSizeLarge",
+};
+
 /** What the running owner has, when the file says something else. */
 export function settingFeedbackSpec({ model, paths }: { model: AppModel; paths: readonly (readonly string[])[] }): PropertyRowSpec["feedback"] {
   const t = model.t.value;
@@ -58,10 +63,10 @@ export function settingFeedbackSpec({ model, paths }: { model: AppModel; paths: 
   const error = config.fieldError.value?.field === field ? config.fieldError.value.reason : undefined;
   const differs = facts?.differing?.some((name) => paths.some((path) => fieldOf(path) === name));
   const restart = saved?.restartRequired ?? (differs === true ? true : undefined);
-  const errorText = error === "number" ? t("config.badNumber") : error === "json" ? t("config.badJson") : error === "placeholder" ? t("config.badPlaceholder") : error;
+  const errorText = error !== undefined && Object.hasOwn(SETTING_ERRORS, error) ? t(SETTING_ERRORS[error as SettingError]) : error;
   // While the save runs the row's controls are running; no wait line comes and goes under it (Studio issue 629).
   const text = errorText ?? (config.changedElsewhere.value === field ? t("config.changedElsewhere") : restart === undefined ? null : t(restart ? "config.restartOwner" : "config.applyNow"));
-  return text === null ? undefined : { kind: errorText ? "error" : "status", message: text,
+  return text === null ? undefined : { id: `${field}-feedback`, kind: errorText ? "error" : "status", message: text,
     undo: saved?.undo.length && !errorText ? { run: () => void config.undoLast(), control: admissionControl(t, config.admission.value) } : undefined };
 }
 
@@ -72,23 +77,23 @@ export function settingFeedbackSpec({ model, paths }: { model: AppModel; paths: 
 export function configTextEditor(model: AppModel, path: readonly string[], kind: ConfigKind, saved: string, commit: (enter: boolean) => void, describedBy?: string): NonNullable<PropertyRowSpec["editor"]> {
   const config = model.config;
   const draft = config.draft(path);
-  return { kind: "config-text", text: draft ? draft.text : saved, numeric: kind === "int", describedBy,
+  return { kind: "config-text", text: draft ? draft.text : saved, entry: kind === "bytes" ? "size" : kind === "int" ? "integer" : "text", describedBy,
     input: text => config.inputDraft(path, kind, text, saved), commit, discard: () => config.discardDraft(path) };
 }
 
 /** The saved value that differed when the person pressed Enter; it stands under the row until the next Enter saves. */
 export function draftConflictFeedback(model: AppModel, path: readonly string[]): PropertyRowSpec["feedback"] {
-  const conflict = model.config.draft(path)?.conflict;
+  const draft = model.config.draft(path), conflict = draft?.conflict;
   if (!conflict) return undefined;
   const t = model.t.value, saved = conflict.value;
   return { kind: "status", message: saved === undefined || saved === null ? t("config.unsetElsewhere")
-    : t("config.changedElsewhereTo", { value: isHidden(saved) ? t("config.hiddenValue") : showConfigValue(saved) }) };
+    : t("config.changedElsewhereTo", { value: isHidden(saved) ? t("config.hiddenValue") : settingText(saved, draft.kind) ?? t("common.notReadable") }) };
 }
 
 /** A settled receipt's words. A settling receipt has none: its controls are `running` (Studio issue 629). */
 export function receiptLabel(model: AppModel, { outcome, receipt }: SettledReceipt): string {
   const t = model.t.value;
-  if (receipt.validation) return t(receipt.validation === "json" ? "config.badJson" : receipt.validation === "number" ? "config.badNumber" : "config.badPlaceholder");
+  if (receipt.validation) return t(SETTING_ERRORS[receipt.validation]);
   switch (outcome) {
     case "expired": return t("config.targetExpired");
     case "written": return t("config.writtenNotVerified");
