@@ -9,6 +9,7 @@ import type { ConnectionState, LauncherState, Outcome, OwnerView, WorkItem } fro
 import { type AppModel, translator } from "../../../ui-core/src";
 import { readConfigFacts } from "../../../ui-core/src/config";
 import { ModelPicker } from "../../../ui-core/src/model-picker";
+import { LoginStartup } from "../screens/LoginStartup";
 import { CoreSettings, coreState } from "../screens/CoreSettings";
 import { AppQuit } from "../screens/AppConnection";
 import { ConnectionStatus, READY, running } from "../system/connection-status";
@@ -189,7 +190,7 @@ it("retires held and published catalog rows on replacement even with the same co
 }));
 
 const work: WorkItem[] = [{ kind: "run", id: "run-1", thread_id: "a", thread_title: "Live work", state: "live" }];
-const coreFacts: CoreSettingsFacts = { owner: scopeOf(catalogOwner), instance: "core", managed: true, starting: false, desktop: true, canStart: false, canStop: true,
+const coreFacts: CoreSettingsFacts = { owner: scopeOf(catalogOwner), instance: "core", managed: true, starting: false, canStart: false, canStop: true,
   shown: { instance_id: "core", managed: { ready_at_ms: null, restarted_after: null } }, work: { instance: "core", rows: work, complete: true }, proof: true, failed: false };
 const stopped: LauncherState = { phase: "stopped", instance_id: null, ready_at_ms: null, automatic_restart_available: true, restarted_after: null, failure: null };
 const tuiRefusal: Outcome<true> = { ok: false, error: { kind: "owner", code: "invalid_state", message: "shutdown is only available for serve owners" } };
@@ -270,12 +271,16 @@ it("starts and stops startup with the exact launcher commands and quits only thr
   owner.value = { state: "unreachable" };
   const quit = vi.fn();
   draw(<AppQuit.Provider value={{ quit, view: { quitting: false } }}><CoreSettings model={model} /></AppQuit.Provider>);
+  expect(host.querySelector(`[data-section-slot="actions"] .btn-primary`)?.textContent).toBe(t("core.start"));
+  expect(host.textContent).not.toContain(t("launcher.exit"));
   click(button(host, t("core.start")));
   expect(launcherAction.mock.calls).toEqual([["start"]]);
   act(() => { lifecycle.value = { ...stopped, phase: "starting" }; stage.value = "database_migration"; });
   expect(host.textContent).toContain("database_migration");
   click(button(host, t("core.stop")));
   expect(launcherAction.mock.calls).toEqual([["start"], ["stop", undefined]]);
+  draw(<AppQuit.Provider value={{ quit, view: { quitting: false } }}><LoginStartup t={t} desktop linkOpen /></AppQuit.Provider>);
+  expect(host.querySelector(`[data-section-slot="actions"]`)?.textContent).toBe(t("launcher.exit"));
   click(button(host, t("launcher.exit")));
   click(button(sheet(host), t("core.cancel")));
   expect(launcherAction.mock.calls).toEqual([["start"], ["stop", undefined]]);
@@ -291,9 +296,8 @@ it("starts and stops startup with the exact launcher commands and quits only thr
 }));
 
 it("shows the shared Quit state on Settings: disabled while quitting, then the bridge's refusal with Quit available again", () => mount((host, draw) => {
-  const { model } = coreInput({ ...stopped, phase: "running", instance_id: "core" });
   const quit = vi.fn();
-  const show = (view: QuitView) => draw(<AppQuit.Provider value={{ quit, view }}><CoreSettings model={model} /></AppQuit.Provider>);
+  const show = (view: QuitView) => draw(<AppQuit.Provider value={{ quit, view }}><LoginStartup t={t} desktop linkOpen /></AppQuit.Provider>);
   show({ quitting: true });
   expect(button(host, t("launcher.exit")).disabled).toBe(true);
   show({ quitting: false, problem: { reason: "Quitting Studio requires the desktop launcher" } });
@@ -304,16 +308,15 @@ it("shows the shared Quit state on Settings: disabled while quitting, then the b
 }));
 
 it("keeps Quit in place over a closed link, blocked by the status bar, and quits again once the link is open (Studio issue 603)", () => mount((host, draw) => {
-  const { model, connection } = coreInput({ ...stopped, phase: "running", instance_id: "core" });
   const quit = vi.fn();
-  connection.value = "closed";
-  draw(<ConnectionStatus.Provider value="connection-status"><AppQuit.Provider value={{ quit, view: { quitting: false } }}><CoreSettings model={model} /></AppQuit.Provider></ConnectionStatus.Provider>);
+  const show = (linkOpen: boolean) => draw(<ConnectionStatus.Provider value="connection-status"><AppQuit.Provider value={{ quit, view: { quitting: false } }}><LoginStartup t={t} desktop linkOpen={linkOpen} /></AppQuit.Provider></ConnectionStatus.Provider>);
+  show(false);
   const exit = () => button(host, t("launcher.exit"));
   expect([exit().disabled, exit().getAttribute("aria-disabled"), exit().getAttribute("aria-describedby")?.split(" ")])
     .toEqual([false, "true", expect.arrayContaining(["connection-status"])]);
   click(exit());
   expect(sheet(host)).toBeNull();
-  act(() => { connection.value = "open"; });
+  show(true);
   expect(exit().getAttribute("aria-disabled")).toBeNull();
   click(exit());
   click(button(sheet(host), t("launcher.exit")));

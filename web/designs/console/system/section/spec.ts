@@ -217,11 +217,11 @@ export type FormViewSpec = { readonly kind: "form"; readonly field: { label: str
   readonly action: { label: string } & Control; readonly submit: () => void; readonly refusal?: string };
 
 /**
- * One row of Text actions at the card's inline end, on the whole card's subject (Studio issue 671): at most three, never a row's
+ * One row of subject actions at the card's inline end, on the whole card's subject (Studio issue 671): at most three, never a row's
  * action. Each place keeps its action from start to end; an action that replaces another (Stop for Measure all) takes its place.
  * A blocked action names its reason itself (tooltip and description); the card has no line for it, so nothing moves.
  */
-export type CardAction = Blockable & { readonly label: string; readonly run: (opener: HTMLButtonElement) => void; readonly buttonRef?: Ref<HTMLButtonElement> };
+export type CardAction = Blockable & { readonly label: string; readonly variant?: "primary" | "warn"; readonly icon?: IconRole; readonly run: (opener: HTMLButtonElement) => void; readonly buttonRef?: Ref<HTMLButtonElement> };
 export type CardActions = { readonly items: readonly [CardAction] | readonly [CardAction, CardAction] | readonly [CardAction, CardAction, CardAction] };
 
 export type ViewSpec =
@@ -231,6 +231,7 @@ export type ViewSpec =
   | { readonly kind: "compaction-table"; readonly events: readonly CompactionEvent[]; readonly weights: Weights; readonly dateKey: ReadonlySignal<string> }
   | ({ readonly kind: "data-table" } & TableShape<IndexCell>)
   | ({ readonly kind: "analytics-table" } & TableShape<AnalyticsCell>)
+  | { readonly kind: "copyable-command"; readonly command: string }
   | { readonly kind: "log"; readonly text: string }
   /** An owner diagnostic (code, message, next action, operation ID), then plain paragraphs. */
   | { readonly kind: "diagnostic"; readonly code?: string; readonly message?: string; readonly hint?: string; readonly operationId?: string; readonly notes: readonly string[] }

@@ -9,18 +9,18 @@ const workStamp = (snapshot: Snapshot) => JSON.stringify([snapshot.instance, sna
 type Command = { action: "start" } | { action: "restart" | "stop"; instance?: string } | { action: "shutdown"; instance: string };
 type Request = { id: number; command: Command; owner: OwnerScope };
 export type CoreSettingsState = {
-  sequence: number; confirmExit?: boolean; restartStamp?: string; request?: Request; shutdown?: Request;
+  sequence: number; restartStamp?: string; request?: Request; shutdown?: Request;
   feedback?: { message: string; instance: string } | { key: "core.notSent" };
   refusal?: { instance: string; message: string };
 };
 export type CoreSettingsFacts = {
-  owner: OwnerScope; instance?: string; managed: boolean; starting: boolean; desktop: boolean; canStart: boolean; canStop: boolean;
+  owner: OwnerScope; instance?: string; managed: boolean; starting: boolean; canStart: boolean; canStop: boolean;
   /** The Core the page shows: the connected one, or the one kept over a lost connection (Studio issue 674). */
   shown?: RunningCore;
   /** The work list shown, whether it is the connected instance's own answer in this connection, and whether its read failed. */
   work?: Snapshot; proof: boolean; failed: boolean;
 };
-export type CoreSettingsIntent = { type: "start" | "stop" | "restart" | "confirmRestart" | "cancelRestart" | "askExit" | "cancelExit" | "exit" };
+export type CoreSettingsIntent = { type: "start" | "stop" | "restart" | "confirmRestart" | "cancelRestart" };
 export type CoreSettingsEvent = CoreSettingsIntent | { type: "sent"; request: Request; sent: boolean }
   | { type: "shutdownResult"; request: Request; result: Outcome<true> };
 
@@ -52,10 +52,6 @@ export function transitionCoreSettings(previous: CoreSettingsState, facts: CoreS
       ? issue({ action: "restart", instance: facts.instance }, { feedback: undefined }) : { ...state, restartStamp: workStamp(facts.work) } : state;
     case "confirmRestart": return state.restartStamp && !confirmationBlock ? issue({ action: "restart", instance: facts.instance }, { restartStamp: undefined, feedback: undefined }) : state;
     case "cancelRestart": return { ...state, restartStamp: undefined };
-    case "askExit": return facts.desktop ? { ...state, confirmExit: true } : state;
-    case "cancelExit": return { ...state, confirmExit: false };
-    // Quit itself runs through the App's shared Quit state (#528); this only closes the confirmation.
-    case "exit": return facts.desktop && state.confirmExit ? { ...state, confirmExit: false } : state;
     case "sent": {
       if (state.request?.id !== event.request.id) return state;
       return { ...state, request: undefined, feedback: event.sent ? state.feedback : { key: "core.notSent" } };
