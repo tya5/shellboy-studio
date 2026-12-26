@@ -25,7 +25,11 @@ try {
   await build({ configFile: false, oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } }, build: fixture, logLevel: 'error' });
   server = await preview({ configFile: false, build: fixture, preview: { host: '127.0.0.1', port: 0 } });
   let onLoad;
-  browser = launchChrome(chrome, join(work, 'profile'), event => { if (event.method === 'Page.loadEventFired') onLoad?.(); }, AbortSignal.timeout(90000));
+  // The fine views stand for a mouse, the coarse ones for touch (their emulation answers hover:none, pointer:coarse). A runner
+  // without a pointing device (headless Linux CI) otherwise answers hover:none and the row action never shows on hover.
+  // Blink's enums: hover none=1, hover=2; pointer none=1, coarse=2, fine=4.
+  const mouse = '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4';
+  browser = launchChrome(chrome, join(work, 'profile'), event => { if (event.method === 'Page.loadEventFired') onLoad?.(); }, AbortSignal.timeout(90000), undefined, [mouse]);
   const { sessionId } = await browser.attachStartupPage();
   const call = (method, params) => browser.call(method, params, sessionId);
   async function evaluate(expression) {
@@ -61,6 +65,11 @@ try {
       await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     };
     if (!captureOnly) {
+      const device = await evaluate(`Object.fromEntries(['hover:hover','any-hover:hover','pointer:fine','pointer:coarse','any-pointer:fine','any-pointer:coarse'].map(query => [query, matchMedia('(' + query + ')').matches]))`);
+      const expected = coarse
+        ? { 'hover:hover': false, 'any-hover:hover': false, 'pointer:fine': false, 'pointer:coarse': true, 'any-pointer:fine': false, 'any-pointer:coarse': true }
+        : { 'hover:hover': true, 'any-hover:hover': true, 'pointer:fine': true, 'pointer:coarse': false, 'any-pointer:fine': true, 'any-pointer:coarse': false };
+      assert.deepEqual(device, expected, `${name}: this view stands for ${coarse ? 'touch' : 'a mouse'}, but Chrome answers the pointer media queries differently`);
       for (const width of [260, 320]) {
         const band = await evaluate(`populatedBandLayout(${width})`);
         assert(band.countShown && band.refreshEnabled, `${name} ${width}: exercise a populated band with Refresh`);

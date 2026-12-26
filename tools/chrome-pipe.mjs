@@ -5,11 +5,12 @@ import { finished } from 'node:stream/promises';
 // The witness carries fixture WebSocket JSON and rendered text, not binary CDP payloads.
 const MAX_FRAME_CODE_UNITS = 8 * 1024 * 1024;
 
-export function launchChrome(chromeBin, profile, onEvent, watchdog, onFailure) {
+/** `extraArgs` follow the standard flags; a caller that states a device (a mouse on a runner that has none) passes its own. */
+export function launchChrome(chromeBin, profile, onEvent, watchdog, onFailure, extraArgs = []) {
   const browser = spawn(chromeBin, [
     '--headless', '--window-size=1440,960', '--lang=en-US', '--no-first-run', '--no-default-browser-check',
     '--use-mock-keychain', '--password-store=basic', '--disable-background-networking', '--disable-extensions', '--no-proxy-server',
-    '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-startup-window',
+    '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-startup-window', ...extraArgs,
   ], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   const [, , stderr, input, output] = browser.stdio;
   const pending = new Map();
