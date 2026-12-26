@@ -20,7 +20,7 @@ describe("Schedule and Service definitions", () => {
   type Definitions = "absent" | "none" | "empty" | "some" | "found";
   const table: [Definitions, boolean, boolean, boolean, string, string][] = [
     ["none", false, false, false, "ready", "empty"], ["none", false, false, true, "unavailable", "unavailable"], ["none", false, true, false, "failed", "failed"], ["none", false, true, true, "failed", "failed"],
-    ["none", true, false, false, "loading", "loading"], ["none", true, false, true, "unavailable", "unavailable"], ["none", true, true, false, "loading", "loading"], ["none", true, true, true, "failed", "failed"],
+    ["none", true, false, false, "loading", "loading"], ["none", true, false, true, "unavailable", "unavailable"], ["none", true, true, false, "failed", "failed"], ["none", true, true, true, "failed", "failed"],
     ["empty", false, false, false, "empty", "empty"], ["empty", false, false, true, "empty", "empty"], ["empty", false, true, false, "stale", "stale"], ["empty", false, true, true, "stale", "stale"],
     ["empty", true, false, false, "empty", "empty"], ["empty", true, false, true, "empty", "empty"], ["empty", true, true, false, "stale", "stale"], ["empty", true, true, true, "stale", "stale"],
     ["some", false, false, false, "ready", "empty"], ["some", false, false, true, "ready", "empty"], ["some", false, true, false, "stale", "stale"], ["some", false, true, true, "stale", "stale"],

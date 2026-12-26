@@ -45,7 +45,7 @@ it.each([
   try {
     act(() => render(<ArtifactListView view={{ t, page: { ...page, ...cut, emptyAllowed: false },
       disconnected: "disconnected" in scenario }} onMore={() => {}} />, root));
-    expect(root.querySelector('[role="status"]')?.textContent).toBe(scenario.label ? t(scenario.label) : undefined);
+    expect(root.querySelector('[data-section-slot="status"]')?.textContent).toBe(scenario.label ? t(scenario.label) : undefined);
     expect(root.textContent).not.toContain(t("panel.emptyList"));
   } finally { act(() => render(null, root)); }
 });

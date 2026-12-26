@@ -96,14 +96,14 @@ export function modelUsageState(walk: Pick<WalkState, "status" | "groups">, comp
 
 /** The ranking is decided only from a complete walk. */
 export function rankingState(walk: Pick<WalkState, "status">, complete: boolean, rows: number): SectionState {
-  return subjectState({ loaded: complete, firstLoading: walk.status === "loading", error: complete ? undefined : WALK_ENDED,
+  return subjectState({ loaded: complete, firstLoading: walk.status === "loading", error: complete || walk.status === "loading" ? undefined : WALK_ENDED,
     emptyAllowed: rows === 0, readiness: "ready" });
 }
 
 /** The detailed ranking shows the rows read so far; with none, only a complete walk is empty. */
 export function usageDetailsState(walk: Pick<WalkState, "status">, complete: boolean, rows: number): SectionState {
   const loaded = rows > 0;
-  return subjectState({ loaded, firstLoading: walk.status === "loading", error: loaded || complete ? undefined : WALK_ENDED,
+  return subjectState({ loaded, firstLoading: walk.status === "loading", error: loaded || complete || walk.status === "loading" ? undefined : WALK_ENDED,
     emptyAllowed: !loaded, readiness: "ready" });
 }
 
