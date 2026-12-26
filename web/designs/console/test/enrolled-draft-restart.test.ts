@@ -1,3 +1,4 @@
+import { signal } from "@preact/signals-core";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { expect, it } from "vitest";
 import { EnrolledAnswers } from "../../../data/src/enrolled-answers";
@@ -164,10 +165,13 @@ function enrolled() {
   const page = (items: unknown[], cursor: string | null = null) => ({ owner: endpoint, state: "ready", result: {
     grant: "a".repeat(64), instance: "one", epoch: "one.1", items, next_cursor: cursor } });
   const reads: { cursor?: string; resolve(value: unknown): void }[] = [];
+  const readCount = signal(0);
   const answers: { body: unknown; resolve(value: unknown): void }[] = [];
   const request: EnrolledRequest = (path, body, signal) => new Promise(resolve => {
-    if (path === "questions") reads.push({ cursor: (body as { cursor?: string }).cursor, resolve });
-    else if (path === "answer") answers.push({ body, resolve });
+    if (path === "questions") {
+      reads.push({ cursor: (body as { cursor?: string }).cursor, resolve });
+      readCount.value = reads.length;
+    } else if (path === "answer") answers.push({ body, resolve });
     else signal?.addEventListener("abort", () => resolve(undefined), { once: true });
   });
   request.watchDenial = () => () => {};
@@ -177,9 +181,10 @@ function enrolled() {
   const model = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
     () => owners.enableAwaiting(remote), owners.request, () => {}, () => "nonce");
   const settled = async () => { for (let i = 0; i < 20; i++) await flush(); };
+  const readAt = (index: number) => signalArrival(() => readCount.value > index ? reads[index] : undefined).promise;
   const reply = (result: string) => answers.at(-1)!.resolve({ owner: endpoint, state: "ready", result });
   const close = () => owners.session.peek()?.data.retireReadOwner();
-  return { model, owners, row, page, reads, answers, settled, reply, close };
+  return { model, owners, row, page, reads, readAt, answers, settled, reply, close };
 }
 
 it("keeps a draft per enrolled question, blocks a waiting one with its failure, and lets the read after the reply decide", async () => {
@@ -218,21 +223,33 @@ it.each(["issuer legacy", "relay legacy", "unknown word", "terminal"] as const)(
   const e = enrolled(), { model } = e;
   const stop = model.observe();
   try {
-    await e.settled(); e.reads.at(-1)!.resolve(e.page([e.row("q")])); await e.settled();
+    const firstRead = await e.readAt(0);
+    const firstPage = signalArrival(() => model.count.value?.value === 1 ? true : undefined);
+    firstRead.resolve(e.page([e.row("q")]));
+    await firstPage.promise;
     model.pick("q"); model.edit("draft q");
-    void model.send(); await e.settled();
+    const sent = model.send();
+    expect(e.answers).toHaveLength(1);
     if (refusal === "relay legacy") e.answers.at(-1)!.resolve({ owner: "https://remote.example", state: "not_answered" });
     else e.reply(refusal === "unknown word" ? "future_word" : "not_answered");
-    await e.settled();
+    await sent;
     // "not_answered" is no proof the question is closed: it waits with its draft, and nothing is said yet.
     expect([model.draft.value, model.failure.value, model.running.value]).toEqual(["draft q", undefined, true]);
     const closed = refusal === "terminal";
-    e.reads.at(-1)!.resolve(e.page(closed ? [] : [e.row("q")])); await e.settled();
+    const nextRead = await e.readAt(1), pending = model.state.value;
+    const nextPage = signalArrival(() => {
+      const cut = model.state.value;
+      return cut?.loaded && cut !== pending && !cut.loading && !cut.refreshing ? cut : undefined;
+    });
+    nextRead.resolve(e.page(closed ? [] : [e.row("q")]));
+    await nextPage.promise;
     if (closed) expect([model.current.value, model.draft.value]).toEqual([undefined, ""]);
     else {
       expect([model.draft.value, model.failure.value, model.canSend.value]).toEqual(["draft q", undefined, true]);
-      void model.send(); await e.settled();
+      const retry = model.send();
       expect(e.answers).toHaveLength(2);
+      e.reply("not_answered");
+      await retry;
     }
   } finally { stop(); e.close(); }
 });
@@ -241,20 +258,22 @@ it.each(["relay", "issuer"] as const)("releases a proven %s refusal at the cap w
   const e = enrolled(), { model } = e;
   const stop = model.observe();
   try {
-    await e.settled();
     for (let page = 0; page < 8; page++) {
-      if (page) { model.more(); await e.settled(); }
-      e.reads.at(-1)!.resolve(e.page(Array.from({ length: 16 }, (_, i) => e.row(`q${page * 16 + i}`)), `next-${page}`));
-      await e.settled();
+      if (page) model.more();
+      const read = await e.readAt(page);
+      const accepted = signalArrival(() => model.count.value?.value === (page + 1) * 16 ? true : undefined);
+      read.resolve(e.page(Array.from({ length: 16 }, (_, i) => e.row(`q${page * 16 + i}`)), `next-${page}`));
+      await accepted.promise;
     }
     expect(model.count.value).toEqual({ value: 128, exact: false });
     const cut = model.state.value, lists = e.reads.length, reachability = e.owners.state.value;
     expect(reachability).toBeUndefined();
     model.pick("q127"); model.edit("kept draft");
-    void model.send(); await e.settled();
+    const sent = model.send();
+    expect(e.answers).toHaveLength(1);
     if (source === "relay") e.answers.at(-1)!.resolve({ owner: "https://remote.example", state: "not_applied" });
     else e.reply("not_applied");
-    await e.settled();
+    await sent;
     expect(e.owners.state.value).toBe(reachability);
     expect(model.state.value).toBe(cut);
     expect(e.reads).toHaveLength(lists);
