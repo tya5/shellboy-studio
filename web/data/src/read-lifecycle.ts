@@ -83,9 +83,15 @@ type Effect<C> =
   | { type: "cool"; cut: Accepted<C>; request?: Request<C> }
   | { type: "commit" | "discard"; result: Extract<ReadResult<C>, { kind: "accepted" }> };
 
-/** More (a page run) and extend (the index) continue from the cut: only a cut the current owner confirmed gives that authority. */
 const continuing = <C>(request: Request<C>) => request.intent === "more" || request.intent === "extend";
-const continues = <C>(cut: Accepted<C> | undefined) => cut?.cursor !== undefined && !cut.unconfirmed;
+/**
+ * More (a page run) and extend (the index) continue from the cut, and only a cut the current owner confirmed gives that
+ * authority; asked while a confirming read runs, they wait for it. The one answer for the request and for its control
+ * (Studio #668): `start`, `demand`, `pageContinuationBlock` and `indexAction` read it.
+ */
+export function continuationRefused<C>(state: Pick<Lifecycle<C>, "cut" | "current">): boolean {
+  return !!state.cut?.unconfirmed && !state.current;
+}
 
 /**
  * The one mapping from the store's qualified owner lifecycle (`observePageTransport`) to a reader's lifecycle event
@@ -131,7 +137,7 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
   // The rows stay on screen until the new owner's first page replaces them (Studio issue 590).
   const keep = (cut: Accepted<C>) => update({ cut: { ...cut, unconfirmed: true } });
   const start = (request: Request<C>, replanning = false, retained = false) => {
-    if (!(canStart(next.mode) || retained && next.mode.readiness === "ready") || continuing(request) && !continues(next.cut)) { finish(request); return; }
+    if (!(canStart(next.mode) || retained && next.mode.readiness === "ready") || continuing(request) && (next.cut?.cursor === undefined || continuationRefused(next))) { finish(request); return; }
     const demand = startRequest({ request, cancel: new Cancel(), cut: next.cut, replanning });
     update({ current: demand, ...(!continuing(request) && { wanted: undefined }) });
     effects.push({ type: "start", demand });
@@ -146,7 +152,7 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
         if (next.cut) effects.push({ type: "warm", leases: cutLeases(next.cut) });
       }
       // More waits for a read in flight that may confirm its cut, and is checked again when it would start.
-      if (!canStart(next.mode) || continuing(event.request) && !continues(next.cut) && !(next.cut?.unconfirmed && next.current)) { finish(event.request); break; }
+      if (!canStart(next.mode) || continuing(event.request) && (next.cut?.cursor === undefined || continuationRefused(next))) { finish(event.request); break; }
       if (next.current?.work.request.action && event.request.intent === "hint") {
         finish(next.hint);
         update({ hint: event.request }, false);
@@ -291,6 +297,8 @@ export function indexAction<C>(state: Lifecycle<C>, readable: boolean, boundaryQ
   if (acting) return indexBusy[acting];
   if (state.error) return indexIdle.retry;
   if (state.cut?.cursor === undefined) return indexIdle.none;
+  // A continuation the lifecycle refuses has no action: a child's lane shows the existing offline form (Studio #668).
+  if (continuationRefused(state)) return child ? indexIdle.offline : indexIdle.none;
   return (boundaryQualified || !!state.current) && !state.invalidated ? indexIdle.more : child ? indexIdle.none : indexIdle.refresh;
 }
 

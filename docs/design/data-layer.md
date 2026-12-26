@@ -181,7 +181,10 @@ a reader's `ReadLifecycle`. `PageRun` uses it, and so can any composite reader
 - A refusal is not asked again by itself.
 - An unconfirmed cut can be shown but gives no authority: More and the index's
   extend are refused by the lifecycle until the current instance confirms the
-  cut.
+  cut. One predicate, `continuationRefused`, gives that answer to the request
+  and to its control: `pageContinuationBlock` shows it as unavailable, and a
+  child list's lane in the index shows it as offline. The section's Retry is the
+  way out.
 
 ```ts
 const ownerContext = Object.freeze({ endpoint: defaultBridgeUrl() });

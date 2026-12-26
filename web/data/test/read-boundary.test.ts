@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Outcome } from "../src/errors";
 import type { Cancel } from "../src/operations";
 import type { Page } from "../src/protocol";
-import { PageRun } from "../src/page-run";
+import { PageRun, pageContinuationBlock } from "../src/page-run";
 import { RetainedBudget } from "../src/retained-budget";
 import { ShellboyData } from "../src/store";
 import { connected, FakeTransport, flush, summary } from "./harness";
@@ -116,15 +116,19 @@ describe("kept list over owner changes (Studio #668)", () => {
       expect(f.state()).toMatchObject({ items: [1], stale: true });
       expect(f.loads).toHaveLength(2);
       // More pressed while the confirming read runs waits for it; that read fails, so More is refused.
+      expect(pageContinuationBlock(f.state())).toBeUndefined();
       void f.pages.more();
       await f.loads[1]!.answer({ ok: false, error: { kind: "owner", code: "invalid_state", message: "refused" } });
       expect(f.state()).toMatchObject({ items: [1], stale: true, cursor: "old-cursor" });
+      // The control shows the same answer the lifecycle gives the request: unavailable, never a press that does nothing.
+      expect(pageContinuationBlock(f.state())).toBe("unavailable");
       await f.pages.more();
       expect(f.loads).toHaveLength(2);
-      // Retry confirms the cut; More is the person's again.
+      // Retry of the section confirms the cut; More is the person's again.
       void f.pages.refresh();
       await f.accept([1], "new-cursor");
       expect(f.state()).toMatchObject({ stale: false, cursor: "new-cursor" });
+      expect(pageContinuationBlock(f.state())).toBeUndefined();
       void f.pages.more();
       expect(f.loads).toHaveLength(4);
     } finally { f.pages.close(); }

@@ -310,3 +310,24 @@ it("marks only a kept cut unconfirmed; an incomplete revise under the same owner
   // An edit carries the kept cut's value on.
   expect(transition(kept, { type: "revise", revise: () => [2] }).next.cut).toMatchObject({ value: [2], unconfirmed: true });
 });
+
+it("gives an unconfirmed index cut no continuation, in the action and in the request, until a read may confirm it (Studio #668)", async () => {
+  const life = new ReadLifecycle<Rows>(() => {});
+  await life.request("hint", async () => accepted([1], 1, "c1"), { newScope: true });
+  // Kept over a loss where every read is authorized on its own: shown, unconfirmed.
+  life.dispatch({ type: "cancel", unconfirm: true });
+  expect(life.state.cut?.unconfirmed).toBe(true);
+  expect(indexAction(life.state, true, true, true)).toEqual({ action: "offline", busy: false });
+  expect(indexAction(life.state, true, true)).toEqual({ busy: false });
+  let extended = false;
+  await life.request("extend", async () => { extended = true; return accepted([1, 2], 2); }, { action: "more" });
+  expect(extended).toBe(false);
+  // A read that may confirm the cut is in flight: More is offered and waits for it.
+  let confirm!: (reply: ReadResult<Rows>) => void;
+  const confirming = life.request("hint", () => new Promise(resolve => { confirm = resolve; }));
+  expect(indexAction(life.state, true, true)).toEqual({ action: "more", busy: false });
+  confirm(accepted([1], 1, "c2"));
+  await confirming;
+  expect(life.state.cut).toMatchObject({ cursor: "c2" });
+  expect(life.state.cut?.unconfirmed).toBeUndefined();
+});

@@ -9,7 +9,7 @@ import type { Outcome, OpError } from "./errors";
 type Coverage = "complete" | "partial";
 type LoadedPage<T, H> = { page: Page<T>; header?: H; coverage?: Coverage };
 type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease) => Promise<Outcome<LoadedPage<T, H>>>;
-import { followTransport, ReadLifecycle, readActivity, type Accepted, type NamedDisplayLease, type ReadResult, type ReadIntent, type Request } from "./read-lifecycle";
+import { continuationRefused, followTransport, ReadLifecycle, readActivity, type Accepted, type NamedDisplayLease, type ReadResult, type ReadIntent, type Request } from "./read-lifecycle";
 /** `paged` holds the keys continuation pages delivered; other rows came from exact edits. */
 type Cut<T, H> = { items: T[]; header?: H; coverage?: Coverage; cursors: Set<string>; paged: Set<string | number> };
 /**
@@ -25,11 +25,17 @@ export type AcceptedRead = { firstPage: boolean; brought: ReadonlySet<string | n
  * transport only cancels reads, or empties the run for another data directory.
  */
 type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; watch?: Handle; attachOwnerWatch?: () => Handle; stopTransport?: () => void; resumable: boolean; displayOnly: boolean; keep: boolean; rebinds: boolean; refs?: number };
-type Section<T, H> = { context?: ThreadContext; items: readonly T[]; header?: H; coverage?: Coverage; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; unavailable?: boolean; complete?: boolean; loaded?: boolean; transportReady?: boolean; emptyAllowed?: boolean; signInNeeded?: boolean; stale?: boolean };
-/** The same admission rule backs the visible continuation and its request. */
-export function pageContinuationBlock(page: Pick<Section<unknown, unknown>, "transportReady" | "loadingMore" | "refreshing">): "unavailable" | "busy" | undefined {
+/** `continuationRefused`: the lifecycle refuses More on this cut (unconfirmed, no confirming read in flight; Studio #668). */
+type Section<T, H> = { context?: ThreadContext; items: readonly T[]; header?: H; coverage?: Coverage; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; unavailable?: boolean; complete?: boolean; loaded?: boolean; transportReady?: boolean; emptyAllowed?: boolean; signInNeeded?: boolean; stale?: boolean; continuationRefused?: boolean };
+/** The connection is lost, or a continuation or refresh runs. */
+function pageReadBlock(page: Pick<Section<unknown, unknown>, "transportReady" | "loadingMore" | "refreshing">): "unavailable" | "busy" | undefined {
   if (page.transportReady === false) return "unavailable";
   if (page.loadingMore || page.refreshing) return "busy";
+}
+/** The same admission rule backs the visible continuation and its request: the lifecycle's own answer (Studio #668). */
+export function pageContinuationBlock(page: Pick<Section<unknown, unknown>, "transportReady" | "loadingMore" | "refreshing" | "continuationRefused">): "unavailable" | "busy" | undefined {
+  if (page.transportReady === false || page.continuationRefused) return "unavailable";
+  return pageReadBlock(page);
 }
 
 /** A qualified Thread or an owner-wide hint source. */
@@ -53,7 +59,7 @@ export class PageRun<T, H = never> {
       // Keep the accepted cut visible on failure; only lifecycle retirement drops it.
       unavailable: state.error !== undefined || state.mode.readiness === "unavailable" || this.data.authorizeEachRead === true && cut?.unconfirmed === true,
       transportReady: session ? state.mode.readiness === "ready" : undefined, signInNeeded: state.mode.readiness === "denied",
-      stale: cut?.unconfirmed === true };
+      stale: cut?.unconfirmed === true, continuationRefused: continuationRefused(state) };
     this.stateSignal.value = section;
   });
 
@@ -197,7 +203,7 @@ export class PageRun<T, H = never> {
   }
 
   reconcile(): void {
-    if (pageContinuationBlock(this.state.peek())) void this.request("hint");
+    if (pageReadBlock(this.state.peek())) void this.request("hint");
     else void this.request("reconcile");
   }
   more(): Promise<void> { return this.request("more"); }
