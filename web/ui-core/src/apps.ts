@@ -66,6 +66,8 @@ export interface AppLaunchState {
   /** The current instance confirmed the shown spec: only then does Open start the App (Studio #679). */
   confirmed: boolean;
   error?: string;
+  /** `error` is the spec read's refusal, which Retry asks again; an Open's refusal has none: the person presses Open again. */
+  readFailed: boolean;
   field?: string;
 }
 
@@ -130,7 +132,7 @@ type LaunchScope = { name: string; query: string | undefined; malformed: boolean
  * pending Open action and the owner it asked.
  */
 type LaunchView = { draft: LaunchValues; wants: "spec" | "sheet" | { open: LaunchValues }; opening?: { owner: OwnerScope }; refusal?: LaunchRefusal };
-const MALFORMED_LAUNCH = "This bookmark could not be read. Choose launch values below.";
+const MALFORMED_LAUNCH = "This bookmark could not be read. Choose launch values.";
 
 export class AppsModel {
   private readonly catalogue: PageRun<CataloguePage>;
@@ -219,7 +221,7 @@ export class AppsModel {
       opening: view.opening !== undefined, reading: readActivity(life, () => false).loading,
       confirmed: !!life.cut && !life.cut.unconfirmed && life.mode.readiness === "ready" && !failure,
       // An Open's refusal belongs to the form it refused, so it comes with the form.
-      error: failure?.message ?? (spec && view.refusal?.message), field: failure ? undefined : view.refusal?.field };
+      error: failure?.message ?? (spec && view.refusal?.message), readFailed: failure !== undefined, field: failure ? undefined : view.refusal?.field };
   });
 
   leaveLaunch(): void {
@@ -267,6 +269,11 @@ export class AppsModel {
 
   private specRequest(scope: LaunchScope): Request<AppLaunchSpec> {
     return { intent: "reconcile", execute: cancel => this.readSpec(scope, cancel), done: spec => { if (spec) this.specAccepted(scope, spec); } };
+  }
+
+  /** The sheet's Retry after a refused spec read: the same read again. The draft and the refusal stay until it is accepted. */
+  retrySpec(): void {
+    if (this.launchScope) this.specReads.dispatch({ type: "demand", request: { ...this.specRequest(this.launchScope), action: "retry" } });
   }
 
   private async readSpec(scope: LaunchScope, cancel: Cancel): Promise<ReadResult<AppLaunchSpec>> {

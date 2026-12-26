@@ -2,7 +2,7 @@ import type { ComponentChild } from "preact";
 import type { AppModel } from "../../../ui-core/src";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
-import { WorkSheet } from "../system/components/WorkSheet";
+import { WorkSheet, type SheetOutcome } from "../system/components/WorkSheet";
 import { ConnectionStatus, control, running, type Block } from "../system/connection-status";
 import { useContext } from "preact/hooks";
 
@@ -14,19 +14,23 @@ export function AppLaunch({ model, folderField, returnFocus, onClose = () => mod
   const connectionStatus = useContext(ConnectionStatus);
   const state = model.apps.launch.value;
   if (!state || (!state.spec && !state.error)) return null;
-  const { spec, draft, opening: busy, reading, error, confirmed } = state;
+  const { spec, draft, opening: busy, reading, error, readFailed, confirmed } = state;
+  const lost: Block | undefined = model.connection.value !== "connected" ? { kind: "connection" } : undefined;
   // A kept spec is not proven: Open waits in place until the current instance has confirmed it (Studio #679).
-  const proof: Block | undefined = confirmed ? undefined : model.connection.value !== "connected" ? { kind: "connection" } : reading ? { kind: "reading" } : { kind: "unavailable" };
+  const proof: Block | undefined = confirmed ? undefined : lost ?? (reading ? { kind: "reading" } : { kind: "unavailable" });
   const formId = "app-launch-form";
   const valueOf = (key: string) => Object.hasOwn(draft, key) ? draft[key]! : "";
   const missing = spec?.params.some(param => param.required && !valueOf(param.name));
   const fieldError = error && spec?.params.some(param => param.name === state.field) ? state.field : undefined;
   const unknown = spec && Object.keys(draft).filter(key => !spec.params.some(param => param.name === key));
-  return <WorkSheet t={t} open committedReturn title={spec?.title ?? t("apps.open")} close={{ placement: "compact-footer", cancel: { label: t("apps.cancelLaunch") } }}
+  // Only the refused read has a Retry; a refused Open is pressed again (Notice README).
+  const outcome: SheetOutcome | undefined = error && !fieldError ? { kind: "refused", message: error,
+    ...(readFailed && { action: { retry: "convo.retryLoad", run: () => model.apps.retrySpec(),
+      state: control(lost ?? (reading ? { kind: "running", words: t("common.loadingRows") } : undefined), connectionStatus).state } }) } : undefined;
+  return <WorkSheet t={t} open committedReturn outcome={outcome} title={spec?.title ?? t("apps.open")} close={{ placement: "compact-footer", cancel: { label: t("apps.cancelLaunch") } }}
     confirmation={{ label: t("apps.open"), visible: !!spec, variant: "primary", form: formId, state: busy ? running(t("activity.actionPending")) : proof && control(proof, connectionStatus).state,
       reason: missing ? t("apps.requiredMissing") : undefined }}
     onClose={onClose} getReturnFocusTarget={returnFocus}>
-    {error && !fieldError ? <Notice tone="bad">{error}</Notice> : null}
     {unknown?.length ? <Notice>{t("apps.obsoleteFields", { keys: unknown.join(", ") })}</Notice> : null}
     {spec && <form id={formId} class="stack" aria-label={spec.title} onSubmit={event => {
       event.preventDefault();

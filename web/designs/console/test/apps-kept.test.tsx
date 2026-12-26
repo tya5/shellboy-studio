@@ -152,6 +152,46 @@ it("opens the kept detail's draft once the new instance has read the App again",
   expect((await opened).args).toMatchObject({ name: "board", params: { note: "Release notes" } });
 });
 
+it("reads a refused detail again from its own Retry, with the refusal and the draft in place, and gives a refused Open none", async () => {
+  const p = await page({ appName: "board" });
+  await p.answer(p.list, { apps: [board] });
+  await p.answer(p.detail, spec);
+  await p.shown(() => !!p.open());
+  const field = p.sheet()!.querySelector("input")!;
+  act(() => { field.value = "Release notes"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  const outcome = () => p.sheet()!.querySelector('[data-sheet-outcome="refused"]');
+  const retry = () => [...outcome()?.querySelectorAll<HTMLButtonElement>("button") ?? []].find(b => b.querySelector("[data-icon-label]")?.textContent === tr("convo.retryLoad"));
+  const confirming = p.ask("apps.launch.spec");
+  act(() => p.t.push({ t: "owner", event: "restarted", owner: connected("i2") }));
+  const refused = await confirming;
+  act(() => p.t.ownerError(refused.id, "owner_failed", "App unavailable"));
+  await p.shown(() => !!retry());
+  expect(outcome()!.textContent).toContain("App unavailable");
+
+  // While it runs, nothing leaves the sheet: the refusal, its Retry (running) and the draft stay, and Open waits.
+  const again = p.ask("apps.launch.spec"), notice = outcome(), pressed = retry()!;
+  act(() => pressed.click());
+  const read = await again;
+  expect(outcome()).toBe(notice);
+  expect(outcome()!.textContent).toContain("App unavailable");
+  expect(retry()).toBe(pressed);
+  expect(pressed.getAttribute("aria-disabled")).toBe("true");
+  expect(p.open()!.getAttribute("aria-disabled")).toBe("true");
+  await p.answer(read, spec);
+  await p.shown(() => !outcome());
+  expect(p.sheet()!.querySelector("input")!.value).toBe("Release notes");
+  expect(p.open()!.getAttribute("aria-disabled")).toBeNull();
+
+  // The Open's own refusal is no read: no Retry, and the person presses Open again.
+  const opened = p.ask("apps.open");
+  act(() => { p.sheet()!.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  const { id } = await opened;
+  act(() => p.t.ownerError(id, "owner_failed", "Open refused"));
+  await p.shown(() => !!outcome()?.textContent?.includes("Open refused"));
+  expect(outcome()!.querySelector("button")).toBeNull();
+  expect(p.open()!.getAttribute("aria-disabled")).toBeNull();
+});
+
 it.each([["the same instance announced again", "i1"], ["a restarted Core", "i2"]])("opens the route's App again for %s, and shows no launch sheet over it", async (_, instance) => {
   const p = await page({ appName: "board", appQuery: "note=Release%20notes" });
   const opened = (session: string) => ({ name: "board", title: "Board", url: `/a/${session}/index.html`, thread: "lead", params: { note: "Release notes" } });

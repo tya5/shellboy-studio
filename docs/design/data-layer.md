@@ -224,17 +224,17 @@ is false the controls keep their place, held, and an open removal ends. A
 changed write is done only when a walk started after its receipt is accepted.
 
 The owner-wide Apps catalogue (`AppsModel`, Studio #679) is one kept `PageRun`
-for the page's life: a loss keeps it, a new instance of the same data directory
-keeps it unconfirmed until that instance's first page, and another data
-directory drops it before anything is asked. A refused read is the section's
-failure with Retry over the kept cards. A Thread's Apps keep following that
-Thread's owner instance and are never kept. A card opens only a row the current
-instance has confirmed (`admits`). The open detail reads the App's launch spec
-on one `ReadLifecycle` per route, following the owner's transport through
-`followTransport` (kept, unconfirmed on a loss), not the connection. The draft
+for the page's life, under the `followTransport` rules above. A refused read is
+the section's failure with Retry over the kept cards. A Thread's Apps keep
+following that Thread's owner instance and are never kept. A card opens only a
+row the current instance has confirmed (`admits`). The open detail reads the
+App's launch spec on one `ReadLifecycle` per route by the same rules, and a loss
+already leaves it unconfirmed. The draft
 and the Open action stay outside the read; a move drops the draft with the cut.
 Open starts the App only on a spec the current instance has confirmed (the #676
-predicate), and its own pending state is its only busy. A route with launch
+predicate), and its own pending state is its only busy. A refused spec read is
+the sheet's `outcome` with Retry, which demands the same read again while the
+refusal and the draft stay; a refused Open has no Retry. A route with launch
 values opens its App directly, and again for each owner lifetime, since open App
 tabs stay per owner lifetime; it reads the spec only when that Open is refused,
 so a spec read never says anything over an open App.
