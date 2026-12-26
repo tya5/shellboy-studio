@@ -135,7 +135,6 @@ const ownKey = (rows: Partial<Record<string, MessageKey>> | undefined, code: str
   rows && Object.hasOwn(rows, code) ? rows[code] : undefined;
 
 export function ownerRefusalKey(operation: RefusalOperation, error: Extract<OpError, { kind: "owner" }>): MessageKey | undefined {
-  if (error.code === "invalid_state" && field(error.details, "reason") === "database_queue_full") return undefined;
   return detailKey(operation, error.code, error.details) ?? ownKey(OPERATION[operation], error.code) ?? ownKey(SHARED, error.code);
 }
 
@@ -152,5 +151,5 @@ export function refusalWords(t: Translate, operation: RefusalOperation, error: O
   const total = operation === "thread.delete" ? field(field(details, "disabled_schedules"), "total") : undefined;
   const extra = typeof total === "number" && Number.isSafeInteger(total) && total >= 1
     ? t(total === 1 ? "refusal.disabledOne" : "refusal.disabledMany", { n: total }) : undefined;
-  return [place === "band" || !words ? general : undefined, words, extra].filter(Boolean).join(" ");
+  return [place === "band" || !words ? general : undefined, words, extra].filter(Boolean).join(t("refusal.sentenceSeparator"));
 }
