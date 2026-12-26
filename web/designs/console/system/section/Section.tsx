@@ -68,11 +68,11 @@ function clockTime(iso: string, language: string) {
   return new Date(iso).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
 }
 
-/** The wide title track reserves a value lane only if the list publishes a title-line value. */
-function publishesTitleValue(row: ListRowSpec): boolean {
+/** The wide title track reserves a lane for title-line fields even when their values have not arrived. */
+function reservesTitleValue(row: ListRowSpec): boolean {
   if ("navigation" in row) return false;
-  if (row.target.kind === "choose") return !!row.target.reason;
-  return !!row.value && hasTitleValueLane(row);
+  if (row.target.kind === "choose") return "reason" in row.target;
+  return "value" in row && row.valuePlacement !== "secondary";
 }
 
 function hasTitleValueLane(row: Exclude<ListRowSpec, { navigation: unknown }>): boolean {
@@ -365,7 +365,7 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
     {full && <Button variant="ghost" buttonRef={back} data-section-slot="back" onClick={() => { restore.current = true; page?.open(); }}>{t("panel.listBack")}</Button>}
     {!labelOnly && <div class="section-heading" data-section-slot="heading" data-inspector-heading="true"><div class="section-title"><Heading headingRef={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
       <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count} locale={language} /></Heading></div><span class="section-action-lane" data-section-slot="action-lane">{action}</span></div>}
-    <div data-section-body="" data-disclosure-only={list ? !list.some(publishesTitleValue) || undefined : undefined} data-reserved-control={list?.some(row => row.control) || undefined}>
+    <div data-section-body="" data-disclosure-only={list ? !list.some(reservesTitleValue) || undefined : undefined} data-reserved-control={list?.some(row => row.control) || undefined}>
       {status && (failed ? <Notice key="section-failure" tone="bad" actions={retry}><span data-section-slot="status">{spec.failureSubject ? t(state === "stale" ? "section.namedStale" : "section.namedFailure", { subject: spec.failureSubject }) : status}</span></Notice> : statusLine)}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
       {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock, connectionStatus)} sectionFamily="list" />)}

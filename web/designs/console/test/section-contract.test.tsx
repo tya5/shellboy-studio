@@ -301,16 +301,21 @@ it("keeps each card action in its place, naming its own reason without a line in
 });
 
 
-it("shares one disclosure-only track unless the list publishes a title-line value (#681)", () => {
+it("reserves a list-wide track before the title-line value arrives (#681)", () => {
   const host = document.createElement("div");
   const row = { family: "list", id: "one", title: "First row", mark: { kind: "icon", icon: "work.command" },
     target: { kind: "open", open() {} }, value: { kind: "instruction-state", state: "applied" } } as const satisfies ListRowSpec;
   const draw = (rows: readonly ListRowSpec[]) => render(<Section t={t} subject="instructions" spec={{ title: "Instructions", state: "ready", rows }} />, host);
   try {
     const secondary = { ...row, valuePlacement: "secondary" } as const;
+    draw([{ ...secondary, value: undefined }]);
+    expect(host.querySelector("[data-section-body][data-disclosure-only]")).not.toBeNull();
     draw([secondary]);
     expect(host.querySelector("[data-section-body][data-disclosure-only]")).not.toBeNull();
     expect(host.querySelector(".panel-list-chevron")).not.toBeNull();
+    draw([secondary, { ...row, id: "two", value: undefined }]);
+    expect(host.querySelector("[data-section-body][data-disclosure-only]")).toBeNull();
+    expect(host.querySelector(".panel-list-value")).toBeNull();
     draw([secondary, { ...row, id: "two" }]);
     expect(host.querySelector("[data-section-body][data-disclosure-only]")).toBeNull();
     expect(host.querySelector(".panel-list-value")).not.toBeNull();

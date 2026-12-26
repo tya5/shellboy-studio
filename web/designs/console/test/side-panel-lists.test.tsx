@@ -103,5 +103,6 @@ it("shows a Direct child’s accepted activity and waiting count independently",
     expect(host.querySelector(`[id="${link.getAttribute("aria-describedby")}"]`)?.textContent).toBe(f.model.t.value("sidebar.childrenAwaiting", { n: 1 }));
     expect(mark("child")).toBe(sidebar("child"));
     expect(mark("quiet")).toBe(sidebar("quiet"));
+    expect(host.querySelector('[data-panel-row-id="quiet"]')?.closest("[data-section-body]")?.hasAttribute("data-disclosure-only")).toBe(false);
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
 });
