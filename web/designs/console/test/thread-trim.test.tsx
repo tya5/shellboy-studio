@@ -102,6 +102,12 @@ it.each(["stale", "queued", "other"] as const)("the Trim sheet hands off its ret
     // The retired extraction is dropped after it handed off only the focus it owned.
     expect(picker.isConnected).toBe(false);
     expect(document.activeElement).toBe(cause === "other" ? close : cancel);
+    if (cause === "stale") {
+      // The changed preview's sentence and the action that answers it are one Notice in the outcome slot.
+      const notice = document.querySelector('dialog[open] [data-sheet-outcome="changed"] .notice')!;
+      expect(notice.textContent).toContain(t("thread.trimStale"));
+      expect([...notice.querySelectorAll("button")].map(buttonAccessibleName)).toEqual([t("thread.trimRefresh")]);
+    }
   } finally {
     await act(async () => render(null, host));
     host.remove();
