@@ -125,11 +125,11 @@ type CataloguePage = AppPage & { cursor: string | undefined };
 /** One App route's detail: its spec read lives on `AppsModel`'s lifecycle; its Open actions end with `cancel`. */
 type LaunchScope = { name: string; query: string | undefined; malformed: boolean; activate(tab: OpenApp): void; cancel: Cancel; stop?: () => void };
 /**
- * What the route shows of its App, outside the read. `direct`: the route opens the App once its spec is read (with the
- * route's values, or `{}` when the App declares none); `sheet`: the launch sheet with the draft; `opened`: its tab is
- * open, and a spec read accepted after an owner change opens it again with those values, as the route asks.
+ * What the route wants of its App, outside the read: its `spec`, to open it at once when it declares no launch values;
+ * its launch `sheet`, with the draft; or the App open with these values, for each owner lifetime. `opening` is the
+ * pending Open action and the owner it asked.
  */
-type LaunchView = { draft: LaunchValues; phase: "direct" | "sheet" | "opened"; direct?: LaunchValues; opening: boolean; refusal?: LaunchRefusal };
+type LaunchView = { draft: LaunchValues; wants: "spec" | "sheet" | { open: LaunchValues }; opening?: { owner: OwnerScope }; refusal?: LaunchRefusal };
 const MALFORMED_LAUNCH = "This bookmark could not be read. Choose launch values below.";
 
 export class AppsModel {
@@ -213,11 +213,14 @@ export class AppsModel {
     const shown = this.launchView.value;
     if (!shown) return undefined;
     const { view } = shown, life = this.specLife.value;
-    const failure = life.failure?.error;
-    return { name: shown.scope.name, draft: view.draft, spec: view.phase === "sheet" ? life.cut?.value : undefined,
-      opening: view.opening, reading: readActivity(life, () => false).loading,
-      confirmed: !!life.cut && !life.cut.unconfirmed && life.mode.readiness === "ready" && !failure,
-      error: view.refusal?.message ?? failure?.message, field: view.refusal?.field };
+    // The App the route wants open is not the sheet's: a spec read says nothing over it.
+    const failure = typeof view.wants === "string" ? life.failure?.error : undefined;
+    const spec = view.wants === "sheet" ? life.cut?.value : undefined;
+    return { name: shown.scope.name, draft: view.draft, spec,
+      opening: view.opening !== undefined, reading: readActivity(life, () => false).loading,
+      confirmed: !!life.cut && !life.cut.unconfirmed && life.mode.readiness === "ready" && !life.failure,
+      // An Open's refusal belongs to the form it refused, so it comes with the form.
+      error: failure?.message ?? (spec && view.refusal?.message), field: failure ? undefined : view.refusal?.field };
   });
 
   leaveLaunch(): void {
@@ -229,37 +232,39 @@ export class AppsModel {
     this.launchView.value = undefined;
   }
 
-  /** The open detail of an App route; a new route is a new scope. Its spec read follows the owner's transport. */
+  /** The open detail of an App route, asked again for each owner lifetime; a new route is a new scope. */
   showLaunch(name: string, query: string | undefined, malformed: boolean, activate: (tab: OpenApp) => void): void {
     const previous = this.launchScope;
-    if (previous?.name === name && previous.query === query && previous.malformed === malformed) return;
-    this.leaveLaunch();
-    const scope: LaunchScope = { name, query, malformed, activate, cancel: new Cancel() };
-    this.launchScope = scope;
-    this.launchView.value = { scope, view: this.firstView(scope) };
-    const stop = this.data.observePageTransport(event => {
-      if (this.launchScope !== scope) return;
-      if (this.specReads.state.mode.attachment === "retired") {
-        const available = event !== "unavailable";
-        this.specReads.dispatch({ type: "demand", newScope: true, available, request: this.specRequest(scope) });
-        // A route with launch values opens at once on a readable owner; offline, its first accepted spec opens it.
-        const view = this.launchView.peek()?.view;
-        if (available && view?.phase === "direct" && view.direct) void this.openLaunch(scope, view.direct);
-        return;
-      }
-      // Another data directory's App is another App: the route starts over, its draft too, before anything is asked.
-      if (event === "owner-moved") this.launchView.value = { scope, view: this.firstView(scope) };
-      this.specReads.dispatch(followTransport(event, this.specRequest(scope), { keep: true, unconfirmOnLoss: true }));
-    });
-    if (this.launchScope === scope) scope.stop = stop;
-    else stop();
+    if (previous?.name !== name || previous.query !== query || previous.malformed !== malformed) {
+      this.leaveLaunch();
+      const scope: LaunchScope = { name, query, malformed, activate, cancel: new Cancel() };
+      this.launchScope = scope;
+      const view = this.firstView(scope);
+      this.launchView.value = { scope, view };
+      if (typeof view.wants === "string") this.demandSpec(scope);
+    }
+    const scope = this.launchScope!, view = this.launchView.peek()!.view;
+    if (typeof view.wants === "string" || this.data.availability.peek() !== "connected") return;
+    if (view.opening?.owner !== peekOwnerScope(this.data)) void this.openLaunch(scope, view.wants.open);
   }
 
   private firstView(scope: LaunchScope): LaunchView {
     const parsed = parseLaunchQuery(scope.query ?? "");
     const draft = parsed.ok ? parsed.values : {};
-    if (scope.malformed) return { draft, phase: "sheet", opening: false, refusal: { message: MALFORMED_LAUNCH } };
-    return { draft, phase: "direct", direct: scope.query !== undefined && parsed.ok ? parsed.values : undefined, opening: false };
+    if (scope.malformed) return { draft, wants: "sheet", refusal: { message: MALFORMED_LAUNCH } };
+    return { draft, wants: scope.query !== undefined && parsed.ok ? { open: parsed.values } : "spec" };
+  }
+
+  /** Binds the route's spec read, once: the transport's own answer to this subscription starts it. */
+  private demandSpec(scope: LaunchScope): void {
+    if (scope.stop) return;
+    this.specReads.dispatch({ type: "demand", newScope: true, available: false, request: this.specRequest(scope) });
+    scope.stop = this.data.observePageTransport(event => {
+      if (this.launchScope !== scope) return;
+      // Another data directory's App is another App: the route starts over, its draft too, before anything is asked.
+      if (event === "owner-moved") this.launchView.value = { scope, view: this.firstView(scope) };
+      this.specReads.dispatch(followTransport(event, this.specRequest(scope), { keep: true, unconfirmOnLoss: true }));
+    });
   }
 
   private specRequest(scope: LaunchScope): Request<AppLaunchSpec> {
@@ -275,14 +280,11 @@ export class AppsModel {
     return { kind: "accepted", value: out.value, depth: 1, complete: true, leases: [], replace: "all" };
   }
 
-  /** What the route asked of a spec the read accepted: open the App, or show its sheet. */
+  /** The route wanted the spec: an App without launch values opens at once, any other shows its sheet. */
   private specAccepted(scope: LaunchScope, spec: AppLaunchSpec): void {
-    const shown = this.launchView.peek();
-    if (this.launchScope !== scope || shown?.scope !== scope) return;
-    const { view } = shown;
-    if (view.phase === "sheet" || view.opening) return;
-    if (view.phase === "direct" && view.direct === undefined && spec.params.length) this.launchView.value = { scope, view: { ...view, phase: "sheet", direct: undefined } };
-    else void this.openLaunch(scope, view.direct ?? {});
+    if (this.launchScope !== scope || this.launchView.peek()?.view.wants !== "spec") return;
+    if (spec.params.length) this.patchLaunch(scope, view => ({ ...view, wants: "sheet" }));
+    else void this.openLaunch(scope, {});
   }
 
   private patchLaunch(scope: LaunchScope, change: (view: LaunchView) => LaunchView): void {
@@ -292,13 +294,18 @@ export class AppsModel {
 
   /** The Open action, outside the read: it asks the owner itself, and only its own pending state is busy. */
   private async openLaunch(scope: LaunchScope, values: LaunchValues): Promise<void> {
-    this.patchLaunch(scope, view => ({ ...view, opening: true, refusal: undefined }));
+    const opening = { owner: peekOwnerScope(this.data) };
+    this.patchLaunch(scope, view => ({ ...view, wants: view.wants === "spec" ? { open: values } : view.wants, opening, refusal: undefined }));
     const result = await this.admitOpen(scope.name, values, scope.cancel);
-    if (this.launchScope !== scope) return;
+    // A later owner's Open, or the route starting over, has taken this one's place.
+    if (this.launchScope !== scope || this.launchView.peek()?.view.opening !== opening) return;
     if (result.kind === "accepted") {
-      this.patchLaunch(scope, view => ({ ...view, phase: "opened", direct: result.tab.params, opening: false }));
+      this.patchLaunch(scope, view => ({ ...view, wants: { open: result.tab.params }, opening: undefined }));
       scope.activate(result.tab);
-    } else this.patchLaunch(scope, view => ({ ...view, opening: false, ...(result.kind === "refused" && { phase: "sheet", direct: undefined, refusal: result.refusal }) }));
+    } else if (result.kind === "refused") {
+      this.patchLaunch(scope, view => ({ ...view, wants: "sheet", opening: undefined, refusal: result.refusal }));
+      this.demandSpec(scope);
+    } else this.patchLaunch(scope, view => ({ ...view, opening: undefined }));
   }
 
   editLaunch(key: string, value: string): void {
