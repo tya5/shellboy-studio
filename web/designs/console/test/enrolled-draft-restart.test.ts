@@ -30,30 +30,29 @@ it("keeps an enrolled half-written answer over a remote Core restart while the q
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
     () => owners.enableAwaiting(remote), request, () => {}, () => "nonce");
   const stop = answers.observe();
-  const settled = async () => { for (let i = 0; i < 20; i++) await flush(); };
   try {
-    await settled();
+    await signalArrival(() => !!answers.state.value?.loaded ? true : undefined).promise;
     answers.pick("q");
     answers.edit("half-written");
     expect(answers.draft.value).toBe("half-written");
     expect(answers.canSend.value).toBe(true);
     next = undefined;
     answers.refresh();
-    await settled();
+    await signalArrival(() => answers.state.value?.unavailable === true ? true : undefined).promise;
     expect(answers.state.value?.unavailable).toBe(true);
     expect(answers.current.value?.message_id).toBe("q");
     expect(answers.draft.value).toBe("half-written");
     expect(answers.canSend.value).toBe(false);
     next = page("restarted-instance", [question]);
     answers.refresh();
-    await settled();
+    await signalArrival(() => answers.state.value?.header?.instance === "restarted-instance" ? true : undefined).promise;
     expect(answers.state.value?.header?.instance).toBe("restarted-instance");
     expect(answers.current.value?.message_id).toBe("q");
     expect(answers.draft.value).toBe("half-written");
     expect(answers.canSend.value).toBe(true);
     next = page("third-instance", []);
     answers.refresh();
-    await settled();
+    await signalArrival(() => answers.state.value?.header?.instance === "third-instance" ? true : undefined).promise;
     expect(answers.state.value?.header?.instance).toBe("third-instance");
     expect(answers.current.value).toBeUndefined();
     expect(answers.draft.value).toBe("");
@@ -81,14 +80,13 @@ it("keeps the enrolled question on the screen, blocked, with its half-written an
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
     () => owners.enableAwaiting(remote), request, () => {}, () => "nonce");
   const stop = answers.observe();
-  const settled = async () => { for (let i = 0; i < 20; i++) await flush(); };
   try {
-    await settled();
+    await signalArrival(() => !!answers.state.value?.loaded && clock.delays.includes(12000) ? true : undefined).promise;
     answers.pick("q");
     answers.edit("half-written");
     reachable = false;
     for (const wake of [...waits]) { waits.delete(wake); wake(undefined); }
-    await settled();
+    await signalArrival(() => answers.state.value?.unavailable === true && clock.delays.includes(1000) ? true : undefined).promise;
     expect(answers.state.value?.unavailable).toBe(true);
     expect(answers.current.value?.message_id).toBe("q");
     expect(answers.draft.value).toBe("half-written");
@@ -129,16 +127,15 @@ it("reads the enrolled questions again at the first Refresh after Read only and 
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
     () => owners.enableAwaiting(remote), request, () => {}, () => "nonce");
   const stop = answers.observe();
-  const settled = async () => { for (let i = 0; i < 20; i++) await flush(); };
   try {
-    await settled();
+    await signalArrival(() => !!answers.state.value?.loaded ? true : undefined).promise;
     state = "read_only";
     answers.refresh();
-    await settled();
+    await signalArrival(() => answers.permission.value === "read_only" ? true : undefined).promise;
     expect(answers.permission.value).toBe("read_only");
     reachable = false;
     for (const wake of [...waits]) { waits.delete(wake); wake(undefined); }
-    await settled();
+    await signalArrival(() => clock.delays.includes(1000) && coreOwnerFacts(owners.session.peek()!.data).connecting ? true : undefined).promise;
     expect(coreOwnerFacts(owners.session.peek()!.data).connecting).toBe(true);
     state = "ready"; reachable = true;
     const before = reads;
@@ -148,7 +145,7 @@ it("reads the enrolled questions again at the first Refresh after Read only and 
     expect(coreOwnerFacts(owners.session.peek()!.data).connecting).toBe(false);
     expect(reads).toBe(before);
     answers.refresh();
-    await settled();
+    await signalArrival(() => !!answers.state.value?.loaded && answers.permission.value === undefined ? true : undefined).promise;
     expect(reads).toBeGreaterThan(before);
     expect(answers.permission.value).toBeUndefined();
     expect(answers.state.value?.items.map(row => row.message_id)).toEqual(["q"]);
@@ -184,14 +181,18 @@ function enrolled() {
   const readAt = (index: number) => signalArrival(() => readCount.value > index ? reads[index] : undefined).promise;
   const reply = (result: string) => answers.at(-1)!.resolve({ owner: endpoint, state: "ready", result });
   const close = () => owners.session.peek()?.data.retireReadOwner();
-  return { model, owners, row, page, reads, readAt, answers, settled, reply, close };
+  const acceptFirst = async (ids: string[]) => {
+    (await readAt(0)).resolve(page(ids.map(row)));
+    await signalArrival(() => model.state.value?.loaded ? true : undefined).promise;
+  };
+  return { model, owners, row, page, reads, readAt, answers, settled, acceptFirst, reply, close };
 }
 
 it("keeps a draft per enrolled question, blocks a waiting one with its failure, and lets the read after the reply decide", async () => {
   const e = enrolled(), { model } = e;
   const stop = model.observe();
   try {
-    await e.settled(); e.reads.at(-1)!.resolve(e.page([e.row("q"), e.row("r")])); await e.settled();
+    await e.acceptFirst(["q", "r"]);
     model.pick("q"); expect(model.edit("draft q")).toBe(true);
     model.pick("r"); expect(model.edit("draft r")).toBe(true);
     model.pick("q");
@@ -285,7 +286,7 @@ it("lets no enrolled read that began before the reply decide, and keeps a draft 
   const e = enrolled(), { model } = e;
   const stop = model.observe();
   try {
-    await e.settled(); e.reads.at(-1)!.resolve(e.page([e.row("q")])); await e.settled();
+    await e.acceptFirst(["q"]);
     model.pick("q"); model.edit("draft q");
     void model.send(); await e.settled();
     // A read that begins while the answer is on its way.
@@ -308,7 +309,7 @@ it("keeps a waiting enrolled question over leaving the list and reads again on r
   const e = enrolled(), { model } = e;
   let stop = model.observe();
   try {
-    await e.settled(); e.reads.at(-1)!.resolve(e.page([e.row("q")])); await e.settled();
+    await e.acceptFirst(["q"]);
     model.pick("q"); model.edit("draft q");
     void model.send(); await e.settled();
     stop();
@@ -326,7 +327,7 @@ it("keeps an enrolled answer that is too long to send, and blocks only Send", as
   const e = enrolled(), { model } = e;
   const stop = model.observe();
   try {
-    await e.settled(); e.reads.at(-1)!.resolve(e.page([e.row("q")])); await e.settled();
+    await e.acceptFirst(["q"]);
     model.pick("q");
     const long = "x".repeat(64 * 1024 + 1);
     expect(model.edit(long)).toBe(true);
