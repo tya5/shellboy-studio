@@ -33,3 +33,7 @@ button.conversation-line:hover{background:var(--hover)}
   .conversation-line-actions[data-row-overflow]>.conversation-line-action[data-row-overflowed]{display:none}
   .conversation-line-actions[data-row-overflow]>.row-menu-trigger{display:inline-flex}
 }
+
+.conversation-pending-region{min-inline-size:0;background:var(--inset);border-end-start-radius:var(--radius);border-end-end-radius:var(--radius);overflow:hidden}
+.conversation-pending-outcome{padding-block-end:var(--space-8)}
+.conversation-pending-notice{margin-block-start:var(--space-8);margin-inline-start:calc(var(--size-conversation-character) + 2 * var(--space-8))}
