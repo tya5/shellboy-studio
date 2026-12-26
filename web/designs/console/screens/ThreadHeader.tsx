@@ -70,7 +70,7 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
       onSelect: (opener: HTMLElement | null) => setTrim({ threadId: row.thread_id, instance: trimInstance, scope: actions.scope.key, opener }) }] : []),
     ...(row ? threadMenuEntries(model, row, (target, opener) => onDelete(target.thread_id, target.title, opener), actions, { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: opener => onEditTags(row.thread_id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => onMove(row.thread_id, row.title, row.parent_thread_id, opener) } : {}) }) : []),
   ] : [];
-  if (phone) entries.push({ key: "settings", icon: "settings.applicationPanel", label: t("instructions.settings"), onSelect: onSettings });
+  if (phone) entries.push({ key: "settings", icon: "settings.applicationPanel", label: t("view.settings"), onSelect: onSettings });
   return <>
     <ConversationHeader folder={display?.folder} label={t("thread.rowMenu")} entries={entries}
       title={<b>{display?.title ?? ""}</b>}
@@ -149,10 +149,10 @@ export function EnrolledConversationHeader({ route, owners, t, phone, settings, 
 }) {
   const { title, category: status } = owners?.conversationHeading(route) ?? {};
   const ownerState = ownerStateView(owners ? owners.conversationState(route) : "unavailable", t);
-  const entries: MenuEntry[] = phone ? [{ key: "settings", icon: "settings.applicationPanel", label: t("instructions.settings"), onSelect: onSettings }] : [];
+  const entries: MenuEntry[] = phone ? [{ key: "settings", icon: "settings.applicationPanel", label: t("view.settings"), onSelect: onSettings }] : [];
   return <ConversationHeader label={t("thread.rowMenu")} title={<b>{title}</b>} entries={entries}
     status={ownerState ? <OwnerStateMark state={ownerState} /> : status ? <StatusMark status={status.mark} label={t(status.word)} word={!phone} /> : undefined}
-    actions={<Button variant="ghost" icon label={t(settings ? "settings.close" : "view.settings")} aria-expanded={settings} data-settings-toggle onClick={onSettings}><Icon role="settings.applicationPanel" /></Button>}>
+    actions={<Button variant="ghost" icon label={t("view.settings")} aria-expanded={settings} data-settings-toggle onClick={onSettings}><Icon role="settings.applicationPanel" /></Button>}>
     <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={listButtonRef} onClick={onList}><Icon role="nav.openThreadList" /></Button></span>
   </ConversationHeader>;
 }
