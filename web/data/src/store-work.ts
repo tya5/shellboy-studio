@@ -1,4 +1,4 @@
-import type { Outcome } from "./errors";
+import type { OpError, Outcome } from "./errors";
 import type { Page, WorkItem } from "./protocol";
 import type { Lifecycle } from "./read-lifecycle";
 import { canStart } from "./read-mode";
@@ -7,22 +7,27 @@ import type { Resource } from "./store";
 /** The work one Core instance answered in one walk of its list. */
 export type CoreWorkCut = { readonly instance: string; readonly pages: readonly Page<WorkItem>[] };
 
+export type CoreWorkRead = {
+  readonly snapshot?: { readonly instance: string; readonly rows: readonly WorkItem[]; readonly complete: boolean };
+  readonly proof: boolean; readonly error?: OpError; readonly reading: boolean; readonly readable: boolean;
+};
+
 export const coreWorkKey = (row: WorkItem) => `${row.kind}:${row.id}`;
 
 /**
  * Core settings' work list (Studio issue 674). `proof` is the current instance's own answer in this connection: a cut kept
  * over a loss, a new read generation, another instance or a closed page is shown, but Restart may not rest on it.
  */
-export function projectCoreWork(life: Pick<Lifecycle<CoreWorkCut>, "mode" | "cut" | "failure">) {
+export function projectCoreWork(life: Pick<Lifecycle<CoreWorkCut>, "mode" | "cut" | "failure" | "current" | "wanted">): CoreWorkRead {
   const { cut, failure } = life;
-  const error = failure?.error.message;
-  if (!cut) return { error, proof: false };
+  const read = { error: failure?.error, reading: !!life.current || !!life.wanted, readable: life.mode.readiness === "ready" };
+  if (!cut) return { ...read, proof: false };
   const rows = new Map<string, WorkItem>();
   for (const page of cut.value.pages) for (const row of page.items) {
     const key = coreWorkKey(row);
     if ((row.kind === "run" || row.kind === "shell") && !rows.has(key)) rows.set(key, row);
   }
-  return { error, proof: canStart(life.mode) && !cut.unconfirmed && !failure,
+  return { ...read, proof: canStart(life.mode) && !cut.unconfirmed && !failure,
     snapshot: { instance: cut.value.instance, rows: [...rows.values()], complete: cut.complete } };
 }
 

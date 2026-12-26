@@ -190,20 +190,20 @@ it("retires held and published catalog rows on replacement even with the same co
 
 const work: WorkItem[] = [{ kind: "run", id: "run-1", thread_id: "a", thread_title: "Live work", state: "live" }];
 const coreFacts: CoreSettingsFacts = { owner: scopeOf(catalogOwner), instance: "core", managed: true, starting: false, desktop: true, canStart: false, canStop: true,
-  current: { instance: "core", rows: work, complete: true }, proof: true };
+  shown: { instance_id: "core", managed: { ready_at_ms: null, restarted_after: null } }, work: { instance: "core", rows: work, complete: true }, proof: true, failed: false };
 const stopped: LauncherState = { phase: "stopped", instance_id: null, ready_at_ms: null, automatic_restart_available: true, restarted_after: null, failure: null };
 const tuiRefusal: Outcome<true> = { ok: false, error: { kind: "owner", code: "invalid_state", message: "shutdown is only available for serve owners" } };
 
 it("qualifies Restart against instance and work coverage and ignores a shutdown failure from a replaced owner", () => {
   const review = transitionCoreSettings({ sequence: 0 }, coreFacts, { type: "restart" });
   expect(review.request).toBeUndefined();
-  const changed = { ...coreFacts, current: { ...coreFacts.current!, complete: false } };
+  const changed = { ...coreFacts, work: { ...coreFacts.work!, complete: false } };
   expect(coreWorkState(changed, review).confirmationBlock).toBe("core.changed");
   expect(transitionCoreSettings(review, changed, { type: "confirmRestart" }).request).toBeUndefined();
-  const empty = { ...coreFacts, current: { ...coreFacts.current!, rows: [] } };
+  const empty = { ...coreFacts, work: { ...coreFacts.work!, rows: [] } };
   expect(transitionCoreSettings({ sequence: 0 }, empty, { type: "restart" }).request?.command).toEqual({ action: "restart", instance: "core" });
   const shutdown = transitionCoreSettings({ sequence: 0 }, { ...coreFacts, managed: false }, { type: "stop" });
-  const result = transitionCoreSettings(shutdown, { ...coreFacts, owner: scopeOf(connected("replacement")), instance: "replacement" }, { type: "shutdownResult", request: shutdown.shutdown!, result: tuiRefusal });
+  const result = transitionCoreSettings(shutdown, { ...coreFacts, owner: scopeOf(connected("replacement")), instance: "replacement", shown: { instance_id: "replacement" } }, { type: "shutdownResult", request: shutdown.shutdown!, result: tuiRefusal });
   expect(result.shutdown).toBeUndefined();
   expect(result.feedback).toBeUndefined();
   expect(result.refusal).toBeUndefined();
@@ -211,7 +211,7 @@ it("qualifies Restart against instance and work coverage and ignores a shutdown 
 
 function coreInput(launcher: LauncherState | null) {
   type Input = Parameters<typeof CoreSettings>[0]["model"];
-  const shutdown = vi.fn<Input["ops"]["ownerShutdown"]>();
+  const shutdown = vi.fn<Input["data"]["shutdownCore"]>();
   const launcherAction = vi.fn<Input["data"]["bridge"]["launcherAction"]>(() => true);
   const close = vi.fn();
   const watchCoreStatus = vi.fn(() => ({ close }));
@@ -220,8 +220,9 @@ function coreInput(launcher: LauncherState | null) {
   const stage = signal<Input["data"]["startupStage"]["value"]>(null);
   const connection = signal<ConnectionState>("open");
   const model: Input = { t: signal(t), lang: signal("en"), coreActivityThread: signal(undefined), navigate: vi.fn(), coreShutdownRefusal: signal(undefined),
-    config: { pendingRestart: signal<readonly string[]>(["ui.language"]) }, ops: { ownerShutdown: shutdown }, data: screenData({
-      owner, launcher: lifecycle, startupStage: stage, connection, coreWork: signal({ snapshot: { instance: "core", rows: work, complete: true }, proof: true, error: undefined }),
+    config: { pendingRestart: signal<readonly string[]>(["ui.language"]) }, data: screenData({
+      owner, launcher: lifecycle, startupStage: stage, connection, coreWork: signal({ snapshot: { instance: "core", rows: work, complete: true }, proof: true, error: undefined, reading: false, readable: true }), refreshCoreWork: vi.fn(), shutdownCore: shutdown,
+      runningCore: signal(launcher?.phase === "stopped" ? undefined : { instance_id: "core", ...(launcher?.phase === "running" && { managed: launcher }) }),
       coreManagement: signal(true), desktop: signal(true), dataDir: signal("/synthetic path"), bridge: { launcherAction }, watchCoreStatus,
     }) };
   return { model, owner, lifecycle, stage, connection, launcherAction, shutdown, watchCoreStatus, close };

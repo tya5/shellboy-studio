@@ -1,5 +1,6 @@
 import { coreWorkKey } from "../../../data/src/store";
 import type { OwnerScope } from "../../../ui-core/src/owner-connection";
+import type { RunningCore } from "../../../data/src/store-session";
 import type { Outcome, WorkItem } from "../../../data/src";
 import { LOST_CONNECTION } from "../system/connection-status";
 
@@ -9,43 +10,46 @@ type Command = { action: "start" } | { action: "restart" | "stop"; instance?: st
 type Request = { id: number; command: Command; owner: OwnerScope };
 export type CoreSettingsState = {
   sequence: number; confirmExit?: boolean; restartStamp?: string; request?: Request; shutdown?: Request;
-  feedback?: { message: string; owner: OwnerScope } | { key: "core.notSent" };
-  refusal?: { owner: OwnerScope; message: string };
+  feedback?: { message: string; instance: string } | { key: "core.notSent" };
+  refusal?: { instance: string; message: string };
 };
 export type CoreSettingsFacts = {
   owner: OwnerScope; instance?: string; managed: boolean; starting: boolean; desktop: boolean; canStart: boolean; canStop: boolean;
-  /** The work list shown, and whether it is the connected instance's own answer in this connection (Studio issue 674). */
-  current?: Snapshot; proof: boolean; error?: string;
+  /** The Core the page shows: the connected one, or the one kept over a lost connection (Studio issue 674). */
+  shown?: RunningCore;
+  /** The work list shown, whether it is the connected instance's own answer in this connection, and whether its read failed. */
+  work?: Snapshot; proof: boolean; failed: boolean;
 };
 export type CoreSettingsIntent = { type: "start" | "stop" | "restart" | "confirmRestart" | "cancelRestart" | "askExit" | "cancelExit" | "exit" };
 export type CoreSettingsEvent = CoreSettingsIntent | { type: "sent"; request: Request; sent: boolean }
   | { type: "shutdownResult"; request: Request; result: Outcome<true> };
 
 export function coreWorkState(facts: CoreSettingsFacts, state: CoreSettingsState) {
-  const { current, proof, error } = facts;
+  const { work, proof } = facts;
   const busy = state.shutdown?.owner === facts.owner;
-  const refused = state.refusal?.owner === facts.owner ? state.refusal : undefined;
-  // `covered` is about what the list shows; Restart also needs `proof`, so a kept list never sends it.
-  const covered = !error && !!current && (current.complete || current.rows.length > 0);
-  const unproved = error ? "core.restartWorkUnavailable" : !proof ? "reading" : undefined;
-  const pageBlock = busy ? "core.actionPending" : unproved ?? (covered ? undefined : "core.partial");
+  const refused = state.refusal && state.refusal.instance === facts.shown?.instance_id ? state.refusal : undefined;
+  const lost = !facts.instance && !facts.starting ? LOST_CONNECTION : undefined;
+  const unproved = facts.failed ? "core.restartWorkUnavailable" : !proof ? "reading" : undefined;
+  // After a return the launcher names its Core a moment later than the owner does; until then both actions are held.
+  const restartBlock = lost ?? (busy ? "core.actionPending" : !facts.managed ? "reading" : unproved ?? (work && (work.complete || work.rows.length > 0) ? undefined : "core.partial"));
+  const stopBlock = lost ?? (busy ? "core.actionPending" : !facts.canStop ? "reading" : undefined);
   // The open sheet stays over a loss; the walk after the return decides whether the person's answer still holds.
-  const confirmationBlock = !facts.instance ? LOST_CONNECTION : unproved
-    ?? (!current || state.restartStamp !== workStamp(current) ? "core.changed" : !facts.canStop || !facts.managed ? "core.restartOwnerChanged" : busy ? "core.actionPending" : undefined);
-  return { busy, refused, covered, pageBlock, confirmationBlock } as const;
+  const confirmationBlock = lost ?? unproved
+    ?? (!work || state.restartStamp !== workStamp(work) ? "core.changed" : !facts.canStop || !facts.managed ? "core.restartOwnerChanged" : busy ? "core.actionPending" : undefined);
+  return { busy, refused, restartBlock, stopBlock, confirmationBlock } as const;
 }
 
 export function transitionCoreSettings(previous: CoreSettingsState, facts: CoreSettingsFacts, event: CoreSettingsEvent): CoreSettingsState {
-  const { busy, refused, pageBlock, confirmationBlock } = coreWorkState(facts, previous);
+  const { busy, refused, restartBlock, stopBlock, confirmationBlock } = coreWorkState(facts, previous);
   const state = { ...previous, shutdown: busy ? previous.shutdown : undefined, refusal: refused };
   const issue = (command: Command, patch: Partial<CoreSettingsState> = {}) => ({ ...state, ...patch, sequence: state.sequence + 1,
     [command.action === "shutdown" ? "shutdown" : "request"]: { id: state.sequence + 1, command, owner: facts.owner } });
   switch (event.type) {
     case "start": return facts.canStart ? issue({ action: "start" }) : state;
-    case "stop": return !busy && facts.canStop && !refused ? facts.managed || facts.starting ? issue({ action: "stop", instance: facts.instance }, { feedback: undefined })
+    case "stop": return !stopBlock && facts.canStop && !refused ? facts.managed || facts.starting ? issue({ action: "stop", instance: facts.instance }, { feedback: undefined })
       : facts.instance ? issue({ action: "shutdown", instance: facts.instance }, { feedback: undefined }) : state : state;
-    case "restart": return facts.managed && !pageBlock && facts.current ? facts.current.rows.length === 0 && facts.current.complete
-      ? issue({ action: "restart", instance: facts.instance }, { feedback: undefined }) : { ...state, restartStamp: workStamp(facts.current) } : state;
+    case "restart": return !restartBlock && facts.work ? facts.work.rows.length === 0 && facts.work.complete
+      ? issue({ action: "restart", instance: facts.instance }, { feedback: undefined }) : { ...state, restartStamp: workStamp(facts.work) } : state;
     case "confirmRestart": return state.restartStamp && !confirmationBlock ? issue({ action: "restart", instance: facts.instance }, { restartStamp: undefined, feedback: undefined }) : state;
     case "cancelRestart": return { ...state, restartStamp: undefined };
     case "askExit": return facts.desktop ? { ...state, confirmExit: true } : state;
@@ -62,8 +66,8 @@ export function transitionCoreSettings(previous: CoreSettingsState, facts: CoreS
       if (event.result.ok) return next;
       const { error } = event.result;
       if (error.kind === "owner" && error.code === "invalid_state" && error.message === "shutdown is only available for serve owners")
-        return { ...next, refusal: { owner: facts.owner, message: `invalid_state: ${error.message}` } };
-      return { ...next, feedback: { owner: facts.owner, message: error.message } };
+        return { ...next, refusal: { instance: event.request.command.instance, message: `invalid_state: ${error.message}` } };
+      return { ...next, feedback: { instance: event.request.command.instance, message: error.message } };
     }
   }
 }

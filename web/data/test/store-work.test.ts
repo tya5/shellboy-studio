@@ -14,12 +14,12 @@ describe("Work transitions", () => {
       depth: 2, complete: false, token: {}, leases: [], keyed: new Map() };
     const mode = { attachment: "active", readiness: "ready" } as const;
     const snapshot = { instance: "core", rows: [shell], complete: false };
-    expect(projectCoreWork({ mode, cut })).toEqual({ snapshot, proof: true, error: undefined });
-    expect(projectCoreWork({ mode, cut: { ...cut, unconfirmed: true } })).toEqual({ snapshot, proof: false, error: undefined });
-    expect(projectCoreWork({ mode: { ...mode, readiness: "unavailable" }, cut }).proof).toBe(false);
+    expect(projectCoreWork({ mode, cut })).toEqual({ snapshot, proof: true, reading: false, readable: true });
+    expect(projectCoreWork({ mode, cut: { ...cut, unconfirmed: true } })).toEqual({ snapshot, proof: false, reading: false, readable: true });
+    expect(projectCoreWork({ mode: { ...mode, readiness: "unavailable" }, cut })).toMatchObject({ snapshot, proof: false, readable: false });
     expect(projectCoreWork({ mode: { ...mode, attachment: "cooled" }, cut }).proof).toBe(false);
-    expect(projectCoreWork({ mode, cut, failure: { kind: "section", error: refused.error } })).toEqual({ snapshot, proof: false, error: "unavailable" });
-    expect(projectCoreWork({ mode })).toEqual({ proof: false, error: undefined });
+    expect(projectCoreWork({ mode, cut, failure: { kind: "section", error: refused.error } })).toEqual({ snapshot, proof: false, error: refused.error, reading: false, readable: true });
+    expect(projectCoreWork({ mode })).toEqual({ proof: false, reading: false, readable: true });
   });
 
   it("retires held status success and refusal across last release and reattach", () => {

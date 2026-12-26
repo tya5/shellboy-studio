@@ -61,7 +61,8 @@ export type ReadEvent<C> = Event<C>;
 type Event<C> =
   | { type: "demand"; request: Request<C>; replace?: boolean; newScope?: boolean; keep?: boolean; available?: boolean; warm?: boolean }
   | { type: "reply"; demand: Demand<C>; result: ReadResult<C> }
-  | { type: "cancel"; unavailable?: boolean; unconfirm?: boolean; reconfirmOnReturn?: boolean }
+  /** `drop`: what the cut describes has ended, so nothing of it stays to be shown (Studio issue 674). */
+  | { type: "cancel"; unavailable?: boolean; unconfirm?: boolean; reconfirmOnReturn?: boolean; drop?: boolean }
   /**
    * `returned`: a new read generation of the same instance without a seen disconnect, which retires an open read and asks
    * it again once (after a seen disconnect, a ready from lost asks as before); `replaced`: a new instance
@@ -216,6 +217,7 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
     }
     case "cancel":
       detach();
+      if (event.drop) drop();
       if (event.unconfirm && next.cut && !next.cut.unconfirmed) keep(next.cut, event.reconfirmOnReturn ? true : undefined);
       if (event.unavailable && next.mode.readiness === "ready") update({ mode: stepMode(next.mode, "lost") });
       break;
