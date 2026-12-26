@@ -84,7 +84,7 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
     });
     const namedButton = (name: string) => [...host.querySelectorAll("button")].find(button => buttonAccessibleName(button) === name);
     const editor = () => [...host.querySelectorAll("textarea")].find(field =>
-      [...(field.labels ?? [])].some(label => label.textContent === "Answer to remote.example"));
+      [...(field.labels ?? [])].some(label => label.textContent === t("inbox.answer")));
     const pickQuestion = [...host.querySelectorAll("button")].find(button =>
       buttonAccessibleName(button).startsWith(t("inbox.titleUnavailable")) && buttonAccessibleName(button).endsWith("Question from remote"));
     await act(async () => { pickQuestion!.click(); });
@@ -95,7 +95,7 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
     });
     expect(editor()?.value).toBe("Draft");
     // Blocked during the reread: focusable and declining, like every blocked QuestionCard action (Studio issue 590).
-    expect(namedButton("Send answer")?.getAttribute("aria-disabled")).toBe("true");
+    expect(namedButton(t("inbox.answerResume"))?.getAttribute("aria-disabled")).toBe("true");
     const retained = { thread_id: "new-thread", message_id: "other-question", excerpt: "Retained question", text_answer: true };
     const removed = domPublication(host, () => host.textContent?.includes(retained.excerpt) === true);
     try {
@@ -201,7 +201,7 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
   const label = `Inbox on ${new URL(endpoint).host}`;
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === name);
   const lowerBoundName = (n: number) => {
-    const questions = t("sidebar.ownQuestions", { n: n.toLocaleString("en") });
+    const questions = n.toLocaleString("en");
     return `${label}, ${t("org.bandCountMinimum", { value: questions })}`;
   };
   try {
@@ -257,7 +257,7 @@ it("withdraws the retained Inbox count when the enrolled owner changes while fol
   const label = (owner: string) => `Inbox on ${new URL(owner).host}`;
   const expand = (owner: string) => label(owner);
   const collapse = label(endpoint);
-  const count = t("sidebar.ownQuestions", { n: "1" });
+  const count = "1";
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === name);
   try {
     await act(async () => { render(<EnrolledInboxFixture answers={answers} owners={owners} t={t} />, host); });
@@ -374,7 +374,7 @@ it("admits a newer enrolled ask into a capped cut without changing its continuat
   const seed = Array.from({ length: HUMAN_RETAINED + HUMAN_PAGE_LIMIT }, (_, i) => namedQuestion(i));
   const owner = await namedEnrolledOwner(seed, new RetainedBudget(0));
   const { button, t, label } = owner;
-  const lowerBound = (n: number) => `${label}, ${t("org.bandCountMinimum", { value: t("sidebar.ownQuestions", { n: n.toLocaleString("en") }) })}`;
+  const lowerBound = (n: number) => `${label}, ${t("org.bandCountMinimum", { value: n.toLocaleString("en") })}`;
   try {
     await owner.open();
     for (let count = HUMAN_PAGE_LIMIT; count < HUMAN_RETAINED; count += HUMAN_PAGE_LIMIT) {
