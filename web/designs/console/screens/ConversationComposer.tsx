@@ -113,10 +113,11 @@ export function ConversationComposerView({ t, connectionStatus, turn, allowStop,
   const files = draft.images.flatMap((image, index) => image.note ? [] : [{ image, index }]);
   return <>
       {picking && local && hasTarget && corePicker(() => setPicking(false), () => picker.current)}
+      {failure && record?.kind !== "plain" && <Notice tone="bad" actions={failure.configuration ? configurationRecovery : undefined}>{failedSendDetail(t, failure)}</Notice>}
       <Composer label={t("composer.label")} placeholder={t("composer.placeholder")} shortcutHint={t("composer.hint")}
-        feedback={failure ? t("composer.failed", { message: failure.message }) : record?.state === "unconfirmed" ? t("composer.pending.unconfirmed") : record?.state === "sending" && !ownSendAtTail(record) ? t("composer.pending.sending") : undefined}
-        feedbackDetail={failure ? failedSendDetail(t, failure) : undefined}
-        feedbackActions={failure?.configuration ? configurationRecovery : undefined}
+        feedback={failure && record?.kind === "plain" ? t("composer.failed", { message: failure.message }) : record?.state === "unconfirmed" && !record.slotKey ? t("composer.pending.unconfirmed") : record?.state === "sending" && !record.slotKey && !ownSendAtTail(record) ? t("composer.pending.sending") : undefined}
+        feedbackDetail={failure && record?.kind === "plain" ? failedSendDetail(t, failure) : undefined}
+        feedbackActions={failure?.configuration && record?.kind === "plain" ? configurationRecovery : undefined}
         draftStatus={text => {
           const readiness = admission(draftMessageText({ text, images: draft.images }));
           return { blocked: readiness !== "ready", feedback: readiness === "slotsfull" ? t("composer.pending.slotsfull") : readiness === "bytesfull" ? t("composer.pending.bytesfull") : undefined };

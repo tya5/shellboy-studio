@@ -32,9 +32,18 @@ export function localCopyValues(drafts: ReadonlyMap<string, { text: string }>, s
   questions: ReadonlyMap<string, QuestionDraft> | undefined): Map<string, CopiedThread | CopiedQuestion> {
   const threads = new Map<string, CopiedThread>();
   for (const [thread, draft] of drafts) if (draft.text) threads.set(thread, { text: draft.text });
+  const selected = new Map<string, OwnSendEntry>();
   for (const row of sends) {
     const send = copiedSend(row);
-    if (send) threads.set(row.thread, { ...threads.get(row.thread), send });
+    const previous = selected.get(row.thread);
+    if (send && (send.state === "open" || !previous || copiedSend(previous)?.state !== "open")) selected.set(row.thread, row);
+  }
+  for (const [thread, row] of selected) {
+    const draft = threads.get(thread);
+    if (row.state === "refused" && row.slotKey && row.failure && !draft?.text) {
+      // #650 restores a refusal into the empty composer; the in-page slot is not a reload fact.
+      threads.set(thread, { text: row.text, send: { state: "returned", operationId: row.operationId, failure: row.failure } });
+    } else threads.set(thread, { ...draft, send: copiedSend(row)! });
   }
   const values = new Map<string, CopiedThread | CopiedQuestion>([...threads].map(([thread, value]) => [threadTarget(thread), value]));
   for (const [id, draft] of questions ?? []) values.set(questionTarget(id), "text" in draft ? { text: draft.text } : { fields: [...draft.fields] });
