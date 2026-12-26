@@ -403,8 +403,8 @@ function OwnSendNotice({ model, record }: { model: AppModel; record: import("../
   const unavailable = { kind: "unavailable" } as const;
   return <Notice tone={refused ? "bad" : "wait"} actions={<NoticeActions>
     {!refused && <Button variant="warn" onClick={() => void model.checkSendReceipt(record)}>{t("composer.checkReceipt")}</Button>}
-    {(refused || retry) && <Button variant="retry" state={retry ? undefined : unavailable} onClick={() => void model.resend(record)}>{t("composer.retry")}</Button>}
-    {refused && record.slotKey && <Button variant="ghost" state={model.canEditSend(record) ? undefined : unavailable} onClick={() => {
+    {(refused || retry) && <Button variant={refused ? "retry" : "warn"} state={retry ? undefined : unavailable} onClick={() => void model.resend(record)}>{t("composer.retry")}</Button>}
+    {refused && record.kind === "plain" && <Button variant="ghost" state={model.canEditSend(record) ? undefined : unavailable} onClick={() => {
       if (model.editSend(record)) document.getElementById("composer")?.focus();
     }}>{t("composer.editSend")}</Button>}
     <Button variant="ghost" onClick={() => model.discardSend(record)}>{t("composer.discard")}</Button>
@@ -480,7 +480,7 @@ export function ConversationStatus({ model, openWork }: { model: AppModel; openW
 function ConversationHeld({ model, openWork }: { model: AppModel; openWork: () => void }) {
   const thread = model.selectedId.value;
   const rows = model.ownSendPendingRows(thread);
-  const record = model.legacyPendingSend(thread);
+  const record = model.attachmentFooterSend(thread);
   const active = [...rows].reverse().find(row => row.state === "sending" || row.state === "accepted");
   return <ConversationHeldView t={model.t.value} lang={model.lang.value} work={model.work.value} open={openWork}
     retained={rows.flatMap(row => row.state === "refused" || row.state === "unconfirmed" ? [{

@@ -114,6 +114,34 @@ it("brings back an open plain-text send Unconfirmed under its original ID beside
   expect(third.box().value).toBe("Newer text B");
 });
 
+it("settles a restored unresolved send in its own Notice without taking the empty composer", async () => {
+  const storage = new MemoryStorage();
+  const first = await page(storage);
+  first.type("Restored attempt");
+  const sent = await first.enter();
+  const second = await reload(first, storage);
+  const row = second.host.querySelector('[data-send-state="unconfirmed"]')!;
+  expect(row?.textContent).toContain("Restored attempt");
+  expect(row.querySelector('.notice button.btn-warn')?.textContent).toBe("Check outcome");
+  expect([...row.querySelectorAll('.notice button.btn-warn')].map(b => b.textContent)).toContain(second.model.t.value("composer.retry"));
+  const receipt = second.t.request("operation.get", frame => (frame.args as { operation_id?: string }).operation_id === sent.operation_id);
+  let checked!: Promise<unknown>;
+  await act(async () => { checked = second.model.checkSendReceipt(); });
+  const call = await receipt;
+  await act(async () => {
+    second.t.ok(call.id, { operation_id: sent.operation_id, instance_id: "i1", created_at: "date", current_instance: true, state: "failed",
+      replay_policy: "return_saved_outcome", targets: {}, result_uncertain: false, result_expired: false,
+      outcome: { error: { code: "temporary_failure", message: "Restored receipt refused" } } });
+    await checked;
+  });
+  expect(second.box().value).toBe("");
+  const notice = second.host.querySelector('[data-send-state="refused"] .notice')!;
+  expect(notice?.textContent).toContain("Restored receipt refused");
+  for (const key of ["composer.retry", "composer.editSend", "composer.discard"] as const)
+    expect([...notice.querySelectorAll("button")].map(b => b.textContent?.trim())).toContain(second.model.t.value(key));
+  expect(sends(second)).toHaveLength(0);
+});
+
 it("ends a send that Core accepted before the reload but the page never read, by its receipt; a newer draft stays", async () => {
   const storage = new MemoryStorage();
   const first = await page(storage);

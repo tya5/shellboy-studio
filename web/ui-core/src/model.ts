@@ -30,7 +30,7 @@ import { firstSidebarThread, threadAncestry } from "./sidebar";
 import { listedMember, sameMembers, type ListedMember } from "../../data/src/store-index";
 import { captureConversationInput, createConversationIdentity, type ConversationSemanticInput } from "./conversation-input";
 import {localSendAdmission} from "./local-send-admission";
-import { ownSendPresentation, ownSendAtTail, ownSendInPending, projectDeferredOwnInputs } from "./own-send-presentation";
+import { ownSendPresentation, ownSendAtTail, projectDeferredOwnInputs } from "./own-send-presentation";
 import { SenderTitles } from "./sender-titles";
 import { senderFact } from "../../data/src/sender";
 import { BranchCompare } from "./branch-compare";
@@ -1397,13 +1397,12 @@ export class AppModel {
     return this.shownSends.value.filter(row => row.thread === thread && ownSendAtTail(row));
   }
   ownSendPendingRows(thread: string | undefined): readonly OwnSend[] {
-    return this.shownSends.value.filter(row => row.thread === thread && row.slotKey && row.place === "pending" && !row.preparing);
+    return this.shownSends.value.filter(row => row.thread === thread && row.kind === "plain" && row.place === "pending");
   }
-  ownSendPending(thread: string | undefined): OwnSend | undefined {
-    return this.ownSendPendingRows(thread).at(-1) ?? this.legacyPendingSend(thread);
-  }
-  legacyPendingSend(thread: string | undefined): OwnSend | undefined {
-    return ownSendInPending(this.shownSends.value.filter(row => row.thread === thread));
+  /** Attachment dispatch still uses its draft/receipt footer rather than a plain-send outcome row. */
+  attachmentFooterSend(thread: string | undefined): OwnSend | undefined {
+    return [...this.shownSends.value].reverse().find(row => row.thread === thread && row.kind !== "plain"
+      && (row.state === "unconfirmed" || !row.preparing && row.place === "pending"));
   }
   /** The record of a Thread that is not accepted: sending, unconfirmed, refused or its returned diagnosis. It shows only in its Thread. */
   ownSendIn(thread: string | undefined): OwnSendEntry | undefined {
@@ -1473,8 +1472,8 @@ export class AppModel {
   }
 
   /**
-   * Core refused a send. A files or path draft is editable again. In-page plain text stays in its slot (#664);
-   * a restored unresolved send still follows the reload contract (#650).
+   * Core refused a send. A files or path draft is editable again. Plain text stays in its slot (#664),
+   * including when a restored unresolved send settles in this page.
    */
   private refuseSend(record: OwnSend, failure: SendFailure): void {
     if (!this.ownSends.peek().includes(record)) return;
@@ -1484,9 +1483,7 @@ export class AppModel {
       if (record.draftKey && path?.key === record.draftKey && path.message.kind === "uncertain" && path.message.id === record.operationId)
         this.pageDrafts.settleMessage(target, record.draftKey, record.operationId, "refused");
     } else if (record.kind === "files") this.pageDrafts.finishImages(target);
-    const back = record.kind !== "plain" || (!record.slotKey && !draftHasContent(draft) && !draft.pathAttachment);
-    if (record.kind === "plain" && back) this.pageDrafts.text(target, record.text);
-    if (back) this.returnSend(record, failure);
+    if (record.kind !== "plain") this.returnSend(record, failure);
     else this.setSend(record, { ...record, state: "refused", failure });
   }
 
@@ -1699,7 +1696,7 @@ export class AppModel {
     const resumeRecovery = retry ? retry.resumeRecovery : this.route.peek().view === "conversation" && this.recovery.peek() ? true : undefined;
     const args: MessageSendArgs = retry?.args ?? { thread_id: threadId, text, deliver: "next", ...(resumeRecovery ? { resume_recovery: true } : {}) };
     let record: OwnSend = { thread: threadId, place: retry?.place ?? (!this.rescueConversation && this.selectedRow.peek()?.status === "running" ? "pending" : "tail"),
-      ...(kind === "plain" && (retry?.slotKey || !sameId) && { slotKey: chargeKey }),
+      ...(kind === "plain" && { slotKey: chargeKey }),
       ...((withImages || pathAttachment && pathAttachment.attachment.kind !== "confirmed") && { preparing: true as const }), instance: sameId ? retry.instance : instance, operationId, text, kind, state: "sending",
       ...(kind === "plain" && { args }), ...(pathAttachment && { draftKey: pathAttachment.key }), ...(resumeRecovery && { resumeRecovery }) };
     if (retry) {

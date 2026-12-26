@@ -40,7 +40,7 @@ export function localCopyValues(drafts: ReadonlyMap<string, { text: string }>, s
   }
   for (const [thread, row] of selected) {
     const draft = threads.get(thread);
-    if (row.state === "refused" && row.slotKey && row.failure && !draft?.text) {
+    if (row.state === "refused" && row.failure && !draft?.text) {
       // #650 restores a refusal into the empty composer; the in-page slot is not a reload fact.
       threads.set(thread, { text: row.text, send: { state: "returned", operationId: row.operationId, failure: row.failure } });
     } else threads.set(thread, { ...draft, send: copiedSend(row)! });
@@ -79,7 +79,7 @@ function restoredSend(thread: string, raw: unknown): OwnSendEntry | undefined {
   if (!text(v.instance) || !text(v.text) || !args || args.thread_id !== thread || args.text !== v.text) return undefined;
   const why = v.failure === undefined ? undefined : failure(v.failure);
   if (v.failure !== undefined && !why) return undefined;
-  const record: OwnSend = { thread, instance: v.instance, operationId, text: v.text, kind: "plain", place: "tail",
+  const record: OwnSend = { thread, instance: v.instance, operationId, text: v.text, kind: "plain", slotKey: operationId, place: "tail",
     state: v.state === "open" ? "unconfirmed" : "refused", args: args as unknown as MessageSendArgs,
     ...(args.resume_recovery === true && { resumeRecovery: true as const }), ...(why && { failure: why }) };
   return record;

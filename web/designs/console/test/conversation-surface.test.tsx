@@ -265,7 +265,7 @@ it("takes an unconfirmed send into the held row in place, with the status row's 
       status={<ConversationStatusView t={t} lang="en" activity={recovery ? "recovery" : "idle"} status={recovery ? "error" : "idle"} interruptedByShutdown={false}
         work={work} clock={clock} recovery={recovery ? { reason: "provider: connection interrupted", actions: { list: [{ key: "retry", label: "retry", icon: "action.retry", variant: "retry", run: () => {} }], menuLabel: "More" }, open } : undefined} />}
       held={<ConversationHeldView t={t} lang="en" work={work} open={open}
-        send={ownSendRow(unconfirmed ? { thread: "lead", instance: "i1", operationId: "epoch-1:op", place: "tail", text: "Please also check the Windows build", kind: "plain", state: "unconfirmed" } : undefined, "lead")}
+        send={ownSendRow(unconfirmed ? { thread: "lead", instance: "i1", operationId: "epoch-1:op", place: "tail", text: "Please also check the Windows build", kind: "files", state: "unconfirmed" } : undefined, "lead")}
         unconfirmedActions={{ list: [{ key: "discard", label: t("composer.discard"), icon: "action.delete", variant: "ghost", destructive: true, run: discard }], menuLabel: t("nav.more") }} />}
       composer={<textarea />} />, host));
   const chrome = () => [...host.querySelector(".conversation-column-chrome")!.children].filter(node => !node.matches(".conversation-announcement, .tooltip-bubble"))
