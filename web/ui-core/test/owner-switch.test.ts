@@ -1,3 +1,4 @@
+import { signal } from "@preact/signals-core";
 import { expect, test } from "vitest";
 import { RetainedBudget } from "../../data/src/retained-budget";
 import { signalArrival } from "../../test-support/signal-arrival";
@@ -337,37 +338,42 @@ test("watch return reads list and selected History once; only the accepted list 
   const changes: ((value: unknown) => void)[] = [];
   const lists: ((value: unknown) => void)[] = [];
   let histories = 0;
+  const observed = signal(0);
+  const dispatched = () => { observed.value = observed.peek() + 1; };
+  const until = (ready: () => boolean) => signalArrival(() => { observed.value; return ready() ? true : undefined; }).promise;
   const model = new OwnerSwitch(new RetainedBudget(), async (path, body) => {
-    if (path === "changes") return new Promise(resolve => changes.push(resolve));
-    if (path === "thread-list") return new Promise(resolve => lists.push(resolve));
-    if (path === "history") { histories++; return history(String((body as { thread_id: string }).thread_id)); }
+    if (path === "changes") return new Promise(resolve => { changes.push(resolve); dispatched(); });
+    if (path === "thread-list") return new Promise(resolve => { lists.push(resolve); dispatched(); });
+    if (path === "history") { histories++; dispatched(); return history(String((body as { thread_id: string }).thread_id)); }
   }, clock);
   const { session: { data }, demand } = await openSection(model);
   const cut = signalArrival(() => data.threadList.value.acceptedRows?.[0]);
   try {
-    await flush();
+    await until(() => changes.length === 1);
     expect(lists).toHaveLength(0);
-    changes[0]!(watchReady(endpoint)); await flush();
+    changes[0]!(watchReady(endpoint)); await until(() => lists.length >= 1 && changes.length >= 2);
     lists[0]!(page("first", "next")); await cut.promise;
     const first = data.threadContext("first");
-    expect(model.open(first)).toBe(true); await flush();
+    expect(model.open(first)).toBe(true); await until(() => histories >= 1);
     expect(histories).toBe(1);
-    changes[1]!(undefined); await flush();
+    changes[1]!(undefined); await until(() => clock.delays.includes(1000));
     expect(data.threadList.value.acceptedRows?.[0]?.thread_id).toBe("first");
     expect(model.open(first)).toBe(false);
     clock.fire(1000);
-    changes[2]!(watchReady(endpoint, "return")); await flush();
+    changes[2]!(watchReady(endpoint, "return"));
+    await until(() => histories >= 2 && lists.length >= 2 && changes.length >= 4);
     expect(histories).toBe(2);
     expect(lists).toHaveLength(2);
     expect(model.open(first)).toBe(false);
     await data.loadMoreThreads();
     expect(lists).toHaveLength(2);
     const changed = watchReady(endpoint, "new"); changed.page.thread_ids = ["new"];
-    changes[3]!(changed); await flush();
-    lists[1]!(page("superseded")); await flush();
+    changes[3]!(changed); await until(() => changes.length >= 5);
+    lists[1]!(page("superseded")); await until(() => lists.length >= 3);
     expect(model.open(first)).toBe(false);
     expect(lists).toHaveLength(3);
-    lists[2]!(page("first")); await flush();
+    lists[2]!(page("first"));
+    await until(() => { data.threadList.value; return data.acceptsListedThread(first); });
     expect(model.open(first)).toBe(true);
   } finally { cut.dispose(); demand.close(); data.retireReadOwner(); }
 });
