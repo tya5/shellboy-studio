@@ -114,7 +114,8 @@ export class UsageWalk {
     const error = ready ? state.failure?.error : undefined;
     if (error && !state.current) this.remaining = 0;
     const inProgress = this.remaining > 0;
-    const status = error ? "failed" : inProgress ? "loading" : cut?.complete ? "done" : cut || state.mode.attachment === "active" ? "stopped" : "idle";
+    const status = error ? "failed" : inProgress && (ready || cut) ? "loading"
+      : cut?.complete ? "done" : cut || (ready && state.mode.attachment === "active") ? "stopped" : "idle";
     this.state.value = { ...emptyWalk, ...cut?.value, status, error, unconfirmed: cut?.unconfirmed,
       canContinue: status === "stopped" && ready && !cut?.value.capped && !continuationRefused(state),
       retrying: !!error && !!state.current };
