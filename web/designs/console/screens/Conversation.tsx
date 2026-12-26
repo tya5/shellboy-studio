@@ -937,7 +937,7 @@ function contextCommandsSection({ model, pages = model.contextCommands, live = t
     mark: { kind: "icon", icon: "work.command" },
     target: live ? { kind: "open", open: opener => model.openInPanel({ kind: "context-command", id: row.name }, panelFocusReturn(opener), true) } : { kind: "none" },
   }));
-  const more = state.cursor === undefined ? undefined : { hidden: "unknown" as const, blocked: pageContinuationBlock(state), pending: state.loadingMore, open: () => pages.more() };
+  const more = state.cursor === undefined ? undefined : { hidden: "unknown" as const, blocked: pageContinuationBlock(state), pending: state.loadingMore, open: () => { void pages.more(); } };
   return contextCommandsViewSection({ t, state, disconnected, rows, more, retry: live ? () => void pages.refresh() : undefined });
 }
 
@@ -1589,10 +1589,12 @@ function useInspectorDirectChildren(context: ThreadContext) {
       line2: status.mark === "error" && row.excerpt ? { left: { kind: "excerpt", text: row.excerpt } } : undefined } : facts;
   }) ?? [];
   const more = continuation ? { hidden: "unknown" as const, retry: continuation.retry, pending: continuation.pending, ...(continuation.blocked && { blocked: "unavailable" as const }),
-    open: () => void model.data.loadMoreParentChildren(context, "exclude", continuation.retry ? "retry" : "more") } : undefined;
+    open: () => model.data.loadMoreParentChildren(context, "exclude", continuation.retry ? "retry" : "more") } : undefined;
   const state: SectionState = children?.state ?? "loading";
+  const read = children?.readRetry;
+  const retry = read && sectionRetry(() => model.data.loadMoreParentChildren(context, "exclude", "retry-read"), read.blocked, read.pending);
   return { t, subject: "direct-children",
-    spec: { title: t("panel.directChildren"), state, rows, count: countFact(children?.count), more } } as const;
+    spec: { title: t("panel.directChildren"), state, rows, count: countFact(children?.count), more, retry } } as const;
 }
 
 function useInspectorOutputs(context: ThreadContext) {

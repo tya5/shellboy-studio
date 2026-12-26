@@ -67,7 +67,7 @@ const SEARCH_DEBOUNCE_MS = 200;
 // Every sidebar scope reserves one tag filter for the Pinned band.
 const MAX_SELECTED_TAGS = threadListLimits.maxTags - 1;
 const sidebarItem = (link: Element | null | undefined) => link?.closest<HTMLElement>('[role="treeitem"]');
-type SidebarNodeProps = { present: (row: ThreadSummary) => ThreadPresentation; scope: Pick<ShellboyData, "listedRow">; instance?: string | null; requestPage(query: SidebarOccurrence["query"], action: "more" | "retry"): Promise<readonly string[] | undefined>; node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, presentation: ThreadPresentation, group: ComponentChildren, firstLoading: boolean) => ComponentChildren; labels: { loaded?: string; loading: string; retry: string; more: string; failure: string; offline: string } };
+type SidebarNodeProps = { present: (row: ThreadSummary) => ThreadPresentation; scope: Pick<ShellboyData, "listedRow">; instance?: string | null; requestPage(query: SidebarOccurrence["query"], action: "more" | "retry" | "retry-read"): Promise<readonly string[] | undefined>; node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, presentation: ThreadPresentation, group: ComponentChildren, firstLoading: boolean) => ComponentChildren; labels: { loaded?: string; loading: string; retry: string; more: string; failure: string; moreFailure: string; offline: string } };
 export function SidebarOccurrenceNode({ present, scope, instance, requestPage, node, renderRow, labels }: SidebarNodeProps) {
   const { parent, archiveMode } = node.query;
   const opener = useRef<HTMLButtonElement>(null);
@@ -96,13 +96,13 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
   const row = useListedRow(scope, node.source, node.member.thread_id);
   const presentation = row && present(row);
   const action = node.page?.action;
-  const disabled = (action !== "retry" && action !== "more") || handoff.kind !== "idle";
-  const firstLoading = node.expanded && !!node.page?.firstLoading && !node.page.error && action !== "offline";
+  const continuationFailed = readFailed(node.page?.continuationError);
+  const readFailedHere = readFailed(node.page?.error);
+  const disabled = action === "offline" || node.busy || !node.footer || handoff.kind !== "idle";
+  const firstLoading = node.expanded && !!node.page?.firstLoading && !readFailedHere && action !== "offline";
   const placeholderRows = firstLoading && node.totals?.count !== undefined ? Math.min(node.totals.count, PAGE_LIMIT) : 0;
-  const retrying = firstLoading || (!!node.footer && !!node.page?.error);
-  const continuationLabel = retrying ? labels.retry : !node.footer ? labels.loading : labels.more;
-  // Its own page read keeps its label and only dims; otherwise it holds its focus without words (Studio issue 624).
-  const continuationState = node.busy || handoff.kind === "pending" ? running(labels.loading) : disabled ? HELD : undefined;
+  const continuationState = action === "offline" ? { kind: "unavailable", by: CONNECTION_STATUS_ID } as const
+    : node.busy || handoff.kind === "pending" ? running(labels.loading) : disabled ? HELD : undefined;
   const hadPending = useRef(false);
   const [announcement, announce] = useState("");
   useEffect(() => {
@@ -114,21 +114,27 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
     if (disabled || claim.peek().kind !== "idle") return;
     const token = document.activeElement === opener.current ? {} : undefined;
     if (token) claim.value = { kind: "pending", token };
-    void requestPage(node.query, action === "retry" ? "retry" : "more").then(accepted => {
+    void requestPage(node.query, continuationFailed ? "retry" : "more").then(accepted => {
       const current = claim.peek();
       if (current.kind === "pending" && current.token === token) claim.value = { kind: "accepted", target: accepted?.[0] };
     });
   };
   const failureId = `thread-tree-failure-${encodeURIComponent(node.occurrence)}`;
   const group = node.expanded ? <div role="group" aria-label={presentation?.summary.title} aria-busy={node.busy || undefined}>
+    {readFailedHere && <Notice lane="tree" tone="bad" treeAction actions={<Button variant="retry" role="treeitem"
+      aria-describedby={`${failureId}-read`} aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={1} tabIndex={-1}
+      state={node.page?.readRetryBlocked ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : node.page?.readRetryBusy ? running(labels.loading) : undefined}
+      onClick={() => void requestPage(node.query, "retry-read")}>{labels.retry}</Button>}><span id={`${failureId}-read`}>{labels.failure}</span></Notice>}
     {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} present={present} scope={scope} instance={instance} requestPage={requestPage} node={child} renderRow={renderRow} labels={labels} />)}
     {placeholderRows ? <ThreadItemLoadingRows rows={placeholderRows} /> : null}
-    {readFailed(node.page?.error) ? <div class="sidebar-child-failure" role="presentation"><Notice tone="bad" treeAction actions={<Button variant="retry" aria-describedby={failureId} role="treeitem" aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={node.children.length + 1} tabIndex={-1} buttonRef={opener}
-      state={action === "offline" ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : continuationState} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); revoke(); }} onClick={continuePage}>{labels.retry}</Button>}><span id={failureId}>{labels.failure}</span></Notice></div>
-    : <>{action === "offline" ? <ThreadItemGroupStatus>{labels.offline}</ThreadItemGroupStatus> : null}
-      {node.footer || handoff.kind !== "idle" || focused ? <ThreadItemContinuation key="continuation" retry={retrying} id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`}
-        buttonRef={opener} aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={node.children.length + 1} tabIndex={-1}
-        state={continuationState} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); revoke(); }} onClick={continuePage}>{continuationLabel}</ThreadItemContinuation> : null}</>}
+    {action === "offline" && !readFailedHere && !node.footer ? <ThreadItemGroupStatus>{labels.offline}</ThreadItemGroupStatus> : null}
+    {node.footer || handoff.kind !== "idle" || focused ? <Notice key="continuation" lane="tree" treeAction tone={continuationFailed ? "bad" : undefined}
+      actions={<ThreadItemContinuation key="control" retry={continuationFailed} id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`}
+        aria-describedby={continuationFailed ? failureId : undefined} buttonRef={opener} aria-level={node.depth + 2} aria-setsize={-1}
+        aria-posinset={node.children.length + 1} tabIndex={-1} state={continuationState}
+        onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); revoke(); }} onClick={continuePage}>{continuationFailed ? labels.retry : labels.more}</ThreadItemContinuation>}>
+      <span id={failureId}>{labels.moreFailure}</span>
+    </Notice> : null}
   </div> : null;
   // The member left its list in this same update; the surface drops the node on its next render.
   if (!presentation) return null;
@@ -538,7 +544,7 @@ function AppThreadList({ sidebar }: { sidebar: AppSidebarFacts }) {
           };
           return <AppSidebarBand key={group.key} label={label} count={pages.loaded ? countFact(group.count, !group.partial) : undefined} lang={model.lang.value} partial={group.key === "all" && model.data.activePartial.value} loading={!pages.loaded && pages.loading} open={open} t={t}
             onFold={add => setFold("sidebarClosedBands", group.key, add)}
-            rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={model.sidebarRow} scope={model.data} instance={instance} requestPage={({ parent, archiveMode }, action) => model.data.loadMoreParentChildren(model.data.threadContext(parent), archiveMode, action)} node={node} renderRow={renderRow} labels={{ loaded: t("sidebar.childrenLoaded"), loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
+            rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={model.sidebarRow} scope={model.data} instance={instance} requestPage={({ parent, archiveMode }, action) => model.data.loadMoreParentChildren(model.data.threadContext(parent), archiveMode, action)} node={node} renderRow={renderRow} labels={{ loaded: t("sidebar.childrenLoaded"), loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), moreFailure: t("section.moreFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
             continuation={open && group.key !== "pins" && (pages.action === "more" || pages.action === "refresh" || pages.action === "retry") ? <div class="side-note">
               {continuation(pages.action, pages.actionBusy ? running(t("common.loadingRows")) : undefined, () => {
                 const action = pages.action;

@@ -97,7 +97,7 @@ it.each(cases)("composes one publication: %s", (_name, steps) => {
     const status = [state.mode.attachment, state.current?.work.request.intent ?? "-",
       published ? published.value.join(",") + (published.complete ? "c" : "p") : "-",
       published?.cursor ?? "-", published?.depth ?? "-",
-      readActivity(state, rows => rows.length === 0).emptyAllowed, state.error?.kind === "owner" ? state.error.code : "-"].join("/");
+      readActivity(state, rows => rows.length === 0).emptyAllowed, state.failure?.error?.kind === "owner" ? state.failure.error.code : "-"].join("/");
     expect(next.publish ? status : "silent").toBe(expected);
     for (const effect of next.effects) if (effect.type === "cancel") {
       const stale = transition(state, { type: "reply", demand: effect.demand, result: accepted([999]) });
@@ -237,9 +237,17 @@ it("keeps the accepted cut's More and Retry through a hint read; only the person
   settleHint(accepted([3], 1, "next"));
   await expect(hint).resolves.toEqual([3]);
   await expect(more).resolves.toEqual([1, 2]);
-  life.dispatch({ type: "qualification-failed", error: { kind: "busy", message: "Refused" } });
-  void life.request("hint", () => new Promise<ReadResult<Rows>>(() => {}), { replace: true });
+  await life.request("hint", async () => accepted([1, 2], 1, "next"));
+  const refused = { kind: "failed", error: { kind: "busy", message: "Refused" } } as const;
+  await life.request("more", async () => refused, { action: "more" });
+  expect(life.state.failure).toEqual({ kind: "continuation", error: refused.error });
   expect(indexAction(life.state, true, true, true)).toEqual({ action: "retry", busy: false });
+  await life.request("hint", async () => refused);
+  expect(life.state.failure).toEqual({ kind: "section", error: refused.error });
+  expect(indexAction(life.state, true, false, true)).toEqual({ action: "more", busy: false });
+  await life.request("more", async () => accepted([1, 2, 3]), { action: "more" });
+  expect(life.state.failure).toBeUndefined();
+  expect(life.state.cut?.value).toEqual([1, 2, 3]);
 });
 
 it("drops only a duplicate More click behind a hint read; the queued one runs once (#532)", async () => {
@@ -330,4 +338,52 @@ it("gives an unconfirmed index cut no continuation, in the action and in the req
   await confirming;
   expect(life.state.cut).toMatchObject({ cursor: "c2" });
   expect(life.state.cut?.unconfirmed).toBeUndefined();
+});
+
+it("keeps expired More in its lane until the retry restarts from the beginning", async () => {
+  const life = new ReadLifecycle<Rows>(() => {});
+  await life.request("hint", async () => accepted([1], 1, "expired"), { newScope: true });
+  await life.request("more", async () => ({ kind: "failed", error: { kind: "owner", code: "cursor_expired", message: "Expired" } }), { action: "more" });
+  expect(life.state.cut?.value).toEqual([1]);
+  expect(life.state.cut?.cursor).toBeUndefined();
+  expect(indexAction(life.state, true, true, true)).toEqual({ action: "retry", busy: false });
+  await life.request("reconcile", async (_, cut) => { expect(cut?.cursor).toBeUndefined(); return accepted([2]); }, { continuation: true, action: "retry" });
+  expect(life.state.cut?.value).toEqual([2]);
+  expect(life.state.failure).toBeUndefined();
+
+});
+
+
+it.each(["live", "expired"] as const)("keeps a %s continuation refusal visible but fences its Retry until confirmation", async cursor => {
+  const life = new ReadLifecycle<Rows>(() => {});
+  await life.request("hint", async () => accepted([1], 1, cursor), { newScope: true });
+  const error = { kind: "owner", code: cursor === "expired" ? "cursor_expired" : "io_failed", message: "Refused" } as const;
+  await life.request("extend", async () => ({ kind: "failed", error }), { action: "more", continuation: true });
+  const intent = cursor === "expired" ? "reconcile" : "extend";
+  const retry = vi.fn(async () => accepted([2]));
+  life.dispatch({ type: "cancel", unconfirm: true });
+  expect(life.state.failure).toEqual({ kind: "continuation", error });
+  expect(indexAction(life.state, true, false, true)).toEqual({ action: "offline", busy: false });
+  await life.request(intent, retry, { action: "retry", continuation: true });
+  expect(retry).not.toHaveBeenCalled();
+
+  let confirm!: (reply: ReadResult<Rows>) => void;
+  const confirming = life.request("hint", () => new Promise(resolve => { confirm = resolve; }));
+  expect(indexAction(life.state, true, false, true)).toEqual({ action: "retry", busy: false });
+  const queued = life.request(intent, retry, { action: "retry", continuation: true });
+  confirm({ kind: "cancelled" });
+  await Promise.all([confirming, queued]);
+  expect(retry).not.toHaveBeenCalled();
+  expect(life.state.failure).toEqual({ kind: "continuation", error });
+
+  await new Promise<Rows | undefined>(done => life.dispatch({ type: "ready", moved: true,
+    request: { intent: "hint", execute: async () => ({ kind: "cancelled" }), done } }));
+  expect(life.state.failure).toBeUndefined();
+  expect(life.state.cut).toBeUndefined();
+  expect(life.state.wanted).toBe(true);
+  await new Promise<Rows | undefined>(done => life.dispatch({ type: "ready", returned: true,
+    request: { intent: "hint", execute: async () => accepted([3]), done } }));
+  expect(life.state.wanted).toBeUndefined();
+  expect(life.state.failure).toBeUndefined();
+  expect(life.state.cut?.value).toEqual([3]);
 });

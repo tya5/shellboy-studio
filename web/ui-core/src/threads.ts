@@ -1,7 +1,7 @@
 // Facts of one saved Thread row. No visual assumptions (row counts, colours).
 import { computed, type ReadonlySignal } from "@preact/signals-core";
 import type { ShellboyData, ThreadSummary } from "../../data/src";
-import { activityStatus, type ActivityStatus } from "../../data/src";
+import { type ActivityStatus } from "../../data/src";
 import type { CountEvidence } from "./accepted-page";
 import { threadCategory, type StatusKey } from "./status";
 
@@ -20,10 +20,11 @@ export interface ThreadAttention {
 }
 
 export function threadAttention(summary: ThreadSummary): ThreadAttention {
-  const status = activityStatus(summary.activity);
+  const category = threadCategory(summary.activity);
+  const status = category?.mark;
   const count = summary.awaiting_named_count;
   const awaiting = count === undefined ? undefined : { count, exact: summary.awaiting_named_count_exact === true };
-  return { status, category: threadCategory(summary.activity), attention: awaiting && awaiting.count > 0 ? "awaiting" : status, awaiting };
+  return { status, category, attention: awaiting && awaiting.count > 0 ? "awaiting" : status, awaiting };
 }
 
 export interface ThreadPresentation extends ThreadAttention {

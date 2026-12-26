@@ -37,14 +37,14 @@ describe("threadChildren", () => {
   // #603: the connection never turns failed into unavailable, and the continuation stays in place, blocked.
   it("keeps its state and its continuation over a lost connection", () => {
     const failure = { kind: "owner", code: "internal", message: "read failed" } as const;
-    const facts = ({ state, coverageReason, continuation }: ReturnType<typeof of>) => ({ state, coverageReason, continuation });
+    const facts = ({ state, coverageReason, continuation, readRetry }: ReturnType<typeof of>) => ({ state, coverageReason, continuation, readRetry });
     for (const [name, connected, lost] of [
       ["failed first read", page({ rows: [], items: [], loaded: false, error: failure, action: "retry" }), page({ rows: [], items: [], loaded: false, error: failure, action: "offline" })],
       ["failed refresh", page({ error: failure, action: "retry" }), page({ error: failure, action: "offline" })],
       ["more pages", page({ partial: true, nextCursor: "c2", action: "more" }), page({ partial: true, nextCursor: "c2", action: "offline" })],
     ] as const) {
       const before = facts(of(true, connected));
-      expect(facts(of(true, lost, false)), name).toEqual({ ...before, continuation: { ...before.continuation, blocked: true } });
+      expect(facts(of(true, lost, false)), name).toEqual({ ...before, continuation: before.continuation && { ...before.continuation, blocked: true }, readRetry: before.readRetry && { ...before.readRetry, blocked: true } });
     }
   });
   // #558 step 10: an unread list has no count; an accepted partial empty cut is the lower bound 0+.

@@ -679,8 +679,8 @@ describe("resync, restart and loss", () => {
       const refusal = signalArrival(() => page()?.error);
       try { t.ownerError(current.id, "io_failed"); await refusal.promise; }
       finally { refusal.dispose(); }
-      expect(page()).toMatchObject({ items: ["prefix"], partial: true, nextCursor: undefined,
-        action: "retry", loading: false, loadingMore: false, error: { kind: "owner", code: "io_failed" } });
+      expect(page()).toMatchObject({ items: ["prefix"], partial: true, nextCursor: "more-children",
+        action: "more", loading: false, loadingMore: false, error: { kind: "owner", code: "io_failed" } });
 
       t.drop();
       expect(page()).toMatchObject({ items: ["prefix"], action: "offline" });
@@ -689,11 +689,11 @@ describe("resync, restart and loss", () => {
       t.open();
       t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.1.0", owner: connected });
       const reconnectCall = await reconnect;
-      const rejected = signalArrival(() => page()?.action === "retry" ? true : undefined);
+      const rejected = signalArrival(() => page()?.error);
       try { t.ownerError(reconnectCall.id, "io_failed"); await rejected.promise; }
       finally { rejected.dispose(); }
       const retry = first();
-      const retried = data.loadMoreParentChildren(data.threadContext("parent"), "exclude", "retry");
+      const retried = data.loadMoreParentChildren(data.threadContext("parent"), "exclude", "retry-read");
       await accept(retry, "retried");
       expect(await retried).toEqual(["retried"]);
       expect(page()).toMatchObject({ items: ["retried"], partial: false, error: undefined });
@@ -719,7 +719,7 @@ describe("resync, restart and loss", () => {
     const settledOrLive = (step: string) => {
       const state = page();
       if (state?.loading) expect(live().length, `${step}: loading without a live call`).toBeGreaterThan(0);
-      else expect(state?.loaded && !state.error || state?.action === "retry" || state?.action === "offline", `${step}: ${JSON.stringify(state)}`).toBe(true);
+      else expect(state?.loaded && !state.error || !!state?.error || state?.action === "retry" || state?.action === "offline", `${step}: ${JSON.stringify(state)}`).toBe(true);
     };
     const next = () => t.request("thread.list", ({ args }) => (args as { parent?: string; count_only?: boolean }).parent === "parent" && !(args as { count_only?: boolean }).count_only);
     const reopen = (owner = connected) => { t.open(); socketStart = t.sent.length; t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.1.0", owner }); };
@@ -741,10 +741,10 @@ describe("resync, restart and loss", () => {
       answered.add(replaced.id);
       t.pushRaw(JSON.stringify({ t: "result", id: replaced.id, response: null }));
       await flush(); settledOrLive("unreadable reply");
-      expect(page()).toMatchObject({ action: "retry", loading: false, error: { kind: "invalid_response" } });
+      expect(page()).toMatchObject({ loading: false, error: { kind: "invalid_response" } });
 
       reserved = next();
-      const retried = data.loadMoreParentChildren(data.threadContext("parent"), "exclude", "retry");
+      const retried = data.loadMoreParentChildren(data.threadContext("parent"), "exclude", "retry-read");
       const retry = await reserved; settledOrLive("retry dispatched");
       t.ok(retry.id, { items: [summary("child", { parent_thread_id: "parent" })] });
       expect(await retried).toEqual(["child"]);
