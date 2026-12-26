@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { flush } from '../../data/test/harness';
+import { signalArrival } from '../../test-support/signal-arrival';
 import { RetainedBudget } from '../../data/src/retained-budget';
 import { layerIdentity, readLayerPage, type DispatchHooks, type InstructionLayer, type LayerWrite, type OpError, type PageTransport } from '../../data/src';
 import { InstructionLayers, resolveInstruction } from '../src/instruction-layers';
@@ -21,20 +21,42 @@ const toggle = (enabled = false): LayerWrite => ({ kind: 'toggle', row, enabled 
 /** The layers over a fake store: the test answers every walk and write, and fires the store's owner lifecycle. */
 function layers() {
   const reads: { instance?: string; shown?: readonly InstructionLayer[]; resolve(outcome: unknown): void }[] = [];
-  const writes: { change: LayerWrite; hooks: DispatchHooks; resolve(outcome: unknown): void }[] = [];
+  const writes: { change: LayerWrite; hooks: DispatchHooks; resolve(outcome: unknown): void; sent: Promise<unknown> }[] = [];
   let notify: (event: PageTransport) => void = () => {};
   const live = { instance: 'i1' };
   const ops = {
     threadContext: (thread: string) => ({ threadId: thread }),
     instructionLayers: (_: unknown, __: unknown, read: { selectedInstance?: string }) => new Promise(resolve => { reads.push({ instance: read.selectedInstance, shown: owner.rows.peek(), resolve }); }),
-    writeInstruction: (change: LayerWrite, hooks: DispatchHooks) => new Promise(resolve => { writes.push({ change, hooks, resolve }); }),
+    writeInstruction: (change: LayerWrite, hooks: DispatchHooks) => {
+      let resolve!: (outcome: unknown) => void;
+      const sent = new Promise(settle => { resolve = settle; });
+      writes.push({ change, hooks, resolve, sent });
+      return sent;
+    },
   } as unknown as ConstructorParameters<typeof InstructionLayers>[0];
   const owner = new InstructionLayers(ops, new RetainedBudget(), { observePageTransport: next => { notify = next; return () => {}; }, readable: () => true, instance: () => live.instance });
-  const answer = async (outcome: unknown) => { reads.shift()!.resolve(outcome); await flush(); };
-  const shown = (rows: readonly InstructionLayer[] = [row]) => answer({ ok: true, value: { rows, next: undefined } });
-  const owned = async (event: PageTransport) => { notify(event); await flush(); };
+  /** Settles when the owner publishes what `arrived` selects. */
+  const until = <T>(arrived: () => T | undefined) => signalArrival(arrived).promise;
+  /** The oldest open walk is accepted with `rows`; settles when the owner publishes the new cut. */
+  const shown = (rows: readonly InstructionLayer[] = [row]) => {
+    const before = owner.rows.peek();
+    reads.shift()!.resolve({ ok: true, value: { rows, next: undefined } });
+    return until(() => owner.rows.value !== before || undefined);
+  };
+  /** The oldest open walk is refused; settles when the owner shows the refusal. */
+  const refuse = () => {
+    reads.shift()!.resolve({ ok: false, error: refusal });
+    return until(() => owner.error.value);
+  };
+  /** A write's receipt; settles after the owner's own continuation of that write has run (it was registered first). */
+  const receipt = async (write: number, outcome: unknown) => {
+    writes[write]!.resolve(outcome);
+    await writes[write]!.sent;
+  };
+  // The lifecycle runs a read's execute inside dispatch, so a read an event asks is already in `reads` after it.
+  const owned = (event: PageTransport) => notify(event);
   const facts = () => [owner.rows.peek(), owner.confirmed.peek()];
-  return { owner, reads, writes, live, answer, shown, owned, facts };
+  return { owner, reads, writes, live, until, shown, refuse, receipt, owned, facts };
 }
 
 it('keeps the layers over a loss and a new instance, writes nothing until the new instance has read them, and writes there (#678)', async () => {
@@ -42,11 +64,11 @@ it('keeps the layers over a loss and a new instance, writes nothing until the ne
   l.owner.observe({ hint: 1 });
   await l.shown();
   expect(l.facts()).toEqual([[row], true]);
-  await l.owned('unavailable');
+  l.owned('unavailable');
   expect(l.facts()).toEqual([[row], false]);
   expect(l.owner.submit(toggle())).toBe(false);
   l.live.instance = 'i2';
-  await l.owned('owner-replaced');
+  l.owned('owner-replaced');
   expect(l.reads.map(read => read.instance)).toEqual(['i2']);
   expect(l.facts()).toEqual([[row], false]);
   expect(l.owner.submit(toggle())).toBe(false);
@@ -61,10 +83,10 @@ it('keeps the layers of a refused read with its failure, writes nothing, and rea
   l.owner.observe({ hint: 1 });
   await l.shown();
   l.owner.observe({ hint: 2 });
-  await l.answer({ ok: false, error: refusal });
+  await l.refuse();
   expect([...l.facts(), l.owner.error.peek()]).toEqual([[row], false, refusal]);
   expect(l.owner.submit(toggle())).toBe(false);
-  await l.owned('returned');
+  l.owned('returned');
   expect(l.reads).toHaveLength(0);
   l.owner.retry();
   await l.shown();
@@ -77,11 +99,10 @@ it('drops the layers and ends the write and the sheets of another data directory
   await l.shown();
   expect(l.owner.submit(toggle())).toBe(true);
   const directory = l.owner.directory.peek();
-  await l.owned('owner-moved');
+  l.owned('owner-moved');
   expect(l.reads.map(read => read.shown)).toEqual([undefined]);
   expect([l.owner.directory.peek() !== directory, l.owner.write.peek()]).toEqual([true, { kind: 'done' }]);
-  l.writes[0]!.resolve({ ok: true, value: { outcome: 'changed' } });
-  await flush();
+  await l.receipt(0, { ok: true, value: { outcome: 'changed' } });
   expect([l.reads, l.owner.write.peek()]).toMatchObject([[{}], { kind: 'done' }]);
 });
 
@@ -92,20 +113,17 @@ it('settles a changed write only by a walk started after it, while the shown row
   l.owner.observe({ hint: 2 });
   expect(l.owner.submit(toggle())).toBe(true);
   expect(l.owner.submit(toggle(true))).toBe(false);
-  const before = l.reads.shift()!;
-  l.writes[0]!.resolve({ ok: true, value: { outcome: 'changed' } });
-  await flush();
-  expect([l.owner.write.peek(), l.reads]).toMatchObject([{ kind: 'awaiting', target: lead }, [{}]]);
-  before.resolve({ ok: true, value: { rows: [row], next: undefined } });
-  await flush();
-  expect(l.owner.write.peek()).toEqual({ kind: 'awaiting', target: lead });
+  await l.receipt(0, { ok: true, value: { outcome: 'changed' } });
+  expect([l.owner.write.peek(), l.reads.length]).toEqual([{ kind: 'awaiting', target: lead }, 2]);
+  // The rows shown when the write is first done: those of the walk asked at the receipt, not of the one begun before it.
+  const settledWith = l.until(() => l.owner.write.value.kind === 'done' ? l.owner.rows.value : undefined);
+  l.reads.shift()!.resolve({ ok: true, value: { rows: [{ ...row, applied: false }], next: undefined } });
   await l.shown([{ ...row, enabled: false }]);
-  expect([l.owner.write.peek(), l.owner.rows.peek()]).toEqual([{ kind: 'done' }, [{ ...row, enabled: false }]]);
+  expect(await settledWith).toEqual([{ ...row, enabled: false }]);
   expect(l.owner.submit({ kind: 'remove', row: { ...row, registration: 'replacement' } })).toBe(false);
   expect(l.owner.submit(toggle(true))).toBe(true);
-  l.writes[1]!.resolve({ ok: true, value: { outcome: 'changed' } });
-  await flush();
-  await l.answer({ ok: false, error: refusal });
+  await l.receipt(1, { ok: true, value: { outcome: 'changed' } });
+  await l.refuse();
   expect(l.owner.write.peek()).toEqual({ kind: 'unavailable', target: lead });
 });
 
@@ -115,8 +133,7 @@ it('unchanged and refused receipts read nothing and leave the accepted rows', as
   await l.shown();
   for (const [outcome, write] of [[{ ok: true, value: { outcome: 'unchanged' } }, { kind: 'done' }], [{ ok: false, error: refusal }, { kind: 'failed', target: lead, error: refusal }]] as const) {
     expect(l.owner.submit(toggle())).toBe(true);
-    l.writes.at(-1)!.resolve(outcome);
-    await flush();
+    await l.receipt(l.writes.length - 1, outcome);
     expect([l.reads, l.owner.write.peek(), l.facts()]).toEqual([[], write, [[row], true]]);
   }
 });
