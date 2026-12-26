@@ -403,7 +403,9 @@ function OwnSendNotice({ model, record }: { model: AppModel; record: import("../
   const unavailable = { kind: "unavailable" } as const;
   return <Notice tone={refused ? "bad" : "wait"} actions={<NoticeActions>
     {!refused && <Button variant="warn" onClick={() => void model.checkSendReceipt(record)}>{t("composer.checkReceipt")}</Button>}
-    {(refused || retry) && <Button variant={refused ? "retry" : "warn"} state={retry ? undefined : unavailable} onClick={() => void model.resend(record)}>{t("composer.retry")}</Button>}
+    {refused
+      ? <Button variant="retry" state={retry ? undefined : unavailable} onClick={() => void model.resend(record)}>{t("composer.retry")}</Button>
+      : retry && <Button variant="warn" onClick={() => void model.resend(record)}>{t("composer.replayUnconfirmed")}</Button>}
     {refused && record.kind === "plain" && <Button variant="ghost" state={model.canEditSend(record) ? undefined : unavailable} onClick={() => {
       if (model.editSend(record)) document.getElementById("composer")?.focus();
     }}>{t("composer.editSend")}</Button>}
