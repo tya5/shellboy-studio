@@ -184,12 +184,13 @@ export class HumanInbox implements PendingAdapter {
     // A new owner value is a new scope (Studio issue 590): actions are revoked at once, and the shown rows
     // stay, unconfirmed, until the new owner's first page replaces them. The run is bound again, and that
     // binding alone reads, because the new owner's capabilities choose the page and its join. Another data
-    // directory arrives as `owner-moved`, which empties the run first.
+    // directory arrives as `owner-moved`, which empties the run first. A resync keeps the owner but retired every
+    // read in flight, as a reconnect does: it is a new scope of the same owner, bound and read again once (Studio #668).
     this.stopSession = data.link.subscribe(event => {
       if (event.kind === "closed") { this.scope = undefined; this.revokeScope(); }
-      if (event.kind !== "frame" || (event.frame.t !== "owner" && event.frame.t !== "hello")) return;
+      if (event.kind !== "frame" || (event.frame.t !== "owner" && event.frame.t !== "hello" && event.frame.t !== "resync")) return;
       const scope = this.currentScope();
-      if (scope !== this.scope || (event.frame.t === "owner" && event.frame.event === "restarted")) {
+      if (scope !== this.scope || event.frame.t === "resync" || (event.frame.t === "owner" && event.frame.event === "restarted")) {
         this.scope = scope;
         this.revokeScope();
         if (scope) { this.rebind(); this.readHeld(); }
