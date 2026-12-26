@@ -1256,6 +1256,12 @@ The Console sidebar places an Awaiting you disclosure next to the owner picker. 
 
 A row opens only the exact Thread in its bound owner. B can open History from an accepted awaiting row without first walking its ordinary list. The navigation target records which list admitted it, and its title follows only that publication; the Conversation remains read-only and exposes no remote answering action.
 
+### Enrolled ordinary Thread tree
+
+The enrolled read grant admits one fixed `thread-tree` route for nonarchived roots, direct children and exact direct-child totals. The issuer projects only the requested scope, and the relay checks the current browser grant again after the bounded upstream call, without holding its session lock across that call. The opening generic watch carries one allowlisted HTTP response header from issuer through relay. The browser takes that capability only on a qualified opening watch, before re-entering reads. An older peer opens flat; a change of mode keeps the previous cut blocked until its replacement and never reuses its cursor. A tree read refusal does not change the mode or the owner's watch state.
+
+Roots, expanded branches and demanded totals use the same store and accepted cuts as local reads. Later watch changes owe those cuts once more through the shared round; an empty keepalive does not. An enrolled Studio issues one background tree page or total at a time; a person opening a branch or requesting More or Retry has priority at the page boundary. Each browser tree read has the watch attempt's deadline. Fold, owner retirement and read-scope change remove the associated demand. Failed pages keep shown rows; failed counts keep the last accepted number, if any. This wire does not change placement or rendering.
+
 ### Named human Inbox and Decisions
 
 The human pending pager owns the local Inbox and Decisions membership cut. The enrolled Inbox owns the corresponding cut for its exact answer grant and owner epoch. A bounded first page supplies an opaque fence. On the existing owner `events.wait`, scoped demand requests only the human named extension; the enrolled browser switches that same follow loop to the fixed answer-grant route. The ordinary cursor still advances independently.

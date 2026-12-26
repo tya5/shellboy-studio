@@ -31,6 +31,7 @@ export interface Request<C> {
   readonly intent: ReadIntent;
   readonly execute: (cancel: Cancel, cut: Accepted<C> | undefined, replanning: boolean) => Promise<ReadResult<C>>;
   readonly action?: IndexCommand;
+  readonly requiresAccepted?: boolean;
   readonly admits?: (state: Lifecycle<C>) => boolean;
   readonly done?: (result?: C) => void;
 }
@@ -156,7 +157,8 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
         update({ error: result.error, ...(expired && next.cut && { cut: { ...next.cut, ...expireCursor(next.cut) } }) });
       }
       finish(demand.work.request, result.kind === "accepted" ? result.value : undefined);
-      if (queued) start(queued);
+      if (queued && (!queued.requiresAccepted || result.kind === "accepted")) start(queued);
+      else finish(queued);
       if (!next.current && hint) { update({ hint: undefined }, false); start(hint); }
       break;
     }
@@ -312,8 +314,8 @@ export class ReadLifecycle<C> {
     return outcome;
   }
 
-  request(intent: ReadIntent, execute: Request<C>["execute"], options?: { replace?: boolean; newScope?: boolean; available?: boolean; warm?: boolean; action?: IndexCommand; admits?: Request<C>["admits"] }): Promise<C | undefined> {
-    return new Promise(done => this.dispatch({ type: "demand", request: { intent, execute, done, action: options?.action, admits: options?.admits }, ...options }));
+  request(intent: ReadIntent, execute: Request<C>["execute"], options?: { replace?: boolean; newScope?: boolean; keep?: boolean; available?: boolean; warm?: boolean; action?: IndexCommand; requiresAccepted?: boolean; admits?: Request<C>["admits"] }): Promise<C | undefined> {
+    return new Promise(done => this.dispatch({ type: "demand", request: { intent, execute, done, action: options?.action, requiresAccepted: options?.requiresAccepted, admits: options?.admits }, ...options }));
   }
 
   private run(effect: Effect<C>): void {

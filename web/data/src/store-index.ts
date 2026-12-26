@@ -44,7 +44,7 @@ export function settleChildTotals(receipt: ChildTotalReceipt, current: ChildTota
     ...(!count.ok || !running.ok ? { owed: true } : {}) };
 }
 
-export type ListFilter = Pick<ThreadListArgs, "query" | "archived" | "awaiting" | "tags" | "cwd">;
+export type ListFilter = Pick<ThreadListArgs, "query" | "archived" | "awaiting" | "tags" | "cwd"> & { enrolledRoots?: true };
 
 
 
@@ -99,7 +99,7 @@ export interface ThreadListState extends IndexValue, Omit<PagedState<string>, "a
 }
 
 export function sameListFilter(a: Readonly<ListFilter> | undefined, b: Readonly<ListFilter> | undefined): boolean {
-  return a === b || !!a && !!b && a.query === b.query && a.cwd === b.cwd && a.archived === b.archived
+  return a === b || !!a && !!b && a.query === b.query && a.cwd === b.cwd && a.archived === b.archived && a.enrolledRoots === b.enrolledRoots
     && a.awaiting === b.awaiting && (a.tags ?? []).length === (b.tags ?? []).length && (a.tags ?? []).every((tag, index) => tag === b.tags?.[index]);
 }
 

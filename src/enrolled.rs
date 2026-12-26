@@ -2,6 +2,7 @@
 mod answer;
 mod changes;
 mod grant;
+mod tree;
 use crate::{
     auth,
     owner::Owner,
@@ -152,6 +153,12 @@ pub(crate) fn routes<O: Owner>(
         router = router.route(
             changes::NAMED_PATH,
             post(changes::handle_named::<O>).layer(DefaultBodyLimit::max(16 * 1024)),
+        );
+    }
+    if enrolled.issuer.is_some() || enrolled.upstream.is_some() {
+        router = router.route(
+            tree::PATH,
+            post(tree::handle::<O>).layer(DefaultBodyLimit::max(4096)),
         );
     }
     answer::routes(router, enrolled)
