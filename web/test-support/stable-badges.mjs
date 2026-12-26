@@ -66,7 +66,10 @@ try {
         assert(band.countShown && band.refreshEnabled, `${name} ${width}: exercise a populated band with Refresh`);
       }
       const deep = await evaluate('cappedTree()');
-      assert.equal(deep.guide, deep.disclosure, `${name}: deep-parent guide must center under its own disclosure`);
+      assert.equal(deep.shallowGuide, deep.shallowDisclosure, `${name}: a guide within the uncapped depth must center under its parent's disclosure`);
+      // Past the cap the children keep the parent's own track, so the guide stays at the last uncapped column, one column left of it.
+      assert.equal(deep.guide, deep.disclosure - deep.column, `${name}: a capped parent's guide must stay one column left of its own disclosure`);
+      assert.equal(deep.guide, deep.shallowGuide, `${name}: a capped parent's guide must stay at the last uncapped column`);
       assert.equal(deep.childLane, deep.loadingInset, `${name}: placeholder must match capped child inset`);
       assert.equal(deep.continuedOffset, deep.laneOffset, `${name}: continuation must use the capped depth offset`);
       assert.equal(deep.level, '6');
