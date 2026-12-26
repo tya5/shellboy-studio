@@ -25,9 +25,9 @@ export function bindRouteTools(ports: Ports) {
     const connected = ports.connection.value === "connected" && owner.state === "connected";
     batch(() => {
       if (connected) ports.insights.observePeriodOwner(owner.info.instance_id);
-      const section = connected && route.view === "analytics" ? analyticsSection(route) : undefined;
-      ports.insights.activate(section, route.threadId === undefined ? undefined : ports.data.threadContext(route.threadId));
-      if (section) ports.insights.ensureAnalytics(section);
+      const section = route.view === "analytics" ? analyticsSection(route) : undefined;
+      ports.insights.activate(section, route.threadId === undefined ? undefined : ports.data.threadContext(route.threadId), connected);
+      if (section && connected) ports.insights.ensureAnalytics(section);
       else if (connected && route.view === "settings") ports.insights.ensureSettings(settingsSection(route), ports.selectedThreadContext.value);
       else ports.insights.showing(undefined);
     });
