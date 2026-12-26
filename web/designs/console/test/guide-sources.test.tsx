@@ -5,7 +5,7 @@ import '@preact/signals';
 import { signal } from '@preact/signals-core';
 import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import type { DesignContext } from '../../../ui-core/src';
 import { loadPrefs } from '../../../ui-core/src/prefs';
 import { fixtureModel } from '../../../ui-core/test/fixture';
@@ -110,9 +110,8 @@ it('settles the same-owner guide registry before a single refresh for a hint bur
   } finally { f.close(); }
 });
 
-it('keeps the prior registry on offscreen retention refusal and reads once on renewed demand', async () => {
+it('keeps the prior registry on budget refusal and lets its Section retry', async () => {
   const f = await mountRegistry({ ownerResponds: call => call.command !== 'docs.source.list' });
-  const reads = vi.spyOn(f.data.operations, 'guideSources');
   const registry = () => f.model.guideSources.value.rows?.map(row => row.name);
   const navigate = (section: 'docs' | 'general') => act(async () => f.model.navigate({ view: 'settings', section }));
   const budget = f.data.retainedBudget;
@@ -133,24 +132,20 @@ it('keeps the prior registry on offscreen retention refusal and reads once on re
     const refresh = f.list('i1');
     await act(async () => f.t.push({ ...hint, thread_ids: [] }));
     const held = await refresh;
-    const receipt = reads.mock.results[1]!.value;
-    await navigate('general');
     const oversized = '/guides/' + 'x'.repeat(32 * 1024);
     const limit = budget.usage.peek().used + 16 * 1024;
     budget.setLimit(limit);
     expect(registry()).toEqual(['company']);
     expect(retainedStringBytes(oversized)).toBeGreaterThan(limit - budget.usage.peek().pinned);
-    // Await the held operation after Guide Sources registered its settlement continuation.
+    const refused = f.observe(() => !!f.host.querySelector('[data-section-state="stale"] [data-section-slot="retry"]'));
     await f.reply(held, { items: [{ ...team, path: oversized }] });
-    expect(await receipt).toMatchObject({ ok: true });
+    await refused;
     expect(registry()).toEqual(['company']);
-    expect(f.listIds('i1')).toEqual([first.id, held.id]);
-    expect(f.t.cancels()).not.toContain(held.id);
-
+    expect(f.model.guideSources.value.error?.kind).toBe('invalid_response');
     budget.setLimit(DEFAULT_RETAINED_BYTES);
     expect(f.listIds('i1')).toEqual([first.id, held.id]);
     const reopened = f.list('i1');
-    await navigate('docs');
+    await act(async () => f.host.querySelector<HTMLButtonElement>('[data-setting-id="guide.sources"] [data-section-slot="retry"]')!.click());
     const next = await reopened;
     expect(visible()).toContain(config.path);
     const updated = f.observe(() => visible().includes(team.path) && !visible().includes(config.path));
@@ -160,10 +155,10 @@ it('keeps the prior registry on offscreen retention refusal and reads once on re
     await navigate('docs');
     expect(visible()).toContain(team.path);
     expect(f.listIds('i1')).toEqual([first.id, held.id, next.id]);
-  } finally { reads.mockRestore(); f.close(); }
+  } finally { f.close(); }
 });
 
-it('reopens after an offscreen hint and never renders a retired owner list', async () => {
+it('keeps the old cut unconfirmed until replacement and ignores its retired read', async () => {
   const f = await mountRegistry({ ownerResponds: call => call.command !== 'docs.source.list' });
   const visible = () => f.host.querySelector('[data-setting-id="guide.sources"]')?.textContent ?? '';
   function owner(instanceId: string) {
@@ -193,7 +188,8 @@ it('reopens after an offscreen hint and never renders a retired owner list', asy
     const replacing = f.list('i2');
     await act(async () => f.t.push({ t: 'owner', event: 'restarted', owner: owner('i2') }));
     const replacement = await replacing;
-    expect(visible()).not.toContain(team.path);
+    expect(visible()).toContain(team.path);
+    expect(f.model.guideSources.proof()).toBeUndefined();
     const replaced = f.observe(() => visible().includes(config.path));
     await f.reply(replacement, { items: [config] });
     await replaced;
@@ -281,9 +277,9 @@ it('keeps Guide registry refresh and recovery independent of Add acknowledgement
   expect(section().textContent).not.toContain(team.path);
 
   const failed = await refresh();
-  const problem = 'Registry read failed';
+  const problem = t('activity.refreshFailed');
   const refused = publication(() => shows(problem));
-  await act(async () => f.t.ownerError(failed.id, 'invalid_state', problem));
+  await act(async () => f.t.ownerError(failed.id, 'invalid_argument', 'Registry read failed'));
   await refused;
   expect(section().textContent).toContain(config.path);
   expect(section().textContent).not.toContain(team.path);
@@ -295,4 +291,61 @@ it('keeps Guide registry refresh and recovery independent of Add acknowledgement
   expect(section().textContent).toContain(config.path);
   expect(section().textContent).toContain(team.path);
   expect(section().textContent).not.toContain(problem);
+});
+
+it('keeps a mounted Add draft when its in-flight write loses the connection', async () => {
+  const f = await mountRegistry({ ownerResponds: call => !call.command.startsWith('docs.source.') });
+  const t = f.model.t.value;
+  const sourceSection = () => f.host.querySelector<HTMLElement>('[data-setting-id="guide.sources"]')!;
+  const sheet = () => f.host.querySelector<HTMLDialogElement>('dialog[open]:not([data-picker-sheet])');
+  const button = (root: ParentNode, label: string) => [...root.querySelectorAll('button')].find(b => b.textContent?.trim() === label)!;
+  const owner = (instance_id: string, data_dir = '/fixture') => ({ state: 'connected' as const, info: {
+    protocol_version: 87, instance_id, capabilities: [], locations: { data_dir, config_path: null },
+  } });
+  try {
+    const initial = f.list('i1');
+    await act(async () => {
+      f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: 'test', core_management: true, data_dir: '/fixture', owner: owner('i1') });
+      render(<App context={f.context} />, f.host);
+      f.model.navigate({ view: 'settings', section: 'docs' });
+    });
+    const shown = f.observe(() => sourceSection().textContent?.includes(config.path) === true);
+    await f.reply(await initial, { items: [config] });
+    await shown;
+    await act(async () => button(sourceSection(), t('guide.addSource')).click());
+    const draft = sheet()!;
+    const path = draft.querySelector('input')!;
+    const save = button(draft, t('threadSettings.save'));
+    const writing = f.t.request('docs.source.add', () => true);
+    await act(async () => {
+      path.value = team.path;
+      path.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => save.click());
+    const write = await writing;
+    await act(async () => f.t.push({ t: 'owner', event: 'unreachable', owner: { state: 'unreachable' } }));
+    expect(sheet()).toBe(draft);
+    expect(path.value).toBe(team.path);
+    expect(draft.textContent).toContain(t('schedule.unconfirmed'));
+    expect(save.disabled || save.getAttribute('aria-disabled') === 'true').toBe(true);
+    expect(sourceSection().textContent).toContain(config.path);
+    expect(sourceSection().querySelector('.notice')).toBeNull();
+
+    const replacement = f.list('i2');
+    await act(async () => f.t.push({ t: 'owner', event: 'restarted', owner: owner('i2') }));
+    const reread = await replacement;
+    await f.reply(write, { written: true, source: team });
+    expect(sheet()).toBe(draft);
+    expect(path.value).toBe(team.path);
+    const confirmed = f.observe(() => !save.disabled && save.getAttribute('aria-disabled') !== 'true');
+    await f.reply(reread, { items: [config] });
+    await confirmed;
+    expect(f.t.calls('docs.source.add').map(call => call.id)).toEqual([write.id]);
+
+    const moved = f.list('i3');
+    await act(async () => f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: 'test', core_management: true, data_dir: '/other-fixture', owner: owner('i3', '/other-fixture') }));
+    await moved;
+    expect(sheet()).toBeNull();
+    expect(sourceSection().textContent).not.toContain(config.path);
+  } finally { f.close(); }
 });

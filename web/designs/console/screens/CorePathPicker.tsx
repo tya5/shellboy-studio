@@ -11,11 +11,11 @@ import { choosePath, initCorePathPicker, transitionCorePathPicker, type CorePath
 export type PathPickerModel = Pick<AppModel, "t" | "lang" | "details"> & {
   data: OwnerSource & Pick<ScreenData, "pathBrowse" | "availability">;
   ops: Pick<AppModel["ops"], "browsePath">;
-  guideSources: Pick<AppModel["guideSources"], "value" | "watchPicker">;
+  guideSources: Pick<AppModel["guideSources"], "watchPicker"> & { value: Pick<AppModel["guideSources"]["value"], "rows" | "error"> };
 };
 
-export function CorePathPicker({ model, kind, initial, onClose, onChoose, returnFocus, chooseLabel, choiceNote }: {
-  model: PathPickerModel; kind: PickerKind; initial?: string; onClose(): void; onChoose(selected: Selection): void;
+export function CorePathPicker({ model, kind, initial, onClose, canChoose, onChoose, returnFocus, chooseLabel, choiceNote }: {
+  model: PathPickerModel; kind: PickerKind; initial?: string; onClose(): void; canChoose?(): boolean; onChoose(selected: Selection): void;
   returnFocus(): HTMLElement | null; chooseLabel?: string; choiceNote?: string;
 }) {
   const owner = pathBrowseOwner(model.data);
@@ -33,7 +33,7 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
     const previous = state.peek();
     if (action.type === "choose") {
       const selected = choosePath(previous, liveOwner, action.selected);
-      if (selected) {
+      if (selected && (!canChoose || canChoose())) {
         onChoose(selected);
         onClose();
       }
@@ -64,7 +64,7 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
     focusByPrefix(typeAhead.current, event.key, buttons, index);
   };
   return <CorePathPickerView view={{ state: state.value, t: model.t.value, locale: model.lang.value,
-    initial, chooseLabel, choiceNote, workingFolder: model.details.value?.cwd, guidePlaces: model.guideSources.value.rows,
+    initial, chooseLabel, choiceNote, chooseBlocked: canChoose ? !canChoose() : false, workingFolder: model.details.value?.cwd, guidePlaces: model.guideSources.value.rows,
     placesOpen: typeof matchMedia !== "undefined" && matchMedia("(min-width: 601px)").matches }}
     onIntent={intent} returnFocus={returnFocus} onResultKeyDown={onResultKeyDown} />;
 }

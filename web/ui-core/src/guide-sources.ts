@@ -1,11 +1,10 @@
 import { batch, effect, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
-import { Cancel, type GuideSource, type OpError, type ShellboyData } from "../../data/src";
-import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
+import { type Cancel, type GuideSource, type ShellboyData } from "../../data/src";
+import { retainedStringBytes } from "../../data/src/retained-budget";
+import { followTransport, initialLifecycle, ReadLifecycle, type ReadResult, type Request } from "../../data/src/read-lifecycle";
+import { readFailed } from "./accepted-page";
 import type { Route } from "./route";
 
-const registry = "guide-registry";
-const visible = new Set([registry]);
-const hidden = new Set<string>();
 
 export function guideDestinationKey(source: GuideSource): string {
   return JSON.stringify([source.name, source.path]);
@@ -16,58 +15,69 @@ export function writableGuideDestination(rows: readonly GuideSource[] | undefine
   return rows?.find(row => !row.readOnly && guideDestinationKey(row) === key);
 }
 
+type Registry = { instance: string; hint: number; rows: readonly GuideSource[] };
+
 /** One owner read for the Guides page and every open path picker. */
 export class GuideSources {
-  private readonly cut: RetainedMap<string, readonly GuideSource[]>;
-  private readonly error = signal<OpError>();
   private readonly pickers = signal(0);
-  private instance?: string;
-  private active = false;
-  private published?: number;
-  private attempted?: { hint: number; outcome: "retained" | "retention-refused" | "failed" | "cancelled" };
-  private readonly read = signal<Cancel>();
+  private readonly life = signal(initialLifecycle<Registry>());
+  private readonly lifecycle = new ReadLifecycle<Registry>(life => { this.life.value = life; });
+  readonly directory = signal(0);
   readonly dispose: () => void;
 
   constructor(private readonly data: ShellboyData, route: ReadonlySignal<Route>) {
-    this.cut = new RetainedMap(data.retainedBudget, undefined, true);
-    const stop = effect(() => {
-      const instance = this.owner();
-      const hint = data.configChanged.value;
+    let active = false;
+    let lastHint: number | undefined;
+    const unavailable = { type: "cancel", unavailable: true, unconfirm: true } as const;
+    const stopTransport = data.observePageTransport(event => batch(() => {
+      if (event === "owner-moved") this.directory.value++;
+      // A qualified return can arrive without an intervening unavailable frame.
+      if (event === "returned") this.lifecycle.dispatch(unavailable);
+      const managed = !!this.owner();
+      if (managed || event === "owner-moved" || event === "unavailable") {
+        this.lifecycle.dispatch(followTransport(event, active && managed ? this.request("reconcile") : undefined,
+          { keep: true, unconfirmOnLoss: true }));
+      }
+      if (!managed && event !== "unavailable") this.lifecycle.dispatch(unavailable);
+    }));
+    const stopDemand = effect(() => {
       const current = route.value;
-      const active = this.pickers.value > 0 || current.view === "settings" && current.section === "docs";
-      this.read.value;
-      this.cut.get(registry);
-      untracked(() => batch(() => {
-        if (this.instance !== instance) {
-          this.read.peek()?.cancel(); this.read.value = undefined;
-          this.instance = instance;
-          this.published = undefined; this.attempted = undefined;
-          this.cut.delete(registry);
-          this.error.value = undefined;
+      const wanted = this.pickers.value > 0 || current.view === "settings" && current.section === "docs";
+      const hint = data.configChanged.value;
+      untracked(() => {
+        const previous = active, changed = hint !== lastHint;
+        active = wanted;
+        lastHint = hint;
+        if (!wanted) { if (previous) this.lifecycle.dispatch({ type: "cool" }); return; }
+        const life = this.lifecycle.state;
+        if (life.mode.attachment === "retired") {
+          this.lifecycle.dispatch({ type: "demand", request: this.request("reconcile"), newScope: true, available: !!this.owner() });
+        } else if (!previous) {
+          const request = this.proof() ? undefined : this.request("reconcile");
+          this.lifecycle.dispatch({ type: "warm", request });
+        } else if (changed) {
+          this.lifecycle.dispatch({ type: "demand", request: this.request("hint") });
         }
-        this.cut.select(active && instance ? visible : hidden);
-        const renewed = active && !this.active;
-        this.active = active;
-        if (this.cut.peek(registry) === undefined) this.published = undefined;
-        if (!active || !instance || this.read.peek() || this.published === hint) return;
-        const attempt = this.attempted;
-        // A settled refusal waits for renewed demand or a newer generation; eviction reopens retained success.
-        if (attempt?.hint !== hint || attempt.outcome === "retained" ||
-          (renewed && attempt.outcome === "retention-refused")) void this.load(instance, hint);
-      }));
+      });
     });
-    this.dispose = () => { stop(); this.read.peek()?.cancel(); this.cut.clear(); };
+    this.dispose = () => { stopDemand(); stopTransport(); this.lifecycle.dispatch({ type: "retire" }); };
   }
 
   get value() {
-    return { rows: this.cut.get(registry), error: this.error.value };
+    const life = this.life.value;
+    return { rows: life.cut?.value.rows, error: life.failure?.error, loading: !!life.current };
   }
 
-  /** Retained rows can remain visible while a config hint is being resolved. */
+  proof() {
+    const { cut, failure, mode } = this.life.value;
+    const instance = this.owner();
+    return instance && cut && cut.value.instance === instance && cut.value.hint === this.data.configChanged.value
+      && !cut.unconfirmed && !failure && mode.readiness === "ready" ? cut.value : undefined;
+  }
+
   pickerRows(instance: string): readonly GuideSource[] | undefined {
-    const rows = this.cut.get(registry);
-    const hint = this.data.configChanged.value;
-    return this.owner() === instance && this.instance === instance && this.published === hint ? rows : undefined;
+    const proof = this.proof();
+    return proof?.instance === instance ? proof?.rows : undefined;
   }
 
   owner() {
@@ -75,33 +85,39 @@ export class GuideSources {
     return this.data.connection.value === "open" && this.data.coreManagement.value && owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
   }
 
+  /** Mutation receipts belong to the connection on which they were admitted, not the retained list. */
+  writeConnection() { return this.owner() ? this.data.ownerConnection.value : undefined; }
+
+  retry() {
+    if (!this.owner()) return;
+    this.lifecycle.dispatch({ type: "demand", request: { ...this.request("restart"), action: "retry" } });
+  }
+
   watchPicker() {
     this.pickers.value++;
     return () => { this.pickers.value--; };
   }
 
-  private async load(instance: string, hint: number) {
-    const cancel = this.read.value = new Cancel();
+  private request(intent: "reconcile" | "hint" | "restart"): Request<Registry> {
+    return { intent, execute: cancel => this.load(cancel) };
+  }
+
+  private async load(cancel: Cancel): Promise<ReadResult<Registry>> {
+    const instance = this.owner(), hint = this.data.configChanged.peek();
+    if (!instance) return { kind: "cancelled" };
     const result = await this.data.operations.guideSources({ cancel, selectedInstance: instance });
-    if (cancel.cancelled || this.read.peek() !== cancel) return;
-    batch(() => {
-      if (result.ok) {
-        const bytes = result.value.reduce((size, row) => size + 64 + retainedStringBytes(row.name) + retainedStringBytes(row.path), 32);
-        if (this.cut.set(registry, result.value, bytes)) {
-          this.published = hint;
-          this.attempted = { hint, outcome: "retained" };
-          this.error.value = undefined;
-        } else {
-          this.attempted = { hint, outcome: "retention-refused" };
-        }
-      } else if (result.error.kind === "cancelled") {
-        this.attempted = { hint, outcome: "cancelled" };
-      } else {
-        this.attempted = { hint, outcome: "failed" };
-        this.error.value = result.error;
-      }
-      // Settlement wakes the same admission effect as a config hint or a demand change.
-      this.read.value = undefined;
-    });
+    if (cancel.cancelled) return { kind: "cancelled" };
+    if (!result.ok) return readFailed(result.error) ? { kind: "failed", error: result.error } : { kind: "cancelled" };
+    const rows = result.value;
+    const bytes = rows.reduce((size, row) => size + 64 + retainedStringBytes(row.name) + retainedStringBytes(row.path), 32);
+    let evicted: (() => void) | undefined;
+    const hold = this.data.retainedBudget.reserve(bytes, () => evicted?.());
+    if (!hold) return { kind: "failed", error: { kind: "invalid_response", message: "Guide source list exceeds retained capacity" } };
+    let unpin: (() => void) | undefined = hold.pin();
+    const lease = { close: () => { unpin?.(); hold.release(); },
+      cool: (gone: () => void) => { evicted = gone; unpin?.(); unpin = undefined; },
+      warm: () => { evicted = undefined; unpin ??= hold.pin(); } };
+    return { kind: "accepted", value: { instance, hint, rows }, depth: 1, complete: true, leases: [lease], replace: "all",
+      discard: () => lease.close() };
   }
 }
