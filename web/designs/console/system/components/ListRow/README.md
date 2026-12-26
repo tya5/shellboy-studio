@@ -20,6 +20,7 @@ controls. For Thread rows, `afterActions` keeps trailing metadata in its existin
 position. Panel rows can use this slot for an always-visible, independently
 labelled action after the selection button, such as revealing an artifact.
 Storage-only rows use the remaining title space before the intrinsic value and fixed disclosure columns. The disclosure lane remains reserved even when the row cannot open, and an optional fact has a separate line. A Storage row may carry the selection checkbox (`check`) in its own leading column, a sibling of the row target: the checkbox selects, the target opens (Large Threads, Studio #671). Ordinary navigation and checkout/action rows keep their existing columns.
+In Section lists, a leading icon shares the first title line’s center with the disclosure cue. Align its artwork to the card text edge inside the leading track without moving the title.
 An execution row gives ExecutionLine the available trigger width. The disclosure cue, when present, is a separate trailing sibling inside the trigger; the menu stays outside the trigger in its own lane. Do not put ExecutionLine in the ordinary leading-icon slot.
 Do not use for conversation message bodies.
 

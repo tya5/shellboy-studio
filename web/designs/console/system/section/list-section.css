@@ -62,4 +62,7 @@
 .section-form-submit{display:flex;justify-content:flex-end;min-inline-size:0}
 /* The card's actions: one row at the inline end (Studio issue 671). */
 [data-section-slot="actions"]{display:grid;justify-items:end;margin-block-start:var(--space-8);min-inline-size:0}
+[data-section-slot="actions"]:first-child{margin-block-start:0}
+.section-copyable-command{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-8)}
+.section-copyable-command > code{overflow-wrap:anywhere}
 [data-section-slot="actions"] > .action-row{justify-content:flex-end}

@@ -1,5 +1,10 @@
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useId, useRef, useState } from "preact/hooks";
 import type { MessageKey, Translate } from "../../../ui-core/src/i18n";
+import { AppQuit } from "./AppConnection";
+import { Button } from "../system/components/Button";
+import { Notice } from "../system/components/Notice";
+import { WorkSheet } from "../system/components/WorkSheet";
+import { blocked, ConnectionStatus, control, LOST_CONNECTION, type Block } from "../system/connection-status";
 import { Section } from "../system/section/Section";
 
 const details = {
@@ -26,7 +31,15 @@ async function readOS(signal: AbortSignal, enabled?: boolean): Promise<Readback>
   return { state: "unknown", refused: enabled !== undefined };
 }
 
-export function LoginStartup({ t }: { t: Translate }) {
+export function LoginStartup({ t, desktop, linkOpen }: { t: Translate; desktop?: boolean; linkOpen?: boolean }) {
+  const appQuit = useContext(AppQuit);
+  const connectionStatus = useContext(ConnectionStatus);
+  const [confirmExit, setConfirmExit] = useState(false);
+  const exitOpener = useRef<HTMLButtonElement>(null);
+  const quit = desktop ? appQuit : undefined;
+  const exitBlock = blocked(linkOpen ? undefined : LOST_CONNECTION, t);
+  const openerBlock: Block | undefined = quit?.view.quitting ? { kind: "unavailable" } : exitBlock;
+  const closeExit = () => setConfirmExit(false);
   const [result, show] = useState<Readback>();
   // What runs: the read of the system setting (on focus) or the person's own change of it.
   const [busy, pending] = useState<false | "read" | "change">("read");
@@ -62,11 +75,22 @@ export function LoginStartup({ t }: { t: Translate }) {
   const status = busy ? t("studio.startup.checking") : state === "on" ? t("studio.startup.enabled")
     : state === "off" ? t("studio.startup.notRegistered") : state ? t(details[state]) : undefined;
   const message = result?.refused && !busy ? `${t("studio.startup.refused")} ${status ?? ""}` : status;
-  return <Section t={t} subject="studio-startup" spec={{ title: t("studio.startup.title"), state: "ready", rows: [{
+  return <><Section t={t} subject="studio-startup" spec={{ title: t(quit ? "studio.startup.exitTitle" : "studio.startup.title"), state: "ready",
+    actions: quit ? { items: [{ label: t("launcher.exit"), block: openerBlock, buttonRef: exitOpener, run: () => setConfirmExit(true) }] } : undefined, rows: [{
     family: "property", id: "startup", settingId: "studio.startup", label,
     value: known ? { kind: "boolean", on: state === "on" } : { kind: "missing" },
     help: { id: `${statusId}-hint`, text: t("studio.startup.hint") }, feedback: { id: statusId, kind: "status", message: message ?? "" },
     editor: known ? { kind: "switch", label, on: state === "on", describedBy: statusId,
       block: busy === "change" ? { kind: "running", words: t("studio.startup.checking") } : busy === "read" ? { kind: "reading" } : state === "approval" ? { kind: "unavailable" } : undefined, change: enabled => void refresh(enabled) } : undefined,
-  }] }} />;
+  }] }} />
+    {quit?.view.problem && <Notice tone="bad">{"key" in quit.view.problem ? t(quit.view.problem.key) : quit.view.problem.reason}</Notice>}
+    {quit && confirmExit && <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} title={t("launcher.exit")}
+      close={{ placement: "footer", focus: "initial", cancel: { label: t("core.cancel") } }} onClose={closeExit}
+      getReturnFocusTarget={() => exitOpener.current} footerActions={<Button variant="warn" {...control(exitBlock, connectionStatus)} onClick={() => {
+        closeExit();
+        quit.quit();
+      }}>{t("launcher.exit")}</Button>}>
+      <p>{t("launcher.exitScope")}</p>
+    </WorkSheet>}
+  </>;
 }

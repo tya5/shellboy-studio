@@ -63,7 +63,7 @@ shell. AppRescuePlacement still owns startup/Rescue/normal placement.
 `app-connection-state` projects accepted Session and launcher publications plus
 the local connected-once state and the one Quit state (#528). The App binding owns
 subscriptions, command execution and Quit: both Quit buttons (startup progress and
-Settings › Core after its confirmation) call the binding's shared Quit through
+Settings › Studio, Startup and quit, after its confirmation) call the binding's shared Quit through
 `AppQuit`; neither keeps its own exit state. The bridge answers
 `bridge.studio_exit` on that call. While the answer is pending both Quit buttons
 are disabled. An unsent request or a refusal keeps the page, shows the existing

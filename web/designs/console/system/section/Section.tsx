@@ -6,7 +6,7 @@ import { renderSpeakerFacts } from "./speaker";
 import { EffortControl } from "../components/ModelPicker/EffortControl";
 import { ConnectionModelBinding } from "../components/ModelPicker/ConnectionModelBinding";
 import { PairingQr } from "../components/PairingQr";
-import type { ComponentChildren, ComponentProps } from "preact";
+import type { ComponentChildren, ComponentProps, JSX } from "preact";
 import { useContext, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type ReadonlySignal } from "@preact/signals";
 import { deliveryStateLabel } from "../../../../ui-core/src/status";
@@ -241,6 +241,8 @@ function EmbeddedView({ view, title, t, language }: { view: ViewSpec; title: str
   switch (view.kind) {
     case "composition-bar": return <CompositionBar total={view.total} subtotal={view.subtotal} parts={[...view.parts]} />;
     case "qr-code": return <PairingQr value={view.url} label={view.label} url={view.url} />;
+    case "copyable-command": return <div class="section-copyable-command"><code>{view.command}</code>
+      <CopyButton text={view.command} label={t("code.copy")} copiedLabel={t("code.copied")} failedLabel={t("guide.copyFailed")} /></div>;
     case "log": return <LogBlock text={view.text} boxed />;
     case "diagnostic": return <div class="section-diagnostic">
       {view.code || view.message || view.hint || view.operationId ? <div data-owner-diagnostic="">
@@ -370,8 +372,13 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
       {!capped && continuation}
       {spec.actions && <div data-section-slot="actions">
         {/* Each place keeps its action from start to end; a replacing action takes the same Button, so focus stays (Studio issue 671). */}
-        <ActionRow>{spec.actions.items.map((item, index) => <Button key={index} variant="ghost" tooltipSlot buttonRef={item.buttonRef} {...controlOf(item.block, connectionStatus)}
-          onClick={event => item.run(event.currentTarget)}>{item.label}</Button>)}</ActionRow>
+        <ActionRow>{spec.actions.items.map((item, index) => {
+          const onClick: JSX.MouseEventHandler<HTMLButtonElement> = event => item.run(event.currentTarget);
+          const props = { tooltipSlot: true, buttonRef: item.buttonRef, ...controlOf(item.block, connectionStatus), onClick };
+          const label = item.icon ? <><Icon role={item.icon} size="small" /><span data-icon-label="">{item.label}</span></> : item.label;
+          return item.variant ? <Button key={index} variant={item.variant} {...props}>{label}</Button>
+            : <Button key={index} variant="ghost" {...props}>{label}</Button>;
+        })}</ActionRow>
       </div>}
     </div>
   </section>;

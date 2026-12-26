@@ -32,8 +32,9 @@ export function useTooltip({ label, descriptionId, measure, tap = false }: Toolt
     if (!text || dismissed.current || !(hover.current || focus.current || tapped.current) || !anchor.current || !node?.showPopover) { hide(); return; }
     if (!node.matches(":popover-open")) node.showPopover();
     const rect = anchor.current.getBoundingClientRect();
+    const gutter = parseFloat(getComputedStyle(node).getPropertyValue("--space-12")) || 0;
     const size = node.getBoundingClientRect();
-    node.style.left = `${Math.max(0, Math.min(rect.right - size.width, innerWidth - size.width))}px`;
+    node.style.left = `${Math.max(gutter, Math.min((rect.left + rect.right - size.width) / 2, innerWidth - gutter - size.width))}px`;
     node.style.top = `${rect.top >= size.height ? rect.top - size.height : rect.bottom}px`;
   };
   useEffect(() => {

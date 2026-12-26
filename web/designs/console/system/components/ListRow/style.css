@@ -67,6 +67,8 @@
 .panel-list-main > a, a.panel-list-main { text-decoration:none; }
 div.panel-list-main { cursor:default; }
 .panel-list-leading { color:var(--muted); }
+.list-row[data-row-family="list"] > .panel-list-main > .panel-list-leading:has(> svg){display:grid;align-items:center;justify-items:start;align-self:center;grid-column:1;grid-row:1}
+.list-row[data-row-family="list"] > .panel-list-main > .panel-list-leading > svg{display:block}
 .panel-list-meta { font:var(--type-caption); color:var(--muted); overflow-wrap:anywhere; }
 @container app (max-width:899px) {
   .list-row[data-panel-row-marked] > .btn-icon { min-height:var(--size-touch); min-width:var(--size-touch); }

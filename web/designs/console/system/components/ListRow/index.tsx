@@ -1,6 +1,6 @@
 import { Component, type ComponentChildren, type JSX } from "preact";
 import { CompactCountBadge, type CountFact } from "../StableValue";
-import { useId } from "preact/hooks";
+import { useId, useLayoutEffect, useRef } from "preact/hooks";
 import { RowMenu, RowMenuTrigger, useRowMenu } from "../useRowMenu";
 import type { MenuEntry, MenuItem } from "../Menu";
 import { ExecutionLine, type ExecutionLineProps } from "../WorkElementRow";
@@ -105,6 +105,16 @@ function Row({ check, description, target, execution, trailingValue, storage, le
   // A checked row without its own target selects from its whole main part: that part is the checkbox's native label.
   const selects = !!check && target.kind === "read-only";
   const marked = leading !== undefined;
+  const leadingSlot = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (sectionFamily !== "list") return;
+    const glyph = leadingSlot.current?.querySelector<SVGSVGElement>(":scope > svg");
+    if (!glyph?.getBBox || !glyph.viewBox.baseVal.width) return;
+    // Remove the artwork's own inline inset without moving the first track or its title.
+    const view = glyph.viewBox.baseVal;
+    const stroke = parseFloat(getComputedStyle(glyph).strokeWidth) || 0;
+    glyph.style.translate = `${(view.x - glyph.getBBox().x + stroke / 2) / view.width * 100}% 0`;
+  }, [sectionFamily, leading]);
   const choice = target.kind === "choice";
   const pendingInput = titleLane === "pending-input";
   const line = facts && (facts.left != null || facts.right != null) ? <span class="panel-list-secondary-line" data-section-slot="line2" data-row-timestamp={facts.right?.kind === "full-timestamp" || undefined}>
@@ -116,7 +126,7 @@ function Row({ check, description, target, execution, trailingValue, storage, le
   const hasFacts = !!holder || !!subtitle || !!line || !!status || !!children;
   const sub = subtitle || line ? <span class="panel-list-subtitle" data-truncatable={subtitle ? "" : undefined}>{subtitle ?? line}</span> : null;
   const titleLine = <span class="panel-list-title" data-truncatable="" data-row-title data-icon-label={icon && !stacked ? "" : undefined}>{storage?.title ?? title}</span>;
-  const primary = execution ? <><ExecutionLine {...execution} statusWord={false} />{target.kind !== "read-only" && !options && <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span>}</> : <>{leading !== undefined ? <span class="panel-list-leading">{leading}</span> : icon ? <Icon role={icon} size="small" /> : null}
+  const primary = execution ? <><ExecutionLine {...execution} statusWord={false} />{target.kind !== "read-only" && !options && <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span>}</> : <>{leading !== undefined ? <span class="panel-list-leading" ref={leadingSlot}>{leading}</span> : icon ? <Icon role={icon} size="small" /> : null}
     {description !== undefined ? <>{titleLine}<span class="panel-list-description">{description}</span></> : command || meta ? <span class="panel-list-copy">{titleLine}
       {command ? <span class="panel-list-title mono muted caption" data-truncatable="">{command}</span> : null}
       {meta ? <span class="panel-list-meta">{meta}</span> : null}</span> : titleLine}

@@ -23,7 +23,7 @@ import { SettingsShare } from "./SettingsShare";
 import { admissionControl, connectionSettings, ConnectionDetail, ConnectionActionSurface, ConfigPanel, configTextEditor, draftConflictFeedback, settingFeedbackSpec, receiptLabel, settledReceipt, type ConnectionConfirmation } from "./SettingsConfig";
 
 import { settingSearch, type SettingSearch } from "./setting-search";
-import { ownerInfo, ownerLacks } from "../../../ui-core/src/owner-connection";
+import { bridgeOpen, ownerInfo, ownerLacks } from "../../../ui-core/src/owner-connection";
 
 const ICONS: Record<SettingsSection, IconRole> = { general: "settings.general", connections: "settings.connections", appearance: "settings.appearance", storage: "settings.storage", index: "settings.index", instructions: "settings.agent", docs: "settings.agent", studio: "settings.studio", core: "settings.core" };
 
@@ -293,7 +293,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
           { family: "property", id: "data", label: t("studio.ownerDataFolder"), value: model.data.dataDir.value ? { kind: "path", path: model.data.dataDir.value } : { kind: "scope", name: missing } } satisfies PropertyRowSpec,
         ];
         return <>
-          <LoginStartup t={t} />
+          <LoginStartup t={t} desktop={model.data.desktop.value} linkOpen={bridgeOpen(model.data)} />
           <StudioUpdates context={context} t={t} />
           {pairing.error && pairing.hosts.length > 0 && <Notice tone="bad">{t("pair.error")}</Notice>}
           {pairing.hosts.length ? pairing.hosts.map((host, index) => {
