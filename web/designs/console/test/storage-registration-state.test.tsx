@@ -32,7 +32,7 @@ const openStudio = () => transitionStudioStorage(initStudioStorage(), initial, {
 
 it("keeps published Studio totals independent of refusal or acknowledgement and preserves the return-focus rule", () => mount((host, show) => {
   const base = openStudio();
-  const draw = (state = base, totals: StudioStorageTotals | null = initial) => show(<StudioStorageView view={{ state, totals, t }}
+  const draw = (state = base, totals: StudioStorageTotals | null = initial) => show(<StudioStorageView view={{ state, totals, t, language: "en" }}
     onIntent={nothing} returnFocus={noFocus} />);
   draw();
   expect(button(host, t("studioStorage.guides"))).toBeUndefined();
@@ -96,7 +96,7 @@ it("rejects stale Studio Storage results after reconnect or a newer list and doe
 it("closes while a delete runs, and a failure after close keeps its title in the page's Notice (Studio 635)", () => mount((host, show) => {
   const listed = transitionStudioStorage(openStudio(), initial, { type: "result", request: openStudio().list! });
   const pending = transitionStudioStorage(transitionStudioStorage(listed, initial, { type: "select", group: "rescue" }), initial, { type: "delete" });
-  const draw = (state: StudioStorageState) => show(<StudioStorageView view={{ state, totals: initial, t }} onIntent={nothing} returnFocus={noFocus} />);
+  const draw = (state: StudioStorageState) => show(<StudioStorageView view={{ state, totals: initial, t, language: "en" }} onIntent={nothing} returnFocus={noFocus} />);
   draw(pending);
   expect(button(dialog(host), t("common.close"))?.getAttribute("aria-disabled")).toBeNull();
   const closed = transitionStudioStorage(pending, initial, { type: "close" });
@@ -114,7 +114,7 @@ it("acts on a Storage sheet only from that sheet's own delete once another group
   const listed = transitionStudioStorage(openStudio(), totals, { type: "result", request: openStudio().list! });
   const sent = transitionStudioStorage(transitionStudioStorage(listed, totals, { type: "select", group: "rescue" }), totals, { type: "delete" });
   const reopened = transitionStudioStorage(transitionStudioStorage(sent, totals, { type: "close" }), totals, { type: "select", group: "logs" });
-  const draw = (state: StudioStorageState) => show(<StudioStorageView view={{ state, totals, t }} onIntent={nothing} returnFocus={noFocus} />);
+  const draw = (state: StudioStorageState) => show(<StudioStorageView view={{ state, totals, t, language: "en" }} onIntent={nothing} returnFocus={noFocus} />);
   draw(reopened);
   expect(button(dialog(host), t("core.cancel"))).toBeDefined();
   expect(button(dialog(host), t("studioStorage.delete"))?.getAttribute("aria-busy")).toBeNull();
@@ -223,7 +223,7 @@ it("acts on a Guide sheet only from that sheet's own submission once another she
 
 it("renders the published storage count compactly without changing the byte amount", () => mount((host, show) => {
   const large = { count: 12_345, bytes: 256 };
-  const draw = (totals: StudioStorageTotals | null) => show(<StudioStorageView view={{ state: openStudio(), totals, t }}
+  const draw = (totals: StudioStorageTotals | null) => show(<StudioStorageView view={{ state: openStudio(), totals, t, language: "en" }}
     onIntent={nothing} returnFocus={noFocus} />);
   draw(null);
   expect(host.textContent).toContain(t("common.notReported"));

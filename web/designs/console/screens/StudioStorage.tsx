@@ -6,7 +6,7 @@ import { visibleFocusTarget } from "../system/focus";
 import { StudioStorageView } from "./StudioStorageView";
 import { initStudioStorage, studioStorageReturnToOpener, transitionStudioStorage, type StudioStorageEvent } from "./studio-storage-state";
 
-type StudioStorageInput = Pick<AppModel, "t"> & Partial<Pick<AppModel, "lang">> & {
+type StudioStorageInput = Pick<AppModel, "t" | "lang"> & {
   data: OwnerSource & Pick<ScreenData, "rescue"> & { bridge: Pick<ScreenData["bridge"], "studioStorage"> };
 };
 
@@ -31,7 +31,7 @@ export function StudioStorage({ model }: { model: StudioStorageInput }) {
     return () => { advance({ type: "connection", open: false }); };
   }, [open, model]);
 
-  return <StudioStorageView view={{ state: state.value, totals: totals(), t: model.t.value, language: model.lang?.value }} heading={heading}
+  return <StudioStorageView view={{ state: state.value, totals: totals(), t: model.t.value, language: model.lang.value }} heading={heading}
     returnFocus={group => studioStorageReturnToOpener(totals()?.[group]) ? visibleFocusTarget(opener.current) ?? heading.current : heading.current}
     onIntent={(intent, target) => { if (target) opener.current = target; advance(intent); }} />;
 }

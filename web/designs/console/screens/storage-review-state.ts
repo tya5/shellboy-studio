@@ -14,10 +14,11 @@ export type IndexPreview =
       addedBytes?: number; missingSegments?: number; canCancel: boolean };
 export type IndexPreviewReceipt = Outcome<IndexPreview>;
 type Review = { request: PreviewRequest; preview?: IndexPreviewReceipt };
-export type ReviewState = { open: boolean; review?: Review; attempt?: Attempt; result?: { owner: object; receipt: Receipt } };
+export type ReviewState = { indexRun?: { owner: object; running: boolean }; open: boolean; review?: Review; attempt?: Attempt; result?: { owner: object; receipt: Receipt } };
 export type ReviewEvent =
   | { type: "open" | "close" }
   | { type: "review"; request: PreviewRequest }
+  | { type: "retire-review"; request: PreviewRequest }
   | { type: "preview"; request: PreviewRequest; receipt: IndexPreviewReceipt }
   | { type: "confirm"; request: PreviewRequest; current: Evidence; mode: Attempt["mode"] }
   | { type: "result"; attempt: Attempt; owner: object; receipt: Receipt };
@@ -51,11 +52,16 @@ export function reviewTransition(state: ReviewState, event: ReviewEvent): Review
   switch (event.type) {
     case "open": return { ...state, open: true };
     case "close": return { ...state, open: false, review: undefined };
-    case "review": return !state.open || state.attempt ? state : { ...state, review: { request: event.request } };
-    case "preview": return state.review?.request === event.request ? { ...state, review: { request: event.request, preview: event.receipt } } : state;
+    case "review": return !state.open || state.attempt ? state : { ...state, review: { request: event.request }, result: undefined };
+    case "retire-review": return state.review?.request === event.request ? { ...state, review: undefined } : state;
+    case "preview": return state.review?.request === event.request ? { ...state,
+      indexRun: event.receipt.ok && event.receipt.value.kind === "run" && event.receipt.value.state !== undefined
+        ? { owner: event.request.owner, running: event.receipt.value.state === "running" } : state.indexRun,
+      review: { request: event.request, preview: event.receipt } } : state;
     case "confirm": return state.review?.request === event.request && matchesEvidence(event.request, event.current) && canConfirm(state.review, event.mode)
       ? { ...state, review: undefined, attempt: { ...event.request, mode: event.mode } } : state;
     case "result": return state.attempt !== event.attempt ? state : { ...state, attempt: undefined,
+      indexRun: event.attempt.owner === event.owner && event.receipt.ok && event.receipt.value.kind === "cancel" ? undefined : state.indexRun,
       result: event.attempt.owner === event.owner ? { owner: event.owner, receipt: event.receipt } : state.result };
   }
 }

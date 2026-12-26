@@ -9,7 +9,7 @@ import { translator } from "../../../ui-core/src/i18n";
 import type { ReadState } from "../../../ui-core/src/insights";
 import { readStorage, type StorageFacts } from "../../../ui-core/src/resources";
 import { OverlayHost } from "../system/components/OverlayHost";
-import { ManagedMaintenanceReview } from "../screens/ManagedMaintenance";
+import { ManagedMaintenanceSheet, useManagedMaintenanceReview } from "../screens/ManagedMaintenance";
 
 it.each(["en", "ja"] as const)("keeps Confirm across a storage re-read, retires it on a failed read, and keeps progress and outcome separate (%s)", async lang => {
   const host = document.body.appendChild(document.createElement("div"));
@@ -18,8 +18,6 @@ it.each(["en", "ja"] as const)("keeps Confirm across a storage re-read, retires 
   const label = t("res.reusable");
   const opener = document.body.appendChild(document.createElement("button"));
   let opening: { opener: HTMLButtonElement; close(): void } | undefined;
-  let closedStatus: string | undefined;
-  const status = (words: string | undefined) => { closedStatus = words; };
   const button = (text: string) => [...host.querySelectorAll("button")].find(node => !node.hidden && node.textContent === text);
   const owner = scopeOf({ state: "connected", info: { protocol_version: 95, instance_id: "i1", capabilities: [] } });
   const initial: LauncherState = { phase: "running", instance_id: "i1", ready_at_ms: 1, automatic_restart_available: true, restarted_after: null, failure: null };
@@ -31,8 +29,13 @@ it.each(["en", "ja"] as const)("keeps Confirm across a storage re-read, retires 
     expect(canSend()).toBe(true);
     return new Promise<"refused" | "uncertain" | undefined>(resolve => receipts.push(resolve));
   });
-  const draw = () => render(<OverlayHost><ManagedMaintenanceReview t={t} action="vacuum" label={label} facts={inputs()}
-    current={inputs} start={() => {}} send={send} opening={opening} status={status} /></OverlayHost>, host);
+  function Review({ shown, facts }: { shown: typeof opening; facts: ReturnType<typeof inputs> }) {
+    const review = useManagedMaintenanceReview({ t, action: "vacuum", label, facts, current: inputs,
+      start() {}, send, opening: shown, language: lang });
+    return <><span data-row-status>{review.rowStatus}</span><ManagedMaintenanceSheet view={review.sheet} /></>;
+  }
+  const draw = () => render(<OverlayHost><Review shown={opening} facts={inputs()} /></OverlayHost>, host);
+  const closedStatus = () => host.querySelector("[data-row-status]")?.textContent;
   try {
     act(draw);
     const toggle = () => { opening = opening ? undefined : { opener, close: toggle }; draw(); };
@@ -50,8 +53,7 @@ it.each(["en", "ja"] as const)("keeps Confirm across a storage re-read, retires 
     expect(confirm()).toBeUndefined();
     expect(document.activeElement).toBe(elsewhere);
     act(() => { storage = { ...storage, error: undefined }; draw(); });
-    act(toggle);
-    act(toggle);
+    expect(confirm()).toBeDefined();
     act(() => { confirm()!.focus(); confirm()!.click(); });
     expect(confirm()).toBeUndefined();
     expect(host.querySelector("dialog[open]")).not.toBeNull();
@@ -80,18 +82,24 @@ it.each(["en", "ja"] as const)("keeps Confirm across a storage re-read, retires 
     act(() => { launcher = { ...initial, phase: "stopping", maintenance: { attempt_id: nextIntent.intent_id, action: "vacuum", phase: "stopping", outcome: null } }; draw(); });
     expect(host.textContent).toContain(t("storage.maintenancePhase.stopping"));
     act(toggle);
-    expect(closedStatus).toBe(t("storage.maintenancePhase.stopping"));
+    expect(closedStatus()).toBe(t("storage.maintenancePhase.stopping"));
     act(() => { launcher = { ...initial, phase: "failed", instance_id: null, ready_at_ms: null, maintenance: {
       attempt_id: nextIntent.intent_id, action: "vacuum", phase: "start_failed", outcome: { kind: "exited", success: true, status: "exit status: 0", error: null, stderr: "", truncated: true, report: {
         kind: "vacuum", bytes_freed: 4096, db_file_bytes_before: 8192, db_file_bytes_after: 4096, quick_check: "ok",
       } },
     } }; draw(); });
-    expect(closedStatus).toBe(t("storage.maintenancePhase.start_failed"));
+    expect(closedStatus()).toBe(t("storage.maintenancePhase.start_failed"));
     act(toggle);
     expect(host.querySelector("[data-sheet-outcome]")?.textContent).toContain("8 KiB");
     expect(host.querySelector("[data-sheet-outcome]")?.textContent).toContain("4 KiB");
     expect(host.textContent).toContain(t("storage.maintenancePhase.start_failed"));
     expect(host.textContent).not.toContain(t("storage.maintenanceWaiting"));
     expect(host.textContent).toContain(t("storage.maintenanceTruncated"));
+    act(toggle);
+    act(() => { launcher = { ...initial, maintenance: { ...launcher.maintenance!, phase: "ready" } }; draw(); });
+    act(toggle);
+    expect(confirm()).toBeDefined();
+    expect(host.querySelector("[data-sheet-outcome]")).toBeNull();
+    expect(host.textContent).toContain(t("storage.sheet.vacuumManaged"));
   } finally { act(() => render(null, host)); host.remove(); elsewhere.remove(); opener.remove(); }
 });

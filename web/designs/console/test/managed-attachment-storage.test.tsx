@@ -51,7 +51,7 @@ it("keeps managed-image confirmation across a re-read, withholds it on a failed 
   const attempts: Attempt[] = [];
   const port = { session, owner, t, available: true, qualifies: (read: ReadState<unknown>) => qualifiedResource(read) !== undefined, send: (attempt: Attempt) => { attempts.push(attempt); } };
   const publication = (bytes: number): ReadState<StorageFacts> => ({ loading: false, error: undefined, readAt: "2026-12-06T00:00:00Z", value: readStorage({ managed_bytes: bytes }) });
-  const show = (sample: ReadState<StorageFacts>, shown = port) => act(() => render(<OverlayHost><StorageCollectionReviewView opening={opening} port={shown} publication={sample} category="managed" /></OverlayHost>, host));
+  const show = (sample: ReadState<StorageFacts>, shown = port) => act(() => render(<OverlayHost><StorageCollectionReviewView locale="en" opening={opening} port={shown} publication={sample} category="managed" /></OverlayHost>, host));
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => !node.hidden && node.textContent === name);
   try {
     show(publication(8192));
@@ -68,8 +68,8 @@ it("keeps managed-image confirmation across a re-read, withholds it on a failed 
     expect(host.textContent).not.toContain(t("storage.cleanupRawExpired"));
     show({ ...publication(4096), error: { kind: "invalid_response", message: "unreadable" } });
     expect(button(t("storage.sheet.collect"))).toBeUndefined();
-    expect(host.textContent).toContain(t("storage.cleanupRawExpired"));
-    show(publication(4096), { ...port, owner: {} });
+    expect(host.textContent).toContain("unreadable");
+    show({ ...publication(4096), readAt: undefined }, { ...port, owner: {} });
     expect(button(t("storage.sheet.collect"))).toBeUndefined();
     show(publication(4096));
     act(() => { const again = button(t("storage.sheet.collect"))!; again.focus(); again.click(); });

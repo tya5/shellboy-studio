@@ -1,7 +1,7 @@
 import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import { useMemo, useState } from "preact/hooks";
 import { countFact } from "../system/components/StableValue";
-import { ManagedMaintenance } from "./ManagedMaintenance";
+import { ManagedMaintenanceSheet, useManagedMaintenance } from "./ManagedMaintenance";
 import { scratchGroups } from "../../../ui-core/src/resources";
 import { ReadDiagnostic } from "./OwnerDiagnostic";
 import { memoryReadIssue } from "../../../data/src";
@@ -13,7 +13,7 @@ import { PageHeader } from "../system/components/PageHeader";
 import { Section } from "../system/section/Section";
 import type { ListRowSpec, PropertyValue } from "../system/section/spec";
 import { Rich } from "./Rich";
-import { StorageConsult, StorageIndexReview, StorageCollectionReview, StorageScratchReview, type StorageOpening } from "./StorageActions";
+import { StorageConsult, StorageIndexReview, StorageCollectionReviewView, StorageScratchReview, storageRowStatus, useStorageCollection, useStorageIndex, type StorageOpening } from "./StorageActions";
 import { StudioStorage } from "./StudioStorage";
 import { useClockText } from "./clock-display";
 import { running } from "../system/connection-status";
@@ -71,28 +71,27 @@ export function StoragePane({ model, onLargeThreads }: { model: AppModel; onLarg
   const [selection, select] = useState<{ id: string; opener: HTMLButtonElement }>();
   const opening = useMemo(() => selection && { opener: selection.opener, close: () => select(undefined) }, [selection]);
   const opened = (id: string): StorageOpening | undefined => selection?.id === id ? opening : undefined;
-  const [rawStatus, setRawStatus] = useState<string>();
-  const [managedStatus, setManagedStatus] = useState<string>();
-  const [indexStatus, setIndexStatus] = useState<string>();
-  const [logStatus, setLogStatus] = useState<string>();
-  const [shrinkStatus, setShrinkStatus] = useState<string>();
+  const raw = useStorageCollection(model), managed = useStorageCollection(model), index = useStorageIndex(model);
+  const rawStatus = storageRowStatus(raw), managedStatus = storageRowStatus(managed), indexStatus = storageRowStatus(index);
+  const rotated = t("storage.sheet.rotated");
+  const logs = useManagedMaintenance({ model, action: "clear_logs", label: rotated, opening: opened("rotated") });
+  const shrink = useManagedMaintenance({ model, action: "vacuum", label: t("res.reusable"), opening: opened("vacuum-db") });
   type StorageRow = Extract<ListRowSpec, { readonly storageSize: object }>;
   const row = (id: string, title: string, bytes?: number, options: { review?: boolean; depth?: 1 | 2 | 3; mark?: StorageRow["storageKey"]; lowerBound?: boolean; atLimit?: boolean; fact?: string } = {}): StorageRow => ({
     family: "list", id, title, storageDepth: options.depth, storageKey: options.mark, storageFact: options.fact,
     storageSize: bytes === undefined ? { kind: "unreported" } : { kind: "bytes", bytes, lowerBound: options.lowerBound, atLimit: options.atLimit },
-    target: options.review ? { kind: "open", open: opener => { if (id === "index") i.refreshRead("index"); select({ id, opener }); } } : { kind: "none" },
+    target: options.review ? { kind: "open", open: opener => select({ id, opener }) } : { kind: "none" },
   });
   const positive = (value?: number) => value !== undefined && value > 0;
-  const rotated = t("storage.sheet.rotated");
   return <>
     <Head model={model} title={t("res.storage")} sub={t("ana.sub.storage")} loading={storage.loading || receipts.loading} readAt={storage.readAt} retry={(storage.error || receipts.error) && (() => { i.refreshRead("storage"); i.refreshRead("receipts"); })} />
-    <Section t={t} subject="resource-breakdown" spec={{ title: t("res.cat"), state: !s && operation?.action === "vacuum" ? SUBJECT_READY : storageState,
+    <Section t={t} subject="resource-breakdown" spec={{ completeFacts: true, title: t("res.cat"), state: !s && operation?.action === "vacuum" ? SUBJECT_READY : storageState,
       rows: s ? [row("db", t("res.db"), total), row("logical", t("res.logicalSubtotal"), logical, { depth: 1 }),
         ...categories.flatMap(c => [row(c.name, t(`res.cat.${c.name}`), c.bytes, { depth: 2, mark: showComposition ? c.name : undefined, review: c.name === "index", fact: c.name === "index" ? indexStatus : undefined }),
           ...(c.name === "raw" ? [row("raw-reclaim", t("storage.sheet.raw"), s.reclaimableBytes, { depth: 3, lowerBound: s.reclaimableIsLowerBound, review: positive(s.reclaimableBytes) || !!rawStatus, fact: rawStatus })] : [])]),
         row("overhead", t("res.overhead"), coherent ? total - logical : undefined, { depth: 1, mark: showComposition ? "overhead" : undefined }),
-        row("vacuum-db", t("res.reusable"), s.reusableBytes, { depth: 2, review: positive(s.reusableBytes) || operation?.action === "vacuum", fact: shrinkStatus }),
-      ] : operation?.action === "vacuum" ? [row("vacuum-db", t("res.reusable"), undefined, { review: true, fact: shrinkStatus })] : [],
+        row("vacuum-db", t("res.reusable"), s.reusableBytes, { depth: 2, review: positive(s.reusableBytes) || !!shrink.rowStatus, fact: shrink.rowStatus }),
+      ] : operation?.action === "vacuum" ? [row("vacuum-db", t("res.reusable"), undefined, { review: true, fact: shrink.rowStatus })] : [],
     }} />
     {showComposition && <Section t={t} subject="resource-composition" spec={{ title: t("res.db"), state: storageState,
       view: { kind: "composition-bar", total, subtotal: logical, parts },
@@ -106,32 +105,31 @@ export function StoragePane({ model, onLargeThreads }: { model: AppModel; onLarg
         { family: "list", id: "retention", title: t("res.rawSettings"), navigation: true, target: { kind: "link", href: storageHref, navigate: () => model.navigateToSettingFocus({ view: "settings", section: "storage" }, "retention.tool_raw_days") } },
         { family: "list", id: "index-analytics", title: t("res.openIndex"), navigation: true, target: { kind: "link", href: formatRoute({ view: "analytics", section: "index" }) } },
       ] }} />
-      <Section t={t} subject="resource-thresholds" spec={{ title: t("res.thresholds"), state: storageState,
+      <Section t={t} subject="resource-thresholds" spec={{ completeFacts: true, title: t("res.thresholds"), state: storageState,
         headingAction: { kind: "action", label: t("res.openStorageSettings"), href: storageHref },
         rows: [row("live", t("res.live"), s.liveBytes), row("warning", t("res.thresholdWarning"), s.warningBytes), row("limit", t("res.thresholdLimit"), s.limitBytes)],
       }} />
     </>}
-    {(s || operation?.action === "clear_logs") && <Section t={t} subject="resource-outside-files" spec={{ title: t("res.outsideFiles"), state: outsideFilesState(s !== undefined, storage.error), rows: [
+    {(s || operation?.action === "clear_logs") && <Section t={t} subject="resource-outside-files" spec={{ completeFacts: true, title: t("res.outsideFiles"), state: outsideFilesState(s !== undefined, storage.error), rows: [
       ...(s ? [row("wal", t("res.wal"), s.walBytes)] : []), row("logs", t("res.logs"), s?.logBytes),
-      row("rotated", rotated, s?.rotatedLogBytes, { depth: 1, review: positive(s?.rotatedLogBytes) || operation?.action === "clear_logs", fact: logStatus }),
+      row("rotated", rotated, s?.rotatedLogBytes, { depth: 1, review: positive(s?.rotatedLogBytes) || !!logs.rowStatus, fact: logs.rowStatus }),
       ...(s ? [...scratchGroups.map(group => {
         const fact = s.scratch[group];
         return row(group, t(`storage.cleanupGroup.${group}`), fact.bytes, { review: positive(fact.bytes) || positive(fact.failures) || positive(fact.omittedItems) || positive(fact.omittedFailures) });
       }), row("files", t("res.files"), s.managedFileBytes, { review: positive(s.managedFileBytes) || !!managedStatus, fact: managedStatus })] : []),
     ] }} />}
-    {s && <Section t={t} subject="resource-disk" spec={{ title: t("res.diskHeadroom"), state: storageState, rows: [
+    {s && <Section t={t} subject="resource-disk" spec={{ completeFacts: true, title: t("res.diskHeadroom"), state: storageState, rows: [
       row("free", t("res.free"), s.freeBytes, { fact: s.freeBytes === undefined ? t("res.freeMissing") : undefined }), row("minimum", t("res.minimumFree"), s.diskMinimumBytes),
     ] }} />}
     {model.data.desktop.value && model.data.coreManagement.value && model.data.rescue.value !== null && <StudioStorage model={model} />}
-    <Section t={t} subject="resource-receipts" spec={{ title: t("res.receipts"), state: receiptsState(receipts), rows: receipts.value ? [
+    <Section t={t} subject="resource-receipts" spec={{ completeFacts: true, title: t("res.receipts"), state: receiptsState(receipts), rows: receipts.value ? [
       row("receipts", t("res.live"), receipts.value.accounted, { atLimit: receipts.value.atLimit }), row("receipt-limit", t("res.thresholdLimit"), receipts.value.limit),
     ] : [] }} />
     {receipts.error && <Notice tone="bad"><ReadDiagnostic t={t} error={receipts.error} ownerOperationId={receipts.ownerOperationId} /></Notice>}
-    <StorageCollectionReview model={model} category="raw" opening={opened("raw-reclaim")} status={setRawStatus} />
-    <StorageCollectionReview model={model} category="managed" opening={opened("files")} status={setManagedStatus} />
-    <StorageIndexReview model={model} opening={opened("index")} status={setIndexStatus} />
-    <ManagedMaintenance model={model} action="clear_logs" label={rotated} opening={opened("rotated")} status={setLogStatus} />
-    <ManagedMaintenance model={model} action="vacuum" label={t("res.reusable")} opening={opened("vacuum-db")} status={setShrinkStatus} />
+    <StorageCollectionReviewView port={raw} category="raw" publication={storage} locale={model.lang.value} opening={opened("raw-reclaim")} />
+    <StorageCollectionReviewView port={managed} category="managed" publication={storage} locale={model.lang.value} opening={opened("files")} />
+    <StorageIndexReview model={model} opening={opened("index")} port={index} />
+    <ManagedMaintenanceSheet view={logs.sheet} /><ManagedMaintenanceSheet view={shrink.sheet} />
     {s && scratchGroups.map(group => <StorageScratchReview key={group} model={model} group={group} facts={s.scratch[group]} opening={opened(group)} reference={storageReference} />)}
   </>;
 }
