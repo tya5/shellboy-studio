@@ -75,11 +75,10 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
       });
     };
     resume.current = refresh;
-    // Opening Delete for Threads of an unconfirmed delete asks Core about it; the sheet stays locked until it answers (Studio 666).
-    if (actions.deleteOutcome.covers(ids)) {
-      setError(t("thread.deleteUnconfirmed"));
-      void actions.checkUnconfirmed();
-    } else setError(undefined);
+    setError(undefined);
+    // Opening Delete for Threads of an unconfirmed delete asks Core about it; the sheet stays locked until it answers
+    // (Studio 666). Its words stay where the failure stands, never a second time in the sheet (Studio 653).
+    if (actions.deleteOutcome.covers(ids)) void actions.checkUnconfirmed();
     let lastHint = model.data.deletePreviewHint.peek();
     const stop = model.data.deletePreviewHint.subscribe(hint => {
       if (hint === lastHint) return;
@@ -155,9 +154,7 @@ function SingleDeleteDialog({ model, actions, target, getReturnFocusTarget, onCl
   // A Thread of an unconfirmed delete: the sheet asks Core and stays locked until it answers (Studio 666).
   const held = actions.deleteOutcome.covers([target.threadId]);
   useEffect(() => {
-    if (!actions.deleteOutcome.covers([target.threadId])) return;
-    setRefusal({ target, message: t("thread.deleteUnconfirmed") });
-    void actions.checkUnconfirmed();
+    if (actions.deleteOutcome.covers([target.threadId])) void actions.checkUnconfirmed();
   }, [target, actions]);
   useEffect(() => {
     if (held) return;
