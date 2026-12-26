@@ -17,6 +17,7 @@ export interface Accepted<C> extends Cut<C> {
    * edits carry it on. More and extend never start on it (Studio #668).
    */
   readonly unconfirmed?: true;
+  readonly reconfirmOnReturn?: true;
   readonly leases: readonly DisplayLease[];
   readonly namedDisplay?: NamedDisplayLease<C>;
   readonly keyed: ReadonlyMap<string, DisplayLease>;
@@ -59,7 +60,7 @@ export type ReadEvent<C> = Event<C>;
 type Event<C> =
   | { type: "demand"; request: Request<C>; replace?: boolean; newScope?: boolean; keep?: boolean; available?: boolean; warm?: boolean }
   | { type: "reply"; demand: Demand<C>; result: ReadResult<C> }
-  | { type: "cancel"; unavailable?: boolean; unconfirm?: boolean }
+  | { type: "cancel"; unavailable?: boolean; unconfirm?: boolean; reconfirmOnReturn?: boolean }
   /**
    * `returned`: a new read generation of the same instance without a seen disconnect, which retires an open read and asks
    * it again once (after a seen disconnect, a ready from lost asks as before); `replaced`: a new instance
@@ -98,11 +99,12 @@ export function continuationRefused<C>(state: Pick<Lifecycle<C>, "cut" | "curren
  * The one mapping from the store's qualified owner lifecycle (`observePageTransport`) to a reader's lifecycle event
  * (Studio #668). `PageRun` uses it, and so can a composite reader on its own `ReadLifecycle`. `request` is the reader's
  * read for the event; `keep` keeps a cut over a new instance; `unconfirmOnLoss` marks the cut unconfirmed during a loss
- * where every read is authorized on its own.
+ * for readers that require fresh qualification. `reconfirmOnReturn` allows same-instance identity to restore
+ * qualification; readers with per-read authorization must wait for a new accepted cut.
  */
-export function followTransport<C>(event: PageTransport, request: Request<C> | undefined, reader: { keep: boolean; unconfirmOnLoss?: boolean }): ReadEvent<C> {
+export function followTransport<C>(event: PageTransport, request: Request<C> | undefined, reader: { keep: boolean; unconfirmOnLoss?: boolean; reconfirmOnReturn?: boolean }): ReadEvent<C> {
   switch (event) {
-    case "unavailable": return { type: "cancel", unavailable: true, unconfirm: reader.unconfirmOnLoss };
+    case "unavailable": return { type: "cancel", unavailable: true, unconfirm: reader.unconfirmOnLoss, reconfirmOnReturn: reader.reconfirmOnReturn };
     case "available": return { type: "ready", request };
     case "returned": return { type: "ready", returned: true, request };
     case "owner-replaced": return { type: "ready", replaced: true, keep: reader.keep, request };
@@ -141,7 +143,7 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
     update({ cut: undefined, failure: undefined, invalidated: undefined, wanted: undefined }, !!(next.cut || next.failure || next.wanted));
   };
   // The rows stay on screen until the new owner's first page replaces them (Studio issue 590).
-  const keep = (cut: Accepted<C>) => update({ cut: { ...cut, unconfirmed: true } });
+  const keep = (cut: Accepted<C>, reconfirmOnReturn?: true) => update({ cut: { ...cut, unconfirmed: true, reconfirmOnReturn } });
   const start = (request: Request<C>, replanning = false, retained = false) => {
     if (!(canStart(next.mode) || retained && next.mode.readiness === "ready") || blocksContinuation(next, request)) { finish(request); return; }
     const demand = startRequest({ request, cancel: new Cancel(), cut: next.cut, replanning });
@@ -212,7 +214,7 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
     }
     case "cancel":
       detach();
-      if (event.unconfirm && next.cut && !next.cut.unconfirmed) keep(next.cut);
+      if (event.unconfirm && next.cut && !next.cut.unconfirmed) keep(next.cut, event.reconfirmOnReturn ? true : undefined);
       if (event.unavailable && next.mode.readiness === "ready") update({ mode: stepMode(next.mode, "lost") });
       break;
     case "ready":
@@ -226,6 +228,7 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
       // page replaces it in one step; every other run empties at once. Another directory's cut always goes.
       if (event.moved) drop();
       else if (event.replaced) { if (event.keep && next.cut) keep(next.cut); else drop(); }
+      else if (next.cut?.reconfirmOnReturn) update({ cut: { ...next.cut, unconfirmed: undefined, reconfirmOnReturn: undefined } });
       update({ mode: stepMode(next.mode, "ready") });
       if (event.request) start(event.request);
       break;

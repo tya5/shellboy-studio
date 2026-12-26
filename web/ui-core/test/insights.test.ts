@@ -1237,7 +1237,7 @@ it.each(["returned", "replaced", "moved"] as const)("keeps the Analytics cut unt
     model.insights.setPeriod(14);
     const first = calls().at(-1)!;
     t.ok(first.id, page("kept", "next"));
-    await flush();
+    await signalArrival(() => daily.state.value.coverage.windows === 1 ? true : undefined).promise;
     const held = calls().at(-1)!;
     expect(held.args).toMatchObject({ cursor: "next" });
     const kept = daily.state.peek().groups;
@@ -1247,14 +1247,13 @@ it.each(["returned", "replaced", "moved"] as const)("keeps the Analytics cut unt
     t.open();
     const owner = event === "returned" ? connected : { state: "connected" as const, info: { protocol_version: 5, capabilities: [], instance_id: "i2" } };
     t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: event === "moved" ? "/temp/owner-b" : "/temp/owner-a", owner });
-    await flush();
     expect(calls()).toHaveLength(before + 1);
     const resumed = calls().at(-1)!;
     expect(resumed.args).toEqual(event === "returned" ? held.args : first.args);
     expect([...daily.state.peek().groups.keys()]).toEqual(event === "moved" ? [] : ["kept"]);
     t.ok(held.id, page("late", "never"));
     t.ok(resumed.id, page("current"));
-    await flush();
+    await signalArrival(() => daily.state.value.status === "done" ? true : undefined).promise;
     expect(calls()).toHaveLength(before + 1);
     expect(daily.state.peek().status).toBe("done");
     expect([...daily.state.peek().groups.keys()]).toEqual(event === "returned" ? ["kept", "current"] : ["current"]);
@@ -1269,14 +1268,20 @@ it.each(["busy", "cursor_expired"] as const)("retains Analytics figures and uses
     model.insights.setPeriod(14);
     const first = calls().at(-1)!;
     t.ok(first.id, usagePage([usageItem("kept", { input: 10, cached: 0, output: 1 })], "next"));
-    await flush();
+    await signalArrival(() => daily.state.value.coverage.windows === 1 ? true : undefined).promise;
     const held = calls().at(-1)!;
     const kept = daily.state.peek().groups;
     t.ownerError(held.id, code, "unchanged owner detail");
-    await flush();
+    await signalArrival(() => daily.state.value.status === "failed" ? true : undefined).promise;
     expect(daily.state.peek()).toMatchObject({ status: "failed", error: { message: "unchanged owner detail" }, canContinue: false });
     const count = calls().length;
-    t.push({ t: "owner", event: "restarted", owner: connected });
+    t.drop();
+    expect(daily.state.peek()).toMatchObject({ status: "failed", retryBlocked: true, groups: kept });
+    daily.retry();
+    expect(calls()).toHaveLength(count);
+    t.open();
+    t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: connected });
+    expect(daily.state.peek()).toMatchObject({ status: "failed", retryBlocked: false });
     expect(calls()).toHaveLength(count);
     daily.retry();
     const retry = calls().at(-1)!;
@@ -1285,7 +1290,31 @@ it.each(["busy", "cursor_expired"] as const)("retains Analytics figures and uses
     daily.retry();
     expect(calls()).toHaveLength(count + 1);
     t.ok(retry.id, usagePage([usageItem("accepted", { input: 20, cached: 0, output: 1 })]));
-    await flush();
+    await signalArrival(() => daily.state.value.status === "done" ? true : undefined).promise;
     expect([...daily.state.peek().groups.keys()]).toEqual(code === "busy" ? ["kept", "accepted"] : ["accepted"]);
+  } finally { model.dispose(); data.stop(); }
+});
+
+it.each([false, true])("keeps Stop across return (replacement: %s) and lets Continue read the right window", async replaced => {
+  const { t, model, data } = await fixtureModel({ route: "analytics" });
+  const daily = model.insights.daily;
+  const calls = () => t.calls("usage.get");
+  try {
+    model.insights.setPeriod(14);
+    const first = calls().at(-1)!;
+    t.ok(first.id, usagePage([usageItem("kept", { input: 10, cached: 0, output: 1 })], "next"));
+    await signalArrival(() => daily.state.value.coverage.windows === 1 ? true : undefined).promise;
+    const held = calls().at(-1)!;
+    daily.stop();
+    const count = calls().length;
+    t.drop();
+    t.open();
+    const owner = replaced ? { state: "connected" as const, info: { protocol_version: 5, capabilities: [], instance_id: "i2" } } : connected;
+    t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner });
+    expect(calls()).toHaveLength(count);
+    expect(daily.state.peek()).toMatchObject({ status: "stopped", canContinue: true, unconfirmed: replaced ? true : undefined });
+    void daily.continue();
+    expect(calls()).toHaveLength(count + 1);
+    expect(calls().at(-1)!.args).toEqual(replaced ? first.args : held.args);
   } finally { model.dispose(); data.stop(); }
 });
