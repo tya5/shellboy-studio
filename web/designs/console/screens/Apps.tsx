@@ -124,7 +124,7 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
               title={a.title}
               name={a.name}
               // Shown is not proven: a card opens only a row the current instance has confirmed (Studio #679).
-              disabled={!list.confirmed || launch?.busy && launch.name === a.name}
+              disabled={!list.confirmed || launch?.name === a.name && (launch.opening || launch.reading && !launch.spec)}
               href={formatRoute({ view: "apps", appName: a.name })}
               onActivate={opener => onCard(a.name, opener)}
               note={list.thread === undefined
