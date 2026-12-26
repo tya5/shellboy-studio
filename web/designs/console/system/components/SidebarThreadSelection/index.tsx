@@ -90,7 +90,7 @@ export function SidebarSelectionDialog({ selection }: Props) {
     threadIds: [...selected.keys()],
     session,
     titleOf: id => shown?.get(id)?.summary.title ?? selected.get(id)?.title,
-    claimClosedFailure: () => model.bandFeedback.peek().claim().settle,
+    claimClosedFailure: () => actions.deleteOutcome.claim(),
   }} getReturnFocusTarget={() => visibleFocusTarget(opener.current) ?? getHeading()}
     onClose={() => actions.reviewSelectedDelete(session, false)} /> : null;
 }

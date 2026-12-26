@@ -26,7 +26,7 @@ export function LargeThreads({ model, onBack }: { model: AppModel; onBack(): voi
   const [focusReturn] = useState(createCommittedFocusReturn);
   // The store retires the scope with its owner: a review of the current owner's rows needs the current one.
   const { scope } = model.threadActions.value;
-  const actions = useMemo(() => new ThreadActions(model.ops, scope), [model.ops, scope]);
+  const actions = useMemo(() => new ThreadActions(model.ops, scope, model.threadDelete), [model.ops, scope, model.threadDelete]);
   const [exportReview] = useState(() => new ThreadExportReview());
   const t = model.t.value;
   useLayoutEffect(() => () => exportReview.retire(), [exportReview]);

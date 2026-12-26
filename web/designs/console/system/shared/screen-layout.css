@@ -1,4 +1,7 @@
 .top .menu{display:none}
+.top .menu .btn{position:relative}
+/* The hidden Thread list's failure mark on the menu button: ShellToggle's error mark, in the same corner (Studio 653). */
+.top .menu-error{position:absolute;inset-block-start:var(--space-4);inset-inline-end:var(--space-4)}
 .top .right{margin-left:auto;display:flex;align-items:center;gap:var(--space-12)}
 .status .right{margin-left:auto;align-self:stretch;display:flex;align-items:center}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:var(--space-12)}

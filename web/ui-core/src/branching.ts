@@ -6,6 +6,7 @@ import { LANE_CONCURRENCY, LANE_EXCERPT_CHARS, LANE_OPENED_MAX, LANE_PAGE, LANE_
 import { readFamily, readRewind, type BranchFamily as BranchFamilyPayload, type BranchItem, type RewindFacts } from "./branches";
 import { CAPABILITY_TAGS, checkTag, TAGS_PER_CALL, type TagInvalid } from "./org";
 import { readFailed } from "./accepted-page";
+import type { ThreadDeleteOutcome, UnconfirmedDelete } from "./thread-delete-outcome";
 
 const BRANCH_PAGE = 200;
 const BRANCH_PAGES = 4;
@@ -958,6 +959,27 @@ type SelectionState = {
   archive?: SelectionArchive;
 };
 
+const notFound = (error: OpError) => error.kind === "owner" && error.code === "thread_not_found";
+
+/** The delete preview of the IDs; a set Core answers not found is read once per ID. `settled`: every ID was answered. */
+async function readGone(ops: Operations, ids: readonly string[]): Promise<{ gone: string[]; settled: boolean }> {
+  if (ids.length > 1) {
+    const out = await ops.threadDeleteSetPreview(ids);
+    if (out.ok) return { gone: [], settled: true };
+    if (!notFound(out.error)) return { gone: [], settled: false };
+  }
+  return readEach(ops, ids);
+}
+
+/** Only an ID for which Core itself answers `thread_not_found` counts as gone. */
+async function readEach(ops: Operations, ids: readonly string[]): Promise<{ gone: string[]; settled: boolean }> {
+  const answers = await Promise.all(ids.map(id => ops.threadDeletePreview(ops.threadContext(id))));
+  return {
+    gone: ids.filter((_, i) => { const out = answers[i]!; return !out.ok && notFound(out.error); }),
+    settled: answers.every(out => out.ok || notFound(out.error)),
+  };
+}
+
 function emptySelection(): SelectionState {
   return { reviewing: undefined, descendants: true, selected: new Map() };
 }
@@ -978,7 +1000,9 @@ export class ThreadActions {
   private readonly selectionState = signal(emptySelection());
   readonly selection: ReadonlySignal<SelectionState> = this.selectionState;
   readonly deletion = signal<{ threadId: string; title: string | undefined; rowKey?: string; opener: HTMLElement | null } | undefined>();
-  constructor(private readonly ops: Operations, readonly scope: ThreadActionScope) {}
+  private asking: UnconfirmedDelete | undefined;
+  /** `deleteOutcome` outlives this scope: the page's delete failure and unconfirmed delete (#653, #666). */
+  constructor(private readonly ops: Operations, readonly scope: ThreadActionScope, readonly deleteOutcome: ThreadDeleteOutcome) {}
 
   run<T>(work: (ops: Operations) => Promise<T>, receive: (value: T) => void): Promise<void> {
     return this.scope.submit(() => work(this.ops), receive);
@@ -1051,12 +1075,49 @@ export class ThreadActions {
       const submitted = current.selected;
       return (accepted: boolean) => {
         end();
-        if (accepted) this.changeSelection(session, state => {
+        if (!accepted) return;
+        this.changeSelection(session, state => {
           const selected = subtractSubmitted(state.selected, submitted, ids);
           return selected.size ? { ...state, selected, reviewing: state.reviewing === opening ? undefined : state.reviewing } : emptySelection();
         });
+        this.deleteOutcome.deleted(ids);
       };
     });
+  }
+
+  /**
+   * Asks Core about the held unconfirmed delete by the delete preview of its IDs (#666): once per call, never while
+   * the same question is out. The answer is taken only for the record it was asked for.
+   */
+  checkUnconfirmed(): Promise<void> | undefined {
+    const held = this.deleteOutcome.unconfirmed.peek();
+    if (!held || this.asking === held) return;
+    this.asking = held;
+    return this.run(ops => readGone(ops, held.ids), ({ gone, settled }) => {
+      this.deleteOutcome.answer(held, gone, settled);
+      this.leave(gone);
+    }).finally(() => { if (this.asking === held) this.asking = undefined; });
+  }
+
+  /**
+   * After a set delete Core refused as stale or not found, each ID is read once and the gone ones leave (#666 step 5).
+   * Returns the IDs that left: a changed selection is a new target, so only an unchanged one needs a new preview.
+   */
+  async readRefusedSet(ids: readonly string[]): Promise<readonly string[]> {
+    let left: readonly string[] = [];
+    await this.run(ops => readEach(ops, ids), ({ gone }) => { left = gone; this.leave(gone); });
+    return left;
+  }
+
+  /** Threads Core answered not found leave the selection and the page, by the path an accepted delete takes. */
+  private leave(gone: readonly string[]): void {
+    if (!gone.length) return;
+    const current = this.selectionState.peek();
+    if (gone.some(id => current.selected.has(id))) {
+      const selected = new Map([...current.selected].filter(([id]) => !gone.includes(id)));
+      this.selectionState.value = selected.size ? { ...current, selected } : emptySelection();
+    }
+    this.deleteOutcome.deleted(gone);
   }
 
   archive(verb: "archive" | "unarchive", ids: string[], session: object | undefined): Promise<void> {

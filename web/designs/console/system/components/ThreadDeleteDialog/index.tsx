@@ -59,7 +59,7 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
     const refresh = () => {
       clear();
       dirty = true;
-      if (inFlight || committing.current || !sameSelection() || model.connection.peek() !== "connected" || !ids.length || ids.length > DELETE_SET_LIMIT) return;
+      if (inFlight || committing.current || actions.deleteOutcome.covers(ids) || !sameSelection() || model.connection.peek() !== "connected" || !ids.length || ids.length > DELETE_SET_LIMIT) return;
       inFlight = true;
       dirty = false;
       void actions.run(ops => ops.threadDeleteSetPreview(ids), out => {
@@ -75,7 +75,11 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
       });
     };
     resume.current = refresh;
-    setError(undefined);
+    // Opening Delete for Threads of an unconfirmed delete asks Core about it; the sheet stays locked until it answers (Studio 666).
+    if (actions.deleteOutcome.covers(ids)) {
+      setError(t("thread.deleteUnconfirmed"));
+      void actions.checkUnconfirmed();
+    } else setError(undefined);
     let lastHint = model.data.deletePreviewHint.peek();
     const stop = model.data.deletePreviewHint.subscribe(hint => {
       if (hint === lastHint) return;
@@ -83,12 +87,18 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
       if (!hint.ids || ids.some(id => hint.ids?.includes(id))) refresh();
     });
     const stopConnection = model.connection.subscribe(refresh);
-    return () => { closed = true; ready.current = undefined; stop(); stopConnection(); };
+    let lastHeld = actions.deleteOutcome.unconfirmed.peek();
+    const stopHeld = actions.deleteOutcome.unconfirmed.subscribe(held => {
+      if (held === lastHeld) return;
+      lastHeld = held;
+      refresh();
+    });
+    return () => { closed = true; ready.current = undefined; stop(); stopConnection(); stopHeld(); };
   }, [model, actions, target.session, key]);
 
   const confirm = () => {
     const observed = ready.current;
-    if (!observed?.deletable_now || committing.current || model.connection.peek() !== "connected") return;
+    if (!observed?.deletable_now || committing.current || actions.deleteOutcome.covers(ids) || model.connection.peek() !== "connected") return;
     const settle = actions.captureSelectedDelete(target.session, ids);
     if (!settle) return;
     committing.current = true;
@@ -101,24 +111,19 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
       committing.current = false;
       // Accepted deletes are facts about the sent Threads, whether or not this sheet is still open (Studio 640).
       settle(out.ok);
-      if (out.ok) {
-        model.onThreadSetDeleted(ids);
-        onAccepted?.(ids);
-        if (alive.current) setPending(false);
-      } else if (!alive.current) report(out.error.message);
-      else {
-        setPending(false);
-        if (out.error.kind === "owner" && ["preview_stale", "invalid_state", "thread_not_found"].includes(out.error.code)) {
-          setError(out.error.message);
-          if (ids.length === 1 && out.error.code === "thread_not_found" && onMissing) onMissing(ids[0]!, out.error.message);
-          else resume.current?.();
-        } else {
-          // An unconfirmed mutation is not permission to send a second delete.
-          setError(out.error.message);
-          if (out.error.kind === "unconfirmed") committing.current = true;
-          else resume.current?.();
-        }
-      }
+      if (alive.current) setPending(false);
+      if (out.ok) { onAccepted?.(ids); return; }
+      const error = out.error;
+      // An unconfirmed delete is not permission to send a second one: its Threads stay locked until Core answers (Studio 666).
+      const message = error.kind === "unconfirmed" ? t("thread.deleteUnconfirmed") : error.message;
+      if (alive.current) setError(message);
+      else report(message);
+      if (error.kind === "unconfirmed") actions.deleteOutcome.hold(ids, message);
+      else if (error.kind === "owner" && (error.code === "preview_stale" || error.code === "thread_not_found")) {
+        if (alive.current && ids.length === 1 && error.code === "thread_not_found") onMissing?.(ids[0]!, message);
+        // Each ID is read once; the gone ones leave the selection and the rest get a new preview (Studio 666 step 5).
+        void actions.readRefusedSet(ids).then(left => { if (!left.length) resume.current?.(); });
+      } else resume.current?.();
     });
   };
   // A delete sent from an earlier sheet still runs (WorkSheet README).
@@ -147,7 +152,15 @@ function SingleDeleteDialog({ model, actions, target, getReturnFocusTarget, onCl
   const [observed, setPreview] = useState<{ target: ThreadDeleteTarget; value: ThreadDeletePreview }>();
   const preview = observed?.target === target ? observed.value : undefined;
   const [refusal, setRefusal] = useState<{ target: ThreadDeleteTarget; message: string }>();
+  // A Thread of an unconfirmed delete: the sheet asks Core and stays locked until it answers (Studio 666).
+  const held = actions.deleteOutcome.covers([target.threadId]);
   useEffect(() => {
+    if (!actions.deleteOutcome.covers([target.threadId])) return;
+    setRefusal({ target, message: t("thread.deleteUnconfirmed") });
+    void actions.checkUnconfirmed();
+  }, [target, actions]);
+  useEffect(() => {
+    if (held) return;
     let closed = false;
     void actions.run(ops => ops.threadDeletePreview(ops.threadContext(target.threadId)), outcome => {
       if (closed || actions.deletion.peek() !== target) return;
@@ -155,20 +168,24 @@ function SingleDeleteDialog({ model, actions, target, getReturnFocusTarget, onCl
       else setRefusal({ target, message: outcome.error.message });
     });
     return () => { closed = true; };
-  }, [target, actions]);
+  }, [target, actions, held]);
   const confirm = () => {
-    if (!preview?.deletable_now || !preview.preview_marker || actions.deletion.peek() !== target) return;
+    if (!preview?.deletable_now || !preview.preview_marker || held || actions.deletion.peek() !== target) return;
     const threadId = target.threadId;
     const marker = preview.preview_marker;
-    const publish = model.bandFeedback.peek().claim().settle;
+    // The sheet closes as the delete is sent, so its failure stands in the Thread list (Studio 653).
+    const report = actions.deleteOutcome.claim();
     void actions.run(ops => {
       onClose();
       return ops.threadDelete(threadId, marker);
     }, outcome => {
-      publish(outcome.ok ? undefined : outcome.error.message);
+      if (outcome.ok) { actions.deleteOutcome.deleted([threadId]); return; }
+      const message = outcome.error.kind === "unconfirmed" ? t("thread.deleteUnconfirmed") : outcome.error.message;
+      report(message);
+      if (outcome.error.kind === "unconfirmed") actions.deleteOutcome.hold([threadId], message);
     });
   };
-  const deletable = !!(preview?.deletable_now && preview.preview_marker);
+  const deletable = !held && !!(preview?.deletable_now && preview.preview_marker);
   const reason = preview?.preview_marker_unavailable_reason;
   return <DeleteSheet model={model} title={t("sheet.title.deleteThread")} actions={actions} getReturnFocusTarget={() => getReturnFocusTarget(target.threadId)} onClose={onClose}
     described={!!preview} confirmation={{ label: t("thread.deleteConfirm"), visible: deletable, activate: confirm }}

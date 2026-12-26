@@ -1,4 +1,5 @@
 import { domPublication } from "../../../test-support/dom-publication";
+import { signalArrival } from "../../../test-support/signal-arrival";
 // @vitest-environment happy-dom
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
@@ -298,13 +299,21 @@ describe("sidebar exact-set delete", () => {
   const marker = { thread_count: 2, ids_hash: "a".repeat(64) };
   async function setup(activeLead = false) {
     let blocker = false;
-    let refusal: "preview_stale" | "invalid_state" | undefined;
+    let refusal: "preview_stale" | "invalid_state" | "thread_not_found" | undefined;
+    let previewFailures = 0;
     let wrongSet = false;
     const rig = await mount("sidebar", undefined, db => {
       if (activeLead) db.threads.lead = { ...db.threads.lead!, activity: "tools" };
       const answer = db.answer.bind(db);
       db.answer = call => {
+        if (call.command === "thread.delete_preview") {
+          const id = (call.args as { thread_id: string }).thread_id;
+          return db.threads[id] ? { ok: true, result: { thread_id: id, preview_marker: { ...marker, thread_count: 1 }, deletable_now: true, selection: { thread_count: 1 },
+            blockers: { live_run_count: 0, stopping_run_count: 0, truncated: false } } } : { ok: false, code: "thread_not_found" };
+        }
         if (call.command === "thread.delete_set_preview") {
+          if (previewFailures > 0) { previewFailures--; return { ok: false, code: "internal" }; }
+          if ((call.args as { thread_ids: string[] }).thread_ids.some(id => !db.threads[id])) return { ok: false, code: "thread_not_found" };
           const ids = wrongSet ? ["broken", "child"] : (call.args as { thread_ids: string[] }).thread_ids;
           return { ok: true, result: { thread_ids: ids, preview_marker: { ...marker, thread_count: ids.length }, deletable_now: !blocker, targets: ids.map(id => {
             const blocked = blocker && id === "lead";
@@ -338,7 +347,7 @@ describe("sidebar exact-set delete", () => {
       await settle(rig.t, rig.db);
     }); };
     const confirmable = () => { const b = button("Delete selected Threads"); return !!b && !b.disabled && !b.hasAttribute("aria-disabled"); };
-    return { rig, open, button, click, hint, select, confirmable, block: () => { blocker = true; }, wrongSet: () => { wrongSet = true; }, refuse: (code: typeof refusal) => { refusal = code; } };
+    return { rig, open, button, click, hint, select, confirmable, block: () => { blocker = true; }, wrongSet: () => { wrongSet = true; }, refuse: (code: typeof refusal) => { refusal = code; }, failPreview: () => { previewFailures++; } };
   }
 
   it("does not mutate on preview or Cancel, then sends one exact commit on explicit confirmation", async () => {
@@ -388,10 +397,12 @@ describe("sidebar exact-set delete", () => {
     } finally { await unmount(rig); }
   });
 
-  it("shows a sent Delete refusal exactly once in the sidebar band after Close", async () => {
+  // The sheet closed before Core answered: the failure stands once, at the Thread list's foot, and the bottom line keeps
+  // only the connection (Studio 653).
+  it("shows a sent Delete refusal exactly once at the Thread list's foot after Close", async () => {
     const { rig, open, button } = await setup();
     const message = "Late selected Delete refusal";
-    const slot = () => rig.host.querySelector("footer.status [data-band-notice]")!;
+    const foot = () => rig.host.querySelector("#thread-sidebar .side-feedback");
     try {
       await open();
       const write = rig.t.request("thread.delete_set", () => true);
@@ -404,16 +415,51 @@ describe("sidebar exact-set delete", () => {
       await act(async () => { close.click(); });
       expect(rig.host.querySelector("dialog[open][role=alertdialog]")).toBeNull();
       expect(rig.host.textContent).not.toContain(message);
-      const painted = domPublication(rig.host, () => slot().textContent?.includes(message) === true);
+      const painted = domPublication(rig.host, () => foot()?.textContent?.includes(message) === true);
       try {
         await act(async () => { rig.t.ownerError(sent.id, "invalid_state", message); });
         await painted.promise;
       } finally { painted.dispose(); }
-      expect(slot().getAttribute("data-band-notice")).toBe("error");
       expect([...rig.host.querySelectorAll('[role="alert"]')].filter(node => node.textContent?.includes(message)))
-        .toEqual([slot().querySelector('[role="alert"]')]);
-      expect(rig.host.querySelector("dialog[open][role=alertdialog]")).toBeNull();
+        .toEqual([foot()!.querySelector('[role="alert"]')]);
+      expect(rig.host.querySelector("footer.status [data-band-notice]")?.getAttribute("data-band-notice")).not.toBe("error");
       expect(rig.db.threads).toHaveProperty("lead");
+      await act(async () => { foot()!.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')!.click(); });
+      expect(foot()).toBeNull();
+    } finally { await unmount(rig); }
+  });
+
+  // #666: an unconfirmed delete is one record; Core is asked by the delete preview of its IDs when it is reachable again.
+  it.each([["kept", false], ["deleted", true]] as const)("asks once on reconnect about an unconfirmed Delete whose Threads Core %s", async (_, applied) => {
+    const { rig, open, button } = await setup();
+    const words = rig.model.t.value("thread.deleteUnconfirmed");
+    const foot = () => rig.host.querySelector("#thread-sidebar .side-feedback");
+    try {
+      await open();
+      const write = rig.t.request("thread.delete_set", () => true);
+      await act(async () => { button("Delete selected Threads")!.click(); });
+      // The reply is lost with the connection; the fixture never applies this write itself.
+      rig.db.answered.add((await write).id);
+      await act(async () => { [...document.querySelectorAll<HTMLButtonElement>("dialog[open] button")].find(b => b.textContent === "Close" || b.getAttribute("aria-label") === "Close")!.click(); });
+      expect(rig.host.querySelector("dialog[open][role=alertdialog]")).toBeNull();
+      expect(rig.model.threadActions.value.selection.value.selected.size).toBe(2);
+      await act(async () => { rig.t.drop(); await Promise.resolve(); });
+      expect(foot()?.querySelector(".notice-text")?.textContent).toBe(words);
+      expect(rig.model.threadDelete.unconfirmed.value?.ids).toEqual(["broken", "lead"]);
+      if (applied) { delete rig.db.threads.broken; delete rig.db.threads.lead; }
+      const previews = rig.t.calls("thread.delete_set_preview").length;
+      const answered = signalArrival(() => rig.model.threadDelete.unconfirmed.value === undefined || undefined);
+      await act(async () => {
+        rig.t.open();
+        rig.t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", operation_epoch: "epoch-1", capabilities: ["history.window", "events.named_request_fence"] } } });
+        await settle(rig.t, rig.db);
+      });
+      try { await answered.promise; } finally { answered.dispose(); }
+      expect(rig.t.calls("thread.delete_set_preview").slice(previews).map(c => c.args)).toEqual([{ thread_ids: ["broken", "lead"] }]);
+      expect(rig.t.calls("thread.delete_set")).toHaveLength(1);
+      // Kept: nothing was deleted, and the words stay until the person acts. Deleted: the normal success.
+      expect(foot()?.querySelector(".notice-text")?.textContent ?? "").toBe(applied ? "" : words);
+      expect(rig.model.threadActions.value.selection.value.selected.size).toBe(applied ? 0 : 2);
     } finally { await unmount(rig); }
   });
 
@@ -429,6 +475,54 @@ describe("sidebar exact-set delete", () => {
       expect(rig.db.threads).toHaveProperty("broken");
       expect(rig.t.calls("thread.delete_set_preview")).toHaveLength(2);
       expect(confirmable()).toBe(true);
+    } finally { await unmount(rig); }
+  });
+
+  // #666 step 5: a set refused as not found is read once per ID; the gone Thread leaves and the rest get a new preview.
+  it("drops a Thread Core answers not found after a refused press and previews the rest", async () => {
+    const { rig, open, button, click, refuse, confirmable } = await setup();
+    try {
+      await open();
+      delete rig.db.threads.broken;
+      refuse("thread_not_found");
+      await click(button("Delete selected Threads")!);
+      expect(rig.t.calls("thread.delete_preview").map(c => (c.args as { thread_id: string }).thread_id).sort()).toEqual(["broken", "lead"]);
+      expect([...rig.model.threadActions.value.selection.value.selected.keys()]).toEqual(["lead"]);
+      expect(rig.t.calls("thread.delete_set_preview").at(-1)?.args).toEqual({ thread_ids: ["lead"] });
+      await act(async () => { await settle(rig.t, rig.db); });
+      expect(confirmable()).toBe(true);
+    } finally { await unmount(rig); }
+  });
+
+  // #666 steps 2-4: an answer that proves nothing keeps the record; opening Delete for its Threads locks the sheet and asks again.
+  it("locks a reopened Delete for an unconfirmed set until Core answers its preview", async () => {
+    const { rig, open, button, click, confirmable, failPreview } = await setup();
+    const words = rig.model.t.value("thread.deleteUnconfirmed");
+    try {
+      await open();
+      const write = rig.t.request("thread.delete_set", () => true);
+      await act(async () => { button("Delete selected Threads")!.click(); });
+      rig.db.answered.add((await write).id);
+      await act(async () => { rig.t.drop(); await Promise.resolve(); });
+      expect(document.querySelector("dialog[open] [data-sheet-outcome=refused]")?.textContent).toContain(words);
+      expect(confirmable()).toBe(false);
+      failPreview();
+      await act(async () => {
+        rig.t.open();
+        rig.t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", operation_epoch: "epoch-1", capabilities: ["history.window", "events.named_request_fence"] } } });
+        await settle(rig.t, rig.db);
+      });
+      expect(rig.model.threadDelete.unconfirmed.value?.ids).toEqual(["broken", "lead"]);
+      expect(confirmable()).toBe(false);
+      const previews = rig.t.calls("thread.delete_set_preview").length;
+      // Closing and opening Delete again asks once; Core answers that both Threads are there.
+      await act(async () => { [...document.querySelectorAll<HTMLButtonElement>("dialog[open] button")].find(b => b.textContent === "Close" || b.getAttribute("aria-label") === "Close")!.click(); });
+      await click(button("Delete")!);
+      expect(rig.model.threadDelete.unconfirmed.value).toBeUndefined();
+      expect(rig.t.calls("thread.delete_set_preview").length).toBeGreaterThan(previews);
+      expect(document.querySelector("dialog[open] [data-sheet-outcome=refused]")?.textContent).toContain(words);
+      expect(confirmable()).toBe(true);
+      expect(rig.t.calls("thread.delete_set")).toHaveLength(1);
     } finally { await unmount(rig); }
   });
 

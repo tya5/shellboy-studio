@@ -22,8 +22,8 @@ type RenameAdmission = () => SavedSettingsAction | undefined;
 type HeaderModel = Pick<AppModel, "t" | "lang" | "selectedRow" | "selectedId" | "controls" | "bandFeedback"> & { data: Pick<AppModel["data"], "capabilities"> };
 type HeaderActions = Pick<ThreadActions, "run"> & { scope: Pick<ThreadActions["scope"], "key" | "admit"> };
 
-export function ThreadHeader({ model, trimModel, actions, fallback, settings, onSettings, onList, listButtonRef, phonePanelToggle, onDelete, onEditTags, onMove, renameRef }: {
-  renameRef?: Ref<(admit: RenameAdmission) => void>; phonePanelToggle?: ComponentChildren; model: HeaderModel; trimModel?: AppModel; actions: HeaderActions; fallback: () => HTMLElement | null; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string, title: string | undefined, opener: HTMLElement | null) => void; onEditTags: (id: string, opener: HTMLElement | null) => void; onMove: (id: string, title: string | undefined, parent: string | undefined, opener: HTMLElement | null) => void;
+export function ThreadHeader({ model, trimModel, actions, fallback, settings, onSettings, onList, listButtonRef, listFailure, phonePanelToggle, onDelete, onEditTags, onMove, renameRef }: {
+  listFailure: string | undefined; renameRef?: Ref<(admit: RenameAdmission) => void>; phonePanelToggle?: ComponentChildren; model: HeaderModel; trimModel?: AppModel; actions: HeaderActions; fallback: () => HTMLElement | null; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string, title: string | undefined, opener: HTMLElement | null) => void; onEditTags: (id: string, opener: HTMLElement | null) => void; onMove: (id: string, title: string | undefined, parent: string | undefined, opener: HTMLElement | null) => void;
 }) {
   const t = model.t.value;
   const selected = model.selectedRow.value;
@@ -76,7 +76,7 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
       status={status ? <StatusMark status={status.mark} label={t(status.word)} word={!phone} /> : undefined}
       phonePanelToggle={phonePanelToggle}
       settings={{ label: t("view.settings"), expanded: settings, toggle: onSettings }}>
-      <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={listButtonRef} onClick={onList}><Icon role="nav.openThreadList" /></Button></span>
+      <ThreadListOpener t={t} failure={listFailure} buttonRef={listButtonRef} onClick={onList} />
     </ConversationHeader>
     {trimOpen && trim && trimModel ? <ThreadTrim model={trimModel} threadId={trim.threadId} threadTitle={title} instance={trim.instance}
       onClose={() => setTrim(undefined)} getReturnFocusTarget={() => visibleFocusTarget(trim.opener) ?? visibleFocusTarget(titleButton.current) ?? fallback()} /> : null}
@@ -141,9 +141,19 @@ function HeaderEditor({ handle, cwd, title, model, actions, titleButton, fallbac
   </WorkSheet>;
 }
 
+/**
+ * The phone's Thread list opener. While the hidden list holds a failure it carries ShellToggle's error mark, and its name
+ * says the failure (Studio 653); opening the list meets the whole Notice at its foot.
+ */
+export function ThreadListOpener({ t, failure, buttonRef, onClick }: { t: AppModel["t"]["value"]; failure: string | undefined; buttonRef: Ref<HTMLButtonElement>; onClick: () => void }) {
+  return <span class="menu"><Button variant="ghost" icon label={failure ? `${t("threads.open")}: ${failure}` : t("threads.open")} buttonRef={buttonRef} onClick={onClick}>
+    <Icon role="nav.openThreadList" />{failure ? <span class="st bad menu-error" aria-hidden="true"><span class="mark"><span class="dot" /></span></span> : null}
+  </Button></span>;
+}
+
 /** Enrolled selection supplies title and status but no Thread commands. */
-export function EnrolledConversationHeader({ route, owners, t, phone, settings, onSettings, onList, listButtonRef }: {
-  route: import("../../../ui-core/src/route").EnrolledRoute; owners?: import("../../../ui-core/src/owner-switch").OwnerSwitch; t: AppModel["t"]["value"]; phone: boolean; settings: boolean;
+export function EnrolledConversationHeader({ route, owners, t, phone, settings, onSettings, onList, listButtonRef, listFailure }: {
+  listFailure: string | undefined; route: import("../../../ui-core/src/route").EnrolledRoute; owners?: import("../../../ui-core/src/owner-switch").OwnerSwitch; t: AppModel["t"]["value"]; phone: boolean; settings: boolean;
   onSettings(): void; onList(): void; listButtonRef: Ref<HTMLButtonElement>;
 }) {
   const { title, category: status } = owners?.conversationHeading(route) ?? {};
@@ -151,6 +161,6 @@ export function EnrolledConversationHeader({ route, owners, t, phone, settings, 
   return <ConversationHeader label={t("thread.rowMenu")} title={<b>{title}</b>} entries={[]}
     status={ownerState ? <OwnerStateMark state={ownerState} /> : status ? <StatusMark status={status.mark} label={t(status.word)} word={!phone} /> : undefined}
     settings={{ label: t("view.settings"), expanded: settings, toggle: onSettings }}>
-    <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={listButtonRef} onClick={onList}><Icon role="nav.openThreadList" /></Button></span>
+    <ThreadListOpener t={t} failure={listFailure} buttonRef={listButtonRef} onClick={onList} />
   </ConversationHeader>;
 }

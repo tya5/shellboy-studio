@@ -255,7 +255,7 @@ it("opens the Trim sheet when Conversation consumes the real route handoff", asy
     return route.view === "conversation" ? <ThreadHeader
       model={{ t: model.t, lang: model.lang, data: model.data, bandFeedback: model.bandFeedback, selectedId: model.selectedId, controls: model.controls, selectedRow: signal({ summary: summary(route.threadId!, { title: "Duplicate" }), status: undefined, category: undefined, attention: undefined, awaiting: undefined, depth: 0, childCount: 0, parentTitle: undefined }) }}
       trimModel={model} actions={model.threadActions.value} fallback={() => null} settings={false} onSettings={() => {}}
-      onList={() => {}} listButtonRef={null} onDelete={() => {}} onEditTags={() => {}} onMove={() => {}} /> : null;
+      onList={() => {}} listButtonRef={null} listFailure={undefined} onDelete={() => {}} onEditTags={() => {}} onMove={() => {}} /> : null;
   };
   try {
     act(() => render(<OverlayHost><Route /></OverlayHost>, host));

@@ -1,6 +1,7 @@
 import { countFact } from "../system/components/StableValue";
 import { ThreadActionScope } from "../../../data/src/thread-action-scope";
 import { ThreadActions } from "../../../ui-core/src/branching";
+import { ThreadDeleteOutcome } from "../../../ui-core/src/thread-delete-outcome";
 import { BandFeedback } from "../../../ui-core/src/band-feedback";
 // @vitest-environment happy-dom
 import "@preact/signals";
@@ -45,7 +46,7 @@ function expectModalLayerStack() {
 const row = { thread_id: "t1", title: "One", cwd: "/tmp", state: "idle", activity: "idle", updated_at: "now", excerpt: "" } as ThreadSummary;
 const rowMenu = { label: "Thread row menu", entries: [{ key: "archive", label: "Archive", icon: "action.archive" }] satisfies MenuEntry[] };
 function menuModel() {
-  return { t: { value: (key: string) => key }, lang: { value: "en" }, bandFeedback: signal(new BandFeedback()), selectedId: { value: undefined }, controls: { value: undefined }, ops: { threadContext: (threadId: string) => ({ owner: { endpoint: "test" }, threadId }), threadArchive: vi.fn(async () => ({ ok: true })), threadUnarchive: vi.fn(async () => ({ ok: true })) } } as unknown as AppModel;
+  return { t: { value: (key: string) => key }, lang: { value: "en" }, bandFeedback: signal(new BandFeedback()), threadDelete: new ThreadDeleteOutcome(() => {}), selectedId: { value: undefined }, controls: { value: undefined }, ops: { threadContext: (threadId: string) => ({ owner: { endpoint: "test" }, threadId }), threadArchive: vi.fn(async () => ({ ok: true })), threadUnarchive: vi.fn(async () => ({ ok: true })) } } as unknown as AppModel;
 }
 function expectVisibleMenu() {
   const popover = document.body.querySelector<HTMLElement>(".popover-panel");
@@ -65,7 +66,7 @@ function selectRow(title: string, checked = false) {
 describe("Thread row menu and delete", () => {
   it("offers Stop for any live Run and Retry only in recovery, from the activity and not the mark", () => {
     const model = menuModel();
-    const labels = (activity: string, awaiting = 0) => threadMenuEntries(model, { ...row, activity, awaiting_named_count: awaiting }, vi.fn(), new ThreadActions(model.ops, new ThreadActionScope())).filter((entry): entry is Exclude<MenuEntry, { separator: true }> => !("separator" in entry)).filter((entry) => !entry.disabled).map((entry) => entry.label);
+    const labels = (activity: string, awaiting = 0) => threadMenuEntries(model, { ...row, activity, awaiting_named_count: awaiting }, vi.fn(), new ThreadActions(model.ops, new ThreadActionScope(), model.threadDelete)).filter((entry): entry is Exclude<MenuEntry, { separator: true }> => !("separator" in entry)).filter((entry) => !entry.disabled).map((entry) => entry.label);
     expect(labels("tools")).toContain("action.stop");
     expect(labels("tools")).not.toContain("action.retry");
     // #107: a Run inside `shellboy wait`, and a running Thread whose open question shows the awaiting mark.
@@ -79,19 +80,19 @@ describe("Thread row menu and delete", () => {
     expect(labels("idle")).not.toContain("action.stop");
     expect(labels("idle")).not.toContain("action.retry");
     expect(labels("completed", 1)).not.toContain("action.stop");
-    const entries = threadMenuEntries(model, row, vi.fn(), new ThreadActions(model.ops, new ThreadActionScope()));
+    const entries = threadMenuEntries(model, row, vi.fn(), new ThreadActions(model.ops, new ThreadActionScope(), model.threadDelete));
     expect(entries.find((entry) => entry.key === "archive")).toMatchObject({ icon: "action.archive" });
     expect(entries.find((entry) => entry.key === "stop")).toMatchObject({ icon: "action.stop" });
     expect(entries.find((entry) => entry.key === "retry")).toMatchObject({ icon: "action.retry" });
     expect(entries.find((entry) => entry.key === "delete")).toMatchObject({ icon: "action.delete" });
     const archived = { ...row, archived_at: "now" } as ThreadSummary;
-    expect(threadMenuEntries(model, archived, vi.fn(), new ThreadActions(model.ops, new ThreadActionScope())).find((entry) => entry.key === "archive")).toMatchObject({ icon: "action.unarchive" });
+    expect(threadMenuEntries(model, archived, vi.fn(), new ThreadActions(model.ops, new ThreadActionScope(), model.threadDelete)).find((entry) => entry.key === "archive")).toMatchObject({ icon: "action.unarchive" });
   });
   it("names the reason when Retry finds no Run or cannot read the Thread", async () => {
     const model = menuModel();
     const retry = async (threadGet: () => Promise<unknown>) => {
       (model as unknown as { ops: Record<string, unknown> }).ops.threadGet = vi.fn(threadGet);
-      const actions = new ThreadActions(model.ops, new ThreadActionScope());
+      const actions = new ThreadActions(model.ops, new ThreadActionScope(), model.threadDelete);
       const entry = threadMenuEntries(model, { ...row, activity: "recovery" }, vi.fn(), actions).find((item) => item.key === "retry") as Exclude<MenuEntry, { separator: true }>;
       await act(async () => { await entry.onSelect!(null, null); });
       return model.bandFeedback.peek().feedback.value;
@@ -105,7 +106,7 @@ describe("Thread row menu and delete", () => {
     const ops = (model as unknown as { ops: Record<string, unknown> }).ops;
     ops.runRetry = vi.fn(async () => ({ ok: true }));
     const recovering = { ...row, activity: "recovery" };
-    const retryEntry = (actions = new ThreadActions(model.ops, new ThreadActionScope())) =>
+    const retryEntry = (actions = new ThreadActions(model.ops, new ThreadActionScope(), model.threadDelete)) =>
       threadMenuEntries(model, recovering, vi.fn(), actions).find((item) => item.key === "retry") as Exclude<MenuEntry, { separator: true }>;
     // The open Thread's projection already holds the refusal: Retry is an inert item with its reason.
     Object.assign(model, { selectedId: { value: "t1" }, controls: { value: threadControls({ threadId: "t1", summary: recovering, detail: { thread_id: "t1", run_id: "run-1", recovery_reason: refusal } as unknown as ThreadDetails, ownerId: "i1" }) } });
@@ -113,7 +114,7 @@ describe("Thread row menu and delete", () => {
     // Another Thread's row: the read at press finds the refusal and names it instead of retrying.
     Object.assign(model, { selectedId: { value: "other" } });
     ops.threadGet = vi.fn(async () => ({ ok: true, value: { thread_id: "t1", run_id: "run-1", recovery_reason: refusal } }));
-    const actions = new ThreadActions(model.ops, new ThreadActionScope());
+    const actions = new ThreadActions(model.ops, new ThreadActionScope(), model.threadDelete);
     const entry = retryEntry(actions);
     expect(entry.disabled).toBe(false);
     await act(async () => { await entry.onSelect!(null, null); });
@@ -121,7 +122,7 @@ describe("Thread row menu and delete", () => {
     expect(ops.runRetry).not.toHaveBeenCalled();
     // Core's typed `refused` is the same refusal.
     ops.threadGet = vi.fn(async () => ({ ok: true, value: { thread_id: "t1", run_id: "run-1", recovery_reason: JSON.stringify({ message: "The agent refused the request.", details: { agent_failure_reason: "refused" } }) } }));
-    const typed = new ThreadActions(model.ops, new ThreadActionScope());
+    const typed = new ThreadActions(model.ops, new ThreadActionScope(), model.threadDelete);
     await act(async () => { await retryEntry(typed).onSelect!(null, null); });
     expect(model.bandFeedback.peek().feedback.value).toBe("recovery.agentFailure.refused");
     expect(ops.runRetry).not.toHaveBeenCalled();
@@ -132,7 +133,7 @@ describe("Thread row menu and delete", () => {
   });
   it("assigns the shared tag icon to Edit tags when that action is available", () => {
     const model = menuModel();
-    const entries = threadMenuEntries(model, row, vi.fn(), new ThreadActions(model.ops, new ThreadActionScope()), { onEditTags: vi.fn() });
+    const entries = threadMenuEntries(model, row, vi.fn(), new ThreadActions(model.ops, new ThreadActionScope(), model.threadDelete), { onEditTags: vi.fn() });
     expect(entries.find((entry) => entry.key === "edit-tags")).toMatchObject({ icon: "action.editTags", label: "sidebar.editTags" });
   });
   it("does not delete until preview loads and confirmation is pressed", async () => {
@@ -145,7 +146,7 @@ describe("Thread row menu and delete", () => {
     const host = document.createElement("div");
     const invokingControl = document.createElement("button");
     document.body.append(host, invokingControl);
-    const actions = new ThreadActions(model.ops, new ThreadActionScope());
+    const actions = new ThreadActions(model.ops, new ThreadActionScope(), model.threadDelete);
     const target = { threadId: row.thread_id, title: row.title, opener: invokingControl };
     actions.deletion.value = target;
     act(() => render(<ThreadDeleteDialog model={model} actions={actions} target={target} getReturnFocusTarget={() => invokingControl} onClose={onClose} />, host));
