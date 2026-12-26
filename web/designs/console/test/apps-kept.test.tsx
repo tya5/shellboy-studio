@@ -22,7 +22,7 @@ let host: HTMLElement | undefined;
 let dispose: (() => void) | undefined;
 afterEach(() => { if (host) act(() => render(null, host!)); host?.remove(); host = undefined; dispose?.(); dispose = undefined; });
 
-async function page(route: { appName?: string; appQuery?: string } = {}) {
+async function page(route: { appName?: string; appQuery?: string; appRouteInvalid?: true } = {}) {
   const f = await fixtureModel({ route: "inbox", ownerResponds: call => !held.has(call.command) });
   dispose = () => f.model.dispose();
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
@@ -183,4 +183,30 @@ it("starts the open detail over for another data directory: its draft goes befor
   await p.answer(read, spec);
   await p.shown(() => !!p.open());
   expect(p.sheet()!.querySelector("input")!.value).toBe("");
+});
+
+it("leaves an open App alone when the person comes back to it, though its spec can no longer be read", async () => {
+  const p = await page({ appName: "board" });
+  await p.answer(p.detail, { ...spec, params: [] });
+  await p.shown(() => p.t.calls("apps.open").length === 1);
+  await p.answer(p.t.calls("apps.open")[0]!, { name: "board", title: "Board", url: "/a/first/index.html", thread: "lead", params: {} });
+  await p.shown(() => !!p.el.querySelector("iframe"));
+  const frame = p.el.querySelector("iframe"), route = p.model.route.value;
+  // From here on, any spec read is refused.
+  p.t.onOwnerCall = call => { if (call.command === "apps.launch.spec") p.t.ownerError(call.id, "unknown_app", "No app named board"); };
+  act(() => p.model.applyRoute({ view: "settings" }));
+  await act(async () => { p.model.applyRoute(route); });
+  expect(p.el.querySelector("iframe")).toBe(frame);
+  expect(p.sheet()).toBeNull();
+  expect([p.t.calls("apps.launch.spec").length, p.t.calls("apps.open").length]).toEqual([1, 1]);
+});
+
+it("shows a bad bookmark's refusal together with the form it asks the person to fill in", async () => {
+  const p = await page({ appName: "board", appRouteInvalid: true });
+  const detail = await p.detail;
+  expect(p.sheet()).toBeNull();
+  await p.answer(detail, spec);
+  await p.shown(() => !!p.sheet());
+  expect(p.sheet()!.textContent).toContain("This bookmark could not be read.");
+  expect(p.open()).toBeDefined();
 });
