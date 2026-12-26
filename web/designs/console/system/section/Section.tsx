@@ -253,7 +253,7 @@ function EmbeddedView({ view, title, t, language }: { view: ViewSpec; title: str
     case "composition-bar": return <CompositionBar total={view.total} subtotal={view.subtotal} parts={[...view.parts]} />;
     case "qr-code": return <PairingQr value={view.url} label={view.label} url={view.url} />;
     case "copyable-command": return <div class="section-copyable-command"><code>{view.command}</code>
-      <CopyButton text={view.command} label={t("code.copy")} copiedLabel={t("code.copied")} failedLabel={t("guide.copyFailed")} /></div>;
+      <CopyButton text={view.command} label={t("code.copy")} copiedLabel={t("code.copied")} failedLabel={t("code.copyFailed")} /></div>;
     case "log": return <LogBlock text={view.text} boxed />;
     case "diagnostic": return <div class="section-diagnostic">
       {view.code || view.message || view.hint || view.operationId ? <div data-owner-diagnostic="">
