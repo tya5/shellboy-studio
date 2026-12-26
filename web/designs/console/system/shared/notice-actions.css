@@ -7,7 +7,7 @@
 }
 
 .notice:is(.bad,.wait):not(.notice-banner) > .notice-actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);max-inline-size:100%}
-@container app (max-width:480px){
+@container app (max-width:899px){
   /* The painted Retry icon occupies twenty of its 24 SVG units. Center its
      full-height control on that visual line without changing the touch target. */
   .notice:is(.bad,.wait):not(.notice-banner) > .notice-actions{
