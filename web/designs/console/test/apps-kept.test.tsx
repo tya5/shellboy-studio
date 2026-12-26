@@ -22,7 +22,7 @@ let host: HTMLElement | undefined;
 let dispose: (() => void) | undefined;
 afterEach(() => { if (host) act(() => render(null, host!)); host?.remove(); host = undefined; dispose?.(); dispose = undefined; });
 
-async function page(route: { appName?: string } = {}) {
+async function page(route: { appName?: string; appQuery?: string } = {}) {
   const f = await fixtureModel({ route: "inbox", ownerResponds: call => !held.has(call.command) });
   dispose = () => f.model.dispose();
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
@@ -150,4 +150,37 @@ it("opens the kept detail's draft once the new instance has read the App again",
   const opened = p.ask("apps.open");
   act(() => { p.sheet()!.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
   expect((await opened).args).toMatchObject({ name: "board", params: { note: "Release notes" } });
+});
+
+it.each([["the same instance announced again", "i1"], ["a restarted Core", "i2"]])("opens the route's App again for %s, and shows no launch sheet over it", async (_, instance) => {
+  const p = await page({ appName: "board", appQuery: "note=Release%20notes" });
+  const opened = (session: string) => ({ name: "board", title: "Board", url: `/a/${session}/index.html`, thread: "lead", params: { note: "Release notes" } });
+  const frame = () => p.el.querySelector("iframe")?.getAttribute("src");
+  await p.shown(() => p.t.calls("apps.open").length === 1);
+  await p.answer(p.t.calls("apps.open")[0]!, opened("first"));
+  await p.shown(() => frame() === "/a/first/index.html");
+  const again = p.ask("apps.open");
+  act(() => p.t.push({ t: "owner", event: instance === "i1" ? "connected" : "restarted", owner: connected(instance) }));
+  await p.answer(again, opened("second"));
+  await p.shown(() => frame() === "/a/second/index.html");
+  expect(p.sheet()).toBeNull();
+  // The App the route opens directly needs no spec, so no spec read can be refused over it.
+  expect(p.t.calls("apps.launch.spec")).toEqual([]);
+});
+
+it("starts the open detail over for another data directory: its draft goes before the App is asked again", async () => {
+  const p = await page({ appName: "board" });
+  await p.answer(p.list, { apps: [board] });
+  await p.answer(p.detail, spec);
+  await p.shown(() => !!p.open());
+  const field = p.sheet()!.querySelector("input")!;
+  act(() => { field.value = "Release notes"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  act(() => p.t.drop());
+  const elsewhere = p.ask("apps.launch.spec");
+  act(() => { p.t.open(); p.t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-b", owner: connected("i2") }); });
+  const read = await elsewhere;
+  expect(p.sheet()).toBeNull();
+  await p.answer(read, spec);
+  await p.shown(() => !!p.open());
+  expect(p.sheet()!.querySelector("input")!.value).toBe("");
 });
