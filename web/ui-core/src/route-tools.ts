@@ -51,12 +51,11 @@ export function bindRouteTools(ports: Ports) {
       const owner = ports.data.sidebarOwner.value;
       if (owner !== undefined) ports.apps.ensure(route.threadId, owner);
     }),
+    // The open detail follows its route; the owner's transport is the launch owner's to follow (Studio #679).
     effect(() => {
       const route = ports.route.value;
-      const owner = ports.data.owner.value;
-      const connected = ports.connection.value === "connected" && owner.state === "connected";
       untracked(() => {
-        if (route.view !== "apps" || !route.appName || !connected) { ports.apps.leaveLaunch(); return; }
+        if (route.view !== "apps" || !route.appName) { ports.apps.leaveLaunch(); return; }
         const name = route.appName;
         ports.apps.showLaunch(name, route.appQuery, !!route.appRouteInvalid, tab => {
           if (tab.query !== route.appQuery) ports.navigate({ view: "apps", appName: tab.name, appQuery: tab.query });
