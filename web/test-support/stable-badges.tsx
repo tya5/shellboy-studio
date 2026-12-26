@@ -4,7 +4,8 @@ import { countFact } from "../designs/console/system/components/StableValue";
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { HUMAN_RETAINED } from "../data/src/human-inbox";
-import type { ShellboyData } from "../data/src";
+import { RetainedBudget } from "../data/src/retained-budget";
+import { ShellboyData } from "../data/src";
 import { ConversationHeader } from "../designs/console/system/components/ConversationHeader";
 import { FilterMenu } from "../designs/console/system/components/FilterMenu";
 import { StatusMark } from "../designs/console/system/components/StatusMark";
@@ -39,7 +40,7 @@ const items: readonly PanelTabItem[] = [
   { id: "outputs", label: "Outputs", icon: "panel.information" },
   { id: "thread", label: "Thread", icon: "panel.awaiting_reply" },
 ];
-const box = (node: Element) => { const { x, y, width, height } = node.getBoundingClientRect(); return [x, y, width, height]; };
+const box = (node: Element): [number, number, number, number] => { const { x, y, width, height } = node.getBoundingClientRect(); return [x, y, width, height]; };
 const countText = (node: Element) => {
   const range = document.createRange();
   range.selectNodeContents(node);
@@ -51,8 +52,12 @@ const countText = (node: Element) => {
 };
 const t = translator("en");
 const noop = () => {};
-// The members FilterMenu reads while closed: its owner scope, its connection, the operations its catalogs ask and the list hint.
-const filterData = { owner: signal({ state: "disconnected" }), availability: signal("disconnected"), operations: {}, listHint: signal(0) } as unknown as ShellboyData;
+// The badge does not need an owner connection or any network traffic.
+const filterData = new ShellboyData({
+  ownerContext: { endpoint: "fixture" },
+  retainedBudget: new RetainedBudget(),
+  connect: () => ({ start: noop, send: () => false, stop: noop }),
+});
 const longStatus = "Stopped because the owner is waiting for a recovery decision";
 const statusText: typeof t = (key, args) => key === "status.completed" ? longStatus : t(key, args);
 
@@ -102,7 +107,7 @@ Object.assign(window, {
   cappedTree() {
     const childrenFold = { label: "Child Threads", count: undefined, awaiting: undefined, running: undefined, urgency: undefined, open: true, onToggle: noop };
     const node = (depth: number, group?: ComponentChildren) => <ThreadItem sidebar current={false} href="#thread" linkId={`deep-${depth}`} title={`Thread ${depth}`} depth={depth} treePosition={{setsize: 1, posinset: 1}} status={undefined} statusLabel="" childrenFold={childrenFold} group={group}/>;
-    render(<div class="side-list" style={{ inlineSize: "var(--size-sidebar)" }}>{node(0)}{node(2, <div role="group">{node(3)}</div>)}{node(4, <div role="group">{node(5)}<ThreadItemLoadingRows rows={1}/><Notice lane="tree" treeAction actions={<ThreadItemContinuation retry={false} aria-level={6}>More</ThreadItemContinuation>} /></div>)}</div>, root);
+    render(<div class="side-list" style={{ inlineSize: "var(--size-sidebar)" }}>{node(0)}{node(2, <div role="group">{node(3)}</div>)}{node(4, <div role="group">{node(5)}<ThreadItemLoadingRows rows={1}/><Notice lane="tree" treeAction actions={<ThreadItemContinuation t={t} retry={false} aria-level={6}>More</ThreadItemContinuation>} /></div>)}</div>, root);
     const parent = root.querySelector('[aria-level="5"]')!;
     const group = parent.querySelector(':scope > [role="group"]')!;
     const lane = (el: Element) => el.querySelector('.thread-item-disclosure')!.getBoundingClientRect();
@@ -135,8 +140,9 @@ Object.assign(window, {
     const range = document.createRange();
     range.selectNodeContents(title);
     const text = range.getBoundingClientRect();
-    const firstWord = title.textContent!.split(/\s/, 1)[0];
-    range.setEnd(title.firstChild!, firstWord.length);
+    const firstWord = /^\S+/.exec(title.textContent ?? "")?.[0];
+    if (!firstWord || !title.firstChild) throw new Error("Expected a nonempty sidebar title");
+    range.setEnd(title.firstChild, firstWord.length);
     const titleRoom = box(title)[2] - range.getBoundingClientRect().width;
     const pending = row.querySelector('.thread-item-pending')!;
     const badge = pending.querySelector('[data-count-badge]');
@@ -210,7 +216,7 @@ Object.assign(window, {
     const total = { count: 12_345, bytes: 256 };
     render(<main style={{ container: "app / inline-size", padding: "16px", maxInlineSize: "500px" }}>
       <SectionLanguage.Provider value={signal(locale)}>
-        <StudioStorageView view={{ state: initStudioStorage(), t: local, totals: large ? { reports: total, rescue: total, logs: total, guides: { ...total, bytes: Number.MAX_SAFE_INTEGER } } : null }}
+        <StudioStorageView view={{ state: initStudioStorage(), t: local, language: locale, totals: large ? { reports: total, rescue: total, logs: total, guides: { ...total, bytes: Number.MAX_SAFE_INTEGER } } : null }}
           onIntent={noop} returnFocus={() => null} />
         <Section t={local} subject="paged" spec={{ title: "Paged outputs", state: "ready", rows: [row],
           more: { hidden: "unknown", open: noop } }} />
