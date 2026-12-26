@@ -196,7 +196,7 @@ export function sidebarTree({ pages, totals, awaiting, ancestry, pins, pinIds, p
       for (const hint of urgencyByParent.get(parent) ?? []) if (!path.includes(hint.thread_id)) counted.add(hint.thread_id);
       const awaiting = counted.size;
       const node: SidebarOccurrence = { member: row, source, occurrence, query, children, depth: ancestry.length, childAvailable: available, expanded, busy: !!(page?.firstLoading || page?.action === "busy" || page?.loadingMore),
-        footer: expanded && (page?.action === "more" || page?.action === "retry" || !!page?.loadingMore), page, position,
+        footer: expanded && (page?.action === "more" || !!page?.continuationError || !!page?.loadingMore || (page?.action === "offline" && page.nextCursor !== undefined)), page, position,
         totals: scopedTotals, awaiting: { count: awaiting, exact },
         urgency: awaiting > 0 ? "awaiting" : (scopedTotals?.running ?? 0) > 0 ? "running" : undefined };
       awaitingIds.set(node, counted);

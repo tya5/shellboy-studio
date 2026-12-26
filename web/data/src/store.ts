@@ -569,7 +569,7 @@ export class ShellboyData {
       const projection = pages?.action.value;
       const action = projection?.busy ? "busy" : projection?.action;
       return [key, { ...state, parent, firstLoading: !state.loaded && state.loading, partial: !state.complete,
-        nextCursor: action === "more" ? continuation?.cursor : undefined, action: action === "refresh" ? undefined : action,
+        nextCursor: continuation?.cursor, actionBusy: projection?.busy, readRetryBlocked: !this.canRead(), action: action === "refresh" ? undefined : action,
         rows: projectRows(state.items, shape, leasedRows, exactRows) }];
     }));
   });
@@ -1065,13 +1065,13 @@ export class ShellboyData {
     } };
   }
 
-  loadMoreParentChildren(parent: ThreadContext, archiveMode: "only" | "exclude", action: "more" | "retry" = "more"): Promise<readonly string[] | undefined> {
+  loadMoreParentChildren(parent: ThreadContext, archiveMode: "only" | "exclude", action: "more" | "retry" | "retry-read" = "more"): Promise<readonly string[] | undefined> {
     return this.binding.thread(parent, thread => {
       const pages = this.childPages.get(childPageKey(thread.threadId, archiveMode));
       if (!pages) return Promise.resolve(undefined);
       this.releasePlaces();
       const prior = new Set(pages.machine.state.cut?.value.items ?? []);
-      return this.readList(pages, () => {}, action).then(result => result?.items.filter(id => !prior.has(id)));
+      return this.readList(pages, () => {}, action === "retry-read" ? "retry" : action, action !== "retry-read").then(result => result?.items.filter(id => !prior.has(id)));
     }, () => Promise.resolve(undefined));
   }
 
@@ -2617,7 +2617,9 @@ export class ShellboyData {
       state.value = { ...rows, continuation: boundary?.epoch === this.readQualificationEpoch && cut?.cursor !== undefined ? { cursor: cut.cursor, receipt: boundary } : undefined,
         loaded: !!cut, complete: cut?.complete, emptyAllowed: activity.emptyAllowed,
         loading: activity.loading && !activity.loadingMore, loadingMore: activity.loadingMore,
-        stale: !!cut && (cut.unconfirmed || life.mode.readiness !== "ready" || !!life.error || !!life.invalidated), error: life.error };
+        stale: !!cut && (cut.unconfirmed || life.mode.readiness !== "ready" || !!life.failure || !!life.invalidated), error: !parent || life.failure?.kind === "section" ? life.failure?.error : undefined,
+        ...(parent && { continuationError: life.failure?.kind === "continuation" ? life.failure.error : undefined,
+          readRetryBusy: life.current?.work.request.action === "retry" && !life.current.work.request.continuation }) };
       if (parent) this.publishChildLists();
       if (this.round?.targets.some(target => target.machine === machine)) this.settleRound();
     });
@@ -2665,21 +2667,22 @@ export class ShellboyData {
       { epoch: this.session.value.readEpoch, hint }), child);
   }
 
-  private async readList(target: ListPages, onSent: () => void, action?: "more" | "retry" | "refresh"): Promise<IndexValue | undefined> {
+  private async readList(target: ListPages, onSent: () => void, action?: "more" | "retry" | "refresh", continuation = false): Promise<IndexValue | undefined> {
     const applied = () => this.indexFilter(target.state, target.parent);
     const filter = applied();
     if (!this.listRefs || !this.canRead() || !filter || target.parent && this.childPages.get(target.key!) !== target) return;
     const life = target.machine.state, prior = life.cut;
-    if (this.authorizeEachRead && action === "more" && prior?.unconfirmed) return;
     const sameScope = sameListFilter(prior?.value.filter, filter);
-    const intent = action === "more" ? "extend" : action ? "reconcile" : "hint";
+    const intent = action === "more" || (continuation && action === "retry" && prior?.cursor !== undefined) ? "extend" : action ? "reconcile" : "hint";
     // A roots list's or the pin set's read of the same filter is not replaced by a change: it finishes, then one read follows (Studio issue 587).
     const keeps = (!!target.args(filter).roots || target === this.pinnedPages) && sameScope;
     return target.machine.request(intent, (cancel, cut, replanning) => {
-      const plan = startList(cut, filter, replanning ? "replan" : intent === "extend" ? "more" : "prefix");
+      const sectionFailed = target.parent && target.machine.state.failure?.kind === "section";
+      const plan = startList(cut, filter, replanning || (sectionFailed && intent === "extend") ? "replan" : intent === "extend" ? "more" : "prefix");
       return this.loadList(target, onSent, filter, applied, plan, cancel, cut, intent === "extend");
     }, { replace: !action && !keeps, newScope: life.mode.attachment === "retired" || !sameScope, available: true, warm: !action,
-      action, admits: action ? state => {
+      action, continuation, admits: action ? state => {
+        if (target.parent && !continuation) return state.failure?.kind === "section" && !state.current?.work.request.action;
         const projected = this.indexAction(state, !!target.parent, applied(), target.hint.peek());
         return !projected.busy && projected.action === action;
       } : undefined });

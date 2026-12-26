@@ -94,6 +94,12 @@ export function Button(props: ActionProps | LinkProps) {
   return reasonSlot || reason ? <span class="btn-with-reason">{action}{reason ? <span class="muted caption" id={reasonId}>{reason}</span> : null}</span> : action;
 }
 
+/** More and its Retry are one control; change its treatment without replacing the focused button. */
+export function ContinuationButton({ retry, ...props }: NativeProps & { retry: boolean }) {
+  const variant = retry ? "retry" : "list-action";
+  return <Button {...props} variant={variant} />;
+}
+
 export function IconButton({ glyph, label, tooltip = label, ...props }: Omit<NativeProps, "children" | "icon" | "label" | "tooltipSlot"> & { glyph: IconRole; label: string; tooltip?: string }) {
   return <Button variant="ghost" {...props} icon tooltipSlot label={label} actionTooltip={tooltip}><Icon role={glyph} size="small" /></Button>;
 }

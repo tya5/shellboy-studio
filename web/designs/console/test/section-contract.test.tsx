@@ -209,22 +209,32 @@ it("puts a Metric value's note on its own row-wide line so the label never narro
   } finally { render(null, host); }
 });
 
-it("keeps a failed continuation Retry in one Notice above retained rows", () => {
-  const host = document.createElement("div");
-  const open = vi.fn();
-  const row: ListRowSpec = { family: "list", id: "kept", title: "Kept", target: { kind: "none" } };
-  const show = (pending: boolean) => render(<Section t={t} subject="direct-children" spec={{ title: "Children", state: "stale",
-    rows: [row], more: { hidden: "unknown", retry: true, pending, open } }} />, host);
+it("keeps the focused paging control through refusal and reread, then focuses the accepted row", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const row = (id: string): ListRowSpec => ({ family: "list", id, title: id, target: { kind: "link", href: `#${id}` } });
+  let finish!: (ids?: readonly string[]) => void;
+  const open = vi.fn(() => new Promise<readonly string[] | undefined>(resolve => { finish = resolve; }));
+  const show = (phase: "more" | "refused" | "retrying" | "accepted", ownFailure = false) => render(<Section t={t} subject="direct-children" spec={{
+    title: "Children", state: ownFailure ? "stale" : "ready", retry: ownFailure ? { run: vi.fn() } : undefined,
+    rows: phase === "accepted" ? [row("kept"), row("new")] : [row("kept")],
+    more: phase === "accepted" ? undefined : { hidden: "unknown", retry: phase !== "more" && !ownFailure, pending: phase === "retrying", open },
+  }} />, host);
   try {
-    show(false);
-    const notice = host.querySelector('[role="alert"]')!;
-    const retry = notice.querySelector("button")!;
-    expect(notice.nextElementSibling?.textContent).toBe("Kept");
-    expect(host.querySelectorAll("button")).toHaveLength(1);
-    retry.click();
-    expect(open).toHaveBeenCalledOnce();
-    show(true);
-    expect(notice.querySelector("button")).toBe(retry);
-    expect(retry.getAttribute("aria-busy")).toBe("true");
-  } finally { render(null, host); }
+    act(() => show("more"));
+    const more = host.querySelector<HTMLButtonElement>('[data-section-slot="continuation"]')!;
+    act(() => { more.focus(); more.click(); });
+    await act(async () => { show("refused"); finish(); });
+    expect(document.activeElement).toBe(more);
+    expect(more.closest('[role="alert"]')?.previousElementSibling?.textContent).toBe("kept");
+    expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    act(() => show("refused", true));
+    expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(more.textContent).toBe(t("section.showMore"));
+    expect(host.querySelector('[data-section-slot="retry"]')).not.toBe(more);
+    act(() => { more.click(); show("retrying"); });
+    expect(more.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(more);
+    await act(async () => { show("accepted", true); finish(["new"]); });
+    expect(document.activeElement).toBe(host.querySelector('a[href="#new"]'));
+  } finally { act(() => render(null, host)); host.remove(); }
 });

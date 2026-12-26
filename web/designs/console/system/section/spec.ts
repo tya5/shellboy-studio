@@ -18,7 +18,7 @@ import type { Block, Control } from "../connection-status";
 export type Count = { readonly kind: "exact" | "lower-bound"; readonly n: number };
 /** One state vocabulary for every subject; the owner is ui-core (Studio issue 558). */
 export type SectionState = SubjectState;
-export type ContinuationSpec = { readonly hidden: ExactCountFact | "unknown"; readonly owner?: string; readonly open: () => void; readonly pending?: boolean; readonly retry?: boolean; readonly blocked?: "busy" | "unavailable" };
+export type ContinuationSpec = { readonly hidden: ExactCountFact | "unknown"; readonly owner?: string; readonly open: () => void | Promise<readonly string[] | void>; readonly pending?: boolean; readonly retry?: boolean; readonly blocked?: "busy" | "unavailable" };
 type Invoke = { readonly run: (opener: HTMLElement | null) => void; readonly href?: never } | { readonly run?: never; readonly href: string };
 /** Why the control cannot act now, as its operation owner decides it; Section projects it with `control()` (Studio issues 603, 624). */
 type Blockable = { readonly block?: Block | undefined };

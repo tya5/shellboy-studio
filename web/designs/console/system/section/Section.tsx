@@ -7,7 +7,7 @@ import { EffortControl } from "../components/ModelPicker/EffortControl";
 import { ConnectionModelBinding } from "../components/ModelPicker/ConnectionModelBinding";
 import { PairingQr } from "../components/PairingQr";
 import type { ComponentChildren, ComponentProps } from "preact";
-import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useContext, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type ReadonlySignal } from "@preact/signals";
 import { deliveryStateLabel } from "../../../../ui-core/src/status";
 import type { Translate } from "../../../../ui-core/src/i18n";
@@ -19,7 +19,7 @@ import { DataTable } from "../components/DataTable";
 import { LogBlock } from "../components/LogBlock";
 import { ButtonGroup } from "../components/ButtonGroup";
 import { Check } from "../components/Check";
-import { Button, IconButton } from "../components/Button";
+import { Button, ContinuationButton, IconButton } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { ListRow, readOnlyRow, rowButton, rowChoice } from "../components/ListRow";
 import { Field } from "../components/Field";
@@ -284,6 +284,18 @@ export function Section({ spec, labelOnly, t, subject, clock, hiddenPagingStatus
   const list = spec.rows?.every(row => row.family === "list") ? spec.rows as readonly ListRowSpec[] : undefined;
   const page = useContext(SectionPage);
   const opener = useRef<HTMLButtonElement>(null), back = useRef<HTMLButtonElement>(null), restore = useRef(false);
+  const section = useRef<HTMLElement>(null), continuationButton = useRef<HTMLButtonElement>(null);
+  const continuationMessage = useId();
+  const [handoff, setHandoff] = useState<{ ids?: readonly string[] }>();
+  useLayoutEffect(() => {
+    if (!handoff?.ids) return;
+    if (document.activeElement === continuationButton.current) {
+      const target = [...(section.current?.querySelectorAll<HTMLElement>("[data-panel-row-id]") ?? [])]
+        .find(row => handoff.ids!.includes(row.dataset.panelRowId!));
+      target?.querySelector<HTMLElement>("[data-panel-row-trigger]")?.focus();
+    }
+    setHandoff(undefined);
+  }, [handoff]);
   const full = page?.active?.id === subject && page?.active?.group === undefined;
   const cap = 5;
   const hidden = list && hiddenCount(Math.min(cap, list.length), list.length, spec.count);
@@ -305,14 +317,20 @@ export function Section({ spec, labelOnly, t, subject, clock, hiddenPagingStatus
   const failed = state === "stale" || state === "failed";
   const retry = spec.retry && (state === "stale" || state === "failed") ? <Button variant="retry" data-section-slot="retry"
     {...controlOf(spec.retry.blockedBy === "connection" ? { kind: "connection" } : spec.retry.busy ? { kind: "running", words: t("common.loadingRows") } : undefined, connectionStatus)} onClick={spec.retry.run}>{t("action.retry")}</Button> : undefined;
-  const continuationProps = { "data-section-slot": "continuation", onClick: more?.open,
-    ...controlOf(pageBlock(more?.pending ? "busy" : more?.blocked, t("common.loadingRows")), connectionStatus) };
-  // A continuation that failed reads again, so it is a Retry; it stays the same button in the same lane (Studio issue 624).
-  const retryContinuation = failed && more?.retry;
-  const failureAction = retryContinuation ? <Button variant="retry" {...continuationProps}>{t("action.retry")}</Button> : retry;
-  const continuation = more && !retryContinuation && (state === "ready" || state === "stale") ? <div data-section-slot="continuation-lane">{more.retry
-    ? <Button variant="retry" {...continuationProps}>{t("action.retry")}</Button>
-    : <Button variant="list-action" {...continuationProps}>{more.hidden === "unknown" ? more.owner ? t("owners.moreNamed", { owner: more.owner }) : t("section.showMore") : showAll(more.hidden)}</Button>}</div> : undefined;
+  const openContinuation = () => {
+    if (!more) return;
+    const result = more.open();
+    if (!result || document.activeElement !== continuationButton.current) return;
+    setHandoff({});
+    void result.then(ids => setHandoff(ids?.length ? { ids } : undefined));
+  };
+  const continuation = (more || handoff) && <Notice key="continuation-lane" lane="section" tone={more?.retry ? "bad" : undefined}
+    actions={<ContinuationButton key="continuation" buttonRef={continuationButton} retry={!!more?.retry} data-section-slot="continuation"
+      aria-describedby={more?.retry ? continuationMessage : undefined}
+      {...controlOf(pageBlock(more?.blocked === "unavailable" ? "unavailable" : more?.pending || !more ? "busy" : more.blocked, t("common.loadingRows")), connectionStatus)}
+      onClick={openContinuation}>{more?.retry ? t("action.retry") : !more || more.hidden === "unknown" ? more?.owner ? t("owners.moreNamed", { owner: more.owner }) : t("section.showMore") : showAll(more.hidden)}</ContinuationButton>}>
+    <span id={continuationMessage}>{t("section.moreFailed")}</span>
+  </Notice>;
   const menu = useRowMenu(headingAction?.kind === "menu" ? { label: headingAction.label,
     entries: headingAction.items.map(item => ({ key: item.id, label: item.label, icon: item.icon, destructive: item.destructive,
       disabled: item.disabled, disabledReason: item.disabledReason, onSelect: item.run, href: item.href })) } : undefined);
@@ -325,13 +343,13 @@ export function Section({ spec, labelOnly, t, subject, clock, hiddenPagingStatus
       : <Button variant="ghost" href={headingAction.href}>{headingAction.label}</Button>
     : headingAction?.kind === "menu" ? <span data-row-menu-owner=""><RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></span> : undefined;
   if (page?.active && !full) return null;
-  return <section class="sect" lang={modelLanguage} aria-label={spec.title} data-setting-id={spec.settingId} data-section="" data-section-state={state}>
+  return <section ref={section} class="sect" lang={modelLanguage} aria-label={spec.title} data-setting-id={spec.settingId} data-section="" data-section-state={state}>
     {full && <Button variant="ghost" buttonRef={back} data-section-slot="back" onClick={() => { restore.current = true; page?.open(); }}>{t("panel.listBack")}</Button>}
     {!labelOnly && <div class="section-heading" data-section-slot="heading" data-inspector-heading="true"><div class="section-title"><Heading headingRef={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
       <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count} locale={language} /></Heading></div><span class="section-action-lane" data-section-slot="action-lane">{action}</span></div>}
     <div data-section-body="" data-reserved-control={list?.some(row => row.control) || undefined}>
       {pagingAnnouncement && <p class="section-status section-status-hidden" role="status" data-section-slot="status">{more.pending ? t(stateLabel.loading) : null}</p>}
-      {status && (failed ? <Notice tone="bad" actions={failureAction}><span data-section-slot="status">{spec.failureSubject ? t(state === "stale" ? "section.namedStale" : "section.namedFailure", { subject: spec.failureSubject }) : status}</span></Notice> : statusLine)}
+      {status && (failed ? <Notice key="section-failure" tone="bad" actions={retry}><span data-section-slot="status">{spec.failureSubject ? t(state === "stale" ? "section.namedStale" : "section.namedFailure", { subject: spec.failureSubject }) : status}</span></Notice> : statusLine)}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
       {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock, connectionStatus)} sectionFamily="list" />)}
       {values?.map(row => row.family === "list" ? null : <dl key={row.id} class="section-value-row" data-row-family={row.family} data-value-text={row.value.kind === "reported-model" || undefined} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>

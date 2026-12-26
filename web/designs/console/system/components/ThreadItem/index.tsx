@@ -6,7 +6,7 @@ import type { StatusKey } from "../../../../../ui-core/src";
 import { StatusMark } from "../StatusMark";
 import { ChildrenChip, type ChildrenChipProps } from "../ChildrenChip";
 import type { ComponentChildren, ComponentProps, JSX } from "preact";
-import { Button } from "../Button";
+import { Button, ContinuationButton } from "../Button";
 import { LoadingCount } from "../LoadingRows";
 import { ThreadListRow } from "../ListRow";
 import { useId } from "preact/hooks";
@@ -17,8 +17,7 @@ const visualDepth = (depth: number) => ({ "--thread-visual-depth": Math.min(dept
 type ContinuationProps = Omit<Extract<ComponentProps<typeof Button>, { href?: never }>, "class" | "role" | "variant">;
 /** A child list's continuation: Show more in the list-action form, Retry after a failed read in the retry form (Studio issue 624). */
 export function ThreadItemContinuation({ retry, ...props }: ContinuationProps & { retry: boolean }) {
-  return retry ? <Button {...props} variant="retry" role="treeitem" class="thread-tree-continuation" />
-    : <Button {...props} variant="list-action" role="treeitem" class="thread-tree-continuation" />;
+  return <ContinuationButton {...props} retry={retry} role="treeitem" class="thread-tree-continuation" />;
 }
 
 /** An expanded group's status line (its child read failed, or waits for the connection): its words start where the

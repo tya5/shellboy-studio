@@ -17,6 +17,9 @@ export interface PagedState<T> {
   emptyAllowed?: boolean;
   action?: IndexAction;
   actionBusy?: boolean;
+  continuationError?: OpError;
+  readRetryBusy?: boolean;
+  readRetryBlocked?: boolean;
 }
 
 export type ChildAction = "more" | "retry" | "offline" | "busy";

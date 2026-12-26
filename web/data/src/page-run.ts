@@ -55,9 +55,9 @@ export class PageRun<T, H = never> {
   private readonly lifecycle = new ReadLifecycle<Cut<T, H>>(state => {
     const activity = readActivity(state, value => value.coverage !== "partial" && this.isEmpty(value.items)), cut = state.cut, session = this.session;
     const section: Section<T, H> = { ...activity, context: session?.context, items: cut?.value.items ?? [],
-      header: cut?.value.header, coverage: cut?.value.coverage, cursor: cut?.cursor, complete: cut?.complete, loaded: !!cut, error: state.error,
+      header: cut?.value.header, coverage: cut?.value.coverage, cursor: cut?.cursor, complete: cut?.complete, loaded: !!cut, error: state.failure?.error,
       // Keep the accepted cut visible on failure; only lifecycle retirement drops it.
-      unavailable: state.error !== undefined || state.mode.readiness === "unavailable" || this.data.authorizeEachRead === true && cut?.unconfirmed === true,
+      unavailable: state.failure?.error !== undefined || state.mode.readiness === "unavailable" || this.data.authorizeEachRead === true && cut?.unconfirmed === true,
       transportReady: session ? state.mode.readiness === "ready" : undefined, signInNeeded: state.mode.readiness === "denied",
       stale: cut?.unconfirmed === true, continuationRefused: continuationRefused(state) };
     this.stateSignal.value = section;

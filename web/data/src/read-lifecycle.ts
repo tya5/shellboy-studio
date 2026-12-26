@@ -1,5 +1,5 @@
 import { batch } from "@preact/signals-core";
-import type { OpError } from "./errors";
+import { lostConnection, type OpError } from "./errors";
 import { Cancel } from "./operations";
 import { acceptCut, expireCursor, isCompleteEmpty, type Cut } from "./read-cut";
 import { canStart, stepMode, type Mode } from "./read-mode";
@@ -32,6 +32,7 @@ export interface Request<C> {
   readonly intent: ReadIntent;
   readonly execute: (cancel: Cancel, cut: Accepted<C> | undefined, replanning: boolean) => Promise<ReadResult<C>>;
   readonly action?: IndexCommand;
+  readonly continuation?: boolean;
   readonly admits?: (state: Lifecycle<C>) => boolean;
   readonly done?: (result?: C) => void;
 }
@@ -42,7 +43,7 @@ export interface Lifecycle<C> {
   readonly current?: Demand<C>;
   readonly queued?: Request<C>;
   readonly hint?: Request<C>;
-  readonly error?: OpError;
+  readonly failure?: { readonly kind: "section" | "continuation"; readonly error: OpError };
   readonly invalidated?: boolean;
   /**
    * The first read is still wanted though none is in flight: the loader itself answered `cancelled` before any cut
@@ -109,8 +110,13 @@ export function followTransport<C>(event: PageTransport, request: Request<C>, re
   }
 }
 
+function blocksContinuation<C>(state: Lifecycle<C>, request: Request<C>): boolean {
+  return continuing(request) && state.cut?.cursor === undefined
+    || (continuing(request) || request.continuation === true) && continuationRefused(state);
+}
+
 function imageCut<C>(state: Lifecycle<C>): Accepted<C> | undefined {
-  return canStart(state.mode) && !state.current && !state.invalidated && !state.error ? state.cut : undefined;
+  return canStart(state.mode) && !state.current && !state.invalidated && !state.failure ? state.cut : undefined;
 }
 
 export function initialLifecycle<C>(): Lifecycle<C> {
@@ -132,12 +138,12 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
   const cutLeases = (cut: Accepted<C>) => [...cut.leases, ...cut.keyed.values()];
   const drop = () => {
     if (next.cut) effects.push({ type: "close", leases: cutLeases(next.cut) });
-    update({ cut: undefined, error: undefined, invalidated: undefined, wanted: undefined }, !!(next.cut || next.error || next.wanted));
+    update({ cut: undefined, failure: undefined, invalidated: undefined, wanted: undefined }, !!(next.cut || next.failure || next.wanted));
   };
   // The rows stay on screen until the new owner's first page replaces them (Studio issue 590).
   const keep = (cut: Accepted<C>) => update({ cut: { ...cut, unconfirmed: true } });
   const start = (request: Request<C>, replanning = false, retained = false) => {
-    if (!(canStart(next.mode) || retained && next.mode.readiness === "ready") || continuing(request) && (next.cut?.cursor === undefined || continuationRefused(next))) { finish(request); return; }
+    if (!(canStart(next.mode) || retained && next.mode.readiness === "ready") || blocksContinuation(next, request)) { finish(request); return; }
     const demand = startRequest({ request, cancel: new Cancel(), cut: next.cut, replanning });
     update({ current: demand, ...(!continuing(request) && { wanted: undefined }) });
     effects.push({ type: "start", demand });
@@ -152,7 +158,7 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
         if (next.cut) effects.push({ type: "warm", leases: cutLeases(next.cut) });
       }
       // More waits for a read in flight that may confirm its cut, and is checked again when it would start.
-      if (!canStart(next.mode) || continuing(event.request) && (next.cut?.cursor === undefined || continuationRefused(next))) { finish(event.request); break; }
+      if (!canStart(next.mode) || blocksContinuation(next, event.request)) { finish(event.request); break; }
       if (next.current?.work.request.action && event.request.intent === "hint") {
         finish(next.hint);
         update({ hint: event.request }, false);
@@ -192,12 +198,12 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
       if (result.kind === "accepted") {
         const { leases, released } = transfer(next.cut?.leases ?? [], result.leases, result.replace);
         const keyed = editLeases(next.cut?.keyed ?? new Map(), result.edits ?? new Map());
-        update({ error: undefined, invalidated: undefined, cut: { ...acceptCut(result.value, result.depth, result.complete, result.cursor), token: {}, leases, namedDisplay: result.namedDisplay, keyed: keyed.leases } });
+        update({ failure: undefined, invalidated: undefined, cut: { ...acceptCut(result.value, result.depth, result.complete, result.cursor), token: {}, leases, namedDisplay: result.namedDisplay, keyed: keyed.leases } });
         effects.push({ type: "commit", result }, { type: "close", leases: [...released, ...keyed.released] });
         if (next.mode.attachment === "cooled") effects.push({ type: "cool", cut: next.cut! });
-      } else if (result.kind === "failed") {
+      } else if (result.kind === "failed" && (!next.failure || !lostConnection(result.error))) {
         const expired = result.error.kind === "owner" && result.error.code === "cursor_expired";
-        update({ error: result.error, ...(expired && next.cut && { cut: { ...next.cut, ...expireCursor(next.cut) } }) });
+        update({ failure: { kind: demand.work.request.continuation || continuing(demand.work.request) ? "continuation" : "section", error: result.error }, ...(expired && next.cut && { cut: { ...next.cut, ...expireCursor(next.cut) } }) });
       }
       finish(demand.work.request, result.kind === "accepted" ? result.value : undefined);
       if (queued) start(queued);
@@ -271,7 +277,7 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
       break;
     }
     case "qualification-failed":
-      if (next.cut && next.mode.attachment === "active") update({ error: event.error });
+      if (next.cut && next.mode.attachment === "active") update({ failure: { kind: "section", error: event.error } });
       break;
   }
   return { next, effects, publish, edited };
@@ -289,24 +295,24 @@ const indexBusy = {
 export function indexAction<C>(state: Lifecycle<C>, readable: boolean, boundaryQualified: boolean, child = false): {
   readonly action?: IndexCommand | "offline"; readonly busy: boolean;
 } {
-  if (!readable || !canStart(state.mode)) return child && (!state.cut || state.error || state.invalidated || state.cut.cursor !== undefined)
+  if (!readable || !canStart(state.mode)) return child && (!state.cut || state.failure || state.invalidated || state.cut.cursor !== undefined)
     ? indexIdle.offline : indexIdle.none;
   // Only the person's own action is busy. A hint read keeps the action of the last accepted cut:
   // its continuation waits behind the read and plans from the cut that read accepts (#532).
   const acting = state.current?.work.request.action;
-  if (acting) return indexBusy[acting];
-  if (state.error) return indexIdle.retry;
+  if (acting && (!child || state.current?.work.request.continuation || state.current?.work.request.intent === "more")) return indexBusy[acting];
+  if (child ? state.failure?.kind === "continuation" && !lostConnection(state.failure.error) : state.failure)
+    return child && continuationRefused(state) ? indexIdle.offline : indexIdle.retry;
   if (state.cut?.cursor === undefined) return indexIdle.none;
-  // A continuation the lifecycle refuses has no action: a child's lane shows the existing offline form (Studio #668).
   if (continuationRefused(state)) return child ? indexIdle.offline : indexIdle.none;
-  return (boundaryQualified || !!state.current) && !state.invalidated ? indexIdle.more : child ? indexIdle.none : indexIdle.refresh;
+  return (boundaryQualified || !!state.current || (child && state.failure?.kind === "section")) && !state.invalidated ? indexIdle.more : child ? indexIdle.none : indexIdle.refresh;
 }
 
 export function readActivity<C>(state: Lifecycle<C>, empty: (value: C) => boolean) {
   const intent = state.queued?.intent ?? state.current?.work.request.intent;
   return { loading: !!state.current || !!state.wanted, loadingMore: intent === "more" || intent === "extend", refreshing: intent === "restart" || intent === "reconcile",
     // An admitted refresh does not change the accepted display cut.
-    emptyAllowed: canStart(state.mode) && !state.error && !state.invalidated && isCompleteEmpty(state.cut, empty) };
+    emptyAllowed: canStart(state.mode) && !state.failure && !state.invalidated && isCompleteEmpty(state.cut, empty) };
 }
 
 export class ReadLifecycle<C> {
@@ -362,8 +368,8 @@ export class ReadLifecycle<C> {
     return outcome;
   }
 
-  request(intent: ReadIntent, execute: Request<C>["execute"], options?: { replace?: boolean; newScope?: boolean; available?: boolean; warm?: boolean; action?: IndexCommand; admits?: Request<C>["admits"] }): Promise<C | undefined> {
-    return new Promise(done => this.dispatch({ type: "demand", request: { intent, execute, done, action: options?.action, admits: options?.admits }, ...options }));
+  request(intent: ReadIntent, execute: Request<C>["execute"], options?: { replace?: boolean; newScope?: boolean; available?: boolean; warm?: boolean; action?: IndexCommand; continuation?: boolean; admits?: Request<C>["admits"] }): Promise<C | undefined> {
+    return new Promise(done => this.dispatch({ type: "demand", request: { intent, execute, done, action: options?.action, continuation: options?.continuation, admits: options?.admits }, ...options }));
   }
 
   private run(effect: Effect<C>): void {

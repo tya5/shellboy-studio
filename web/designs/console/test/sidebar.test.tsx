@@ -500,7 +500,7 @@ it("closes nested and later sibling continuations at their own branch boundaries
     await act(async () => { press(inner, "ArrowRight"); await flush(); });
     await act(async () => { await settle(f.t, f.db); });
     const ownedGroup = (node: HTMLElement) => node.querySelector<HTMLElement>(':scope > [role="group"]')!;
-    const footers = [inner, outer, treeItem(link("sibling"))!].map(node => ownedGroup(node).lastElementChild as HTMLButtonElement);
+    const footers = [inner, outer, treeItem(link("sibling"))!].map(node => ownedGroup(node).querySelector<HTMLButtonElement>(':scope > [data-tree-continuation]:last-child > button')!);
     expect(footers.map(footer => [footer.tagName, buttonAccessibleName(footer), footer.getAttribute("aria-level")])).toEqual([
       ["BUTTON", f.model.t.value("threads.more"), "3"], ["BUTTON", f.model.t.value("threads.more"), "2"], ["BUTTON", f.model.t.value("threads.more"), "2"],
     ]);
@@ -1703,9 +1703,9 @@ it("renders first-load offline and hands continuation focus back to the parent o
   const parent = summary("parent", { has_children: true, archived_at });
   const child = summary("accepted", { parent_thread_id: "parent", archived_at });
   const scope = { listedRow: (_source: string, id: string) => [parent, child].find(row => row.thread_id === id) };
-  const labels = { more: "More", retry: "Retry", loading: "Loading", loaded: "Child Threads loaded", failure: "Child read failed", offline: "Core disconnected" };
-  let accept!: (ids: readonly string[]) => void;
-  const requestPage = vi.fn((_query: SidebarOccurrence["query"]) => new Promise<readonly string[]>(resolve => { accept = resolve; }));
+  const labels = { more: "More", retry: "Retry", loading: "Loading", loaded: "Child Threads loaded", failure: "Child read failed", moreFailure: "Could not load more", offline: "Core disconnected" };
+  let accept!: (ids?: readonly string[]) => void;
+  const requestPage = vi.fn((_query: SidebarOccurrence["query"]) => new Promise<readonly string[] | undefined>(resolve => { accept = resolve; }));
   const occurrence = JSON.stringify(["archive", "parent"]);
   const key = childPageKey("parent", "only");
   const empty: ChildPageState = { parent: fixtureThread("parent"), items: [], rows: [], loaded: false, stale: false, loading: false, loadingMore: false, partial: true, nextCursor: undefined, error: undefined };
@@ -1743,18 +1743,21 @@ it("renders first-load offline and hands continuation focus back to the parent o
     expect(button()).toBeNull();
     expect(requestPage).not.toHaveBeenCalled();
 
-    act(() => show({ ...empty, action: "retry", error: { kind: "owner", code: "io_failed", message: "fixture" } }));
-    expect(host.querySelector('.notice-text[role="alert"]')?.textContent).toBe(labels.failure);
-    act(() => { button()!.focus(); button()!.click(); });
-    expect(requestPage).toHaveBeenCalledExactlyOnceWith({ parent: "parent", archiveMode: "only" }, "retry");
-    act(() => show({ ...empty, firstLoading: true, loading: true, action: "retry", error: { kind: "owner", code: "io_failed", message: "fixture" } }, 3));
-    expect(host.querySelector('[role="group"]')?.getAttribute("aria-busy")).toBe("true");
-    expect(button()?.textContent).toContain(labels.retry);
-    expect(button()?.getAttribute("aria-disabled")).toBe("true");
-    expect(document.activeElement).toBe(button());
-    expect(visibleText(host)).not.toContain(labels.loading);
+    act(() => show({ ...empty, loaded: true, nextCursor: "after", action: "more" }));
+    const more = button()!;
+    act(() => { more.focus(); more.click(); });
+    expect(requestPage).toHaveBeenCalledExactlyOnceWith({ parent: "parent", archiveMode: "only" }, "more");
+    const continuationError = { kind: "owner", code: "io_failed", message: "fixture" } as const;
+    const refused = { ...empty, loaded: true, continuationError, action: "retry" } as const;
+    await act(async () => { show(refused); accept(); });
+    expect(host.querySelector('.notice-text[role="alert"]')?.textContent).toBe(labels.moreFailure);
+    expect(document.activeElement).toBe(more);
+    expect(button()).toBe(more);
+    act(() => { more.click(); show({ ...refused, loadingMore: true, action: "busy" }); });
+    expect(requestPage).toHaveBeenLastCalledWith({ parent: "parent", archiveMode: "only" }, "retry");
+    expect(more.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(more);
     await act(async () => { show({ ...prefix, partial: false }); accept(["accepted"]); });
-    expect(treeRow("parent")?.querySelector(':scope > [aria-live="polite"]')?.textContent).toBe(labels.loaded);
     expect(status()).toBeNull();
     expect(button()).toBeNull();
     expect(document.activeElement).toBe(treeRow("accepted"));
@@ -2052,7 +2055,7 @@ it("re-renders only the row node whose own row changed (Studio issue 593)", () =
   const { groups } = sidebarTree({ pages: new Map(), awaiting: [], ancestry: [], pins: [], pinIds: [], pinSet: true, listed: [first, second], archived: [],
     flat: false, visible: true, closed: [], open: [], allMore: false, archiveMore: false });
   const renders: string[] = [];
-  const labels = { loading: "Loading", retry: "Retry", more: "More", failure: "Failed", offline: "Offline" };
+  const labels = { loading: "Loading", retry: "Retry", more: "More", failure: "Failed", moreFailure: "Could not load more", offline: "Offline" };
   try {
     act(() => render(<>{groups.find(group => group.key === "all")!.roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={projectThread} scope={scope}
       requestPage={() => Promise.resolve(undefined)} node={node} labels={labels}

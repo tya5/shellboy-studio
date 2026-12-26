@@ -31,7 +31,7 @@
 .thread-tree-item > [role="group"]{position:relative}
 .thread-tree-item > [role="group"]::before{
   content:"";position:absolute;pointer-events:none;z-index:1;
-  inset-inline-start:calc(var(--space-12) + (var(--thread-visual-depth, 0) + .5) * var(--size-row-action));
+  inset-inline-start:calc(var(--space-12) + min(var(--thread-visual-depth, 0) + .5, 2.5) * var(--size-row-action));
   inset-block:calc((var(--size-icon-small) - var(--thread-guide-row-height)) / 2) 0;
   border-inline-start:thin solid var(--line)
 }
