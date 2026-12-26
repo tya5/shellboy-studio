@@ -18,7 +18,7 @@ import { expect, it } from "vitest";
  */
 const READS: Record<string, readonly [count: number, reason: string]> = {
   "ui-core/src/accepted-page.ts": [3, "the shared section owner (subjectState, readSubjectState): loading only before the first accepted page"],
-  "ui-core/src/apps.ts": [2, "busy/loading only before the first accepted page or for an explicit refresh"],
+  "ui-core/src/apps.ts": [4, "busy/loading only before the first accepted page or for an explicit refresh; the catalogue's `stale` and the launch spec's read activity decide only authority: a kept, unconfirmed cut or a spec read in flight holds Open and the cards in place, and shows nothing (Studio #679)"],
   "ui-core/src/branch-compare.ts": [1, "own `stale`: the compared path changed, not a read in flight"],
   "ui-core/src/config.ts": [2, "the snapshot publishes its lifecycle's read activity as the editor's own read flag; model picker status is `pending` only while that read runs and no cut confirmed by the current instance serves the owner, never during a hint re-read. Writes decide from the confirmed cut and Core refuses a stale hash (#532, Studio issue 676)"],
   "ui-core/src/headings.ts": [3, "read scheduling, not display"],
