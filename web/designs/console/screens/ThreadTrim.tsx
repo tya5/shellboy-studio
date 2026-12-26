@@ -67,7 +67,7 @@ export function ThreadTrimSheet({ thread, t, locale, state, ask, exportView, con
     : exportResult === "pending" ? { state: running(t(ACTION_PENDING)) } : { state: READY };
   return <WorkSheet t={t} open committedReturn role="alertdialog" title={t("sheet.title.trim")} dismissOnOutside={false} describedBy={description}
     close={{ placement: "compact-footer", focus: "initial", cancel: { label: t("thread.deleteCancel"), state: state.kind === "confirming" && state.sent ? running(t(ACTION_PENDING)) : undefined } }}
-    onClose={onClose} getReturnFocusTarget={getReturnFocusTarget} outcome={state.kind === "failed" ? { kind: "refused", message: state.error.message, action: { label: t("thread.trimRefresh"), variant: "ghost", run: onPreview, state: askBusy ? UNAVAILABLE : undefined } } : undefined}
+    onClose={onClose} getReturnFocusTarget={getReturnFocusTarget} outcome={state.kind === "failed" ? { kind: "refused", message: state.error.message, action: { label: t("thread.trimRefresh"), run: onPreview, state: askBusy ? UNAVAILABLE : undefined } } : undefined}
     confirmation={{ label: t("thread.trimConfirm"), visible: confirmation.kind === "confirming" || (!extracting && confirmation.kind !== "hidden"),
       state: confirmation.kind === "confirming" || confirmation.kind === "exportPending" ? running(t(ACTION_PENDING)) : undefined,
       activate: () => { if (confirmation.kind === "ready" && !extracting) onConfirm(confirmation.preview); } }}>
@@ -88,7 +88,7 @@ export function ThreadTrimSheet({ thread, t, locale, state, ask, exportView, con
     {ask?.kind === "failed" ? <Notice tone="bad">{ask.error.message}</Notice> : null}
     {ask?.kind === "answered" ? <><p>{t("thread.trimAskReply")}</p><blockquote>{ask.text}</blockquote>
       {ask.partial ? <p>{t("thread.trimAskPartial")}</p> : null}</> : null}
-    {!askBusy && state.kind === "stale" ? <Button variant="ghost" onClick={onPreview}>{t("thread.trimRefresh")}</Button> : null}
+    {!askBusy && state.kind === "stale" ? <Button variant="retry" onClick={onPreview}>{t("thread.trimRefresh")}</Button> : null}
     {exportResult === "failed" ? <Notice tone="bad">{t(`thread.trimExport.${exportResult}`)}</Notice>
       : exportResult && exportResult !== "cancelled" ? <p role="status">{t(`thread.trimExport.${exportResult}`)}</p> : null}
   </WorkSheet>;
