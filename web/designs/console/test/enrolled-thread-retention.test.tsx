@@ -12,6 +12,7 @@ import { signalArrival } from "../../../test-support/signal-arrival";
 import { domPublication } from "../../../test-support/dom-publication";
 import { WatchClock, watchReady } from "../../../test-support/enrolled-watch";
 import { render } from "../../../test/mounted-render";
+import type { UnreadRecord } from "../../../ui-core/src/sidebar-unread";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { loadPrefs } from "../../../ui-core/src/prefs";
@@ -29,7 +30,9 @@ const childPage = () => ready({ kind: "children", parent_thread_id: "parent", li
 const watch = (cursor: string) => ({ ...watchReady(endpoint, cursor), [enrolledTreeHeader]: true });
 
 async function mounted() {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true, lang: "en" });
+  const marks = signal<UnreadRecord[]>([]);
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true, lang: "en",
+    unreadPreferences: { marks: () => marks.value, update: change => { marks.value = change(marks.peek()); }, visible: () => true } });
   type Pending = { done(value: unknown): void; abort?: AbortSignal };
   const calls: string[] = [];
   const queued = new Map<string, Pending[]>(), listeners = new Map<string, (request: Pending) => void>();
@@ -147,7 +150,7 @@ it("keeps both sidebar levels, their rows and continuation mounted across Conver
     const enrolled = s.enrolled();
     await act(() => enrolled.querySelector<HTMLButtonElement>(":scope > header > button")!.click());
     await s.finish(await s.next("changes"), watch("opening"));
-    await s.finish(await s.next("tree:roots"), rootsPage());
+    await s.finish(await s.next("tree:roots"), ready({ kind: "roots", limit: 50, items: [...roots.slice(0, -1), summary("lead")], next_cursor: "roots-next" }));
     await s.shown(() => !!s.row("parent") && !!s.bandMore());
     await act(() => s.row("parent")!.querySelector<HTMLButtonElement>(".thread-item-disclosure button")!.click());
     await s.finish(await s.next("tree:children"), childPage());
@@ -155,10 +158,15 @@ it("keeps both sidebar levels, their rows and continuation mounted across Conver
     const retained = () => [s.level(s.t("owners.local")), s.enrolled(), local.querySelector('[role="treeitem"] a'), s.row("parent"), s.row("c0"), s.bandMore(), s.childMore()];
     const before = retained();
     expect(before.every(Boolean)).toBe(true);
-    await act(() => s.row("c0")!.querySelector("a")!.click());
+    const localLead = () => [...local.querySelectorAll('[role="treeitem"]')].find(row => row.querySelector(".thread-item-name")?.textContent === "Improve history search");
+    const current = (row: Element | undefined) => row?.getAttribute("aria-current");
+    await s.shown(() => current(localLead()) === "true");
+    expect(current(s.row("lead"))).toBeNull();
+    expect(localLead()?.querySelector("[data-unread]")).toBeNull();
+    await act(() => s.row("lead")!.querySelector("a")!.click());
     const pending = await s.next("history");
     const accepted = signalArrival(() => s.owners.session.value?.historyView.value.loaded || undefined);
-    await s.finish(pending, ready({ thread_id: "c0", revision: 1, total: 1,
+    await s.finish(pending, ready({ thread_id: "lead", revision: 1, total: 1,
       items: [{ node_id: "saved", kind: "assistant_response", excerpt: "Accepted answer", excerpt_truncated: true, selection: { ordinal: 0 } }] }));
     try { await accepted.promise; } finally { accepted.dispose(); }
     await s.shown(() => s.host.querySelector(".scroll-frame .scroll")?.textContent?.includes("Accepted answer") === true);
@@ -168,6 +176,13 @@ it("keeps both sidebar levels, their rows and continuation mounted across Conver
     expect(s.host.querySelector(".convo .dock")).toBeNull();
     const caption = s.host.querySelector(".convo [data-item-partial]");
     expect(caption?.previousElementSibling?.querySelector(".msg-acts[aria-hidden=true]:empty")).not.toBeNull();
+    expect(current(localLead())).toBeNull();
+    expect(current(s.row("lead"))).toBe("true");
+    const { db, t } = s.f;
+    db.threads.lead = { ...db.threads.lead!, last_end_message: { node_id: "local-finish", ended_at: "2026-11-07T10:20:00Z" } };
+    await act(() => t.push({ t: "changed", thread_ids: ["lead"], list: true, config_changed: false }));
+    await s.shown(() => !!localLead()?.querySelector("[data-unread]"));
+    expect(current(s.row("lead"))).toBe("true");
     const enrolledRoute = s.f.model.route.peek();
     await act(() => s.f.model.onThreadSetDeleted([s.f.model.selectedId.peek()!]));
     expect(s.f.model.route.value).toBe(enrolledRoute);
