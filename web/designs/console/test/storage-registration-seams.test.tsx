@@ -14,7 +14,7 @@ import { buttonAccessibleName } from "./fixtures/accessible-name";
 
 const t = translator("en");
 const owner = (instance_id: string) => ({ state: "connected" as const, info: { instance_id, protocol_version: 92, capabilities: [] } });
-const findButton = (root: ParentNode, label: string) => [...root.querySelectorAll("button")].find(node => buttonAccessibleName(node) === label)!;
+const findButton = (root: ParentNode, label: string) => [...root.querySelectorAll("button")].find(node => (node.querySelector(".panel-list-title")?.textContent ?? buttonAccessibleName(node)) === label)!;
 const sheet = (host: HTMLElement) => host.querySelector<HTMLDialogElement>("dialog[open]")!;
 const click = (button: HTMLButtonElement) => act(() => button.click());
 const mount = (node: ComponentChildren) => {
@@ -41,7 +41,7 @@ it.each([
     request.action === "delete" ? new Promise(resolve => { completeDelete = resolve; }) : Promise.resolve(accepted));
   const { host, close } = mount(<StudioStorage model={{ t: signal(t), data: screenData({ connection: signal<ConnectionState>("open"), rescue, bridge: { studioStorage } }) }} />);
   try {
-    const opener = findButton(host, t("studioStorage.deleteGroup", { group: t("studioStorage.rescue") }));
+    const opener = findButton(host, t("studioStorage.rescue"));
     const heading = [...host.querySelectorAll("h2,h3")].find(node => node.textContent === t("studioStorage.title"))!;
     click(opener);
     expect(completeDelete).toBeUndefined();
@@ -52,7 +52,7 @@ it.each([
     // Deliver only the selected command's acknowledgement; WorkSheet commits the close and returns focus.
     await act(async () => { completeDelete!(accepted); });
     expect(sheet(host)).toBeNull();
-    expect(document.activeElement).toBe(condition === "empty" ? opener : heading);
+    expect(document.activeElement).toBe(heading);
   } finally { close(); }
 });
 
@@ -68,13 +68,13 @@ it.each<{ outcome: string; reply: CallReply }>([
     request.action === "delete" && request.group === "rescue" ? new Promise(resolve => { completeRescue = resolve; }) : Promise.resolve(accepted));
   const { host, close } = mount(<StudioStorage model={{ t: signal(t), data: screenData({ connection: signal<ConnectionState>("open"), rescue, bridge: { studioStorage } }) }} />);
   try {
-    const opener = findButton(host, t("studioStorage.deleteGroup", { group: t("studioStorage.rescue") }));
+    const opener = findButton(host, t("studioStorage.rescue"));
     click(opener);
     click(findButton(sheet(host), t("studioStorage.delete")));
     expect(studioStorage).toHaveBeenCalledWith({ action: "delete", group: "rescue" });
     click(findButton(sheet(host), t("common.close")));
     expect(sheet(host)).toBeNull();
-    click(findButton(host, t("studioStorage.deleteGroup", { group: t("studioStorage.logs") })));
+    click(findButton(host, t("studioStorage.logs")));
     click(findButton(sheet(host), t("studioStorage.delete")));
     expect(studioStorage).not.toHaveBeenCalledWith({ action: "delete", group: "logs" });
     click(findButton(sheet(host), t("core.cancel")));

@@ -21,7 +21,7 @@ export const deleteAction = (total: StudioStorageTotal | null | undefined) => !t
   : total.count === 0 ? { kind: "empty" } as const : { kind: "ready", total } as const;
 
 export function studioStorageReturnToOpener(total: StudioStorageTotal | null | undefined) {
-  return deleteAction(total).kind !== "unavailable";
+  return deleteAction(total).kind === "ready";
 }
 
 export function transitionStudioStorage(state: StudioStorageState, totals: StudioStorageTotals | null | undefined, event: StudioStorageEvent): StudioStorageState {

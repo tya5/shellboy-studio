@@ -1,16 +1,16 @@
 import type { StorageFacts } from "../../../ui-core/src/resources";
 import type { LauncherState } from "../../../data/src/protocol";
-import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { maintenanceActive, type MaintenanceAction, type MaintenanceState } from "../../../data/src/protocol";
-import { formatBytes, type AppModel, type Translate } from "../../../ui-core/src";
+import { type AppModel, type Translate } from "../../../ui-core/src";
 import { qualifiedResource, type ReadState } from "../../../ui-core/src/insights";
-import { Button } from "../system/components/Button";
-import { StorageReview } from "./StorageActions";
+import { SheetParts, WorkSheet, type SheetOutcome } from "../system/components/WorkSheet";
+import { sheetFact, sheetSize, sheetText, storageLocation, storageStep, type StorageOpening } from "./StorageActions";
 import { ownerScope, peekOwnerScope, scopeInfo, type OwnerScope } from "../../../ui-core/src/owner-connection";
 
-export function ManagedMaintenance({ model, action, label, children, fallback }: {
-  model: AppModel; action: MaintenanceAction; label: string; children: ComponentChildren; fallback: ComponentChildren;
+export function ManagedMaintenance({ model, action, label, opening, status }: {
+  model: AppModel; action: MaintenanceAction; label: string; opening?: StorageOpening; status: (words: string | undefined) => void;
 }) {
   const read = (peek: boolean): ReviewFacts => ({
     lifecycle: peek ? model.data.launcher.peek() : model.data.launcher.value,
@@ -20,22 +20,20 @@ export function ManagedMaintenance({ model, action, label, children, fallback }:
     enabled: peek ? model.data.coreManagement.peek() && model.data.rescue.peek() === null
       : model.data.coreManagement.value && model.data.rescue.value === null,
   });
-  return <ManagedMaintenanceReview t={model.t.value} action={action} label={label} fallback={fallback} facts={read(false)}
+  return <ManagedMaintenanceReview t={model.t.value} action={action} label={label} opening={opening} status={status} location={storageLocation(model)} language={model.lang.value} facts={read(false)}
     current={() => read(true)} start={() => model.data.bridge.launcherAction("start")}
     send={(intent, instance, canSend) => model.data.bridge.managedMaintenance(intent, instance, canSend).then(receipt =>
       receipt.ok ? (receipt.response.ok && typeof receipt.response.result === "object" && receipt.response.result !== null
         && "intent_id" in receipt.response.result && receipt.response.result.intent_id === intent.intent_id ? undefined : "uncertain")
-        : receipt.error.kind === "unconfirmed" ? "uncertain" : "refused")}>
-    {children}
-  </ManagedMaintenanceReview>;
+        : receipt.error.kind === "unconfirmed" ? "uncertain" : "refused")} />;
 }
 
 type ReviewFacts = { lifecycle: LauncherState | null; owner: OwnerScope; readable: boolean; storage: ReadState<StorageFacts>; enabled: boolean };
 type Refusal = "refused" | "uncertain";
 
-export function ManagedMaintenanceReview({ t, facts, current: read, action, label, children, fallback, send, start }: {
+export function ManagedMaintenanceReview({ t, facts, current: read, action, label, opening, status: publish, location, language = "en", send, start }: {
   t: Translate; facts: ReviewFacts; current(): ReviewFacts; action: MaintenanceAction; label: string;
-  children: ComponentChildren; fallback: ComponentChildren;
+  opening?: StorageOpening; status?: (words: string | undefined) => void; location?: ReturnType<typeof storageLocation>; language?: string;
   send(intent: { action: MaintenanceAction; intent_id: string }, instance: string, canSend: () => boolean): Promise<Refusal | undefined>;
   start(): void;
 }) {
@@ -72,73 +70,68 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
   const [review, setReview] = useState<{ owner: typeof owner }>();
   const qualified = available && review?.owner === owner;
   const confirming = qualified && status !== "pending" && !maintenanceActive(current);
-  const opener = useRef<HTMLButtonElement>(null);
-  const focusedConfirm = useRef(false);
   useLayoutEffect(() => {
-    if (!confirming && focusedConfirm.current) {
-      const doc = opener.current?.ownerDocument;
-      if (doc?.activeElement === doc?.body) opener.current?.focus();
-      focusedConfirm.current = false;
-    }
-  }, [confirming]);
-  const visible = available || waiting || !!operation;
-  return <StorageReview label={label} opener={opener} forceOpen={!!operation} onToggle={open => {
-    setReview(open && available ? { owner } : undefined);
-    if (open) setRefused(undefined);
-  }}>
-    {children}
-    {visible ? <>
-      <p>{t("storage.maintenanceConfirm")}</p>
-      {confirming ? <Button variant="stop-confirm" onFocus={() => { focusedConfirm.current = true; }}
-        onBlur={() => { focusedConfirm.current = false; }} onClick={event => {
-          if (!instance || inFlight.current || !isCurrent()) return;
-          if (event.currentTarget.ownerDocument.activeElement === event.currentTarget) opener.current?.focus();
-          const submitted: Submission = { id: globalThis.crypto.randomUUID(), owner, previous: current?.attempt_id };
-          inFlight.current = submitted;
-          setReview(undefined);
-          setPending(submitted);
-          setRefused(undefined);
-          void send({ action, intent_id: submitted.id }, instance, isCurrent).then(refusal => {
-            if (inFlight.current !== submitted) return;
-            if (disposition(submitted, read()) !== "pending") return;
-            inFlight.current = undefined;
-            setPending(undefined);
-            if (refusal) setRefused(refusal);
-          });
-        }}>{t("storage.maintenanceRun")}</Button> : !waiting && !maintenanceActive(current) && available
-          ? <p>{t("storage.maintenanceReviewAgain")}</p> : null}
-      {waiting ? <p role="status">{t("storage.maintenanceWaiting")}</p> : null}
-      {refused ? <p role="status">{t(refused === "uncertain" ? "storage.maintenanceResult.unknown" : "storage.maintenanceUnavailable")}</p> : null}
-      {operation ? <MaintenanceResult t={t} operation={operation} /> : null}
-      {operation?.phase === "start_failed" && lifecycle && (lifecycle.phase === "failed" || lifecycle.phase === "exited")
-        && !readable ? <>
-          {lifecycle.startup_diagnostic && <p>{lifecycle.startup_diagnostic}</p>}
-          <Button variant="ghost" onClick={() => {
-            if (isCurrent()) start();
-          }}>{t("core.start")}</Button>
-        </> : null}
-    </> : fallback}
-    {!managed && operation && !maintenanceActive(operation) ? fallback : null}
-  </StorageReview>;
+    setReview(opening && available ? { owner } : undefined);
+    if (opening) setRefused(undefined);
+    // Availability changes invalidate confirmation; they must not grant it without a fresh open.
+  }, [opening]);
+  const phase = operation ? t(`storage.maintenancePhase.${operation.phase}`) : undefined;
+  const refusal = refused ? t(refused === "uncertain" ? "storage.maintenanceResult.unknown" : "storage.maintenanceUnavailable") : undefined;
+  const rowStatus = waiting ? t("storage.maintenanceWaiting") : refusal ?? phase;
+  useEffect(() => { publish?.(rowStatus); }, [publish, rowStatus]);
+  if (!opening) return null;
+  const vacuum = action === "vacuum";
+  const amount = vacuum ? storage.value?.reusableBytes : storage.value?.rotatedLogBytes;
+  const canStart = operation?.phase === "start_failed" && lifecycle && (lifecycle.phase === "failed" || lifecycle.phase === "exited") && !readable;
+  const managedView = managed || waiting || !!operation;
+  const run = () => {
+    if (!instance || inFlight.current || !isCurrent() || qualifiedResource(read().storage) === undefined || !confirming) return;
+    const submitted: Submission = { id: globalThis.crypto.randomUUID(), owner, previous: current?.attempt_id };
+    inFlight.current = submitted;
+    setReview(undefined);
+    setPending(submitted);
+    setRefused(undefined);
+    void send({ action, intent_id: submitted.id }, instance, () => isCurrent() && qualifiedResource(read().storage) !== undefined).then(refusal => {
+      if (inFlight.current !== submitted || disposition(submitted, read()) !== "pending") return;
+      inFlight.current = undefined;
+      setPending(undefined);
+      if (refusal) setRefused(refusal);
+    });
+  };
+  const outcome: SheetOutcome | undefined = refusal ? { kind: "refused", message: refusal }
+    : operation ? { kind: "result", t, language, title: t("storage.sheet.result"), facts: maintenanceFacts(t, operation) } : undefined;
+  const steps = managedView ? undefined : !location ? [storageStep(t, "no-path", t("storage.cleanupProfileMissing"))]
+    : vacuum ? [storageStep(t, "stop", t("storage.sheet.stopStep")), storageStep(t, "preview", t("storage.sheet.previewStep"), location.command("storage vacuum --dry-run")),
+      storageStep(t, "vacuum", t("storage.sheet.shrinkStep"), location.command("storage vacuum")), storageStep(t, "verify", t("storage.sheet.verifyStep"))]
+    : [storageStep(t, "logs", t("storage.sheet.logsStep"), location.command("storage clear --logs"))];
+  return <WorkSheet t={t} open title={label} dismissOnOutside={false} outcome={outcome} close={{ placement: "compact-footer", focus: "initial", cancel: confirming ? { label: t("core.cancel") } : undefined }}
+    onClose={opening.close} getReturnFocusTarget={() => opening.opener}
+    confirmation={canStart ? { visible: true, label: t("core.start"), variant: "primary", activate: () => { if (isCurrent()) start(); } }
+      : { visible: confirming, label: t(vacuum ? "storage.sheet.shrink" : "studioStorage.delete"), variant: vacuum ? "primary" : undefined, activate: run }}>
+    <SheetParts t={t} language={language} title={label} facts={outcome?.kind === "result" && !confirming ? undefined : [
+      sheetFact("amount", t(vacuum ? "storage.sheet.reusable" : "storage.sheet.deletable"), sheetSize(amount)),
+      ...(location ? [sheetFact("path", t("storage.sheet.path"), { kind: "path", path: location.path }), ...(!managedView ? [sheetFact("shell", t("storage.sheet.shell"), sheetText(location.shell))] : [])] : []),
+      ...(waiting ? [sheetFact("status", t("storage.sheet.state"), sheetText(t("storage.maintenanceWaiting")))] : []),
+      ...(canStart && lifecycle.startup_diagnostic ? [sheetFact("startup", t("storage.sheet.state"), sheetText(lifecycle.startup_diagnostic))] : []),
+    ]} effect={outcome ? undefined : t(vacuum ? managedView ? "storage.sheet.vacuumManaged" : "storage.sheet.vacuumManual" : managedView ? "storage.sheet.logsManaged" : "storage.sheet.logsManual")} steps={steps} />
+  </WorkSheet>;
 }
 
-function MaintenanceResult({ t, operation }: { t: Translate; operation: MaintenanceState }) {
+function maintenanceFacts(t: Translate, operation: MaintenanceState) {
+  const facts = [sheetFact("phase", t("storage.sheet.state"), sheetText(t(`storage.maintenancePhase.${operation.phase}`)))];
   const outcome = operation.outcome;
-  const report = outcome?.kind === "exited" ? outcome.report : null;
-  return <div role="status">
-    <p>{t(`storage.maintenancePhase.${operation.phase}`)}</p>
-    {outcome && outcome.kind !== "exited" ? <p>{t(`storage.maintenanceResult.${outcome.kind}`)}</p> : null}
-    {outcome?.kind === "exited" ? <>
-      <p>{t(outcome.success && report ? "storage.maintenanceSuccess" : !outcome.success ? "storage.maintenanceFailed" : "storage.maintenanceResult.unknown")} <code>{outcome.status}</code></p>
-      {outcome.error && <p>{outcome.error}</p>}
-      {outcome.truncated && <p>{t("storage.maintenanceTruncated")}</p>}
-      {outcome.stderr && <p>{outcome.stderr}</p>}
-    </> : null}
-    {report?.kind === "vacuum" ? <p>{t("storage.maintenanceBytes", { freed: formatBytes(report.bytes_freed), before: formatBytes(report.db_file_bytes_before), after: formatBytes(report.db_file_bytes_after) })}{report.quick_check && <> <code>quick_check: {report.quick_check}</code></>}</p> : null}
-    {report?.kind === "logs" ? <>
-      <p>{t("storage.maintenanceNoBytes")}</p>
-      {report.removed.length ? <ul aria-label={t("storage.maintenanceRemoved")}>{report.removed.map(path => <li key={path}><code>{path}</code></li>)}</ul> : null}
-      {report.failures.length ? <ul aria-label={t("storage.maintenanceRemovalFailures")}>{report.failures.map(row => <li key={row.path}><code>{row.path}</code>: {row.reason}</li>)}</ul> : null}
-    </> : null}
-  </div>;
+  if (!outcome) return facts;
+  if (outcome.kind !== "exited") return [...facts, sheetFact("outcome", t("storage.sheet.result"), sheetText(t(`storage.maintenanceResult.${outcome.kind}`)))];
+  const report = outcome.report;
+  facts.push(sheetFact("exit", t("storage.sheet.result"), sheetText(`${t(outcome.success && report ? "storage.maintenanceSuccess" : !outcome.success ? "storage.maintenanceFailed" : "storage.maintenanceResult.unknown")} ${outcome.status}`)));
+  if (outcome.error) facts.push(sheetFact("error", t("storage.sheet.result"), sheetText(outcome.error)));
+  if (outcome.truncated) facts.push(sheetFact("truncated", t("storage.sheet.result"), sheetText(t("storage.maintenanceTruncated"))));
+  if (outcome.stderr) facts.push(sheetFact("stderr", t("storage.sheet.result"), sheetText(outcome.stderr)));
+  if (report?.kind === "vacuum") facts.push(sheetFact("freed", t("storage.sheet.reclaim"), sheetSize(report.bytes_freed)),
+    sheetFact("before", t("storage.sheet.before"), sheetSize(report.db_file_bytes_before)), sheetFact("after", t("storage.sheet.after"), sheetSize(report.db_file_bytes_after)),
+    ...(report.quick_check ? [sheetFact("integrity", "quick_check", sheetText(report.quick_check))] : []));
+  if (report?.kind === "logs") facts.push(sheetFact("freed", t("storage.sheet.reclaim"), sheetText(t("storage.maintenanceNoBytes"))),
+    ...report.removed.map((path, i) => sheetFact(`removed-${i}`, t("storage.maintenanceRemoved"), { kind: "path", path })),
+    ...report.failures.map((row, i) => sheetFact(`failed-${i}`, t("storage.maintenanceRemovalFailures"), sheetText(`${row.path}: ${row.reason}`))));
+  return facts;
 }

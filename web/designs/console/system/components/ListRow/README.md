@@ -19,7 +19,7 @@ supply their native link or checkbox layout; the action stays a sibling of those
 controls. For Thread rows, `afterActions` keeps trailing metadata in its existing
 position. Panel rows can use this slot for an always-visible, independently
 labelled action after the selection button, such as revealing an artifact.
-The Section storage anatomy selects `titleLane: "fill"` because it has no title value. Leave it unset for ordinary rows that reserve the value column.
+Storage-only rows use the remaining title space before the intrinsic byte-size and fixed disclosure columns. The disclosure lane remains reserved even when the row cannot open, and an optional fact has a separate line. Ordinary navigation and checkout/action rows keep their existing columns.
 An execution row gives ExecutionLine the available trigger width. The disclosure cue, when present, is a separate trailing sibling inside the trigger; the menu stays outside the trigger in its own lane. Do not put ExecutionLine in the ordinary leading-icon slot.
 Do not use for conversation message bodies.
 

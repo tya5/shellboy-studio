@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
+import { OverlayHost } from "../system/components/OverlayHost";
 import { render } from "preact";
 import { ShellboyData, WebSocketTransport, type CacheFact, type Operations, type OwnerView } from "../../../data/src";
 import { RetainedBudget } from "../../../data/src/retained-budget";
 import { AppModel, noPending, translator } from "../../../ui-core/src";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import { IndexPane, MemoryPane, StoragePane } from "../screens/Resources";
 import { fixtureModel } from "../../../ui-core/test/fixture";
@@ -19,7 +20,7 @@ import { qualifiedResource, type ReadState } from "../../../ui-core/src/insights
 import { AppRequests } from "../../../ui-core/src/app-request";
 
 const published = <T,>(value: T): ReadState<T> => ({ value, loading: false, error: undefined, readAt: "2026-12-01T00:00:00Z" });
-const named = (root: HTMLElement, label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
+const named = (root: HTMLElement, label: string) => [...root.querySelectorAll("button")].find(b => !b.hidden && (b.querySelector(".panel-list-title")?.textContent ?? b.textContent) === label);
 
 const cache = (name: string, retained: number | undefined, reason?: string): CacheFact => ({
  name, retained, reason, limit: 64 * 1024, entries: undefined, unit: undefined, live: undefined, pinned: undefined,
@@ -241,10 +242,11 @@ it.each(["en", "ja"] as const)("shows owner storage composition and separates li
     await accepted.promise;
   }); } finally { accepted.dispose(); }
   const t = f.model.t.value;
-  const fact = (label: string) => [...host.querySelectorAll("dt")].find(node => node.textContent === label)?.nextElementSibling?.textContent;
+  const fact = (label: string) => [...host.querySelectorAll("[data-storage-row]")].find(node => node.querySelector(".panel-list-title")?.textContent === label)?.querySelector("[data-storage-size]")?.textContent;
   expect(fact(t("res.db"))).toBe("16 KiB");
   expect(fact(t("res.logicalSubtotal"))).toBe("8 KiB");
-  expectSectionAnatomy(host, 6);
+  expect(host.querySelectorAll("[data-storage-disclosure]")).toHaveLength(host.querySelectorAll("[data-storage-row]").length);
+  expect(host.querySelector(".composition-bar")?.getAttribute("aria-hidden")).toBe("true");
   expect(fact(t("res.overhead"))).toBe("8 KiB");
   expect(fact(t("res.reusable"))).toBe("2 KiB");
   expect(fact(t("res.thresholdLimit"))).toBe("20 KiB");
@@ -254,16 +256,16 @@ it.each(["en", "ja"] as const)("shows owner storage composition and separates li
 
 
 it.each([
- ["storage.cleanupRaw", "storage.cleanupRawConfirm", "raw"],
- ["storage.cleanupManagedReview", "storage.reclaimNow", "managed_images"],
+ ["storage.sheet.raw", "storage.sheet.collect", "raw"],
+ ["res.files", "storage.sheet.collect", "managed_images"],
 ] as const)("binds %s to the selected Core and category", async (review, confirm, category) => {
  const f = await fixtureModel({ desktop: true, ownerResponds: call => call.command !== "storage.collect" });
  const { model, t } = f;
  const host = document.body.appendChild(document.createElement("div"));
  try {
   act(() => {
-   model.insights.storage.value = published(readStorage({ reclaimable_bytes: 2048 }));
-   render(<StoragePane model={model} />, host);
+   model.insights.storage.value = published(readStorage({ reclaimable_bytes: 2048, managed_bytes: 2048 }));
+   render(<OverlayHost><StoragePane model={model} /></OverlayHost>, host);
   });
   act(() => named(host, model.t.value(review))!.click());
   expect(t.calls("storage.collect")).toHaveLength(0);
@@ -283,7 +285,7 @@ it("consults through an ordinary message to the new Thread using accepted storag
  try {
   act(() => {
    model.insights.storage.value = published(readStorage({ db_bytes: 8192, logical_raw_bytes: 1024 }));
-   render(<StoragePane model={model} />, host);
+   render(<OverlayHost><StoragePane model={model} /></OverlayHost>, host);
   });
   const input = host.querySelector("input")!;
   act(() => { input.value = "Free disk space"; input.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -335,18 +337,21 @@ it("passes typed Consult facts through the existing create/send owner", async ()
 
 it("retires Raw confirmation on send, keeps the attempt across a re-read and the result, and requires a fresh review", () => {
  const host = document.body.appendChild(document.createElement("div"));
+ const opener = document.body.appendChild(document.createElement("button"));
+ let opening: { opener: HTMLButtonElement; close(): void } | undefined;
+ const status = vi.fn();
  const owner = {}, session = new StorageReviewSession(), t = translator("en");
  const attempts: Attempt[] = [];
  const port = { owner, session, t, available: true, qualifies: (read: ReadState<unknown>) => qualifiedResource(read) !== undefined, send: (attempt: Attempt) => { attempts.push(attempt); } };
  const initial = published(readStorage({ reclaimable_bytes: 2048, reclaimable_is_lower_bound: true }));
  const next = published(readStorage({ reclaimable_bytes: 1024 }));
- const show = (publication = initial) => act(() => render(<StorageCollectionReviewView category="raw" port={port} publication={publication} />, host));
+ const show = (publication = initial) => act(() => render(<OverlayHost><StorageCollectionReviewView category="raw" opening={opening} status={status} port={port} publication={publication} /></OverlayHost>, host));
  try {
   show();
-  const opener = named(host, t("storage.cleanupRaw"))!;
-  act(() => opener.click());
-  expect(host.textContent).toContain(t("storage.cleanupReportedLower", { amount: "2 KiB" }));
-  const confirm = named(host, t("storage.cleanupRawConfirm"))!;
+  opening = { opener, close: () => {} };
+  show();
+  expect(host.textContent).toContain("≥ 2 KiB");
+  const confirm = named(host, t("storage.sheet.collect"))!;
   act(() => { confirm.focus(); confirm.click(); });
   const [attempt] = attempts;
   expect(session.admitsSend(attempt!, { owner })).toBe(true);
@@ -354,19 +359,23 @@ it("retires Raw confirmation on send, keeps the attempt across a re-read and the
   expect(session.admitsSend(attempt!, { owner })).toBe(true);
   expect(session.admitsSend(attempt!, { owner: {} })).toBe(false);
   act(() => { session.accept({ type: "result", attempt: attempt!, owner, receipt: { ok: true, value: { kind: "raw", bytes: 1024, nodes: 3, deferred: true } } }); });
-  expect(document.activeElement).toBe(opener);
-  expect(host.textContent).toContain(t("storage.cleanupRawCount", { count: 3 }));
+  expect(host.querySelector("dialog[open]")).not.toBeNull();
+  expect(host.textContent).toContain(t("storage.sheet.items") + "3");
   expect(host.textContent).toContain(t("storage.reclaimDeferred"));
-  act(() => opener.click());
-  act(() => opener.click());
-  expect(named(host, t("storage.cleanupRawConfirm"))?.disabled).toBe(false);
-  expect(host.textContent).toContain(t("storage.cleanupCollected", { amount: "1 KiB" }));
+  opening = undefined; show(next);
+  expect(status).toHaveBeenLastCalledWith(t("storage.cleanupCollected", { amount: "1 KiB" }));
+  opening = { opener, close: () => {} }; show(next);
+  expect(named(host, t("storage.sheet.collect"))?.disabled).toBe(false);
+
   expect(attempts).toHaveLength(1);
- } finally { act(() => render(null, host)); host.remove(); }
+ } finally { act(() => render(null, host)); host.remove(); opener.remove(); }
 });
 
 it("rejects an invalidated but retained Index cut at the removal entry", () => {
  const host = document.body.appendChild(document.createElement("div"));
+ const opener = document.body.appendChild(document.createElement("button"));
+ let opening: { opener: HTMLButtonElement; close(): void } | undefined;
+ const status = vi.fn();
  const owner = {}, session = new StorageReviewSession(), t = translator("en");
  const sent: Attempt[] = [];
  const first = published(readIndex({ spaces: [{ space_id: "older", retained_remove_with: "index remove older" }] }));
@@ -375,42 +384,46 @@ it("rejects an invalidated but retained Index cut at the removal entry", () => {
  let current = first;
  const port = { owner, session, t, available: true, qualifies: (read: ReadState<unknown>) => current === read && qualifiedResource(read) !== undefined,
   send: (attempt: Attempt) => { sent.push(attempt); } };
- const show = () => act(() => render(<StorageIndexReviewView port={port} catalogue={current} />, host));
- const choose = (space: string) => act(() => named(host, space)!.click());
+ const show = () => act(() => render(<OverlayHost><StorageIndexReviewView opening={opening} status={status} port={port} catalogue={current}  /></OverlayHost>, host));
+ const choose = (space: string) => act(() => named(host, t("storage.sheet.remove", { name: space }))!.click());
  const allowRemoval = (space: string) => {
   choose(space);
   const request = session.state.peek().review!.request;
   expect(request.action).toMatchObject({ kind: "remove", space });
   act(() => { session.accept({ type: "preview", request, receipt: { ok: true, value: { kind: "remove", removable: true } } }); });
-  return named(host, t("storage.cleanupIndexConfirm"))!;
+  return named(host, t("studioStorage.delete"))!;
  };
  try {
   show();
-  act(() => named(host, t("storage.cleanupIndex"))!.click());
+  opening = { opener, close: () => {} };
+  show();
   const confirm = allowRemoval("older");
   // The owner can invalidate between the last paint and a user intent.
   current = stale;
   act(() => confirm.click());
   expect(sent).toHaveLength(0);
   show();
-  expect(named(host, "older")).toBeUndefined();
-  expect(named(host, t("storage.cleanupIndexConfirm"))).toBeUndefined();
+  expect(named(host, t("storage.sheet.remove", { name: "older" }))).toBeUndefined();
+  expect(named(host, t("studioStorage.delete"))).toBeUndefined();
   current = replacement;
   show();
   const newConfirm = allowRemoval("newer");
   act(() => newConfirm.click());
   expect(sent.map(attempt => attempt.action)).toEqual([{ kind: "remove", space: "newer" }]);
- } finally { act(() => render(null, host)); host.remove(); }
+ } finally { act(() => render(null, host)); host.remove(); opener.remove(); }
 });
 
 it("retires stale Index confirmation with focus return and localizes shrink and revert evidence", () => {
  const host = document.body.appendChild(document.createElement("div"));
+ const opener = document.body.appendChild(document.createElement("button"));
+ let opening: { opener: HTMLButtonElement; close(): void } | undefined;
+ const status = vi.fn();
  const owner = {}, session = new StorageReviewSession(), t = translator("ja");
  const attempts: Attempt[] = [];
  const port = { owner, session, t, available: true, qualifies: (read: ReadState<unknown>) => qualifiedResource(read) !== undefined, send: (attempt: Attempt) => { attempts.push(attempt); } };
  const initial = published(readIndex({ spaces: [{ space_id: "older", retained_remove_with: "index remove older" }] }));
  const partial = published(readIndex({ spaces: [], spaces_truncated: true }));
- const show = (catalogue = initial) => act(() => render(<StorageIndexReviewView port={port} catalogue={catalogue} />, host));
+ const show = (catalogue = initial) => act(() => render(<OverlayHost><StorageIndexReviewView opening={opening} status={status} port={port} catalogue={catalogue}  /></OverlayHost>, host));
  const preview = (label: string, value: Record<string, unknown>) => {
   act(() => named(host, label)!.click());
   const request = session.state.peek().review!.request;
@@ -420,64 +433,103 @@ it("retires stale Index confirmation with focus return and localizes shrink and 
  };
  try {
   show();
-  const opener = named(host, t("storage.cleanupIndex"))!;
-  act(() => opener.click());
-  preview("older", { removable: true, vector_payload_bytes_freed: 2048 });
-  act(() => named(host, t("storage.cleanupIndexConfirm"))!.focus());
+  opening = { opener, close: () => {} };
+  show();
+  preview(t("storage.sheet.remove", { name: "older" }), { removable: true, vector_payload_bytes_freed: 2048 });
+  act(() => named(host, t("studioStorage.delete"))!.focus());
   show(partial);
-  expect(document.activeElement).toBe(opener);
-  expect(named(host, t("storage.cleanupIndexConfirm"))).toBeUndefined();
+  expect(host.querySelector("dialog[open]")).not.toBeNull();
+  expect(named(host, t("studioStorage.delete"))).toBeUndefined();
   expect(host.textContent).toContain(t("storage.cleanupIndexPartial"));
   expect(host.textContent).not.toContain(t("storage.cleanupNoIndexes"));
-  preview(t("storage.cleanupIndexShrink"), { state: "low_disk", effects: "Untranslated Core text", added_vector_payload_bytes: 2048 });
+  preview(t("storage.sheet.shrink"), { state: "low_disk", effects: "Untranslated Core text", added_vector_payload_bytes: 2048 });
   expect(host.textContent).not.toContain("Untranslated Core text");
   expect(host.textContent).toContain(t("storage.cleanupIndexState.low_disk"));
-  expect(host.textContent).toContain(t("storage.cleanupIndexAdded", { amount: "2 KiB" }));
-  expect(named(host, t("storage.cleanupIndexConfirmShrink"))?.disabled).toBe(true);
-  preview(t("storage.cleanupIndexRevert"), { state: "ready", missing_segments: 5 });
-  expect(named(host, t("storage.cleanupIndexConfirmRevert"))?.disabled).toBe(true);
-  preview(t("storage.cleanupIndexRevert"), { state: "ready", requeue: "automatic", missing_segments: 5 });
+  expect(host.textContent).toContain(t("storage.sheet.added") + "2 KiB");
+  expect(named(host, t("storage.cleanupIndexConfirmShrink"))).toBeUndefined();
+  preview(t("storage.sheet.revert"), { state: "ready", missing_segments: 5 });
+  expect(named(host, t("storage.cleanupIndexConfirmRevert"))).toBeUndefined();
+  preview(t("storage.sheet.revert"), { state: "ready", requeue: "automatic", missing_segments: 5 });
   expect(host.textContent).toContain(t("storage.cleanupRequeue.automatic"));
-  expect(host.textContent).toContain(t("storage.cleanupIndexMissing", { count: 5 }));
+  expect(host.textContent).toContain(t("storage.sheet.missing") + "5");
   const confirm = named(host, t("storage.cleanupIndexConfirmRevert"))!;
   expect(confirm.disabled).toBe(false);
   act(() => { confirm.focus(); confirm.click(); });
   expect(attempts).toHaveLength(1);
   expect(attempts[0]?.action.kind).toBe("revert");
   act(() => { session.accept({ type: "result", attempt: attempts[0]!, owner, receipt: { ok: true, value: { kind: "revert" } } }); });
-  expect(document.activeElement).toBe(opener);
+  expect(host.querySelector("dialog[open]")).not.toBeNull();
   expect(host.textContent).toContain(t("storage.cleanupIndexAccepted"));
- } finally { act(() => render(null, host)); host.remove(); }
+ } finally { act(() => render(null, host)); host.remove(); opener.remove(); }
 });
 
 it("keeps the Index review and its Confirm across a held re-read and a replaced catalogue, and withholds it on a failed read", () => {
  const host = document.body.appendChild(document.createElement("div"));
+ const opener = document.body.appendChild(document.createElement("button"));
+ let opening: { opener: HTMLButtonElement; close(): void } | undefined;
+ const status = vi.fn();
  const owner = {}, session = new StorageReviewSession(), t = translator("en");
  const sent: Attempt[] = [];
  const port = { owner, session, t, available: true, qualifies: (read: ReadState<unknown>) => qualifiedResource(read) !== undefined, send: (attempt: Attempt) => { sent.push(attempt); } };
  const listing = () => published(readIndex({ spaces: [{ space_id: "older", retained_remove_with: "index remove older" }] }));
  const first = listing();
- const show = (catalogue: ReadState<ReturnType<typeof readIndex>>) => act(() => render(<StorageIndexReviewView port={port} catalogue={catalogue} />, host));
+ const show = (catalogue: ReadState<ReturnType<typeof readIndex>>) => act(() => render(<OverlayHost><StorageIndexReviewView opening={opening} status={status} port={port} catalogue={catalogue}  /></OverlayHost>, host));
  try {
   show(first);
-  act(() => named(host, t("storage.cleanupIndex"))!.click());
-  act(() => named(host, "older")!.click());
+  opening = { opener, close: () => {} };
+  show(first);
+  act(() => named(host, t("storage.sheet.remove", { name: "older" }))!.click());
   const request = session.state.peek().review!.request;
   act(() => { session.accept({ type: "preview", request, receipt: { ok: true, value: { kind: "remove", removable: true } } }); });
-  const confirm = named(host, t("storage.cleanupIndexConfirm"))!;
+  const confirm = named(host, t("studioStorage.delete"))!;
   act(() => confirm.focus());
   show({ ...first, loading: true });
-  expect(named(host, t("storage.cleanupIndexConfirm"))).toBe(confirm);
+  expect(named(host, t("studioStorage.delete"))).toBe(confirm);
   expect(host.textContent).not.toContain(t("common.loading"));
   show(listing());
-  expect(named(host, t("storage.cleanupIndexConfirm"))).toBe(confirm);
+  expect(named(host, t("studioStorage.delete"))).toBe(confirm);
   expect(document.activeElement).toBe(confirm);
   expect(host.textContent).not.toContain(t("storage.cleanupPreviewExpired"));
   show({ ...listing(), error: { kind: "invalid_response", message: "unreadable" } });
-  expect(named(host, t("storage.cleanupIndexConfirm"))).toBeUndefined();
+  expect(named(host, t("studioStorage.delete"))).toBeUndefined();
   expect(host.textContent).toContain(t("storage.cleanupPreviewExpired"));
   show(listing());
-  act(() => named(host, t("storage.cleanupIndexConfirm"))!.click());
+  expect(named(host, t("studioStorage.delete"))).toBeUndefined();
+  act(() => named(host, t("storage.sheet.remove", { name: "older" }))!.click());
+  const fresh = session.state.peek().review!.request;
+  act(() => { session.accept({ type: "preview", request: fresh, receipt: { ok: true, value: { kind: "remove", removable: true } } }); });
+  act(() => named(host, t("studioStorage.delete"))!.click());
   expect(sent.map(attempt => attempt.action)).toEqual([{ kind: "remove", space: "older" }]);
- } finally { act(() => render(null, host)); host.remove(); }
+ } finally { act(() => render(null, host)); host.remove(); opener.remove(); }
+});
+
+it("selects Shrink on opening and retries only the failed choice", () => {
+ const host = document.body.appendChild(document.createElement("div"));
+ const opener = document.body.appendChild(document.createElement("button"));
+ const owner = {}, session = new StorageReviewSession(), t = translator("en");
+ const catalogue = published(readIndex({ spaces: [{ space_id: "old", retained_remove_with: "index remove old" }] }));
+ const send = vi.fn();
+ const port = { owner, session, t, available: true, qualifies: () => true, send };
+ try {
+  act(() => render(<OverlayHost><StorageIndexReviewView port={port} catalogue={catalogue} opening={{ opener, close() {} }} /></OverlayHost>, host));
+  const first = session.state.peek().review!.request;
+  expect(first.action).toEqual({ kind: "run" });
+  act(() => { session.accept({ type: "preview", request: first, receipt: { ok: true, value: { kind: "run", state: "low_disk", canCancel: false } } }); });
+  const shrink = named(host, t("storage.sheet.shrink"))!;
+  expect(shrink.textContent).toContain(t("storage.cleanupIndexState.low_disk"));
+  expect(host.querySelector("footer")?.hidden).toBe(true);
+  expect(session.state.peek().review?.request).toBe(first);
+  act(() => named(host, t("storage.sheet.revert"))!.click());
+  const revert = session.state.peek().review!.request;
+  act(() => { session.accept({ type: "preview", request: revert, receipt: { ok: false, error: { kind: "invalid_response", message: "Could not preview revert" } } }); });
+  expect(named(host, t("storage.sheet.revert"))?.textContent).toContain("Could not preview revert");
+  expect(host.querySelector("footer")?.hidden).toBe(true);
+  act(() => named(host, t("convo.retryLoad"))!.click());
+  const retry = session.state.peek().review!.request;
+  expect(retry).not.toBe(revert);
+  expect(retry.action).toEqual(revert.action);
+  act(() => { session.accept({ type: "preview", request: revert, receipt: { ok: true, value: { kind: "revert", state: "ready", requeue: "automatic", canCancel: false } } }); });
+  expect(named(host, t("storage.cleanupIndexConfirmRevert"))).toBeUndefined();
+  expect(send).not.toHaveBeenCalled();
+ } finally { act(() => render(null, host)); host.remove(); opener.remove(); }
 });
