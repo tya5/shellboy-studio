@@ -67,7 +67,7 @@ export function Button(props: ActionProps | LinkProps) {
   const pendingId = useId();
   if (props.href !== undefined) {
     const { variant = "outline", icon, label, children, class: customClass, ...rest } = props;
-    return <a data-notice-action={!icon || undefined} class={buttonClass(variant, icon, false, customClass)} aria-label={label} {...rest}>{children}</a>;
+    return <a class={buttonClass(variant, icon, false, customClass)} aria-label={label} {...rest}>{children}</a>;
   }
   const { variant = "outline", panelLink, icon, compactIcon, label, children, buttonRef, state = READY, reason, reasonSlot, tooltipSlot, actionTooltip, describeActionTooltip, "aria-describedby": describedBy, onClick, class: customClass, ...rest } = props;
   const running = state.kind === "running";
@@ -81,7 +81,7 @@ export function Button(props: ActionProps | LinkProps) {
   // One computed description: the caller's, the named status, the reason, the pending words (Studio issue 624).
   const description = [describedBy, by, (reason || tooltipDescription) && reasonId, running && pendingId].filter(Boolean).join(" ") || undefined;
   const action = (
-    <button data-notice-action={!icon || treatment === "retry" || undefined} ref={buttonRef} type="button" class={buttonClass(treatment, icon, panelLink, customClass, compactIcon)} aria-label={label} disabled={native} aria-disabled={declines && !native ? true : undefined} aria-busy={running || undefined} onClick={declines ? event => {
+    <button ref={buttonRef} type="button" class={buttonClass(treatment, icon, panelLink, customClass, compactIcon)} aria-label={label} disabled={native} aria-disabled={declines && !native ? true : undefined} aria-busy={running || undefined} onClick={declines ? event => {
       event.preventDefault();
       event.stopPropagation();
     } : onClick} aria-describedby={description} {...rest}>

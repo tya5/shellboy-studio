@@ -1594,9 +1594,10 @@ function useInspectorDirectChildren(context: ThreadContext) {
     const facts = { family: "list" as const, id: row.thread_id, title: row.title || row.thread_id,
       endCount: awaiting && awaiting.count > 0 ? { count: countFact(awaiting)!, label: t("sidebar.childrenAwaiting", { n: awaiting.count }) } : undefined,
       target: { kind: "link" as const, href: formatRoute({ view: "conversation", threadId: row.thread_id }) } };
-    return mark ? { ...facts, mark, value: mark } : facts;
+    return mark ? { ...facts, mark, value: mark,
+      line2: status.mark === "error" && row.excerpt ? { left: { kind: "excerpt", text: row.excerpt } } : undefined } : facts;
   }) ?? [];
-  const more = continuation ? { hidden: "unknown" as const, retry: continuation.retry, ...(continuation.blocked && { blocked: "unavailable" as const }),
+  const more = continuation ? { hidden: "unknown" as const, retry: continuation.retry, pending: continuation.pending, ...(continuation.blocked && { blocked: "unavailable" as const }),
     open: () => void model.data.loadMoreParentChildren(context, "exclude", continuation.retry ? "retry" : "more") } : undefined;
   const state: SectionState = children?.state ?? "loading";
   return { t, subject: "direct-children",

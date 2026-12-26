@@ -18,6 +18,7 @@
 @import "./components/QuestionItem/style.css";
 @import "./components/SummaryStrip/style.css";
 @import "./components/Notice/style.css";
+@import "./shared/notice-actions.css";
 @import "./components/OutputLimitNotice/style.css";
 @import "./components/EmptyState/style.css";
 @import "./components/Message/style.css";

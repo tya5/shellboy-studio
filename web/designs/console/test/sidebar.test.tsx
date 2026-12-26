@@ -1744,7 +1744,7 @@ it("renders first-load offline and hands continuation focus back to the parent o
     expect(requestPage).not.toHaveBeenCalled();
 
     act(() => show({ ...empty, action: "retry", error: { kind: "owner", code: "io_failed", message: "fixture" } }));
-    expect(host.querySelector('[role="alert"] .notice-text')?.textContent).toBe(labels.failure);
+    expect(host.querySelector('.notice-text[role="alert"]')?.textContent).toBe(labels.failure);
     act(() => { button()!.focus(); button()!.click(); });
     expect(requestPage).toHaveBeenCalledExactlyOnceWith({ parent: "parent", archiveMode: "only" }, "retry");
     act(() => show({ ...empty, firstLoading: true, loading: true, action: "retry", error: { kind: "owner", code: "io_failed", message: "fixture" } }, 3));

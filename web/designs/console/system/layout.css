@@ -343,4 +343,4 @@ html:has(dialog:modal){overflow:hidden}
 .qlist > [role="region"]{gap:var(--space-4)}
 .qlist > :is([role="alert"],[role="status"]) + [role="region"]{margin-block-start:var(--space-8)}
 
-.sidebar-child-failure{margin:var(--space-4) var(--space-12)}
+.sidebar-child-failure{margin-block:var(--space-4);margin-inline:calc(var(--space-12) + (var(--thread-visual-depth, 0) + 1) * var(--size-row-action)) var(--space-12)}

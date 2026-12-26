@@ -302,7 +302,7 @@ describe("the Inbox over a disconnect and a Core restart", () => {
       expect(answerBlocked(el, model)).toBe(true);
       expect(youBusy(el, model)).toBe(false);
       expect(captions(el)).toBe(0);
-      expect(described(el, model).map(text => text.trim())).toEqual(Array(2).fill(model.t.value("inbox.refreshFailed")));
+      expect(described(el, model).map(text => text.trim())).toEqual(Array(2).fill(model.t.value("section.namedStale", { subject: model.t.value("inbox.readQuestions") })));
       expect(rows(el)).toHaveLength(2);
       expect(box.value).toBe("half-written");
       const retry = buttons(el).find(b => b.textContent === model.t.value("action.retry"))!;

@@ -208,3 +208,23 @@ it("puts a Metric value's note on its own row-wide line so the label never narro
     expect(host.querySelector('[data-row-family="metric"] > dd:not(.section-value-note) .section-value-note')).toBeNull();
   } finally { render(null, host); }
 });
+
+it("keeps a failed continuation Retry in one Notice above retained rows", () => {
+  const host = document.createElement("div");
+  const open = vi.fn();
+  const row: ListRowSpec = { family: "list", id: "kept", title: "Kept", target: { kind: "none" } };
+  const show = (pending: boolean) => render(<Section t={t} subject="direct-children" spec={{ title: "Children", state: "stale",
+    rows: [row], more: { hidden: "unknown", retry: true, pending, open } }} />, host);
+  try {
+    show(false);
+    const notice = host.querySelector('[role="alert"]')!;
+    const retry = notice.querySelector("button")!;
+    expect(notice.nextElementSibling?.textContent).toBe("Kept");
+    expect(host.querySelectorAll("button")).toHaveLength(1);
+    retry.click();
+    expect(open).toHaveBeenCalledOnce();
+    show(true);
+    expect(notice.querySelector("button")).toBe(retry);
+    expect(retry.getAttribute("aria-busy")).toBe("true");
+  } finally { render(null, host); }
+});
