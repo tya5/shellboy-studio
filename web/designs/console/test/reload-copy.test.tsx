@@ -123,7 +123,7 @@ it("settles a restored unresolved send in its own Notice without taking the empt
   const row = second.host.querySelector('[data-send-state="unconfirmed"]')!;
   expect(row?.textContent).toContain("Restored attempt");
   expect(row.querySelector('.notice button.btn-warn')?.textContent).toBe("Check outcome");
-  expect([...row.querySelectorAll('.notice button.btn-warn')].map(b => b.textContent)).toContain(second.model.t.value("composer.retry"));
+  expect([...row.querySelectorAll('.notice button.btn-warn')].map(b => b.textContent)).toContain(second.model.t.value("composer.replayUnconfirmed"));
   const receipt = second.t.request("operation.get", frame => (frame.args as { operation_id?: string }).operation_id === sent.operation_id);
   let checked!: Promise<unknown>;
   await act(async () => { checked = second.model.checkSendReceipt(); });
