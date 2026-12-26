@@ -159,6 +159,30 @@ Object.assign(window, {
       hovered: row.matches(':hover'), open: action.getAttribute("aria-expanded") === "true" && !!document.getElementById(action.getAttribute("aria-controls")!),
       counts: [...row.querySelectorAll('[data-stable-value="count"][title], [data-count-badge]')].map(countText) };
   },
+  // Which mode the tab bar shows follows the width of its labels, and that follows the runner's fonts, so no width
+  // names a mode: walk the real bar down once and report the widths each mode covers.
+  badgeModes: async (placement: "dock" | "sheet") => {
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    render(<main style={{ container: "app / inline-size", padding: "16px" }}>
+      <div style={{ inlineSize: "700px" }}><PanelTabs label="Inspector" placement={placement} items={items} selected="work" onSelect={noop} /></div>
+      <p>Inspector content</p>
+    </main>, root);
+    await document.fonts.ready;
+    const tabs = root.querySelector('[role="tablist"]')!;
+    const wrapper = tabs.closest<HTMLElement>(".panel-tabs-control")!.parentElement!;
+    const runs: { mode: string; widest: number; narrowest: number }[] = [];
+    for (let width = 700; width >= 96; width -= 16) {
+      wrapper.style.inlineSize = `${width}px`;
+      // The bar's ResizeObserver reports in the frame that lays the new width out; the next frame has its rerender.
+      await frame();
+      await frame();
+      const mode = tabs.getAttribute("data-labels")!;
+      const last = runs.at(-1);
+      if (last?.mode === mode) last.narrowest = width;
+      else runs.push({ mode, widest: width, narrowest: width });
+    }
+    return runs;
+  },
   badgeVariant: async (value?: number | `${number}+`, width = 330, placement: "dock" | "sheet" = "dock", selected = "work", expected?: string) => {
     const count = value === undefined ? undefined : countFact(Number.parseInt(String(value), 10), typeof value === "number");
     render(<main style={{ container: "app / inline-size", padding: "16px" }}>
