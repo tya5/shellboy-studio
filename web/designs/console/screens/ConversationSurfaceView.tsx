@@ -81,11 +81,11 @@ export function ConversationSurfaceView({ t, root, admitted: handleAdmitted, ope
       width={panelBounds.width} min={panelBounds.min} max={panelBounds.max}
       disabled={panelCollapsed} onWidth={resizePanel} /> : null}
     {panelView.kind === "docked" || panelView.kind === "sheet-closed" ? panel : null}
-    {panelView.kind === "sheet-open" ? <WorkSheet open title={sheetLabel ? `${t("panel.title")}: ${sheetLabel}` : t("panel.title")}
-      close={{ label: t("common.close"), focus: focusSheetClose ? "initial" : undefined }} onClose={panelView.close}
+    {panelView.kind === "sheet-open" ? <WorkSheet t={t} open title={sheetLabel ? `${t("panel.title")}: ${sheetLabel}` : t("panel.title")}
+      close={{ focus: focusSheetClose ? "initial" : undefined }} onClose={panelView.close}
       getReturnFocusTarget={panelView.returnFocus}>{panel}</WorkSheet> : null}
-    {shellStop ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("action.shellStop")}
-      close={{ label: t("thread.deleteCancel"), focus: "initial" }} describedBy="shell-stop-description" onClose={closeShellStop} getReturnFocusTarget={returnShellFocus}>
+    {shellStop ? <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} title={t("action.shellStop")}
+      close={{ focus: "initial" }} describedBy="shell-stop-description" onClose={closeShellStop} getReturnFocusTarget={returnShellFocus}>
       <div class="shell-stop-confirmation"><p id="shell-stop-description">{t("action.shellStopConfirmCommand", { command: shellStop.command })}</p>
         <Button variant="stop" onClick={() => confirmShellStop(shellStop.executionId)}>{t("action.shellStop")}</Button></div>
     </WorkSheet> : null}

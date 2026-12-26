@@ -30,7 +30,7 @@ export function ThreadTagEditor({ model, actions: org, threadId, opener, fallbac
     setProblem(why);
     if (!why) setText("");
   };
-  return <WorkSheet open committedReturn title={t("org.tag.title", { n: 1 })} close={{ label: t("common.close") }}
+  return <WorkSheet t={t} open committedReturn title={t("org.tag.title", { n: 1 })} close={{}}
     onClose={() => org.openTags(false, draft.id)} getReturnFocusTarget={() => opener() ?? fallback()}>
     <p class="muted caption">{t("org.tag.sub")}</p>
     <div class="band">

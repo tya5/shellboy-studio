@@ -36,9 +36,9 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
   return <>
   {feedback && <Notice tone="bad" title={feedback.title && t(feedback.title)} actions={<Button variant="retry" onClick={() => onIntent({ type: "list" })}>{t("studioStorage.retry")}</Button>}>{feedback.reason}</Notice>}
   <Section t={t} subject="studio-storage" spec={{ title: t("studioStorage.title"), headingRef: heading, state: "ready", rows }} />
-  {selection && <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false}
+  {selection && <WorkSheet t={t} open committedReturn role="alertdialog" dismissOnOutside={false}
     title={failure ? t(failure.title) : t("studioStorage.confirm", { group: t(`studioStorage.${selection.group}`) })}
-    close={{ label: t("common.close"), placement: "compact-footer", focus: { transition: failure ? "failure" : "confirm" }, cancel: { label: t("core.cancel"), state: pending ? running(t(ACTION_PENDING)) : undefined } }}
+    close={{ placement: "compact-footer", focus: { transition: failure ? "failure" : "confirm" }, cancel: { label: t("core.cancel"), state: pending ? running(t(ACTION_PENDING)) : undefined } }}
     onClose={() => onIntent({ type: "close" })} getReturnFocusTarget={() => returnFocus(selection.group)} outcome={failure?.reason ? { kind: "refused", message: failure.reason } : undefined}
     footerActions={failure
       ? <Button variant="retry" state={sheetAction} onClick={() => onIntent({ type: "delete" })}>{t("studioStorage.retry")}</Button>

@@ -74,7 +74,7 @@ export function SectionNav({ view, title, items, grouped = false, searchLabel, o
   return <>
     {children({ sidebar: active && !narrow ? <div class="subview-nav"><div class="secnav-disclosure" data-section-layout={expanded ? "expanded" : "collapsed"}>{toggle}{expanded ? nav : null}</div></div> : null,
       phoneOpener: active && narrow ? toggle : null })}
-    {active && narrow ? <WorkSheet open={sheet} title={title} close={{ label: t("common.close") }} onClose={() => setSheet(false)}
+    {active && narrow ? <WorkSheet t={t} open={sheet} title={title} close={{}} onClose={() => setSheet(false)}
       getReturnFocusTarget={() => visibleFocusTarget(opener.current)}><div class="secnav-sheet">{nav}</div></WorkSheet> : null}
   </>;
 }

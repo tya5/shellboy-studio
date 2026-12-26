@@ -119,7 +119,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     // The action's name is its visible label, then the row's title (WCAG 2.5.3: the label comes first).
     afterActions: action ? <span data-row-text-action="">{action.copy ? <CopyButton treatment="text" text={action.copy.text} label={action.label} name={`${action.label} ${row.title}`} state={action.state}
       copiedLabel={action.copy.copiedLabel} failedLabel={action.copy.failedLabel} />
-      : <Button variant="ghost" state={action.state} label={`${action.label} ${row.title}`} onClick={event => action.run(event.currentTarget)}>{action.label}</Button>}</span> : control && <span data-row-control={control.kind}>{control.kind === "switch"
+      : <Button variant="ghost" state={action.state} reason={action.reason} aria-expanded={action.expanded} label={`${action.label} ${row.title}`} onClick={event => action.run(event.currentTarget)}>{action.label}</Button>}</span> : control && <span data-row-control={control.kind}>{control.kind === "switch"
       ? <Switch hideStateLabel label={control.label} stateLabel={t(control.on ? "schedule.on" : "schedule.off")} checked={control.on} {...controlOf(control.block, connectionStatus)} onChange={control.change} />
       : <Button tooltipSlot variant="ghost" icon actionTooltip={control.label} label={control.label}
         {...controlOf(control.block, connectionStatus)} onClick={event => control.run(event.currentTarget)}><Icon role={control.icon} size="small" /></Button>}</span>,

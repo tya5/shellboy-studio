@@ -23,8 +23,8 @@ the app panes; `.work-sheet-body` remains scrollable and [contains overscroll](h
 Only a primary pointer click whose coordinates are outside the dialog bounds dismisses
 the sheet. Clicks on its padding, Ctrl+primary context clicks, and right-click do not.
 Escape invokes the caller close path. Closing is always the system `settings.close` icon
-(`IconButton`) at the inline end of the heading row, in every phase and placement; its name is the
-caller's `close.label` (Close). It always closes (#640). The title and body are referenced through
+(`IconButton`) at the inline end of the heading row, in every phase and placement. WorkSheet names it with the Close
+word from the caller's `t` (`common.close`); no caller can name the icon otherwise. It always closes (#640). The title and body are referenced through
 `aria-labelledby`/`aria-describedby`.
 
 References from the Reviewer audit: Radix `dialog:342,348` (outside pointer,
@@ -38,13 +38,15 @@ Long-content variant: keep the title and close icon in the fixed header and cons
 Conversation panel placement: when the sheet body directly contains the Conversation right panel (`data-phone-panel`), the sheet can use the full viewport width and owns the `space-12` inline perimeter. The embedded panel drops its dock inset and divider so the six touch tabs fit in one row without shrinking their targets. Do not use this placement for unrelated modal flows or change their default perimeter. In the narrow app container (under 900px), anchor this sheet to the viewport bottom at the shared `80dvh` maximum regardless of which tab is active. Include the bottom safe area inside that height; the existing body remains the only scrollport. Compact desktop and other sheets retain their existing placement.
 
 The footer holds `close.cancel` (the sheet's Cancel), then the main action of the phase in front of
-the person (`footerActions` or `confirmation`), at the inline end. Cancel is the focus target when
-`close.focus` requests it. A `footerNote`, or a confirmation's `reason`, stands at the start of the
-footer row (above it in the narrow app, under 900px) and is the action's described reason. The footer stands
-outside the scrolling body with the same end in every sheet. With no action left (no Cancel, no
-visible action) the footer goes and the icon closes the sheet; a failure with Retry keeps Cancel and
-Retry. While the sheet's action runs, that action is `running`; no line comes and goes under the
-action row (#629). A destructive `confirmation` is `stop-confirm`.
+the person, at the inline end. The main action is `confirmation`, and the footer follows from it in one place:
+its `reason` (while it is not running) stands at the start of the footer row (above it in the narrow app,
+under 900px) and is the action's described reason, the action being unavailable by it; while it runs the reason
+goes and the action is `running`, with no line coming and going under the action row (#629). It is
+`stop-confirm` unless the act is a plain go-ahead (`variant: "primary"`, App launch's Open), and it is either
+`activate` or the native submit of a `form`. `footerActions` holds other actions (Retry). Cancel is the focus target
+when `close.focus` requests it. The footer stands outside the scrolling body with the same end in every sheet.
+With no action left (no Cancel, no visible action) the footer goes, in every layout, and the icon closes the
+sheet; a failure with Retry keeps Cancel and Retry. Only the Picker layout has a `footerNote` (its choice).
 
 The close icon, Escape and an allowed outside press always close the sheet (#635); the icon takes no
 running state and no caller guards its close. Cancel never changes its word (#640, replacing #635's
@@ -63,12 +65,17 @@ action sent from an earlier sheet still runs, a newer sheet's action is `unavail
 
 `footerActions` and `confirmation` render only in the footer, so the props type admits them only with `close.placement` `footer` or `compact-footer` (and `footerNote`, `pickerLayout`, `previewLayout` only with the Picker layout). A sheet with the default header placement cannot be given them: the compiler refuses the call instead of the sheet dropping the action (#537). A sheet with a main action uses a footer placement and puts the action there, after Cancel.
 
-The `close` control describes the icon's label, the placement, the focus and the footer Cancel.
+The `close` control describes the placement, the focus and the footer Cancel.
 Use `compact-footer` when confirmation and refusal share the compact title,
 body and footer spacing. Pass the destructive action as `footerActions` only
 while it can be confirmed. Use `focus: { transition }` to refocus Cancel on a change of interaction phase
-without reopening the modal or depending on its label. Without `close.focus`, the body's first
-control takes the focus, and the icon only when the body has nothing to focus.
+without reopening the modal or depending on its label. Without `close.focus`, the body's first tab stop
+(`tabStops`: never a hidden or retired control) takes the focus, and the icon only when the body has none;
+focus the body already holds stays.
+
+`WorkSheetRetiringRegion` holds content that retires with its source (a preview's options). On retirement it hands
+off only the focus it owned, to Cancel (else the icon), then drops what it showed; it never keeps a retired
+preview as a second display source.
 
 In Settings > Core, use the existing alert-dialog confirmation before deleting
 one aggregate group of rescue exports or leftover folders (#273). Show file operation results in
@@ -90,7 +97,8 @@ A caller may pass a dialog-scoped `onKeyDown` with the matching `keyShortcuts` a
 
 For the Trim alert dialog, the shared confirmation control holds its node and focus while the action is pending. When the accepted preview retires, it hands focus to Cancel before hiding only if the confirmation control still owns focus.
 
-The extraction disclosure moves focus from its retiring opener to the Docs picker only when the opener owns focus. When dispatch or an external change retires the preview, the sheet moves owned focus from anywhere in the extraction disclosure to Cancel before hiding the region. Focus elsewhere stays put. A retained Docs row cannot authorize dispatch; the qualified catalogue must still contain the chosen writable name and path.
+The extraction disclosure is opened and closed by the Extract option, which stays in place (`expanded`); focus moves
+to the Docs picker only when the option owns focus, and back to the option when the disclosure's Close owned it. When dispatch or an external change retires the preview, the sheet moves owned focus from anywhere in the extraction disclosure to Cancel before hiding the region. Focus elsewhere stays put. A retained Docs row cannot authorize dispatch; the qualified catalogue must still contain the chosen writable name and path.
 
 In the Thread Trim sheet (#379), keep **Export to a file first** as a secondary action beside the accepted preview. It does not schedule Trim or Delete. Keep the action in a retiring region so loss of the preview hands off only focus it owned. Show Saved only after a chosen browser writable closes; ordinary download confirms only browser handoff, not its destination. See the [approved #379 design](https://github.com/tya5/shellboy-studio/issues/379) and the [Storage alternatives pattern](https://support.apple.com/en-us/108429).
 The export disclosure explains the retained-history and import limits before activation. Trim confirmation remains independent, and the review owner blocks it during an active export. Browser handoff uses the shared file-link attachment path and does not assert a completed download.

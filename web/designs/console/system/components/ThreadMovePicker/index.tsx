@@ -40,7 +40,7 @@ export function ThreadMovePicker({ model, actions: org, opener, fallback }: { mo
       void org.confirmMove(move, error => claim.settle(model.t.peek()("org.moveRefused", { message: error.message })));
     }}>{t("org.confirmMove")}</Button>,
   };
-  return <Picker title={t("org.moveTitle", { title })} closeLabel={t("common.close")}
+  return <Picker title={t("org.moveTitle", { title })} t={t}
     cancel={move.kind === "moved" || move.kind === "refused" ? undefined : { label: t("thread.deleteCancel"), state: move.kind === "moving" ? running(t("activity.actionPending")) : undefined }}
     chooseLabel={t("picker.choose")} chooseDisabled={parent === undefined || (move.kind === "picking" && parent !== "" && parent === move.parentId)}
     onClose={() => org.cancelMove(move)} onChoose={() => { if (move.kind === "picking" && parent !== undefined && (parent === "" || parent !== move.parentId)) org.previewMove(move, parent); }}

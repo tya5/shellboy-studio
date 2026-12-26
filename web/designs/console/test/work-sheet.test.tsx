@@ -8,6 +8,9 @@ const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node 
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { WorkSheet } from "../system/components/WorkSheet";
+import { type ControlState, running } from "../system/connection-status";
+import { translator } from "../../../ui-core/src/i18n";
+const t = translator("en");
 
 
 it("only dismisses on a genuine primary backdrop click", async () => {
@@ -19,7 +22,7 @@ it("only dismisses on a genuine primary backdrop click", async () => {
   let open = true;
   const onClose = vi.fn(() => { open = false; draw(); });
   const returnTarget = vi.fn(() => opener);
-  const draw = () => render(<WorkSheet open={open} title="Work" close={{ label: "Close" }} getReturnFocusTarget={returnTarget} onClose={onClose}><p>Details</p></WorkSheet>, host);
+  const draw = () => render(<WorkSheet t={t} open={open} title="Work" close={{}} getReturnFocusTarget={returnTarget} onClose={onClose}><p>Details</p></WorkSheet>, host);
   await act(async () => { draw(); await Promise.resolve(); });
   const dialog = host.querySelector<HTMLDialogElement>("dialog")!;
   const rect = { x: 100, y: 100, left: 100, top: 100, right: 400, bottom: 500, width: 300, height: 400, toJSON: () => ({}) };
@@ -50,7 +53,7 @@ it("looks up the focus target when the sheet is dismissed", async () => {
   let returnTarget = initial;
   let open = true;
   const getReturnFocusTarget = vi.fn(() => returnTarget);
-  const draw = () => render(<WorkSheet open={open} title="Work" close={{ label: "Close" }} getReturnFocusTarget={getReturnFocusTarget} onClose={() => { open = false; draw(); }}><p>Details</p></WorkSheet>, host);
+  const draw = () => render(<WorkSheet t={t} open={open} title="Work" close={{}} getReturnFocusTarget={getReturnFocusTarget} onClose={() => { open = false; draw(); }}><p>Details</p></WorkSheet>, host);
   await act(async () => { draw(); await Promise.resolve(); });
   returnTarget = current;
   await act(async () => { host.querySelector<HTMLButtonElement>(".work-sheet-head button")!.click(); await Promise.resolve(); });
@@ -65,7 +68,7 @@ it("allows Escape to cancel alertdialog while blocking outside dismissal", async
   document.body.append(host, opener); opener.focus();
   let open = true;
   const onClose = vi.fn(() => { open = false; draw(); });
-  const draw = () => render(<WorkSheet open={open} role="alertdialog" dismissOnOutside={false} title="Delete" close={{ label: "Cancel", focus: "initial" }} describedBy="delete-summary" getReturnFocusTarget={() => opener} onClose={onClose}><p id="delete-summary">Confirm delete?</p></WorkSheet>, host);
+  const draw = () => render(<WorkSheet t={t} open={open} role="alertdialog" dismissOnOutside={false} title="Delete" close={{ focus: "initial" }} describedBy="delete-summary" getReturnFocusTarget={() => opener} onClose={onClose}><p id="delete-summary">Confirm delete?</p></WorkSheet>, host);
   await act(async () => { draw(); await Promise.resolve(); });
   const dialog = host.querySelector<HTMLDialogElement>("dialog")!;
   const cancel = dialog.querySelector<HTMLButtonElement>(".work-sheet-head button")!;
@@ -83,7 +86,7 @@ it("allows Escape to cancel alertdialog while blocking outside dismissal", async
 
 it.each([390, 1280])("keeps title and Close outside the content body at %ipx", async width => {
   const host = document.createElement("div"); host.style.width = `${width}px`; document.body.append(host);
-  await act(async () => render(<WorkSheet open title="Long selection" close={{ label: "Close" }} onClose={() => {}} getReturnFocusTarget={() => null}><ul>{Array.from({length: 30}, (_, i) => <li key={i}>Preview row {i}</li>)}</ul></WorkSheet>, host));
+  await act(async () => render(<WorkSheet t={t} open title="Long selection" close={{}} onClose={() => {}} getReturnFocusTarget={() => null}><ul>{Array.from({length: 30}, (_, i) => <li key={i}>Preview row {i}</li>)}</ul></WorkSheet>, host));
   const dialog = host.querySelector("dialog")!;
   const title = dialog.querySelector(".work-sheet-head h2");
   expect(title).not.toBeNull();
@@ -93,5 +96,54 @@ it.each([390, 1280])("keeps title and Close outside the content body at %ipx", a
   expect(body.contains(dialog.querySelector("ul"))).toBe(true);
   expect(body.contains(title)).toBe(false);
   expect(body.contains(close)).toBe(false);
+  render(null, host); host.remove();
+});
+
+const sheetHost = () => { const host = document.createElement("div"); document.body.append(host); return host; };
+
+it("draws no footer once neither Cancel nor an action is left (Studio 640)", async () => {
+  const host = sheetHost();
+  const draw = (cancel: boolean, confirm: boolean) => render(<WorkSheet t={t} open title="Remove" close={{ placement: "compact-footer", cancel: cancel ? { label: "Cancel" } : undefined }}
+    confirmation={{ label: "Remove", visible: confirm, activate: () => {} }} onClose={() => {}} getReturnFocusTarget={() => null}><p>Details</p></WorkSheet>, host);
+  const footer = () => host.querySelector<HTMLElement>("dialog footer")!;
+  await act(async () => draw(true, true));
+  expect(footer().hidden).toBe(false);
+  await act(async () => draw(false, true));
+  expect(footer().hidden).toBe(false);
+  await act(async () => draw(false, false));
+  expect(footer().hidden).toBe(true);
+  expect(host.querySelector(".work-sheet-head button[aria-label='Close']")).not.toBeNull();
+  render(null, host); host.remove();
+});
+
+it("focuses the body's first tab stop, the icon when the body has none, and Cancel when asked (Studio 640)", async () => {
+  const host = sheetHost();
+  const focused = () => document.activeElement;
+  await act(async () => render(<WorkSheet t={t} open title="Edit" close={{}} onClose={() => {}} getReturnFocusTarget={() => null}><div hidden><button>Retired</button></div><input type="hidden" /><p>Name</p><input aria-label="Name" /></WorkSheet>, host));
+  // A retired (hidden) control and a hidden input are not tab stops.
+  expect(focused()).toBe(host.querySelector("input[aria-label=Name]"));
+  await act(async () => render(null, host));
+  await act(async () => render(<WorkSheet t={t} open title="Read" close={{}} onClose={() => {}} getReturnFocusTarget={() => null}><p>Only words</p></WorkSheet>, host));
+  expect(focused()).toBe(host.querySelector(".work-sheet-head button[aria-label='Close']"));
+  await act(async () => render(null, host));
+  await act(async () => render(<WorkSheet t={t} open role="alertdialog" title="Delete" close={{ placement: "compact-footer", focus: "initial", cancel: { label: "Cancel" } }}
+    onClose={() => {}} getReturnFocusTarget={() => null}><input aria-label="Name" /></WorkSheet>, host));
+  expect((focused() as HTMLElement | null)?.textContent).toBe("Cancel");
+  render(null, host); host.remove();
+});
+
+it("makes the confirmation unavailable by its reason at the footer's start, and drops the reason while it runs (Studio 640)", async () => {
+  const host = sheetHost();
+  const draw = (state?: ControlState) => render(<WorkSheet t={t} open title="Open" close={{ placement: "compact-footer", cancel: { label: "Cancel" } }}
+    confirmation={{ label: "Open", visible: true, state, reason: "Fill in the project", activate: () => {} }} onClose={() => {}} getReturnFocusTarget={() => null}><p>Form</p></WorkSheet>, host);
+  const confirm = () => host.querySelector<HTMLButtonElement>("dialog footer .work-sheet-confirmation")!;
+  const described = () => (confirm().getAttribute("aria-describedby") ?? "").split(" ").map(id => document.getElementById(id)?.textContent ?? "");
+  await act(async () => draw());
+  expect(confirm().getAttribute("aria-disabled")).toBe("true");
+  expect(described()).toContain("Fill in the project");
+  expect(host.querySelector("dialog footer")!.firstElementChild?.textContent).toBe("Fill in the project");
+  await act(async () => draw(running("Working")));
+  expect(confirm().getAttribute("aria-busy")).toBe("true");
+  expect(host.querySelector("dialog footer")!.textContent).not.toContain("Fill in the project");
   render(null, host); host.remove();
 });

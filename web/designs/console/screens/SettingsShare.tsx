@@ -118,6 +118,9 @@ export function SettingsShareView({ state, facts, t, firstRun, settingId, inShee
   const { hash, plan, warningIdentity, needsConfirmation, confirmed, defaultConnection, defaultModel, defaultSource, next, restart, invalidated, ready, locked, block } = projectShare(state, facts);
   const connectionStatus = useContext(ConnectionStatus);
   const pending = locked ? running(t(ACTION_PENDING)) : undefined;
+  // Each action is projected once from the Share facts; the page band and the sheet's option rows draw the same control (Studio 640).
+  const exportControl = control(blocked(locked ? ACTION_PENDING : !ready ? !facts.connected ? LOST_CONNECTION : "config.fileUnavailable" : undefined, t), connectionStatus);
+  const importControl = { state: pending, expanded: open };
   const pick = <div onDragOver={event => event.preventDefault()} onDrop={event => {
     event.preventDefault();
     if (event.dataTransfer?.files.length === 1) onIntent({ type: "pick", file: event.dataTransfer.files[0]! });
@@ -136,12 +139,12 @@ export function SettingsShareView({ state, facts, t, firstRun, settingId, inShee
     {!previewTitle && !inSheet && <p class="muted caption">{t("share.intro")}</p>}
     {!firstRun ? <>
       {inSheet ? <SheetParts t={t} language={language} title={t("share.title")} effect={previewTitle ? undefined : t("sheet.share.effect")} options={[
-        { family: "list", id: "export", title: t("share.export"), description: t("share.portable"), target: { kind: "none" }, action: { label: t("sheet.trim.exportAction"), run: () => onIntent({ type: "export" }) } },
-        { family: "list", id: "import", title: t("share.importAction"), description: file?.name ?? t("share.noFile"), target: { kind: "none" }, action: { label: file ? t("threadSettings.change") : t("sheet.share.choose"), run: () => onIntent({ type: "toggle" }) } },
+        { family: "list", id: "export", title: t("share.export"), description: t("share.portable"), target: { kind: "none" }, action: { label: t("sheet.trim.exportAction"), ...exportControl, run: () => onIntent({ type: "export" }) } },
+        { family: "list", id: "import", title: t("share.importAction"), description: file?.name ?? t("share.noFile"), target: { kind: "none" }, action: { label: file ? t("threadSettings.change") : t("sheet.share.choose"), ...importControl, run: () => onIntent({ type: "toggle" }) } },
       ]} /> : <>      <div class="band"><div><strong>{t("share.export")}</strong><p class="muted caption">{t("share.portable")}</p></div>
-        <Button variant="ghost" reasonSlot {...control(blocked(locked ? ACTION_PENDING : !ready ? !facts.connected ? LOST_CONNECTION : "config.fileUnavailable" : undefined, t), connectionStatus)} onClick={() => onIntent({ type: "export" })}>{t("share.export")}</Button></div>
+        <Button variant="ghost" reasonSlot {...exportControl} onClick={() => onIntent({ type: "export" })}>{t("share.export")}</Button></div>
       <div class="band"><div><strong>{t("share.importAction")}</strong><p class="muted caption">{file?.name ?? t("share.noFile")}</p></div>
-        <Button variant="ghost" aria-expanded={open} state={pending} onClick={() => onIntent({ type: "toggle" })}>{t("threadSettings.change")}</Button></div></>}
+        <Button variant="ghost" aria-expanded={importControl.expanded} state={importControl.state} onClick={() => onIntent({ type: "toggle" })}>{t("threadSettings.change")}</Button></div></>}
     </> : null}
     {!supported ? <Notice tone="wait">{t("config.readonlyError")}</Notice> : null}
     {error ? <Notice tone="bad">{t(...error)}</Notice> : null}

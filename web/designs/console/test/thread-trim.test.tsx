@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { ThreadTrimPreview } from "../../../data/src";
 import type { TrimConfirmation, TrimExportView, TrimExtractionState, TrimReviewState } from "../../../ui-core/src/thread-trim";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { render } from "../../../test/mounted-render";
@@ -17,7 +17,7 @@ it.each([true, false])("retiring the confirmation respects focus ownership: %s",
   const host = document.body.appendChild(document.createElement("div"));
   const activate = vi.fn();
   const paint = (visible: boolean, pending: boolean) => act(async () => render(<OverlayHost>
-    <WorkSheet open title="Trim" role="alertdialog" close={{ label: "Cancel", placement: "compact-footer", focus: "initial" }}
+    <WorkSheet t={t} open title="Trim" role="alertdialog" close={{ placement: "compact-footer", focus: "initial", cancel: { label: "Cancel" } }}
       onClose={() => {}} getReturnFocusTarget={() => null} confirmation={{ label: "Trim now", visible, state: pending ? running("Waiting") : undefined, activate }}>
       <button>Other action</button>
     </WorkSheet>
@@ -50,17 +50,50 @@ it.each([true, false])("retiring the confirmation respects focus ownership: %s",
 const t = translator("en");
 const docs = { name: "Notes", path: "/project/notes", readOnly: false };
 
+it("the Extract option opens the extraction, says it is expanded, and takes the focus back when it closes (Studio 640)", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  function Sheet() {
+    const [open, setOpen] = useState(false);
+    const opener = useRef<HTMLButtonElement>(null);
+    return <OverlayHost><WorkSheet t={t} open title="Trim" close={{ placement: "compact-footer", focus: "initial", cancel: { label: "Cancel" } }}
+      onClose={() => {}} getReturnFocusTarget={() => null}>
+      <button ref={opener} aria-expanded={open} onClick={() => setOpen(!open)}>{t("sheet.trim.extractAction")}</button>
+      <TrimExtractionDisclosure t={t} open={open} setOpen={setOpen} opener={() => opener.current} rows={[docs]} qualified={[docs]} onAsk={() => {}} />
+    </WorkSheet></OverlayHost>;
+  }
+  const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(b => buttonAccessibleName(b) === label)!;
+  try {
+    await act(async () => render(<Sheet />, host));
+    const opener = button(t("sheet.trim.extractAction"));
+    opener.focus();
+    await act(async () => opener.click());
+    expect(opener.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(document.querySelector('dialog[open] select'));
+    const close = [...document.querySelectorAll<HTMLButtonElement>('dialog[open] [data-sheet-body] button')].find(b => buttonAccessibleName(b) === t("common.close"))!;
+    close.focus();
+    await act(async () => close.click());
+    expect(document.querySelector('dialog[open] select')).toBeNull();
+    expect(opener.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(opener);
+  } finally {
+    await act(async () => render(null, host));
+    host.remove();
+  }
+});
+
 it.each(["ask", "picker", "other"] as const)("hands off retiring extraction focus only when owned: %s", async cause => {
   const host = document.body.appendChild(document.createElement("div"));
   const accepted = vi.fn();
   function Sheet({ valid }: { valid: boolean }) {
     const [open, setOpen] = useState(false);
     const [sent, setSent] = useState(false);
-    return <OverlayHost><WorkSheet open title="Trim" close={{ label: "Cancel", placement: "compact-footer", focus: "initial" }}
+    const opener = useRef<HTMLButtonElement>(null);
+    return <OverlayHost><WorkSheet t={t} open title="Trim" close={{ placement: "compact-footer", focus: "initial", cancel: { label: "Cancel" } }}
       onClose={() => {}} getReturnFocusTarget={() => null}>
       <button>Outside disclosure</button>
+      <button ref={opener} aria-expanded={open} onClick={() => setOpen(!open)}>{t("sheet.trim.extractAction")}</button>
       <WorkSheetRetiringRegion visible={valid && !sent}>
-        <TrimExtractionDisclosure t={t} open={open} setOpen={setOpen} rows={[docs]} qualified={[docs]}
+        <TrimExtractionDisclosure t={t} open={open} setOpen={setOpen} opener={() => opener.current} rows={[docs]} qualified={[docs]}
           onAsk={(source, key) => { accepted(source, key); setSent(true); }} />
       </WorkSheetRetiringRegion>
     </WorkSheet></OverlayHost>;
@@ -70,7 +103,7 @@ it.each(["ask", "picker", "other"] as const)("hands off retiring extraction focu
     .find(b => buttonAccessibleName(b) === label)!;
   try {
     await paint(true);
-    const opener = button(t("thread.trimExtract"));
+    const opener = button(t("sheet.trim.extractAction"));
     opener.focus();
     await act(async () => opener.click());
     const picker = document.querySelector<HTMLSelectElement>('dialog[open] select')!;
@@ -91,7 +124,8 @@ it.each(["ask", "picker", "other"] as const)("hands off retiring extraction focu
       await paint(false);
       expect(accepted).not.toHaveBeenCalled();
     }
-    expect(picker.closest("[hidden]")).not.toBeNull();
+    // The retired extraction is dropped after it handed off only the focus it owned.
+    expect(picker.isConnected).toBe(false);
     expect(document.activeElement).toBe(cause === "other" ? other : cancel);
   } finally {
     await act(async () => render(null, host));

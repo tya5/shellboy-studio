@@ -219,7 +219,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
                 };
               }),
             }} />)}</ConfigPanel></div>
-          {shareOpen ? <WorkSheet open title={t("share.title")} close={{ label: t("common.close") }} onClose={() => setShareOpen(false)} getReturnFocusTarget={() => shareConnection.current}><SettingsShare model={model} inSheet /></WorkSheet> : null}
+          {shareOpen ? <WorkSheet t={t} open title={t("share.title")} close={{}} onClose={() => setShareOpen(false)} getReturnFocusTarget={() => shareConnection.current}><SettingsShare model={model} inSheet /></WorkSheet> : null}
           {confirmation ? <ConnectionActionSurface model={model} {...confirmation} getSurvivingFocusTarget={() => backToConnections.current ?? addConnection.current}
             onClose={() => setConfirmation(current => current === confirmation ? undefined : current)} /> : null}
         </>;

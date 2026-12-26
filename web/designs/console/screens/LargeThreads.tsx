@@ -162,8 +162,8 @@ export function LargeThreadsView({ t, snapshot, onBack, focusReturn, blocked, ex
         reviewAction("export", t("largeThreads.exportDelete"), t("largeThreads.exportNote")),
       ] }} />
       {action === "delete" && renderDelete(target, dismiss, returnFocus)}
-      {(action === "export" || action === "archive") && <WorkSheet open committedReturn title={t(action === "export" ? "largeThreads.exportDelete" : "action.archive")}
-          onClose={dismiss} getReturnFocusTarget={returnFocus} close={{ label: t("thread.deleteCancel"), focus: "initial" }}>
+      {(action === "export" || action === "archive") && <WorkSheet t={t} open committedReturn title={t(action === "export" ? "largeThreads.exportDelete" : "action.archive")}
+          onClose={dismiss} getReturnFocusTarget={returnFocus} close={{ focus: "initial" }}>
         {action === "archive" ? <div class="stack"><p>{t("largeThreads.archiveNote")}</p><Button variant="primary" onClick={() => {
           dismiss(); commands.archive(target.thread_id);
         }}>{t("action.archive")}</Button></div> : <div class="stack"><p>{t("thread.trimExport.contents")}</p>

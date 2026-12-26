@@ -1,6 +1,5 @@
 import type { ComponentChild } from "preact";
 import type { AppModel } from "../../../ui-core/src";
-import { Button } from "../system/components/Button";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
 import { WorkSheet } from "../system/components/WorkSheet";
@@ -15,14 +14,13 @@ export function AppLaunch({ model, folderField, returnFocus, onClose = () => mod
   if (!state || (!state.spec && !state.error)) return null;
   const { spec, draft, busy, error } = state;
   const formId = "app-launch-form";
-  const reasonId = "app-launch-reason";
   const valueOf = (key: string) => Object.hasOwn(draft, key) ? draft[key]! : "";
   const missing = spec?.params.some(param => param.required && !valueOf(param.name));
   const fieldError = error && spec?.params.some(param => param.name === state.field) ? state.field : undefined;
   const unknown = spec && Object.keys(draft).filter(key => !spec.params.some(param => param.name === key));
-  return <WorkSheet open committedReturn title={spec?.title ?? t("apps.open")} close={{ label: t("common.close"), placement: "compact-footer", cancel: { label: t("apps.cancelLaunch") } }}
-    footerNote={spec && missing ? <span id={reasonId}>{t("apps.requiredMissing")}</span> : undefined}
-    footerActions={spec && <Button type="submit" form={formId} variant="primary" state={busy ? running(t("activity.actionPending")) : missing ? { kind: "unavailable", by: reasonId } : undefined}>{t("apps.open")}</Button>}
+  return <WorkSheet t={t} open committedReturn title={spec?.title ?? t("apps.open")} close={{ placement: "compact-footer", cancel: { label: t("apps.cancelLaunch") } }}
+    confirmation={{ label: t("apps.open"), visible: !!spec, variant: "primary", form: formId, state: busy ? running(t("activity.actionPending")) : undefined,
+      reason: missing ? t("apps.requiredMissing") : undefined }}
     onClose={onClose} getReturnFocusTarget={returnFocus}>
     {error && !fieldError ? <Notice tone="bad">{error}</Notice> : null}
     {unknown?.length ? <Notice>{t("apps.obsoleteFields", { keys: unknown.join(", ") })}</Notice> : null}

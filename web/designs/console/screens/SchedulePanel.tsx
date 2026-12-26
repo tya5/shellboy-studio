@@ -126,8 +126,8 @@ function DefinitionConfirmation({ notices: { t, language, confirm } }: { notices
   const connectionStatus = useContext(ConnectionStatus);
   // The removal is the footer's delete confirmation; its blocked reason stands at the start of the footer (Studio 640).
   const removal = control(blocked(confirm?.reason, t), connectionStatus);
-  return confirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("schedule.remove")}
-    close={{ label: t("common.close"), placement: "compact-footer", focus: "initial", cancel: { label: t("threadSettings.cancel") } }}
+  return confirm ? <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} title={t("schedule.remove")}
+    close={{ placement: "compact-footer", focus: "initial", cancel: { label: t("threadSettings.cancel") } }}
     confirmation={{ label: t("schedule.remove"), visible: true, state: removal.state, reason: removal.reason, activate: confirm.remove }}
     getReturnFocusTarget={confirm.returnFocus} onClose={confirm.close}>
     <SheetParts t={t} language={language} title={t("schedule.remove")} effect={t("sheet.schedule.effect")}
