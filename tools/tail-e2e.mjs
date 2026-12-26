@@ -22,26 +22,63 @@ async function eventValue(read) {
     await once(events, 'change', { signal: watchdog });
   }
 }
-const historyCalls = new Set();
+const historyCalls = new Map();
 // Every node item seen in a History window result or image, and every node whose body the page read.
 const savedItems = new Map();
 // The provider's mixed commentary (tail-e2e.py MIXED_TEXT).
 const MIXED_TEXT = 'e2e mixed ' + Array.from({ length: 3500 }, (_, i) => `m${String(i).padStart(5, '0')}`).join(' ') + ' MIXED_END';
 const bodyReads = new Set();
-let historyReadCount = 0;
 // What can move the Thread's History, and every history.window the page sent for it, in the order seen (Studio #639).
-// Printed only when covered adoption sent a read, so the next hit names its path.
+// Printed when the adoption witness fails, so the next hit names its path.
 const historyJournal = [];
 let journalSeq = 0;
+let recordAdoptionRows = false;
 function journal(entry) {
   historyJournal.push({ n: ++journalSeq, at: performance.now(), ...entry });
   if (historyJournal.length > 1024) historyJournal.shift();
+  return journalSeq;
 }
-function printJournal(mark) {
+function printJournal(mark, end) {
   // One write: separate asynchronous writes to stderr may land out of order.
   diagnostic([`History journal for ${thread} (+ms from the release; release after entry ${mark.n}):`,
-    ...historyJournal.filter(entry => entry.n > mark.n - 16).map(({ n, at, ...entry }) =>
+    ...historyJournal.filter(entry => entry.n > mark.n - 16 && entry.n <= end).map(({ n, at, rows, ...entry }) =>
       `  ${String(n).padStart(4)} ${n <= mark.n ? 'before' : 'after '} ${String(Math.round(at - mark.at)).padStart(6)}ms ${JSON.stringify(entry)}`)].join('\n'));
+}
+function historyRows(items) {
+  return items?.map(({ node_id, kind, excerpt, selection }) => [node_id, kind, excerpt, selection?.ordinal]);
+}
+function checkAdoptionJournal(entries, release, end, saved) {
+  let next = release + 1;
+  let adopted;
+  const bare = [];
+  const reads = new Set();
+  for (const entry of entries) {
+    if (entry.n <= release || entry.n > end) continue;
+    assert.equal(entry.n, next++, 'cannot tell which change caused a read: History journal has a gap');
+    const change = entry.changed;
+    if (change) {
+      assert(Array.isArray(change.images) && Array.isArray(change.ends) && typeof change.unchanged === 'boolean',
+        'cannot tell which change caused a read: incomplete changed frame');
+      const image = change.images.find(image => image.node === saved.answer);
+      if (!adopted && image) adopted = image;
+      else if (adopted && !change.images.length && !change.ends.length && !change.unchanged && !change.retention_changed) {
+        bare.push(entry.n);
+      }
+    }
+    if (entry.sent === 'history.window') {
+      assert(adopted && bare.length, `History request ${entry.id} at journal entry ${entry.n} has no preceding bare changed frame after adoption`);
+      bare.shift();
+      reads.add(entry.n);
+    }
+    if (entry.result !== undefined && reads.delete(entry.call)) {
+      assert(entry.ok && entry.fenced && entry.rows, `cannot tell what History request ${entry.result} returned`);
+      assert.equal(entry.revision, adopted.revision, `History request ${entry.result} changed the adopted revision`);
+      assert.equal(entry.total, adopted.total, `History request ${entry.result} changed the adopted total`);
+      assert.deepEqual(entry.rows, historyRows(saved.path), `History request ${entry.result} changed the adopted rows`);
+    }
+  }
+  assert.equal(next, end + 1, 'cannot tell which change caused a read: History journal is incomplete');
+  assert(adopted, 'cannot tell which change caused a read: the adopted image was not recorded');
 }
 let tailCut;
 let savedReceipt;
@@ -104,7 +141,11 @@ const browser = launchChrome(chromeBin, profile, response => {
       if (reload) {
         assert.equal(id, reload.frame, 'main frame changed during reload');
         assert(!reload.loader || reload.loader === loaderId, 'reload document was replaced before observation');
-        if (loaderId !== reload.leaving) reload.loader = loaderId;
+        if (loaderId !== reload.leaving) {
+          reload.loader = loaderId;
+          reload.leavingJournalSeq ??= journalSeq;
+          recordAdoptionRows = false;
+        }
       }
       documentFrame = id;
       documentLoader = loaderId;
@@ -129,14 +170,13 @@ const browser = launchChrome(chromeBin, profile, response => {
       bodyReads.add(message.args.node_id);
     }
     if (response.method === 'Network.webSocketFrameSent' && message.t === 'call' && message.command === 'history.window' && message.args?.thread_id === thread) {
-      historyCalls.add(key);
-      historyReadCount++;
-      journal({ sent: 'history.window', id: message.id, args: message.args });
+      historyCalls.set(key, journal({ sent: 'history.window', id: message.id, args: message.args }));
     }
     if (response.method === 'Network.webSocketFrameReceived' && thread) {
       if (message.t === 'result' && historyCalls.has(key)) {
         const cut = message.response?.ok ? message.response.result : undefined;
-        journal({ result: message.id, ok: !!cut, ...(cut ? { revision: cut.revision, total: cut.total, fenced: !!cut.change_cursor,
+        journal({ result: message.id, call: historyCalls.get(key), ok: !!cut, ...(cut ? { revision: cut.revision, total: cut.total, fenced: !!cut.change_cursor,
+          ...(recordAdoptionRows && { rows: historyRows(cut.items) }),
           last: cut.items?.at(-1)?.node_id, placement: cut.placement && { read_sequence: cut.placement.read_sequence,
             outstanding_inputs: cut.placement.outstanding_inputs, live: cut.placement.live, terminal: cut.placement.terminal } }
           : { error: message.response?.error?.code ?? message.error?.code }) });
@@ -426,7 +466,7 @@ try {
       requestAnimationFrame(frame);
     }, id, end);
   const commitWitness = () => evaluate(() => { const { witness, stop } = window.tailCommit; stop(); return witness; });
-  const observeReload = async observe => {
+  const observeReload = async (observe, checkLeaving) => {
     assert(documentFrame && documentLoader, 'reload must start from an observed main document');
     const ticket = { frame: documentFrame, leaving: documentLoader, loaded: new Set(), world: `tail-reload-${++reloadSequence}` };
     reload = ticket;
@@ -435,6 +475,7 @@ try {
       // main-frame commit and load even if either precedes the command reply.
       await call('Page.reload', { loaderId: ticket.leaving });
       await eventValue(() => ticket.loader && ticket.loaded.has(ticket.loader));
+      checkLeaving?.(ticket.leavingJournalSeq);
       // Bind evaluation to this document's world, never the ambient default
       // context or a numeric context ID that a new renderer can reuse.
       const { executionContextId } = await call('Page.createIsolatedWorld', { frameId: ticket.frame, worldName: ticket.world });
@@ -608,8 +649,8 @@ try {
       assert(await evaluate(atNewest), 'commentary must stream into the bottom-pinned view');
       await capture('01-commentary-writing');
     }
-    const readsBeforeRelease = historyReadCount;
     const releaseMark = { n: journalSeq, at: performance.now() };
+    recordAdoptionRows = scenario === 'stream' && !toolPreviewRepro;
     if (scenario !== 'idle') {
       enter(`${scenario}: release held completion`);
       await fixture(`/release/${scenario}`, 'POST');
@@ -685,13 +726,19 @@ try {
     const published = uniqueContextId => waitPublished({ node: saved.user, text: message }, { node: saved.answer, text: answer }, uniqueContextId);
     enter(`${scenario}: render exact saved nodes live`);
     const { view: live, slots: liveSlots } = await published();
-    if (scenario === 'stream' && !toolPreviewRepro) {
+    const checkLeaving = scenario === 'stream' && !toolPreviewRepro ? end => {
+      try {
+        checkAdoptionJournal(historyJournal, releaseMark.n, end, saved);
+      } catch (error) {
+        printJournal(releaseMark, end);
+        throw error;
+      }
+    } : undefined;
+    if (checkLeaving) {
       assert.equal(saved.source, 'image', 'the held send must adopt from the committed History image');
-      if (historyReadCount !== readsBeforeRelease) printJournal(releaseMark);
-      assert.equal(historyReadCount, readsBeforeRelease, 'covered adoption must not send a History window request');
     }
     enter(`${scenario}: reload and render the same saved nodes`);
-    const { view: reloaded, slots: reloadedSlots } = await observeReload(published);
+    const { view: reloaded, slots: reloadedSlots } = await observeReload(published, checkLeaving);
     assert.deepEqual(rendered(live), rendered(reloaded), `visible live conversation sequence differs from fresh reload; mounted slots live ${JSON.stringify(liveSlots)} reload ${JSON.stringify(reloadedSlots)}`);
     console.log(`${scenario}: fresh reload contains the saved send and answer; live matches`);
   }
