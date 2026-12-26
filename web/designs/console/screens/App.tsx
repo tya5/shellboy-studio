@@ -97,7 +97,7 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
   const presentation = row && present(row);
   const action = node.page?.action;
   const continuationFailed = readFailed(node.page?.continuationError);
-  const readFailedHere = readFailed(node.page?.error);
+  const readFailedHere = node.readRetryPosition !== undefined;
   const disabled = action === "offline" || node.busy || !node.footer || handoff.kind !== "idle";
   const firstLoading = node.expanded && !!node.page?.firstLoading && !readFailedHere && action !== "offline";
   const placeholderRows = firstLoading && node.totals?.count !== undefined ? Math.min(node.totals.count, PAGE_LIMIT) : 0;
@@ -121,8 +121,8 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
   };
   const failureId = `thread-tree-failure-${encodeURIComponent(node.occurrence)}`;
   const group = node.expanded ? <div role="group" aria-label={presentation?.summary.title} aria-busy={node.busy || undefined}>
-    {readFailedHere && <Notice lane="tree" tone="bad" treeAction actions={<Button variant="retry" role="treeitem"
-      aria-describedby={`${failureId}-read`} aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={1} tabIndex={-1}
+    {node.readRetryPosition && <Notice lane="tree" tone="bad" treeAction actions={<Button variant="retry" role="treeitem"
+      aria-describedby={`${failureId}-read`} aria-level={node.depth + 2} aria-setsize={node.readRetryPosition.setsize} aria-posinset={node.readRetryPosition.posinset} tabIndex={-1}
       state={node.page?.readRetryBlocked ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : node.page?.readRetryBusy ? running(labels.loading) : undefined}
       onClick={() => void requestPage(node.query, "retry-read")}>{labels.retry}</Button>}><span id={`${failureId}-read`}>{labels.failure}</span></Notice>}
     {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} present={present} scope={scope} instance={instance} requestPage={requestPage} node={child} renderRow={renderRow} labels={labels} />)}
@@ -130,8 +130,8 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
     {action === "offline" && !readFailedHere && !node.footer ? <ThreadItemGroupStatus>{labels.offline}</ThreadItemGroupStatus> : null}
     {node.footer || handoff.kind !== "idle" || focused ? <Notice key="continuation" lane="tree" treeAction tone={continuationFailed ? "bad" : undefined}
       actions={<ThreadItemContinuation key="control" retry={continuationFailed} id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`}
-        aria-describedby={continuationFailed ? failureId : undefined} buttonRef={opener} aria-level={node.depth + 2} aria-setsize={-1}
-        aria-posinset={node.children.length + 1} tabIndex={-1} state={continuationState}
+        aria-describedby={continuationFailed ? failureId : undefined} buttonRef={opener} aria-level={node.depth + 2} aria-setsize={node.footerPosition?.setsize}
+        aria-posinset={node.footerPosition?.posinset} tabIndex={-1} state={continuationState}
         onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); revoke(); }} onClick={continuePage}>{continuationFailed ? labels.retry : labels.more}</ThreadItemContinuation>}>
       <span id={failureId}>{labels.moreFailure}</span>
     </Notice> : null}
