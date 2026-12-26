@@ -34,7 +34,7 @@ export function expectSectionAnatomy(scope: ParentNode, minimum: number) {
     const body = bodies[0]!;
     for (const child of body.childNodes) {
       if (child.nodeType === 3 && !child.textContent?.trim()) continue;
-      expect(child instanceof Element && child.matches('[data-row-family], [data-embedded-view], p[data-section-slot="status"], p[data-section-slot="empty"], [data-section-slot="feedback"], [data-section-slot="continuation-lane"], button[data-section-slot="show-all"]')).toBe(true);
+      expect(child instanceof Element && child.matches('[data-row-family], [data-embedded-view], p[data-section-slot="status"], [role="alert"]:has([data-section-slot="status"]), p[data-section-slot="empty"], [data-section-slot="feedback"], [data-section-slot="continuation-lane"], button[data-section-slot="show-all"]')).toBe(true);
     }
     const rows = [...body.querySelectorAll(":scope > [data-row-family]")];
     expect(body.querySelectorAll("[data-row-family]")).toHaveLength(rows.length);

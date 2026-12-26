@@ -56,7 +56,7 @@ describe("subjectState", () => {
         const page = { loaded, loading, error, emptyAllowed };
         const wait = waiting ?? loading;
         const expected = loaded ? error ? "stale" : emptyAllowed ? "empty" : "ready"
-          : !disconnected && wait ? "loading" : error ? "failed" : disconnected ? "unavailable"
+          : error ? "failed" : !disconnected && wait ? "loading" : disconnected ? "unavailable"
           : emptyAllowed ? "empty" : "ready";
         expect(panelPageState(page, disconnected, waiting)).toBe(expected);
       }

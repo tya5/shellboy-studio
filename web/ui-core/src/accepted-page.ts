@@ -73,9 +73,9 @@ export function subjectState(read: SubjectRead): SubjectState {
   if (read.readiness === "denied") return "sign-in-needed";
   const unavailable = read.readiness === "unavailable", failed = readFailed(read.error);
   if (read.loaded) return failed ? "stale" : read.emptyAllowed ? "empty" : "ready";
-  if (!unavailable && read.firstLoading) return "loading";
-  // A read that failed while connected stays failed, with its Retry, when the connection is lost afterwards (#603).
+  // A pending reread does not replace the settled failure or its Retry (#603, #659).
   if (failed) return "failed";
+  if (!unavailable && read.firstLoading) return "loading";
   if (unavailable || read.error !== undefined) return "unavailable";
   return read.emptyAllowed ? "empty" : "ready";
 }
