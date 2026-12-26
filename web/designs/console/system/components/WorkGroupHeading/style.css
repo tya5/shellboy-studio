@@ -4,3 +4,10 @@
 .work-heading-facts{display:inline-flex;align-items:center;flex-wrap:wrap;gap:var(--space-4) var(--space-8)}
 .work-heading-exceptions:not(:empty){margin-inline-start:auto;border-inline-start:thin solid var(--line);padding-inline-start:var(--space-8)}
 .work-heading-problem{color:var(--bad)}
+
+.step-group{container:work-heading / inline-size}
+@container work-heading (max-width:24rem){
+  .step-group > summary[data-work-heading]{flex-wrap:nowrap;gap:var(--space-4);padding-inline:var(--space-8);overflow:hidden}
+  .work-heading-facts{flex-wrap:nowrap;white-space:nowrap}
+  .work-heading-facts:not(.work-heading-exceptions){min-width:0;overflow:hidden}
+}

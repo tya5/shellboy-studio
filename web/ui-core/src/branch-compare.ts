@@ -1,4 +1,4 @@
-// Limited read-only comparison of two lines from their confirmed shared node: excerpts after it, nothing more.
+// Limited read-only comparison of two lines from their confirmed shared node: typed saved items after it.
 // A verified node is not proof of a common prefix/LCA.
 import { signal } from "@preact/signals-core";
 import { Cancel, type HistoryItem, type HistoryWindowResult, type Operations, type OwnerContext, type ThreadContext } from "../../data/src";
@@ -122,7 +122,7 @@ export class BranchCompare {
   private async window(index: number, token: CompareInvocation, ordinal: number, expected: string, rev: number): Promise<void> {
     if (!this.valid(token)) return;
     const side = this.state.peek().sides[index]; if (!side) return;
-    const out = await this.ops.historyWindow(side.context, { ordinal, expect_node_id: expected, before: 0, after: 49, excerpt_chars: 256 }, { cancel: token.cancel });
+    const out = await this.ops.historyWindow(side.context, { ordinal, expect_node_id: expected, before: 0, after: 49, excerpt_chars: 256, items: true }, { cancel: token.cancel });
     if (!this.valid(token)) return;
     if (!out.ok) {
       if (readFailed(out.error)) this.update(index, { error: "pathChanged" });
@@ -130,6 +130,12 @@ export class BranchCompare {
     }
     const p: HistoryWindowResult = out.value;
     if (p.revision !== rev || p.total !== side.total || !compareInteger(p.total) || p.items.length > 50 || !p.items.length || p.items[0]?.node_id !== expected || p.items.some((x, n) => !compareInteger(x.selection?.ordinal) || x.selection!.ordinal !== ordinal + n || typeof x.node_id !== "string" || (x.excerpt ? [...x.excerpt].length : 0) > 256)) { this.update(index, { error: "pathChanged" }); return; }
+    const seen = new Set(side.pages.flat().map(row => row.node_id));
+    // The expected first node is the only permitted overlap of a continuation.
+    for (const row of p.items.slice(side.pages.length ? 1 : 0)) {
+      if (!row.node_id || seen.has(row.node_id)) { this.update(index, { error: "pathChanged" }); return; }
+      seen.add(row.node_id);
+    }
     const last = p.items.at(-1)!.selection!.ordinal!;
     if (last >= p.total || side.pages.length > 0 && p.items.length < 2 && last + 1 < p.total) { this.update(index, { error: "pathChanged" }); return; }
     this.update(index, { pages: [...side.pages, p.items].slice(-4), total: p.total, ...(last + 1 < p.total ? { next: last } : { next: undefined }), error: undefined });

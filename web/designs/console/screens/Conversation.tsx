@@ -176,18 +176,21 @@ function SavedAttachmentImage({ model, snapshot, attachment, siblings = [attachm
 }
 
 export function SavedConversationItems({ model, displayPlan, trailing, nodes, snapshot, localRegion, openThreadSettings }: {
-  model: AppModel; displayPlan: ConversationDisplayPlan; nodes: readonly HistoryItem[]; snapshot: WindowAcceptedSnapshot;
+  model: AppModel; nodes: readonly HistoryItem[];
   trailing?: ComponentChildren; localRegion?: Parameters<typeof ConversationItems>[0]["localRegion"];
   openThreadSettings?: OpenThreadSettings;
-}) {
+} & ({ snapshot: WindowAcceptedSnapshot; displayPlan: ConversationDisplayPlan } | { snapshot?: never; displayPlan: ConversationDisplayPlan<undefined> })) {
+  // Compare supplies an accepted saved plan, not a live Conversation snapshot.
+  const readOnly = snapshot === undefined;
   const { entries, workGroups, sequence } = displayPlan;
   const { planByKey, planItems } = useMemo(() => acceptedHistoryItems(entries), [entries]);
   const savedById = useMemo(() => new Map(nodes.flatMap(row => row.node_id ? [[row.node_id, row] as const] : [])), [nodes]);
   const t = model.t.value;
-  const shells = model.shells.value;
+  const shells = readOnly ? undefined : model.shells.value;
   const savedSteps = useMemo(() => collectExecutionSteps(nodes ?? [], shells), [nodes, shells]);
   const savedExecutionIds = useMemo(() => new Set(savedSteps.map(step => step.executionId)), [savedSteps]);
-  const liveSteps = useMemo(() => model.conversation.value.flatMap(row => row.type === "steps" ? row.steps : []).filter(step => !savedExecutionIds.has(step.executionId)), [model.conversation.value, savedExecutionIds]);
+  const liveRows = readOnly ? undefined : model.conversation.value;
+  const liveSteps = useMemo(() => (liveRows ?? []).flatMap(row => row.type === "steps" ? row.steps : []).filter(step => !savedExecutionIds.has(step.executionId)), [liveRows, savedExecutionIds]);
   const allSteps = useMemo(() => [...savedSteps, ...liveSteps], [savedSteps, liveSteps]);
   const [openRecords, setOpenRecords] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [openMemberships, setOpenMemberships] = useState<ReadonlyMap<string, boolean>>(() => new Map());
@@ -261,7 +264,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
     return <HistoryWork display={display} anchorKey={item.key} detailPolicy={bundle.detailPolicy}/>;
   };
   const markOwner = (item: ConversationItem, node = savedById.get(item.source.nodeId ?? "")) => {
-    if (!node || item.placedReply?.user || planByKey.get(item.key)?.membership === "content-unavailable"
+    if (readOnly || !node || item.placedReply?.user || planByKey.get(item.key)?.membership === "content-unavailable"
       || !["text", "user", "summary"].includes(item.source.kind)) return false;
     return !allProseNode(node) || model.bodyState(node.node_id!)?.text === undefined
       || item.source.itemIdentity === node.items?.find(part => part.kind === "text")?.item_identity;
@@ -273,8 +276,8 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
     }} localRegion={localRegion} renderWorkGroup={renderWorkGroup} trailing={trailing}
     renderItem={item => {
       const own = planByKey.get(item.key)?.entry.own;
-      if (own) return renderOwnSend(model, own, openThreadSettings);
-      if (item.source.kind === "attachment") return <SavedAttachmentImage model={model} snapshot={snapshot} attachment={item.source.attachmentId}
+      if (own && !readOnly) return renderOwnSend(model, own, openThreadSettings);
+      if (item.source.kind === "attachment") return !snapshot ? <div class="caption muted">{t("work.textUnavailable")}</div> : <SavedAttachmentImage model={model} snapshot={snapshot} attachment={item.source.attachmentId}
         siblings={savedById.get(item.source.nodeId ?? "")?.items?.flatMap(part => part.kind === "attachment" ? [part.attachment_id] : [])} />;
       const presentation = planByKey.get(item.key);
       const displayEntry = presentation?.entry;
@@ -283,7 +286,8 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
       const sharedNode = savedById.get(item.source.nodeId ?? "");
       if (item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") {
         const node = sharedNode;
-        if(presentation?.membership === "content-unavailable" && node)return <BodyReadMessage model={model} node={node} displayText={displayText} />;
+        if(presentation?.membership === "content-unavailable" && node)return readOnly ? <DeferredHistoryNode model={model} row={node} /> : <BodyReadMessage model={model} node={node} displayText={displayText} />;
+        if (readOnly && !node) return null;
         if (!node && "domain" in item.source) {
           const source = item.source;
           const handle = model.handle.value;
@@ -305,11 +309,11 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
         const wholeMessage = primaryProse
           ? node.items?.length === 1 && displayEntry?.body.kind === "typed-canonical" ? "inline" : "read"
           : undefined;
-        const body = nodeAuthoritative ? model.bodyState(node.node_id!) : undefined;
-        if (!markOwner(item, node)) return null;
+        const body = !readOnly && nodeAuthoritative ? model.bodyState(node.node_id!) : undefined;
+        if (!readOnly && !markOwner(item, node)) return null;
         const speaker = speakerOf(node);
-        const savedLimit = item.source.kind === "text" ? outputLimitNoticeFacts(undefined, workDisplayMetadata(item)?.outputLimit) : undefined;
-        return <><ProjectedMessage model={model} markRowKey={`item:${item.key}`} node={node} provenance={node.provenance?.message} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
+        const savedLimit = !readOnly && item.source.kind === "text" ? outputLimitNoticeFacts(undefined, workDisplayMetadata(item)?.outputLimit) : undefined;
+        return <><ProjectedMessage model={model} readOnly={readOnly} markRowKey={`item:${item.key}`} node={node} provenance={node.provenance?.message} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
       }
       if (item.source.kind === "tool") {
         const ids = item.source.executionIds ?? (item.source.executionId ? [item.source.executionId] : []);
@@ -319,19 +323,19 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
         // A delegated agent's tool renders in the same step view as a shell, with its saved result as output (Studio #571).
         const delegated = ids.length ? undefined : delegatedToolStep(item);
         const delegatedDisplay = delegated ? capturedWorkElementDisplay(item, displayEntry?.work) : undefined;
-        return <div data-tool-call-id={source.callId} data-tool-detail-unavailable={source.detailUnavailable ? "true" : undefined}>{badge}{!ids.length ? delegated && delegatedDisplay ? (hidden(item) ? null : <StepView model={model} step={delegated} display={delegatedDisplay} openPolicy={item.classification!.openPolicy} />) : <div class="caption muted" data-execution-unavailable="">{workRow(item)}</div> : ids.map(id => {
+        return <div data-tool-call-id={source.callId} data-tool-detail-unavailable={source.detailUnavailable ? "true" : undefined}>{badge}{!ids.length ? delegated && delegatedDisplay ? (hidden(item) ? null : <StepView model={model} readOnly={readOnly} step={delegated} display={delegatedDisplay} openPolicy={item.classification!.openPolicy} />) : <div class="caption muted" data-execution-unavailable="">{workRow(item)}</div> : ids.map(id => {
           const step = steps.find(step => step.executionId === id);
           const display=capturedWorkExecutionDisplay(item, displayEntry?.work,id);
-          return <div key={id} data-execution-id={id}>{hidden(item) ? null : step && display ? <StepView model={model} step={step} display={display} openPolicy={item.classification!.openPolicy} /> : <div class="caption muted" data-execution-unresolved="">{workRow(item)}</div>}</div>;
+          return <div key={id} data-execution-id={id}>{hidden(item) ? null : step && display ? <StepView model={model} readOnly={readOnly} step={step} display={display} openPolicy={item.classification!.openPolicy} /> : <div class="caption muted" data-execution-unresolved="">{workRow(item)}</div>}</div>;
         })}</div>;
       }
-      if (item.source.kind === "ordinaryEmpty") { const savedLimit = outputLimitNoticeFacts(undefined, workDisplayMetadata(item)?.outputLimit); return savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : <div class="caption muted" data-empty-ordinary="">{t("work.textUnavailable")}</div>; }
+      if (item.source.kind === "ordinaryEmpty") { const savedLimit = outputLimitNoticeFacts(undefined, workDisplayMetadata(item)?.outputLimit); return savedLimit && !readOnly ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : <div class="caption muted" data-empty-ordinary="">{t("work.textUnavailable")}</div>; }
       if (item.source.kind === "reasoning" || item.source.kind === "reasoning_unavailable") return <div data-thinking-marker="">{workRow(item)}</div>;
       if (item.source.kind === "interruption") return workRow(item);
       if (item.source.kind === "record") return <div data-internal-records="">{workRow(item)}</div>;
-      if (item.source.kind === "unavailable" && sharedNode && (sharedNode.kind === "assistant_response" || sharedNode.kind === "user")) return <div data-items-unavailable-reason={item.source.reason}><BodyReadMessage model={model} node={sharedNode} displayText={displayText} /></div>;
+      if (item.source.kind === "unavailable" && sharedNode && (sharedNode.kind === "assistant_response" || sharedNode.kind === "user")) return <div data-items-unavailable-reason={item.source.reason}>{readOnly ? <DeferredHistoryNode model={model} row={sharedNode} /> : <BodyReadMessage model={model} node={sharedNode} displayText={displayText} />}</div>;
       if (item.source.kind === "unknown" || item.source.kind === "unavailable") {
-        const source=item.source,handle=model.handle.value;
+        const source=item.source,handle=readOnly ? undefined : model.handle.value;
         const record="domain" in source&&source.namespace==="handoff"?handle?.handoff.value.find(record=>record.key===source.recordId):undefined;
         return <><div data-item-unavailable="" data-items-unavailable-reason={source.kind==="unavailable"?source.reason:undefined}>{workRow(item)}</div>{record?<LiveRecordChrome model={model} record={record}/>:null}</>;
       }
@@ -617,19 +621,19 @@ const PhoneMessageActions = createContext(false);
 const OpenPhonePanelIfHidden = createContext<(() => void) | undefined>(undefined);
 const RequestShellStop = createContext<(target: { executionId: string; command: string }) => void>(() => {});
 
-export function StepView({ model, step, display, openPolicy = CANONICAL_CASES.toolCall.openPolicy }: { model: AppModel; step: Step; display: WorkElementDisplay; openPolicy?: CanonicalCase["openPolicy"] }) {
+export function StepView({ model, step, display, readOnly = false, openPolicy = CANONICAL_CASES.toolCall.openPolicy }: { model: AppModel; step: Step; display: WorkElementDisplay; readOnly?: boolean; openPolicy?: CanonicalCase["openPolicy"] }) {
   const openPhonePanelIfHidden = useContext(OpenPhonePanelIfHidden);
   const t = model.t.value;
   const [full, setFull] = useState<{ id: string; command?: string }>();
-  const choice = model.toolStepChoices.value.get(step.executionId);
-  const open = choice ?? (openPolicy !== "closed");
+  const choice = readOnly ? undefined : model.toolStepChoices.value.get(step.executionId);
+  const open = !readOnly && (choice ?? (openPolicy !== "closed"));
   useEffect(() => {
     // A delegated tool's output is its saved result, read on open by the output view.
     if (!open || step.savedResult || (display.detailPolicy!=="actual-safe-typed"&&display.detailPolicy!=="existing-shell-output")) return;
     return model.watchOutput(step.executionId);
   }, [model, open, step.executionId, step.savedResult, display.detailPolicy]);
   const readable = display.detailPolicy === "actual-safe-typed" || display.detailPolicy === "existing-shell-output";
-  const threadContext = model.handle.value?.context;
+  const threadContext = readOnly ? undefined : model.handle.value?.context;
   // A shell's full command comes from shell.get; a delegated call's from Core's display outline of its saved call.
   const needCommand = step.commandTruncated || !step.command;
   const settled = full?.id === step.executionId;
@@ -649,7 +653,7 @@ export function StepView({ model, step, display, openPolicy = CANONICAL_CASES.to
   // History links carry no exit code; the shell.list fact merged into the step does.
   const merged:WorkElementDisplay=display.state&&display.state.source==="wire"&&step.exitCode!==undefined&&step.status!==undefined?{...display,state:{...display.state,executionStatus:step.status,exitCode:step.exitCode}}:display;
   const formatted=formatWorkElementDisplay(merged);
-  const shell = model.shells.value.get(step.executionId);
+  const shell = readOnly ? undefined : model.shells.value.get(step.executionId);
   const shellDisplay = shell ? { ...formatted, iconRole: "work.terminal" as const } : formatted;
   const execution = (title: string) => ({ t, clock: open ? model.now : undefined, facts: {
     title, command: open || title === step.command ? undefined : step.command, icon: shellDisplay.iconRole, status: step.status ?? shellDisplay.executionStatus,
@@ -657,9 +661,9 @@ export function StepView({ model, step, display, openPolicy = CANONICAL_CASES.to
     time: step.durationMs !== undefined ? { kind: "duration" as const, ms: step.durationMs }
       : step.status === "running" && step.startedAt ? { kind: "elapsed" as const, start: step.startedAt } : undefined,
   } });
-  const hasDetail = display.detailPolicy === "actual-safe-typed" || display.detailPolicy === "existing-shell-output";
+  const hasDetail = !readOnly && readable;
   const elapsed = useStepDuration(model, step, open && hasDetail);
-  if(!hasDetail)return <HistoryWork execution={execution(shellDisplay.contentLabel)} display={shellDisplay} anchorKey={step.executionId} detailPolicy={display.detailPolicy}/>;
+  if(!hasDetail)return <HistoryWork execution={execution(shellDisplay.contentLabel)} display={shellDisplay} anchorKey={step.executionId} detailPolicy={readable ? "unavailable" : display.detailPolicy}/>;
   const command = fullCommand ?? step.command;
   // The full command fills its slot in place; the excerpt and its note show only once the read has failed.
   const commandPending = needCommand && readable && !!threadContext && !settled;
@@ -690,8 +694,8 @@ function allProseNode(node: HistoryItem): boolean {
   return node.items !== null && node.items !== undefined && node.items.length > 0 && node.items.every(item => item.kind === "text");
 }
 
-function useDisplayedBody(model: AppModel, nodeId: string, identity?: string) {
-  const bodies = model.longReader.value?.bodies;
+function useDisplayedBody(model: AppModel | undefined, nodeId: string, identity?: string) {
+  const bodies = model?.longReader.value?.bodies;
   useLayoutEffect(() => bodies?.pin(HistoryBodies.key(nodeId, identity)), [bodies, nodeId, identity]);
   return bodies?.get(nodeId, identity);
 }
@@ -767,16 +771,17 @@ function ReplyBody({ model, id }: { model: AppModel; id: string }) {
   </Disclosure>;
 }
 
-function ProjectedMessage({ model, markRowKey, node, row, authorizedText, wholeMessage, provenance, bodyPartial, bodyUnavailable, nodeAuthoritative }: { markRowKey: string; node: HistoryItem; provenance?: CaptionProvenance; model: AppModel; row: Extract<ConversationRow, {type:"message"}>; authorizedText: string; wholeMessage?: "inline" | "read"; bodyPartial?: boolean; bodyUnavailable?: boolean; nodeAuthoritative?: boolean }) {
+function ProjectedMessage({ model, readOnly = false, markRowKey, node, row, authorizedText, wholeMessage, provenance, bodyPartial, bodyUnavailable, nodeAuthoritative }: { readOnly?: boolean; markRowKey: string; node: HistoryItem; provenance?: CaptionProvenance; model: AppModel; row: Extract<ConversationRow, {type:"message"}>; authorizedText: string; wholeMessage?: "inline" | "read"; bodyPartial?: boolean; bodyUnavailable?: boolean; nodeAuthoritative?: boolean }) {
   const t = model.t.value;
   const at = useClockText(model.localDate, date => formatClock(row.at, false, date, model.lang.value), [row.at, model.lang.value]);
-  const threadId = model.handle.value?.threadId;
+  const threadId = readOnly ? undefined : model.handle.value?.threadId;
   const phone = useContext(PhoneMessageActions);
-  const found = model.rowMarks.value.get(markRowKey);
+  const found = readOnly ? undefined : model.rowMarks.value.get(markRowKey);
   const mark = found && threadId !== undefined ? <BranchMark href={formatRoute({ view: "branches", threadId, nodeId: found.nodeId })} label={found.branches === 1 ? t("branches.markOne") : t("branches.mark", { n: found.branches })} /> : null;
-  const senderDisplay = speakerDisplay(row.speaker, model);
+  const senderDisplay = readOnly ? renderSpeakerFacts(row.speaker, undefined, t) : speakerDisplay(row.speaker, model);
   const header = senderDisplay.header ? {...senderDisplay.header,role:t("convo.modelSender")} : senderDisplay.label;
-  const body = useDisplayedBody(model, row.id, row.itemIdentity);
+  const body = useDisplayedBody(readOnly ? undefined : model, row.id, row.itemIdentity);
+  if (readOnly) return <Message bot={row.speaker.kind === "shellboy"} who={header} at={at} text={authorizedText} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} />;
   const renderedText = body?.text ?? authorizedText;
   const hasCompleteRead = completeBody(body);
   const canCopy = wholeMessage !== undefined && (hasCompleteRead || body?.text === undefined && wholeMessage === "inline");

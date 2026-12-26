@@ -165,16 +165,13 @@
 .branch-pinned-actions p{margin:0}
 .branch-pinned-actions h3{margin:0;font:var(--type-heading)}
 .branch-split-name{display:inline-flex;align-items:center;gap:var(--space-4);min-width:0}
-.branch-pinned-actions code,.branch-msgs code{font:var(--type-code);font-size:var(--size-caption)}
+.branch-pinned-actions code{font:var(--type-code);font-size:var(--size-caption)}
 .branch-shared{display:flex;align-items:flex-start;gap:var(--space-8);margin:0;padding:var(--space-16);border:1px solid var(--line);border-radius:var(--radius-s);background:var(--inset);font:var(--type-label)}
 .branch-shared .i{flex:none;margin-block-start:var(--space-2);color:var(--muted)}
 .branch-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-12);align-items:start}
 .branch-side{display:flex;flex-direction:column;gap:var(--space-8);min-width:0;padding:var(--space-16);border:1px solid var(--line);border-block-start:var(--size-lane-line) solid var(--lane);border-radius:var(--radius);background:var(--panel)}
-.branch-side p{margin:0}
+.branch-side > p{margin:0}
 .branch-side-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);font:var(--type-heading);min-width:0}
-.branch-msgs .mono{white-space:nowrap}
-.branch-msgs{display:flex;flex-direction:column;gap:var(--space-8);margin:0;padding:0;list-style:none;font:var(--type-label)}
-.branch-msgs li{display:grid;grid-template-columns:var(--size-branch-message-index) minmax(0,1fr);gap:var(--space-8);align-items:baseline;overflow-wrap:anywhere}
 .branch-open{display:inline-flex;align-items:center;gap:var(--space-4);font:var(--type-label)}
 .branches-bar{display:none}
 @container app (max-width:1179px){

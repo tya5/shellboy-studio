@@ -117,7 +117,7 @@ export function branchesFamily(db: FakeOwnerDb, options: { running?: boolean } =
       if (typeof a.expect_node_id === "string" && path[at]?.node_id !== a.expect_node_id) return { ok: false, code: "cursor_expired", details: { revision, total: path.length } };
       const first = Math.max(0, at - Number(a.before ?? 20));
       const last = Math.min(path.length - 1, at + Number(a.after ?? 20));
-      return { ok: true, result: { thread_id: id, revision, total: path.length, items: path.slice(first, last + 1).map((n, k) => ({ ...n, execution_count: 0, selection: { ordinal: first + k } })) } };
+      return { ok: true, result: { thread_id: id, revision, total: path.length, items: path.slice(first, last + 1).map((n, k) => ({ ...n, ...(a.items === true && !("items" in n) && ["user", "assistant_response"].includes(n.kind) ? { items: [{ kind: "text", item_identity: `${n.node_id}-text`, text: n.excerpt, text_complete: true }] } : {}), execution_count: 0, selection: { ordinal: first + k } })) } };
     }
     if (call.command === "thread.rewind") {
       const id = String(a.thread_id);
