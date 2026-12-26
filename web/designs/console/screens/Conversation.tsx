@@ -1752,10 +1752,10 @@ function AcceptedSliceHistory({ model, scope, nodes, state, total, failure }: Ex
       userDecision: { cohortVersion: [], localRegion: { cohort: [], localRows: [], retire: [], tailRows: [] } } });
   }, [nodes, scope]);
   return <HistoryViewport>
-    {failure?.message ? <Notice tone="bad" actions={<Button variant="retry" onClick={failure.retry}>{t("convo.retryLoad")}</Button>}>{t("convo.loadError", { message: failure.message })}</Notice> : null}
+    {failure?.message ? <Notice tone="bad" actions={<Button variant="retry" onClick={failure.retry}>{t("action.retry")}</Button>}>{t("convo.loadError", { message: failure.message })}</Notice> : null}
     {plan ? <><HistoryTotal t={t} total={total} /><div class="vspace"><SavedConversationItems model={model} nodes={nodes} displayPlan={plan} reserveActionLane /></div></>
       : state === "empty" ? <EmptyHistory t={t} />
-      : state === "unavailable" || state === "sign_in_needed" ? <Notice tone="bad" title={t(state === "sign_in_needed" ? "owners.signIn" : "owners.unavailable")} actions={failure && <Button variant="retry" onClick={failure.retry}>{t("convo.retryLoad")}</Button>} />
+      : state === "unavailable" || state === "sign_in_needed" ? <Notice tone="bad" title={t(state === "sign_in_needed" ? "owners.signIn" : "owners.unavailable")} actions={failure && <Button variant="retry" onClick={failure.retry}>{t("action.retry")}</Button>} />
       : state === "pending" && !failure ? <ConversationHistoryView t={t} history={{ kind: "loading" }} /> : null}
   </HistoryViewport>;
 }

@@ -27,7 +27,7 @@ function Head({ model, title, sub, loading, readAt, retry }: { model: AppModel; 
   const description = time ? `${sub} ${t("analytics.asOf", { time })}` : sub;
   return <PageHeader title={title} description={description} actions={loading && !time
     ? <span class="muted caption" role="status">{t("common.loading")}</span>
-    : retry && <Button variant="retry" state={loading ? running(t("common.loadingRows")) : undefined} onClick={retry}>{t("convo.retryLoad")}</Button>} />;
+    : retry && <Button variant="retry" state={loading ? running(t("common.loadingRows")) : undefined} onClick={retry}>{t("action.retry")}</Button>} />;
 }
 
 /**
