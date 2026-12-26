@@ -14,7 +14,7 @@ import { OwnerBinding, type BoundThread, type OwnerAvailability, type OwnerConte
 import { EMPTY_WORK_BODIES, beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, projectCoreWork, retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type CoreWorkState, type WorkReceipt, type WorkScope } from "./store-work";
 export { coreWorkKey } from "./store-work";
 import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, commitSavedSettings, currentDetail, definitionsNeeded, initObservation, qualifyObservedSettings, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope, type ObservationState, type SavedThreadSettings } from "./store-thread-observation";
-import { INDEX_RETENTION_REFUSAL, applyCommittedRows as commitRows, listedMember, sameMembers, type ListedMember, rowDecidesMembership, sameRow, type CutExact, admitsChildTotals, settleChildTotals, admitsRow, admitsDisplayRow, exactFacts, nextListPage, observeCut, projectRows, rowShape, qualifiedRows, qualifiesBoundary, newerPlacement, removeOccurrence, settleDisplayedObservation, sortsBefore, sameListFilter, settleCut, startList, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type RowFence, type RowProof, type PagedState, type PendingMember, type ThreadListState, type IndexValue, type IndexPage, type PlacementReceipt } from "./store-index";
+import { INDEX_RETENTION_REFUSAL, applyCommittedRows as commitRows, listAdmits, listedMember, sameMembers, type ListedMember, rowDecidesMembership, sameRow, type CutExact, admitsChildTotals, settleChildTotals, admitsRow, admitsDisplayRow, exactFacts, nextListPage, observeCut, projectRows, rowShape, qualifiedRows, qualifiesBoundary, newerPlacement, removeOccurrence, settleDisplayedObservation, sortsBefore, sameListFilter, settleCut, startList, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type RowFence, type RowProof, type PagedState, type PendingMember, type ThreadListState, type IndexValue, type IndexPage, type PlacementReceipt } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
 export { MAX_WATCHED_THREADS, type OwnerView } from "./store-session";
@@ -122,15 +122,18 @@ function stableComputed<T>(compute: () => T, same: (a: T, b: T) => boolean): Rea
  * A membership projection that keeps the places it shows while a round of list reads runs (Studio issue 614):
  * `keep` puts the shown placement together with the live content. Outside a round it is the live value.
  */
-function heldPlaces<T>(compute: () => T, same: (a: T, b: T) => boolean, held: () => boolean, keep: (shown: T, next: T) => T): ReadonlySignal<T> {
+type HeldPlaces<T> = ReadonlySignal<T> & { reviseShown(revise: (shown: T) => T): void; shown(): T | undefined };
+
+function heldPlaces<T>(compute: () => T, same: (a: T, b: T) => boolean, held: () => boolean, keep: (shown: T, next: T) => T): HeldPlaces<T> {
   let last: { value: T } | undefined;
-  return computed(() => {
+  const projected = computed(() => {
     let next = compute();
     if (last && held()) next = keep(last.value, next);
     if (last && same(last.value, next)) return last.value;
     last = { value: next };
     return next;
   });
+  return Object.assign(projected, { shown: () => last?.value, reviseShown(revise: (shown: T) => T) { if (last) last.value = revise(last.value); } });
 }
 
 /** The shown members, with the awaiting count of the ones still listed: the count is content, not a place. */
@@ -587,9 +590,9 @@ export class ShellboyData {
    * The child pages as the sidebar places them: membership only (Studio issue 593). An entry keeps its object
    * while only row content changes; a row node reads its content with `listedRow`.
    */
-  readonly childMembership: ReadonlySignal<ReadonlyMap<string, ChildMembership>> = (() => {
+  private readonly shownChildPlaces = (() => {
     let last: ReadonlyMap<string, ChildMembership> = new Map();
-    return computed(() => {
+    const projected = computed(() => {
       const pages = this.childLists.value;
       const next = new Map<string, ChildMembership>();
       let same = pages.size === last.size;
@@ -605,7 +608,13 @@ export class ShellboyData {
       }
       return last = same ? last : next;
     });
+    return Object.assign(projected, { shown: (key: string) => last.get(key), reviseShown(key: string, ids: ReadonlySet<string>) {
+      const shown = last.get(key);
+      if (!shown || !shown.rows.some(row => ids.has(row.thread_id))) return;
+      last = new Map(last).set(key, { ...shown, rows: shown.rows.filter(row => !ids.has(row.thread_id)) });
+    } });
   })();
+  readonly childMembership: ReadonlySignal<ReadonlyMap<string, ChildMembership>> = this.shownChildPlaces;
   private readonly listPages: ListPages = this.makeListPages(this.listSig, filter => listArgs(filter, (this.treeList || filter.enrolledRoots === true) && !flatList(filter)));
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
   private readonly archivePages: ListPages = this.makeListPages(signal(emptyPaged()), filter => listArgs({ ...filter, archived: "only" }, this.treeList && !flatList(filter)));
@@ -637,6 +646,7 @@ export class ShellboyData {
   private readonly threadActionScopeSig = signal(new ThreadActionScope(false));
   readonly threadActionScope: ReadonlySignal<ThreadActionScope> = this.threadActionScopeSig;
   private exactReadSequence = 0;
+  private readonly pagePlacement = new WeakMap<object, PlacementReceipt>();
   private readonly bandDemand: Partial<Record<"archive" | "pinned", { filter: Readonly<ListFilter>; epoch: number; hint: number }>> = {};
   private readonly pendingCuts = new Set<{
     epoch: number; generation: number; members: Map<string, PendingMember>;
@@ -713,9 +723,9 @@ export class ShellboyData {
   readonly archivedList: ReadonlySignal<PagedState<ThreadSummary> & Pick<ThreadListState, "filter" | "complete">>;
   readonly archivedThreadIds: ReadonlySignal<readonly string[]>;
   /** The main list as the sidebar places it: membership and read state, unchanged by row content (Studio issue 593). */
-  readonly listMembership: ReadonlySignal<ListMembership>;
+  readonly listMembership: HeldPlaces<ListMembership>;
   /** The Archive band's membership, like `listMembership`. */
-  readonly archiveMembership: ReadonlySignal<ListMembership>;
+  readonly archiveMembership: HeldPlaces<ListMembership>;
   /** The Pinned band's membership, like `listMembership`. */
   readonly pinnedMembership: ReadonlySignal<readonly ListedMember[]>;
   private readonly listedRows: ReadonlySignal<ReadonlyMap<ListSource, ReadonlyMap<string, ThreadSummary>>>;
@@ -2489,10 +2499,11 @@ export class ShellboyData {
     }
     return batch(() => {
       const covered = new Set<ListPages>(), refused = new Set<ListPages>();
+      const moves = this.placementEdits();
       const pins = ids.map(id => this.retainedRows.pin(id));
       try {
         for (const target of this.indexEntries()) {
-          const outcome = this.editCut(target, rows, "image", placesKept);
+          const outcome = this.editCut(target, rows, "image", moves, placesKept);
           if (outcome === "refused") {
             this.refuseListCharge(target);
             refused.add(target);
@@ -2504,6 +2515,7 @@ export class ShellboyData {
           // counts as applied only when every list has taken it.
           for (const id of outcome.deferred) applied.delete(id);
         }
+        this.finishPlacementEdits(moves);
         this.admitThreadFacts([...facts].map(([id, row]) => [id, row, page.rows!.get(id)?.proof] as const), { generation, sequence: receipt.sequence });
         this.advanceSummaryJoins(facts, receipt);
         return { covered, refused, applied, totals, awaiting };
@@ -2522,7 +2534,7 @@ export class ShellboyData {
    * a list one row cannot decide. Rows read by ID leave a cut of another filter or owner to the read in flight,
    * which takes them by position when it is accepted.
    */
-  private editCut(target: ListPages, facts: ReadonlyMap<string, CutExact | undefined>, source: "image" | "read", placesKept = false): { deferred: string[] } | "reread" | "refused" | undefined {
+  private editCut(target: ListPages, facts: ReadonlyMap<string, CutExact | undefined>, source: "image" | "read", moves: ReturnType<ShellboyData["placementEdits"]>, placesKept = false): { deferred: string[] } | "reread" | "refused" | undefined {
     const filter = this.indexFilter(target.state, target.parent);
     if (!this.canUseSummaryImages() || !filter) return;
     const args = target.args(filter);
@@ -2543,7 +2555,20 @@ export class ShellboyData {
       const listed = new Map([...facts].filter(([id, fact]) => {
         if (roots && !cut.items.includes(id)) return false;
         const prior = scoped && this.occurrencePlacement(cut, id);
-        return !fact || !prior || newerPlacement(this.exactPlacement(fact.receipt, epoch), prior);
+        if (!fact || !scoped) return true;
+        const proof = this.exactPlacement(fact.receipt, epoch);
+        if (prior && !newerPlacement(proof, prior)) return false;
+        const current = cut.exactRows?.get(id)?.row ?? cut.leasedRows?.get(id);
+        if (current && !keepsPlace(current, fact.row)) {
+          // Retain the source until all admitted destinations have tried to take their charges.
+          if (!roots && !listAdmits(args, fact.row, target.parent?.threadId) && scoped === "exclude"
+            && !fact.row.archived_at && (source === "read" || cut.exactRows?.has(id))) {
+            moves.sources.push({ target, id, fact, scope: scoped });
+            return false;
+          }
+        }
+        if (!current && this.placementCompetitor(target, scoped, id, fact, proof)) return false;
+        return true;
       }));
       const next = commitRows(cut, args, target.parent?.threadId, listed, source === "read" || roots);
       if (next.kind === "reread") return;
@@ -2554,6 +2579,9 @@ export class ShellboyData {
         const hold = this.retainCutCharge(rowBytes(next.value.exactRows!.get(id)!.row));
         if (!hold) {
           for (const charge of edits.values()) charge?.close();
+          if (scoped) for (const added of next.held) if (!cut.items.includes(added)) {
+            moves.refused.add(`${scoped}:${added}`);
+          }
           answer = "refused";
           return;
         }
@@ -2596,10 +2624,11 @@ export class ShellboyData {
         this.observePending(cut, id, receipt, row);
       }
     }
+    const moves = this.placementEdits();
     for (const target of this.indexEntries()) {
       const { machine } = target;
       if (machine.state.mode.attachment !== "active") continue;
-      const outcome = this.editCut(target, new Map(facts.map(([id, row]) => [id, row && { receipt, row }])), "read");
+      const outcome = this.editCut(target, new Map(facts.map(([id, row]) => [id, row && { receipt, row }])), "read", moves);
       if (outcome === "refused") this.refuseListCharge(target);
       else if (outcome === "reread") this.rereadLists([target], new Set());
       if (outcome) continue;
@@ -2608,6 +2637,8 @@ export class ShellboyData {
         if (!prior?.items.includes(id) || (prior.ownerEpoch ?? 0) < this.indexOwnerEpoch) continue;
         const current = prior.exactRows?.get(id)?.row ?? prior.leasedRows?.get(id);
         if (row && sameRow(current, row)) continue;
+        // Exact rows do not decide a Core-admitted roots placement.
+        if (row && current && target.args(prior.filter ?? {}).roots && !keepsPlace(current, row)) continue;
         const old = cut?.keyed.get(id);
         const hold = row ? this.retainCutCharge(rowBytes(row), old instanceof ReadCharge ? old : undefined) : undefined;
         if (row && !hold) {
@@ -2619,6 +2650,7 @@ export class ShellboyData {
         machine.dispatch({ type: "revise", revise: value => settleDisplayedObservation(value, id, observation), edits: new Map([[id, hold]]) });
       }
     }
+    this.finishPlacementEdits(moves);
     this.publishChildLists();
   }
 
@@ -2656,11 +2688,40 @@ export class ShellboyData {
   private placementScope(target: ListPages, filter: ListFilter | undefined): "only" | "exclude" | undefined {
     if (!filter) return;
     const args = target.args(filter);
+    if (args.query || args.awaiting || args.tags?.length || args.cwd || args.state) return;
     if (target.parent || args.roots) return args.archived === "only" ? "only" : "exclude";
   }
 
+  private placementEdits() {
+    return { sources: [] as { target: ListPages; id: string; fact: CutExact; scope: "only" | "exclude" }[], refused: new Set<string>() };
+  }
+
+  private placementCompetitor(target: ListPages, scope: "only" | "exclude", id: string, fact: CutExact, proof: PlacementReceipt) {
+    return this.indexEntries().some(other => {
+      const cut = other.machine.state.cut?.value;
+      if (other === target || !cut?.items.includes(id) || this.placementScope(other, cut.filter) !== scope) return false;
+      const incumbent = this.occurrencePlacement(cut, id);
+      const current = cut.exactRows?.get(id)?.row ?? cut.leasedRows?.get(id);
+      return incumbent && current && (!keepsPlace(current, fact.row) || !other.parent) && !newerPlacement(proof, incumbent);
+    });
+  }
+
+  private finishPlacementEdits(moves: ReturnType<ShellboyData["placementEdits"]>): void {
+    for (const { target, id, fact, scope } of moves.sources) {
+      if (moves.refused.has(`${scope}:${id}`)) continue;
+      const proof = this.exactPlacement(fact.receipt, this.readQualificationEpoch);
+      if (this.placementCompetitor(target, scope, id, fact, proof)) continue;
+      const destination = this.indexEntries().find(other => {
+        const cut = other.machine.state.cut?.value;
+        return other !== target && other.parent?.threadId === fact.row.parent_thread_id && cut?.items.includes(id)
+          && this.placementScope(other, cut.filter) === scope && this.showsAcceptedPlace(other, cut, id);
+      });
+      this.removePlacedOccurrences(target, new Set([id]), destination ? new Set([id]) : new Set());
+    }
+  }
+
   private exactPlacement(exact: ExactReceipt, epoch: number): PlacementReceipt {
-    return { epoch: exact.fence?.epoch ?? epoch, hint: 0, sequence: exact.sequence, position: this.heldPosition(exact)?.at };
+    return { epoch: exact.placementEpoch ?? exact.fence?.epoch ?? epoch, sequence: exact.sequence, position: this.heldPosition(exact)?.at };
   }
 
   private occurrencePlacement(cut: IndexValue, id: string): PlacementReceipt | undefined {
@@ -2671,9 +2732,31 @@ export class ShellboyData {
     return !page || newerPlacement(positioned, page) ? positioned : page;
   }
 
-  private removePlacedOccurrences(target: ListPages, ids: ReadonlySet<string>): void {
+  private removeShownOccurrences(target: ListPages, ids: ReadonlySet<string>): void {
+    if (!this.placesHeld.peek()) return;
+    if (target.key) this.shownChildPlaces.reviseShown(target.key, ids);
+    else if (target === this.listPages || target === this.archivePages) {
+      const shown = target === this.listPages ? this.listMembership : this.archiveMembership;
+      const filter = target.machine.state.cut?.value.filter;
+      shown.reviseShown(view => !sameListFilter(filter, view.filter) || !view.members?.some(row => ids.has(row.thread_id))
+        ? view : { ...view, members: view.members.filter(row => !ids.has(row.thread_id)) });
+    }
+  }
+
+  private showsAcceptedPlace(target: ListPages, value: IndexValue, id: string): boolean {
+    if (!this.placesHeld.peek()) return true;
+    if (target.key) {
+      const shown = this.shownChildPlaces.shown(target.key);
+      return !shown?.loaded || shown.rows.some(row => row.thread_id === id);
+    }
+    const shown = (target === this.archivePages ? this.archiveMembership : this.listMembership).shown();
+    return !shown?.loaded || !sameListFilter(shown.filter, value.filter) || !!shown.members?.some(row => row.thread_id === id);
+  }
+
+  private removePlacedOccurrences(target: ListPages, ids: ReadonlySet<string>, shown: ReadonlySet<string>): void {
+    this.removeShownOccurrences(target, shown);
     target.machine.dispatch({ type: "revise", revise: cut => {
-      for (const id of ids) cut = removeOccurrence(cut, id);
+      for (const id of ids) cut = settleDisplayedObservation(cut, id, { kind: "absent" });
       return cut;
     }, edits: new Map([...ids].map(id => [id, undefined])) });
   }
@@ -2809,11 +2892,20 @@ export class ShellboyData {
       for (; roots || pins ? !reached : depth < limit; depth++) {
         if (cursor !== undefined) seen.add(cursor);
         const lease = new ReadLease(true);
-        const contribution: IndexPage = { rows: [], lease, placement: { epoch, hint, sequence: ++this.exactReadSequence } };
+        const contribution: IndexPage = { rows: [], lease };
         pages.push(contribution);
         const want = !roots ? undefined : toEnd ? PAGE_LIMIT : Math.min(PAGE_LIMIT, Math.max(1, end ? missing.size : PAGE_LIMIT - rows));
         const args = { ...target.args(filter), ...(want !== undefined && { limit: want }), ...(cursor ? { cursor } : {}) };
-        const read = { onSent, cancel, retain: { scope: LIST_READ_SCOPE, lease } };
+        let dispatched: PlacementReceipt | undefined;
+        const instance = this.connectedInstance();
+        const read = { onSent: () => {
+          dispatched = { epoch, sequence: ++this.exactReadSequence };
+          onSent();
+        }, onFreshValue: (value: unknown) => {
+          if (!dispatched || !value || typeof value !== "object") return;
+          const cursor = (value as Page<ThreadSummary>).change_cursor;
+          this.pagePlacement.set(value, { ...dispatched, position: instance && cursor ? activePosition(cursor, instance) : undefined });
+        }, cancel, retain: { scope: LIST_READ_SCOPE, lease } };
         const send = (): Promise<Outcome<Page<ThreadSummary>>> => target.parent ? this.operations.childList(target.parent, args, read) : this.operations.threadList(args, read);
         const out = await (enrolledTree ? this.treeAdmission.read(priority, cancel, send) : send());
         if (!out) return { kind: "cancelled" };
@@ -2825,8 +2917,7 @@ export class ShellboyData {
         if (page.kind !== "page") return page.kind === "refused" ? { kind: "failed", error: page.error } : { kind: "cancelled" };
         cursor = page.cursor;
         contribution.rows = page.rows;
-        const instance = this.connectedInstance();
-        if (instance && out.ok && out.value.change_cursor) contribution.placement!.position = activePosition(out.value.change_cursor, instance);
+        if (out.ok) contribution.placement = this.pagePlacement.get(out.value);
         this.collectIndexPage(observation.cut, page.rows);
         rows += page.rows.length;
         for (const row of page.rows) missing.delete(row.thread_id);
@@ -2836,8 +2927,28 @@ export class ShellboyData {
       const qualified = !observation.cut.disqualified && qualifiedRows(observation.cut.members);
       if (!qualified) return { kind: "failed", error: INDEX_RETENTION_REFUSAL };
       const latest = target.machine.state.cut;
+      const scoped = this.placementScope(target, filter) !== undefined;
+      if (scoped) for (const [id, fact] of qualified.exactRows) {
+        const prefix = append ? latest?.value : undefined;
+        const raw = qualified.rows.get(id);
+        const page = pages.find(page => page.rows.some(row => row.thread_id === id));
+        const proof = this.exactPlacement(fact.receipt, epoch);
+        if (prefix?.items.includes(id)) {
+          const incumbent = this.occurrencePlacement(prefix, id);
+          const row = prefix.exactRows?.get(id)?.row ?? prefix.leasedRows?.get(id);
+          if (!keepsPlace(row, fact.row) || (incumbent && !newerPlacement(proof, incumbent))) qualified.exactRows.delete(id);
+        } else if (!keepsPlace(raw, fact.row)) {
+          // An exact row's words cannot move the page's membership to the wrong branch.
+          qualified.exactRows.delete(id);
+          // A root can still be Core-admitted after its recorded parent changes (for example, an orphan).
+          const child = fact.row.parent_thread_id;
+          const admittedChild = child && this.childPages.get(childPageKey(child, fact.row.archived_at ? "only" : "exclude"));
+          if (page?.placement && newerPlacement(proof, page.placement)
+            && (target.parent || admittedChild && admittedChild.machine.state.cut?.value.items.includes(id))) qualified.rows.delete(id);
+        }
+      }
       const incoming = this.qualifiedPages(pages, qualified.rows);
-      const cut = settleCut(latest?.value ?? previous, receipt, incoming, append ? "append" : "replace", cursor, qualified.exactRows);
+      const cut = settleCut(latest?.value ?? previous, receipt, incoming, append ? "append" : "replace", cursor, qualified.exactRows, scoped);
       const placed = this.settlePlacement(target, cut.state, incoming);
       for (const id of qualified.rows.keys()) if (!placed.value.items.includes(id)) {
         qualified.rows.delete(id);
@@ -2850,7 +2961,10 @@ export class ShellboyData {
         cursor, complete: cursor === undefined,
         ...acceptance,
         afterPublish: () => {
-          for (const [other, ids] of placed.edits) this.removePlacedOccurrences(other, ids);
+          for (const [other, ids] of placed.edits) {
+            const shown = new Set([...ids].filter(id => this.showsAcceptedPlace(target, placed.value, id)));
+            this.removePlacedOccurrences(other, ids, shown);
+          }
           acceptance.afterPublish();
         },
         afterNotify: () => {
@@ -2902,10 +3016,10 @@ export class ShellboyData {
     });
     if (!keys.length) return true;
     ids = keys;
-    const exact: ExactReceipt = { generation, sequence: ++this.exactReadSequence };
+    const exact: ExactReceipt = { generation, sequence: 0, placementEpoch: epoch };
     for (const id of keys) this.exactReads.set(id, flight);
     let out;
-    try { out = await this.operations.threadList({ thread_ids: keys }); }
+    try { out = await this.operations.threadList({ thread_ids: keys }, { onSent: () => { exact.sequence = ++this.exactReadSequence; } }); }
     finally { for (const id of keys) if (this.exactReads.get(id) === flight) this.exactReads.delete(id); }
     if (!out.ok || epoch !== this.readQualificationEpoch || exact.generation !== this.listFactGeneration) return false;
     let proof: RowProof = { generation, sequence: exact.sequence };

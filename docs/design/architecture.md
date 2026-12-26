@@ -345,6 +345,19 @@ Views below are data-layer view models; their layout belongs to presentation.
      page that names any key asks for everything still owed and still demanded. When
      nothing is owed, a commit costs no read.
 
+  Within one unfiltered tree band and archive scope (#662), a Thread occupies at
+  most one accepted place. A newly accepted page can replace an occurrence on
+  older evidence, not change its words or the source cut's cursor, count or retry
+  state. Compare Core positions when both answers have them; otherwise compare
+  the owner's dispatch order. Equal evidence keeps the incumbent. A cached page
+  keeps the dispatch stamp it originally carried, and an append does not renew
+  the prefix. Exact rows and images use the cut's existing membership predicate;
+  an admitted destination takes its retention charge before the source is removed.
+  If the destination is not covered, no row is inserted; only a Core roots reply
+  proves a new root. When a transfer becomes visible during a list round, the
+  source's held occurrence is removed in that same publication. Pins and filtered
+  occurrences are independent.
+
   Each admitted row goes to every accepted list by the fields its request decides:
 
   | Request field | Row field | Applied |

@@ -82,7 +82,7 @@ export function sameMembers(a: readonly ListedMember[] | undefined, b: readonly 
 }
 
 export type IndexPage = { rows: readonly ThreadSummary[]; lease: DisplayLease; placement?: PlacementReceipt };
-export type PlacementReceipt = { epoch: number; hint: number; sequence: number; position?: number };
+export type PlacementReceipt = { epoch: number; sequence: number; position?: number };
 
 export interface IndexValue {
   pages?: readonly IndexPage[];
@@ -148,12 +148,12 @@ function pageRows(pages: readonly IndexPage[]) {
 }
 
 export function settleCut(previous: IndexValue, receipt: CutReceipt, incoming: readonly IndexPage[],
-  mode: "append" | "replace", cursor: string | undefined, exact = new Map<string, CutExact>()) {
+  mode: "append" | "replace", cursor: string | undefined, exact = new Map<string, CutExact>(), preservePrefix = false) {
   const fresh = pageRows(incoming);
   const pages = mode === "append" ? [...previous.pages ?? [], ...incoming] : incoming;
   const rows = pageRows(pages);
   const exactRows = new Map(mode === "replace" ? [] : previous.exactRows);
-  for (const id of exactRows.keys()) if (!rows.leasedRows.has(id) || fresh.leasedRows.has(id)) exactRows.delete(id);
+  for (const id of exactRows.keys()) if (!rows.leasedRows.has(id) || (!preservePrefix && fresh.leasedRows.has(id))) exactRows.delete(id);
   for (const [id, fact] of exact) exactRows.set(id, fact);
   const shape = rows.shape.map(row => exactRows.get(row.thread_id)?.shape ?? row);
   const boundary = cursor === undefined ? undefined : receipt;
@@ -213,7 +213,7 @@ export function qualifiedRows(members: PendingCut) {
 
 export type RowFence = { instance: string; seq: number };
 type RowOrder = { generation: number; sequence: number };
-export type ExactReceipt = RowOrder & { fence?: { epoch: number; cursor: string } };
+export type ExactReceipt = RowOrder & { placementEpoch?: number; fence?: { epoch: number; cursor: string } };
 export type RowProof = RowOrder & { fence?: RowFence };
 export function admitsRow(generation: number, prior: RowOrder | undefined, next: RowOrder | undefined): boolean {
   return prior?.generation !== generation || (next !== undefined && prior.sequence <= next.sequence);
