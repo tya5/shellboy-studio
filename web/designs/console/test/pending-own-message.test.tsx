@@ -631,7 +631,8 @@ it('a blocked Send says the state of its Thread\'s open send; the bound has its 
   await discard();
   open=await dispatch('Continue');
   f.t.ownerError(open.call.id,'temporary_failure','Core refused it');expect(await open.sent).toBe(false);
-  await says(t('composer.failed',{message:'Core refused it'}));
+  await says(t('composer.pending.failed'));
+  expect(host.querySelector('[data-send-state="refused"] .notice-text')?.textContent).toBe('Core refused it');
   expect(host.querySelector(`[data-send-state="refused"]`)?.textContent).toContain(t('composer.pending.failed'));
   await discard();
   for(let i=0;i<OWN_SEND_CAPACITY;i++){
@@ -993,7 +994,7 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
   let promise!: Promise<boolean>;
   await act(async () => { promise = f.model.send(id); await flush(6); });
   const provisional = pendingRow(id);
-  expect(provisional?.textContent).toContain('送信待ち');
+  expect(provisional?.textContent).toContain(f.model.t.peek()('composer.pending.sending'));
   const call = f.t.calls('message.send').at(-1)!;
   operationIds.set(id,sentId(call)!);
   await act(async () => {
