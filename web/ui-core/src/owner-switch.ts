@@ -184,7 +184,8 @@ function answerState(path: string, reply: unknown, endpoint: string): EnrolledSt
   }
   if (answer.state === "ready") return undefined;
   if (answer.state === "sign_in_needed") return "sign_in_needed";
-  // The local bridge can say both without asking the enrolled Studio.
-  if (answer.state === "read_only" || answer.state === "grant_changed") return "unchanged";
+  // The local bridge can return these without contacting the enrolled Studio.
+  if (answer.state === "read_only" || answer.state === "grant_changed"
+    || (path === "answer" && answer.state === "not_applied")) return "unchanged";
   return "unavailable";
 }

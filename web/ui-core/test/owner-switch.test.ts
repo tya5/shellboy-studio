@@ -301,6 +301,8 @@ test.each([
   ["changes", { owner: "https://other.example", state: "ready", page: {} }, "unchanged"],
   ["answer", { owner: ENDPOINT, state: "unavailable" }, "unavailable"],
   ["answer", { owner: ENDPOINT, state: "not_answered" }, "unavailable"],
+  ["answer", { owner: ENDPOINT, state: "not_applied" }, "unchanged"],
+  ["answer", { owner: ENDPOINT, state: "ready", result: "not_applied" }, undefined],
   ["history", undefined, "unchanged"],
   ["answer", { owner: ENDPOINT, state: "read_only" }, "unchanged"],
   ["answer", { owner: ENDPOINT, state: "grant_changed" }, "unchanged"],
