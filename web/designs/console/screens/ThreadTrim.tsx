@@ -78,7 +78,8 @@ export function ThreadTrimSheet({ thread, t, locale, state, ask, exportView, con
       {shown ? <SheetParts t={t} language={locale ?? "en"} title={t("sheet.title.trim")}
         options={trimOptions(t, shown, exportControl, state.kind === "confirming", onExport, extracting, onExtractToggle)} /> : null}
     </WorkSheetRetiringRegion>
-    {state.kind === "ready" ? extraction : null}
+    {/* The extraction retires with the preview it would use: owned focus goes to Cancel before it is dropped. */}
+    <WorkSheetRetiringRegion visible={state.kind === "ready" && state.preview.sourceIds.length > 0}>{extraction}</WorkSheetRetiringRegion>
     {state.kind === "ready" && state.preview.spillRetrievalLost ? <Notice tone="bad">{<CountPhrase locale={locale} pattern={t("thread.trimSpill")} facts={{ n: countFact(state.preview.spills) }} />}</Notice> : null}
     {state.kind === "queued" ? <Notice>{t("thread.trimQueued")}</Notice> : null}
     {state.kind === "stale" ? <p role="status">{t("thread.trimStale")}</p> : null}
