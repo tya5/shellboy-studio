@@ -1245,7 +1245,7 @@ it.each(["returned", "replaced", "moved"] as const)("keeps the Analytics cut unt
     t.drop();
     expect(daily.state.peek()).toMatchObject({ groups: kept, unconfirmed: true, canContinue: false, error: undefined });
     t.open();
-    const owner = event === "returned" ? connected : { ...connected, state: "connected" as const, info: { ...connected.info, instance_id: "i2" } };
+    const owner = event === "returned" ? connected : { state: "connected" as const, info: { protocol_version: 5, capabilities: [], instance_id: "i2" } };
     t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: event === "moved" ? "/temp/owner-b" : "/temp/owner-a", owner });
     await flush();
     expect(calls()).toHaveLength(before + 1);
