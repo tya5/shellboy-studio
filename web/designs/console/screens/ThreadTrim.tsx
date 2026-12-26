@@ -55,10 +55,10 @@ export function ThreadTrimSheet({ t, locale, state, ask, exportView, confirmatio
   const description = useId();
   const { kind: exportResult, available: exportAvailable } = exportView;
   const askBusy = ask?.kind === "sending" || ask?.kind === "awaiting";
-  // Closing always closes; it says Cancel only while it stops the work (nothing sent yet, or an export), Close once a sent Trim or Ask runs (Studio 635).
-  const sentRunning = (state.kind === "confirming" && state.sent) || ask?.kind === "awaiting" || (ask?.kind === "sending" && ask.sent);
+  // Closing is the heading icon and always closes. Cancel keeps its word: `running` while a sent Trim runs, ready where it
+  // still stops the work (nothing sent yet, an export, an Ask) (Studio 640).
   return <WorkSheet open committedReturn role="alertdialog" title={t("thread.trim")} dismissOnOutside={false} describedBy={description}
-    close={{ label: t(sentRunning ? "common.close" : "thread.deleteCancel"), placement: "compact-footer", focus: "initial" }}
+    close={{ label: t("common.close"), placement: "compact-footer", focus: "initial", cancel: { label: t("thread.deleteCancel"), state: state.kind === "confirming" && state.sent ? running(t(ACTION_PENDING)) : undefined } }}
     onClose={onClose} getReturnFocusTarget={getReturnFocusTarget}
     confirmation={{ label: t("thread.trimConfirm"), visible: confirmation.kind === "confirming" || (!extracting && confirmation.kind !== "hidden"),
       state: confirmation.kind === "confirming" || confirmation.kind === "exportPending" ? running(t(ACTION_PENDING)) : undefined,

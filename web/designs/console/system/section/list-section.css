@@ -56,3 +56,7 @@
 .section-storage-facts > [data-stable-value="size"]{text-align:end;font-variant-numeric:tabular-nums}
 
 [data-section-body] > [role="alert"]:has([data-section-slot="status"]) + [data-row-family]{margin-block-start:var(--space-8)}
+/* Facts in a sheet (WorkSheet `SheetParts`, Studio 640): rows divided by a line; a fact's name takes the free width and wraps,
+   and its value keeps its place at the end (a long Thread name beside its short ID at 390). */
+[data-sheet-part="facts"] .section-value-row + .section-value-row{border-block-start:1px solid var(--line)}
+[data-sheet-part="facts"] .section-value-row[data-row-family="property"] > dt{flex:1 1 0}

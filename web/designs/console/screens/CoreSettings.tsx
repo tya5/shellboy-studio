@@ -169,7 +169,7 @@ export function CoreSettingsView({ view, heading, exitOpener, opener, returnExit
       }} />
       {!error && work.partial && showWorkStatus && <p role="status">{t("core.partial")}</p>}
     </> : null}
-    {desktop && quit && confirmExit ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("launcher.exit")} close={{ label: t("core.cancel"), placement: "footer", focus: "initial" }} onClose={() => onIntent({ type: "cancelExit" })} getReturnFocusTarget={returnExitFocus} footerActions={<Button variant="warn" {...quitControl} onClick={() => onIntent({ type: "exit" })}>{t("launcher.exit")}</Button>}>
+    {desktop && quit && confirmExit ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("launcher.exit")} close={{ label: t("common.close"), placement: "footer", focus: "initial", cancel: { label: t("core.cancel") } }} onClose={() => onIntent({ type: "cancelExit" })} getReturnFocusTarget={returnExitFocus} footerActions={<Button variant="warn" {...quitControl} onClick={() => onIntent({ type: "exit" })}>{t("launcher.exit")}</Button>}>
       <p>{t("launcher.exitScope")}</p>
     </WorkSheet> : null}
     {restartStamp ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("launcher.restart")} close={{ label: t("core.cancel"), focus: "initial" }} onClose={() => onIntent({ type: "cancelRestart" })} committedReturn getReturnFocusTarget={returnRestartFocus}>

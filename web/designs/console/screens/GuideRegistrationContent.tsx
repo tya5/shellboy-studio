@@ -44,7 +44,7 @@ export function GuideSourcesView({ view, add, browseButton, returnFocus, picker,
       {sectionError && <Notice tone="bad">{"changed" in sectionError ? words(sectionError) : t("action.failed", { action: t(sectionError.action === "add" ? "guide.addSource" : "guide.removeSource"), message: words(sectionError) })}</Notice>}
     </div>
     {editor && <WorkSheet open title={t(editor.kind === "add" ? "guide.addSource" : "guide.removeSource")}
-      close={{ placement: "footer", label: t(pending ? "common.close" : "threadSettings.cancel") }} onClose={() => onIntent({ type: "close" })} role={editor.kind === "remove" ? "alertdialog" : "dialog"}
+      close={{ placement: "footer", label: t("common.close"), cancel: { label: t("threadSettings.cancel"), state: pending ? running(t(ACTION_PENDING)) : undefined } }} onClose={() => onIntent({ type: "close" })} role={editor.kind === "remove" ? "alertdialog" : "dialog"}
       getReturnFocusTarget={returnFocus} committedReturn
       footerActions={<Button variant={editor.kind === "remove" ? "stop-confirm" : "primary"}
         state={pending ? running(t(ACTION_PENDING)) : !guideCanSave(state) ? UNAVAILABLE : undefined} onClick={() => onIntent({ type: "save" })}>{t(editor.kind === "add" ? "threadSettings.save" : "guide.removeSource")}</Button>}>

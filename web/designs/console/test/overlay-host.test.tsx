@@ -64,7 +64,7 @@ it("advances Picker in place without remounting the modal", async () => {
   let commits = 0;
   function Fixture() {
     const [preview, setPreview] = useState(false);
-    return <OverlayHost><Picker title="Choose parent" cancelLabel="Cancel" chooseLabel="Choose"
+    return <OverlayHost><Picker title="Choose parent" closeLabel="Close" cancel={{ label: "Cancel" }} chooseLabel="Choose"
       onChoose={() => setPreview(true)} onClose={() => {}} returnFocus={() => null} results={<button>Candidate</button>} choice="Candidate"
       preview={preview ? { body: <p>Under Candidate</p>, actions: <button onClick={() => commits++}>Move</button> } : undefined} /></OverlayHost>;
   }
