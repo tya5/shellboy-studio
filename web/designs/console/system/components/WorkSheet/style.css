@@ -61,3 +61,5 @@
 .work-sheet-body:empty + .work-sheet-outcome{margin-block-start:calc(var(--focus-stroke) + var(--focus-offset))}
 /* Sentences break at phrase boundaries, as the rows' names do. 元に戻せません never breaks inside: auto-phrase alone would break it after 元に, so its words hold a word joiner (U+2060). */
 .sheet-effect{word-break:auto-phrase}
+/* A Retry in the body stands at the start under the sentence it answers, as a Notice Retry follows its message. */
+.work-sheet-body > .btn-retry{align-self:flex-start}
