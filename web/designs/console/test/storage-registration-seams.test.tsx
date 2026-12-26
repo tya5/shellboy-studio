@@ -39,7 +39,7 @@ it.each([
   let completeDelete: ((reply: CallReply) => void) | undefined;
   const studioStorage = vi.fn<BridgeActions["studioStorage"]>(request =>
     request.action === "delete" ? new Promise(resolve => { completeDelete = resolve; }) : Promise.resolve(accepted));
-  const { host, close } = mount(<StudioStorage model={{ t: signal(t), data: screenData({ connection: signal<ConnectionState>("open"), rescue, bridge: { studioStorage } }) }} />);
+  const { host, close } = mount(<StudioStorage model={{ t: signal(t), lang: signal("en" as const), data: screenData({ connection: signal<ConnectionState>("open"), rescue, bridge: { studioStorage } }) }} />);
   try {
     const opener = findButton(host, t("studioStorage.rescue"));
     const heading = [...host.querySelectorAll("h2,h3")].find(node => node.textContent === t("studioStorage.title"))!;
@@ -66,7 +66,7 @@ it.each<{ outcome: string; reply: CallReply }>([
   let completeRescue!: (reply: CallReply) => void;
   const studioStorage = vi.fn<BridgeActions["studioStorage"]>(request =>
     request.action === "delete" && request.group === "rescue" ? new Promise(resolve => { completeRescue = resolve; }) : Promise.resolve(accepted));
-  const { host, close } = mount(<StudioStorage model={{ t: signal(t), data: screenData({ connection: signal<ConnectionState>("open"), rescue, bridge: { studioStorage } }) }} />);
+  const { host, close } = mount(<StudioStorage model={{ t: signal(t), lang: signal("en" as const), data: screenData({ connection: signal<ConnectionState>("open"), rescue, bridge: { studioStorage } }) }} />);
   try {
     const opener = findButton(host, t("studioStorage.rescue"));
     click(opener);

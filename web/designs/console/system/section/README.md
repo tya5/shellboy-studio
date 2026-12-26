@@ -27,7 +27,7 @@ Heading counts always use a reserved `CountValue` lane: the count is the heading
 
 Use `valuePlacement: "secondary"` when a list row owns a secondary status slot. In narrow lists align status beside the secondary fact, not on an unrelated third line. When there is both a command and a timestamp, place the command first and align the timestamp with status below it. Let the timestamp wrap rather than clip. An absent timestamp does not take a slot. Preserve the full status caption as a tooltip, and keep the shared control column unchanged. In a narrow list a status value takes the width of its own text, not the stable status track, and a non-stacked row's title keeps one truncating line (#568); the ListRow README owns the rule.
 
-Storage line-two totals and both continuation labels use the shared count renderer inside the existing translated phrase. Supply an `ExactCountFact` for a known continuation amount and use `"unknown"` for a cursor-only continuation. For a capped list, Section still derives the hidden amount from known rows and any exact total, never from a lower bound.
+Storage count facts and both continuation labels use the shared count renderer inside the existing translated phrase. Supply an `ExactCountFact` for a known continuation amount and use `"unknown"` for a cursor-only continuation. For a capped list, Section still derives the hidden amount from known rows and any exact total, never from a lower bound.
 
 Storage uses a typed size/disclosure row: title, the actual unbroken size (or Not reported), and one reserved disclosure lane. A non-opening row can show a count or reason separately. The Breakdown rows use indents to show nesting and can key the shared composition bar. Do not use this anatomy for ordinary navigation or action rows.
 
@@ -38,3 +38,5 @@ A Section draws no shared wait line. The owner of a form or list whose action ru
 Work pending-input rows (#512) publish `pendingInput.holder` as an accepted shell or Run fact, not as line-two party metadata. Section puts the holder below the title, before ordinary secondary facts, and uses a compact disclosure lane rather than the fixed status-value column. A shell may supply its accepted label; a Run uses its row's label when present, otherwise the existing localized Run label. Do not infer a holder from another running row. Other Work rows keep their existing anatomy.
 
 Use unmarked navigation rows for Related pages: they lead to another page and carry neither a value nor a trailing action. Do not mix them into Storage size cards.
+
+A `completeFacts` card contains a fixed inventory of facts, not a paged list. It renders all rows at once and accepts neither a continuation nor a list count. Do not use it to bypass paging on ordinary lists.

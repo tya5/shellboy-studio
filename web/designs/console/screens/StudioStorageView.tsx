@@ -10,12 +10,12 @@ import { countFact } from "../system/components/StableValue";
 import { SheetParts, WorkSheet } from "../system/components/WorkSheet";
 import { ACTION_PENDING, running, UNAVAILABLE } from "../system/connection-status";
 export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
-  view: { state: StudioStorageState; totals?: StudioStorageTotals | null; t: Translate; language?: string };
+  view: { state: StudioStorageState; totals?: StudioStorageTotals | null; t: Translate; language: string };
   heading?: Ref<HTMLHeadingElement>;
   returnFocus(group: DeletableGroup): HTMLElement | null;
   onIntent(intent: StudioStorageIntent, opener?: HTMLButtonElement): void;
 }) {
-  const { state, totals, t, language = "en" } = view;
+  const { state, totals, t, language } = view;
   const { feedback, selection, failure } = state;
   // Only this sheet's own delete runs in it; a delete sent from an earlier sheet holds its button (Studio 635).
   const pending = !!selection && state.deletion?.selection === selection;
@@ -35,7 +35,7 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
   });
   return <>
   {feedback && <Notice tone="bad" title={feedback.title && t(feedback.title)} actions={<Button variant="retry" onClick={() => onIntent({ type: "list" })}>{t("studioStorage.retry")}</Button>}>{feedback.reason}</Notice>}
-  <Section t={t} subject="studio-storage" spec={{ title: t("studioStorage.title"), headingRef: heading, state: "ready", rows }} />
+  <Section t={t} subject="studio-storage" spec={{ completeFacts: true, title: t("studioStorage.title"), headingRef: heading, state: "ready", rows }} />
   {selection && <WorkSheet t={t} open committedReturn role="alertdialog" dismissOnOutside={false}
     title={t(`studioStorage.${selection.group}`)}
     close={{ placement: "compact-footer", focus: { transition: failure ? "failure" : "confirm" }, cancel: { label: t("core.cancel"), state: pending ? running(t(ACTION_PENDING)) : undefined } }}

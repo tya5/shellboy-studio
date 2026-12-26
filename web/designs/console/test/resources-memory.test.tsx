@@ -13,7 +13,7 @@ import { act } from "preact/test-utils";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { settle } from "../../../data/test/harness";
 
-import { startStorageConsult, storageConsultDraft, StorageIndexReviewView, StorageCollectionReviewView } from "../screens/StorageActions";
+import { startStorageConsult, storageConsultDraft, StorageIndexReviewView, StorageCollectionReviewView, storageRowStatus } from "../screens/StorageActions";
 import { indexPreview, StorageReviewSession, type Attempt } from "../screens/storage-review-state";
 import { readIndex, readStorage } from "../../../ui-core/src/resources";
 import { qualifiedResource, type ReadState } from "../../../ui-core/src/insights";
@@ -274,6 +274,10 @@ it.each([
   const receipt = await collect;
   await act(async () => { t.ok(receipt.id, category === "raw" ? { raw_bytes_collected: 1024, nodes_tombstoned: 3, deferred: false }
    : { managed_deleted_count: 2, managed_failure_count: 0, managed_failures: [], deferred: false, managed_details_truncated: false }); });
+  act(() => host.querySelector<HTMLButtonElement>("dialog[open] [data-sheet-head] button")!.click());
+  const state = host.querySelector(`[data-panel-row-id=${category === "raw" ? "raw-reclaim" : "files"}] .panel-storage-fact`);
+  expect(state?.textContent).toBe(category === "raw" ? model.t.value("storage.sheet.rawCollected", { amount: "1 KiB" })
+   : model.t.value("storage.sheet.managedCollected", { count: 2 }));
   expect(t.calls("storage.collect")).toHaveLength(1);
  } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
 });
@@ -339,13 +343,12 @@ it("retires Raw confirmation on send, keeps the attempt across a re-read and the
  const host = document.body.appendChild(document.createElement("div"));
  const opener = document.body.appendChild(document.createElement("button"));
  let opening: { opener: HTMLButtonElement; close(): void } | undefined;
- const status = vi.fn();
  const owner = {}, session = new StorageReviewSession(), t = translator("en");
  const attempts: Attempt[] = [];
  const port = { owner, session, t, available: true, qualifies: (read: ReadState<unknown>) => qualifiedResource(read) !== undefined, send: (attempt: Attempt) => { attempts.push(attempt); } };
  const initial = published(readStorage({ reclaimable_bytes: 2048, reclaimable_is_lower_bound: true }));
  const next = published(readStorage({ reclaimable_bytes: 1024 }));
- const show = (publication = initial) => act(() => render(<OverlayHost><StorageCollectionReviewView category="raw" opening={opening} status={status} port={port} publication={publication} /></OverlayHost>, host));
+ const show = (publication = initial) => act(() => render(<OverlayHost><StorageCollectionReviewView locale="en" category="raw" opening={opening} port={port} publication={publication} /></OverlayHost>, host));
  try {
   show();
   opening = { opener, close: () => {} };
@@ -363,9 +366,11 @@ it("retires Raw confirmation on send, keeps the attempt across a re-read and the
   expect(host.textContent).toContain(t("storage.sheet.items") + "3");
   expect(host.textContent).toContain(t("storage.reclaimDeferred"));
   opening = undefined; show(next);
-  expect(status).toHaveBeenLastCalledWith(t("storage.cleanupCollected", { amount: "1 KiB" }));
+  expect(storageRowStatus(port)).toBe(t("storage.sheet.rawCollected", { amount: "1 KiB" }));
   opening = { opener, close: () => {} }; show(next);
   expect(named(host, t("storage.sheet.collect"))?.disabled).toBe(false);
+  expect(host.querySelector("[data-sheet-outcome]")).toBeNull();
+  expect(host.textContent).toContain(t("storage.sheet.rawEffect"));
 
   expect(attempts).toHaveLength(1);
  } finally { act(() => render(null, host)); host.remove(); opener.remove(); }
@@ -375,7 +380,6 @@ it("rejects an invalidated but retained Index cut at the removal entry", () => {
  const host = document.body.appendChild(document.createElement("div"));
  const opener = document.body.appendChild(document.createElement("button"));
  let opening: { opener: HTMLButtonElement; close(): void } | undefined;
- const status = vi.fn();
  const owner = {}, session = new StorageReviewSession(), t = translator("en");
  const sent: Attempt[] = [];
  const first = published(readIndex({ spaces: [{ space_id: "older", retained_remove_with: "index remove older" }] }));
@@ -384,7 +388,7 @@ it("rejects an invalidated but retained Index cut at the removal entry", () => {
  let current = first;
  const port = { owner, session, t, available: true, qualifies: (read: ReadState<unknown>) => current === read && qualifiedResource(read) !== undefined,
   send: (attempt: Attempt) => { sent.push(attempt); } };
- const show = () => act(() => render(<OverlayHost><StorageIndexReviewView opening={opening} status={status} port={port} catalogue={current}  /></OverlayHost>, host));
+ const show = () => act(() => render(<OverlayHost><StorageIndexReviewView locale="en" opening={opening} port={port} catalogue={current}  /></OverlayHost>, host));
  const choose = (space: string) => act(() => named(host, t("storage.sheet.remove", { name: space }))!.click());
  const allowRemoval = (space: string) => {
   choose(space);
@@ -417,13 +421,12 @@ it("retires stale Index confirmation with focus return and localizes shrink and 
  const host = document.body.appendChild(document.createElement("div"));
  const opener = document.body.appendChild(document.createElement("button"));
  let opening: { opener: HTMLButtonElement; close(): void } | undefined;
- const status = vi.fn();
  const owner = {}, session = new StorageReviewSession(), t = translator("ja");
  const attempts: Attempt[] = [];
  const port = { owner, session, t, available: true, qualifies: (read: ReadState<unknown>) => qualifiedResource(read) !== undefined, send: (attempt: Attempt) => { attempts.push(attempt); } };
  const initial = published(readIndex({ spaces: [{ space_id: "older", retained_remove_with: "index remove older" }] }));
  const partial = published(readIndex({ spaces: [], spaces_truncated: true }));
- const show = (catalogue = initial) => act(() => render(<OverlayHost><StorageIndexReviewView opening={opening} status={status} port={port} catalogue={catalogue}  /></OverlayHost>, host));
+ const show = (catalogue = initial) => act(() => render(<OverlayHost><StorageIndexReviewView locale="en" opening={opening} port={port} catalogue={catalogue}  /></OverlayHost>, host));
  const preview = (label: string, value: Record<string, unknown>) => {
   act(() => named(host, label)!.click());
   const request = session.state.peek().review!.request;
@@ -467,13 +470,12 @@ it("keeps the Index review and its Confirm across a held re-read and a replaced 
  const host = document.body.appendChild(document.createElement("div"));
  const opener = document.body.appendChild(document.createElement("button"));
  let opening: { opener: HTMLButtonElement; close(): void } | undefined;
- const status = vi.fn();
  const owner = {}, session = new StorageReviewSession(), t = translator("en");
  const sent: Attempt[] = [];
  const port = { owner, session, t, available: true, qualifies: (read: ReadState<unknown>) => qualifiedResource(read) !== undefined, send: (attempt: Attempt) => { sent.push(attempt); } };
  const listing = () => published(readIndex({ spaces: [{ space_id: "older", retained_remove_with: "index remove older" }] }));
  const first = listing();
- const show = (catalogue: ReadState<ReturnType<typeof readIndex>>) => act(() => render(<OverlayHost><StorageIndexReviewView opening={opening} status={status} port={port} catalogue={catalogue}  /></OverlayHost>, host));
+ const show = (catalogue: ReadState<ReturnType<typeof readIndex>>) => act(() => render(<OverlayHost><StorageIndexReviewView locale="en" opening={opening} port={port} catalogue={catalogue}  /></OverlayHost>, host));
  try {
   show(first);
   opening = { opener, close: () => {} };
@@ -492,7 +494,7 @@ it("keeps the Index review and its Confirm across a held re-read and a replaced 
   expect(host.textContent).not.toContain(t("storage.cleanupPreviewExpired"));
   show({ ...listing(), error: { kind: "invalid_response", message: "unreadable" } });
   expect(named(host, t("studioStorage.delete"))).toBeUndefined();
-  expect(host.textContent).toContain(t("storage.cleanupPreviewExpired"));
+  expect(host.textContent).toContain("unreadable");
   show(listing());
   expect(named(host, t("studioStorage.delete"))).toBeUndefined();
   act(() => named(host, t("storage.sheet.remove", { name: "older" }))!.click());
@@ -511,7 +513,7 @@ it("selects Shrink on opening and retries only the failed choice", () => {
  const send = vi.fn();
  const port = { owner, session, t, available: true, qualifies: () => true, send };
  try {
-  act(() => render(<OverlayHost><StorageIndexReviewView port={port} catalogue={catalogue} opening={{ opener, close() {} }} /></OverlayHost>, host));
+  act(() => render(<OverlayHost><StorageIndexReviewView locale="en" port={port} catalogue={catalogue} opening={{ opener, close() {} }} /></OverlayHost>, host));
   const first = session.state.peek().review!.request;
   expect(first.action).toEqual({ kind: "run" });
   act(() => { session.accept({ type: "preview", request: first, receipt: { ok: true, value: { kind: "run", state: "low_disk", canCancel: false } } }); });
@@ -531,5 +533,45 @@ it("selects Shrink on opening and retries only the failed choice", () => {
   act(() => { session.accept({ type: "preview", request: revert, receipt: { ok: true, value: { kind: "revert", state: "ready", requeue: "automatic", canCancel: false } } }); });
   expect(host.querySelector(".work-sheet-confirmation:not([hidden])")).toBeNull();
   expect(send).not.toHaveBeenCalled();
+ } finally { act(() => render(null, host)); host.remove(); opener.remove(); }
+});
+
+
+it("opens zero-byte scratch diagnostics from the Storage row without a cleanup action", async () => {
+ const f = await fixtureModel({ desktop: true });
+ const { model, t } = f;
+ const host = document.body.appendChild(document.createElement("div"));
+ try {
+  act(() => {
+   model.insights.storage.value = published(readStorage({ db_bytes: 4096, scratch: { installer: { bytes: 0, omitted_items: 2, failures: [{}] } } }));
+   render(<OverlayHost><StoragePane model={model} /></OverlayHost>, host);
+  });
+  const opener = host.querySelector<HTMLButtonElement>("[data-panel-row-id=installer] > button")!;
+  expect(opener.querySelector("[data-storage-size]")?.textContent).toBe("0 B");
+  act(() => opener.click());
+  const dialog = host.querySelector("dialog[open]")!;
+  expect(dialog.querySelector("[data-sheet-part=facts]")?.textContent).toContain(model.t.value("storage.sheet.omittedItems") + "2");
+  expect(dialog.querySelector("footer")?.hidden).toBe(true);
+  expect(t.calls("storage.collect")).toHaveLength(0);
+ } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
+});
+
+it("shows Index Reading, offers catalogue Retry on refusal and never previews an unread catalogue", () => {
+ const host = document.body.appendChild(document.createElement("div"));
+ const opener = document.body.appendChild(document.createElement("button"));
+ const t = translator("en"), session = new StorageReviewSession(), retry = vi.fn();
+ const opening = { opener, close() {} };
+ const port = { owner: {}, session, t, available: true, qualifies: (read: ReadState<unknown>) => qualifiedResource(read) !== undefined, send: vi.fn() };
+ const reading: ReadState<ReturnType<typeof readIndex>> = { loading: true, value: undefined, readAt: undefined, error: undefined };
+ const draw = (catalogue: typeof reading) => act(() => render(<OverlayHost><StorageIndexReviewView locale="en" port={port} catalogue={catalogue} opening={opening} retryCatalogue={retry} /></OverlayHost>, host));
+ try {
+  draw(reading);
+  expect(host.textContent).toContain(t("common.loading"));
+  expect(session.state.peek().review).toBeUndefined();
+  draw({ ...reading, loading: false, error: { kind: "invalid_response", message: "catalogue refused" } });
+  expect(host.textContent).toContain("catalogue refused");
+  act(() => named(host, t("convo.retryLoad"))!.click());
+  expect(retry).toHaveBeenCalledOnce();
+  expect(session.state.peek().review).toBeUndefined();
  } finally { act(() => render(null, host)); host.remove(); opener.remove(); }
 });

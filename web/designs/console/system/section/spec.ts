@@ -239,8 +239,9 @@ export type SectionSpec = {
   readonly settingId?: string;
   readonly count?: CountFact; readonly headingAction?: HeadingAction; readonly headingRef?: Ref<HTMLHeadingElement>;
 } & (
-  | { readonly rows: readonly ListRowSpec[] | readonly PropertyRowSpec[] | readonly MetricRowSpec[]; readonly view?: never }
-  | { readonly view: ViewSpec; readonly rows?: never }
+  | { readonly rows: readonly ListRowSpec[] | readonly PropertyRowSpec[] | readonly MetricRowSpec[]; readonly view?: never; readonly completeFacts?: never }
+  | { readonly completeFacts: true; readonly rows: readonly ListRowSpec[]; readonly view?: never; readonly more?: never; readonly count?: never }
+  | { readonly view: ViewSpec; readonly rows?: never; readonly completeFacts?: never }
 );
 
 /** The page header already names this list or card: the title is the region's accessible name only, with no visible heading. */

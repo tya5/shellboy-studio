@@ -302,7 +302,7 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
   const full = page?.active?.id === subject && page?.active?.group === undefined;
   const cap = 5;
   const hidden = list && hiddenCount(Math.min(cap, list.length), list.length, spec.count);
-  const capped = !!page && !full && hidden !== undefined && !list?.some(row => row.storageSize);
+  const capped = !!page && !full && hidden !== undefined && !spec.completeFacts;
   const showAll = (fact: CountFact) => <span><CountPhrase locale={language} pattern={t("panel.showAll")} facts={{ n: fact }} /></span>;
   const rows = active || state === "retained-unavailable" ? list?.slice(0, capped ? cap : undefined) : undefined;
   useLayoutEffect(() => () => page?.retire({ id: subject }), [subject]);

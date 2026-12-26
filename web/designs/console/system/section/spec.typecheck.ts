@@ -86,3 +86,8 @@ labelOnly({ title: "Large Threads", state: "ready", rows: [list] });
 labelOnly({ title: "Large Threads", state: "ready", rows: [list], count: countFact(1, true) });
 // @ts-expect-error A Section without a visible heading has no heading action.
 labelOnly({ title: "Large Threads", state: "ready", rows: [list], headingAction: { kind: "action", label: "Add", run() {} } });
+
+// @ts-expect-error A known continuation needs a count fact, not a bare number.
+accepts({ ...ready, more: { hidden: 3, open() {} } });
+// @ts-expect-error Complete fact cards do not accept a continuation.
+accepts({ ...ready, completeFacts: true, rows: [], more: { hidden: "unknown", open() {} } });
