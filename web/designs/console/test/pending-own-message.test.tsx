@@ -1206,9 +1206,9 @@ it("Studio #158: simple composer keeps model delivery while Activity shell contr
   await act(async()=>{shellRow.querySelector<HTMLButtonElement>('[data-row-action] button')!.click();await flush();});
   const rowStop=[...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button=>button.textContent?.includes("Stop this shell"))!;
   await act(async()=>{rowStop.click();await flush();});
-  expect(host.querySelector('[role="alertdialog"]')?.textContent).toContain("Stop python -m http.server?");
+  expect(host.querySelector('[role="alertdialog"]')?.textContent).toContain("python -m http.server");
   expect(f.t.calls("shell.stop")).toHaveLength(stopBeforeRow);
-  await act(async()=>{host.querySelector<HTMLButtonElement>('[role="alertdialog"] .shell-stop-confirmation button')!.click();await flush(8);await settle(f.t,f.db);});
+  await act(async()=>{host.querySelector<HTMLButtonElement>('[role="alertdialog"] .work-sheet-confirmation')!.click();await flush(8);await settle(f.t,f.db);});
   expect(f.t.calls("shell.stop")).toHaveLength(stopBeforeRow+1);
   expect(f.t.calls("shell.stop").at(-1)?.args).toMatchObject({execution_id:"exec-2"});
   await act(async()=>{shellRow.querySelector<HTMLButtonElement>("[data-panel-row-trigger]")!.click();await flush(8);});
@@ -1225,9 +1225,9 @@ it("Studio #158: simple composer keeps model delivery while Activity shell contr
   const stopBeforeDetail=f.t.calls("shell.stop").length;
   const stopEntry=[...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button=>button.textContent?.includes("Stop this shell"))!;
   await act(async()=>{stopEntry.click();await flush();});
-  expect(host.querySelector('[role="alertdialog"]')?.textContent).toContain("Stop python -m http.server?");
+  expect(host.querySelector('[role="alertdialog"]')?.textContent).toContain("python -m http.server");
   expect(f.t.calls("shell.stop")).toHaveLength(stopBeforeDetail);
-  await act(async()=>{host.querySelector<HTMLButtonElement>('[role="alertdialog"] .shell-stop-confirmation button')!.click();await flush(8);await settle(f.t,f.db);});
+  await act(async()=>{host.querySelector<HTMLButtonElement>('[role="alertdialog"] .work-sheet-confirmation')!.click();await flush(8);await settle(f.t,f.db);});
   expect(f.t.calls("shell.stop")).toHaveLength(stopBeforeDetail+1);
   expect(f.t.calls("shell.stop").at(-1)?.args).toMatchObject({execution_id:"exec-2"});
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}

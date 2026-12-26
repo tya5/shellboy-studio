@@ -9,7 +9,7 @@ import { running, UNAVAILABLE } from "../system/connection-status";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
-import { WorkSheet } from "../system/components/WorkSheet";
+import { SheetParts, threadFact, WorkSheet } from "../system/components/WorkSheet";
 import { Section } from "../system/section/Section";
 import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import { StorageConsultForm } from "./StorageActions";
@@ -47,7 +47,7 @@ function LargeThreadsBinding({ model, instance, epoch, onBack }: { model: AppMod
     retireActions();
     review.remove(id);
   };
-  return <LargeThreadsView t={t} onBack={onBack} snapshot={review.snapshot} focusReturn={focusReturn} blocked={model.ops.measurementBlocked(instance)} exportState={exportReview.kind} consultScope={review}
+  return <LargeThreadsView t={t} language={model.lang.value} onBack={onBack} snapshot={review.snapshot} focusReturn={focusReturn} blocked={model.ops.measurementBlocked(instance)} exportState={exportReview.kind} consultScope={review}
     canConsult={review.hasSnapshot.value && model.connection.value === "connected" && model.data.rescue.value === null && model.storageConsult.view.value === "ready"}
     commands={{
       measure: all => void review.measure(all), stop: () => review.stop(), select: (id, checked) => review.select(id, checked),
@@ -84,7 +84,7 @@ function LargeThreadsBinding({ model, instance, epoch, onBack }: { model: AppMod
 
 export type LargeThreadsSnapshot = LargeThreadReview["snapshot"];
 export type LargeThreadsViewProps = {
-  t: Translate; snapshot: LargeThreadsSnapshot; onBack(): void; blocked: boolean;
+  t: Translate; language: string; snapshot: LargeThreadsSnapshot; onBack(): void; blocked: boolean;
   focusReturn: ReturnType<typeof createCommittedFocusReturn>;
   exportState: ThreadExportReview["kind"]; consultScope: object; canConsult: boolean;
   commands: {
@@ -95,7 +95,7 @@ export type LargeThreadsViewProps = {
   renderDelete(row: LargeThreadRow, close: () => void, returnFocus: () => HTMLElement | null): ComponentChildren;
 };
 
-export function LargeThreadsView({ t, snapshot, onBack, focusReturn, blocked, exportState, consultScope, canConsult, commands, renderDelete }: LargeThreadsViewProps) {
+export function LargeThreadsView({ t, language, snapshot, onBack, focusReturn, blocked, exportState, consultScope, canConsult, commands, renderDelete }: LargeThreadsViewProps) {
   const [targetId, setTarget] = useState<string>();
   const [action, setAction] = useState<"archive" | "delete" | "export">();
   const opener = useRef<HTMLElement>();
@@ -146,6 +146,8 @@ export function LargeThreadsView({ t, snapshot, onBack, focusReturn, blocked, ex
   const dismiss = () => { commands.retire(); setAction(undefined); };
   const deleteReview = () => { if (target && commands.startDelete(target)) setAction("delete"); };
   const exportText = exportState && exportState !== "cancelled" ? t(`thread.trimExport.${exportState}`) : undefined;
+  const exported = exportState === "saved" || exportState === "handedOff";
+  const sheetTitle = (kind: "archive" | "export") => t(kind === "export" ? "sheet.title.exportThread" : "sheet.title.archiveThread");
   if (target) {
     const size = sizes.get(target.thread_id);
     const reviewAction = (kind: "trim" | NonNullable<typeof action>, title: string, description: string) => ({ family: "list" as const, id: kind, title, description, target: { kind: "none" as const },
@@ -165,15 +167,17 @@ export function LargeThreadsView({ t, snapshot, onBack, focusReturn, blocked, ex
         reviewAction("export", t("largeThreads.exportDelete"), t("largeThreads.exportNote")),
       ] }} />
       {action === "delete" && renderDelete(target, dismiss, returnFocus)}
-      {(action === "export" || action === "archive") && <WorkSheet t={t} open committedReturn title={t(action === "export" ? "largeThreads.exportDelete" : "action.archive")}
-          onClose={dismiss} getReturnFocusTarget={returnFocus} close={{ focus: "initial" }}>
-        {action === "archive" ? <div class="stack"><p>{t("largeThreads.archiveNote")}</p><Button variant="primary" onClick={() => {
-          dismiss(); commands.archive(target.thread_id);
-        }}>{t("action.archive")}</Button></div> : <div class="stack"><p>{t("thread.trimExport.contents")}</p>
-          <Button variant="ghost" state={exportState === "pending" ? running(t("thread.trimExport.pending")) : undefined} onClick={() => commands.export(target.thread_id)}>{t("thread.trimExport")}</Button>
-          {exportText && exportState !== "pending" && <Notice tone={exportState === "failed" ? "bad" : undefined}>{exportText}</Notice>}
-          {(exportState === "saved" || exportState === "handedOff") && <Button variant="ghost" onClick={deleteReview}>{t("largeThreads.reviewDelete")}</Button>}
-        </div>}
+      {(action === "export" || action === "archive") && <WorkSheet t={t} open committedReturn title={sheetTitle(action)}
+          onClose={dismiss} getReturnFocusTarget={returnFocus} close={{ placement: "compact-footer", focus: "initial", cancel: { label: t("core.cancel") } }}
+          confirmation={action === "archive" ? { label: sheetTitle(action), visible: true, variant: "primary", activate: () => { dismiss(); commands.archive(target.thread_id); } }
+            : exported ? { label: t("sheet.export.toDelete"), visible: true, variant: "primary", activate: deleteReview }
+            : { label: sheetTitle(action), visible: true, variant: "primary", state: exportState === "pending" ? running(t("thread.trimExport.pending")) : undefined, activate: () => commands.export(target.thread_id) }}
+          outcome={action !== "export" || !exportText || exportState === "pending" ? undefined : exported
+            ? { kind: "result", t, language, title: sheetTitle(action), facts: [{ family: "property", id: "export", label: t("sheet.export.result"), value: { kind: "scope", name: exportText } }] }
+            : { kind: "refused", message: exportText }}>
+        {/* One phase's action in the footer: export, then the way to the deletion review (Studio 660). */}
+        <SheetParts t={t} language={language} title={sheetTitle(action)} facts={[threadFact(target.title, target.thread_id)]}
+          effect={t(action === "archive" ? "largeThreads.archiveNote" : "thread.trimExport.contents")} />
       </WorkSheet>}
     </div></CommittedFocusScope.Provider>;
   }

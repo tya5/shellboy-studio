@@ -7,7 +7,7 @@ import { Button } from "../Button";
 import { ButtonGroup } from "../ButtonGroup";
 import { Field } from "../Field";
 import { Notice } from "../Notice";
-import { WorkSheet } from "../WorkSheet";
+import { SheetParts, threadFact, WorkSheet } from "../WorkSheet";
 import { running } from "../../connection-status";
 
 /** Edits one Thread's tags from its existing row menu. */
@@ -30,22 +30,25 @@ export function ThreadTagEditor({ model, actions: org, threadId, opener, fallbac
     setProblem(why);
     if (!why) setText("");
   };
-  return <WorkSheet t={t} open committedReturn title={t("org.tag.title", { n: 1 })} close={{}}
-    onClose={() => org.openTags(false, draft.id)} getReturnFocusTarget={() => opener() ?? fallback()}>
+  const pending = applying ? running(t("activity.actionPending")) : undefined;
+  const apply = () => {
+    const claim = model.bandFeedback.peek().claim();
+    void org.applyTags(draft.id, error => claim.settle(model.t.peek()(error.kind === "owner" && error.code === "input_limit" ? "org.tag.limit" : "org.tag.failed", { message: error.message })));
+  };
+  const refusal = action.kind === "failed" ? t(action.limit ? "org.tag.limit" : "org.tag.failed", { message: action.message })
+    : action.kind === "missing" ? t("org.tag.missing", { targets: action.targets.join(", ") }) : undefined;
+  // The Thread first; the entry and the toggles stay in the body, Apply stands in the footer after Cancel (Studio 660).
+  return <WorkSheet t={t} open committedReturn title={t("sheet.title.tags")} close={{ placement: "compact-footer", cancel: { label: t("core.cancel"), state: pending } }}
+    onClose={() => org.openTags(false, draft.id)} getReturnFocusTarget={() => opener() ?? fallback()} outcome={refusal ? { kind: "refused", message: refusal } : undefined}
+    confirmation={{ label: t("sheet.apply"), visible: true, variant: "primary", state: pending, reason: !draft.add.length && !draft.remove.size ? t("org.noTagChanges") : undefined, activate: apply }}>
+    <SheetParts t={t} language={model.lang.value} title={t("sheet.title.tags")} facts={[threadFact(row.title, threadId)]} />
     <p class="muted caption">{t("org.tag.sub")}</p>
     <div class="band">
       <Field autoFocus ariaLabel={t("org.tag.add")} placeholder={t("org.tag.add")} value={text} disabled={applying} onInput={e => setText(e.currentTarget.value)} onKeyDown={e => { if (!isImeKeydown(e) && e.key === "Enter") add(text); }} />
-      <Button variant="ghost" state={applying ? running(t("activity.actionPending")) : undefined} onClick={() => add(text)}>{t("org.tag.addButton")}</Button>
+      <Button variant="ghost" state={pending} onClick={() => add(text)}>{t("org.tag.addButton")}</Button>
     </div>
     {problem ? <Notice tone="bad">{t(`org.tag.invalid.${problem}`)}</Notice> : null}
-    {draft.add.length ? <ButtonGroup label={t("org.tag.toAdd")}>{draft.add.map(tag => <Button variant="outline" key={tag} state={applying ? running(t("activity.actionPending")) : undefined} aria-pressed onClick={() => org.unaddTag(tag, draft.id)}>{tag}</Button>)}</ButtonGroup> : null}
-    {present.length ? <ButtonGroup label={t("org.tag.toRemove")}>{present.map(tag => <Button variant="outline" key={tag} state={applying ? running(t("activity.actionPending")) : undefined} aria-pressed={draft.remove.has(tag)} onClick={() => org.toggleRemoveTag(tag, draft.id)}>{tag}</Button>)}</ButtonGroup> : <div class="muted caption">{t("org.tag.noneToRemove")}</div>}
-    <div class="band"><Button variant="primary" state={applying ? running(t("activity.actionPending")) : undefined} reasonSlot reason={!draft.add.length && !draft.remove.size ? t("org.noTagChanges") : undefined} onClick={() => {
-      const claim = model.bandFeedback.peek().claim();
-      void org.applyTags(draft.id, error => claim.settle(model.t.peek()(error.kind === "owner" && error.code === "input_limit" ? "org.tag.limit" : "org.tag.failed", { message: error.message })));
-    }}>{t("org.tag.apply", { n: 1 })}</Button></div>
-    {applying ? <p role="status">{t("org.tag.applying")}</p> : null}
-    {action.kind === "failed" ? <Notice tone="bad">{t(action.limit ? "org.tag.limit" : "org.tag.failed", { message: action.message })}</Notice> : null}
-    {action.kind === "missing" ? <Notice tone="wait">{t("org.tag.missing", { targets: action.targets.join(", ") })}</Notice> : null}
+    {draft.add.length ? <ButtonGroup label={t("org.tag.toAdd")}>{draft.add.map(tag => <Button variant="outline" key={tag} state={pending} aria-pressed onClick={() => org.unaddTag(tag, draft.id)}>{tag}</Button>)}</ButtonGroup> : null}
+    {present.length ? <ButtonGroup label={t("org.tag.toRemove")}>{present.map(tag => <Button variant="outline" key={tag} state={pending} aria-pressed={draft.remove.has(tag)} onClick={() => org.toggleRemoveTag(tag, draft.id)}>{tag}</Button>)}</ButtonGroup> : <div class="muted caption">{t("org.tag.noneToRemove")}</div>}
   </WorkSheet>;
 }

@@ -131,7 +131,7 @@ function DefinitionConfirmation({ notices: { t, language, confirm } }: { notices
     confirmation={{ label: t("schedule.remove"), visible: true, state: removal.state, reason: removal.reason, activate: confirm.remove }}
     getReturnFocusTarget={confirm.returnFocus} onClose={confirm.close}>
     <SheetParts t={t} language={language} title={t("schedule.remove")} effect={t("sheet.schedule.effect")}
-      facts={[{ family: "property", id: "name", label: t("sheet.schedule.name"), value: { kind: "scope", name: confirm.name ?? t("schedule.none") } } satisfies PropertyRowSpec, ...(confirm.command ? [{ family: "property", id: "command", label: t("sheet.schedule.command"), value: { kind: "command", command: confirm.command } } satisfies PropertyRowSpec] : []),
+      facts={[{ family: "property", id: "name", label: t("sheet.schedule.name"), value: { kind: "scope", name: confirm.name ?? t("schedule.none") } } satisfies PropertyRowSpec, ...(confirm.command ? [{ family: "property", id: "command", label: t("sheet.command"), value: { kind: "command", command: confirm.command } } satisfies PropertyRowSpec] : []),
         ...(confirm.next ? [{ family: "property", id: "next", label: t("sheet.schedule.next"), value: { kind: "time", iso: confirm.next } } satisfies PropertyRowSpec] : [])]} />
   </WorkSheet> : null;
 }

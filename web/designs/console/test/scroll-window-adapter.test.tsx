@@ -72,7 +72,7 @@ it.each(['scroll', 'dismiss'])('shows one rewind notice and clears it on %s', as
   await act(async () => { box.dispatchEvent(new Event('scroll')); });
   expect(noticeCount()).toBe(1);
   await act(async () => {
-    if (method === 'dismiss') [...box.querySelectorAll('button')].find(button => button.textContent === 'common.close')!.click();
+    if (method === 'dismiss') [...box.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === 'common.close')!.click();
     else { box.scrollTop = 220; box.dispatchEvent(new Event('scroll')); }
   });
   expect(noticeCount()).toBe(0);

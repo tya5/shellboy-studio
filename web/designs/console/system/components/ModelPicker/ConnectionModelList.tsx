@@ -6,6 +6,7 @@ import { ownedScrollport } from "../../owned-scrollport";
 import { SectionLanguage } from "../../section/language";
 import { Field } from "../Field";
 import { Icon } from "../Icon";
+import { IconButton } from "../Button";
 import { ListDivider } from "../ListDivider";
 import { LoadingCount } from "../LoadingRows";
 import { MenuRow } from "../Menu";
@@ -24,8 +25,10 @@ const holdable = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>("
   .map(node => ({ node, key: node.getAttribute("role") === "option" ? node.id : `heading:${node.parentElement!.getAttribute("aria-label")}` }));
 
 /** The searchable list of both pickers. ui-core projects it; this draws it and owns the keys and the position. */
-export function ConnectionModelList({ t, list: input, canCommit = true, disabledReason, onSelect, onCommitId, pickerNotice }: {
+export function ConnectionModelList({ t, list: input, canCommit = true, disabledReason, onSelect, onCommitId, pickerNotice, close }: {
   t: Translate;
+  /** The list's close icon, at the inline end of the search row (Studio 660); a list inside a popover without one closes by its trigger. */
+  close?: { label: string; activate: () => void } | undefined;
   list: ModelListSource;
   canCommit?: boolean;
   disabledReason?: string | undefined;
@@ -95,10 +98,10 @@ export function ConnectionModelList({ t, list: input, canCommit = true, disabled
   };
   const { informational } = view;
   return <>
-    <Field ariaLabel={t("model.search")} placeholder={t("model.search")} leading={<Icon role="thread.search" size="small" />} value={query} onKeyDown={onKeyDown}
+    <div class="model-picker-search"><Field ariaLabel={t("model.search")} placeholder={t("model.search")} leading={<Icon role="thread.search" size="small" />} value={query} onKeyDown={onKeyDown}
       onInput={event => { setQuery(event.currentTarget.value); setActive(undefined); held.current = undefined; }}
       role="combobox" autoComplete="off" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="true" aria-controls={listId}
-      aria-activedescendant={activeIndex >= 0 ? activeId : undefined} />
+      aria-activedescendant={activeIndex >= 0 ? activeId : undefined} />{close ? <IconButton glyph="settings.close" label={close.label} onClick={close.activate} /> : null}</div>
     <div class="model-picker-results">
       <div class="model-picker-list" data-model-list-scroll ref={root} id={listId} role="listbox" tabIndex={-1} aria-label={t("model.models")} onMouseDown={keepSearchFocus} onScroll={capture}>
         {informational && <section><ListDivider label={informational.connection} /><span class="model-picker-text">{informational.model || informational.connection}</span></section>}

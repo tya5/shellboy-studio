@@ -3,15 +3,14 @@ import { useThreadSettingsEntry } from "./thread-settings-destination";
 import { visibleFocusTarget } from "../system/focus";
 import type { ThreadActions } from "../../../ui-core/src/branching";
 import type { ComponentChildren, Ref, RefObject } from "preact";
-import { useEffect, useLayoutEffect, useImperativeHandle, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useImperativeHandle, useRef, useState } from "preact/hooks";
 import { CAPABILITY_REPARENT, CAPABILITY_TAGS, folderName, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { ConversationHeader } from "../system/components/ConversationHeader";
 import { Field } from "../system/components/Field";
 import { Icon } from "../system/components/Icon";
-import { Notice } from "../system/components/Notice";
 import { StatusMark } from "../system/components/StatusMark";
-import { WorkSheet } from "../system/components/WorkSheet";
+import { SheetParts, threadFact, WorkSheet } from "../system/components/WorkSheet";
 import type { MenuEntry } from "../system/components/Menu";
 import { ThreadTrim } from "./ThreadTrim";
 import { threadMenuEntries } from "../system/components/thread-menu";
@@ -20,7 +19,7 @@ import { running } from "../system/connection-status";
 
 type RenameAdmission = () => SavedSettingsAction | undefined;
 
-type HeaderModel = Pick<AppModel, "t" | "selectedRow" | "selectedId" | "controls" | "bandFeedback"> & { data: Pick<AppModel["data"], "capabilities"> };
+type HeaderModel = Pick<AppModel, "t" | "lang" | "selectedRow" | "selectedId" | "controls" | "bandFeedback"> & { data: Pick<AppModel["data"], "capabilities"> };
 type HeaderActions = Pick<ThreadActions, "run"> & { scope: Pick<ThreadActions["scope"], "key" | "admit"> };
 
 export function ThreadHeader({ model, trimModel, actions, fallback, settings, onSettings, onList, listButtonRef, phonePanelToggle, onDelete, onEditTags, onMove, renameRef }: {
@@ -93,7 +92,7 @@ type HeaderEditorHandle = { open: (kind: EditorKind, threadId: string, value: st
 function HeaderEditor({ handle, cwd, title, model, actions, titleButton, fallback }: { handle: Ref<HeaderEditorHandle>; cwd?: string; title: string; model: HeaderModel; actions: HeaderActions; titleButton: RefObject<HTMLButtonElement>; fallback: () => HTMLElement | null }) {
   const t = model.t.value;
   const [edit, setDraft] = useState<{ threadId: string; opener: HTMLElement | null; kind: EditorKind; value: string; admit?: RenameAdmission; busy?: boolean; error?: string }>();
-  const editor = edit?.kind;
+  const formId = `thread-rename-${useId()}`;
   const value = edit?.value ?? "";
   const error = edit?.error;
   const busy = edit?.busy;
@@ -126,15 +125,19 @@ function HeaderEditor({ handle, cwd, title, model, actions, titleButton, fallbac
     });
   };
   const opener = edit?.opener;
-  const editorLabel = t(editor === "cwd" ? "header.directory" : "header.rename");
-  return editor ? <WorkSheet t={t} open committedReturn title={editorLabel} close={{}} onClose={close} getReturnFocusTarget={() => visibleFocusTarget(opener) ?? visibleFocusTarget(titleButton.current) ?? fallback()}>
-    {editor === "cwd" ? <code>{cwd}</code> : <form class="stack" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-      <Field autoFocus ariaLabel={editorLabel} value={value} disabled={busy} onInput={event => { if (edit) setDraft({ ...edit, value: event.currentTarget.value }); }} />
-      {error ? <Notice tone="bad">{error}</Notice> : null}
-      <div class="band end">
-        <Button variant="ghost" state={busy ? running(t("activity.actionPending")) : undefined} onClick={() => void submit(true)}>{t("header.resetTitle")}</Button>
-        <Button type="submit" variant="primary" state={busy ? running(t("activity.actionPending")) : undefined} reasonSlot reason={value.trim() ? undefined : t("header.titleRequired")}>{t("model.save")}</Button>
-      </div>
-    </form>}
-  </WorkSheet> : null;
+  const returnFocus = () => visibleFocusTarget(opener) ?? visibleFocusTarget(titleButton.current) ?? fallback();
+  const pending = busy ? running(t("activity.actionPending")) : undefined;
+  if (!edit) return null;
+  if (edit.kind === "cwd") return <WorkSheet t={t} open committedReturn title={t("header.directory")} close={{}} onClose={close} getReturnFocusTarget={returnFocus}><code>{cwd}</code></WorkSheet>;
+  // The field stays in the body; Reset and Apply stand in the footer after Cancel (Studio 660). A sent rename cannot be
+  // stopped, so Cancel is running with it.
+  return <WorkSheet t={t} open committedReturn title={t("header.rename")} close={{ placement: "compact-footer", cancel: { label: t("core.cancel"), state: pending } }}
+    onClose={close} getReturnFocusTarget={returnFocus} outcome={error ? { kind: "refused", message: error } : undefined}
+    footerActions={<Button variant="ghost" state={pending} onClick={() => void submit(true)}>{t("header.resetTitle")}</Button>}
+    confirmation={{ label: t("sheet.apply"), visible: true, variant: "primary", form: formId, state: pending, reason: value.trim() ? undefined : t("header.titleRequired") }}>
+    <SheetParts t={t} language={model.lang.value} title={t("header.rename")} facts={[threadFact(title, edit.threadId)]} />
+    <form id={formId} class="stack" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      <Field autoFocus ariaLabel={t("sheet.rename.field")} value={value} disabled={busy} onInput={event => setDraft({ ...edit, value: event.currentTarget.value })} />
+    </form>
+  </WorkSheet>;
 }

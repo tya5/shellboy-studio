@@ -57,7 +57,7 @@ it("dispatches Open and exact-session Close once, preserves the conversation thr
   expect(draft.value).toBe("Unsent question");
   expect(root.textContent).toContain(t("rescue.mainReady"));
   expect(root.querySelector("main")).toBeNull();
-  const close = button(root, t("rescue.close"))!;
+  const close = button(root, t("rescue.end"))!;
   act(() => { close.click(); close.click(); });
   expect(send.mock.calls).toEqual([[{ action: "open" }], [{ action: "close", session: active.session }]]);
   show({ ...active, closing: true }, true);
@@ -101,7 +101,7 @@ it("shows the current refusal and blocks an action while its request is pending"
   const close = intent({}, active, "close");
   const onIntent = vi.fn();
   const root = draw(active, { local: close }, onIntent);
-  const control = button(root, t("rescue.close"))!;
+  const control = button(root, t("rescue.end"))!;
   expect(control.getAttribute("aria-disabled")).toBe("true");
   act(() => control.click());
   expect(onIntent).not.toHaveBeenCalled();

@@ -1755,7 +1755,7 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
   };
   const closeShellStop = () => dispatch({ type: "shell-stop", target: undefined });
   return <RequestShellStop.Provider value={requestShellStop}>
-    <ConversationSurfaceView t={t} root={root} admitted={!!handle} openError={model.threadOpenError.value} pending={model.firstThreadPending.value} diagnostic={diagnostic}
+    <ConversationSurfaceView t={t} language={model.lang.value} root={root} admitted={!!handle} openError={model.threadOpenError.value} pending={model.firstThreadPending.value} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
       history={handle && !historyFallback ? <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
         <PhoneMessageActions.Provider value={phoneLayout}><OrderedHistory model={model} handle={handle} win={win} t={t} openThreadSettings={openSettings} reveal={revealHistory} /></PhoneMessageActions.Provider>

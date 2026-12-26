@@ -7,4 +7,4 @@ Edits one Thread's tags from its existing sidebar row-menu action. It resolves t
 
 Enter in the tag field does not add a tag while confirming an IME conversion.
 
-Place the existing pending or no-change reason with the blocked tag action or Apply button, keeping it focusable. Do not use disabled reasons to display an owner refusal or to explain available tag choices.
+The sheet names the Thread first (its name and short ID), keeps the tag entry and the add/remove toggles in the body, and puts Apply in the footer after Cancel (#660). Apply's no-change reason stands at the start of the footer; an owner refusal is the sheet's outcome above the footer. Do not use disabled reasons to display an owner refusal or to explain available tag choices.

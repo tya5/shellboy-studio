@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import type { AppModel } from "../../../../../ui-core/src";
 import type { FeedbackClaim } from "../../../../../ui-core/src/band-feedback";
 import { ACTION_PENDING, type ControlState, running, UNAVAILABLE } from "../../connection-status";
-import { SheetParts, WorkSheet, type SheetOutcome } from "../WorkSheet";
+import { SheetParts, threadFact, WorkSheet, type SheetOutcome } from "../WorkSheet";
 import { countFact } from "../StableValue";
 import type { CountEvidence } from "../../../../../ui-core/src/accepted-page";
 import { setDeleteCounts, singleDeleteCounts } from "../../../../../ui-core/src/delete-facts";
@@ -135,8 +135,7 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
   // Each fact in its own row: every Thread by its name and short ID, then the Runs that block and the scheduled executions
   // the delete stops, summed over the set (Studio 640).
   const counts = preview ? setDeleteCounts(rows) : undefined;
-  const facts = counts ? [...rows.map((row): PropertyRowSpec => ({ family: "property", id: row.thread_id, label: target.titleOf(row.thread_id) ?? row.thread_id.slice(0, 8),
-      value: { kind: "command", command: row.thread_id.slice(0, 8) } })),
+  const facts = counts ? [...rows.map(row => threadFact(target.titleOf(row.thread_id), row.thread_id)),
     fact("live", t("thread.blocker.live"), counts.live), fact("stopping", t("thread.blocker.stopping"), counts.stopping),
     ...counts.scheduled.count ? [fact("scheduled", t("sheet.delete.scheduled"), counts.scheduled)] : []] : undefined;
   return <DeleteSheet {...sheet} title={t("sheet.title.deleteThreads")} sent={pending} described confirmation={confirmation} outcome={refusal ? { kind: "refused", message: refusal } : undefined} onClose={onClose}>
@@ -181,7 +180,7 @@ function SingleDeleteDialog({ model, actions, target, getReturnFocusTarget, onCl
       facts={[
         // The Thread first, by its name and the short ID the product uses elsewhere. A single delete sends descendants: false,
         // so Core reports every child as surviving (src/deletion.rs: surviving = descendants - (thread_count - 1)); only that row stays.
-        { family: "property", id: "thread", label: target.title ?? target.threadId.slice(0, 8), value: { kind: "command", command: target.threadId.slice(0, 8) } },
+        threadFact(target.title, target.threadId),
         fact("surviving", t("thread.deleteSurvivingChildren"), singleDeleteCounts(preview).surviving),
         fact("live", t("thread.blocker.live"), singleDeleteCounts(preview).live),
         fact("stopping", t("thread.blocker.stopping"), singleDeleteCounts(preview).stopping),

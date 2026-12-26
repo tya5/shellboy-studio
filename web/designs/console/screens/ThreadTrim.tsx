@@ -9,7 +9,7 @@ import { ThreadTrimReview, trimCounts, type TrimReviewState, type TrimExtraction
 import { CopyButton } from "../system/components/CopyButton";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
-import { SheetParts, WorkSheet, WorkSheetRetiringRegion } from "../system/components/WorkSheet";
+import { SheetParts, threadFact, WorkSheet, WorkSheetRetiringRegion } from "../system/components/WorkSheet";
 import type { ListRowSpec, PropertyRowSpec } from "../system/section/spec";
 import { ACTION_PENDING, blocked, ConnectionStatus, control, type Control, HELD, LOST_CONNECTION, READY, running, UNAVAILABLE } from "../system/connection-status";
 
@@ -45,7 +45,7 @@ export function ThreadTrim({ model, threadId, threadTitle, instance, onClose, ge
       void review.confirm(preview, error => claim.settle(model.t.peek()("action.failed", { action: model.t.peek()("thread.trim"), message: errorMessage(error) })));
     }} onExport={() => void review.export()} onPreview={() => void review.preview()} onExtractToggle={opener => { extractOpener.current = opener; setExtracting(open => !open); }}
     extraction={<TrimExtraction model={model} instance={instance} review={review} opener={() => extractOpener.current}
-      preview={state.kind === "ready" ? state.preview : undefined} open={extracting} setOpen={setExtracting} />} />;
+      preview={state.kind === "ready" ? state.preview : undefined} open={extracting} />} />;
 }
 
 export function ThreadTrimSheet({ thread, t, locale, state, ask, exportView, confirmation, extracting, extraction,
@@ -94,9 +94,9 @@ export function ThreadTrimSheet({ thread, t, locale, state, ask, exportView, con
   </WorkSheet>;
 }
 
-function TrimExtraction({ model, instance, review, opener, preview, open, setOpen }: {
+function TrimExtraction({ model, instance, review, opener, preview, open }: {
   model: AppModel; instance: string; review: ThreadTrimReview; opener: () => HTMLElement | null; preview: ThreadTrimPreview | undefined;
-  open: boolean; setOpen: (open: boolean) => void;
+  open: boolean;
 }) {
   const eligible = (rows: readonly GuideSource[] | undefined) => {
     const cwd = model.details.value?.cwd?.replaceAll("\\", "/").replace(/\/+$/, "");
@@ -107,7 +107,7 @@ function TrimExtraction({ model, instance, review, opener, preview, open, setOpe
   };
   useLayoutEffect(() => open && preview ? model.guideSources.watchPicker() : undefined, [open, preview, model]);
   const qualified = open ? eligible(model.guideSources.pickerRows(instance)) : undefined;
-  return <TrimExtractionDisclosure t={model.t.value} open={open} setOpen={setOpen} opener={opener}
+  return <TrimExtractionDisclosure t={model.t.value} open={open} opener={opener}
     rows={open ? eligible(model.guideSources.value.rows) ?? [] : []} qualified={qualified}
     onAsk={(source, key) => {
       if (preview) void review.extract(preview, source,
@@ -115,20 +115,17 @@ function TrimExtraction({ model, instance, review, opener, preview, open, setOpe
     }} />;
 }
 
-/** The extraction a separate opener (the Extract option) opens: focus moves in from the opener and back to it on Close. */
-export function TrimExtractionDisclosure({ t, open, setOpen, opener, rows, qualified, onAsk }: {
-  t: Translate; open: boolean; setOpen: (open: boolean) => void; opener: () => HTMLElement | null;
+/** The extraction its opener (the Extract option) opens and closes; it has no close of its own (Studio 660). Focus moves in from the opener. */
+export function TrimExtractionDisclosure({ t, open, opener, rows, qualified, onAsk }: {
+  t: Translate; open: boolean; opener: () => HTMLElement | null;
   rows: readonly GuideSource[]; qualified: readonly GuideSource[] | undefined;
   onAsk: (source: GuideSource, key: string) => void;
 }) {
   const picker = useRef<HTMLSelectElement>(null);
-  const returning = useRef(false);
   const [key, setKey] = useState("");
   useLayoutEffect(() => { if (!open) setKey(""); }, [open]);
   useLayoutEffect(() => {
     if (open && document.activeElement === opener()) picker.current?.focus({ preventScroll: true });
-    else if (!open && returning.current) opener()?.focus({ preventScroll: true });
-    returning.current = false;
   }, [open]);
   const source = writableGuideDestination(qualified, key);
   useLayoutEffect(() => { if (qualified && key && !source) setKey(""); }, [qualified, key, source]);
@@ -147,10 +144,6 @@ export function TrimExtractionDisclosure({ t, open, setOpen, opener, rows, quali
     <Button variant="ghost" reason={!source ? t("thread.trimChooseSource") : undefined} reasonSlot onClick={() => {
       if (source) onAsk(source, key);
     }}>{t("thread.trimAsk")}</Button>
-    <Button variant="ghost" onClick={event => {
-      returning.current = document.activeElement === event.currentTarget;
-      setOpen(false);
-    }}>{t("common.close")}</Button>
   </>;
 }
 
@@ -159,7 +152,7 @@ function trimFacts(t: Translate, thread: { id: string; title: string }, preview:
   const row = (id: string, label: string, value: PropertyRowSpec["value"]): PropertyRowSpec => ({ family: "property", id, label, value });
   const n = trimCounts(preview);
   return [
-    row("thread", thread.title || thread.id.slice(0, 8), { kind: "command", command: thread.id.slice(0, 8) }),
+    threadFact(thread.title, thread.id),
     row("originals", t("sheet.trim.originals"), count(n.originals)),
     row("logical", t("sheet.trim.logical"), { kind: "size", bytes: preview.logicalBytes }),
     row("freed", t("sheet.trim.freed"), { kind: "unknown-until-run" }),

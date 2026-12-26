@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import type { RescueState } from "../../../data/src";
 import type { AppModel } from "../../../ui-core/src";
-import { Button } from "../system/components/Button";
+import { Button, IconButton } from "../system/components/Button";
 import { HelpChat, HelpChatArea } from "../system/components";
 import { Notice } from "../system/components/Notice";
 import { rescueChatOpen, type RescueChatState, type RescueIntent } from "./rescue-chat-state";
@@ -19,11 +19,11 @@ export function RescueChat({ view, onIntent, children }: { view: RescueChatView;
       {state.starting && <p role="status">{t("rescue.starting")}</p>}
       {state.seed_problem && <p role="status">{t(`rescue.seed.${state.seed_problem.kind}`, { reason: state.seed_problem.reason })}</p>}
       {children}
-      {state.session && <div><Button variant="ghost" state={pending ? running(t("activity.actionPending")) : undefined} onClick={() => onIntent("close")}>{t("rescue.close")}</Button></div>}
+      {state.session && <div><Button variant="ghost" state={pending ? running(t("activity.actionPending")) : undefined} onClick={() => onIntent("close")}>{t("rescue.end")}</Button></div>}
     </HelpChat>}
     {state.closing && <p role="status">{t("rescue.exporting")}</p>}
     {state.problem && state.problem !== local.dismissed && <Notice tone="bad" actions={
-      <Button variant="ghost" onClick={() => onIntent("dismiss")}>{t("rescue.dismiss")}</Button>
+      <IconButton glyph="settings.close" label={t("rescue.dismiss")} onClick={() => onIntent("dismiss")} />
     }>{state.problem}</Notice>}
     {local.feedback && <Notice tone="bad">{local.feedback.message}</Notice>}
   </HelpChatArea>;
