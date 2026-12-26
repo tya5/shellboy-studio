@@ -1,4 +1,4 @@
-.i{--icon-stroke:1.7;width:var(--size-icon);height:var(--size-icon);flex:none;fill:none;stroke:currentColor;stroke-width:var(--icon-stroke);stroke-linecap:round;stroke-linejoin:round}
+.i{--icon-left-inset:0;--icon-stroke:1.7;width:var(--size-icon);height:var(--size-icon);flex:none;fill:none;stroke:currentColor;stroke-width:var(--icon-stroke);stroke-linecap:round;stroke-linejoin:round}
 .i.icon-small{width:var(--size-icon-small);height:var(--size-icon-small)}
 .i.icon-menu{width:var(--size-icon-menu);height:var(--size-icon-menu)}
 
