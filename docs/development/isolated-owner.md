@@ -129,5 +129,6 @@ browser must see the partial answer before completion, while Core History
 still has no answer. After the final delta and save, the same exact-node and
 full-sequence comparison checks that the preview was replaced. The committed
 History image must adopt the answer without a window request of its own. A
-later bare change for the same Thread may account for one request; any answer
-received before reload must preserve the adopted revision and rows.
+later change for the same Thread without an image, end, or unchanged proof may
+account for one request; any answer received before reload must preserve the
+adopted revision and the rows in its returned tail window.

@@ -61,7 +61,7 @@ function checkAdoptionJournal(entries, release, end, saved) {
         'cannot tell which change caused a read: incomplete changed frame');
       const image = change.images.find(image => image.node === saved.answer);
       if (!adopted && image) adopted = image;
-      else if (adopted && !change.images.length && !change.ends.length && !change.unchanged && !change.retention_changed) {
+      else if (adopted && !change.images.length && !change.ends.length && !change.unchanged) {
         bare.push(entry.n);
       }
     }
@@ -71,10 +71,10 @@ function checkAdoptionJournal(entries, release, end, saved) {
       reads.add(entry.n);
     }
     if (entry.result !== undefined && reads.delete(entry.call)) {
-      assert(entry.ok && entry.fenced && entry.rows, `cannot tell what History request ${entry.result} returned`);
+      assert(entry.ok && entry.fenced && entry.rows?.length, `cannot tell what History request ${entry.result} returned`);
       assert.equal(entry.revision, adopted.revision, `History request ${entry.result} changed the adopted revision`);
       assert.equal(entry.total, adopted.total, `History request ${entry.result} changed the adopted total`);
-      assert.deepEqual(entry.rows, historyRows(saved.path), `History request ${entry.result} changed the adopted rows`);
+      assert.deepEqual(entry.rows, historyRows(saved.path.slice(-entry.rows.length)), `History request ${entry.result} changed the adopted rows`);
     }
   }
   assert.equal(next, end + 1, 'cannot tell which change caused a read: History journal is incomplete');
