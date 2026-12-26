@@ -80,7 +80,7 @@ import { ModelPicker } from "../system/components/ModelPicker";
 import { Icon } from "../system/components/Icon";
 import { LogBlock } from "../system/components/LogBlock";
 import { Message } from "../system/components/Message";
-import { Notice } from "../system/components/Notice";
+import { Notice, NoticeActions } from "../system/components/Notice";
 import { QuestionCard } from "../system/components/QuestionCard";
 import { RequestParties, type RequestParty } from "../system/components/RequestParties";
 import { StatusMark } from "../system/components/StatusMark";
@@ -383,11 +383,19 @@ function renderOwnSend(model: AppModel, message: import("../../../ui-core/src/mo
     const fact = outputLimitNoticeFacts(message.outputLimit);
     return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null;
   }
+  const t = model.t.value;
+  const refused = message.state === "refused";
+  const caption = refused ? "composer.pending.failed" : message.state === "sending" ? "composer.pending.sending" : "composer.pending.waiting";
   return <aside key={message.operationId} data-pending-own-message={message.operationId} data-send-state={message.state} data-canonical-queued={message.messageId} tabIndex={-1}>
-    <Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.state === "refused" ? "composer.pending.failed" : "composer.pending.waiting")} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")} />
-    {message.heldAtAcceptance ? <div class="caption muted"><OwnerDiagnostic t={model.t.value} code="held" message={model.t.value("diagnostic.heldAtAcceptance")} hint={message.heldAtAcceptance.hint} operationId={message.heldAtAcceptance.operationId} /></div> : null}
+    <Message bot={false} who={t("convo.you")} text={message.text} at={t(caption)} copyLabel={t("code.copy")} copiedLabel={t("code.copied")}
+      notice={refused ? <Notice tone="bad" actions={<NoticeActions>
+        <Button variant="retry" state={model.canResend(message) ? undefined : { kind: "unavailable" }} onClick={() => void model.resend(message)}>{t("composer.retry")}</Button>
+        <Button variant="ghost" onClick={() => model.discardSend(message)}>{t("composer.discard")}</Button>
+      </NoticeActions>}>
+        {message.failure?.message}{message.failure?.configuration ? <> <ConnectionRecovery model={model} /></> : null}
+      </Notice> : undefined} />
+    {message.heldAtAcceptance ? <div class="caption muted"><OwnerDiagnostic t={t} code="held" message={t("diagnostic.heldAtAcceptance")} hint={message.heldAtAcceptance.hint} operationId={message.heldAtAcceptance.operationId} /></div> : null}
     <QueuedCancel model={model} id={message.messageId} />
-    {message.state === "refused" ? <><Button variant="ghost" reason={!model.canResend(message) ? model.t.value("composer.retryUnavailable") : undefined} reasonSlot onClick={() => void model.resend(message)}>{model.t.value("composer.retry")}</Button><Button variant="ghost" onClick={() => model.discardSend(message)}>{model.t.value("composer.discard")}</Button></> : null}
   </aside>;
 }
 
@@ -1685,7 +1693,7 @@ function useInspectorAutomation(context: ThreadContext) {
 
 export function OrderedHistory({ model, handle, win, t, openThreadSettings, reveal }: { model: AppModel; handle: NonNullable<AppModel["handle"]["value"]>; win: AppModel["longReader"]["value"]; t: AppModel["t"]["value"]; openThreadSettings?: OpenThreadSettings; reveal?: { current: ((node: HTMLElement) => void) | undefined } }) {
   return <>{!win && model.ownSendTail(handle.threadId).map(row => renderOwnSend(model, row, openThreadSettings))}<ConversationHistoryView t={t} history={!win ? { kind: model.historySupport === "unsupported" ? "unsupported" : "loading" } : {
-    kind: "window", content: <><ReplyAnnouncement win={win} t={t} /><WindowedScroll model={model} win={win} reveal={reveal}
+    kind: "window", content: <><ReplyAnnouncement win={win} t={t} /><WindowedScroll model={model} win={win} reveal={reveal} hasOwnSend={model.conversationHasOwnSend(handle.threadId)}
       renderAcceptedView={snapshot => <SavedWindowContent model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
       onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)}
       onVisibleHistoryRange={(snapshot, demand) => win.setVisibleBranchRange(snapshot, demand)} /></>,

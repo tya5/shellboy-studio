@@ -40,3 +40,5 @@ Consecutive image-only lines in one Markdown (also when separated by blank lines
 Inside a screen that provides `ImageViewerHost`, a plain primary click (or Enter) on any image link opens the shared [ImageViewer](../ImageViewer/README.md) at that image, with every linked image of the same Markdown as the set. Modified clicks keep the native link. A local image link carries the path as the message wrote it (without a leading `./`) for area notes. See the [approved mock](https://github.com/tya5/shellboy-studio/issues/522#issuecomment-7772471435) and [grid rule](https://github.com/tya5/shellboy-studio/issues/522#issuecomment-7771393426).
 
 Read-only Compare (#665) supplies saved text without message actions or their slot. Paragraph spacing is the same as in Conversation. It does not use the selected Conversation body or actions.
+
+A retained own send puts its failure Notice in the `notice` slot, at the message text edge and one `space-8` below the body. The short delivery state stays beside the sender. The composer explains only failures returned to its draft, not failures of a retained Message.

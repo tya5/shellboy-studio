@@ -18,3 +18,8 @@ export function Notice({ tone, title, children, actions, banner, icon, treeActio
     </div>
   );
 }
+
+/** Keep related compact actions together when they move below the Notice text. */
+export function NoticeActions({ children }: { children: ComponentChildren }) {
+  return <div class="notice-actions">{children}</div>;
+}
