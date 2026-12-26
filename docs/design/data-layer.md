@@ -223,6 +223,18 @@ in the owner and again at send, and goes to the instance that read it. While it
 is false the controls keep their place, held, and an open removal ends. A
 changed write is done only when a walk started after its receipt is accepted.
 
+The owner-wide Apps catalogue (`AppsModel`, Studio #679) is one kept `PageRun`
+for the page's life: a loss keeps it, a new instance of the same data directory
+keeps it unconfirmed until that instance's first page, and another data
+directory drops it before anything is asked. A refused read is the section's
+failure with Retry over the kept cards. A Thread's Apps keep following that
+Thread's owner instance and are never kept. A card opens only a row the current
+instance has confirmed (`admits`). The open detail, the launch sheet's spec and
+draft, follows the owner's transport, not the connection: a loss cancels its ask
+and keeps both, a return or a new instance asks the spec once, and a move drops
+both first. Open starts the App only with a spec the current instance has read.
+Open App tabs stay per owner lifetime.
+
 ```ts
 const ownerContext = Object.freeze({ endpoint: defaultBridgeUrl() });
 const data = new ShellboyData({ ownerContext, connect: endpoint => new WebSocketTransport({ url: endpoint }), retainedBudget });

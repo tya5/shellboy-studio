@@ -1,4 +1,3 @@
-import { effect } from "@preact/signals-core";
 import { useSignal } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import type { DesignContext, OpenApp } from "../../../ui-core/src";
@@ -28,28 +27,19 @@ export function StandaloneApp({ context, launch }: { context: DesignContext; lau
 
   useEffect(() => {
     if (!launch) return;
-    let bound: OpenApp["owner"] | undefined;
-    const stop = effect(() => {
-      const owner = ownerScope(data);
-      const connected = model.connection.value === "connected";
-      if (bound && (bound !== owner || !connected)) {
-        apps.leaveLaunch();
-        const prior = accepted.peek();
-        if (prior) apps.close(prior.name, prior.query);
-        accepted.value = undefined;
-        retired.value = true;
-        return;
-      }
-      if (!connected || bound) return;
-      bound = owner;
-      apps.showLaunch(launch.name, launch.query, false, tab => {
-        accepted.value = tab;
-        const canonical = standalonePath(tab);
-        history.replaceState(null, "", canonical);
-      });
+    // The launch belongs to the first owner it asks: a loss or another owner ends it, and the page stops.
+    apps.showLaunch(launch.name, launch.query, false, tab => {
+      accepted.value = tab;
+      const canonical = standalonePath(tab);
+      history.replaceState(null, "", canonical);
+    }, () => {
+      const prior = accepted.peek();
+      if (prior) apps.close(prior.name, prior.query);
+      accepted.value = undefined;
+      retired.value = true;
     });
-    return () => { stop(); apps.leaveLaunch(); };
-  }, [apps, data, launch, model]);
+    return () => apps.leaveLaunch();
+  }, [apps, launch]);
 
   useEffect(() => {
     if (!ready || !tab) return;
