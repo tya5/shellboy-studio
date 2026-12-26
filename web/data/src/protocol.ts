@@ -137,7 +137,12 @@ export type ThreadExecution = {
   turn_id: string | null;
   recovering: boolean;
   recovery_reason?: string;
+  /** What the Thread's newest ended attempt reported; absent when it reported none. */
+  last_reported_selection?: ReportedSelection;
 };
+
+/** `model_name` is the agent's own name for `model` when it reported; present only with `model`. */
+export type ReportedSelection = { model?: string; model_name?: string; effort?: string };
 
 export type ServerFrame =
   | { t: "named_requests"; offer: unknown }
@@ -173,6 +178,11 @@ export const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const isStrings = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === "string");
+
+const optionalString = (v: unknown) => v === undefined || typeof v === "string";
+const validReportedSelection = (v: unknown): v is ReportedSelection =>
+  isObject(v) && optionalString(v.model) && optionalString(v.model_name) && optionalString(v.effort)
+  && (v.model_name === undefined || v.model !== undefined);
 
 function validProtocolRefusal(v: unknown): v is ProtocolRefusal {
   const version = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
@@ -265,7 +275,8 @@ export function parseServerFrame(text: string): ParsedFrame {
         || typeof e.thread_id !== "string" || !e.thread_id || typeof e.recovering !== "boolean"
         || (e.run_id !== null && typeof e.run_id !== "string")
         || (e.turn_id !== null && typeof e.turn_id !== "string")
-        || (e.recovery_reason !== undefined && typeof e.recovery_reason !== "string")))) return bad("bad fields");
+        || (e.recovery_reason !== undefined && typeof e.recovery_reason !== "string")
+        || (e.last_reported_selection !== undefined && !validReportedSelection(e.last_reported_selection))))) return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
     }
     case "live":

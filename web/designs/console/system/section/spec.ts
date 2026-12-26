@@ -180,7 +180,9 @@ type PropertyEditorSpec = SwitchSpec | PropertyUpdate | { readonly kind: "copy";
 } | { readonly kind: "decimal"; readonly draft: string; readonly min: number; readonly step: number; readonly input: (draft: string) => void } | { readonly kind: "choose"; readonly choices: readonly { readonly id: string; readonly label: string }[]; readonly select: (id: string) => void } | { readonly kind: "text-entry"; readonly initial: string; readonly apply: (value: string) => void };
 type Feedback = { readonly id?: string; readonly kind: "error" | "status"; readonly message: string; readonly undo?: { readonly run: () => void; readonly control: Control } };
 export type PropertyRowSpec = { readonly family: "property"; readonly sharedBlocker?: { readonly edit?: boolean; readonly undo?: boolean; readonly by: "connection" }; readonly id: string; readonly label: string; readonly compositionKey?: CompositionPart | "overhead"; readonly value: PropertyValue; readonly settingId?: string; readonly highlighted?: boolean; readonly help?: { readonly id: string; readonly text: string; readonly link?: { readonly href: string; readonly label: string } }; readonly editor?: PropertyEditorSpec; readonly feedback?: Feedback };
-export type MetricRowSpec = { readonly family: "metric"; readonly id: string; readonly label: string; readonly value: NumberValue };
+/** The model an observed attempt reported, with the agent's own name for it as the value's note (Studio issue 637). */
+export type ReportedModel = { readonly kind: "reported-model"; readonly model: string; readonly name?: string };
+export type MetricRowSpec = { readonly family: "metric"; readonly id: string; readonly label: string; readonly value: NumberValue | ReportedModel };
 
 type IndexCell = PropertyValue
   | { readonly kind: "index-model"; readonly connection?: string; readonly model?: string }

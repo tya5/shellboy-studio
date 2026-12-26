@@ -7,7 +7,7 @@ import { deliveryStateLabel } from "../../../../ui-core/src/status";
 import { excludedUsageLabel, tokenAmount } from "../../../../ui-core/src/usage-label";
 import { CompactValue } from "../components/CompactValue";
 import { StatusMark } from "../components/StatusMark";
-import { INDEX_CONTENT, type PropertyValue } from "./spec";
+import { INDEX_CONTENT, type PropertyValue, type ReportedModel } from "./spec";
 
 export function Elapsed({ clock, started }: { clock: ReadonlySignal<number>; started: number }) {
   const text = useComputed(() => formatDuration(Math.max(0, clock.value - started)));
@@ -26,11 +26,12 @@ export function displayPath(path: string, home?: string) {
 }
 
 /** A value's note that takes its own line under the value, so it never narrows the label (Studio 580). */
-export function valueNote(value: PropertyValue, t: Translate): string | undefined {
+export function valueNote(value: PropertyValue | ReportedModel, t: Translate): string | undefined {
+  if (value.kind === "reported-model") return value.name;
   return value.kind === "ratio" && value.excluded ? excludedUsageLabel(t, value.excluded) : undefined;
 }
 
-export function formatProperty(value: PropertyValue, t: Translate, language: string, clock?: ReadonlySignal<number>): ComponentChildren {
+export function formatProperty(value: PropertyValue | ReportedModel, t: Translate, language: string, clock?: ReadonlySignal<number>): ComponentChildren {
   switch (value.kind) {
     case "expiry": return t("pair.expires", { time: new Date(value.ms).toLocaleTimeString(language) });
     case "bounded-bytes": {
@@ -58,6 +59,8 @@ export function formatProperty(value: PropertyValue, t: Translate, language: str
       return value.limitBytes === undefined ? `${used} MiB` : `${used} / ${mib.format(value.limitBytes / (1024 * 1024))} MiB`;
     }
     case "missing": return t("analytics.noValue");
+    // The agent's name for the model is the row's own line under the value (valueNote).
+    case "reported-model": return value.model;
     case "time": return new Date(value.iso).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" });
     case "delivery": return deliveryStateLabel(t, value.state);
     case "index-content": return value.selected.map(kind => { const id = INDEX_CONTENT.find(value => value === kind); return id ? t(`set.kind.${id}`) : kind; }).join(", ");
