@@ -167,7 +167,10 @@ export class Branches {
   private ownerObserved = false;
   private observedScope: string | undefined;
   private scopeObserved = false;
-  /** The instance that answered the shown key's family read (accepted or refused), and the one the shown family came from. */
+  /**
+   * The instance that answered the shown key's family read and projected it (accepted or refused); undefined while
+   * that demand is outstanding (a read or projection the connection ended). And the instance the shown family came from.
+   */
   private answeredBy: string | undefined;
   private readonly acceptedFrom = signal<string | undefined>(undefined);
   /**
@@ -196,6 +199,8 @@ export class Branches {
     flight?.cancel.cancel();
     const projection = this.projection.peek();
     this.projectionRetries = 0;
+    // A cancelled family read or projection leaves its demand outstanding: the return reads it once (show).
+    if (flight || projection) this.answeredBy = undefined;
     batch(() => {
       this.observedOwner.value = owner;
       this.projection.value = undefined;
@@ -566,7 +571,7 @@ export class Branches {
         if (this.flight !== flight) return;
         // A read the lost connection ended or a retired read is no result: nothing changes (#603 rule).
         if (!out.ok) {
-          if (!readFailed(out.error)) continue;
+          if (!readFailed(out.error)) { this.answeredBy = undefined; continue; }
           this.answeredBy = owner;
           this.familyState.value = { threadId, loading: false, error: out.error };
         } else {
@@ -626,6 +631,7 @@ export class Branches {
       }
       if (cut.error) {
         if (readFailed(cut.error)) this.familyState.value = { ...this.familyState.peek(), error: cut.error };
+        else this.answeredBy = undefined;
         return;
       }
       if (target !== this.target.peek()) { void this.projectFamily(family); return; }
