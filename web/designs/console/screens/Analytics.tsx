@@ -1,7 +1,7 @@
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { CONNECTION_STATUS_ID } from "./AppConnection";
 import { running } from "../system/connection-status";
-import { CountPhrase, countFact } from "../system/components/StableValue";
+import { CountPhrase, countFact, localCount } from "../system/components/StableValue";
 import type { AnalyticsCell } from "../system/section/spec";
 import { LargeThreads } from "./LargeThreads";
 import { Disclosure } from "../system/components/Disclosure";
@@ -251,13 +251,13 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
       </> : <RankedBarLegend labels={RANK_PARTS.map((part, index) => included.includes(index) ? t(part) : undefined)} />)}
       <TypedSection t={t} language={language} subject="analytics-thread-ranking" spec={{ title: detail?.title ?? t("threads.heading"),
         state: rankingState(walk, complete, rows.length), view: table,
+        more: complete && !detail && rows.length > limit ? { hidden: localCount(rows.length - limit), open: () => setLimit(limit + 25) } : undefined,
         headingAction: detail ? { kind: "action", label: t("ranking.back"), buttonRef: detailBack, run: () => select(undefined) } : undefined,
       }} />
       {complete && detail && <>
         {shown.get(detail.key) ? <a class="nav-link" href={formatRoute({ view: "conversation", threadId: detail.key })}>{detail.title}</a> : null}
         {compactionLink(model, detail.key)}
       </>}
-      {complete && !detail && rows.length > limit ? <Button variant="ghost" onClick={() => setLimit(limit + 25)}>{t("usage.moreRows")}</Button> : null}
     </>}
     {!details && detail && <ModelUsage model={model} threadId={detail.key} title={detail.title} onClose={() => select(undefined)} />}
   </>;
@@ -302,8 +302,8 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
     <Coverage language={model.lang.value} t={t} walk={walk} source="usage.get group_by=thread" />
     <TypedSection t={t} language={model.lang.value} subject="analytics-thread-ranking" spec={{ title: t("threads.heading"), view,
       state: usageDetailsState(walk, complete, rows.length),
+      more: walk.groups.size > limit ? { hidden: localCount(walk.groups.size - limit), open: () => setLimit(limit + 25) } : undefined,
     }} />
-    {walk.groups.size > limit ? <Button variant="ghost" onClick={() => setLimit(limit + 25)}>{t("usage.moreRows")}</Button> : null}
     {selected ? <ModelUsage model={model} threadId={selected} title={nameOf(selected)} onClose={() => select(undefined)} /> : null}
   </>;
 }

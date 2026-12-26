@@ -11,7 +11,7 @@ import { useContext, useId, useLayoutEffect, useRef, useState } from "preact/hoo
 import { type ReadonlySignal } from "@preact/signals";
 import { deliveryStateLabel } from "../../../../ui-core/src/status";
 import type { Translate } from "../../../../ui-core/src/i18n";
-import { activityStatusLabel, formatBytes, formatClock, formatDuration, formatNumber, isImeKeydown, parseTime } from "../../../../ui-core/src";
+import { activityStatusLabel, formatBytes, formatClock, formatDateTime, formatDuration, formatNumber, isImeKeydown, parseTime } from "../../../../ui-core/src";
 import { AppFrame } from "../components/AppFrame";
 import { CompositionBar, CompositionKey } from "../components/CompositionBar";
 import { Chart } from "../components/Chart";
@@ -108,9 +108,13 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
   const rightText = right?.kind === "compact-date" ? new Date(right.iso).toLocaleDateString(language, { month: "numeric", day: "numeric" })
     : right?.kind === "duration" ? formatDuration(right.ms) : right?.kind === "size" ? formatBytes(right.bytes)
     : undefined;
+  const choiceDate = row.target.kind === "choose" ? row.target.date : undefined;
+  const choiceValue = row.target.kind === "choose" && row.target.disabled && row.target.reason ? row.target.reason
+    : choiceDate ? <time dateTime={choiceDate.iso}>{formatDateTime(choiceDate.iso, language)}</time>
+    : row.target.kind === "choose" ? row.target.reason : undefined;
   return {
     execution: mark?.kind === "execution" ? { facts: { title: row.title, ...mark }, t, clock } : undefined,
-    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!mark && (!!row.pendingInput || !!line || !topValue), titleLane: row.pendingInput ? "pending-input" : undefined, trailingValue: row.target.kind === "choose" ? row.target.reason : topValue ? value : undefined,
+    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!mark && (!!row.pendingInput || !!line || (!topValue && !choiceDate)), titleLane: row.pendingInput ? "pending-input" : undefined, trailingValue: row.target.kind === "choose" ? choiceValue : topValue ? value : undefined, choiceDate: !!choiceDate,
     check: row.check && { label: row.check.label, checked: row.check.checked, onToggle: row.check.toggle }, description: row.description, endCount: row.endCount,
     holder: holder && <>{t("panel.heldBy")}: {holder.kind === "run" ? holder.label ?? t("core.run") : holder.label ?? t("output.shellSummary")}</>,
     error: row.feedback?.kind === "error" ? row.feedback.message : undefined,
@@ -357,8 +361,8 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
   const action = headingAction?.kind === "icon" ? <IconButton glyph={headingAction.icon} label={headingAction.label}
     compactIcon={headingAction.compact} {...controlOf(headingAction.block, connectionStatus)} onClick={event => headingAction.run(event.currentTarget)} /> : headingAction?.kind === "action"
     ? headingAction.href === undefined
-      ? <Button {...headingControl!} variant="ghost" buttonRef={headingAction.buttonRef} onClick={event => headingAction.run(event.currentTarget)}>{headingAction.label}</Button>
-      : <Button variant="ghost" href={headingAction.href}>{headingAction.label}</Button>
+      ? <Button {...headingControl!} label={headingAction.name} variant="ghost" buttonRef={headingAction.buttonRef} onClick={event => headingAction.run(event.currentTarget)}>{headingAction.label}</Button>
+      : <Button label={headingAction.name} variant="ghost" href={headingAction.href}>{headingAction.label}</Button>
     : headingAction?.kind === "menu" ? <span data-row-menu-owner=""><RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></span> : undefined;
   if (page?.active && !full) return null;
   return <section ref={section} class="sect" lang={modelLanguage} aria-label={spec.title} data-setting-id={spec.settingId} data-section="" data-section-state={state}>

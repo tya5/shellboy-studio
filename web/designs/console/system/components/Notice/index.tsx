@@ -23,3 +23,8 @@ export function Notice({ tone, title, children, actions, banner, icon, treeActio
 export function NoticeActions({ children }: { children: ComponentChildren }) {
   return <div class="notice-actions">{children}</div>;
 }
+
+/** An in-flow Notice between adjacent page blocks, where the parent is not a spaced column. */
+export function NoticeBetweenBlocks(props: Parameters<typeof Notice>[0]) {
+  return <div class="notice-between-blocks"><Notice {...props} /></div>;
+}

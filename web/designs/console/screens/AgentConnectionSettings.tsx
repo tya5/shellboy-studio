@@ -8,7 +8,7 @@ import { Button } from "../system/components/Button";
 import { Section } from "../system/section/Section";
 import type { PropertyRowSpec } from "../system/section/spec";
 import { Field } from "../system/components/Field";
-import { Notice } from "../system/components/Notice";
+import { Notice, NoticeActions, NoticeBetweenBlocks } from "../system/components/Notice";
 import type { Translate } from "../../../ui-core/src/i18n";
 import { UNAVAILABLE, running } from "../system/connection-status";
 
@@ -140,9 +140,9 @@ export function AgentCommandEditor({ model, name, accepted, hash, feedback }: {
   const busy = config.fieldSaving.value;
   const field = fieldOf(["connections", target, "handler", "command"]);
   const error = adding ? config.fieldError.value : undefined;
-  if (expired) return <div class="stack"><Notice tone="wait">{t("agentConnection.commandChanged")}</Notice>
-    <Button variant="ghost" state={!writable ? UNAVAILABLE : undefined} onClick={() => { if (config.reopenCommandDraft(target)) setTemplate(""); }}>{t("agentConnection.reopenCommand")}</Button>
-  </div>;
+  if (expired) return <NoticeBetweenBlocks tone="wait" actions={<NoticeActions><Button variant="ghost" state={!writable ? UNAVAILABLE : undefined} onClick={() => {
+    if (config.reopenCommandDraft(target)) setTemplate("");
+  }}>{t("agentConnection.reopenCommand")}</Button></NoticeActions>}>{t("agentConnection.commandChanged")}</NoticeBetweenBlocks>;
   const occupied = adding && model.config.agentNameOccupied(target);
   if (current === undefined) return <Field label={t("agentConnection.command")} value="" readOnly help={t("agentConnection.editInConfig")} />;
   const save = async () => {

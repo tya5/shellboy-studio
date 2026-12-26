@@ -120,3 +120,5 @@ ListRow owns the full text of its ellipsized slots (title, command, subtitle, pa
 The shared size value keeps a bound with its number and unit. In Breakdown, the title line box anchors the hanging key on the first line.
 
 The Storage title uses the label role. Its computed line height also centers the size, disclosure and swatch; generic secondary statuses keep their own line height.
+
+A card choice with a trailing value keeps a separate mark lane, even when unchosen. Section renders a typed date before that lane at the same precision as property dates. A blocked choice still shows its reason first (#636).

@@ -70,3 +70,5 @@ For ordinary controls beside infrequent destructive operations, follow the [mixe
 Use a named Text action for the in-place layout reset (#435) in the rejection
 banner. In Appearance, the Layout Section's built-in default row is the only way
 to choose the default (#557). Neither edits a layout or resets a theme.
+
+A start-aligned `ActionRow` hangs its first Text action by its inline padding and border, including inside a reason wrapper. The caption stays on the row edge and the target, hover and focus keep their size. Filled, outlined and Retry first actions and end-aligned Section actions keep their existing position (#636).

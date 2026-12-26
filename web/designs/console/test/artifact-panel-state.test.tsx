@@ -37,6 +37,8 @@ it("renders the exact selected URI and preview, and emits version, latest and re
     act(() => render(<ArtifactDetailView view={view} onIntent={onIntent} />, host));
     const versionRow = () => host.querySelector<HTMLElement>('[data-panel-row-id="report:v1"]')!;
     expect(versionRow().querySelector("button")?.getAttribute("aria-pressed")).toBe("false");
+    expect(versionRow().querySelector("[data-section-slot=value] time")?.getAttribute("datetime")).toBe(at);
+    expect(versionRow().querySelector(".panel-list-choice")).not.toBeNull();
     act(() => versionRow().querySelector("button")!.click());
     expect(onIntent).toHaveBeenLastCalledWith({ type: "select", version: 1 });
     act(() => render(<ArtifactDetailView view={{ ...view, selection: 1, version: selected, action: artifactAction(selected, true),
@@ -46,12 +48,13 @@ it("renders the exact selected URI and preview, and emits version, latest and re
     expect(versionRow().querySelector(".panel-list-choice svg")).not.toBeNull();
     expect(versionRow().querySelector(".panel-list-chevron")).toBeNull();
     const uri = [...host.querySelectorAll("[data-row-family=property] dt")].find(label => label.textContent === "URI");
-    expect(uri?.nextElementSibling?.textContent).toBe(selected.uri);
+    expect(uri?.nextElementSibling?.textContent).toContain(selected.uri);
+    expect(uri?.nextElementSibling?.querySelector("button")?.getAttribute("aria-label")).toBe(t("artifact.copyPath"));
     expect(host.querySelector(".artifact-preview")?.textContent).toContain("Earlier report");
     expect(host.querySelector("[data-artifact-reveal-status]")?.textContent).toBe(t("artifact.reveal.revealed"));
     act(() => host.querySelector<HTMLButtonElement>(`button[aria-label="${t("artifact.reveal.finder")}"]`)?.click());
     expect(onIntent).toHaveBeenLastCalledWith({ type: "reveal" });
-    act(() => [...host.querySelectorAll("button")].find(node => node.textContent === t("artifact.latest"))?.click());
+    act(() => [...host.querySelectorAll<HTMLButtonElement>("[data-section-slot=action-lane] button")].find(node => node.textContent === t("artifact.latest"))?.click());
     expect(onIntent).toHaveBeenLastCalledWith({ type: "select", version: undefined });
   } finally { render(null, host); }
 });

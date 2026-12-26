@@ -59,12 +59,13 @@ it('shares the registry read between Settings and open Places; only an owner hin
     await committed;
     expect(sources().textContent).toContain(t('guide.configOwned'));
     expect(button(sources(), t('guide.removeSource'))).toBeUndefined();
-    await click(sources(), t('guide.addSource'));
+    await click(sources(), t('guide.addSource.short'));
     const beforePicker = f.listIds('i1');
     const browse = f.t.request('bridge.path_browse', call => {
       const args = call.args as { instance_id?: string; path?: string; hidden?: boolean };
       return args.instance_id === 'i1' && args.path === undefined && args.hidden === false;
     });
+    expect(button(editor(), t('picker.browse')).closest('.action-row')).not.toBeNull();
     await click(editor(), t('picker.browse'));
     const listing = { directory: '/guides/team', home: '/home', ancestors: [{ name: '/', path: '/' }], file: null, entries: [], listing_status: 'complete' };
     const first = await browse;
@@ -251,7 +252,8 @@ it('keeps Guide registry refresh and recovery independent of Add acknowledgement
   const ready = publication(() => shows(t('panel.emptyList')));
   await f.reply(nextList(beforeMount), { items: [] });
   await ready;
-  await act(async () => click(section(), t('guide.addSource')));
+  expect(section().querySelector('[data-section-slot=action-lane] button')?.getAttribute('aria-label')).toBe(t('guide.addSource'));
+  await act(async () => click(section(), t('guide.addSource.short')));
   await act(async () => {
     const input = dialog()!.querySelector('input')!;
     input.value = team.path;
@@ -312,7 +314,7 @@ it('keeps a mounted Add draft when its in-flight write loses the connection', as
     const shown = f.observe(() => sourceSection().textContent?.includes(config.path) === true);
     await f.reply(await initial, { items: [config] });
     await shown;
-    await act(async () => button(sourceSection(), t('guide.addSource')).click());
+    await act(async () => button(sourceSection(), t('guide.addSource.short')).click());
     const draft = sheet()!;
     const path = draft.querySelector('input')!;
     const save = button(draft, t('threadSettings.save'));
@@ -360,7 +362,7 @@ it('keeps Remove through a hint and closes it only if the confirmed row is gone'
   const t = f.model.t.value;
   const section = () => f.host.querySelector('[data-setting-id="guide.sources"]')!;
   const sheet = () => f.host.querySelector('dialog[open][role="alertdialog"]');
-  const add = () => [...section().querySelectorAll('button')].find(b => b.textContent?.trim() === t('guide.addSource'))!;
+  const add = () => [...section().querySelectorAll('button')].find(b => b.textContent?.trim() === t('guide.addSource.short'))!;
   const owner = { state: 'connected' as const, info: { protocol_version: 87, instance_id: 'i1', capabilities: [] } };
   try {
     const initial = f.list('i1');

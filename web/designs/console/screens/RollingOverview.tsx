@@ -1,7 +1,7 @@
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { CONNECTION_STATUS_ID } from "./AppConnection";
 import { running } from "../system/connection-status";
-import { CountPhrase, countFact } from "../system/components/StableValue";
+import { CountPhrase, countFact, localCount } from "../system/components/StableValue";
 import { Disclosure } from "../system/components/Disclosure";
 import { excludedUsageLabel, formatRoute, hourlyTotals, usageChange, type AppModel, type DesignContext, type Translate } from "../../../ui-core/src";
 import { Button, IconButton } from "../system/components/Button";
@@ -159,7 +159,7 @@ function BucketDrilldown({ model, t, bucket }: { model: AppModel; t: Translate; 
     {displayed && !displayed.complete ? <Notice tone="wait">{t("usage.unfinished")} <span>{t("analytics.bucketPartial")}</span></Notice> : null}
     {(view.rows.length > 0 || displayed?.complete) && <Section t={t} language={model.lang.value} subject="analytics-bucket" spec={{
       title, state: bucketState(view.rows.length, displayed?.stale), view,
+      more: groups.length > rankLimit ? { hidden: localCount(groups.length - rankLimit), open: () => setRankLimit(rankLimit + 25) } : undefined,
     }} />}
-    {groups.length > rankLimit ? <Button variant="ghost" onClick={() => setRankLimit(rankLimit + 25)}>{t("usage.moreRows")}</Button> : null}
   </div>;
 }

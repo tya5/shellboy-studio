@@ -50,3 +50,7 @@ For a tree continuation, use `treeAction` to announce the message without placin
 A continuation lane keeps its outer element and action mounted in both healthy and failed states; only a settled refusal adds the Notice presentation.
 
 Use `NoticeActions` to keep related compact Retry and Text actions together when they wrap below the message. Grouped controls use the same centering and inset as direct controls; a leading Retry aligns by its icon box, not the glyph artwork. Do not add a second notice or a separate reason below a disabled Retry.
+
+An expired Agent command draft offers Reopen in the Notice action slot, not as a separate page action (#636).
+
+Use `NoticeBetweenBlocks` only between adjacent page blocks whose parent does not already provide block spacing. It preserves one page gap on either side without changing the Notice itself (#636).
