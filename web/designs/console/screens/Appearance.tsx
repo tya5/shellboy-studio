@@ -32,7 +32,7 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
         <h3 class="card-subheading" data-setting-id={searchable ? APPEARANCE.theme.id : undefined}>{t(APPEARANCE.theme.label)}</h3>
         <ButtonGroup label={t(APPEARANCE.theme.label)}>
           {current?.themes.map((theme) => (
-            <Button key={theme.name} aria-pressed={!context.customThemes?.appliedId.value && prefs.value.theme === theme.name} onClick={() => { if (context.customThemes) context.customThemes.selectBuiltin(theme.name); else updatePrefs(() => ({ theme: theme.name, customTheme: undefined })); }}>
+            <Button variant="outline" key={theme.name} aria-pressed={!context.customThemes?.appliedId.value && prefs.value.theme === theme.name} onClick={() => { if (context.customThemes) context.customThemes.selectBuiltin(theme.name); else updatePrefs(() => ({ theme: theme.name, customTheme: undefined })); }}>
               {theme.name === "auto" ? t("settings.themeAuto") : theme.title}
             </Button>
           ))}
@@ -44,7 +44,7 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
           <h3 class="card-subheading" data-setting-id={searchable ? APPEARANCE.design.id : undefined}>{t(APPEARANCE.design.label)}</h3>
           <ButtonGroup label={t(APPEARANCE.design.label)}>
             {designs.map((d) => (
-              <Button key={d.name} aria-pressed={prefs.value.design === d.name} onClick={() => updatePrefs(() => ({ design: d.name, theme: d.themes[0]!.name }))}>
+              <Button variant="outline" key={d.name} aria-pressed={prefs.value.design === d.name} onClick={() => updatePrefs(() => ({ design: d.name, theme: d.themes[0]!.name }))}>
                 {d.title}
               </Button>
             ))}
@@ -54,7 +54,7 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
       {showLanguage ? <><h3 class="card-subheading" data-setting-id={searchable ? APPEARANCE.language.id : undefined}>{t(APPEARANCE.language.label)}</h3>
       <ButtonGroup label={t(APPEARANCE.language.label)}>
         {LANGS.map((lang) => (
-          <Button key={lang} aria-pressed={prefs.value.lang === lang} onClick={() => updatePrefs(() => ({ lang }))}>
+          <Button variant="outline" key={lang} aria-pressed={prefs.value.lang === lang} onClick={() => updatePrefs(() => ({ lang }))}>
             {t(`lang.${lang}`)}
           </Button>
         ))}

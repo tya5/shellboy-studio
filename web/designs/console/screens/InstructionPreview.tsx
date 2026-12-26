@@ -61,7 +61,7 @@ export function InstructionPreviewView({ path, t, enabled, state, description, b
   button?: Ref<HTMLButtonElement>; returnFocus(): HTMLElement | null; onOpen(): void; onClose(): void;
 }) {
   return <>
-    <Button panelLink class="mono" buttonRef={button} state={!enabled ? UNAVAILABLE : undefined} onClick={onOpen}>{path}</Button>
+    <Button variant="ghost" panelLink class="mono" buttonRef={button} state={!enabled ? UNAVAILABLE : undefined} onClick={onOpen}>{path}</Button>
     <InstructionPreviewSheet {...{ path, t, state, description, returnFocus, onClose }} />
   </>;
 }

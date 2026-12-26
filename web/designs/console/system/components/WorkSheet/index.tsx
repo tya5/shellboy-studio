@@ -71,10 +71,17 @@ type Confirmation = { label: string; visible: boolean; state?: ControlState | un
  * A refusal is the bad Notice; a result is fact rows, drawn like the Facts part. A failure's next action (Retry) follows its
  * message in that Notice, as in every failure Notice (Notice README, Studio 659); the footer keeps Cancel.
  */
-/** The refused outcome's action is always the Retry form (Button README); the caller gives its words and what runs. */
-export type SheetOutcomeAction = { readonly label: string; readonly run: () => void; readonly state?: ControlState | undefined };
+/** The refused outcome's action is always the Retry form (Button README); the caller names its fixed Retry key and what runs. */
+export type SheetOutcomeAction = { readonly retry: "studioStorage.retry" | "thread.trimRefresh"; readonly run: () => void; readonly state?: ControlState | undefined };
 export type SheetOutcome = { readonly kind: "refused"; readonly message: string; readonly action?: SheetOutcomeAction }
   | { readonly kind: "result"; readonly t: Translate; readonly language: string; readonly title: string; readonly facts: readonly PropertyRowSpec[] };
+
+/** Each Retry draws its literal key, so check-retry-variant.mjs reads it here as everywhere (Studio issue 658). */
+function OutcomeRetry({ t, action }: { t: Translate; action: SheetOutcomeAction }) {
+  const press = { state: action.state, onClick: action.run };
+  return action.retry === "thread.trimRefresh" ? <Button variant="retry" {...press}>{t("thread.trimRefresh")}</Button>
+    : <Button variant="retry" {...press}>{t("studioStorage.retry")}</Button>;
+}
 
 type SheetBase = { t: Translate; outcome?: SheetOutcome | undefined; committedReturn?: boolean; open: boolean; title: string; onClose: () => void; children: ComponentChildren; role?: "dialog" | "alertdialog"; dismissOnOutside?: boolean; describedBy?: string; onKeyDown?: JSX.KeyboardEventHandler<HTMLDialogElement>; keyShortcuts?: string; getReturnFocusTarget: () => HTMLElement | null };
 type FooterClose = CloseControl & { placement: "footer" | "compact-footer" };
@@ -155,7 +162,7 @@ function WorkSheetDialog({ t, outcome, open, title, close, onClose, children, ro
   return <dialog {...dialog} onKeyDown={onKeyDown} aria-keyshortcuts={keyShortcuts} data-picker-sheet={pickerLayout || undefined} data-picker-preview={previewLayout || undefined} class={placement === "compact-footer" ? "work-sheet work-sheet-footer-close" : "work-sheet"} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy ?? bodyId}>
     <div class="work-sheet-head" data-sheet-head=""><h2 id={titleId}>{title}</h2>{iconClose}</div>
     <div ref={body} id={bodyId} class="work-sheet-body" data-sheet-body=""><RetiringAction.Provider value={retireAction}>{children}</RetiringAction.Provider></div>
-    {outcome ? <div class="work-sheet-outcome" data-sheet-outcome={outcome.kind}>{outcome.kind === "refused" ? <Notice tone="bad" actions={outcome.action ? <Button variant="retry" state={outcome.action.state} onClick={outcome.action.run}>{outcome.action.label}</Button> : undefined}>{outcome.message}</Notice>
+    {outcome ? <div class="work-sheet-outcome" data-sheet-outcome={outcome.kind}>{outcome.kind === "refused" ? <Notice tone="bad" actions={outcome.action ? <OutcomeRetry t={t} action={outcome.action} /> : undefined}>{outcome.message}</Notice>
       : <SheetFacts t={outcome.t} language={outcome.language} title={outcome.title} rows={outcome.facts} />}</div> : null}
     {/* One footer: present while an action is left (Studio 640), mounted so a retiring confirmation can hand off its focus.
       Its note is the main action's reason; a picker's own note keeps the picker geometry. */}

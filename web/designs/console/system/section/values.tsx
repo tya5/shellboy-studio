@@ -1,8 +1,8 @@
-import { CountPhrase, countFact } from "../components/StableValue";
+import { ByteSizeValue, CountPhrase, countFact } from "../components/StableValue";
 import type { ComponentChildren } from "preact";
 import { useComputed, type ReadonlySignal } from "@preact/signals";
 import type { Translate } from "../../../../ui-core/src/i18n";
-import { activityStatusLabel, formatBytes, formatDuration, formatNumber, parseTime, showConfigValue } from "../../../../ui-core/src";
+import { activityStatusLabel, formatBytes, formatDateTime, formatDuration, formatNumber, parseTime, showConfigValue } from "../../../../ui-core/src";
 import { deliveryStateLabel } from "../../../../ui-core/src/status";
 import { excludedUsageLabel, tokenAmount } from "../../../../ui-core/src/usage-label";
 import { CompactValue } from "../components/CompactValue";
@@ -53,16 +53,14 @@ export function formatProperty(value: PropertyValue | ReportedModel, t: Translat
       const amount = tokenAmount(t, value.known, language, value.lowerBound);
       return <CompactValue {...amount} />;
     }
-    case "memory": {
-      const mib = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
-      const used = mib.format(value.bytes / (1024 * 1024));
-      return value.limitBytes === undefined ? `${used} MiB` : `${used} / ${mib.format(value.limitBytes / (1024 * 1024))} MiB`;
-    }
+    // Memory is a size like any other: the shared size writes it (Studio issue 658).
+    case "memory": return value.limitBytes === undefined ? <ByteSizeValue bytes={value.bytes} />
+      : <><ByteSizeValue bytes={value.bytes} /> / <ByteSizeValue bytes={value.limitBytes} /></>;
     case "missing": return t("analytics.noValue");
     // The agent's name for the model is the row's own line under the value (valueNote).
     case "reported-model": return value.model;
     case "unknown-until-run": return t("sheet.unknownUntilRun");
-    case "time": return new Date(value.iso).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" });
+    case "time": return formatDateTime(value.iso, language);
     case "delivery": return deliveryStateLabel(t, value.state);
     case "index-content": return value.selected.map(kind => { const id = INDEX_CONTENT.find(value => value === kind); return id ? t(`set.kind.${id}`) : kind; }).join(", ");
     case "days": return formatNumber(value.n, language);

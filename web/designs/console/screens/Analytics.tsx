@@ -238,7 +238,7 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
     {details ? <ThreadUsageDetails model={model} weights={weights} /> : <>
       <p class="muted caption">{t("ranking.note")}</p>
       <ButtonGroup label={t("ranking.metric")}>{RANK_METRICS.map((item, index) =>
-        <Button key={item.label} aria-pressed={choice === index} onClick={() => choose(index)}>{t(item.label)}</Button>)}</ButtonGroup>
+        <Button variant="outline" key={item.label} aria-pressed={choice === index} onClick={() => choose(index)}>{t(item.label)}</Button>)}</ButtonGroup>
       <WalkNotice t={t} state={walk} onStop={() => i.byThread.stop()} onContinue={() => void i.byThread.continue()} onRetry={() => i.byThread.retry()} />
       <Coverage language={language} t={t} walk={walk} source="usage.get group_by=thread" />
       {complete && rows.length > 0 && (detail ? <>
@@ -346,10 +346,10 @@ function PeriodHead({ model, section }: { model: AppModel; section: PeriodSectio
         <ButtonGroup label={t("analytics.period")}>
           {PERIODS.map((p) => (
             <Fragment key={p}>
-              <Button aria-pressed={!rolling && i.period.value.days === p} onClick={() => i.setPeriod(p)}>
+              <Button variant="outline" aria-pressed={!rolling && i.period.value.days === p} onClick={() => i.setPeriod(p)}>
                 {p === 1 ? t("analytics.today") : t("analytics.days", { n: p })}
               </Button>
-              {p === 1 ? <Button aria-pressed={rolling} onClick={() => i.setRollingPeriod()}>{t("analytics.hours24")}</Button> : null}
+              {p === 1 ? <Button variant="outline" aria-pressed={rolling} onClick={() => i.setRollingPeriod()}>{t("analytics.hours24")}</Button> : null}
             </Fragment>
           ))}
         </ButtonGroup>

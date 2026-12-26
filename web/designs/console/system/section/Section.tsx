@@ -174,7 +174,7 @@ function PropertyEditor({ editor, label, value, t, blockedBy }: { blockedBy?: st
   if (editor.kind === "config-choice") {
     const own = shared(editor.control, blockedBy);
     return <ButtonGroup label={label}>
-      {editor.choices.map(choice => <Button key={choice} {...own} reasonSlot aria-pressed={editor.current === choice} onClick={() => editor.change(choice)}>{choice}</Button>)}
+      {editor.choices.map(choice => <Button variant="outline" key={choice} {...own} reasonSlot aria-pressed={editor.current === choice} onClick={() => editor.change(choice)}>{choice}</Button>)}
     </ButtonGroup>;
   }
   if (editor.kind === "config-boolean") {
@@ -182,8 +182,8 @@ function PropertyEditor({ editor, label, value, t, blockedBy }: { blockedBy?: st
     // Inherit keeps its own reason while already inherited, whatever else runs (Studio issue 624).
     const inherit = editor.current === undefined ? { state: own.state.kind === "running" ? own.state : READY, reason: t("config.alreadyInherited") } : own;
     return <ButtonGroup label={label}>
-      {([true, false] as const).map(on => <Button key={String(on)} {...own} reasonSlot aria-pressed={editor.current === on} onClick={() => editor.change(on)}>{t(on ? "config.on" : "config.off")}</Button>)}
-      {editor.inherit && <Button {...inherit} reasonSlot aria-pressed={editor.current === undefined} onClick={editor.inherit}>{t("config.inherit")}</Button>}
+      {([true, false] as const).map(on => <Button variant="outline" key={String(on)} {...own} reasonSlot aria-pressed={editor.current === on} onClick={() => editor.change(on)}>{t(on ? "config.on" : "config.off")}</Button>)}
+      {editor.inherit && <Button variant="outline" {...inherit} reasonSlot aria-pressed={editor.current === undefined} onClick={editor.inherit}>{t("config.inherit")}</Button>}
     </ButtonGroup>;
   }
   if (editor.kind === "config-index-content") return <fieldset class="settings-checks" disabled={editor.disabled}><legend>{label}</legend>
@@ -326,10 +326,10 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
     void result.then(ids => setHandoff(ids?.length ? { ids } : undefined));
   };
   const continuation = (more || handoff) && <Notice key="continuation-lane" lane="section" tone={more?.retry ? "bad" : undefined}
-    actions={<ContinuationButton key="continuation" buttonRef={continuationButton} retry={!!more?.retry} data-section-slot="continuation"
+    actions={<ContinuationButton key="continuation" buttonRef={continuationButton} retry={!!more?.retry} t={t} data-section-slot="continuation"
       aria-describedby={more?.retry ? continuationMessage : undefined}
       {...controlOf(pageBlock(more?.blocked === "unavailable" ? "unavailable" : more?.pending || !more ? "busy" : more.blocked, t("common.loadingRows")), connectionStatus)}
-      onClick={openContinuation}>{more?.retry ? t("action.retry") : !more || more.hidden === "unknown" ? more?.owner ? t("owners.moreNamed", { owner: more.owner }) : t("section.showMore") : showAll(more.hidden)}</ContinuationButton>}>
+      onClick={openContinuation}>{!more || more.hidden === "unknown" ? more?.owner ? t("owners.moreNamed", { owner: more.owner }) : t("section.showMore") : showAll(more.hidden)}</ContinuationButton>}>
     <span id={continuationMessage}>{t("section.moreFailed")}</span>
   </Notice>;
   const menu = useRowMenu(headingAction?.kind === "menu" ? { label: headingAction.label,

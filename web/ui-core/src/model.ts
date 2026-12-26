@@ -1309,7 +1309,11 @@ export class AppModel {
     // One cache-slot owner; a manual click upgrades that token without a second RPC.
     const existing = tokens.get(cacheKey);
     if (existing !== undefined) {
-      if (expected?.handle === undefined) existing.manualAuthorized = true;
+      if (expected?.handle === undefined) {
+        existing.manualAuthorized = true;
+        const reading = bodies.peek(cacheKey);
+        if (reading?.loading && !reading.asked) set({ ...reading, asked: true });
+      }
       return;
     }
     const token = { position, manualAuthorized: expected?.handle === undefined, cancel: new Cancel() };
@@ -1337,7 +1341,7 @@ export class AppModel {
       unpin();
     });
     try {
-      set({ text: cached?.text, loading: true, error: undefined, continuation: cursor });
+      set({ text: cached?.text, loading: true, error: undefined, continuation: cursor, ...(token.manualAuthorized && { asked: true as const }) });
       for (;;) {
         if (token.cancel.cancelled || !current() || !qualified() || tokens.get(cacheKey) !== token) return;
         const out = await this.ops.historyGet(handle.context, { node_id: nodeId, ...(cursor !== undefined && { cursor }) }, { cancel: token.cancel });
@@ -1352,7 +1356,7 @@ export class AppModel {
         }
         const next = text + out.value.text;
         const continuation = out.value.next_cursor;
-        set({ text: next, loading: continuation !== undefined, error: undefined, continuation });
+        set({ text: next, loading: continuation !== undefined, error: undefined, continuation, ...(continuation !== undefined && token.manualAuthorized && { asked: true as const }) });
         text = next;
         if (continuation === undefined) return;
         if (continuation === cursor) {

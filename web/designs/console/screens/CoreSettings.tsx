@@ -3,7 +3,7 @@ import type { Ref } from "preact";
 import { useContext, useEffect, useRef } from "preact/hooks";
 import { coreWorkKey } from "../../../data/src/store";
 import type { WorkItem } from "../../../data/src/protocol";
-import { formatRoute, type AppModel } from "../../../ui-core/src";
+import { formatRoute, settingWords, type AppModel } from "../../../ui-core/src";
 import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import { Button } from "../system/components/Button";
 import { GuideCopy } from "../system/components/GuideCopy";
@@ -158,7 +158,9 @@ export function CoreSettingsView({ view, heading, exitOpener, opener, returnExit
       {allowed && !managed && (!lifecycle || lifecycle.phase === "external" || !!instance) && command ? <GuideCopy title={t("core.manualStart")} line={command} note={t("core.external")} copy={t("code.copy")} copied={t("code.copied")} failed={t("guide.copyFailed")} /> : null}
     {pending.length > 0 && <>
       <Section t={t} subject="core-status" spec={{ title: t("core.pendingShort"), state: SUBJECT_READY, rows:
-        pending.map((field): ListRowSpec => ({ family: "list", id: field, title: field, mark: { kind: "icon", icon: "action.retry" }, target: { kind: "none" } })),
+        // Each row is named with the settings page's words for the same setting, once per row of that page (Studio issue
+        // 658); a key the settings page does not show keeps the name a settings import's preview gave it, its key.
+        [...new Set(pending.map(field => settingWords(t, field) ?? field))].map((title): ListRowSpec => ({ family: "list", id: title, title, mark: { kind: "icon", icon: "status.waiting" }, target: { kind: "none" } })),
       }} />
       <div>{t("core.pendingScope")}</div>
       {!managed && <div>{t("setup.restartExternal")}</div>}

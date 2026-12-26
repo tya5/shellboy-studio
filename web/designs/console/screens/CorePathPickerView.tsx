@@ -1,3 +1,4 @@
+import { ByteSizeValue } from "../system/components/StableValue";
 import type { JSX } from "preact";
 import { useId, useRef, useState } from "preact/hooks";
 import { isImeKeydown } from "../../../ui-core/src";
@@ -115,6 +116,6 @@ export function CorePathPickerView({ view, onIntent, returnFocus, onResultKeyDow
           result onSelect={() => onIntent(row.folder ? { type: "browse", path: row.path } : { type: "stage", selected: row })}
           onActivate={row.folder ? undefined : () => onIntent({ type: "choose", selected: row })} />,
         row.modified === null ? "—" : new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(row.modified * 1000),
-        row.bytes === null ? "—" : `${(row.bytes / 1024).toFixed(1)} KB`,
+        row.bytes === null ? "—" : <ByteSizeValue bytes={row.bytes} />,
       ] }))} />} />;
 }

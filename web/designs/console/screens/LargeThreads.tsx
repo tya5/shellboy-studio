@@ -5,6 +5,7 @@ import { ThreadActions } from "../../../ui-core/src/branching";
 import { LargeThreadReview, type LargeThreadRow } from "../../../ui-core/src/large-threads";
 import { ThreadExportReview } from "../../../ui-core/src/thread-export-review";
 import { Button } from "../system/components/Button";
+import { running, UNAVAILABLE } from "../system/connection-status";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
@@ -126,7 +127,9 @@ export function LargeThreadsView({ t, snapshot, onBack, focusReturn, blocked, ex
     if (document.activeElement !== handoff.from && document.activeElement !== document.body) { focus.current = undefined; return; }
     if (!pending) {
       focus.current = undefined;
-      (handoff.returnTo === "selected" ? selectedButton.current ?? allButton.current ?? progress.current : allButton.current ?? progress.current)?.focus();
+      // The measure actions keep their place and become unavailable (Studio issue 658): focus goes to one that can act.
+      const usable = (button: HTMLButtonElement | null) => button && !button.disabled ? button : null;
+      (handoff.returnTo === "selected" ? usable(selectedButton.current) ?? usable(allButton.current) ?? progress.current : usable(allButton.current) ?? progress.current)?.focus();
     } else if (handoff.waitUntilIdle) {
       progress.current?.focus();
       if (progress.current) handoff.from = progress.current;
@@ -167,14 +170,14 @@ export function LargeThreadsView({ t, snapshot, onBack, focusReturn, blocked, ex
         {action === "archive" ? <div class="stack"><p>{t("largeThreads.archiveNote")}</p><Button variant="primary" onClick={() => {
           dismiss(); commands.archive(target.thread_id);
         }}>{t("action.archive")}</Button></div> : <div class="stack"><p>{t("thread.trimExport.contents")}</p>
-          {exportState === "pending" ? <p role="status">{exportText}</p> : <Button variant="ghost" onClick={() => commands.export(target.thread_id)}>{t("thread.trimExport")}</Button>}
+          <Button variant="ghost" state={exportState === "pending" ? running(t("thread.trimExport.pending")) : undefined} onClick={() => commands.export(target.thread_id)}>{t("thread.trimExport")}</Button>
           {exportText && exportState !== "pending" && <Notice tone={exportState === "failed" ? "bad" : undefined}>{exportText}</Notice>}
           {(exportState === "saved" || exportState === "handedOff") && <Button variant="ghost" onClick={deleteReview}>{t("largeThreads.reviewDelete")}</Button>}
         </div>}
       </WorkSheet>}
     </div></CommittedFocusScope.Provider>;
   }
-  const measure = (all: boolean) => <Button variant="ghost" buttonRef={all ? allButton : selectedButton} onClick={event => {
+  const measure = (all: boolean, ready = true) => <Button variant="ghost" state={ready ? undefined : UNAVAILABLE} buttonRef={all ? allButton : selectedButton} onClick={event => {
     if (document.activeElement === event.currentTarget) focus.current = { from: event.currentTarget, returnTo: all ? "all" : "selected" };
     commands.measure(all);
   }}>{t(all ? "largeThreads.all" : "largeThreads.selected")}</Button>;
@@ -182,12 +185,12 @@ export function LargeThreadsView({ t, snapshot, onBack, focusReturn, blocked, ex
     <PageHeader title={t("largeThreads.title")} description={t("largeThreads.intro")} actions={<Button variant="ghost" buttonRef={listBack} onClick={onBack}>{t("largeThreads.backStorage")}</Button>} />
     <div class="stack">
       <div class="band">
-        {canMeasure && (rows.length || snapshot.cursor) ? measure(true) : <span class="muted caption">{t("largeThreads.all")}</span>}
-        {canMeasure && rows.some(row => selected.has(row.thread_id)) ? measure(false) : <span class="muted caption">{t("largeThreads.selected")}</span>}
-        {pending && !pending.stopping ? <Button variant="ghost" buttonRef={stopButton} onClick={event => {
+        {measure(true, !!(canMeasure && (rows.length || snapshot.cursor)))}
+        {measure(false, !!(canMeasure && rows.some(row => selected.has(row.thread_id))))}
+        <Button variant="ghost" state={!pending ? UNAVAILABLE : pending.stopping ? running(t("largeThreads.stopping", { name: pending.name ?? "" })) : undefined} buttonRef={stopButton} onClick={event => {
           if (document.activeElement === event.currentTarget) focus.current = { from: event.currentTarget, returnTo: focus.current?.returnTo ?? "all", waitUntilIdle: true };
           commands.stop();
-        }}>{t("largeThreads.stop")}</Button> : <span class="muted caption">{t("largeThreads.stop")}</span>}
+        }}>{t("largeThreads.stop")}</Button>
       </div>
       <div ref={progress} role="status" tabIndex={-1}>
         {t("largeThreads.progress", { measured: sizes.size, count: rows.length, amount: sizes.size ? formatBytes(total) : t("largeThreads.unmeasured") })}

@@ -30,7 +30,7 @@ it("opens the phone drawer and returns focus to its opener on Close", () => {
       <AppSidebar {...view} dialog={dialog} t={t} closeRef={closeRef} onClose={onClose}
         destinations={[{ key: "inbox", href: "#/inbox", role: "nav.inbox", label: t("view.inbox"), current: false }]}
         footer={null}>{null}</AppSidebar>
-      <Button buttonRef={opener} onClick={() => send({ type: "drawer", open: true })}>{t("threads.open")}</Button>
+      <Button variant="outline" buttonRef={opener} onClick={() => send({ type: "drawer", open: true })}>{t("threads.open")}</Button>
     </AppFrame>;
   }
   const host = document.createElement("div"); document.body.append(host);
@@ -68,7 +68,7 @@ it("selects the destination and closes the phone drawer without consuming native
     const onClose = () => send({ type: "drawer", open: false });
     const dialog = useWorkSheetDialog({ open: view.drawerOpen, onClose, getReturnFocusTarget: () => null });
     return <>
-      <Button onClick={() => send({ type: "drawer", open: true })}>{t("threads.open")}</Button>
+      <Button variant="outline" onClick={() => send({ type: "drawer", open: true })}>{t("threads.open")}</Button>
       <AppSidebar {...view} dialog={dialog} t={t} closeRef={closeRef} onClose={onClose}
         destinations={[{ key: "settings", href: formatRoute({ view: "settings" }), role: "nav.settings", label: t("view.settings"), current: route.view === "settings" }]}
         footer={null}>{null}</AppSidebar>

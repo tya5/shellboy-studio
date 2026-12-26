@@ -80,6 +80,11 @@ export function formatDate(value: number | Date, language: string, options: Intl
   return new Intl.DateTimeFormat(language, options).format(value);
 }
 
+/** An instant as the UI language writes a date and time: the one shared time value (Section's `time`, Studio issue 658). */
+export function formatDateTime(iso: string, language: string): string {
+  return new Date(iso).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" });
+}
+
 /** Calendar bucket keys are not instants in the viewer's time zone. */
 export function formatDayKey(key: string, language: string): string {
   return formatDate(new Date(`${key}T00:00:00Z`), language, { month: "short", day: "numeric", timeZone: "UTC" });
