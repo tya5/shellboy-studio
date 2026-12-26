@@ -79,7 +79,7 @@ it("uses a fresh flat scope on downgrade without admitting the old roots", async
     watch.reply(undefined);
     await signalArrival(() => f.clock.delays.includes(1000) ? true : undefined).promise;
     f.clock.fire(1000);
-    (await f.awaitCall("changes", after)).reply({ ...watchReady(endpoint, "legacy"), enrolledTreeHeader: true });
+    (await f.awaitCall("changes", after)).reply(watchReady(endpoint, "legacy"));
     const flat = await f.awaitCall("thread-list", after);
     expect(flat.body).toEqual({ cursor: undefined });
     expect(f.data.threadList.value.acceptedRows?.map(row => row.thread_id)).toEqual(["parent"]);
