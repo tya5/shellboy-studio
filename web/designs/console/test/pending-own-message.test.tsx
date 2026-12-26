@@ -345,7 +345,7 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
   await act(async () => { sent=f.model.send('sent off-screen'); await flush(); });
   const call=f.t.calls('message.send').at(-1)!; f.db.answered.add(call.id);
   expect(pendingOf(f.model)?.operationId).toBe(sentId(call)!);
-  expect(host.querySelector('.pending-own-sends [data-pending-own-message]')?.textContent).toContain('sent off-screen');
+  expect(host.querySelector('.conversation-pending-region [data-pending-own-message]')?.textContent).toContain('sent off-screen');
   const earlier = node('earlier-answer','assistant_response');
   save(earlier); await mark();
   expect(pendingOf(f.model)?.operationId).toBe(sentId(call)!);
@@ -673,10 +673,40 @@ it('a blocked Send says the state of its Thread\'s open send; the bound has its 
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 
+it('keeps the held summary and its count after a running refusal; B is drawn there once', async () => {
+ const f = await fixtureModel({ route: 'conversation', threadId: 'lead' });
+ const host = document.createElement('div'); document.body.append(host);
+ const summary = () => host.querySelector('[data-pending-summary]');
+ const start = async (text: string) => {
+  const request = f.t.request('message.send', frame => (frame.args as { text?: string }).text === text);
+  let sent!: Promise<boolean>;
+  await act(async () => { sent = f.model.send(text); });
+  return { call: await request, sent };
+ };
+ try {
+  await act(async () => { render(<Conversation model={f.model} panelCollapsed/>, host); await settle(f.t, f.db); });
+  const held = summary();
+  const a = await start('Refusal A');
+  await act(async () => { f.t.ownerError(a.call.id, 'temporary_failure'); expect(await a.sent).toBe(false); });
+  const region = host.querySelector('[data-pending-region]')!;
+  expect(region.querySelector('[data-send-state="refused"] [data-status-description]')?.textContent).toBe('Refusal A');
+  expect(region.lastElementChild).toBe(held);
+  expect(held?.querySelector('.conversation-status-facts')?.textContent).toBe('0');
+  const b = await start('Waiting B');
+  expect(region.querySelectorAll('[data-status-description]').length).toBe(2);
+  expect(held?.querySelector('[data-status-description]')?.textContent).toBe('Waiting B');
+  expect(host.textContent?.match(/Waiting B/g)).toHaveLength(1);
+  await act(async () => { f.t.ok(b.call.id, { thread_id: 'lead', message_id: 'b', delivery_status: 'held' }); expect(await b.sent).toBe(true); });
+  expect(region.lastElementChild).toBe(held);
+  expect(held?.querySelector('[data-status-description]')?.textContent).toBe('Waiting B');
+  expect(host.textContent?.match(/Waiting B/g)).toHaveLength(1);
+ } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
 it('keeps Unconfirmed in its pending row across reconnect without replaying', async () => {
  const f = await fixtureModel({ route: 'conversation', threadId: 'lead' });
  const host = document.createElement('div'); document.body.append(host);
- const row = () => host.querySelector('.pending-own-sends [data-pending-own-message]');
+ const row = () => host.querySelector('.conversation-pending-region [data-pending-own-message]');
  const labels = () => [...row()!.querySelectorAll('.notice button')].map(button => button.textContent);
  const t = f.model.t.peek();
  try {
@@ -685,9 +715,10 @@ it('keeps Unconfirmed in its pending row across reconnect without replaying', as
   let sent!: Promise<boolean>;
   await act(async () => { sent = f.model.send('Continue'); });
   const call = await requested;
-  const original = row(); expect(original).not.toBeNull();
+  const region = row()?.closest("[data-pending-region]"); expect(region).toBeTruthy();
   await act(async () => { f.db.answered.add(call.id); f.t.ok(call.id, {}); expect(await sent).toBe(false); });
-  expect(row()).toBe(original);
+  expect(row()?.closest("[data-pending-region]")).toBe(region);
+  const original = row();
   expect(labels()).toEqual([t('composer.checkReceipt'), t('composer.retry'), t('composer.discard')]);
   await act(async () => {
    const owner = f.data.owner.peek(); if (owner.state !== 'connected') throw new Error('Expected connected fixture owner');
@@ -1732,7 +1763,7 @@ it.each(['idle', 'during a Run'] as const)('owner placement keeps send text once
    // Before canonical text, the press-time place owns the text, not the position.
    const chrome = () => [...host.querySelector('.conversation-column-chrome')!.children];
    const footer = chrome();
-   const places = () => [host.querySelector('.scroll')?.textContent?.includes(text), !!host.querySelector('.pending-own-sends')?.textContent?.includes(text)];
+   const places = () => [host.querySelector('.scroll')?.textContent?.includes(text), !!host.querySelector('.conversation-pending-region')?.textContent?.includes(text)];
    expect(places()).toEqual(state === 'idle' ? [true, false] : [false, true]);
    expect(host.querySelector(`[data-node="${node}"]`)).toBeNull();
    const row = (id: string) => host.querySelector(`[data-node="${id}"]`);

@@ -1,6 +1,7 @@
 import type { ComponentChildren, ComponentProps } from "preact";
 import { parseTime, threadStatusLabel, type AppModel } from "../../../ui-core/src";
 import { deliveryStateLabel } from "../../../ui-core/src/status";
+import type { OwnSend } from "../../../ui-core/src/model";
 import type { OwnSendRow } from "../../../ui-core/src/own-send-presentation";
 import { ConversationRow, heldCharacter, rowCharacter, type RowActions } from "../system/components/ConversationRow";
 import { CountValue, countFact } from "../system/components/StableValue";
@@ -43,20 +44,32 @@ export function ConversationStatusView({ t, lang, activity, status, interruptedB
 }
 
 /** The held-message summary: the newest held message, the exact count, and the way to the Work pending list. */
-export function ConversationHeldView({ t, lang, work, open, send, ownText, unconfirmedActions }: {
+export function ConversationHeldView({ t, lang, work, open, send, ownText, unconfirmedActions, retained = [], active }: {
   t: AppModel["t"]["value"]; lang: AppModel["lang"]["value"]; work: AppModel["work"]["value"]; open(): void;
   /** An own send whose acceptance is unconfirmed: the same row takes its text and actions in place (#547). */
+  retained?: readonly { key: string; record: OwnSend; notice: ComponentChildren }[];
+  active?: OwnSend;
   send: OwnSendRow; ownText?: string | undefined; unconfirmedActions?: RowActions | undefined;
 }) {
-  if (send.kind === "unconfirmed") return <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")}
-    text={send.text} rowActions={unconfirmedActions} open={{ label: t("work.pending"), run: open }} />;
   // The held messages of the Thread's one Work projection: the same rows and count as the Work tab's Pending.
   const { rows, count } = work.held;
   const newest = rows.at(-1);
   const none = ownText === undefined && count?.exact === true && !newest;
-  return <ConversationRow kind="held" whole character={heldCharacter(rows.length)}
+  return <div class="conversation-pending-region" data-pending-region="">
+    {retained.map(({ key, record, notice }) => <div key={key} class="conversation-pending-outcome"
+      data-pending-own-message={record.operationId} data-send-state={record.state}>
+      <ConversationRow kind="held" character={heldCharacter(1)}
+        word={t(record.state === "refused" ? "composer.pending.failed" : "composer.pending.unconfirmed")} text={record.text} />
+      <div class="conversation-pending-notice">{notice}</div>
+    </div>)}
+    <div data-pending-summary="" data-pending-own-message={active?.operationId} data-send-state={active?.state} data-canonical-queued={active?.messageId}>
+      {send.kind === "unconfirmed" ? <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")}
+        text={send.text} rowActions={unconfirmedActions} open={{ label: t("work.pending"), run: open }} />
+      : <ConversationRow kind="held" whole character={heldCharacter(rows.length)}
     word={ownText !== undefined ? "" : newest ? deliveryStateLabel(t, newest.state) : none ? t("work.pendingNone") : ""}
     text={ownText ?? (newest ? newest.label || t("work.textUnavailable") : none ? t("work.pendingNone") : undefined)} muted={ownText === undefined && !newest}
     facts={<CountValue fact={count && countFact(count)} locale={lang} />}
-    open={{ label: t("work.pending"), run: open }} />;
+    open={{ label: t("work.pending"), run: open }} />}
+    </div>
+  </div>;
 }

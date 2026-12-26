@@ -9,6 +9,3 @@
   .msg-acts .message-copy,.msg-acts .message-rewind{opacity:1;pointer-events:auto}
   .msg-acts .message-copy .btn,.msg-acts .message-rewind .btn{min-width:var(--size-touch);min-height:var(--size-touch)}
 }
-
-.pending-own-sends{display:grid;gap:var(--space-8);min-inline-size:0;padding:var(--space-8) var(--space-12);border-radius:var(--radius);background:var(--panel)}
-.pending-own-sends > aside{min-inline-size:0}

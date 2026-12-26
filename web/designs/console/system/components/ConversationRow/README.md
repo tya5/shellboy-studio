@@ -115,3 +115,5 @@ only motion is the character's CSS keyframes; no timers, frames or per-frame
 state.
 
 Styles: style.css in this directory; the column gutter, band edges and footer gaps are in `layout.css`.
+
+The Conversation Pending region may show retained outcomes above its ordinary held summary. Each uses the held row lanes with the Notice below, starting at the text lane. Sending and accepted attempts use the summary itself; no extra message or cancel control appears here.

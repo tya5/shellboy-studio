@@ -481,9 +481,14 @@ function ConversationHeld({ model, openWork }: { model: AppModel; openWork: () =
   const thread = model.selectedId.value;
   const rows = model.ownSendPendingRows(thread);
   const record = model.legacyPendingSend(thread);
-  return <>{rows.length ? <div class="pending-own-sends">{rows.map(row => renderOwnSend(model, row))}</div> : null}
-    {!rows.length || record ? <ConversationHeldView t={model.t.value} lang={model.lang.value} work={model.work.value} open={openWork}
-    send={ownSendRow(record, model.selectedId.value)} ownText={record && record.state !== "unconfirmed" ? record.text : undefined} unconfirmedActions={record?.state === "unconfirmed" ? unconfirmedSendActions(model, record) : undefined} /> : null}</>;
+  const active = [...rows].reverse().find(row => row.state === "sending" || row.state === "accepted");
+  return <ConversationHeldView t={model.t.value} lang={model.lang.value} work={model.work.value} open={openWork}
+    retained={rows.flatMap(row => row.state === "refused" || row.state === "unconfirmed" ? [{
+      key: ownSendKey(row), record: row, notice: <OwnSendNotice model={model} record={row} />,
+    }] : [])}
+    send={ownSendRow(record, thread)} active={active}
+    ownText={active?.text ?? (record?.state !== "unconfirmed" ? record?.text : undefined)}
+    unconfirmedActions={record?.state === "unconfirmed" ? unconfirmedSendActions(model, record) : undefined} />;
 }
 
 type RunStopTarget = { runId: string; opener: HTMLElement | null };
