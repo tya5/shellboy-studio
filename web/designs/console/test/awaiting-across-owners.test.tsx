@@ -48,7 +48,7 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
   const published = (title: string) => domPublication(host, () => host.textContent?.includes(title) === true);
   const first = published("First duty"), later = published("Later duty"), refreshed = published("Updated duty");
   try {
-    await act(async () => render(<AwaitingSection t={t} lang="en" binding={{ owner, data, label: "Studio B", open() {}, refresh: () => owners.refreshAwaiting(owner) }} />, host));
+    await act(async () => render(<AwaitingSection t={t} lang="en" binding={{ owner, data, label: "Studio B", open() {}, enrolled: { state: undefined, refresh: () => owners.refreshAwaiting(owner) } }} />, host));
     await reads.get(undefined)!.arrival;
     await act(async () => {});
     expect(loading()).toBe(t("common.loading"));
@@ -128,7 +128,7 @@ it("keeps Refresh as it was while a hint re-reads the accepted list (#530)", asy
   const page = (title: string) => ({ owner: endpoint, state: "ready", page: { limit: 50, filters: {}, items: [summary("first", { title })] } });
   const shown = domPublication(host, () => host.textContent?.includes("First duty") === true);
   try {
-    act(() => render(<AwaitingSection t={t} lang="en" binding={{ owner, data, label: "Studio B", open() {}, refresh: () => owners.refreshAwaiting(owner) }} />, host));
+    act(() => render(<AwaitingSection t={t} lang="en" binding={{ owner, data, label: "Studio B", open() {}, enrolled: { state: undefined, refresh: () => owners.refreshAwaiting(owner) } }} />, host));
     await act(async () => { (await reads.next())(page("First duty")); });
     await shown.promise;
     await act(async () => { (await changes.next())({ owner: endpoint, state: "ready", page: { cursor: "c1", reset: false, reconcile: false, thread_ids: [] } }); });

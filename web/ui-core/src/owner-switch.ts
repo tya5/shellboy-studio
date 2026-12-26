@@ -7,6 +7,7 @@ import type { RetainedBudget } from "../../data/src/retained-budget";
 import type { OwnerContext, ThreadContext } from "../../data/src";
 import { ShellboyData, type Handle } from "../../data/src/store";
 import type { ScreenData } from "./owner-connection";
+import { cutHeld } from "./sidebar";
 
 type HistoryWindow = { readonly items: readonly HistoryItem[]; readonly total: number };
 
@@ -43,6 +44,17 @@ export class OwnerSwitch {
    * request passes. `undefined` until the current endpoint answers, and after a `ready` answer.
    */
   readonly state = signal<EnrolledState>(undefined);
+  /**
+   * The enrolled Studio's Thread list, from each accepted cut (Studio issue 654): which cuts admit nothing (`roots`, and the
+   * child pages by key), and its level's mark. The mark is the Studio's last answer, else unreachable while any shown cut is held.
+   */
+  readonly list = computed<{ mark: EnrolledState; roots: boolean; pages: ReadonlySet<string> }>(() => {
+    const data = this.session.value?.data;
+    const roots = cutHeld(data?.listMembership.value);
+    const pages = new Set<string>();
+    for (const [key, page] of data?.childMembership.value ?? []) if (cutHeld(page)) pages.add(key);
+    return { mark: this.state.value ?? (roots || pages.size ? "unavailable" : undefined), roots, pages };
+  });
   /** Every enrolled request goes through this function; the session's transport and the Inbox both use it. */
   readonly request: EnrolledRequest;
 
@@ -111,13 +123,6 @@ export class OwnerSwitch {
     const data = this.session.peek()?.data;
     if (!data) { this.enableAwaiting(owner, "recheck"); return; }
     if (data.ownerContext === owner) void data.awaitingHuman.refreshPrefix();
-  }
-
-  async refreshSection(owner: OwnerContext): Promise<void> {
-    if (this.remote.peek() !== owner) return;
-    const session = this.session.peek();
-    if (!session) { this.enableAwaiting(owner, "recheck"); return; }
-    if (session.data.ownerContext === owner) await session.data.refreshThreadList();
   }
 
   openAwaiting(thread: ThreadContext): boolean {

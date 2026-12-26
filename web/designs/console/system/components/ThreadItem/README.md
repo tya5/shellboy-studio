@@ -54,7 +54,8 @@ continuation action. Label that action Retry; do not use a disabled Load more
 row as a placeholder when there is no continuation. The store owns read
 settlement; the button never retries automatically (#392).
 When Core is disconnected, the status explains that recovery is waiting for
-reconnect and no Retry action is offered.
+reconnect and no Retry action is offered. A page held by its owner's level mark
+(the enrolled Studio unreachable) shows no such line: the mark says why (#654).
 An expanded group whose first read was interrupted also shows the reconnect
 status, without a failure message. When a focused continuation retires while
 the group stays open, focus returns to the parent, not to a stale action.
@@ -68,8 +69,11 @@ When the sidebar selects this as its leading row, the link declares its laid-out
 
 In the local owner section, the existing link callback receives the click event
 so ordinary activation can switch owners; modified clicks retain link semantics.
-A row of another owner, or of Needs you, has no route: it opens by its owner's command. While that owner's last
-answer is unreachable the row stays where it is, `aria-disabled`, described by the owner's state mark (`blockedBy`), and opens nothing.
+A row of another owner, or of Needs you, has no route: it opens by its owner's command. While the cut that holds the row
+admits nothing (kept over a lost link, or its last read failed; #654) the row stays where it is, `aria-disabled`, described by
+the owner's state mark (`blockedBy`), and opens nothing. A child row follows its own child page's cut, not its parent's; a
+child page that has not reached its end keeps its More there, blocked the same way; a refused read of the page shows its own
+failure with a usable Retry at the top of the group (#659).
 
 `ThreadItemLoadingRows` shows decorative first-page placeholders indented like child rows, only when the scoped child count is known (Primer Tree View, #451). The parent group owns `aria-busy`; the completion announcement is outside that group so it can be read after the accepted page arrives. Unknown counts use the disclosure spinner alone. Errors and pagination keep their existing rows. If a focused Retry starts the first page, retain the disabled Retry for focus handoff; do not relabel it Loading.
 

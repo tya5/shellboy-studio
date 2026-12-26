@@ -1,0 +1,176 @@
+// @vitest-environment happy-dom
+// Studio issue 654 (the behaviour of #619): authority over the enrolled Studio's rows comes from each accepted cut, never from
+// the connection. Through a loss, the watch's return, a refused re-read and each cut's own acceptance, the rows and More stay
+// the same nodes; the heading's mark says why they do nothing, root and child pages apart. A denial removes the rows, and
+// Needs you's Refresh brings them back.
+import "@preact/signals";
+import { signal } from "@preact/signals-core";
+import { act } from "preact/test-utils";
+import { expect, it } from "vitest";
+import { enrolledTreeHeader } from "../../../data/src/enrolled-tree-wire";
+import { domPublication } from "../../../test-support/dom-publication";
+import { WatchClock, watchReady } from "../../../test-support/enrolled-watch";
+import { render } from "../../../test/mounted-render";
+import { fixtureModel } from "../../../ui-core/test/fixture";
+import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
+import { loadPrefs } from "../../../ui-core/src/prefs";
+import { DESIGNS } from "../../registry";
+import { App } from "../screens/App";
+
+const endpoint = "https://enrolled.example";
+const ready = (page: unknown) => ({ owner: endpoint, state: "ready", page });
+const summary = (id: string, extra: object = {}) => ({ thread_id: id, title: `Enrolled ${id}`, state: "idle", activity: "idle", updated_at: "2026-11-07T10:00:00+00:00",
+  has_children: false, awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true, ...extra });
+const roots = [summary("parent", { has_children: true }), ...Array.from({ length: 49 }, (_, i) => summary(`r${i}`))];
+const children = Array.from({ length: 50 }, (_, i) => summary(`c${i}`, { parent_thread_id: "parent" }));
+const rootsPage = () => ready({ kind: "roots", limit: 50, items: roots, next_cursor: "roots-next" });
+const childPage = () => ready({ kind: "children", parent_thread_id: "parent", limit: 50, items: children, next_cursor: "children-next" });
+const watch = (cursor: string) => ({ ...watchReady(endpoint, cursor), [enrolledTreeHeader]: true });
+
+async function mounted() {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true, lang: "en" });
+  type Pending = { done(value: unknown): void; abort?: AbortSignal };
+  const calls: string[] = [];
+  const queued = new Map<string, Pending[]>(), listeners = new Map<string, (request: Pending) => void>();
+  const clock = new WatchClock();
+  let awaiting: unknown = ready({ limit: 50, filters: {}, items: [] });
+  // Held: the watch, and the roots and children pages. Totals and Needs you answer at once.
+  const owners = new OwnerSwitch(f.data.retainedBudget, async (path, body, abort) => {
+    const args = body as { kind?: string; count?: string; awaiting_human?: boolean };
+    if (path === "thread-list" && args.awaiting_human) return awaiting;
+    if (path === "thread-tree" && args.kind === "child_total") return ready({ ...args, total: args.count === "running" ? 0 : 50 });
+    const key = path === "thread-tree" ? `tree:${args.kind}` : path;
+    calls.push(key);
+    return new Promise(done => {
+      const listener = listeners.get(key);
+      if (listener) { listeners.delete(key); listener({ done, abort }); }
+      else queued.set(key, [...queued.get(key) ?? [], { done, abort }]);
+    });
+  }, clock);
+  const next = async (key: string) => {
+    for (;;) {
+      const pending = queued.get(key)?.shift() ?? await new Promise<Pending>(resolve => listeners.set(key, resolve));
+      if (!pending.abort?.aborted) return pending;
+    }
+  };
+  owners.follow(endpoint);
+  const context = { model: f.model, owners, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS,
+    submitToken: async () => false, updatePrefs() {} };
+  const host = document.body.appendChild(document.createElement("div"));
+  const t = f.model.t.value;
+  const level = (name: string) => [...host.querySelectorAll<HTMLElement>('section[data-level="1"]')].find(section => section.getAttribute("aria-label") === name)!;
+  const enrolled = () => level(new URL(endpoint).host);
+  const mark = () => enrolled().querySelector<HTMLElement>(":scope > header .owner-state")?.dataset.ownerState || undefined;
+  const markId = () => enrolled().querySelector(":scope > header .owner-state [role=img]")?.id;
+  const row = (id: string) => [...enrolled().querySelectorAll<HTMLElement>('[role="treeitem"]')].find(node => node.querySelector(".thread-item-name")?.textContent === `Enrolled ${id}`);
+  const bandMore = () => enrolled().querySelector<HTMLButtonElement>(".side-note button") ?? undefined;
+  const childMore = () => enrolled().querySelector<HTMLButtonElement>(".thread-tree-continuation") ?? undefined;
+  const shown = async (predicate: () => boolean) => {
+    const publication = domPublication(host, predicate);
+    try { await publication.promise; } finally { publication.dispose(); }
+  };
+  const finish = async (pending: Pending, value: unknown) => act(async () => { pending.done(value); });
+  const close = () => { act(() => render(null, host)); owners.follow(null); host.remove(); };
+  return { f, t, owners, clock, calls, level, enrolled, mark, markId, row, bandMore, childMore, shown, next, finish, close, host,
+    setAwaiting: (value: unknown) => { awaiting = value; } };
+}
+
+const blocked = (node: Element | undefined, by: string | undefined) => !!by && node?.getAttribute("aria-disabled") === "true"
+  && (node.getAttribute("aria-describedby") ?? "").split(" ").includes(by);
+const usable = (node: Element | undefined) => !!node && node.getAttribute("aria-disabled") === null;
+
+it("keeps root and child rows and their More blocked from the loss until each cut's own replacement is accepted", async () => {
+  const s = await mounted();
+  try {
+    await act(() => render(<App context={{ model: s.f.model, owners: s.owners, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)),
+      designs: DESIGNS, submitToken: async () => false, updatePrefs() {} }} />, s.host));
+    await act(() => s.enrolled().querySelector<HTMLButtonElement>(":scope > header > button")!.click());
+    await s.finish(await s.next("changes"), watch("opening"));
+    await s.finish(await s.next("tree:roots"), rootsPage());
+    await s.shown(() => !!s.row("parent") && !!s.bandMore());
+    await act(() => s.row("parent")!.querySelector<HTMLButtonElement>(".thread-item-disclosure button")!.click());
+    await s.finish(await s.next("tree:children"), childPage());
+    await s.shown(() => !!s.row("c0") && !!s.childMore());
+    const parent = s.row("parent")!, child = s.row("c0")!, more = s.bandMore()!, childMore = s.childMore()!;
+    const data = s.owners.session.peek()!.data;
+    expect([s.mark(), usable(parent), usable(child), usable(more), usable(childMore)]).toEqual([undefined, true, true, true, true]);
+
+    // Loss: every row and More stays, blocked and described by the mark.
+    await s.finish(await s.next("changes"), undefined);
+    await s.shown(() => s.mark() === "unavailable");
+    expect([s.row("parent"), s.row("c0"), s.bandMore(), s.childMore()]).toEqual([parent, child, more, childMore]);
+    for (const node of [parent, child, more, childMore]) expect(blocked(node, s.markId())).toBe(true);
+    expect(s.enrolled().querySelector(".thread-tree-group-status")).toBeNull();
+    const before = s.calls.slice();
+    act(() => { parent.querySelector("a")!.click(); more.click(); childMore.click(); });
+    expect(s.calls).toEqual(before);
+
+    // The watch returns; both pages are read again and held. Nothing is admitted yet.
+    s.clock.fire(1000);
+    await s.finish(await s.next("changes"), watch("back"));
+    const rootsAgain = await s.next("tree:roots");
+    expect(s.owners.state.peek()).toBeUndefined();
+    expect(s.mark()).toBe("unavailable");
+    for (const node of [parent, child, more, childMore]) expect(blocked(node, s.markId())).toBe(true);
+    expect(data.acceptsListedThread(data.threadContext("c0"))).toBe(false);
+
+    // The roots read is refused: Retry takes More's node and is usable; the rows stay blocked.
+    await s.finish(rootsAgain, undefined);
+    await s.shown(() => s.bandMore()?.textContent?.endsWith(s.t("action.retry")) === true);
+    expect(s.bandMore()).toBe(more);
+    expect(usable(more)).toBe(true);
+    expect([s.mark(), blocked(parent, s.markId()), blocked(child, s.markId())]).toEqual(["unavailable", true, true]);
+
+    // The child page is accepted on its own: its rows open, the roots stay held.
+    await s.finish(await s.next("tree:children"), childPage());
+    await s.shown(() => usable(child));
+    expect([s.row("c0"), s.childMore(), usable(childMore), blocked(parent, s.markId()), s.mark()]).toEqual([child, childMore, true, true, "unavailable"]);
+    expect([data.acceptsListedThread(data.threadContext("c0")), data.acceptsListedThread(data.threadContext("parent"))]).toEqual([true, false]);
+
+    // Retry is accepted: the mark goes, the roots open, and More is back in the same node.
+    act(() => more.click());
+    await s.finish(await s.next("tree:roots"), rootsPage());
+    await s.shown(() => s.mark() === undefined && usable(parent));
+    expect([s.row("parent"), s.bandMore(), s.bandMore()?.textContent]).toEqual([parent, more, s.t("threads.more")]);
+    expect(usable(more)).toBe(true);
+    expect(s.owners.open(data.threadContext("parent"))).toBe(true);
+  } finally { s.close(); }
+});
+
+it("brings the rows back from a denial through Needs you's Refresh", async () => {
+  const s = await mounted();
+  try {
+    await act(() => render(<App context={{ model: s.f.model, owners: s.owners, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)),
+      designs: DESIGNS, submitToken: async () => false, updatePrefs() {} }} />, s.host));
+    await act(() => s.enrolled().querySelector<HTMLButtonElement>(":scope > header > button")!.click());
+    await s.finish(await s.next("changes"), watch("opening"));
+    await s.finish(await s.next("tree:roots"), rootsPage());
+    await s.shown(() => !!s.row("parent"));
+    await act(() => s.level(s.t("sidebar.needsYou")).querySelector<HTMLButtonElement>(":scope > header > button")!.click());
+    const needs = () => s.level(s.t("sidebar.needsYou"));
+    await s.finish(await s.next("changes"), { owner: endpoint, state: "sign_in_needed" });
+    await s.shown(() => s.mark() === "sign_in_needed" && !s.row("parent"));
+    const refresh = () => [...needs().querySelectorAll<HTMLButtonElement>(".side-note button")].find(button => button.textContent === s.t("common.refresh"));
+    expect(usable(refresh())).toBe(true);
+    const note = needs().querySelector('.side-note[role="status"]')!;
+    expect([note.textContent, !!(note.compareDocumentPosition(refresh()!) & Node.DOCUMENT_POSITION_FOLLOWING)]).toEqual([s.t("owners.signIn"), true]);
+    // The person signed in again on the issuing Studio; Refresh rechecks and the rows come back.
+    act(() => refresh()!.click());
+    await s.finish(await s.next("changes"), watch("again"));
+    await s.finish(await s.next("tree:roots"), rootsPage());
+    await s.shown(() => s.mark() === undefined && usable(s.row("parent")));
+  } finally { s.close(); }
+});
+
+it("keeps the list's note, without a mark, when no list was accepted", async () => {
+  const s = await mounted();
+  try {
+    await act(() => render(<App context={{ model: s.f.model, owners: s.owners, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)),
+      designs: DESIGNS, submitToken: async () => false, updatePrefs() {} }} />, s.host));
+    await act(() => s.enrolled().querySelector<HTMLButtonElement>(":scope > header > button")!.click());
+    await s.finish(await s.next("changes"), watch("opening"));
+    await s.finish(await s.next("tree:roots"), ready({ kind: "roots", limit: 50, items: "invalid" }));
+    await s.shown(() => !!s.enrolled().querySelector('.side-note[role="status"]'));
+    expect([s.row("parent"), s.mark(), s.enrolled().querySelector('.side-note[role="status"]')?.textContent]).toEqual([undefined, undefined, s.t("owners.unavailable")]);
+  } finally { s.close(); }
+});

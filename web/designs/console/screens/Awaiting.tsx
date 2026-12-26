@@ -19,16 +19,18 @@ interface AwaitingBinding {
   label: string;
   data?: ScreenData;
   signInNeeded?: boolean;
-  /** The enrolled Studio's last answer, shown by the mark in its heading; this Studio's state is the status bar's. */
-  state?: EnrolledState;
-  refresh?(): void;
+  /**
+   * The enrolled Studio: its last answer, shown by the mark in its heading (this Studio's state is the status bar's), and its
+   * Refresh, which also rechecks a denial (Studio issues 608, 654).
+   */
+  enrolled?: { state: EnrolledState; refresh(): void };
   open(thread: ThreadContext): void;
 }
 type Translate = DesignContext["model"]["t"]["value"];
 
 /** One owner's Threads that wait for a person, under that owner's heading (Studio issue 654). */
 export function AwaitingSection({ binding, t, lang, clock }: { binding: AwaitingBinding; t: Translate; lang: Lang; clock?: AppModel["coarseNow"] }) {
-  const { owner, label, refresh, signInNeeded } = binding;
+  const { owner, label, enrolled, signInNeeded } = binding;
   const [open, setOpen] = useState(true);
   const data = binding.data?.ownerContext === owner ? binding.data : undefined;
   useEffect(() => {
@@ -38,21 +40,21 @@ export function AwaitingSection({ binding, t, lang, clock }: { binding: Awaiting
   const stateId = useId();
   const page = data?.awaitingHuman.state.value;
   const state = ownerPageState(page, !!signInNeeded);
-  const enrolled = !!refresh;
-  const mark = enrolled ? ownerStateView(binding.state ?? (page?.unavailable ? "unavailable" : undefined), t, stateId) : undefined;
+  const mark = enrolled ? ownerStateView(enrolled.state ?? (page?.unavailable ? "unavailable" : undefined), t, stateId) : undefined;
   // An unreachable page keeps its rows where they are; they open nothing, and the owner's state says why.
   const blockedBy = page?.unavailable ? mark ? stateId : CONNECTION_STATUS_ID : undefined;
-  const actions: OwnerListAction[] = signInNeeded || !page ? [] : [
-    ...(page.loadingMore || page.cursor !== undefined ? [{ intent: "more" as const, busy: page.loadingMore && !blockedBy,
+  // The enrolled Refresh stands with or without a page: under sign-in it is the person's way back.
+  const actions: OwnerListAction[] = [
+    ...(!signInNeeded && page && (page.loadingMore || page.cursor !== undefined) ? [{ intent: "more" as const, busy: page.loadingMore && !blockedBy,
       blocked: blockedBy ? { kind: "unavailable" as const, by: blockedBy } : pageContinuationBlock(page) ? HELD : undefined, run: () => { if (!blockedBy) void data?.awaitingHuman.more(); } }] : []),
-    ...(refresh ? [{ intent: "refresh" as const, busy: page.refreshing, run: refresh }] : []),
+    ...(enrolled ? [{ intent: "refresh" as const, busy: !!page?.refreshing, run: enrolled.refresh }] : []),
   ];
-  return <ThreadGroup level={2} label={label} verbatim={enrolled} ownerState={mark}
+  return <ThreadGroup level={2} label={label} verbatim={!!enrolled} ownerState={mark}
     fold={{ open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), onToggle: () => setOpen(!open) }}>
     {open ? <OwnerThreadList value={{ t, lang, clock, present: projectThread, blockedBy,
       navigation: { kind: "command", open: id => { if (data && !blockedBy) binding.open(data.threadContext(id)); } },
       status: { loading: state === "loading", empty: state === "empty", filtered: false, note: signInNeeded ? "sign-in" : undefined },
-      bands: [{ key: "rows", rows: flatOwnerRows(`awaiting:${owner.endpoint}`, signInNeeded ? [] : page?.items ?? []), actions }],
+      bands: [{ key: "rows", name: label, rows: flatOwnerRows(`awaiting:${owner.endpoint}`, signInNeeded ? [] : page?.items ?? []), actions }],
     }} /> : null}
   </ThreadGroup>;
 }
@@ -71,8 +73,8 @@ export function AwaitingPlacement({ model, owners, local, remote, close }: {
         batch(() => { owners.selectLocal(); model.openThread(thread.threadId); });
         close();
       } },
-    { owner: remote, label: new URL(remote.endpoint).host, data, signInNeeded: owners.signInNeeded.value, state: owners.state.value,
-      refresh: () => owners.refreshAwaiting(remote),
+    { owner: remote, label: new URL(remote.endpoint).host, data, signInNeeded: owners.signInNeeded.value,
+      enrolled: { state: owners.state.value, refresh: () => owners.refreshAwaiting(remote) },
       open: thread => { if (owners.openAwaiting(thread)) close(); } },
   ];
   // The band's total stands only while every owner's cut proves it (Studio issue 654).

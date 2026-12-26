@@ -34,7 +34,6 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "designs/console/screens/App.tsx": [2, "first load (`!loaded`)"],
   "designs/console/screens/AppFrame.tsx": [2, "props that receive first-load flags only (`!loaded && loading`)"],
   "designs/console/screens/Apps.tsx": [1, "first load (`!loaded`)"],
-  "designs/console/screens/Awaiting.tsx": [1, "Refresh waits only for first load, an explicit Refresh or More"],
   "designs/console/screens/Branches.tsx": [4, "first load and settled Retry admission; a comparison stale after loss is rescheduled (#651)"],
   "designs/console/screens/Conversation.tsx": [17, "body/output and first loads; attachment Retry is blocked while the same failure remains visible"],
   "designs/console/screens/EnrolledInbox.tsx": [2, "first load (`!loaded`)"],

@@ -305,8 +305,10 @@ lists are not merged.
    browser session; it does not expose the bearer to the page.
 4. In Console, open the enrolled owner's section in the Thread sidebar and select a
    Thread to see its read-only History. The composer shows the owner; sending and
-   running actions on the enrolled owner are unavailable. **Refresh** updates that
-   owner's list and its History if its conversation is selected.
+   running actions on the enrolled owner are unavailable. The list follows the
+   other Studio's changes by itself. When a read of it fails, its rows stay where
+   they are and the list offers **Retry**; while the other Studio cannot be
+   reached, the rows stay and the mark beside its name says why they do nothing.
 
 For a direct list-only request in the same laptop session, send
 `POST /enrolled-read/thread-list` with JSON `{}` for the first page. The response

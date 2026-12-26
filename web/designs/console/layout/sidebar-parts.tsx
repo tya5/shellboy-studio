@@ -39,7 +39,7 @@ function OwnerSection({ owner, context, stateId, children }: { owner: OwnerConte
   }
   if (!enrolled) return <div class="sidebar-owner-section">{children}</div>;
   // The enrolled Studio's level keeps a state slot; this Studio's state is the status bar's (Studio issue 608).
-  const state = local || !context.owners ? undefined : ownerStateView(context.owners.state.value, t, stateId);
+  const state = local || !context.owners ? undefined : ownerStateView(context.owners.list.value.mark, t, stateId);
   return <ThreadGroup level={1} label={ownerLabel(owner, context)} verbatim={!local} ownerState={state}
     fold={{ open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), onToggle: () => setOpen(!open) }}>
     {open ? children : null}

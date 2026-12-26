@@ -18,17 +18,27 @@ const history = (thread_id: string) => reply({ thread_id, revision: 1, total: 1,
 async function fixture() {
   const budget = new RetainedBudget();
   let failHistory = false, revoked = false, revision = 1;
+  const polls: ((reply: unknown) => void)[] = [];
+  const listReads = signal(0);
   const model = new OwnerSwitch(budget, watchBaseline(owner.endpoint, async (path, args) => {
-    if (path === "changes") return new Promise(() => {});
+    if (path === "changes") return new Promise(resolve => polls.push(resolve));
     if (revoked && path === "history" && "thread_id" in args && args.thread_id === "first")
       return { owner: owner.endpoint, state: "sign_in_needed" };
-    if (path === "thread-list") return "cursor" in args && args.cursor === "next" ? page("second") : page("first", "next");
+    if (path === "thread-list") { listReads.value++; return "cursor" in args && args.cursor === "next" ? page("second") : page("first", "next"); }
     if (path === "history" && "thread_id" in args && typeof args.thread_id === "string") return failHistory ? undefined : revision === 1 ? history(args.thread_id) : reply({ thread_id: args.thread_id, revision, total: 1,
         items: [{ node_id: "saved", kind: "user", excerpt: `Updated remote text for ${args.thread_id}`, selection: { ordinal: 0 } }] });
   }), new WatchClock());
   const section = await openSection(model);
+  // The other Studio reports a change: its list is read again, the product's only way besides the list's own Retry.
+  const listChanged = async () => {
+    const before = listReads.peek();
+    const poll = await signalArrival(() => { listReads.value; return polls.length ? true : undefined; }).promise.then(() => polls.shift()!);
+    poll({ ...watchReady(owner.endpoint, `changed-${before}`), page: { ...watchReady(owner.endpoint, `changed-${before}`).page, thread_ids: ["elsewhere"] } });
+    const list = section.session.data.threadList;
+    await signalArrival(() => listReads.value > before && !list.value.loading ? true : undefined).promise;
+  };
   return { model, budget, fail: () => { failHistory = true; }, revoke: () => { revoked = true; },
-    update: () => { revision++; }, ...section };
+    update: () => { revision++; }, listChanged, ...section };
 }
 
 async function openSection(model: OwnerSwitch) {
@@ -41,21 +51,21 @@ async function openSection(model: OwnerSwitch) {
 }
 
 test("list refresh keeps the later-page selection without requesting History", async () => {
-  const { model, session, enrolled, demand, update, fail } = await fixture();
+  const { model, session, demand, update, fail, listChanged } = await fixture();
   const { data, historyView } = session;
   const listed = signalArrival(() => data.threadList.value.loaded ? true : undefined);
   const saved = signalArrival(() => historyView.value.items[0]?.excerpt);
   const failed = signalArrival(() => historyView.value.error);
   try {
     await listed.promise;
-    await data.loadMoreThreads();
+    await data.readThreadListAction("main", "more");
     model.open(model.session.peek()!.data.threadContext("second"));
     expect(await saved.promise).toBe("Saved remote text for second");
     update();
-    await model.refreshSection(enrolled);
+    await listChanged();
     expect(historyView.value.items[0]?.excerpt).toBe("Saved remote text for second");
     fail();
-    await model.refreshSection(enrolled);
+    await listChanged();
     expect(historyView.value.error).toBeUndefined();
     expect(data.threadList.value.items.some(item => item.thread_id === "second")).toBe(true);
     expect(model.thread.value?.threadId).toBe("second");
@@ -64,11 +74,11 @@ test("list refresh keeps the later-page selection without requesting History", a
 });
 
 test("switching cools a disclosed cut; navigating back to a visited Thread still checks the grant", async () => {
-  const { model, session, demand, revoke, update, enrolled } = await fixture();
+  const { model, session, demand, revoke, update, listChanged } = await fixture();
   const firstPage = signalArrival(() => session.data.threadList.value.loaded ? true : undefined);
   try {
     await firstPage.promise;
-    await session.data.loadMoreThreads();
+    await session.data.readThreadListAction("main", "more");
     model.open(model.session.peek()!.data.threadContext("first"));
     await signalArrival(() => session.historyView.value.loaded ? true : undefined).promise;
     model.selectLocal();
@@ -82,7 +92,7 @@ test("switching cools a disclosed cut; navigating back to a visited Thread still
     });
     try { await resumedList.promise; } finally { resumedList.dispose(); }
     update();
-    await model.refreshSection(enrolled);
+    await listChanged();
     expect(session.historyView.value.items[0]?.excerpt).toBe("Saved remote text for first");
     expect(model.open(session.data.threadContext("first"))).toBe(true);
     const refreshed = signalArrival(() => session.historyView.value.items[0]?.excerpt === "Updated remote text for first" ? true : undefined);
@@ -367,7 +377,7 @@ test("watch return reads list and selected History once; only the accepted list 
     expect(histories).toBe(2);
     expect(lists).toHaveLength(2);
     expect(model.open(first)).toBe(false);
-    await data.loadMoreThreads();
+    await data.readThreadListAction("main", "more");
     expect(lists).toHaveLength(2);
     const changed = watchReady(endpoint, "new"); changed.page.thread_ids = ["new"];
     changes[3]!(changed); await until(() => changes.length >= 5);

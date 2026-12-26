@@ -73,9 +73,13 @@ the status bar's lost-connection mark, sign-in needed the needs-action mark; the
 `owners.signIn`) is the mark's name and tooltip and is not written, at any width. `OwnerSwitch.state` reports the enrolled
 Studio's last answer; the transport reports a watch result only after validation. After loss, the transport reconnects at
 1, 2, 4, 8, then 10 seconds while it has watch demand. Empty demand, retirement and sign-in denial stop it. Only the first
-qualified watch answer re-enters the link, once; each page stays blocked until its own accepted replacement. A page that
-fails under a healthy watch uses its own recovery (a change, Retry or reopening). Explicit Refresh can recheck sign-in;
-opening or mounting does not undo a denial. While the mark shows, the rows and More stay where they are and do nothing,
-described by the mark. The list's own failure is its own note, not this mark. This Studio's level has no slot: its state is
-the status bar's.
-
+qualified watch answer re-enters the link, once; a qualified watch admits reads, not navigation. Authority comes from each
+accepted cut (#654): the top-level rows from the list's cut, a parent's children from that child page's cut. A cut kept over
+the loss (`unconfirmed`) or whose last read failed admits nothing until its own accepted replacement, whatever the connection
+says meanwhile; its rows and More stay where they are and do nothing, described by the mark (`OwnerSwitch.list`, the one
+projection the heading, the rows and More read). The mark is the Studio's last answer, else unreachable while any shown cut is
+held. A list read refused under a healthy watch leaves Retry in More's place, the same node, and Retry stays usable (a child
+page's refusal shows its own failure and Retry, #659); its accepted
+read ends the mark. A list never accepted keeps its note in place of the rows, without a mark. The enrolled Refresh in Needs
+you rechecks sign-in and stands under sign-in too, after the list's sign-in note; opening or mounting does not undo a denial. This Studio's level has no
+slot: its state is the status bar's.
