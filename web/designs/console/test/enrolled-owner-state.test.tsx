@@ -116,12 +116,12 @@ it("marks unreachable, back and sign-in needed in the heading's slot and moves n
 function watchedInbox(nextCursor: string | null = null) {
   const clock = new WatchClock();
   let mode: "ok" | "down" | "hold" = "ok";
-  const heldCount = signal(0);
+  const heldCount = signal(0), watchCount = signal(0);
   const sent: string[] = [], watches: ((reply: unknown) => void)[] = [], held: ((reply: unknown) => void)[] = [];
   const request: EnrolledRequest = async (path, _body, signal) => {
     sent.push(path);
     if (path === "changes") return new Promise(resolve => {
-      watches.push(resolve);
+      watches.push(resolve); watchCount.value = watches.length;
       signal?.addEventListener("abort", () => resolve(undefined), { once: true });
     });
     if (mode === "hold" && path === "questions") return new Promise(resolve => { held.push(resolve); heldCount.value = held.length; });
@@ -158,7 +158,7 @@ function watchedInbox(nextCursor: string | null = null) {
     await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); });
     host.remove();
   };
-  return { clock, owners, answers, t, sent, watches, held, heldCount, button, mark, until, changes, open, close, host,
+  return { clock, owners, answers, t, sent, watches, held, heldCount, watchCount, button, mark, until, changes, open, close, host,
     down: (next: boolean) => { mode = next ? "down" : "ok"; }, hold: () => { mode = "hold"; } };
 }
 
@@ -177,7 +177,9 @@ it("marks the group whose page failed while the watch answers, and reads nothing
     observer.observe(f.host, { subtree: true, childList: true, attributes: true });
     const reads = f.sent.filter(path => path === "questions").length;
     for (const [answer, cursor] of [[1, "c2"], [2, "c3"]] as const) {
-      await act(async () => { f.watches[answer - 1]!(f.changes(cursor)); await flush(); });
+      const continued = f.until(() => f.watchCount.value >= answer + 1);
+      await act(async () => { f.watches[answer - 1]!(f.changes(cursor)); });
+      await continued;
       expect(f.watches.length).toBe(answer + 1);
       // The Studio answered: its last answer is none (the sidebar level's mark), the group keeps its own.
       expect(f.owners.state.value).toBeUndefined();
@@ -248,7 +250,9 @@ it("keeps the same rows and Show more blocked in every step of a Refresh while t
     // The page is read again, its reply still open: nothing can be pressed.
     await act(async () => { shown[0]!.click(); more.click(); });
     expect(f.answers.current.value).toBeUndefined();
-    await act(async () => { f.held[0]!(undefined); await flush(); });
+    const refused = f.until(() => f.answers.state.value?.unavailable === true && !f.answers.state.value?.refreshing && !f.answers.state.value?.loading);
+    await act(async () => { f.held[0]!(undefined); });
+    await refused;
     observer.disconnect();
     expect(steps.filter(seen => JSON.stringify(seen) !== JSON.stringify(steady) || seen.rows.some((node, i) => node !== shown[i]) || seen.more !== more)).toEqual([]);
     expect(f.answers.state.value?.unavailable).toBe(true);
