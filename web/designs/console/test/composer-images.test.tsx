@@ -102,7 +102,8 @@ it.each(["refused", "lost"] as const)("keeps the page draft scoped during a held
     expect(host.querySelector("textarea")!.value).toBe("画像を見て");
     expect(host.textContent).toContain("Attached");
     expect(host.textContent).toContain("Not processed");
-    expect(host.textContent).toContain(failure === "lost" ? "Unconfirmed" : "Core refused this image");
+    expect(host.textContent).toContain(failure === "lost" ? "Unconfirmed" : "Add the image didn't go through.");
+    expect(host.textContent).not.toContain("Core refused this image");
     expect(button(host, "Remove first.png")).toBeNull();
     if (failure === "lost") {
       expect(button(host, "Send").getAttribute("aria-disabled")).toBe("true");
@@ -203,7 +204,8 @@ it.each([
     const submit = await pending;
     expect((submit.args as DraftSubmit).draft.attachments).toEqual([{ id: "managed-1", kind: "image", state: "ready", position: 10 }]);
     await act(async () => { t.ownerError(submit.id, code, reason); await sendDraft.mock.results[0]!.value; });
-    expect(host.textContent).toContain(reason);
+    expect(host.textContent).toContain(code === "invalid_argument" ? "Send didn't go through." : "This couldn't be found.");
+    expect(host.textContent).not.toContain(reason);
     expect(host.querySelector("textarea")!.value).toBe("With image");
     expect(host.querySelector('img[alt="kept.png"]')).not.toBeNull();
     expect(t.calls("message.send")).toHaveLength(0);
@@ -586,7 +588,7 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
       const field = () => host.querySelector("textarea")!;
       if (scenario === "message refusal") {
         await complete(() => t.ownerError(message.id, "invalid_argument", "Correct the message"));
-        expect(host.textContent).toContain("Correct the message");
+        expect(host.textContent).toContain("Send didn't go through.");
       } else {
         await complete(() => t.ownerError(message.id, "delivery_unconfirmed", "Message receipt lost", { request_may_have_been_applied:true }));
         expect(field().readOnly).toBe(true);
@@ -610,7 +612,7 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
           await complete(() => t.ok(check.id, { operation_id: message.operation_id, instance_id:"i1", created_at:"2026-12-04T00:00:00Z", current_instance:true,
             state:"failed", replay_policy:"return_saved_outcome", targets:{}, result_uncertain:false, result_expired:false,
             outcome:{ error:{ code:"invalid_argument", message:"Receipt proves no send" } } }), receipt.mock.results[0]!.value);
-          expect(host.textContent).toContain("Receipt proves no send");
+          expect(host.textContent).toContain("This wasn't done.");
         }
       }
       if (scenario !== "message replay") {

@@ -871,8 +871,8 @@ describe('right panel purpose',()=>{
    act(() => confirm!.click());
    const stop = await stopping;
    act(() => f.t.ownerError(stop.id,'run_not_running','Run is no longer live'));
-   await observePublication(f.host, () => !!f.host.querySelector('[role="alert"]')?.textContent?.includes('Run is no longer live'));
-   expect(f.host.querySelector('[role="alert"]')?.textContent).toContain('Run is no longer live');
+   await observePublication(f.host, () => !!f.host.querySelector('footer.status [data-band-notice="error"]')?.textContent?.includes(text("refusal.action.run.stop")));
+   expect(f.host.querySelector('footer.status [data-band-notice="error"]')?.textContent).toContain(text("refusal.action.run.stop"));
    expect(trigger?.isConnected).toBe(true);
    expect(document.activeElement).toBe(trigger);
   } finally {f.model.dispose();f.data.stop();}

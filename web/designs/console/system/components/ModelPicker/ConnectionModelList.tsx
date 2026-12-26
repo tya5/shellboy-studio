@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../../../ui-core/src/refusal-words";
 import { isImeKeydown, type Translate } from "../../../../../ui-core/src";
 import { projectModelList, type ModelListSource, type ModelOption } from "../../../../../ui-core/src/model-list";
 import type { ComponentChildren, JSX } from "preact";
@@ -107,7 +108,7 @@ export function ConnectionModelList({ t, list: input, canCommit = true, disabled
         {informational && <section><ListDivider label={informational.connection} /><span class="model-picker-text">{informational.model || informational.connection}</span></section>}
         {view.groups.map(group => <section key={group.connection} role="group" aria-label={group.connection} aria-busy={group.reading || undefined}>
           {group.heading && <ListDivider label={group.connection} count={countFact(group.count)} counting={group.reading} locale={locale} />}
-          {group.failure !== undefined && <Notice tone="bad"><span class="model-picker-failure-name">{group.connection}: </span>{typeof group.failure === "string" ? group.failure : t(group.failure.reason)}</Notice>}
+          {group.failure !== undefined && <Notice tone="bad"><span class="model-picker-failure-name">{group.connection}: </span>{typeof group.failure === "string" ? group.failure : "error" in group.failure ? refusalWords(t, group.failure.operation, group.failure.error) : t(group.failure.reason)}</Notice>}
           {group.reading && <div class="model-picker-waiting" {...(group === firstReading ? { role: "status", "aria-label": t("common.loading") } : {})}><LoadingCount rowPlaceholder onRaised /></div>}
           {group.options.map(option => <MenuRow key={option.key} label={option.model || option.connection} detail={option.name} name={modelLabel(option)} blocked={!canCommit} reason={disabledReason}
             option={{ id: idOf(option.key), active: option.key === active, checked: option.selected }} onClick={() => choose(option)} />)}

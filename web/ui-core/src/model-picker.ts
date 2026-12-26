@@ -1,5 +1,5 @@
 import { computed, effect, signal, untracked } from "@preact/signals-core";
-import { Cancel, type Operations, type Outcome, type OwnerView, type ShellboyData, type ThreadHandle } from "../../data/src";
+import { Cancel, type OpError, type Operations, type Outcome, type OwnerView, type ShellboyData, type ThreadHandle } from "../../data/src";
 import { countFromCut, type CountEvidence } from "./accepted-page";
 import { CAPABILITY_CONFIG, readLoadedConnections, type ConfigEditor } from "./config";
 import type { Route } from "./route";
@@ -13,7 +13,7 @@ type Receipt = { scope: PickerScope };
 type ConfigStatus = ReturnType<ConfigEditor["loadedConnections"]>["status"];
 type Demand = { owner: OwnerView; qualified: boolean; configStatus: ConfigStatus; definitions: ReadonlyMap<string, string>; kinds: Kinds };
 type ListReceipt = Receipt & { connection: string; definition: string; kind: "agent" | "http" };
-type CatalogueError = string | { reason: "agentConnection.checkUnavailable" | "agentConnection.unsupportedProtocol" };
+type CatalogueError = string | { operation: "model.list" | "read"; error: OpError } | { reason: "agentConnection.checkUnavailable" | "agentConnection.unsupportedProtocol" };
 /** One accepted model list: the values in the owner's order and the agent's own name for the values it named (Core #739). */
 type ModelList = { readonly ids: readonly string[]; readonly names?: Readonly<Record<string, string>> | undefined };
 type ListingOutcome = ModelList | { error: CatalogueError };
@@ -24,7 +24,7 @@ type AcceptedLists = { instance: string; lists: ReadonlyMap<string, { definition
 type Settings = NonNullable<ReturnType<ThreadHandle["captureSavedSettings"]>>;
 type Discovery = { receipt: ListReceipt; phase: "check" | "catalogue" | ListingOutcome };
 type Kinds = ReadonlyMap<string, "agent" | "http">;
-type SubmitError = { kind: "changed" | "unavailable" } | { kind: "owner"; message: string };
+type SubmitError = { kind: "changed" | "unavailable" } | { kind: "owner"; error: OpError };
 /** One configured connection's model list as both pickers read it (#589). A re-read of an accepted list is not a state. */
 export type ConnectionCatalogue = { readonly connection: string; readonly kind: "agent" | "http" | undefined } & (
   | { readonly state: "waiting" | "checking" }
@@ -355,7 +355,7 @@ export class ModelPicker {
   }
   private listingOutcome(receipt: Pick<ListReceipt, "connection">, out: Awaited<ReturnType<Operations["modelList"]>>): ListingOutcome {
     const { connection } = receipt;
-    return !out.ok ? { error: out.error.message }
+    return !out.ok ? { error: { operation: "model.list", error: out.error } }
       : out.value.connection !== connection ? { error: "invalid model catalog identity" }
       : { ids: out.value.models, names: out.value.names };
   }
@@ -384,7 +384,7 @@ export class ModelPicker {
     let next: Discovery["phase"] | "unsent";
     if (phase === "check") {
       const check = await this.data.operations.agentConnectionTest(connection, hooks);
-      next = classifyDiscoveryDispatch(sent, check, check => !check.ok ? { error: check.error.message }
+      next = classifyDiscoveryDispatch(sent, check, check => !check.ok ? { error: { operation: "read", error: check.error } }
         : !check.value.launchable ? { error: { reason: "agentConnection.checkUnavailable" } }
         : !check.value.protocolSupported ? { error: { reason: "agentConnection.unsupportedProtocol" } } : "catalogue");
     } else {
@@ -434,6 +434,6 @@ export class ModelPicker {
     // The committed answer is what the chip shows; a later, older re-read cannot replace it.
     if (out.ok) { settings.commit(out.value); finish(); }
     else if (!sent && (!current() || !settings.isCurrent())) finish({ kind: "unavailable" });
-    else finish({ kind: "owner", message: out.error.message });
+    else finish({ kind: "owner", error: out.error });
   }
 }

@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../../../ui-core/src/refusal-words";
 import type { ThreadActions } from "../../../../../ui-core/src/branching";
 import { useContext, useLayoutEffect, useMemo, useState } from "preact/hooks";
 import { rowsOf } from "../../../../../ui-core/src/threads";
@@ -33,11 +34,11 @@ export function ThreadMovePicker({ model, actions: org, opener, fallback }: { mo
     body: move.kind === "moved" ? <Notice>{t("org.moved", { title })}</Notice> : <>
       <p>{move.parent === "" ? t("org.previewDetach", { title }) : t("org.previewUnder", { title, parent: titleOf(move.parent) })}</p>
       <p class="muted caption">{t("org.previewNote")}</p>
-      {move.kind === "refused" ? <Notice tone="bad">{t("org.moveRefused", { message: move.message })}</Notice> : null}
+      {move.kind === "refused" ? <Notice tone="bad">{refusalWords(t, "thread.move", move.error)}</Notice> : null}
     </>,
     actions: move.kind === "moved" || move.kind === "refused" ? undefined : <Button variant="primary" state={move.kind === "moving" ? running(t("activity.actionPending")) : undefined} onClick={() => {
       const claim = model.bandFeedback.peek().claim();
-      void org.confirmMove(move, error => claim.settle(model.t.peek()("org.moveRefused", { message: error.message })));
+      void org.confirmMove(move, error => claim.settle(refusalWords(model.t.peek(), "thread.move", error, "band")));
     }}>{t("org.confirmMove")}</Button>,
   };
   return <Picker title={t("org.moveTitle", { title })} t={t}

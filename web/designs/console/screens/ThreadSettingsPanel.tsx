@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { ownedScrollport } from '../system/owned-scrollport';
 import type { ComponentProps } from "preact";
 import { CorePathPicker, type PathPickerModel } from "./CorePathPicker";
@@ -155,13 +156,11 @@ function useThreadSetting({ model, row, details, saved, action, enabled, unavail
     if (!out.ok) {
       const details = out.error.kind === "owner" ? out.error.details as { reason?: unknown; capability?: unknown } | undefined : undefined;
       if (row.field === "cwd" && details?.capability === "cwd_change" && details.reason === "agent_capability_unsupported") {
-        setError(t("agentConnection.cwdUnsupported"));
+        setError(refusalWords(t, "thread.folder", out.error));
         close();
         return;
       }
-      setError(row.field === "cwd" && details?.capability === "cwd_change"
-        ? details.reason === "agent_capabilities_unknown" ? t("agentConnection.cwdUnknown") : out.error.message
-        : out.error.message);
+      setError(refusalWords(t, row.field === "cwd" ? "thread.folder" : "config.set", out.error));
       return;
     }
     if (out.value.thread_id !== thread) { setError(t("common.notReadable")); return; }

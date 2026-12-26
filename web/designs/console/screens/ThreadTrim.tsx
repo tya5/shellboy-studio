@@ -1,7 +1,8 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { CountPhrase, countFact } from "../system/components/StableValue";
 import type { ComponentChildren } from "preact";
 import { useContext, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { errorMessage, formatBytes, type AppModel } from "../../../ui-core/src";
+import { formatBytes, type AppModel } from "../../../ui-core/src";
 import type { GuideSource, ThreadTrimPreview } from "../../../data/src";
 import { guideDestinationKey, writableGuideDestination } from "../../../ui-core/src/guide-sources";
 import type { Translate } from "../../../ui-core/src/i18n";
@@ -42,7 +43,7 @@ export function ThreadTrim({ model, threadId, threadTitle, instance, onClose, ge
     onConfirm={preview => {
       // A failure after the sheet closed goes to the band (Studio 635); the press clears the visible line, not other pending results.
       const claim = model.bandFeedback.peek().claim();
-      void review.confirm(preview, error => claim.settle(model.t.peek()("action.failed", { action: model.t.peek()("thread.trim"), message: errorMessage(error) })));
+      void review.confirm(preview, error => claim.settle(refusalWords(model.t.peek(), "thread.prune", error, "band")));
     }} onExport={() => void review.export()} onPreview={() => void review.preview()} onExtractToggle={opener => { extractOpener.current = opener; setExtracting(open => !open); }}
     extraction={<TrimExtraction model={model} instance={instance} review={review} opener={() => extractOpener.current}
       preview={state.kind === "ready" ? state.preview : undefined} open={extracting} />} />;
@@ -67,7 +68,7 @@ export function ThreadTrimSheet({ thread, t, locale, state, ask, exportView, con
     : exportResult === "pending" ? { state: running(t(ACTION_PENDING)) } : { state: READY };
   return <WorkSheet t={t} open committedReturn role="alertdialog" title={t("sheet.title.trim")} dismissOnOutside={false} describedBy={description}
     close={{ placement: "compact-footer", focus: "initial", cancel: { label: t("thread.deleteCancel"), state: state.kind === "confirming" && state.sent ? running(t(ACTION_PENDING)) : undefined } }}
-    onClose={onClose} getReturnFocusTarget={getReturnFocusTarget} outcome={state.kind === "failed" || state.kind === "stale" ? { kind: state.kind === "failed" ? "refused" : "changed", message: state.kind === "failed" ? state.error.message : t("thread.trimStale"),
+    onClose={onClose} getReturnFocusTarget={getReturnFocusTarget} outcome={state.kind === "failed" || state.kind === "stale" ? { kind: state.kind === "failed" ? "refused" : "changed", message: state.kind === "failed" ? refusalWords(t, "thread.prune", state.error) : t("refusal.row.thread.prune.preview_stale"),
       action: { retry: "thread.trimRefresh", run: onPreview, state: askBusy ? UNAVAILABLE : undefined } } : undefined}
     confirmation={{ label: t("thread.trimConfirm"), visible: confirmation.kind === "confirming" || (!extracting && confirmation.kind !== "hidden"),
       state: confirmation.kind === "confirming" || confirmation.kind === "exportPending" ? running(t(ACTION_PENDING)) : undefined,

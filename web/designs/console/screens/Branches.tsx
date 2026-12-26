@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { CountPhrase, countFact } from "../system/components/StableValue";
 import { ownedScrollport } from '../system/owned-scrollport';
 import { useClockPane, useClockText } from "./clock-display";
@@ -116,7 +117,7 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
     return <>
       <h3>{t("branches.rewindAsk", { lane, n: ordinal !== undefined ? ordinal + 1 : "?" })}</h3>
       <RewindFactsView t={t} language={model.lang.value} facts={rewind.facts} lane={lane} ordinal={ordinal} at={at} />
-      {rewind.kind === "failed" ? <Notice tone="bad">{t("branches.rewindFailed", { message: rewind.error.message })}</Notice> : null}
+      {rewind.kind === "failed" ? <Notice tone="bad">{refusalWords(t, "thread.rewind", rewind.error)}</Notice> : null}
       {rewindPrompt && <Field label={t("branches.forkRequest")} value={rewindPrompt} onInput={e => b.setRequestDraft("rewind", target, e.currentTarget.value)} />}
       <div class="branch-buttons">
         <Button variant="primary" {...gate(rewind.kind === "rewinding" ? running(t("activity.actionPending")) : undefined)} onClick={() => void b.confirmRewind()}>{t("branches.rewindConfirm", { lane })}</Button>
@@ -131,11 +132,11 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
       <Button variant="ghost" {...gate(rewind.kind === "previewing" ? running(t("common.loadingRows")) : undefined)} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
     </div>
     <p class="caption muted">{t("branches.forkNote", { n: ordinal !== undefined ? ordinal + 1 : "?", lane })}</p>
-    {fork.kind === "failed" ? <Notice tone="bad">{t("branches.forkFailed", { message: fork.error.message })}</Notice> : null}
+    {fork.kind === "failed" ? <Notice tone="bad">{refusalWords(t, "thread.fork", fork.error)}</Notice> : null}
     {fork.kind === "done" ? <Notice actions={<a class="nav-link" href={conversation(fork.threadId)}>{t("branches.openConversation")}</a>}>{t("branches.forkDone", { title: fork.title })}</Notice> : null}
-    {rewind.kind === "refused" ? <Notice tone="bad">{t("branches.refused", { message: rewind.error.message })}</Notice> : null}
+    {rewind.kind === "refused" ? <Notice tone="bad">{refusalWords(t, "thread.rewind", rewind.error)}</Notice> : null}
     {rewind.kind === "done" ? <Notice actions={rewind.facts.branchThreadId ? <a class="nav-link" href={conversation(rewind.facts.branchThreadId)}>{t("branches.openRemoved")}</a> : undefined}>{t("branches.rewoundLane", { lane, nodes: rewind.facts.removedNodes ?? 0 })}</Notice> : null}
-    {error ? <Notice tone="bad">{error}</Notice> : null}
+    {error ? <Notice tone="bad">{refusalWords(t, error.operation, error.error)}</Notice> : null}
   </>;
 }
 

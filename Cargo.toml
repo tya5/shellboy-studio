@@ -42,10 +42,9 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core main ffdd236 (IPC 138): index.status `inventory`, agent context occupancy, the last reported selection on thread.get (Core #743, #745, #763).
-# Services main 2a26be5 (tools/services-pin.toml) is built against this Core (CLI contract 2); move them together.
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "ffdd2367bba7c9fd797e3d7159466d3136ddf829" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "ffdd2367bba7c9fd797e3d7159466d3136ddf829" }
+# Core main 2b222563 (IPC 141) brings typed shutdown reasons, the live-Turn attachment fix, Index Revert requeue, and disabled schedules on refused delete (Core #773, #776-#778); move Services when the CLI contract changes and at release.
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "2b22256322d1dca655f7643ac38167d2b96cefdb" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "2b22256322d1dca655f7643ac38167d2b96cefdb" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }

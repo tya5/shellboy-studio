@@ -47,9 +47,9 @@ describe("fork receipt repair", () => {
     f.t.drop();await Promise.all([a,b,changed]);f.link.stop();
   });
   for(const roundtrip of [false,true]) it(`late fork success after owner change${roundtrip?" and return":""} cannot send or project`,async()=>{
-    const f=fixture();const p=f.b.forkAt(f.target,"fixed");f.change("b");if(roundtrip)f.change("a");f.b.actionError.value="new owner";
+    const f=fixture();const p=f.b.forkAt(f.target,"fixed");f.change("b");if(roundtrip)f.change("a");f.b.actionError.value={operation:"thread.fork",error:{kind:"owner",code:"fixture",message:"new owner"}};
     f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await p;
-    expect(f.t.calls("message.send")).toHaveLength(0);expect(f.b.actionError.value).toBe("new owner");expect(f.t.calls("thread.branches")).toHaveLength(0);f.link.stop();
+    expect(f.t.calls("message.send")).toHaveLength(0);expect(f.b.actionError.value?.error.message).toBe("new owner");expect(f.t.calls("thread.branches")).toHaveLength(0);f.link.stop();
   });
   it("leave invalidates late result but explicit return recovers the known child without refork",async()=>{
     const f=fixture();const p=f.b.forkAt(f.target,"fixed");f.b.leave();f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await p;
@@ -82,14 +82,14 @@ it("owner unavailable roundtrip during send keeps the original receipt and block
   const f=fixture();const p=f.b.forkAt(f.target,"fixed");f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await p;
   const reads=f.t.calls("thread.branches").length;
   const sending=recover(f,"fork");const send=f.t.calls("message.send")[0]!;
-  f.change(undefined);f.change("a");f.b.actionError.value="new epoch";f.t.ok(send.id,{message_id:"accepted-message",thread_id:(send.args as {thread_id:string}).thread_id});await sending;
-  expect(f.b.actionError.value).toBe("new epoch");expect(f.t.calls("thread.branches")).toHaveLength(reads);
+  f.change(undefined);f.change("a");f.b.actionError.value={operation:"thread.fork",error:{kind:"owner",code:"fixture",message:"new epoch"}};f.t.ok(send.id,{message_id:"accepted-message",thread_id:(send.args as {thread_id:string}).thread_id});await sending;
+  expect(f.b.actionError.value?.error.message).toBe("new epoch");expect(f.t.calls("thread.branches")).toHaveLength(reads);
   await recover(f, "fork");expect(f.t.calls("thread.fork")).toHaveLength(1);expect(f.t.calls("message.send")).toHaveLength(1);f.link.stop();
 });
 it("same owner explicit rejoin cannot revive a fork continuation from before owner ABA",async()=>{
   const f=fixture();const first=f.b.forkAt(f.target,"fixed");f.change("b");f.change("a");const joined=f.b.forkAt(f.target,"fixed");
-  f.b.actionError.value="new epoch";f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await first;await joined;
-  expect(f.t.calls("message.send")).toHaveLength(0);expect(f.b.actionError.value).toBe("new epoch");
+  f.b.actionError.value={operation:"thread.fork",error:{kind:"owner",code:"fixture",message:"new epoch"}};f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await first;await joined;
+  expect(f.t.calls("message.send")).toHaveLength(0);expect(f.b.actionError.value?.error.message).toBe("new epoch");
   const explicit=recover(f, "fork");await flush();expect(f.t.calls("message.send")).toHaveLength(1);
   f.t.ok(f.t.calls("message.send")[0]!.id,{message_id:"accepted-message",thread_id:(f.t.calls("message.send")[0]!.args as {thread_id:string}).thread_id});await explicit;f.link.stop();
 });
@@ -114,8 +114,8 @@ it("synchronous forking notification invalidation cannot dispatch even after own
 });
 it("unknown owner starts no fork and changing the selected node blocks late follow-up",async()=>{
   const f=fixture();f.change(undefined);await f.b.forkAt(f.target,"fixed");expect(f.t.calls("thread.fork")).toHaveLength(0);
-  f.change("a");const p=f.b.forkAt(f.target,"fixed");f.b.target.value={...f.target,nodeId:"different"};f.b.actionError.value="new point";
-  f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await p;expect(f.t.calls("message.send")).toHaveLength(0);expect(f.b.actionError.value).toBe("new point");f.link.stop();
+  f.change("a");const p=f.b.forkAt(f.target,"fixed");f.b.target.value={...f.target,nodeId:"different"};f.b.actionError.value={operation:"thread.fork",error:{kind:"owner",code:"fixture",message:"new point"}};
+  f.t.ok(f.t.calls("thread.fork")[0]!.id,child);await p;expect(f.t.calls("message.send")).toHaveLength(0);expect(f.b.actionError.value?.error.message).toBe("new point");f.link.stop();
 });
 
 for (const invalidation of ["owner", "aba", "leave", "target"] as const) it(`done notification ${invalidation} invalidates refresh before dispatch`,async()=>{
@@ -131,9 +131,9 @@ for (const invalidation of ["owner", "aba", "leave", "target"] as const) it(`don
 });
 
 it("failed notification invalidation preserves the new owner's error",async()=>{
-  const f=fixture();const stop=effect(()=>{if(f.b.fork.value.kind==="failed"){f.change("b");f.b.actionError.value="new owner error";}});
+  const f=fixture();const stop=effect(()=>{if(f.b.fork.value.kind==="failed"){f.change("b");f.b.actionError.value={operation:"thread.fork",error:{kind:"owner",code:"fixture",message:"new owner error"}};}});
   const p=f.b.forkAt(f.target);f.t.ownerError(f.t.calls("thread.fork")[0]!.id,"operation_expired");await p;
-  expect(f.b.actionError.value).toBe("new owner error");expect(f.t.calls("thread.branches")).toHaveLength(0);stop();f.link.stop();
+  expect(f.b.actionError.value?.error.message).toBe("new owner error");expect(f.t.calls("thread.branches")).toHaveLength(0);stop();f.link.stop();
 });
 it("a refused explicit Send does not lose the confirmed branch or its unsent request",async()=>{
   const f=fixture();

@@ -1,3 +1,4 @@
+import { refusalWords, type RefusalOperation } from "./refusal-words";
 import type { PendingHoldCut } from "../../data/src/pending-hold";
 import { HISTORY_IMAGE_CAPABILITY } from "../../data/src/history-image";
 import type { EnrolledAnswers } from "../../data/src/enrolled-answers";
@@ -70,7 +71,7 @@ import { ModelPicker } from "./model-picker";
 export type ConnectionView = import("../../data/src").OwnerAvailability;
 
 /** Why Core refused a send; it shows only in the composer of the send's Thread (#613). */
-export type SendFailure = { readonly message: string; readonly configuration?: boolean; readonly diagnostic?: { code?: string; hint?: string; operationId?: string } };
+export type SendFailure = { readonly message: string; readonly configuration?: boolean; readonly diagnostic?: { message?: string; code?: string; hint?: string; operationId?: string } };
 
 export type { RightPanelTab, RightPanelTarget, RightPanelDetail } from "./right-panel";
 type PanelAction = { kind: "cancel"; target: "pending" | "reply" } | { kind: "answer"; side?: ReplySide };
@@ -144,7 +145,7 @@ export const shownSend = (row: OwnSendEntry): row is OwnSend => row.state !== "r
  */
 function ownSendCharge(thread: string, held: { text: string } | { failure: SendFailure }): number {
   const strings = "text" in held ? [held.text]
-    : [held.failure.message, held.failure.diagnostic?.code, held.failure.diagnostic?.hint, held.failure.diagnostic?.operationId];
+    : [held.failure.message, held.failure.diagnostic?.message, held.failure.diagnostic?.code, held.failure.diagnostic?.hint, held.failure.diagnostic?.operationId];
   return strings.reduce((sum, value) => sum + (value === undefined ? 0 : retainedStringBytes(value)), 512 + retainedStringBytes(thread));
 }
 /** The conversation projection's key scope for own rows. */
@@ -249,7 +250,7 @@ export class AppModel {
   }
   selectPickerEffort(effort: string): Promise<void> { return this.picker.write({ kind: "effort", effort }); }
   readonly coreActivityThread = signal<string>();
-  readonly coreShutdownRefusal = signal<{ instance: string; message: string }>();
+  readonly coreShutdownRefusal = signal<{ instance: string; error: OpError }>();
   /** The data layer as screens hold it: no raw owner view, link state or link (Studio 558 step 12). */
   readonly data: ScreenData;
   private readonly source: ShellboyData;
@@ -545,7 +546,7 @@ export class AppModel {
     }));
     this.senderTitles = new SenderTitles(this.ops, this.ownerContext, this.source.retainedBudget);
     this.config = new ConfigEditor(this.ops, { observePageTransport: notify => this.source.observePageTransport(notify),
-      readable: () => this.source.availability.peek() === "connected" && this.source.capabilities.peek().includes(CAPABILITY_CONFIG) });
+      readable: () => this.source.availability.peek() === "connected" && this.source.capabilities.peek().includes(CAPABILITY_CONFIG) }, () => this.t.peek());
     this.disposers.push(() => this.config.dispose());
     this.ops.onConfigWrite = fields => this.config.trackConfigWrite(fields);
     this.disposers.push(() => { this.ops.onConfigWrite = undefined; });
@@ -1529,7 +1530,7 @@ export class AppModel {
     const question = this.ops.sendReceipt(record.operationId, record.thread).then(receipt => {
       if (!this.ownSends.peek().includes(record) || this.source.ownerConnection.peek()?.serial !== connection) return false;
       if (!receipt.ok) {
-        if (receipt.error.kind === "not_applied") this.refuseSend(record, { message: receipt.error.message });
+        if (receipt.error.kind === "not_applied") this.refuseSend(record, { message: refusalWords(this.t.peek(), "draft.submit", receipt.error) });
         return false;
       }
       this.publishOwnSend(record, receipt.value);
@@ -1783,7 +1784,7 @@ export class AppModel {
       if (now.state === "connected" && now.info.instance_id !== instance) void this.checkSendReceipt(unconfirmed);
       return false;
     }
-    this.refuseSend(record, { message: errorMessage(out.error), diagnostic: { ...(out.error.kind === "owner" ? { code: out.error.code, hint: out.error.hint } : out.error.kind === "bridge" ? { code: out.error.code } : {}), operationId: out.ownerOperationId }, ...(out.error.kind === "owner" && needsConnectionSetup(out.error.code, out.error.details) ? { configuration: true } : {}) });
+    this.refuseSend(record, { message: refusalWords(this.t.peek(), "draft.submit", out.error), diagnostic: { message: out.error.message, ...(out.error.kind === "owner" ? { code: out.error.code, hint: out.error.hint } : out.error.kind === "bridge" ? { code: out.error.code } : {}), operationId: out.ownerOperationId }, ...(out.error.kind === "owner" && needsConnectionSetup(out.error.code, out.error.details) ? { configuration: true } : {}) });
     return false;
   }
 
@@ -1917,12 +1918,12 @@ export class AppModel {
 
   async stopModel(turnId: string): Promise<void> {
     const claim = this.claimReport();
-    claim.settle(this.failure("action.interrupt", await this.ops.turnInterrupt(turnId)));
+    claim.settle(this.failure("turn.interrupt", await this.ops.turnInterrupt(turnId)));
   }
 
   async stopRun(runId: string): Promise<void> {
     const claim = this.claimReport();
-    claim.settle(this.failure("action.stop", await this.ops.runStop(runId)));
+    claim.settle(this.failure("run.stop", await this.ops.runStop(runId)));
   }
 
   /** A shell is shown as running, so its menu has its place (#603); `canActOnShell` decides whether it may act. */
@@ -1937,13 +1938,13 @@ export class AppModel {
   async backgroundShell(executionId: string): Promise<void> {
     if (!this.canActOnShell(executionId)) return;
     const claim = this.claimReport();
-    claim.settle(this.failure("action.shellBackground", await this.ops.shellBackground(executionId)));
+    claim.settle(this.failure("shell.background", await this.ops.shellBackground(executionId)));
   }
 
   async stopShell(executionId: string): Promise<void> {
     if (!this.canActOnShell(executionId)) return;
     const claim = this.claimReport();
-    claim.settle(this.failure("action.shellStop", await this.ops.shellStop(executionId)));
+    claim.settle(this.failure("shell.stop", await this.ops.shellStop(executionId)));
   }
 
   async stopRecovery(target: RecoveryRunTarget): Promise<void> {
@@ -1964,7 +1965,7 @@ export class AppModel {
   async retry(threadId: string): Promise<void> {
     const claim = this.claimReport();
     const details = await this.ops.threadGet(this.source.threadContext(threadId));
-    if (!details.ok) return claim.settle(this.failure("action.retry", details));
+    if (!details.ok) return claim.settle(this.failure("run.retry", details));
     if (isRefusal(recoveryFacts(details.value))) return claim.settle(this.t.value("recovery.agentFailure.refused"));
     const runId = details.value.run_id;
     if (runId === undefined) return claim.settle(this.t.value("action.retryNoRun"));
@@ -1972,7 +1973,7 @@ export class AppModel {
   }
 
   private async retryRun(runId: string, claim: FeedbackClaim): Promise<void> {
-    claim.settle(this.failure("action.retry", await this.ops.runRetry(runId)));
+    claim.settle(this.failure("run.retry", await this.ops.runRetry(runId)));
   }
 
   async archive(threadId: string, target?: { instance: string; epoch: string }): Promise<Outcome<ArchiveResult> | undefined> {
@@ -1987,7 +1988,7 @@ export class AppModel {
       selectedInstance: target.instance, canSend: current, onSent() {},
     } : undefined);
     if (!current()) return;
-    claim?.settle(this.failure("action.archive", result));
+    claim?.settle(this.failure("thread.archive", result));
     return result;
   }
 
@@ -1995,13 +1996,13 @@ export class AppModel {
     const cwd = this.details.value?.cwd;
     const claim = this.claimReport();
     const out = await this.ops.threadCreate(cwd !== undefined ? { cwd } : {});
-    claim.settle(this.failure("action.new", out));
+    claim.settle(this.failure("thread.create", out));
     if (out.ok) this.openThread(out.value.thread_id);
   }
 
   private claimReport(): FeedbackClaim { return this.bandFeedback.peek().claim(); }
 
-  private failure(action: "action.stop" | "action.interrupt" | "action.retry" | "action.archive" | "action.new" | "action.shellBackground" | "action.shellStop", out: { ok: true } | { ok: false; error: OpError }): string | undefined {
-    return out.ok ? undefined : this.t.value("action.failed", { action: this.t.value(action), message: errorMessage(out.error) });
+  private failure(action: RefusalOperation, out: { ok: true } | { ok: false; error: OpError }): string | undefined {
+    return out.ok ? undefined : refusalWords(this.t.peek(), action, out.error, "band") || undefined;
   }
 }

@@ -11,7 +11,22 @@ describe("refusalWords (Studio 653, Studio 666 operation rows)", () => {
       .toBe(t("refusal.threadDelete.unconfirmed"));
   });
 
-  it("keeps the refusal's own message where no row is built", () => {
-    expect(refusalWords(t, "thread.delete", { kind: "owner", code: "invalid_state", message: "core words" })).toBe("core words");
+  it("chooses an operation row over a shared row and a real Core detail over both", () => {
+    const error = { kind: "owner", code: "invalid_state", message: "diagnostic only" } as const;
+    expect(refusalWords(t, "thread.delete", error)).toContain("実行中または停止処理中");
+    expect(refusalWords(t, "thread.delete", { ...error, details: { reason: "owner_shutting_down" } })).toBe("Core を停止中です。");
+    expect(refusalWords(t, "thread.delete", { ...error, details: { reason: "future_reason" } })).toContain("実行中または停止処理中");
+    expect(refusalWords(t, "thread.pin", { ...error, code: "constructor" })).toBe("ピン留めできませんでした。");
+  });
+
+  it("reports only the exact number of schedules and services turned off by a refused delete", () => {
+    const en = translator("en");
+    const error = { kind: "owner", code: "preview_stale", message: "diagnostic only" } as const;
+    const many = { ...error, details: { disabled_schedules: { total: 148, items: [] } } };
+    expect(refusalWords(en, "thread.delete", many)).toMatch(/148 schedules and services were turned off\. Turn on the ones you still need\.$/);
+    expect(refusalWords(t, "thread.delete", many)).toContain("148 件オフ");
+    expect(refusalWords(en, "thread.archive", many)).not.toContain("turned off");
+    expect(refusalWords(en, "thread.delete", { ...many, details: { disabled_schedules: { total: 1 } } })).toContain("1 schedule or service was turned off");
+    expect(refusalWords(en, "thread.delete", error)).not.toContain("turned off");
   });
 });

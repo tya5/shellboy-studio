@@ -109,7 +109,7 @@ it('retains owner validation and refuses malformed integers without automatic wr
  }} });dispose=()=>m.model.dispose();await settle(m.t,m.db);
  const c=m.model.config;await c.saveField(['connections','proxy','max_tokens'],'1.5','int');expect(m.t.calls('config.set')).toHaveLength(0);
  void c.saveField(['connections','proxy','max_tokens'],'32','int');await settle(m.t,m.db);
- expect(c.fieldError.value?.reason).toBe('Owner rejected maximum output tokens');expect(m.t.calls('config.set')).toHaveLength(1);
+ expect(c.fieldError.value?.reason).toBe("Change the setting didn't go through.");expect(m.t.calls('config.set')).toHaveLength(1);
  expect(m.t.calls('message.reply')).toHaveLength(0);expect(m.t.calls('thread.send')).toHaveLength(0);
 });
 

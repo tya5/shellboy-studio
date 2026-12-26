@@ -1,3 +1,5 @@
+import { refusalWords } from "../../../ui-core/src/refusal-words";
+import type { OpError } from "../../../data/src";
 import { CorePathPicker } from "./CorePathPicker";
 import { Icon } from "../system/components/Icon";
 import { Menu, isMenuOpenKey } from "../system/components/Menu";
@@ -5,7 +7,7 @@ import { useContext, useId, useLayoutEffect, useRef, useState } from "preact/hoo
 import { ACTION_PENDING, ConnectionStatus, LOST_CONNECTION, blocked, control } from "../system/connection-status";
 import type { ComponentChildren, ComponentProps } from "preact";
 import { draftControls, draftHasContent, draftMessageText, isComposerImage } from "../../../ui-core/src/page-drafts";
-import { formatBytes, type AppModel } from "../../../ui-core/src";
+import { formatBytes, type AppModel, type Translate } from "../../../ui-core/src";
 import { ownSendAtTail } from "../../../ui-core/src/own-send-presentation";
 import { isOpenSend, type OwnSend, type OwnSendEntry, type SendFailure } from "../../../ui-core/src/model";
 import { Button } from "../system/components/Button";
@@ -38,14 +40,17 @@ export function ConversationComposer({ model, start, context, allowStop = false,
 }
 
 /** A refused send's diagnostic for the start-slot text's shared Tooltip: message, code, next action, operation ID. */
-export function sendFailureDetails(t: AppModel["t"]["value"], failure: SendFailure) {
+export function sendFailureDetails(t: AppModel["t"]["value"], failure: SendFailure, includeOwnerText = false) {
   const d = failure.diagnostic;
-  return [d?.code ? `${t("diagnostic.code")} ${d.code}` : undefined,
+  return [includeOwnerText ? d?.message : undefined, d?.code ? `${t("diagnostic.code")} ${d.code}` : undefined,
     d?.hint ? `${t("diagnostic.hint")} ${d.hint}` : undefined, d?.operationId ? `${t("diagnostic.operation")} ${d.operationId}` : undefined].filter(Boolean).join("\n");
 }
 
 /** A refused or lost draft image's reason, for its thumbnail Tooltip. */
-const imageDetail = (image: { state: string; reason?: string }) => (image.state === "refused" || image.state === "unconfirmed") && image.reason ? image.reason : undefined;
+const imageDetail = (t: Translate, image: { state: string; reason?: string | OpError }) =>
+  (image.state === "refused" || image.state === "unconfirmed") && image.reason
+    ? typeof image.reason === "string" ? image.reason : refusalWords(t, "draft.image", image.reason)
+    : undefined;
 
 export function ConversationComposerView({ t, connectionStatus, turn, allowStop, canStop, stopModel, record, enabled, hasTarget, draft, local, coreBrowseReason,
   connected, ownSendBlocked, corePicker, pick, remove: removeImage, removePath, read, update, admission, onSend,
@@ -135,13 +140,13 @@ export function ConversationComposerView({ t, connectionStatus, turn, allowStop,
         hasContent={hasTarget && draftHasContent(draft)}
         attachments={hasTarget && (draft.images.length || draft.pathAttachment) ? <>{notes.length ? <AreaNoteList heading={notes.length === 1 ? t("composer.notes.one") : t("composer.notes.many", { n: notes.length })}>
           {notes.map(({ image, index, note }) => <AreaNoteRow key={image.id} file={image.file} name={image.name} line={note}
-            status={image.state === "ready" ? undefined : t(`composer.images.${image.state}`)} detail={imageDetail(image)} remove={removal(image, index)} />)}
+            status={image.state === "ready" ? undefined : t(`composer.images.${image.state}`)} detail={imageDetail(t, image)} remove={removal(image, index)} />)}
         </AreaNoteList> : null}{files.length || draft.pathAttachment ? <ImageThumbnailStrip>{files.map(({ image, index }) => {
           const status = image.state === "ready" ? undefined : t(`composer.images.${image.state}`);
           const remove = removal(image, index);
           return image.kind === "image"
-            ? <ImageThumbnail key={image.id} file={image.file} name={image.name} status={status} detail={imageDetail(image)} remove={remove} />
-            : <DraftFileChip key={image.id} name={image.name} size={formatBytes(image.size)} status={status} detail={imageDetail(image)} remove={remove} />;
+            ? <ImageThumbnail key={image.id} file={image.file} name={image.name} status={status} detail={imageDetail(t, image)} remove={remove} />
+            : <DraftFileChip key={image.id} name={image.name} size={formatBytes(image.size)} status={status} detail={imageDetail(t, image)} remove={remove} />;
         })}{draft.pathAttachment && (() => {
           const item = draft.pathAttachment;
           const remove = controls.removePath ? { label: t("composer.images.remove", { name: item.name }),

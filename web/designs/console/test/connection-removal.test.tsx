@@ -81,7 +81,7 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
       const settled = signalArrival(() => !model.config.fieldSaving.value ? true : undefined);
       // A failure after close shows in the band in the sheet's own words (Studio 635).
       const band = () => root.querySelector("footer.status [data-band-notice]")?.textContent ?? "";
-      const shown = domPublication(root, () => band().includes(`${tr("config.connectionNotRemoved")}: Cannot remove the default or embedding connection`));
+      const shown = domPublication(root, () => band().includes(`${tr("config.connectionNotRemoved")}: Couldn't change it. The settings haven't changed.`));
       if (outcome === "refused after close") t.ownerError(write.id, "config_invalid", "Cannot remove the default or embedding connection", { written: false });
       else t.ok(write.id, { written: true });
       await settled.promise;

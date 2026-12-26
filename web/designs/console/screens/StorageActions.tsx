@@ -1,3 +1,4 @@
+import { refusalWords, type RefusalOperation } from "../../../ui-core/src/refusal-words";
 import { useEffect, useLayoutEffect, useState } from "preact/hooks";
 import type { CleanupResult } from "../../../data/src";
 import { Cancel } from "../../../data/src/operations";
@@ -102,17 +103,28 @@ function useReviewPort<T>(model: AppModel, read: { value: ReadState<T>; peek(): 
         && session.admitsSend(attempt, { owner: peekOwnerScope(model.data), index: index && publication.value !== undefined ? index.key(publication.value) : undefined });
     }, onSent() {} };
     const action = attempt.action;
+    const requeue = attempt.requeue;
     const call = action.kind === "raw" ? model.ops.collectRawStorage(dispatch)
       : action.kind === "managed" ? model.ops.collectManagedImages(dispatch)
       : action.kind === "remove" ? model.ops.removeIndexSpace(action.space, dispatch)
-      : model.ops.changeIndexShrink(attempt.mode === "cancel" ? "cancel" : action.kind, dispatch);
-    void call.then(receipt => session.accept({ type: "result", attempt, owner: peekOwnerScope(model.data), receipt }));
+      : action.kind === "revert" ? requeue && model.ops.changeIndexShrink({ revert: requeue }, dispatch)
+      : model.ops.changeIndexShrink(attempt.mode === "cancel" ? "cancel" : "run", dispatch);
+    void call?.then(receipt => session.accept({ type: "result", attempt, owner: peekOwnerScope(model.data), receipt }));
   };
   return { t: model.t.value, session, owner, available: !!instance, qualifies, send };
 }
 
 export function useStorageCollection(model: AppModel) {
   return useReviewPort(model, model.insights.storage);
+}
+
+function reviewOperation(action: ReviewAction, mode: Attempt["mode"]): RefusalOperation {
+  switch (action.kind) {
+    case "remove": return "index.remove";
+    case "run": return mode === "cancel" ? "index.cancel" : "index.shrink";
+    case "revert": return "index.revert";
+    default: return "storage.collect";
+  }
 }
 
 function currentReceipt({ session, owner }: ReviewPort) {
@@ -130,7 +142,7 @@ export function storageRowStatus(port: ReviewPort, catalogue?: { conversion?: In
   const receipt = currentReceipt(port);
   if (attempt?.owner === owner) return t(ACTION_PENDING);
   if (catalogue?.conversion) return t(catalogue.conversion.failed ? "storage.cleanupIndexState.failed" : "storage.cleanupIndexState.running");
-  if (receipt?.ok === false) return catalogue ? undefined : receipt.error.message;
+  if (receipt?.ok === false) return catalogue ? undefined : refusalWords(t, "storage.collect", receipt.error);
   if (receipt?.ok) {
     const value = receipt.value;
     return value.kind === "raw" ? t("storage.sheet.rawCollected", { amount: amount(t, value.bytes) })
@@ -139,8 +151,8 @@ export function storageRowStatus(port: ReviewPort, catalogue?: { conversion?: In
   return undefined;
 }
 
-function collectionRefusal(t: Translate, error: Extract<NonNullable<ReturnType<typeof currentReceipt>>, { ok: false }>["error"]): SheetOutcome {
-  return { kind: "refused", message: error.message,
+function collectionRefusal(t: Translate, error: Extract<NonNullable<ReturnType<typeof currentReceipt>>, { ok: false }>["error"], operation: RefusalOperation = "storage.collect"): SheetOutcome {
+  return { kind: "refused", message: refusalWords(t, operation, error),
     diagnostic: error.kind === "owner" || error.kind === "bridge"
       ? <OwnerDiagnostic t={t} code={error.code} hint={error.kind === "owner" ? error.hint : undefined} /> : undefined };
 }
@@ -248,7 +260,7 @@ export function StorageIndexReviewView({ port, catalogue, opening, retryCatalogu
     if (accepted) session.accept({ type: "review", request: { owner, index: accepted, action } });
   };
   const expired = !!review && !usable;
-  const failure = expired ? t("storage.cleanupPreviewExpired") : preview?.ok === false ? preview.error.message : undefined;
+  const failure = expired ? t("storage.cleanupPreviewExpired") : preview?.ok === false ? refusalWords(t, "read", preview.error) : undefined;
   const blocked = v?.kind === "remove" ? v.blocked ?? (!v.removable ? t("storage.cleanupNoIndexes") : undefined)
     : v?.state && !apply && !stop ? t(`storage.cleanupIndexState.${v.state}`) : undefined;
   const choice = (id: string, name: string, action: ReviewAction): ListRowSpec => {
@@ -258,9 +270,9 @@ export function StorageIndexReviewView({ port, catalogue, opening, retryCatalogu
   };
   const retry = failure && reviewed && accepted && (reviewed.kind !== "remove" || spaces.some(space => space.id === reviewed.space)) ? reviewed : undefined;
   const catalogueError = available && catalogue.error;
-  const outcome: SheetOutcome | undefined = catalogueError ? { kind: "refused", message: catalogueError.message, action: retryCatalogue && { run: retryCatalogue } }
+  const outcome: SheetOutcome | undefined = catalogueError ? { kind: "refused", message: refusalWords(t, "read", catalogueError), action: retryCatalogue && { run: retryCatalogue } }
     : retry ? { kind: "refused", message: failure!, action: { run: () => select(retry) } }
-    : receipt?.ok === false ? collectionRefusal(t, receipt.error)
+    : receipt?.ok === false ? collectionRefusal(t, receipt.error, result ? reviewOperation(result.action, result.mode) : "read")
     : resultText && !usable ? { kind: "result", t, language: locale, title: t("storage.sheet.result"), facts: [sheetFact("status", t("storage.sheet.state"), sheetText(resultText))] } : undefined;
   if (!opening) return null;
   const state = catalogueError ? undefined : available && !accepted && !review ? t("common.loading") : !available ? t("config.cardUnavailable") : expired && !facts ? failure : attempt || usable && !preview ? t("common.loading")

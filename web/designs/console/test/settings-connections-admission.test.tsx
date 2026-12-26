@@ -104,7 +104,7 @@ it("retires the original Command, explicitly reopens the replacement, and shows 
     const call = await request;
     expect(call.selected_instance).toBe("i2");
     expect(call.args).toEqual({ expected_hash: "B", changes: [{ field: "connections.shared.handler.command", value: ["new-agent"] }] });
-    const refused = contains("Command update refused");
+    const refused = contains("This setting can't be changed as it is.");
     t.ownerError(call.id, "config_invalid", "Command update refused");
     await refused.promise;
   } finally { dispose(); }
@@ -132,13 +132,15 @@ it.each([true, false])("keeps both original settlements visible when the first s
     click(button(tr("config.check")));
     expect(t.calls("connection.test")).toHaveLength(2);
     for (const [call, message] of (firstA ? [[a, "Original A refused"], [b, "Original B refused"]] : [[b, "Original B refused"], [a, "Original A refused"]]) as [typeof a, string][]) {
-      const settled = contains(message);
-      t.ownerError(call.id, "invalid_argument", message);
+      const code = message.includes(" A ") ? "invalid_argument" : "io_failed";
+      const words = code === "invalid_argument" ? "Change the setting didn't go through." : "Couldn't confirm whether the settings were saved.";
+      const settled = contains(words);
+      t.ownerError(call.id, code, message);
       await settled.promise;
 
     }
-    expect(host.textContent).toContain("shared: Original A refused");
-    expect(host.textContent).toContain("shared: Original B refused");
+    expect(host.textContent).toContain("shared: Change the setting didn't go through.");
+    expect(host.textContent).toContain("shared: Couldn't confirm whether the settings were saved.");
   } finally { dispose(); }
 });
 
@@ -315,7 +317,7 @@ it.each(["refused", "changed", "unconfirmed"] as const)("a Clear that fails afte
     else act(() => t.drop());
     await told.promise;
     expect(band()).toContain(tr(cause === "unconfirmed" ? "config.keyRemovalUnconfirmed" : "config.keyNotRemoved", { name: "shared" }));
-    if (cause === "refused") expect(band()).toContain("Clear refused");
+    if (cause === "refused") expect(band()).toContain("Change the setting didn't go through.");
   } finally { dispose(); }
 });
 

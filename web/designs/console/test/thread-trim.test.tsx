@@ -105,7 +105,7 @@ it.each(["stale", "queued", "other"] as const)("the Trim sheet hands off its ret
     if (cause === "stale") {
       // The changed preview's sentence and the action that answers it are one Notice in the outcome slot.
       const notice = document.querySelector('dialog[open] [data-sheet-outcome="changed"] .notice')!;
-      expect(notice.textContent).toContain(t("thread.trimStale"));
+      expect(notice.textContent).toContain(t("refusal.row.thread.prune.preview_stale"));
       expect([...notice.querySelectorAll("button")].map(buttonAccessibleName)).toEqual([t("thread.trimRefresh")]);
     }
   } finally {

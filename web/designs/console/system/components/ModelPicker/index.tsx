@@ -1,3 +1,4 @@
+import { refusalWords } from "../../../../../ui-core/src/refusal-words";
 import type { AppModel, ConnectionKind } from "../../../../../ui-core/src";
 import { Icon } from "../Icon";
 import { MenuRow } from "../Menu";
@@ -50,7 +51,7 @@ export function ModelPickerView({ t, picker, details, kind, disabled, disabledRe
     open={picker.open} onToggle={onToggle} onClose={onClose} panelClass="model-picker" panelLabel={t("model.change")}>
       <ConnectionModelList t={t} list={{ purpose: "thread", connections: picker.connections, selected: details, selectedKind: actingKind, locked, catalogueUnavailable: unavailable }}
         canCommit={!locked} disabledReason={lockReason} onSelect={onSelect} onCommitId={onCommitId}
-        pickerNotice={picker.error ? <Notice tone="bad">{picker.error.kind === "owner" ? picker.error.message : t(picker.error.kind === "changed" ? "config.targetExpired" : "model.submitSettingsUnavailable")}</Notice>
+        pickerNotice={picker.error ? <Notice tone="bad">{picker.error.kind === "owner" ? refusalWords(t, "config.set", picker.error.error) : t(picker.error.kind === "changed" ? "config.targetExpired" : "model.submitSettingsUnavailable")}</Notice>
           : lockReason ? <Notice tone={unavailable ? "bad" : "wait"}>{lockReason}</Notice> : null} />
       <EffortRow label={t("model.effort.row")} value={details.effort ?? ""} labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }} disabled={locked || !actingKind} disabledReason={lockReason} onSelect={onEffort} />
       <div class="model-picker-footer"><MenuRow icon="nav.settings" label={t("threadSettings.link")} onClick={() => { onClose(); onThreadSettings(); }} /></div>

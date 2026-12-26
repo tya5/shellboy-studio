@@ -71,6 +71,9 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 type Decoded<T> = { ok: true; value: T } | { ok: false; reason: string };
 type Decoder<T> = (v: unknown) => Decoded<T>;
 
+export const indexRequeueValues = ["automatic", "auto_history_off", "other_configuration", "paused", "rebuild_in_progress"] as const;
+export type IndexRequeue = typeof indexRequeueValues[number];
+
 export type ThreadTrimPreview = {
   threadId: string;
   marker: string;
@@ -915,8 +918,10 @@ export class Operations {
       isObject(raw) && raw.dry_run === true && (raw.revert === true) === revert && typeof raw.state === "string"
         ? { ok: true, value: raw } : { ok: false, reason: "Invalid index shrink preview" }), { selectedInstance, cancel }, undefined);
   }
-  changeIndexShrink(action: "run" | "revert" | "cancel", dispatch: DispatchHooks): Promise<Outcome<CleanupResult>> {
-    return this.mutate("index.shrink", { revert: action === "revert", cancel: action === "cancel" }, outcomeDecoder(raw => decodeShrink(action, raw)), { dispatch });
+  changeIndexShrink(action: "run" | "cancel" | { revert: IndexRequeue }, dispatch: DispatchHooks): Promise<Outcome<CleanupResult>> {
+    const revert = typeof action === "object";
+    return this.mutate("index.shrink", { revert, cancel: action === "cancel", ...(revert && { requeue: action.revert }) },
+      outcomeDecoder(raw => decodeShrink(revert ? "revert" : action, raw)), { dispatch });
   }
   collectManagedImages(dispatch: DispatchHooks): Promise<Outcome<CleanupResult>> {
     return this.mutate("storage.collect", { category: "managed_images" }, outcomeDecoder(raw => decodeCollection("managed", raw)), { dispatch });

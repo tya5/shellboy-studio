@@ -116,7 +116,7 @@ it("keeps the first refusal in its Message and brings back welcome only after Di
   db.answered.add(call.id);
   await act(async () => { t.push({ t: "result", id: call.id, error: { code: "invalid_argument", message: "Example refusal" } }); await settle(t, db); });
   const notice = sendRow()?.querySelector(".msg .message-notice .notice.bad");
-  expect(notice?.querySelector(".notice-text span[aria-describedby]")?.textContent).toBe("Example refusal");
+  expect(notice?.querySelector(".notice-text span[aria-describedby]")?.textContent).toBe("Send didn't go through.");
   expect(notice?.querySelector("button.btn-retry")).toBeInstanceOf(HTMLButtonElement);
   expect(host.querySelector(".composer-hint")?.textContent ?? "").not.toContain("Example refusal");
   expect(welcome()).toBeNull();
@@ -162,7 +162,7 @@ it.each(cases)("a refused receipt ends the send and leaves the draft editable (%
   expect(f.box().readOnly).toBe(false);
   expect(staged(f, kind)).toBe(true);
   expect(buttonNamed(f.host, f.model.t.value("composer.send"))!.getAttribute("aria-disabled")).not.toBe("true");
-  expect(f.host.textContent).toContain(f.model.t.value("composer.failed", { message: "Core refused it" }));
+  expect(f.host.textContent).toContain(f.model.t.value("composer.failed", { message: "This wasn't done." }));
 });
 
 it.each(["socket", "owner frame"] as const)("after the instance that minted the path send's ID has ended, Retry is not offered and Discard keeps the draft (%s)", async restart => {
@@ -184,10 +184,10 @@ it("a refusal that arrives while another Thread is open is not shown in that Thr
   await act(async () => { f.t.drop(); await settle(f.t, f.db); });
   await act(async () => { f.t.open(); f.t.push(hello("i2")); await settle(f.t, f.db); });
   expect(f.t.calls("operation.get")).toHaveLength(2);
-  expect(f.host.textContent).not.toContain(f.model.t.value("composer.failed", { message: "Core refused it" }));
+  expect(f.host.textContent).not.toContain(f.model.t.value("composer.failed", { message: "This wasn't done." }));
   // Back in its Thread: the draft is editable and the refusal is said there (#618).
   await act(async () => { f.model.applyRoute({ view: "conversation", threadId: "lead" }); await settle(f.t, f.db); });
-  expect(f.host.textContent).toContain(f.model.t.value("composer.failed", { message: "Core refused it" }));
+  expect(f.host.textContent).toContain(f.model.t.value("composer.failed", { message: "This wasn't done." }));
   expect(f.box().readOnly).toBe(false);
 });
 

@@ -661,7 +661,7 @@ it('a blocked Send says the state of its Thread\'s open send; the bound has its 
   open=await dispatch('Continue');
   f.t.ownerError(open.call.id,'temporary_failure','Core refused it');expect(await open.sent).toBe(false);
   expect(reason()).toBeUndefined();
-  expect(host.querySelector('[data-send-state="refused"] .notice-text span[aria-describedby]')?.textContent).toBe('Core refused it');
+  expect(host.querySelector('[data-send-state="refused"] .notice-text span[aria-describedby]')?.textContent).toBe("Send didn't go through.");
   expect(host.querySelector(`[data-send-state="refused"]`)?.textContent).toContain(t('composer.pending.failed'));
   await discard();
   for(let i=0;i<OWN_SEND_CAPACITY;i++){
@@ -1190,9 +1190,9 @@ it.each(["idle", "run-only", "turn-running", "shell-waiting", "both"] as const)(
    expect(interrupt.args).toEqual({turn_id:"turn-1"});
    expect(f.t.calls("run.stop")).toHaveLength(0);
    expect(f.t.calls("shell.stop")).toHaveLength(0);
-   f.t.ownerError(interrupt.id,'turn_not_running','Turn is no longer running');
+   f.t.ownerError(interrupt.id,'invalid_state','Turn is no longer running', { reason: 'already_finished' });
    await act(async()=>{await flush(8);});
-   expect(host.querySelector('footer.status [data-band-notice]')?.textContent).toContain('Turn is no longer running');
+   expect(host.querySelector('footer.status [data-band-notice]')?.textContent).toContain('This has already finished.');
    expect(dock.querySelector('textarea')).not.toBeNull();
   }
   const before=f.t.calls("message.send").length;

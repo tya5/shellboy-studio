@@ -8,7 +8,8 @@ import { exactSize, parseSize, type SizeError } from "./byte-size";
 import { followTransport, initialLifecycle, readActivity, ReadLifecycle, type Lifecycle, type ReadResult, type Request } from "../../data/src/read-lifecycle";
 import { readFailed, subjectState, type SubjectState } from "./accepted-page";
 import type { ConfigKey } from "./resources";
-import type { MessageKey } from "./i18n";
+import { translator, type MessageKey, type Translate } from "./i18n";
+import { refusalWords } from "./refusal-words";
 
 export const CAPABILITY_CONFIG = "config.edit";
 const PLACEHOLDER = "[redacted";
@@ -528,7 +529,7 @@ export class ConfigEditor {
   }
 
   constructor(private readonly ops: Pick<Operations, "configGet" | "configSet" | "agentConnectionTest" | "agentTryReply" | "settingsConnectionTest" | "credentialsClear">,
-    private readonly source: ConfigSource) {
+    private readonly source: ConfigSource, private readonly translate: () => Translate = () => translator("en")) {
     this.stopTransport = source.observePageTransport(event => {
       // Another data directory: its snapshot and every draft go before anything is asked (#668, #676).
       if (event === "owner-moved") this.drafts.value = new Map();
@@ -1019,7 +1020,7 @@ export class ConfigEditor {
       const out = await (hooks ? this.ops.configSet(file.contentHash, changes, undefined, hooks) : this.ops.configSet(file.contentHash, changes));
       if (!this.shown || session !== this.session || this.confirmation !== pending || this.configInstance !== pending.instance) return { kind: "refused" };
       if (!out.ok) {
-        if (!reportOutcome) this.fieldError.value = { field, reason: out.error.message };
+        if (!reportOutcome) this.fieldError.value = { field, reason: refusalWords(this.translate(), "config.set", out.error) };
         return { kind: "refused", error: out.error };
       }
       if (out.value.written === false) return { kind: "refused" };
