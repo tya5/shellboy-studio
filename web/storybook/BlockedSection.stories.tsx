@@ -2,7 +2,9 @@ import type { Meta, StoryObj } from '@storybook/preact-vite';
 import { signal } from '@preact/signals';
 import { OverlayHost } from '../designs/console/system/components/OverlayHost';
 import { Section } from '../designs/console/system/section/Section';
-import { RemoteThreadList } from '../designs/console/screens/OwnerSwitch';
+import { flatOwnerRows, OwnerThreadList } from '../designs/console/screens/OwnerThreadList';
+import { projectThread } from '../ui-core/src/threads';
+import type { ThreadSummary } from '../data/src/protocol';
 import { InstructionList } from '../designs/console/screens/Instructions';
 import { SetupEmbedding } from '../designs/console/screens/SetupEmbedding';
 import type { EmbeddingBlock } from '../ui-core/src/embedding';
@@ -38,12 +40,10 @@ function Settings({ blocked }: { blocked: boolean }) {
   </>;
 }
 function Paging({ blocked }: { blocked: boolean }) {
-  const owner = { endpoint: 'review-owner' } as Props<typeof RemoteThreadList>['owner'];
-  const threadList = signal({ loaded: true, loadingMore: blocked, actionBusy: blocked, action: 'more', items: [{ thread_id: 'review', title: 'Verify release notes' }] });
-  const owners = { session: signal({ data: { ownerContext: owner, threadList, availability: signal('available'), trackThreadList: () => ({ close: noop }) } }),
-    selected: signal(undefined), signInNeeded: signal(false), refreshSection: noop };
-  return <RemoteThreadList context={{ model } as unknown as Props<typeof RemoteThreadList>['context']} owner={owner} close={noop}
-    owners={owners as unknown as Props<typeof RemoteThreadList>['owners']} />;
+  const rows = [{ thread_id: 'review', title: 'Verify release notes' } as ThreadSummary];
+  return <OwnerThreadList value={{ t, lang: 'en', present: projectThread, navigation: { kind: 'command', open: noop },
+    status: { loading: false, empty: false, filtered: false },
+    bands: [{ key: 'rows', rows: flatOwnerRows('review-owner', rows), actions: [{ intent: 'more', busy: blocked, run: noop }] }] }} />;
 }
 function Instructions({ blocked }: { blocked: boolean }) {
   const props = { model, instance: 'fixture', rows: [{ id: 'review', source: { kind: 'text', text: 'Prefer reviewed migrations' }, enabled: true, applied: true, readOnly: false }],

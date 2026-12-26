@@ -83,7 +83,7 @@ export function ThreadListRow({ rowProps, sidebar, menu: options, afterActions, 
   const menu = useRowMenu(options);
   return <div {...rowProps} class={rowProps.class ? `list-row ${rowProps.class}` : "list-row"} data-row-menu-owner="" data-thread-row
     data-sidebar-row={sidebar || undefined} data-row-selected={selected || undefined} data-menu-open={menu.open || undefined} {...menu.rowHandlers}>
-    {children}{options ? <span class="list-row-action" data-row-action=""><RowMenuTrigger menu={menu} /></span> : null}{afterActions}<RowMenu menu={menu} />
+    {children}{sidebar || options ? <span class="list-row-action" data-row-action="" aria-hidden={options ? undefined : true}>{options ? <RowMenuTrigger menu={menu} /> : null}</span> : null}{afterActions}<RowMenu menu={menu} />
   </div>;
 }
 

@@ -1,7 +1,0 @@
-/* One owner above its bands (Studio issue 600): a disclosure row with a leading chevron, no surface and no line; its bands are inset. */
-.owner-level+.owner-level{margin-top:var(--space-8)}
-.owner-level-toggle.btn{display:flex;align-items:center;gap:var(--space-8);justify-content:flex-start;width:100%;min-height:var(--size-control);padding:0 var(--space-row-inset) 0 var(--space-4);border-radius:var(--radius-s);font:var(--type-label);font-weight:600;color:var(--fg);text-align:start}
-.owner-level-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.owner-level-chevron{display:grid;place-items:center;flex:none;width:var(--size-row-action);color:var(--muted)}
-.owner-level-body{margin-inline-start:var(--space-12)}
-@container app (max-width:899px){.owner-level-toggle.btn{min-height:var(--size-touch)}}

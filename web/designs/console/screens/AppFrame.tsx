@@ -76,7 +76,7 @@ export function AppSidebarBand({ label, count, lang, partial, loading, open, onF
   t: Translate; rows?: ComponentChildren; continuation?: ComponentChildren;
 }) {
   const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), onToggle: () => onFold(open) };
-  return <ThreadGroup label={label} count={count} countCaption={n => t("org.bandCount", { n })} lowerBoundLabel={value => t("org.bandCountMinimum", { value })} locale={lang} countPartial={partial ? t("threads.activePartial") : undefined} countLoading={loading}
+  return <ThreadGroup level={2} label={label} count={count} countCaption={n => t("org.bandCount", { n })} lowerBoundLabel={value => t("org.bandCountMinimum", { value })} locale={lang} countPartial={partial ? t("threads.activePartial") : undefined} countLoading={loading}
     fold={fold}>
     {open && rows ? <SidebarTree name={label}>{rows}</SidebarTree> : null}
     {open ? continuation : null}
@@ -91,9 +91,11 @@ export function AppSidebarListStatus({ loading, empty, filtered, t }: { loading:
 export const sidebarLinkId = (key: string) => `thread-link-sidebar-${encodeURIComponent(key)}`;
 
 type OccurrenceRowProps = Pick<ComponentProps<typeof ThreadItem>, "age" | "beforeLink" | "group" | "menu" | "onSelect" | "unread" | "shellLeading">;
-export function AppSidebarOccurrence({ node, presentation, firstLoading, selected, t, lang, onFold, ...slots }: OccurrenceRowProps & {
+export function AppSidebarOccurrence({ node, presentation, firstLoading, selected, t, lang, onFold, blockedBy, command, ...slots }: OccurrenceRowProps & {
   node: SidebarOccurrence; presentation: ThreadPresentation; firstLoading: boolean; selected?: string; t: Translate;
   lang: Lang; onFold(open: boolean): void;
+  /** The row opens by this command, not by a route (another owner, or Needs you). */
+  command?(id: string): void; blockedBy?: string;
 }) {
   const selection = useContext(OwnerThreadSelection);
   const { occurrence, member, position } = node;
@@ -102,13 +104,14 @@ export function AppSidebarOccurrence({ node, presentation, firstLoading, selecte
   const status = presentation.category;
   const count = node.totals?.count;
   const running = node.totals?.running;
-  return <ThreadItem {...slots} onSelect={event => {
+  return <ThreadItem {...slots} blockedBy={blockedBy} onSelect={event => {
+    if (command) { event.preventDefault(); command(id); return; }
     if (selection && !selection.active && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
       event.preventDefault(); selection.open(selection.threadContext(id));
     }
     slots.onSelect?.(event);
   }} sidebar treePosition={position} linkId={sidebarLinkId(occurrence)}
-    href={formatRoute({ view: "conversation", threadId: id })} title={live.title}
+    href={command ? undefined : formatRoute({ view: "conversation", threadId: id })} title={live.title}
     status={status?.mark} statusLabel={status ? t(status.word) : ""}
     depth={node.depth} current={id === selected && selection?.active !== false} pending={countFact(awaiting)}
     lang={lang}

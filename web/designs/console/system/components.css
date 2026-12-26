@@ -41,7 +41,6 @@
 @import "./components/BranchLanes/style.css";
 @import "./shared/message.css";
 @import "./components/ThreadGroup/style.css";
-@import "./components/OwnerLevel/style.css";
 @import "./shared/selection.css";
 @import "./components/SelectRow/style.css";
 @import "./components/SelectionBar/style.css";

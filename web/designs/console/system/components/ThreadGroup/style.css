@@ -4,6 +4,7 @@
 .tgroup-name{flex:1;min-width:0;font-weight:600}
 .tgroup-name.mono{font-weight:400}
 .tgroup-count{white-space:nowrap}
+.tgroup-state{display:inline-flex;flex:none}
 .tcheck-gap{flex:none;width:var(--space-8)}
 
 /* The band (design system v2): a full-width inset surface between two lines, caption text at 500 in muted, no mark, no hover surface. */
@@ -34,3 +35,16 @@
   .tgroup-chevron{height:var(--size-touch)}
   .tgroup>header.tgroup-header-refresh{--tgroup-refresh-size:var(--size-touch)}
 }
+/* Sidebar levels (Studio issue 654, form A): level 1 is the strip, edge to edge (a machine, Needs you); level 2 is the
+   label without fill or lines under it (Pinned, All, Archived; a machine inside Needs you). Names start at space-12 on both
+   levels; count and chevron keep the band's end column. A level 2 heading sticks below the level 1 strip above it
+   (the strip's height plus its two hairlines). */
+.tgroup[data-level] .tgroup-toggle{padding-inline-start:var(--space-12)}
+.tgroup[data-level="1"]>header{z-index:3}
+.tgroup[data-level="2"]>header,.tgroup[data-level="2"] .tgroup-toggle,
+.tgroup[data-level="2"] .tgroup-toggle:hover,.tgroup[data-level="2"] .tgroup-toggle:focus-visible{background:var(--panel)}
+.tgroup[data-level="2"]>header{border-block-color:transparent}
+.tgroup[data-level="1"] .tgroup[data-level="2"]>header{top:calc(var(--size-control) + 1px + 1px)}
+@container app (max-width:899px){.tgroup[data-level="1"] .tgroup[data-level="2"]>header{top:calc(var(--size-touch) + 1px + 1px)}}
+/* The machine's state mark stands where the rows' state marks stand, centred on their status column (Studio issue 608); such a heading has no count. */
+.tgroup[data-level] .tgroup-toggle>.tgroup-state{margin-inline-end:calc(var(--sidebar-rail-end) + var(--sidebar-rail-width) + var(--size-thread-age) + var(--space-4) - 2 * var(--space-8) - var(--size-row-action) - var(--space-row-inset))}

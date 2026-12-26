@@ -50,8 +50,8 @@ await withEnrolledPairs({
   await waitFor(`window.releaseA && document.querySelector('[data-composer-owner]')?.textContent === 'This Studio'`);
   await snap("studio-442-sections-local.png");
   await evalPage(`[...document.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === ${JSON.stringify(`Expand ${new URL(b.origin).host}`)}).click()`);
-  await waitFor(`document.querySelector('[data-remote-list]')?.innerText.includes('Owner B sample')`);
-  await evalPage(`document.querySelector('[data-panel-row-id=${JSON.stringify(b.id)}] button').click()`);
+  await waitFor(`document.querySelector(${JSON.stringify(`section[data-level="1"][aria-label="${new URL(b.origin).host}"]`)})?.innerText.includes('Owner B sample')`);
+  await evalPage(`[...document.querySelectorAll('a.tree-link')].find(link => link.innerText.includes('Owner B sample')).click()`);
   await waitFor(`document.querySelector('[data-remote-history]').innerText.includes('Owner B saved message') && document.querySelector('#composer').disabled`);
   assert(await evalPage(`window.heldA.includes('Owner A saved message')`));
   const node = await evalPage(`JSON.parse(window.heldA).response.result.items.find(row => row.excerpt === 'Owner A saved message')?.node_id`);
@@ -64,8 +64,8 @@ await withEnrolledPairs({
   await snap("studio-442-sections-remote.png");
   await evalPage(`document.querySelector('a[href="#/conversation/${a.id}"]').click()`);
   await waitFor(`!document.querySelector('[data-remote-owner]') && document.body.innerText.includes('Owner A saved message') && !document.body.innerText.includes('Owner B saved message')`);
-  await waitFor(`document.querySelector('[data-remote-list]')?.innerText.includes('Owner B sample')`);
-  await evalPage(`document.querySelector('[data-panel-row-id=${JSON.stringify(b.id)}] button').click()`);
+  await waitFor(`document.querySelector(${JSON.stringify(`section[data-level="1"][aria-label="${new URL(b.origin).host}"]`)})?.innerText.includes('Owner B sample')`);
+  await evalPage(`[...document.querySelectorAll('a.tree-link')].find(link => link.innerText.includes('Owner B sample')).click()`);
   await waitFor(`document.querySelector('[data-remote-history]').innerText.includes('Owner B saved message')`);
   await cdp("Emulation.setDeviceMetricsOverride", { width: 430, height: 820, deviceScaleFactor: 1, mobile: false });
   await waitFor(`document.querySelector('dialog#thread-sidebar')`);
@@ -73,7 +73,7 @@ await withEnrolledPairs({
   await waitFor(`document.querySelector('dialog#thread-sidebar[open]')`);
   const drawer = `document.querySelector('dialog#thread-sidebar[open]')`;
   const expandRemote = `[...${drawer}.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === ${JSON.stringify(`Expand ${new URL(b.origin).host}`)})`;
-  const remoteRow = `${drawer}?.querySelector('[data-remote-list] [data-panel-row-id=${JSON.stringify(b.id)}] button')`;
+  const remoteRow = `[...(${drawer}?.querySelectorAll('a.tree-link') ?? [])].find(link => link.innerText.includes('Owner B sample'))`;
   await evalPage(`${expandRemote}.click()`);
   await waitFor(`${remoteRow}?.innerText.includes('Owner B sample')`);
   await post(b.origin, "/enrolled-read/revoke", {}, cookie);
@@ -81,7 +81,7 @@ await withEnrolledPairs({
   await waitFor(`document.querySelector('dialog#thread-sidebar:not([open])') && document.querySelector('[data-remote-history]')?.innerText.includes('Sign-in needed') && !document.body.innerText.includes('Owner B saved message') && !document.body.innerText.includes('Owner A saved message')`);
   await snap("studio-442-sections-revoked.png");
   await evalPage(`document.querySelector('header .menu button').click()`);
-  const remoteList = `${drawer}?.querySelector('[data-remote-list]')`;
+  const remoteList = `${drawer}?.querySelector(${JSON.stringify(`section[data-level="1"][aria-label="${new URL(b.origin).host}"]`)})`;
   await waitFor(`${remoteList}?.querySelector('[role="status"]')?.innerText.includes('Sign-in needed')`);
   assert.equal(await evalPage(`${remoteList}.innerText.includes('No threads yet.')`), false);
   console.log("1 Chromium owner sections scenario passed");

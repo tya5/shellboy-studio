@@ -31,7 +31,7 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "ui-core/src/window.ts": [1, "message body read completeness"],
   "designs/console/screens/ArtifactPanel.tsx": [2, "First load and Retry admission, not the visibility of a settled failure"],
   "designs/console/screens/SchedulePanel.tsx": [1, "First load and Retry admission, not the visibility of a settled failure"],
-  "designs/console/screens/App.tsx": [4, "first load (`!loaded`); `labels.loading` is the continuation label text and its running words (the footer follows the last accepted cut, #532)"],
+  "designs/console/screens/App.tsx": [2, "first load (`!loaded`)"],
   "designs/console/screens/AppFrame.tsx": [2, "props that receive first-load flags only (`!loaded && loading`)"],
   "designs/console/screens/Apps.tsx": [1, "first load (`!loaded`)"],
   "designs/console/screens/Awaiting.tsx": [1, "Refresh waits only for first load, an explicit Refresh or More"],
@@ -40,7 +40,8 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "designs/console/screens/EnrolledInbox.tsx": [2, "first load (`!loaded`)"],
   "designs/console/screens/Inbox.tsx": [8, "first load only; scoped Retry buttons are blocked while their own read runs"],
   "designs/console/screens/LargeThreads.tsx": [3, "own `stale`: the list changed since a manual cut; destructured `loading` is the explicit manual page read (hints only set `stale`)"],
-  "designs/console/screens/OwnerSwitch.tsx": [1, "approved RemoteThreadList Reload blocker; the list's state comes from panelPageState"],
+  "designs/console/screens/OwnerSwitch.tsx": [2, "first load (`!loaded`)"],
+  "designs/console/screens/OwnerThreadList.tsx": [4, "a child page's first load; `labels.loading` is the continuation label text and its running words (the footer follows the last accepted cut, #532)"],
   "designs/console/screens/Resources.tsx": [8, "first load (no read time) and Retry after a failure; Head destructures that `loading`"],
   "designs/console/screens/RollingOverview.tsx": [2, "bucket ranking for other bounds or after a failure"],
   "designs/console/screens/SettingsConfig.tsx": [1, "first load (no facts)"],
@@ -50,7 +51,7 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "designs/console/system/components/ChildrenChip/index.tsx": [1, "receives first load only"],
   "designs/console/system/components/FilterMenu/index.tsx": [2, "explicit More guard"],
   "designs/console/system/components/ThreadMovePicker/index.tsx": [1, "first load (`!loaded`)"],
-  "designs/console/system/section/Section.tsx": [2, "explicit continuation pending label"],
+  "designs/console/system/section/Section.tsx": [1, "explicit continuation pending label"],
 };
 
 const web = resolve(import.meta.dirname, "..");

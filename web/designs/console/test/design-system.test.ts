@@ -77,6 +77,16 @@ describe("design-system source boundaries", () => {
     expect(violations).toEqual([]);
   });
 
+  it("draws every sidebar Thread list through the one owner list, never a Section card (Studio issue 654)", () => {
+    // Sidebar composition and the owners' adapters supply data; OwnerThreadList alone writes bands and rows.
+    const composition = Object.entries(productionSources).filter(([path]) => /^\.\.\/(layout\/sidebar[^/]*|screens\/(Awaiting|OwnerSwitch|App))\.tsx$/.test(path));
+    expect(composition.map(([path]) => path).sort()).toEqual(["../layout/sidebar-parts.tsx", "../screens/App.tsx", "../screens/Awaiting.tsx", "../screens/OwnerSwitch.tsx"]);
+    const imports = (source: string) => [...source.matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+"([^"]+)"/g)]
+      .flatMap(([, names, from]) => names!.split(",").map(name => `${name.trim().replace(/^type\s+/, "").split(/\s+as\s+/)[0]} from ${from}`));
+    const forbidden = /^(Section|AppSidebarBand|AppSidebarOccurrence|ThreadItem|SidebarOccurrenceNode) from |from [^ ]*\/section\/Section$/;
+    expect(composition.flatMap(([path, source]) => imports(source).filter(entry => forbidden.test(entry)).map(entry => `${path}: ${entry}`))).toEqual([]);
+  });
+
   it("system source outside tokens has no raw colors", () => {
     const violations = Object.entries(systemSources).filter(([path, source]) => {
       const rel = path.replace("../system/", "").split("/");

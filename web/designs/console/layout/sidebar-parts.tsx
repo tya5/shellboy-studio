@@ -1,13 +1,13 @@
 import { batch } from "@preact/signals-core";
 import { type ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { useId, useState } from "preact/hooks";
 import type { OwnerContext } from "../../../data/src";
 import type { DesignContext } from "../../../ui-core/src";
 import type { ConsoleLayout, RequiredSidebarPart } from "../../../ui-core/src/layout";
 import { AwaitingPlacement } from "../screens/Awaiting";
 import { ThreadsHeading } from "../screens/AppFrame";
-import { RemoteThreadList } from "../screens/OwnerSwitch";
-import { OwnerLevel } from "../system/components/OwnerLevel";
+import { EnrolledThreadList } from "../screens/OwnerSwitch";
+import { ThreadGroup } from "../system/components/ThreadGroup";
 import { ownerStateView } from "../system/components/StatusMark";
 import { LoadingRows } from "../system/components/LoadingRows";
 import { OwnerThreadSelection } from "./owner-thread-selection";
@@ -21,30 +21,29 @@ function ownerLabel(owner: OwnerContext, context: DesignContext) {
   return owner === context.model.data.ownerContext ? context.model.t.value("owners.local") : new URL(owner.endpoint).host;
 }
 
-function OwnerSection({ owner, context, children }: { owner: OwnerContext; context: DesignContext; children: ComponentChildren }) {
+function OwnerSection({ owner, context, stateId, children }: { owner: OwnerContext; context: DesignContext; stateId?: string; children: ComponentChildren }) {
   const { model } = context;
   const local = owner === model.data.ownerContext;
   const [open, setOpen] = useState(local);
   const t = model.t.value;
-  const name = ownerLabel(owner, context);
-  const availability = local ? model.data.availability.value : undefined;
-  const unavailable = availability === "ownerDown" || availability === "authNeeded" || (local && model.data.listMembership.value.error);
-  const hasShownRows = local && (
-    !!model.data.listMembership.value.members?.length || !!model.data.archiveMembership.value.members?.length
-    || model.data.pinnedMembership.value.length > 0);
-  const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), onToggle: () => setOpen(!open) };
-  const note = unavailable && !hasShownRows ? <div class="side-note" role="status">{t(availability === "authNeeded" ? "owners.signIn" : "owners.unavailable")}</div> : null;
-  const rows = !unavailable || hasShownRows ? children : null;
-  // The owner level comes only from the bridge's hello, never from loading or connection state (Studio issue 600).
+  // The machine level comes only from the bridge's hello, never from loading or connection state (Studio issue 600).
   // With one owner there is no level and this Studio's list is always open. Before the hello no Thread row can be read:
   // the list's own note stands in its place where the connection says why no hello comes (signed out, owner away),
-  // else its Loading status; the bands and any owner level arrive together with the hello.
+  // else its Loading status; the bands and any machine level arrive together with the hello.
   const enrolled = context.owners ? context.owners.remote.value : null;
-  if (enrolled === undefined) return <div class="sidebar-owner-section">{note ?? <LoadingRows label={t("common.loading")} rows={2} />}</div>;
-  // The enrolled Studio's row keeps a state slot at its end; this Studio's state is the status bar's (Studio issue 608).
-  const state = local || !context.owners ? undefined : ownerStateView(context.owners.state.value, t);
-  return enrolled ? <OwnerLevel name={name} fold={fold} state={state}>{note}{rows}</OwnerLevel>
-    : <div class="sidebar-owner-section">{note}{rows}</div>;
+  if (enrolled === undefined) {
+    const availability = model.data.availability.value;
+    return <div class="sidebar-owner-section">{availability === "ownerDown" || availability === "authNeeded"
+      ? <div class="side-note" role="status">{t(availability === "authNeeded" ? "owners.signIn" : "owners.unavailable")}</div>
+      : <LoadingRows label={t("common.loading")} rows={2} />}</div>;
+  }
+  if (!enrolled) return <div class="sidebar-owner-section">{children}</div>;
+  // The enrolled Studio's level keeps a state slot; this Studio's state is the status bar's (Studio issue 608).
+  const state = local || !context.owners ? undefined : ownerStateView(context.owners.state.value, t, stateId);
+  return <ThreadGroup level={1} label={ownerLabel(owner, context)} verbatim={!local} ownerState={state}
+    fold={{ open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), onToggle: () => setOpen(!open) }}>
+    {open ? children : null}
+  </ThreadGroup>;
 }
 
 type SidebarProps = PartProps & { slots: SidebarSlots; selection: ComponentChildren };
@@ -67,8 +66,9 @@ const catalogue = {
   "remote-thread-list": ({ context, close }: SidebarProps) => {
     const owners = context.owners;
     const owner = owners?.remote.value;
-    return owners && owner ? <OwnerSection key={owner.endpoint} owner={owner} context={context}>
-      <RemoteThreadList context={context} owners={owners} owner={owner} close={close} />
+    const stateId = useId();
+    return owners && owner ? <OwnerSection key={owner.endpoint} owner={owner} context={context} stateId={stateId}>
+      <EnrolledThreadList context={context} owners={owners} owner={owner} stateId={stateId} close={close} />
     </OwnerSection> : null;
   },
   awaiting: ({context, close}: SidebarProps) => {

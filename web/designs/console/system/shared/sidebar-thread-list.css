@@ -1,18 +1,18 @@
-.side-list{container:sidebar-thread-list / inline-size}
+/* One row-end geometry for sidebar rows and level headings (Studio issue 654): the menu rail and its end inset. The
+   sidebar's scroll area is the container, so a heading outside a list reads the same values as the rows under it. */
+.side-middle{container:sidebar-thread-list / inline-size}
 @container sidebar-thread-list (inline-size <= 16.25rem){
-  .side-list > *{--sidebar-rail-fine-width:var(--size-row-action);--sidebar-rail-fine-end:0}
+  .side-region{--sidebar-rail-fine-width:var(--size-row-action);--sidebar-rail-fine-end:0px}
 }
-
-/* The row menu button owns the trailing rectangle without a hit-area overlay. */
-[data-sidebar-row]{
+:is([data-sidebar-row],.tgroup[data-level]>header){
   --sidebar-rail-width:var(--sidebar-rail-fine-width,calc(var(--size-row-action) + 2 * var(--space-8)));
   --sidebar-rail-end:var(--sidebar-rail-fine-end,calc(var(--space-row-inset) - var(--space-8)));
 }
 @media (any-pointer:coarse){
-  [data-sidebar-row]{--sidebar-rail-width:var(--size-touch);--sidebar-rail-end:calc(var(--space-row-inset) - (var(--size-touch) - var(--size-row-action)) / 2);}
+  :is([data-sidebar-row],.tgroup[data-level]>header){--sidebar-rail-width:var(--size-touch);--sidebar-rail-end:calc(var(--space-row-inset) - (var(--size-touch) - var(--size-row-action)) / 2);}
 }
 @container app (max-width:899px){
-  [data-sidebar-row]{--sidebar-rail-width:var(--size-touch);--sidebar-rail-end:calc(var(--space-row-inset) - (var(--size-touch) - var(--size-row-action)) / 2);}
+  :is([data-sidebar-row],.tgroup[data-level]>header){--sidebar-rail-width:var(--size-touch);--sidebar-rail-end:calc(var(--space-row-inset) - (var(--size-touch) - var(--size-row-action)) / 2);}
 }
 [data-sidebar-row]:has(> [data-row-action]){padding-inline-end:var(--sidebar-rail-end)}
 [data-sidebar-row] > [data-row-action]{inline-size:var(--sidebar-rail-width);min-inline-size:var(--sidebar-rail-width)}
@@ -37,3 +37,7 @@
 }
 @media (any-pointer:coarse){.thread-tree-item{--thread-guide-row-height:var(--size-touch)}}
 @container app (max-width:899px){.thread-tree-item{--thread-guide-row-height:var(--size-touch)}}
+
+/* A list's continuation (Show more, Retry, Refresh) starts its words at the x of the root titles it continues (Studio issue 654). */
+.side-list .side-note:has(> .btn){padding-inline-start:calc(var(--space-12) + var(--size-row-action) - var(--space-row-inset))}
+.side-list .side-note > .btn:not(.btn-list-action){margin-inline-start:calc(var(--space-row-inset) - var(--space-8) - 1px)}

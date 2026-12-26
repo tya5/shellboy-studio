@@ -27,6 +27,23 @@ export function threadAttention(summary: ThreadSummary): ThreadAttention {
   return { status, category, attention: awaiting && awaiting.count > 0 ? "awaiting" : status, awaiting };
 }
 
+/**
+ * The waiting questions of several owners' cuts together, only while every cut proves its number: a complete page whose
+ * every row has an exact count (Studio issue 654). An unknown cut gives no number, never a lower bound.
+ */
+export function provenAwaitingTotal(cuts: readonly ({ readonly items: readonly ThreadSummary[]; readonly complete: boolean } | undefined)[]): { count: number; exact: true } | undefined {
+  let count = 0;
+  for (const cut of cuts) {
+    if (!cut?.complete) return undefined;
+    for (const row of cut.items) {
+      const awaiting = threadAttention(row).awaiting;
+      if (!awaiting?.exact) return undefined;
+      count += awaiting.count;
+    }
+  }
+  return { count, exact: true };
+}
+
 export interface ThreadPresentation extends ThreadAttention {
   summary: ThreadSummary;
 }

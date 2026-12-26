@@ -90,6 +90,15 @@ replaces the Thread that is open (#587).
 Do not group by directory, sort by client arrival time, or keep a second order
 registry.
 
+One component draws every owner's Thread list in the sidebar: `OwnerThreadList` (Studio issue 654). This Studio's list,
+the enrolled Studio's list and each machine's rows in Needs you are one value each, made by that owner's adapter from its
+accepted facts; the adapter returns data, never markup, and the component never knows which owner it draws. A missing
+capability (the enrolled Studio's row menu, selection and pin; children for an older peer that does not read trees) takes
+its control away and keeps its column. The enrolled Studio shows what its reads return: All with roots and children from a
+peer that reads trees (no Pinned or Archived band, no filter), a flat All from an older one. Its list has no permanent
+Refresh: the change stream keeps it current, and a failed read offers the same Retry in the same place as this Studio's.
+Sidebar composition does not use Section. The levels follow [ThreadGroup](../components/ThreadGroup/README.md) form A.
+
 A heading uses ThreadGroup. A row uses ThreadItem on ListRow, with a separate
 native navigation link, child disclosure, and row action button. The disclosure shows the Core-owned direct-child count and running mark for the
 current archive scope, on both collapsed and open parents. Omit unknown totals;
