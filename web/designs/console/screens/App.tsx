@@ -29,7 +29,7 @@ import { OwnerThreadList, useChildReads, type OwnerListValue } from "./OwnerThre
 import { threadMenuEntries } from "../system/components/thread-menu";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type MutableRef } from "preact/hooks";
 import { isImeKeydown, CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, viewShortcut, navShortcut, panelShortcut, type AppModel, type DesignContext, type ViewName } from "../../../ui-core/src";
-import { Button } from "../system/components/Button";
+import { Button, IconButton } from "../system/components/Button";
 import { Field } from "../system/components/Field";
 import { FilterChips } from "../system/components/FilterChips";
 import { FilterMenu } from "../system/components/FilterMenu";
@@ -44,7 +44,7 @@ import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
 import { SidebarSelectionBar, SidebarSelectionDialog, SidebarSelectionStart, useSidebarThreadSelection, type SidebarThreadSelectionState } from "../system/components/SidebarThreadSelection";
 import { countFact, type CountFact } from "../system/components/StableValue";
 import { pendingRelease } from "./StudioUpdates";
-import { EnrolledConversationHeader, ThreadHeader } from "./ThreadHeader";
+import { EnrolledConversationHeader, ThreadHeader, ThreadListOpener } from "./ThreadHeader";
 import { Conversation } from "./Conversation";
 import { PanelToggle, useConversationPanel } from "./ConversationSurfaceView";
 import { Inbox } from "./Inbox";
@@ -457,6 +457,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
   const facts: ShellFacts = { appWidth, sidebarCollapsed: !!context.prefs.value.navCollapsed,
     rightPanel: route.view !== "conversation" || remote || panelView.kind !== "docked" ? "absent" : context.prefs.value.panelCollapsed ? "collapsed" : "expanded" };
   const widths = shellWidths(context.prefs.value, facts);
+  const listFailure = model.threadDelete.failure.value;
   // The connection status is this Studio's, regardless of the Conversation owner.
   return <ConnectionStatus.Provider value={CONNECTION_STATUS_ID}>
     <AppFrame collapsed={context.prefs.value.navCollapsed} style={layoutWidthStyle(context.prefs.value, facts)} shellRef={shellRef}>
@@ -468,12 +469,13 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         width={widths.sidebar.width} min={widths.sidebar.min} max={widths.sidebar.max}
         disabled={context.prefs.value.navCollapsed} onWidth={sidebarWidth => context.updatePrefs(() => ({ sidebarWidth }))} />}
         apps={sidebarAppSlots(layout, context)}
-        footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => { const navCollapsed = !context.prefs.value.navCollapsed; context.updatePrefs(() => ({ navCollapsed })); }} /></ShellFooter>}>
+        feedback={listFailure ? <Notice tone="bad" actions={<IconButton glyph="settings.close" label={t("conn.noticeDismiss")} onClick={() => model.threadDelete.dismiss()} />}>{listFailure}</Notice> : undefined}
+        footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} errorLabel={context.prefs.value.navCollapsed ? listFailure : undefined} label={context.prefs.value.navCollapsed ? listFailure ? `${t("nav.expand")}: ${listFailure}` : t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => { const navCollapsed = !context.prefs.value.navCollapsed; context.updatePrefs(() => ({ navCollapsed })); }} /></ShellFooter>}>
         <ConsoleRegion name="leftSidebar" layout={layout} selection={<SidebarSelectionStart selection={threadSelection} />} slots={{ "thread-tools": () => <AppThreadTools sidebar={sidebar} />, "thread-list": () => <AppThreadList sidebar={sidebar} /> }} context={context} close={closeDrawer} />
       </AppSidebar>
       <main class="main">
-        <ConsoleRegion name="header" layout={layout} context={context}>{remote ? <EnrolledConversationHeader route={remote} owners={context.owners} t={t} phone={narrow} settings={settings} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} onList={() => setDrawer(true)} listButtonRef={drawerOpener} /> : route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? <PanelToggle t={t} opener={panelView.opener} /> : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, title, opener) => { actions.deletion.value = { threadId, title, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
-          <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
+        <ConsoleRegion name="header" layout={layout} context={context}>{remote ? <EnrolledConversationHeader route={remote} owners={context.owners} t={t} phone={narrow} settings={settings} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} onList={() => setDrawer(true)} listButtonRef={drawerOpener} listFailure={listFailure} /> : route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? <PanelToggle t={t} opener={panelView.opener} /> : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} listFailure={listFailure} onList={() => setDrawer(true)} onDelete={(threadId, title, opener) => { actions.deletion.value = { threadId, title, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
+          <ThreadListOpener t={t} failure={listFailure} buttonRef={drawerOpener} onClick={() => setDrawer(true)} />
           <h1 class="crumb"><b>{title ?? ""}</b></h1>
           <div class="right"><Button variant="ghost" icon label={t("view.settings")} aria-expanded={settings} data-settings-toggle onClick={() => frameIntent({ type: "settings", action: "toggle" })}><Icon role="settings.applicationPanel" /></Button></div>
         </header>}</ConsoleRegion>

@@ -8,7 +8,10 @@
 /* The column boundary ends at the shared bottom band; the band row has no vertical line. */
 .side-body{flex:1;min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
 .side-header{flex:none}
-.side-middle{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.side-middle{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+/* The Thread list's failure (Studio 653): below the scrolling rows, its room taken from their bottom; the rail hides it. */
+.side-feedback{flex:none;padding:var(--space-8)}
+.nav-collapsed .side-feedback{display:none}
 .brand{box-sizing:border-box;flex:none;height:var(--header-fit-wide);min-height:var(--header-fit-wide);display:flex;align-items:center;gap:var(--space-8);padding:var(--space-12) var(--space-16);padding-inline-start:calc((var(--size-shell-column) - var(--size-brand-mark)) / 2);font:var(--type-heading);border-bottom:1px solid var(--line)}
 .brand .brand-logo{width:var(--size-brand-mark);height:var(--size-brand-mark)}
 .brand>.btn{margin-inline-start:auto}

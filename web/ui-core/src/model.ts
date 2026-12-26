@@ -49,6 +49,7 @@ import { pressFailureKey } from "./reply-failure";
 import { AppsModel } from "./apps";
 import { observeHistoryBranchMarks } from "./history-branch-marks";
 import { Branches, branchScope, ThreadActions } from "./branching"
+import { ThreadDeleteOutcome } from "./thread-delete-outcome";
 import { BandFeedback, type FeedbackClaim } from "./band-feedback";
 import { CAPABILITY_CONFIG, ConfigEditor } from "./config";
 import { Insights } from "./insights";
@@ -257,7 +258,9 @@ export class AppModel {
   createNamedInbox(): NamedInbox { return new NamedInbox(this.source); }
   readonly retainedBodies: RetainedBodies;
   readonly ops: Operations;
-  readonly threadActions = computed(() => new ThreadActions(this.ops, this.source.threadActionScope.value));
+  /** A Thread delete's failure in the Thread list and its unconfirmed delete; same-directory Core replacement keeps them (#653). */
+  readonly threadDelete = new ThreadDeleteOutcome(ids => this.onThreadSetDeleted(ids));
+  readonly threadActions = computed(() => new ThreadActions(this.ops, this.source.threadActionScope.value, this.threadDelete));
   /** The page-owned error slot outlives same-directory Core replacement (Studio 641). */
   readonly bandFeedback = signal(new BandFeedback());
   readonly pending: PendingAdapter;
@@ -667,7 +670,12 @@ export class AppModel {
       untracked(() => mirror.sync(directory === undefined ? undefined : localCopyScope(directory), values));
     }));
     this.disposers.push(effect(() => {
-      if (this.source.ownerConnection.value?.identity === "moved") this.bandFeedback.peek().reset();
+      const connection = this.source.ownerConnection.value;
+      if (connection?.identity === "moved") {
+        this.bandFeedback.peek().reset();
+        this.threadDelete.reset();
+      // Core reachable again in the same data directory: the unconfirmed delete is asked once (#666).
+      } else if (connection) untracked(() => this.threadActions.value.checkUnconfirmed());
     }));
     let ownerConnection: number | undefined;
     this.disposers.push(effect(() => {
@@ -996,6 +1004,7 @@ export class AppModel {
     // A page that ends is not the person clearing what they typed: its copy stays for the next page (#650).
     this.reloadCopy?.suspend();
     this.bandFeedback.peek().reset();
+    this.threadDelete.reset();
     this.releaseOwnSends();
     this.config.leave();
     this.emptyPanelReads.close();

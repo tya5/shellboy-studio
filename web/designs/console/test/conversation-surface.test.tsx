@@ -98,7 +98,7 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
       setTab: next => { if (next === "work" || next === "thread") setTab(next); }, onExpandDockedPanel: () => setCollapsed(false) });
     return <>
       <ThreadHeader model={headerModel} actions={actions} fallback={() => null} settings={false} onSettings={noop}
-        onList={noop} listButtonRef={noop} onDelete={unexpected} onEditTags={unexpected} onMove={unexpected} />
+        onList={noop} listButtonRef={noop} listFailure={undefined} onDelete={unexpected} onEditTags={unexpected} onMove={unexpected} />
       <ConversationSurfaceView {...baseSurface} admitted status={null} panelView={panel} panelCollapsed={collapsed}
         panel={<><PanelTabs label={t("panel.title")} items={[{ id: "work", label: t("threadSettings.appearance"), icon: "panel.information" },
           { id: "thread", label: t("threadSettings.tab"), icon: "panel.threadSettings" }]} selected={tab} onSelect={noop} />

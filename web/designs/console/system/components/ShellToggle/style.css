@@ -17,4 +17,5 @@
   .shell-toggle{min-width:var(--size-touch);min-height:var(--size-touch)}
 }
 
+.shell-toggle:has(> .shell-toggle-error){position:relative}
 .shell-toggle-error{position:absolute;inset-block-start:var(--space-4);inset-inline-end:var(--space-4)}

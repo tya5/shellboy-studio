@@ -22,9 +22,9 @@ export function AppFrame({ collapsed, shellRef, style, children }: { collapsed?:
   return <div class={collapsed ? "shell nav-collapsed" : "shell"} style={style} ref={shellRef}>{children}</div>;
 }
 
-export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onClose, destinations, children, apps, appsHidden, footer, separator }: {
+export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onClose, destinations, children, apps, appsHidden, footer, separator, feedback }: {
   narrow: boolean; showDestinations: boolean; dialog: ComponentProps<"dialog">; t: Translate; closeRef: Ref<HTMLButtonElement>; onClose(): void;
-  destinations: readonly (Omit<ComponentProps<typeof NavItem>, "onSelect"> & { key: string })[]; children: ComponentChildren; apps?: ComponentChildren; appsHidden?: boolean; footer: ComponentChildren; separator?: ComponentChildren;
+  destinations: readonly (Omit<ComponentProps<typeof NavItem>, "onSelect"> & { key: string })[]; children: ComponentChildren; apps?: ComponentChildren; appsHidden?: boolean; footer: ComponentChildren; separator?: ComponentChildren; feedback?: ComponentChildren;
 }) {
   const content = <>
     <div class="side-body">
@@ -40,6 +40,8 @@ export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onCl
         {children}
       </AppSidebarContent>
     </ShellPriority>
+    {/* The Thread list's failure stands at its foot and takes its room from the scrolling area (Studio 653). */}
+    {feedback ? <div class="side-feedback">{feedback}</div> : null}
     </div>
     {footer}
     {separator}

@@ -14,4 +14,4 @@ References: VS Code `layoutSidebarLeft` / `layoutSidebarLeftOff`, Orca `SidebarT
 
 Styles: style.css in this directory
 
-SectionNav uses the left panel glyph on its in-page disclosure (including its phone sheet trigger). Only a collapsed Apps disclosure supplies an error mark; shell sidebar toggles and Settings do not. The same button retains focus when the desktop disclosure toggles.
+SectionNav uses the left panel glyph on its in-page disclosure (including its phone sheet trigger). A collapsed Apps disclosure supplies an error mark for the errors it hides. The collapsed sidebar toggle and the phone menu button that opens the Thread drawer carry the same mark while the hidden Thread list holds a failure (Studio 653), and their names add the failure; opening the list shows the whole Notice at its foot. Settings supplies none. The same button retains focus when the desktop disclosure toggles.
