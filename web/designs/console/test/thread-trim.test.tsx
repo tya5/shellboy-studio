@@ -146,26 +146,28 @@ it.each(["saved", "handedOff", "cancelled", "failed", "retired"] as const)("rend
   }
 });
 
-it("closes while its action runs; the close control says Close once a sent Trim or Ask runs (Studio 635)", () => {
+it("closes by the heading icon while its action runs; Cancel keeps its word and runs only while a sent Trim runs (Studio 640)", () => {
   const host = document.body.appendChild(document.createElement("div"));
   const close = vi.fn();
   const paint = (state: TrimReviewState, ask?: TrimExtractionState) => act(() => render(<OverlayHost>
     <ThreadTrimSheet t={t} state={state} ask={ask} exportView={{ available: true }} confirmation={{ kind: "confirming" }}
       extracting={false} onClose={close} getReturnFocusTarget={() => null} onPreview={() => {}} onConfirm={() => {}} onExport={() => {}} />
   </OverlayHost>, host));
-  const closeControl = () => host.querySelector<HTMLButtonElement>("dialog[open] .work-sheet-actions button")!;
+  const cancelControl = () => host.querySelector<HTMLButtonElement>("dialog[open] .work-sheet-actions button")!;
+  const closeControl = () => host.querySelector<HTMLButtonElement>("dialog[open] [data-sheet-head] button")!;
   try {
-    const cases: [TrimReviewState, TrimExtractionState | undefined, string][] = [
-      [{ kind: "confirming", sent: false }, undefined, t("thread.deleteCancel")],
-      [{ kind: "confirming", sent: true }, undefined, t("common.close")],
-      [{ kind: "idle" }, { kind: "sending", sent: false }, t("thread.deleteCancel")],
-      [{ kind: "idle" }, { kind: "sending", sent: true }, t("common.close")],
-      [{ kind: "idle" }, { kind: "awaiting", id: "ask" }, t("common.close")],
+    const cases: [TrimReviewState, TrimExtractionState | undefined, boolean][] = [
+      [{ kind: "confirming", sent: false }, undefined, false],
+      [{ kind: "confirming", sent: true }, undefined, true],
+      [{ kind: "idle" }, { kind: "sending", sent: false }, false],
+      [{ kind: "idle" }, { kind: "sending", sent: true }, false],
+      [{ kind: "idle" }, { kind: "awaiting", id: "ask" }, false],
     ];
-    for (const [state, ask, label] of cases) {
+    for (const [state, ask, running] of cases) {
       paint(state, ask);
-      expect(buttonAccessibleName(closeControl())).toBe(label);
-      expect(closeControl().getAttribute("aria-disabled")).toBeNull();
+      expect(buttonAccessibleName(cancelControl())).toBe(t("thread.deleteCancel"));
+      expect(cancelControl().getAttribute("aria-busy")).toBe(running ? "true" : null);
+      expect(buttonAccessibleName(closeControl())).toBe(t("common.close"));
       close.mockClear();
       act(() => closeControl().click());
       expect(close).toHaveBeenCalledOnce();

@@ -66,8 +66,10 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
     if (outcome === "close while pending" || outcome === "escape while pending" || outcome === "refused after close") {
       expect(button(opened!, "config.removeConnection")?.getAttribute("aria-disabled")).toBe("true");
       expect(button(opened!, "config.removeConnection")?.getAttribute("aria-busy")).toBe("true");
+      // Cancel keeps its word and focus, running while the sent removal cannot be stopped; the heading icon closes (Studio 640).
+      expect(document.activeElement).toBe(button(opened!, "core.cancel"));
+      expect(button(opened!, "core.cancel")?.getAttribute("aria-busy")).toBe("true");
       const close = button(opened!, "common.close")!;
-      expect(document.activeElement).toBe(button(opened!, "common.close"));
       const closed = focusAt(trigger);
       act(() => {
         if (outcome === "close while pending") close.click();

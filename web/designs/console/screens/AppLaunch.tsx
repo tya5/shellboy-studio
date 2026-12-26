@@ -18,7 +18,7 @@ export function AppLaunch({ model, folderField, returnFocus, onClose = () => mod
   const missing = spec?.params.some(param => param.required && !valueOf(param.name));
   const fieldError = error && spec?.params.some(param => param.name === state.field) ? state.field : undefined;
   const unknown = spec && Object.keys(draft).filter(key => !spec.params.some(param => param.name === key));
-  return <WorkSheet open committedReturn title={spec?.title ?? t("apps.open")} close={{ label: t("apps.cancelLaunch"), placement: "compact-footer" }}
+  return <WorkSheet open committedReturn title={spec?.title ?? t("apps.open")} close={{ label: t("common.close"), placement: "compact-footer", cancel: { label: t("apps.cancelLaunch") } }}
     onClose={onClose} getReturnFocusTarget={returnFocus}>
     {error && !fieldError ? <Notice tone="bad">{error}</Notice> : null}
     {unknown?.length ? <Notice>{t("apps.obsoleteFields", { keys: unknown.join(", ") })}</Notice> : null}

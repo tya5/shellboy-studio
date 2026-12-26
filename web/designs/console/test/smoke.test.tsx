@@ -95,7 +95,8 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
     const el = draw(model);
     const link = (id: string) => el.querySelector(`#thread-sidebar a[href="#/conversation/${id}"]`)?.closest('[role="treeitem"]') ?? null;
     const button = (label: string, scope: ParentNode = el) => {
-      const item = [...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+      // A button by its words, or the sheet's close icon by its name (Studio 640).
+      const item = [...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
       expect(item, label).toBeDefined();
       act(() => item!.click());
     };
@@ -147,7 +148,8 @@ it("moves a Thread from the conversation menu on an owner event and shows a cycl
     expect(moves().at(-1)).toEqual({ thread_id: "lead", parent_thread_id: "child" });
     expect(alerts()?.querySelector('[role="alert"]')?.textContent).toContain("That move would create a cycle");
     expect(link("lead")?.getAttribute("aria-level")).toBe("2");
-    button("Cancel", alerts());
+    // A refused move has no action left, so no footer: the heading icon closes it (Studio 640).
+    button("Close", alerts());
 
     // Close before the owner replies, both with and without a newer picker.
     for (const reopen of [false, true]) {
@@ -2703,7 +2705,7 @@ describe("Settings", () => {
     const dialog = el.querySelector("dialog[open]");
     expect(dialog).not.toBeNull();
     expect(text(dialog!)).toContain(t("share.intro"));
-    act(() => [...dialog!.querySelectorAll("button")].find(b => text(b) === t("common.close"))!.click());
+    act(() => [...dialog!.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === t("common.close"))!.click());
     expect(el.querySelector("dialog[open]")).toBeNull();
     expect(document.activeElement).toBe(share);
   });

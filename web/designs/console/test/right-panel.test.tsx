@@ -2193,7 +2193,7 @@ it('closes the attachment removal sheet while its removal runs; a refusal then s
   const removal = f.t.request('attachment.remove', () => true);
   await act(async () => { [...dialog.querySelectorAll('button')].find(b => b.textContent === t('attachment.remove'))!.click(); });
   const call = await removal;
-  const close = [...dialog.querySelectorAll('button')].find(b => b.textContent === t('common.close'))!;
+  const close = [...dialog.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === t('common.close'))!;
   expect(close.getAttribute('aria-disabled')).toBeNull();
   await act(async () => close.click());
   expect(f.host.querySelector('dialog[open][role="alertdialog"]')).toBeNull();

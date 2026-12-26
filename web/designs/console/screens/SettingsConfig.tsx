@@ -354,7 +354,7 @@ export function ConnectionActionSurface({ model, intent, opener, onClose, getSur
     <Button buttonRef={closeButton} variant="ghost" onClick={() => { focusReturn()?.focus(); close(); }}>{t("common.close")}</Button>
   </div>;
   return <WorkSheet open role="alertdialog" dismissOnOutside={false} committedReturn
-    close={{ label: t(phase === "open" ? "core.cancel" : "common.close"), placement: "compact-footer", focus: "initial" }}
+    close={{ label: t("common.close"), placement: "compact-footer", focus: "initial", cancel: retired ? undefined : { label: t("core.cancel"), state: phase === "open" ? undefined : running(t(ACTION_PENDING)) } }}
     title={t(receipt?.state === "unconfirmed" ? "config.connectionRemovalUnconfirmed" : receipt?.state === "rejected" ? "config.connectionNotRemoved" : "config.confirmRemoveConnection", { name: intent.name })} onClose={close} getReturnFocusTarget={focusReturn} confirmation={{ label: t("config.removeConnection"), visible: !retired, state: actionControl.reason ? HELD : actionControl.state, activate: removeConnection }}>
     {feedback}
   </WorkSheet>;

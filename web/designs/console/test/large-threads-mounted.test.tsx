@@ -351,7 +351,7 @@ it("keeps a reopened Delete review unavailable while the Delete sent before Clos
     const sent = wire.calls("thread.delete_set")[0]!;
     db.answered.add(sent.id);
     await drain();
-    click(dialog().querySelector<HTMLButtonElement>(".work-sheet-actions button")!);
+    click(dialog().querySelector<HTMLButtonElement>("[data-sheet-head] button")!);
     view.paint();
     expect(dialog()).toBeNull();
     expect(actions.selection.peek().session).toBeUndefined();

@@ -423,8 +423,8 @@ describe("sidebar exact-set delete", () => {
     try {
       await open();
       const release = await holdDelete(rig, () => button("Delete selected Threads")!.click());
-      const close = rig.host.querySelector<HTMLButtonElement>("dialog[open] .work-sheet-actions button")!;
-      expect(close.textContent).toBe("Close");
+      const close = rig.host.querySelector<HTMLButtonElement>("dialog[open] [data-sheet-head] button")!;
+      expect(close.getAttribute("aria-label")).toBe("Close");
       await click(close);
       expect(rig.host.querySelector("dialog[open][role=alertdialog]")).toBeNull();
       await click(select("Wait for the nightly build"));

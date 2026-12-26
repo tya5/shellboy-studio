@@ -22,8 +22,9 @@ the app panes; `.work-sheet-body` remains scrollable and [contains overscroll](h
 
 Only a primary pointer click whose coordinates are outside the dialog bounds dismisses
 the sheet. Clicks on its padding, Ctrl+primary context clicks, and right-click do not.
-Escape invokes the caller close path. The Button close action remains in the system
-Button component path. The title and body are referenced through
+Escape invokes the caller close path. Closing is always the system `settings.close` icon
+(`IconButton`) at the inline end of the heading row, in every phase and placement; its name is the
+caller's `close.label` (Close). It always closes (#640). The title and body are referenced through
 `aria-labelledby`/`aria-describedby`.
 
 References from the Reviewer audit: Radix `dialog:342,348` (outside pointer,
@@ -32,20 +33,24 @@ APG Dialog (Modal) focus return.
 
 Styles: style.css in this directory
 
-Long-content variant: keep the title and Close control in the fixed header and constrain scrolling to the single body. Do not put a second independently scrolling list inside the dialog body.
+Long-content variant: keep the title and close icon in the fixed header and constrain scrolling to the single body. Do not put a second independently scrolling list inside the dialog body.
 
 Conversation panel placement: when the sheet body directly contains the Conversation right panel (`data-phone-panel`), the sheet can use the full viewport width and owns the `space-12` inline perimeter. The embedded panel drops its dock inset and divider so the six touch tabs fit in one row without shrinking their targets. Do not use this placement for unrelated modal flows or change their default perimeter. In the narrow app container (under 900px), anchor this sheet to the viewport bottom at the shared `80dvh` maximum regardless of which tab is active. Include the bottom safe area inside that height; the existing body remains the only scrollport. Compact desktop and other sheets retain their existing placement.
 
-Use `footerActions` to put the provided action beside the sheet's Cancel
-button in a confirmation. Cancel replaces the heading control and remains
-the focus target when `close.focus` requests it. Keep these actions compact and
-right-aligned. While the sheet's action runs, that action is `running`; no line comes and goes under the
-action row (#629).
+The footer holds `close.cancel` (the sheet's Cancel), then the main action of the phase in front of
+the person (`footerActions` or `confirmation`), at the inline end. Cancel is the focus target when
+`close.focus` requests it. A `footerNote`, or a confirmation's `reason`, stands at the start of the
+footer row (above it in the narrow app, under 900px) and is the action's described reason. The footer stands
+outside the scrolling body with the same end in every sheet. With no action left (no Cancel, no
+visible action) the footer goes and the icon closes the sheet; a failure with Retry keeps Cancel and
+Retry. While the sheet's action runs, that action is `running`; no line comes and goes under the
+action row (#629). A destructive `confirmation` is `stop-confirm`.
 
-The close control, Escape and an allowed outside press always close the sheet (#635); WorkSheet takes no
-running state and no caller guards its close. Closing never claims to stop a sent action: while one runs,
-the control reads Close, and it reads Cancel only where closing really stops the work (nothing sent yet,
-an export, an app launch). While the sheet is open, its result shows in it. Once it closed, a success shows
+The close icon, Escape and an allowed outside press always close the sheet (#635); the icon takes no
+running state and no caller guards its close. Cancel never changes its word (#640, replacing #635's
+"reads Close"): it is `running` in place while a sent action cannot be stopped, and ready where it
+still stops the work (nothing sent yet, an export, an app launch, an Ask). While the sheet is open, its
+result shows in it: a refusal as the sheet's `outcome`, one bad Notice directly above the footer. Once it closed, a success shows
 only in the changed row or list, and a failure goes to the operation's owner outside the sheet: the bottom
 band (`AppModel.bandFeedback`, claimed when the action was pressed) or the page's own existing place for
 that operation. A late result never reopens a sheet, moves focus or closes a newer sheet.
@@ -53,16 +58,17 @@ that operation. A late result never reopens a sheet, moves focus or closes a new
 A result belongs to the sheet it was sent from, not to whichever sheet is open when it arrives: closed and
 then opened again for another target (or the same one) is a different sheet. That sheet's owner compares
 the identity it sent from (the draft, the editor, the selection, the move attempt, the mount) and treats any
-other sheet as closed. Running, Close and the in-sheet error read only the open sheet's own action; while an
+other sheet as closed. Running, the blocked Cancel and the in-sheet error read only the open sheet's own action; while an
 action sent from an earlier sheet still runs, a newer sheet's action is `unavailable` until it ends.
 
-`footerActions` and `confirmation` render only in the footer, so the props type admits them only with `close.placement` `footer` or `compact-footer` (and `footerNote`, `pickerLayout`, `previewLayout` only with the Picker layout). A sheet with the default header placement cannot be given them: the compiler refuses the call instead of the sheet dropping the action (#537). Header sheets put their actions in the body.
+`footerActions` and `confirmation` render only in the footer, so the props type admits them only with `close.placement` `footer` or `compact-footer` (and `footerNote`, `pickerLayout`, `previewLayout` only with the Picker layout). A sheet with the default header placement cannot be given them: the compiler refuses the call instead of the sheet dropping the action (#537). A sheet with a main action uses a footer placement and puts the action there, after Cancel.
 
-The `close` control describes its label, placement, and focus.
+The `close` control describes the icon's label, the placement, the focus and the footer Cancel.
 Use `compact-footer` when confirmation and refusal share the compact title,
 body and footer spacing. Pass the destructive action as `footerActions` only
-while it can be confirmed. Use `focus: { transition }` to refocus Close on a change of interaction phase
-without reopening the modal or depending on its label.
+while it can be confirmed. Use `focus: { transition }` to refocus Cancel on a change of interaction phase
+without reopening the modal or depending on its label. Without `close.focus`, the body's first
+control takes the focus, and the icon only when the body has nothing to focus.
 
 In Settings > Core, use the existing alert-dialog confirmation before deleting
 one aggregate group of rescue exports or leftover folders (#273). Show file operation results in
@@ -92,3 +98,12 @@ The export disclosure explains the retained-history and import limits before act
 Use the Trim review owner's published confirmation decision for both display and activation. An owner/epoch change retires the export and invalidates an unused preview. On a same-owner epoch roll, queued Trim requires a fresh review; a Trim already sent stays pending until its existing receipt settles. The sheet renderer takes typed review states; it does not settle or retire operations.
 
 Image viewer placement (#522): when the sheet body directly contains the viewer root (`data-image-viewer`), the sheet is centered at up to `size-image-viewer` wide with a `space-12` viewport margin. Only [ImageViewer](../ImageViewer/README.md) uses this placement; modality, dismissal and focus return stay with WorkSheet.
+
+Sheet parts (#640, #655): the inside of a sheet is `SheetParts`, typed parts in one order, each only
+if it has content: choice (single-choice rows), facts (Property rows, each fact in its own row; a
+Thread is its name and its short ID), what happens (one paragraph, at most two sentences, breaking at
+phrases; a sentence that cannot be undone says so), options (described rows with a trailing action at
+one x), steps (numbered, a command in one boxed row with copy). The outcome and the footer belong to
+WorkSheet. A sheet's title says the act; its first fact says on what. A screen passes no free
+paragraphs. Every sheet's width follows the viewport the same way (`space-12` on each side), and the
+heading, body, outcome and footer stand `space-12` apart.
