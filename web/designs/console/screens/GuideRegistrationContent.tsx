@@ -47,7 +47,7 @@ export function GuideSourcesView({ view, add, browseButton, returnFocus, picker,
         state={pending ? running(t(ACTION_PENDING)) : (!confirmed || !guideCanSave(state)) ? UNAVAILABLE : undefined} onClick={() => onIntent({ type: "save" })}>{t(editor.kind === "add" ? "threadSettings.save" : "guide.removeSource")}</Button>}>
       {editor.kind === "add" ? <>
         <Field label={t("guide.sourcePath")} value={path} disabled={pending} onInput={event => onIntent({ type: "path", value: event.currentTarget.value })} />
-        {canBrowse ? <Button variant="ghost" buttonRef={browseButton} state={pending ? running(t(ACTION_PENDING)) : undefined} onClick={() => onIntent({ type: "browse", open: true })}>{t("picker.browse")}</Button>
+        {(canBrowse || disconnected) ? <Button variant="ghost" buttonRef={browseButton} state={disconnected ? UNAVAILABLE : pending ? running(t(ACTION_PENDING)) : undefined} onClick={() => onIntent({ type: "browse", open: true })}>{t("picker.browse")}</Button>
           : <p class="muted caption">{t("guide.manualPath")}</p>}
         <Field label={t("guide.sourceName")} value={name} disabled={pending} onInput={event => onIntent({ type: "name", value: event.currentTarget.value })} />
       </> : <p>{editor.source.name}: <code>{editor.source.path}</code></p>}

@@ -53,7 +53,7 @@ export class GuideSources {
         if (life.mode.attachment === "retired") {
           this.lifecycle.dispatch({ type: "demand", request: this.request("reconcile"), newScope: true, available: !!this.owner() });
         } else if (!previous) {
-          const request = this.proof() ? undefined : this.request("reconcile");
+          const request = this.pickerRows(this.owner()) ? undefined : this.request("reconcile");
           this.lifecycle.dispatch({ type: "warm", request });
         } else if (changed) {
           this.lifecycle.dispatch({ type: "demand", request: this.request("hint") });
@@ -71,13 +71,13 @@ export class GuideSources {
   proof() {
     const { cut, failure, mode } = this.life.value;
     const instance = this.owner();
-    return instance && cut && cut.value.instance === instance && cut.value.hint === this.data.configChanged.value
+    return instance && cut && cut.value.instance === instance
       && !cut.unconfirmed && !failure && mode.readiness === "ready" ? cut.value : undefined;
   }
 
-  pickerRows(instance: string): readonly GuideSource[] | undefined {
+  pickerRows(instance: string | undefined): readonly GuideSource[] | undefined {
     const proof = this.proof();
-    return proof?.instance === instance ? proof?.rows : undefined;
+    return proof && proof.instance === instance && proof.hint === this.data.configChanged.value ? proof.rows : undefined;
   }
 
   owner() {
