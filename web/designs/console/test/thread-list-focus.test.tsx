@@ -432,7 +432,7 @@ describe("sidebar exact-set delete", () => {
   // #666: an unconfirmed delete is one record; Core is asked by the delete preview of its IDs when it is reachable again.
   it.each([["kept", false], ["deleted", true]] as const)("asks once on reconnect about an unconfirmed Delete whose Threads Core %s", async (_, applied) => {
     const { rig, open, button } = await setup();
-    const words = rig.model.t.value("thread.deleteUnconfirmed");
+    const words = rig.model.t.value("refusal.threadDelete.unconfirmed");
     const foot = () => rig.host.querySelector("#thread-sidebar .side-feedback");
     try {
       await open();
@@ -497,7 +497,7 @@ describe("sidebar exact-set delete", () => {
   // #666 steps 2-4: an answer that proves nothing keeps the record; opening Delete for its Threads locks the sheet and asks again.
   it("locks a reopened Delete for an unconfirmed set until Core answers its preview", async () => {
     const { rig, open, button, click, confirmable, failPreview } = await setup();
-    const words = rig.model.t.value("thread.deleteUnconfirmed");
+    const words = rig.model.t.value("refusal.threadDelete.unconfirmed");
     try {
       await open();
       const write = rig.t.request("thread.delete_set", () => true);
