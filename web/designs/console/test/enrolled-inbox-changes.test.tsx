@@ -2,7 +2,7 @@ import { translator } from "../../../ui-core/src/i18n";
 // @vitest-environment happy-dom
 import "@preact/signals";
 import { act } from "preact/test-utils";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { EnrolledAnswers } from "../../../data/src/enrolled-answers";
 import { HUMAN_PAGE_LIMIT, HUMAN_RETAINED } from "../../../data/src/human-inbox";
 import type { EnrolledRequest } from "../../../data/src/enrolled-transport";
@@ -495,8 +495,6 @@ it("holds focus and the caret across a same-grant restart, then restores the loc
   };
   const refresh = () => buttons().find(b => buttonAccessibleName(b) === "Refresh")!;
   try {
-    await act(async () => { render(<EnrolledInboxFixture answers={answers} owners={owners} t={t} />, host); });
-    expect(host.querySelector(".qlist")?.textContent).toContain(t("inbox.emptyTitle"));
     await act(async () => { render(<EnrolledInboxFixture answers={answers} owners={owners} t={t} localQuestion={localQuestion} />, host); });
     expect(detail()?.textContent).toContain(localQuestion.question);
     await act(async () => { buttons().find(b => buttonAccessibleName(b) === "Inbox on remote.example")!.click(); });
@@ -532,5 +530,34 @@ it("holds focus and the caret across a same-grant restart, then restores the loc
   } finally {
     await act(async () => { render(null, host); });
     host.remove(); owners.session.peek()?.data.retireReadOwner();
+  }
+});
+
+
+it("keeps this Studio's first read, failure and Retry visible with another Studio configured", async () => {
+  const endpoint = "https://remote.example";
+  const request: EnrolledRequest = async () => { throw new Error("The folded group must not read"); };
+  const owners = new OwnerSwitch(new RetainedBudget(), request, new WatchClock());
+  owners.follow(endpoint);
+  const remote = owners.remote.peek()!;
+  const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
+    () => owners.enableAwaiting(remote), request, () => {}, () => "nonce");
+  const t = translator("en"), host = document.body.appendChild(document.createElement("div")), onIntent = vi.fn();
+  const draw = async (human?: Parameters<typeof EnrolledInboxFixture>[0]["human"]) => {
+    await act(async () => { render(<EnrolledInboxFixture answers={answers} owners={owners} t={t} human={human} onIntent={onIntent} />, host); });
+  };
+  try {
+    await draw({ loaded: false, loading: true, canAct: false, count: undefined });
+    expect(host.querySelector(`[aria-label="${t("inbox.loadingQuestions")}"]`)).not.toBeNull();
+    await draw({ loaded: false, canAct: false, count: undefined, error: { kind: "owner", code: "synthetic", message: "Local read failed" } });
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Local read failed");
+    await act(async () => { [...host.querySelectorAll("button")].find(b => buttonAccessibleName(b) === t("action.retry"))!.click(); });
+    expect(onIntent).toHaveBeenCalledWith({ type: "retryHuman" });
+    await draw();
+    expect(host.textContent).not.toContain(t("inbox.emptyTitle"));
+    expect(host.textContent).toContain("Inbox on remote.example");
+  } finally {
+    await act(async () => { render(null, host); });
+    host.remove(); owners.follow(null);
   }
 });

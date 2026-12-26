@@ -436,7 +436,7 @@ test("a restored history entry opens an unlisted Thread directly, but never with
 
 test("the enrolled title follows the existing same-owner list cut without a title read", async () => {
   let result: unknown = page("first"), reads = 0;
-  let deliver!: (value: unknown) => void;
+  let deliver!: (resolve: (value: unknown) => void) => void;
   const poll = new Promise<(value: unknown) => void>(resolve => { deliver = resolve; });
   const model = new OwnerSwitch(new RetainedBudget(), watchBaseline(owner.endpoint, async (path, _args, signal) => {
     if (path === "thread-list") { reads++; return result; }
