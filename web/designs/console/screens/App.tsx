@@ -1,3 +1,4 @@
+import type { EnrolledRoute } from "../../../ui-core/src/route";
 import { ConsoleRegion, sidebarAppSlots } from "../layout/console-regions";
 import { useInstalledLayoutApps } from "../layout/installed-apps";
 
@@ -76,7 +77,9 @@ function InboxBadgeDemand({ model }: { model: AppModel }) {
 function AppSurface({ context }: { context: DesignContext }) {
   const scheduler = useContext(SchedulerContext);
   const model = context.model;
-  const remote = model.route.value.view === "conversation" && context.owners?.selected.value ? context.owners : undefined;
+  const routeNow = model.route.value;
+  const remote = routeNow.view === "enrolled" ? routeNow : undefined;
+  useLayoutEffect(() => context.owners?.bindConversation(() => model.route.value), [context.owners, model]);
   const layout = useInstalledLayoutApps(context.layoutFiles?.arrangement.value ?? defaultConsoleLayout, model.data, model.apps);
   const renameThread = useRef<(admit: () => ReturnType<NonNullable<typeof model.handle.value>["captureSavedSettings"]>) => void>(null);
   const instructionsOwner = ownerScope(model.data);
@@ -209,7 +212,7 @@ function AppSurface({ context }: { context: DesignContext }) {
     }, SEARCH_DEBOUNCE_MS);
   }, [scheduler, model, query, filters, route.view]);
 
-  const nav = (view: ViewName, role: IconRole, count?: CountFact) => ({ key: view, href: formatRoute({ view }), role, label: t(`view.${view}`), current: route.view === view, ...(count !== undefined ? { count } : {}) });
+  const nav = (view: ViewName, role: IconRole, count?: CountFact) => ({ key: view, href: formatRoute({ view }), role, label: t(`view.${view}`), current: route.view === view || view === "conversation" && route.view === "enrolled", ...(count !== undefined ? { count } : {}) });
   const conversationNav = nav("conversation", "nav.conversation");
   const inboxNav = nav("inbox", "nav.inbox", countFact(model.pendingCount.value));
   const moreItems = ([["apps", "nav.apps"], ["branches", "nav.branches"], ["analytics", "nav.analytics"], ["settings", "nav.settings"]] as const).map(([view, role]) => nav(view, role));
@@ -317,7 +320,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const conn = model.connection.value;
   const desktop = model.data.desktop.value;
   const desktopDiagnostic = model.data.desktopDiagnostic.value;
-  const title = route.view === "conversation" ? model.selectedTitle.value : t(`view.${route.view}`);
+  const title = route.view === "conversation" ? model.selectedTitle.value : route.view === "enrolled" ? context.owners?.conversationHeading(route).title ?? t("view.conversation") : t(`view.${route.view}`);
 
   // The App connection owner, including the one Quit state both Quit buttons share (#528).
   const connection = useSignal<AppConnectionState>({ wasConnected: false });
@@ -431,7 +434,7 @@ function AppThreadList({ sidebar }: { sidebar: AppSidebarFacts }) {
 
 type NavFact = { key: string; href: string; role: IconRole; label: string; current: boolean; count?: CountFact };
 type AppShellFacts = {
-  context: DesignContext; model: AppModel; remote?: NonNullable<DesignContext["owners"]>; t: AppModel["t"]["value"]; narrow: boolean; showDestinations: boolean;
+  context: DesignContext; model: AppModel; remote?: EnrolledRoute; t: AppModel["t"]["value"]; narrow: boolean; showDestinations: boolean;
   dialog: ReturnType<typeof useWorkSheetDialog>; drawerClose: RefObject<HTMLButtonElement>; closeDrawer(): void;
   conversationNav: NavFact; inboxNav: NavFact; moreItems: NavFact[];
   threadSelection: SidebarThreadSelectionState; layout: ReturnType<typeof useInstalledLayoutApps>; route: AppModel["route"]["value"];
@@ -469,10 +472,10 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         <ConsoleRegion name="leftSidebar" layout={layout} selection={<SidebarSelectionStart selection={threadSelection} />} slots={{ "thread-tools": () => <AppThreadTools sidebar={sidebar} />, "thread-list": () => <AppThreadList sidebar={sidebar} /> }} context={context} close={closeDrawer} />
       </AppSidebar>
       <main class="main">
-        <ConsoleRegion name="header" layout={layout} context={context}>{remote ? <EnrolledConversationHeader owners={remote} t={t} phone={narrow} settings={settings} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} onList={() => setDrawer(true)} listButtonRef={drawerOpener} /> : route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? <PanelToggle t={t} opener={panelView.opener} /> : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, title, opener) => { actions.deletion.value = { threadId, title, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
+        <ConsoleRegion name="header" layout={layout} context={context}>{remote ? <EnrolledConversationHeader route={remote} owners={context.owners} t={t} phone={narrow} settings={settings} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} onList={() => setDrawer(true)} listButtonRef={drawerOpener} /> : route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? <PanelToggle t={t} opener={panelView.opener} /> : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, title, opener) => { actions.deletion.value = { threadId, title, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
           <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
           <h1 class="crumb"><b>{title ?? ""}</b></h1>
-          <div class="right"><Button variant="ghost" icon label={settings ? t("settings.close") : t("settings.open")} aria-expanded={settings} data-settings-toggle onClick={() => frameIntent({ type: "settings", action: "toggle" })}><Icon role="settings.applicationPanel" /></Button></div>
+          <div class="right"><Button variant="ghost" icon label={settings ? t("settings.close") : t("view.settings")} aria-expanded={settings} data-settings-toggle onClick={() => frameIntent({ type: "settings", action: "toggle" })}><Icon role="settings.applicationPanel" /></Button></div>
         </header>}</ConsoleRegion>
         {settings ? <Settings context={context} onClose={() => frameIntent({ type: "settings", action: "close" })} /> : null}
         {tagDraft.open && tagDraft.target ? <ThreadTagEditor key={`${actions.scope.key}:${tagDraft.id}`} model={model} actions={actions} threadId={tagDraft.target} opener={() => visibleSidebarTarget(tagOpener)} fallback={fallback} /> : null}
@@ -483,11 +486,11 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
           band={appBandNotice(context, model, conn, launcher, desktopDiagnostic)}
           panelToggle={facts.rightPanel !== "absent" ? <ShellToggle panel expanded={facts.rightPanel === "expanded"} label={t(facts.rightPanel === "collapsed" ? "panel.expand" : "panel.collapse")} onClick={() => model.togglePanel()} />
             : !remote && route.view === "conversation" && "opener" in panelView && panelView.opener.slot === "band" ? <PanelToggle t={t} opener={panelView.opener} /> : null} />}>
-        <section class="view" aria-label={remote ? remote.title.value ?? t("view.conversation") : title}>
+        <section class="view" aria-label={title}>
           {/* Until a token is accepted the prompt is the view's content (Studio 552). */}
           {conn === "authNeeded" ? <div class="auth-view"><AuthPrompt context={context} /></div> : <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, updatePrefs: change => context.updatePrefs(change), t }}>
           <AppsHost context={context} />
-          {route.view === "apps" ? null : route.view === "conversation" ? <Conversation enrolled={remote} ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.updatePrefs(() => ({ panelCollapsed: false }))} phoneLayout={narrow} onRenameThread={() => {
+          {route.view === "apps" ? null : (route.view === "conversation" || route.view === "enrolled") ? <Conversation enrolled={remote} owners={context.owners} ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.updatePrefs(() => ({ panelCollapsed: false }))} phoneLayout={narrow} onRenameThread={() => {
             const handle = model.handle.peek();
             renameThread.current?.(() => handle === model.handle.peek() ? handle?.captureSavedSettings() : undefined);
           }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanel={widths.right} onPanelWidth={rightPanelWidth => context.updatePrefs(() => ({ rightPanelWidth }))} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} owners={context.owners} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}

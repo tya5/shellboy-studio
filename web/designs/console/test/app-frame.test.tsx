@@ -72,7 +72,7 @@ it("selects the destination and closes the phone drawer without consuming native
       <AppSidebar {...view} dialog={dialog} t={t} closeRef={closeRef} onClose={onClose}
         destinations={[{ key: "settings", href: formatRoute({ view: "settings" }), role: "nav.settings", label: t("view.settings"), current: route.view === "settings" }]}
         footer={null}>{null}</AppSidebar>
-      <h1>{t(`view.${route.view}`)}</h1>
+      <h1>{t(`view.${route.view === "enrolled" ? "conversation" : route.view}`)}</h1>
     </>;
   }
   try {

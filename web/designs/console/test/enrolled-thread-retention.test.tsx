@@ -134,7 +134,7 @@ it("keeps root and child rows and their More blocked from the loss until each cu
     await s.shown(() => s.mark() === undefined && usable(parent));
     expect([s.row("parent"), s.bandMore(), s.bandMore()?.textContent]).toEqual([parent, more, s.t("threads.more")]);
     expect(usable(more)).toBe(true);
-    expect(s.owners.open(data.threadContext("parent"))).toBe(true);
+    expect(s.owners.routeFor(data.threadContext("parent"))?.threadId).toBe("parent");
   } finally { s.close(); }
 });
 
@@ -152,7 +152,6 @@ it("keeps both sidebar levels, their rows and continuation mounted across Conver
     await act(() => s.row("parent")!.querySelector<HTMLButtonElement>(".thread-item-disclosure button")!.click());
     await s.finish(await s.next("tree:children"), childPage());
     await s.shown(() => !!s.row("c0") && !!s.childMore());
-    const localLink = local.querySelector<HTMLAnchorElement>('[role="treeitem"] a')!;
     const retained = () => [s.level(s.t("owners.local")), s.enrolled(), local.querySelector('[role="treeitem"] a'), s.row("parent"), s.row("c0"), s.bandMore(), s.childMore()];
     const before = retained();
     expect(before.every(Boolean)).toBe(true);
@@ -167,9 +166,14 @@ it("keeps both sidebar levels, their rows and continuation mounted across Conver
     expect(s.host.querySelector(".scroll-frame .scroll")?.textContent).toContain("Accepted answer");
     expect(retained()).toEqual(before);
     expect(s.host.querySelector(".convo .dock")).toBeNull();
-    expect(s.host.querySelector(".convo [data-item-partial]")).not.toBeNull();
-    await act(() => localLink.click());
-    expect(s.owners.selected.value).toBeUndefined();
+    const caption = s.host.querySelector(".convo [data-item-partial]");
+    expect(caption?.previousElementSibling?.querySelector(".msg-acts[aria-hidden=true]:empty")).not.toBeNull();
+    const enrolledRoute = s.f.model.route.peek();
+    await act(() => s.f.model.onThreadSetDeleted([s.f.model.selectedId.peek()!]));
+    expect(s.f.model.route.value).toBe(enrolledRoute);
+    await act(() => s.f.model.openThread("lead"));
+    expect(s.f.model.route.value).toEqual({ view: "conversation", threadId: "lead" });
+    expect(s.host.querySelector(".convo .dock")).not.toBeNull();
     expect(retained()).toEqual(before);
   } finally { s.close(); }
 });
@@ -185,8 +189,14 @@ it("brings the rows back from a denial through Needs you's Refresh", async () =>
     await s.shown(() => !!s.row("parent"));
     await act(() => s.level(s.t("sidebar.needsYou")).querySelector<HTMLButtonElement>(":scope > header > button")!.click());
     const needs = () => s.level(s.t("sidebar.needsYou"));
+    await act(() => s.row("parent")!.querySelector("a")!.click());
+    await s.finish(await s.next("history"), ready({ thread_id: "parent", revision: 1, total: 1,
+      items: [{ node_id: "saved", kind: "assistant_response", excerpt: "Saved before denial", selection: { ordinal: 0 } }] }));
+    const history = () => s.host.querySelector(".convo .scroll-frame .scroll")!;
+    await s.shown(() => history().textContent?.includes("Saved before denial") === true);
     await s.finish(await s.next("changes"), { owner: endpoint, state: "sign_in_needed" });
-    await s.shown(() => s.mark() === "sign_in_needed" && !s.row("parent"));
+    await s.shown(() => s.mark() === "sign_in_needed" && !s.row("parent") && history().textContent === s.t("owners.signIn"));
+    expect(history().textContent).not.toContain("Saved before denial");
     const refresh = () => [...needs().querySelectorAll<HTMLButtonElement>(".side-note button")].find(button => button.textContent === s.t("common.refresh"));
     expect(usable(refresh())).toBe(true);
     const note = needs().querySelector('.side-note[role="status"]')!;

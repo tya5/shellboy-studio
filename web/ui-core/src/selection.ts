@@ -3,7 +3,7 @@ import { formatRoute, START_ROUTE, type Route } from "./route";
 
 export type Selection<H extends Pick<ThreadHandle, "threadId"> = ThreadHandle> = { route: Route; last?: string; active?: { handle: H; paused: boolean }; error?: string };
 export const initialSelection = (): Selection => ({ route: START_ROUTE });
-export const selectedThread = (s: Selection<Pick<ThreadHandle, "threadId">>, newest?: string) => s.route.threadId ?? s.last ?? newest;
+export const selectedThread = (s: Selection<Pick<ThreadHandle, "threadId">>, newest?: string) => (s.route.view === "enrolled" ? undefined : s.route.threadId) ?? s.last ?? newest;
 
 export function requestedOpen(s: Selection<Pick<ThreadHandle, "threadId">>, route: Route): string | undefined {
   return route.view === "conversation" && s.active?.handle.threadId !== route.threadId ? route.threadId : undefined;

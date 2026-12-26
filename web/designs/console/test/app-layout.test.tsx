@@ -283,37 +283,24 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
     expect(route()).toHaveLength(1);
     expect(route()[0]?.closest("[hidden]")).toBeNull();
     expect(frame()?.closest("[hidden]")).not.toBeNull();
-    const recheck = exactApp("main-monitor");
-    const missingRecheck = exactApp("missing-monitor");
-    act(() => fixture.t.push({t: "changed", config_changed: false, thread_ids: ["lead"], list: false}));
-    const [checked, missingAgain] = await Promise.all([recheck, missingRecheck]);
-    expect(appTabs()).toHaveLength(2);
-    const removed = domPublication(host, () => appTabs().length === 0);
-    try {
-      act(() => {
-        fixture.t.ok(checked.id, {installed: false});
-        fixture.t.ok(missingAgain.id, {installed: false});
-      });
-      await removed.promise;
-    } finally { removed.dispose(); }
     await listed.promise;
     const threadTools = tab(t("layout.threadTools"));
     expect(threadTools).toBeDefined();
     const enrolledHistory = domPublication(host, () => host.textContent?.includes("Only the enrolled route") ?? false);
     try {
-      act(() => expect(owners.open(session.data.threadContext(listedId))).toBe(true));
+      act(() => fixture.model.navigate(owners.routeFor(session.data.threadContext(listedId))!));
       await enrolledHistory.promise;
       const selectedPage = document.getElementById(tab(t("layout.routeContent")).getAttribute("aria-controls")!)!;
       expect(selectedPage.textContent).toContain("Only the enrolled route");
       expect(selectedPage.closest("[hidden]")).toBeNull();
-      expect(tab("main-monitor")).toBeUndefined();
+      expect(appTabs()).toHaveLength(2);
       expect(tab(t("layout.threadTools"))).toBe(threadTools);
-      expect(frame()).toBeNull();
+      expect(frame()?.closest("[hidden]")).not.toBeNull();
     } finally { enrolledHistory.dispose(); }
   } finally {
     vi.unstubAllGlobals();
     await act(async () => render(null, host));
-    listed.dispose(); owners.selectLocal(); demand.close(); session.data.retireReadOwner();
+    listed.dispose(); demand.close(); session.data.retireReadOwner();
     host.remove(); fixture.model.dispose(); fixture.data.stop();
   }
 });

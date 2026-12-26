@@ -161,7 +161,7 @@ function MessageMenuSlot({ actions }: { actions: MessageActionMenu }) {
   return <span class="message-action-menu"><RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></span>;
 }
 
-export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailedLabel, live = false, actions, actionMenu, copyMessage, notice, children }: { notice?: ComponentChildren; actions?: ComponentChildren; actionMenu?: MessageActionMenu; copyMessage?: string; bot: boolean; who: string | {readonly label:string;readonly href:string;readonly sourceId:string;readonly role:string;readonly fallbackId?:string}; at?: string | undefined; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; children?: ComponentChildren }) {
+export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailedLabel, live = false, actions, actionMenu, copyMessage, reserveActionLane, notice, children }: { reserveActionLane?: boolean; notice?: ComponentChildren; actions?: ComponentChildren; actionMenu?: MessageActionMenu; copyMessage?: string; bot: boolean; who: string | {readonly label:string;readonly href:string;readonly sourceId:string;readonly role:string;readonly fallbackId?:string}; at?: string | undefined; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; children?: ComponentChildren }) {
   return (
     <div class="msg" data-row-menu-owner={actionMenu ? "" : undefined}>
       <div class={bot ? "av message-bot" : "av"}>
@@ -179,7 +179,7 @@ export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailed
         {(copyMessage && text) || actions ? <div class="msg-acts">
           {copyMessage && text ? <span class="message-copy"><CopyButton text={text} label={copyMessage} copiedLabel={copiedLabel} failedLabel={copyFailedLabel} /></span> : null}
           {actions}
-        </div> : null}
+        </div> : reserveActionLane ? <div class="msg-acts" aria-hidden="true" /> : null}
       </div>
     </div>
   );

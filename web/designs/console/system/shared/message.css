@@ -1,4 +1,5 @@
 .msg-acts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-8);min-height:var(--size-icon)}
+.msg-acts[aria-hidden=true]{min-height:var(--size-control)}
 /* Keep the copy action keyboard reachable even when it is not painted. */
 .msg-acts .message-copy,.msg-acts .message-rewind{opacity:0;pointer-events:none}
 .msg:hover .msg-acts .message-copy,.msg:focus-within .msg-acts .message-copy,.msg:hover .msg-acts .message-rewind,.msg:focus-within .msg-acts .message-rewind{opacity:1;pointer-events:auto}
@@ -6,6 +7,7 @@
   .msg-acts .message-copy,.msg-acts .message-rewind{opacity:1;pointer-events:auto}
 }
 @media (any-pointer:coarse){
+  .msg-acts[aria-hidden=true]{min-height:var(--size-touch)}
   .msg-acts .message-copy,.msg-acts .message-rewind{opacity:1;pointer-events:auto}
   .msg-acts .message-copy .btn,.msg-acts .message-rewind .btn{min-width:var(--size-touch);min-height:var(--size-touch)}
 }

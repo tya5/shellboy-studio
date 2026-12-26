@@ -106,7 +106,7 @@ it.each(Object.keys(layouts) as (keyof typeof layouts)[])("keeps every region pa
   } finally {
     vi.unstubAllGlobals();
     await act(async () => render(null, host));
-    listed.dispose(); owners.selectLocal(); demand.close(); session.data.retireReadOwner();
+    listed.dispose(); demand.close(); session.data.retireReadOwner();
     host.remove(); fixture.model.dispose(); fixture.data.stop();
   }
 });

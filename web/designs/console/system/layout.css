@@ -285,8 +285,6 @@ html:has(dialog:modal){overflow:hidden}
 .work-sheet-body [data-phone-panel]{display:flex;width:100%;min-height:0}
 
 /* Padding is included in the virtual row height measured by ResizeObserver. */
-.conversation-row:has(>.msg):not(:has(>.msg .msg-acts)){--message-action-lane:var(--size-control);padding-bottom:calc(var(--space-8) + var(--message-action-lane))}
-@media(pointer:coarse){.conversation-row:has(>.msg):not(:has(>.msg .msg-acts)){--message-action-lane:var(--size-touch)}}
 .conversation-row{padding-bottom:var(--space-8)}
 
 /* The virtual reader owns anchor correction; do not let browser anchoring compete. */
