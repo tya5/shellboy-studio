@@ -1,5 +1,5 @@
 import type { ProtocolRefusal } from "../../data/src/protocol";
-import type { OpError } from "../../data/src";
+import { memoryReadIssue, type OpError } from "../../data/src";
 import type { MessageKey, Translate } from "./i18n";
 
 const GENERAL = {
@@ -198,4 +198,13 @@ export function refusalWords(t: Translate, operation: RefusalOperation, error: O
     ? t(total === 1 ? "refusal.disabledOne" : "refusal.disabledMany", { n: total }) : undefined;
   return [place === "band" || !words ? general : undefined, words, extra]
     .reduce<string>((left, right) => !right ? left : left ? t("refusal.joinSentences", { left, right }) : right, "");
+}
+
+/** A named Section read failure, optionally followed by the localized reason. */
+export function readFailureWords(t: Translate, subject: string, stale: boolean, error: OpError): string {
+  const issue = memoryReadIssue(error);
+  const reason = issue === "owner_busy" ? "refusal.kind.busy" : issue === "unsupported" ? "refusal.readUnsupported"
+    : error.kind === "owner" ? (error.code === "app_not_running" ? "refusal.kind.connection_lost" : undefined) : STUDIO[error.kind];
+  const summary = t(stale ? "section.namedStale" : "section.namedFailure", { subject });
+  return reason ? t("refusal.joinSentences", { left: summary, right: t(reason) }) : summary;
 }

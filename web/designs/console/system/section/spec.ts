@@ -256,6 +256,7 @@ export type SectionSpec = {
    * It stays over a lost connection, blocked by the status bar's connection status like every other action (Studio issue 603).
    */
   readonly failureSubject?: string;
+  readonly failureMessage?: string;
   readonly retry?: { readonly run: () => void; readonly blockedBy?: "connection"; readonly busy?: boolean };
   readonly more?: ContinuationSpec;
   readonly settingId?: string;

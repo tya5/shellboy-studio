@@ -12,7 +12,7 @@ import { fixtureModel } from "../../../ui-core/test/fixture";
 import { act } from "preact/test-utils";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { domPublication } from "../../../test-support/dom-publication";
-import { settle } from "../../../data/test/harness";
+import { type CallFrame, settle } from "../../../data/test/harness";
 
 import { startStorageConsult, storageConsultDraft, StorageIndexReviewView, StorageCollectionReviewView, storageRowStatus } from "../screens/StorageActions";
 import { indexPreview, StorageReviewSession, type Attempt } from "../screens/storage-review-state";
@@ -92,69 +92,6 @@ it.each([
  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
-it.each(["unsupported", "invalid_response", "disconnected"] as const)("renders a stable localized cache failure for %s without changing owner state", async issue => {
- for (const lang of ["en", "ja"] as const) {
-  const f=await fixtureModel();const host=document.createElement("div");document.body.append(host);
-  try {
-   f.model.lang.value=lang;
-   f.model.insights.memory.value={loading:false,value:undefined,error:issue === "unsupported"
-     ? {kind:"owner",code:"invalid_argument",diagnosticText:"synthetic",details:{reason:"unknown_field",name:"memory",command:"status"}}
-     : {kind:issue === "disconnected" ? "connection_lost" : "invalid_response",diagnosticText:"synthetic"}};
-   f.model.insights.bridge.value={loading:false,value:{rssBytes:1024,reason:undefined},error:undefined};
-   const ownerBefore=f.data.owner.peek();
-   render(<MemoryPane model={f.model}/>,host);
-   expectSectionAnatomy(host, 3);
-   const card = host.querySelector(`section[aria-label="${f.model.t.value('res.caches')}"]`)!;
-   expect(card.getAttribute('data-section-state')).toBe('failed');
-   expect(card.querySelector('[data-section-slot="status"]')?.textContent).toBe(f.model.t.value('section.readFailed'));
-   expect(host.textContent).toContain(f.model.t.value(`res.memory.${issue}`));
-   const bridge=[...host.querySelectorAll('section')].find(section=>section.getAttribute('aria-label')===f.model.t.value('res.bridge'));
-   expect(bridge).not.toBeNull();expect(bridge?.textContent).toContain("1 KiB");
-   expect(f.data.owner.peek()).toBe(ownerBefore);
-   expect(host.textContent).not.toContain('owner is not available');
-  } finally { render(null,host);host.remove();f.model.dispose();f.data.stop(); }
- }
-});
-
-
-
-it.each(["en", "ja"] as const)("shows a localized failed-refresh state while retaining the previous memory facts (%s)", async lang => {
- let failed = false;
- const f=await fixtureModel({configure(db){const answer=db.answer.bind(db);db.answer=call=>call.command==="status"&&(call.args as {memory?:boolean}).memory&&failed?{ok:false,code:"invalid_argument",message:"unsupported memory field",details:{reason:"unknown_field",name:"memory",command:"status",request_may_have_been_applied:false}}:answer(call);}});
- const host=document.createElement("div");document.body.append(host);
- try {
-  f.model.lang.value=lang;
-  f.model.insights.refreshRead("memory");await settle(f.t,f.db);
-  expect(f.model.insights.memory.peek().value).toBeDefined();
-  failed=true;f.model.insights.refreshRead("memory");await settle(f.t,f.db);
-  expect(f.model.insights.memory.peek().value?.caches).toHaveLength(4);
-  expect(f.model.insights.memory.peek().error).toMatchObject({kind:"owner",code:"invalid_argument"});
-  render(<MemoryPane model={f.model}/>,host);
-  const cacheSection=[...host.querySelectorAll("section")].find(section=>section.getAttribute("aria-label")===f.model.t.value("res.caches"))!;
-  expect(cacheSection.textContent).toContain(f.model.t.value("res.cache.attachment"));
-  expect(cacheSection.textContent).toContain(f.model.t.value("res.cache.replay"));
-  expectSectionAnatomy(host, 3);
-  const diagnostic = [...host.querySelectorAll('[role="status"]')].find(node => node.textContent?.includes(f.model.t.value("res.memory.unsupported")));
-  expect(diagnostic?.textContent).toContain(f.model.t.value("res.memory.readFailedStale"));
-  expect(cacheSection.textContent).toContain("56 KiB");
- } finally {render(null,host);host.remove();f.model.dispose();f.data.stop();}
-});
-
-
-it("renders one localized first-failure Section without stale-value wording or raw transport text", async () => {
- const f=await fixtureModel();const host=document.createElement("div");document.body.append(host);
- try {
-  f.model.lang.value="ja";
-  f.model.insights.memory.value={loading:false,value:undefined,error:{kind:"busy",diagnosticText:"PRIVATE TRANSPORT DETAIL"}};
-  render(<MemoryPane model={f.model}/>,host);
-  const cards = [...host.querySelectorAll('section[data-section-state="failed"]')];
-  expect(cards.some(c => c.getAttribute('aria-label') === f.model.t.value('res.caches'))).toBe(true);
-  expect(host.textContent).toContain(f.model.t.value("res.memory.readFailed"));
-  expect(host.textContent).not.toContain("PRIVATE TRANSPORT DETAIL");
-  expect(host.textContent).not.toContain(f.model.t.value("res.memory.readFailedStale"));
- } finally {render(null,host);host.remove();f.model.dispose();f.data.stop();}
-});
-
 it("keeps the global owner connected when only the memory status operation is unsupported", async () => {
  const f=await fixtureModel({configure(db){const answer=db.answer.bind(db);db.answer=call=>call.command==="status"&&(call.args as {memory?:boolean}).memory?{ok:false,code:"invalid_argument",message:"unsupported memory field",details:{reason:"unknown_field",name:"memory",command:"status",request_may_have_been_applied:false}}:answer(call);}});
  try {
@@ -165,58 +102,67 @@ it("keeps the global owner connected when only the memory status operation is un
  } finally {f.model.dispose();f.data.stop();}
 });
 
-it.each(["en", "ja"] as const)("retries an owner admission refusal only on click (%s)", async lang => {
- let refuse = true;
- const f = await fixtureModel({ configure(db) {
-  const answer = db.answer.bind(db);
-  db.answer = call => refuse && call.command === "status" && (call.args as { memory?: boolean }).memory
-   ? { ok: false, code: "invalid_state", message: "PRIVATE TRANSPORT DETAIL", details: { phase: "admission", request_may_have_been_applied: false } }
-   : answer(call);
- } });
- const host = document.createElement("div"); document.body.append(host);
- try {
-  f.model.lang.value = lang;
-  const calls = () => f.t.calls("status").filter(call => (call.args as { memory?: boolean }).memory);
-  const ownerBefore = f.data.owner.peek();
-  f.model.applyRoute({ view: "analytics", section: "memory" }); await settle(f.t, f.db);
-  render(<MemoryPane model={f.model} />, host);
-  const card = [...host.querySelectorAll("[role=status]")].find(node => node.textContent?.includes(f.model.t.value("res.memory.ownerBusy")))!;
-  expect(card.textContent).toContain(lang === "en" ? "Core is busy." : "Core が処理中です。");
-  expect(card.textContent).not.toContain("PRIVATE TRANSPORT DETAIL");
-  expect(f.data.owner.peek()).toBe(ownerBefore);
-  const before = calls().length;
-  const bridgeBefore = f.t.calls("bridge.memory").length;
-  f.model.applyRoute({ view: "analytics", section: "memory" }); await settle(f.t, f.db);
-  expect(calls()).toHaveLength(before);
-  const retry = Array.from(host.querySelectorAll("button")).find(btn => btn.textContent === f.model.t.value("action.retry"));
-  expect(retry).toBeDefined();
-  refuse = false;
-  retry!.click(); await settle(f.t, f.db);
-  expect(calls()).toHaveLength(before + 1);
-  expect(f.t.calls("bridge.memory")).toHaveLength(bridgeBefore);
-  expect(f.model.insights.memory.peek().value?.caches).toHaveLength(4);
- } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
-});
+const memoryCall = (call: CallFrame) => (call.args as { memory?: boolean }).memory === true;
+const receiptCall = (call: CallFrame) => (call.args as { limit?: number }).limit === 1;
 
-
-it("renders the owner's typed storage failure and hint verbatim", async () => {
- const f = await fixtureModel();
- const host = document.createElement("div");
- document.body.append(host);
- try {
-  f.model.insights.refreshRead("storage");
-  const call = f.t.calls("storage.status").at(-1)!;
+it.each([
+ ["memory", "status", memoryCall, MemoryPane, "res.memory", '[data-row-family="property"]', "res.caches"],
+ ["bridge", "bridge.memory", undefined, MemoryPane, "res.bridge", '[data-row-family="property"]', undefined],
+ ["storage", "storage.status", undefined, StoragePane, "res.cat", '[data-storage-row]', "res.thresholds"],
+ ["receipts", "status", receiptCall, StoragePane, "res.receipts", '[data-storage-row]', undefined],
+ ["index", "index.status", undefined, IndexPane, "res.spaces", "tbody tr", undefined],
+] as const)("keeps a single local failure and retries only the %s read", async (kind, command, match, Pane, title, factSelector, companion) => {
+ const f = await fixtureModel({ ownerResponds: call => !(call.command === command && (!match || match(call))) });
+ const host = document.body.appendChild(document.createElement("div"));
+ const calls = () => f.t.calls(command).filter(call => !match || match(call));
+ const section = () => host.querySelector(`section[aria-label="${f.model.t.value(title)}"]`)!;
+ const retry = () => section().querySelector<HTMLButtonElement>('[data-section-slot="retry"]')!;
+ const failure = (state: string) => {
+  expect(section().getAttribute("data-section-state")).toBe(state);
+  expect(host.querySelectorAll('[data-section-slot="retry"]')).toHaveLength(1);
+  expect(host.querySelectorAll('.notice[role="alert"]')).toHaveLength(1);
+  expect(host.querySelector('[data-owner-diagnostic]')).toBeNull();
+  expect(host.textContent).not.toContain("PRIVATE TRANSPORT DETAIL");
+  expect(retry().closest(".notice")).toBe(section().querySelector(".notice"));
+ };
+ const respond = async (ok: boolean) => {
+  const call = calls().at(-1)!;
   f.db.answered.add(call.id);
-  f.t.push({ t: "result", id: call.id, response: { protocol_version: 5, operation_id: "storage-receipt", ok: false,
-   error: { code: "io_failed", message: "Storage facts unavailable", hint: "Inspect the owner log before retrying." } } });
-  await settle(f.t, f.db);
-  render(<StoragePane model={f.model} />, host);
-  const text = host.querySelector("[data-owner-diagnostic]")?.textContent;
-  expect(text).toBe("Code: io_failed Storage facts unavailable Next action: Inspect the owner log before retrying. Operation ID: storage-receipt");
-  expect(f.t.calls("storage.status")).toHaveLength(1);
- } finally { render(null,host); host.remove(); f.model.dispose(); f.data.stop(); }
+  await act(async () => {
+   if (ok) {
+    const response = f.db.answer(call);
+    if (!response.ok) throw new Error("Expected fixture success");
+    f.t.ok(call.id, kind === "receipts" ? { items: [], receipt_budget: { accounted_bytes: 1024, limit_bytes: 2048, at_limit: false } } : response.result);
+   }
+   else f.t.ownerError(call.id, "io_failed", "PRIVATE TRANSPORT DETAIL");
+  });
+ };
+ const start = () => act(() => f.model.insights.refreshRead(kind));
+ const retryOnly = () => {
+  const before = calls().length;
+  const sent = f.t.sent.length;
+  const shown = host.textContent;
+  act(() => { retry().click(); retry().click(); });
+  expect(calls()).toHaveLength(before + 1);
+  expect(f.t.sent.slice(sent).filter(frame => frame.t === "call")).toHaveLength(1);
+  expect(host.textContent).toBe(shown);
+ };
+ try {
+  act(() => render(<Pane model={f.model} />, host));
+  start(); await respond(false); failure("failed");
+  if (companion) expect(host.querySelector(`section[aria-label="${f.model.t.value(companion)}"]`)).toBeNull();
+  retryOnly(); await respond(true);
+  expect(section().querySelector('.notice[role="alert"]')).toBeNull();
+  const accepted = section().querySelector(factSelector)?.textContent;
+  expect(accepted).toBeTruthy();
+  start(); await respond(false); failure("stale");
+  expect(section().querySelector(factSelector)?.textContent).toBe(accepted);
+  if (companion) expect(host.querySelector(`section[aria-label="${f.model.t.value(companion)}"]`)?.getAttribute("data-section-state")).toBe("ready");
+  retryOnly(); await respond(true);
+  expect(section().querySelector('.notice[role="alert"]')).toBeNull();
+  expect(section().querySelector(factSelector)?.textContent).toBe(accepted);
+ } finally { act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
-
 
 it.each(["en", "ja"] as const)("shows owner storage composition and separates limits and disk headroom (%s)", async lang => {
  const f = await fixtureModel();
@@ -497,7 +443,7 @@ it("keeps Index Confirm across a held read and equal publication but retires it 
   expect(named(host, t("studioStorage.delete"))).toBe(confirm);
   expect(document.activeElement).toBe(confirm);
   expect(host.querySelector("[data-panel-row-id=older][data-row-selected=true]")).not.toBeNull();
-  show({ ...listing(), error: { kind: "invalid_response", diagnosticText: "unreadable" } });
+  show({ ...listing(), error: { kind: "invalid_response", message: "unreadable" } });
   expect(named(host, t("studioStorage.delete"))).toBeUndefined();
   expect(host.textContent).toContain("Couldn't read the answer.");
   show(listing());
@@ -662,7 +608,7 @@ it("shows Index Reading, offers catalogue Retry on refusal and never previews an
   draw(reading);
   expect(host.textContent).toContain(t("common.loading"));
   expect(session.state.peek().review).toBeUndefined();
-  draw({ ...reading, loading: false, error: { kind: "invalid_response", diagnosticText: "catalogue refused" } });
+  draw({ ...reading, loading: false, error: { kind: "invalid_response", message: "catalogue refused" } });
   expect(host.textContent).toContain("Couldn't read the answer.");
   act(() => named(host, t("action.retry"))!.click());
   expect(retry).toHaveBeenCalledOnce();
