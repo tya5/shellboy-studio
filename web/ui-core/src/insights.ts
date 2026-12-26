@@ -2,6 +2,8 @@
 // opening a view or on request, never per render, and each has a stated bound.
 import { batch, computed, effect, signal, type Signal } from "@preact/signals-core";
 import { Cancel, lostConnection, memoryReadIssue, type MemoryFacts, type ModelListResult, type Operations, type OpError, type Outcome, type ReadOptions, type ThreadContext } from "../../data/src";
+import { ReadLifecycle, followTransport, continuationRefused, type Lifecycle, type ReadResult, type Request } from "../../data/src/read-lifecycle";
+import type { PageTransport } from "../../data/src/store";
 import { lastAcceptedPage } from "./accepted-page";
 import {
   addCoverage,
@@ -49,6 +51,8 @@ export interface WalkState {
   capped?: boolean;
   readAt?: string;
   suffix?: boolean;
+  unconfirmed?: boolean;
+  retrying?: boolean;
 }
 
 function coverageComplete(c: WalkCoverage): boolean {
@@ -57,35 +61,59 @@ function coverageComplete(c: WalkCoverage): boolean {
 
 const emptyWalk: WalkState = { status: "idle", groups: new Map(), coverage: EMPTY_COVERAGE, error: undefined, canContinue: false };
 
-/** Follows one grouped `usage.get` to its end: one call at a time, up to `MAX_WINDOWS`, then asks. */
+type UsageCut = Pick<WalkState, "groups" | "coverage" | "capped" | "readAt" | "suffix">;
+type ObserveUsageTransport = (notify: (event: PageTransport) => void) => () => void;
+
+/** Each reply accepts groups, coverage and continuation together. The budget is walk intent, not read state. */
 export class UsageWalk {
   readonly state: Signal<WalkState> = signal(emptyWalk);
-  private generation = 0;
-  private cursor: string | undefined;
-  private cancel = new Cancel();
-  /** Stopped because nobody is looking, not by the person: reading continues on return. */
-  private paused = false;
-  private replacement: UsageWalk | undefined;
+  private readonly life = new ReadLifecycle<UsageCut>(state => this.publish(state));
+  private remaining = 0;
+  private looking = true;
+  private pageOne = false;
+  private unobserve?: () => void;
+  private done?: () => void;
+  private replacement?: UsageWalk;
 
   constructor(
     private readonly ops: Operations,
     private readonly groupBy: "day" | "hour" | "thread" | "model",
-    private readonly period: () => Pick<Period, "since" | "until" | "zone">,
+    private period: BucketBounds,
     private readonly context?: ThreadContext,
+    private readonly observe?: ObserveUsageTransport,
   ) {}
 
   reset(): void {
+    this.looking = false;
+    this.pageOne = false;
+    this.unobserve?.();
+    this.unobserve = undefined;
     this.cancelReplacement();
-    this.generation++;
-    this.cancel.cancel();
-    this.paused = false;
-    this.cursor = undefined;
-    this.state.value = emptyWalk;
+    this.remaining = 0;
+    this.life.dispatch({ type: "retire" });
+    this.publish(this.life.state);
   }
 
   start(): Promise<void> {
     this.reset();
-    return this.run();
+    this.looking = true;
+    return this.begin(() => {
+      if (this.observe) this.unobserve = this.observe(event => this.transport(event));
+      else this.bind(true);
+    });
+  }
+
+  private publish(state: Lifecycle<UsageCut>): void {
+    const cut = state.cut;
+    const ready = state.mode.readiness === "ready";
+    const error = ready ? state.failure?.error : undefined;
+    if (error && !state.current) this.remaining = 0;
+    const inProgress = this.remaining > 0;
+    const status = error ? "failed" : inProgress ? "loading" : cut?.complete ? "done" : cut || state.mode.attachment === "active" ? "stopped" : "idle";
+    this.state.value = { ...emptyWalk, ...cut?.value, status, error, unconfirmed: cut?.unconfirmed,
+      canContinue: status === "stopped" && ready && !cut?.value.capped && !continuationRefused(state),
+      retrying: !!error && !!state.current };
+    if (!inProgress) this.settle();
   }
 
   private cancelReplacement(): void {
@@ -93,101 +121,134 @@ export class UsageWalk {
     this.replacement = undefined;
   }
 
-  /** Publish a full or suffix replacement only when its walk completes. */
+  /** A route-return suffix remains provisional until complete, within the same instance. */
   async replace(bounds: BucketBounds, firstKey: string | undefined, publishPeriod: () => void): Promise<void> {
-    const accepted = this.state.peek();
-    if (accepted.status !== "done") return;
+    const accepted = this.life.state.cut;
+    if (!accepted?.complete || accepted.unconfirmed || this.state.peek().status !== "done") return;
     this.cancelReplacement();
-    const walk = new UsageWalk(this.ops, this.groupBy, () => bounds, this.context);
+    const walk = new UsageWalk(this.ops, this.groupBy, bounds, this.context);
     this.replacement = walk;
     await walk.start();
     if (this.replacement !== walk) return;
     this.replacement = undefined;
-    const replacement = walk.state.peek();
-    if (replacement.status !== "done") return;
-    let next = replacement;
+    const replacement = walk.life.state.cut;
+    if (!replacement?.complete || this.life.state.cut?.token !== accepted.token) return;
+    let next = replacement.value;
     if (firstKey !== undefined) {
-      const groups = new Map([...accepted.groups].filter(([key]) => key < firstKey));
-      for (const [key, group] of replacement.groups) groups.set(key, group);
-      next = { ...replacement, groups, suffix: true, coverage: {
-        ...replacement.coverage,
-        // Exclusions have no bucket key. Keep the combined cut incomplete
-        // without adding counts that may refer to the same excluded records.
-        scopeIncomplete: !coverageComplete(accepted.coverage) || !coverageComplete(replacement.coverage),
+      const groups = new Map([...accepted.value.groups].filter(([key]) => key < firstKey));
+      for (const [key, group] of next.groups) groups.set(key, group);
+      next = { ...next, groups, suffix: true, coverage: {
+        ...next.coverage,
+        scopeIncomplete: !coverageComplete(accepted.value.coverage) || !coverageComplete(next.coverage),
       } };
     }
+    this.period = bounds;
     batch(() => {
-      this.state.value = next;
+      this.life.dispatch({ type: "revise", revise: () => next });
       publishPeriod();
     });
   }
 
-  /** Cancels the call on the wire. Values read so far stay. */
   stop(): void {
-    this.generation++;
-    this.cancel.cancel();
-    const s = this.state.peek();
-    if (s.status === "loading") this.state.value = { ...s, status: "stopped", canContinue: true };
+    if (!this.remaining) return;
+    this.remaining = 0;
+    this.life.dispatch({ type: "cancel" });
+    this.publish(this.life.state);
   }
 
-  /** Leaving what shows this: stop, keep what's read, and carry on from the same place on return. */
   pause(): void {
+    this.looking = false;
     this.cancelReplacement();
-    if (this.state.peek().status !== "loading") return;
-    this.stop();
-    this.paused = true;
+    this.life.dispatch({ type: "cancel" });
   }
 
-  /** If the walk was paused, carries on. */
   resume(): void {
-    if (!this.paused) return;
-    this.paused = false;
-    void this.run();
+    if (this.looking) return;
+    this.looking = true;
+    this.advance();
   }
 
-  /** Reads further windows from where the walk stopped. */
   continue(): Promise<void> {
-    return this.state.peek().canContinue ? this.run() : Promise.resolve();
+    return this.state.peek().canContinue ? this.begin(() => this.advance()) : Promise.resolve();
   }
 
-  private async run(): Promise<void> {
-    const generation = ++this.generation;
-    this.cancel = new Cancel();
-    const cancel = this.cancel;
-    const p = this.period();
-    this.state.value = { ...this.state.peek(), status: "loading", error: undefined, canContinue: false };
-    for (let read = 0; read < MAX_WINDOWS; read++) {
-      const out = await this.ops.usageGet(this.context, { group_by: this.groupBy, timezone: p.zone, since: p.since, until: p.until, limit: GROUP_LIMIT, ...(this.cursor !== undefined && { cursor: this.cursor }) }, { cancel });
-      if (generation !== this.generation) return;
+  retry(): Promise<void> {
+    return this.state.peek().status === "failed" && !this.remaining ? this.begin(() => this.advance()) : Promise.resolve();
+  }
+
+  private begin(start: () => void): Promise<void> {
+    return new Promise(resolve => {
+      this.done = resolve;
+      this.remaining = MAX_WINDOWS;
+      start();
+    });
+  }
+
+  private settle(): void {
+    const done = this.done;
+    this.done = undefined;
+    done?.();
+  }
+
+  private bind(available: boolean): void {
+    this.life.dispatch({ type: "demand", newScope: true, available, request: this.window("reconcile") });
+    this.publish(this.life.state);
+  }
+
+  private advance(): void {
+    const state = this.life.state;
+    if (!this.looking || !this.remaining || state.current || state.mode.readiness !== "ready") return;
+    const restart = this.pageOne || state.cut?.cursor === undefined;
+    const intent = restart || continuationRefused(state) ? "reconcile" : "more";
+    this.life.dispatch({ type: "demand", request: this.window(intent, restart) });
+  }
+
+  private transport(event: PageTransport): void {
+    if (this.life.state.mode.attachment === "retired") { this.bind(event !== "unavailable"); return; }
+    if (event !== "available") this.cancelReplacement();
+    if (event === "owner-replaced" || event === "owner-moved") {
+      this.pageOne = true;
+      if (this.life.state.cut?.complete && !this.life.state.failure) this.remaining = MAX_WINDOWS;
+    }
+    // A qualified return authorizes this already-wanted walk, not a click on an unconfirmed cut.
+    const request = this.looking && this.remaining ? this.window("reconcile", this.pageOne) : undefined;
+    this.life.dispatch(followTransport(event, request, { keep: true, unconfirmOnLoss: true }));
+  }
+
+  private window(intent: "more" | "reconcile", restart = false): Request<UsageCut> {
+    return { intent, execute: async (cancel, cut): Promise<ReadResult<UsageCut>> => {
+      const p = this.period;
+      const cursor = restart ? undefined : cut?.cursor;
+      const out = await this.ops.usageGet(this.context, { group_by: this.groupBy, timezone: p.zone, since: p.since, until: p.until, limit: GROUP_LIMIT,
+        ...(cursor !== undefined && { cursor }) }, { cancel });
+      if (cancel.cancelled) return { kind: "cancelled" };
       if (!out.ok) {
-        if (out.error.kind === "cancelled") { this.stop(); return; }
-        // A cursor doesn't survive an owner restart: continuing can't help, only a new walk can.
-        const expired = out.error.kind === "owner" && out.error.code === "cursor_expired";
-        if (expired) this.cursor = undefined;
-        this.state.value = { ...this.state.peek(), status: "failed", error: out.error, canContinue: !expired && this.state.peek().coverage.windows > 0 };
-        return;
+        if (out.error.kind === "cancelled" || lostConnection(out.error)) return { kind: "cancelled" };
+        return { kind: "failed", error: out.error };
       }
       const page = out.value;
-      const groups = new Map(this.state.peek().groups);
-      for (const item of Array.isArray(page.items) ? page.items : []) {
+      const next = typeof page.next_cursor === "string" ? page.next_cursor : undefined;
+      if (!Array.isArray(page.items) || typeof page.more !== "boolean" || page.more !== (next !== undefined) || (next !== undefined && next === cursor)) {
+        return { kind: "failed", error: { kind: "invalid_response", message: "Invalid usage continuation" } };
+      }
+      const previous = cursor === undefined ? undefined : cut?.value;
+      const groups = new Map(previous?.groups);
+      for (const item of page.items) {
         const g = readGroup(item);
         if (!g) continue;
         const had = groups.get(g.key);
         groups.set(g.key, had ? mergeGroups(had, g) : g);
       }
-      const next = typeof page.next_cursor === "string" ? page.next_cursor : undefined;
-      const more = page.more === true && next !== undefined;
-      this.cursor = more ? next : undefined;
-      const coverage = addCoverage(this.state.peek().coverage, page);
-      if (groups.size >= MAX_GROUPS && more) {
-        this.cursor = undefined;
-        this.state.value = { status: "stopped", groups, coverage, error: undefined, canContinue: false, capped: true };
-        return;
-      }
-      this.state.value = { status: more ? "loading" : "done", groups, coverage, error: undefined, canContinue: false, readAt: more ? undefined : p.until };
-      if (!more) return;
-    }
-    this.state.value = { ...this.state.peek(), status: "stopped", canContinue: true };
+      const coverage = addCoverage(previous?.coverage ?? EMPTY_COVERAGE, page);
+      const capped = groups.size >= MAX_GROUPS && next !== undefined;
+      return { kind: "accepted", value: { groups, coverage, capped, readAt: next === undefined ? p.until : undefined },
+        cursor: capped ? undefined : next, complete: next === undefined, depth: coverage.windows, leases: [], replace: "all",
+        commit: () => {
+          this.pageOne = false;
+          this.remaining = next === undefined || capped ? 0 : this.remaining - 1;
+        },
+        afterNotify: () => this.advance() };
+    } };
   }
 }
 
@@ -247,6 +308,7 @@ export interface InsightsOptions {
   retentionGeneration: () => number;
   /** Minutes east of UTC. */
   offsetMinutes: () => number;
+  observeUsageTransport: ObserveUsageTransport;
 }
 
 type PeriodSelection = Period & { kind: "days" | "rolling" };
@@ -281,7 +343,7 @@ class EpochReader<T extends { status: WalkStatus }, S extends ReadSource<T>> {
     else if (key !== undefined) this.start();
   }
 
-  start(): void {
+  protected start(): void {
     const forKey = this.key();
     if (!this.active.peek() || forKey === undefined) return;
     batch(() => {
@@ -290,19 +352,22 @@ class EpochReader<T extends { status: WalkStatus }, S extends ReadSource<T>> {
     });
   }
 
+  dispose(): void { this.read.peek()?.source.reset(); this.read.value = undefined; }
+
   get source(): S | undefined { return this.current.peek()?.source; }
 }
 
 class UsageReader extends EpochReader<WalkState, UsageWalk> {
-  constructor(key: () => ReaderKey, ops: Operations, groupBy: "day" | "hour" | "thread" | (() => "day" | "hour"), period: () => BucketBounds) {
+  constructor(key: () => ReaderKey, ops: Operations, groupBy: "day" | "hour" | "thread" | (() => "day" | "hour"), period: () => BucketBounds, observe: ObserveUsageTransport) {
     super(key, emptyWalk, () => {
       const bounds = period();
-      const walk = new UsageWalk(ops, typeof groupBy === "function" ? groupBy() : groupBy, () => bounds);
+      const walk = new UsageWalk(ops, typeof groupBy === "function" ? groupBy() : groupBy, bounds, undefined, observe);
       void walk.start();
       return walk;
     });
   }
 
+  retry(): void { void this.source?.retry(); }
   stop(): void { this.source?.stop(); }
   continue(): void { void this.source?.continue(); }
 }
@@ -320,12 +385,12 @@ class RollingComparison {
   });
   readonly walk: UsageReader;
 
-  constructor(ops: Operations, epoch: () => number, private readonly period: () => PeriodSelection) {
+  constructor(ops: Operations, epoch: () => number, private readonly period: () => PeriodSelection, observe: ObserveUsageTransport) {
     // A suffix leaves the baseline bounds unchanged; accepting a new full preset moves them.
     this.walk = new UsageReader(() => {
       const { since, until, zone } = this.bounds.value;
       return `${epoch()}/${since}/${until}/${zone}`;
-    }, ops, "hour", () => this.bounds.value);
+    }, ops, "hour", () => this.bounds.value, observe);
   }
 
   setEnabled(enabled: boolean): void { this.comparing.value = enabled; }
@@ -350,14 +415,14 @@ class RollingUsage {
   readonly selectedKey = computed(() => this.displayed.value?.selection?.key);
   readonly admitted = computed(() => {
     const cut = this.displayed.value;
-    if (!cut || (cut.walk.status !== "done" &&
+    if (!cut || cut.walk.unconfirmed || (cut.walk.status !== "done" &&
       !((cut.walk.status === "stopped" || cut.walk.status === "failed") && cut.walk.groups.size))) return undefined;
     return cut.interval;
   });
 
-  constructor(ops: Operations, epoch: () => number, private readonly period: () => PeriodSelection, walk: UsageReader) {
+  constructor(ops: Operations, epoch: () => number, private readonly period: () => PeriodSelection, walk: UsageReader, observe: ObserveUsageTransport) {
     this.walk = walk;
-    this.comparison = new RollingComparison(ops, epoch, period);
+    this.comparison = new RollingComparison(ops, epoch, period, observe);
   }
 
   reconcile(active: boolean): void {
@@ -368,7 +433,7 @@ class RollingUsage {
   clearSelection(): void { this.selected.value = undefined; }
 
   setComparison(enabled: boolean): void { this.comparison.setEnabled(enabled); }
-  retryComparison(): void { this.comparison.walk.start(); }
+  retryComparison(): void { this.comparison.walk.retry(); }
   stop(): void { this.walk.stop(); }
 
   select(key: string): void {
@@ -455,9 +520,9 @@ export class Insights {
     this.sel = signal(this.capture("days", 7));
     const epoch = () => this.epoch.value;
     const period = () => this.sel.value;
-    this.daily = new UsageReader(epoch, ops, () => periodBucket(period()), period);
-    this.rolling = new RollingUsage(ops, epoch, period, this.daily);
-    this.byThread = new UsageReader(epoch, ops, "thread", period);
+    this.daily = new UsageReader(epoch, ops, () => periodBucket(period()), period, options.observeUsageTransport);
+    this.rolling = new RollingUsage(ops, epoch, period, this.daily, options.observeUsageTransport);
+    this.byThread = new UsageReader(epoch, ops, "thread", period, options.observeUsageTransport);
     this.compactionRead = new EpochReader(() => {
       const thread = this.compactionThread.value;
       return thread === undefined ? undefined : `${epoch()}:${thread.threadId}`;
@@ -511,7 +576,7 @@ export class Insights {
   }
 
   /** Route activation is the only input that opens period readers. */
-  activate(section: AnalyticsSection | undefined, context?: ThreadContext): void {
+  activate(section: AnalyticsSection | undefined, context?: ThreadContext, connected = true): void {
     const returning = section !== undefined && this.periodSection === undefined && section === this.lastSection;
     const changed = section !== undefined && section !== this.lastSection;
     this.periodSection = section;
@@ -525,10 +590,10 @@ export class Insights {
       }
       this.epoch.value;
       const rolling = section === "overview" && this.sel.value.kind === "rolling";
-      if (section === "compaction") this.compactionThread.value = context;
+      if (section === "compaction" && connected) this.compactionThread.value = context;
       this.daily.reconcile(section === "tokens" || section === "compaction" || section === "overview");
       this.byThread.reconcile(section === "threads");
-      this.compactionRead.reconcile(section === "compaction");
+      this.compactionRead.reconcile(section === "compaction" && connected);
       this.rolling.reconcile(rolling);
     });
     if (returning) this.returnToAnalytics();
@@ -618,14 +683,13 @@ export class Insights {
   }
 
   modelWalk(context: ThreadContext, period: Period): UsageWalk {
-    return new UsageWalk(this.ops, "model", () => period, context);
+    return new UsageWalk(this.ops, "model", period, context, this.options.observeUsageTransport);
   }
 
   /** Owner identity scopes the optional bucket drill-down; list hints do not refresh Analytics. */
   observePeriodOwner(instanceId: string | null): void {
     const scope = instanceId ?? undefined;
     if (this.ownerScope.peek() === scope) return;
-    this.lastSection = undefined;
     this.rolling.clearSelection();
     this.ownerScope.value = scope;
   }
@@ -655,6 +719,9 @@ export class Insights {
     this.disposeDrilldown();
     this.clearBucketThreads();
     this.activate(undefined);
+    this.daily.dispose();
+    this.byThread.dispose();
+    this.rolling.comparison.walk.dispose();
     this.cancelReads();
   }
 
@@ -679,7 +746,7 @@ export class Insights {
     const bounds = panel.key.admitted?.bounds;
     if (!bounds) return;
     const { context } = panel.key;
-    const walk = continuation ?? new UsageWalk(this.ops, context === undefined ? "thread" : "model", () => bounds, context);
+    const walk = continuation ?? new UsageWalk(this.ops, context === undefined ? "thread" : "model", bounds, context);
     const attempt: BucketReading = { state: "reading", walk };
     // Continuing the same bounds keeps the accepted ranking as it is; a read in flight is not a state.
     this.bucketPanel.value = { ...panel, displayed: continuation ? panel.displayed : this.staleRanking(panel.displayed), attempt };

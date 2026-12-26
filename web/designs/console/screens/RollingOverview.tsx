@@ -1,3 +1,4 @@
+import { running } from "../system/connection-status";
 import { CountPhrase, countFact } from "../system/components/StableValue";
 import { Disclosure } from "../system/components/Disclosure";
 import { excludedUsageLabel, formatRoute, hourlyTotals, usageChange, type AppModel, type DesignContext, type Translate } from "../../../ui-core/src";
@@ -75,9 +76,9 @@ export function RollingOverview({ context }: { context: DesignContext }) {
       <div class="muted caption">{t("analytics.ownerWide")} <span>{intervalLabel}</span></div>
       <Button aria-pressed={comparing} onClick={() => context.updatePrefs(() => ({ analyticsCompare: !comparing }))}>{t("analytics.compare24")}</Button>
     </div>
-    {comparing && !bothComplete ? <Notice tone="wait" actions={prior.status === "loading" ? <Button variant="ghost" onClick={() => rolling.comparison.walk.stop()}>{t("analytics.stopPrevious")}</Button>
+    {comparing && !bothComplete ? <Notice tone={prior.status === "failed" ? "bad" : "wait"} actions={prior.status === "loading" ? <Button variant="ghost" onClick={() => rolling.comparison.walk.stop()}>{t("analytics.stopPrevious")}</Button>
       : prior.canContinue ? <Button variant="ghost" onClick={() => void rolling.comparison.walk.continue()}>{t("analytics.continuePrevious")}</Button>
-      : prior.status === "failed" ? <Button variant="retry" onClick={() => rolling.retryComparison()}>{t("analytics.retryPrevious")}</Button> : undefined}>
+      : prior.status === "failed" ? <Button variant="retry" state={prior.retrying ? running(t("common.loading")) : undefined} onClick={() => rolling.retryComparison()}>{t("analytics.retryPrevious")}</Button> : undefined}>
       {t("analytics.compareIncomplete")}
     </Notice> : null}
     {bothComplete && !bothEmpty && [requestsDelta, inputDelta, cacheDelta].some(v => v === undefined) ? <Notice tone="wait">{t("analytics.compareLimited")}</Notice> : null}

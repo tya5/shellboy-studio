@@ -493,6 +493,7 @@ export class AppModel {
     this.coarseNow = signal(this.now.peek());
     this.onNavigate = options.onNavigate;
     this.insights = new Insights(this.ops, {
+      observeUsageTransport: notify => this.data.observePageTransport(notify),
       nowMs: this.nowMs,
       retentionGeneration: () => this.source.retentionChanged.peek(),
       offsetMinutes: options.offsetMinutes ?? (() => -new Date(this.nowMs()).getTimezoneOffset()),

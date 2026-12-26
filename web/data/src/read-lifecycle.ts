@@ -100,7 +100,7 @@ export function continuationRefused<C>(state: Pick<Lifecycle<C>, "cut" | "curren
  * read for the event; `keep` keeps a cut over a new instance; `unconfirmOnLoss` marks the cut unconfirmed during a loss
  * where every read is authorized on its own.
  */
-export function followTransport<C>(event: PageTransport, request: Request<C>, reader: { keep: boolean; unconfirmOnLoss?: boolean }): ReadEvent<C> {
+export function followTransport<C>(event: PageTransport, request: Request<C> | undefined, reader: { keep: boolean; unconfirmOnLoss?: boolean }): ReadEvent<C> {
   switch (event) {
     case "unavailable": return { type: "cancel", unavailable: true, unconfirm: reader.unconfirmOnLoss };
     case "available": return { type: "ready", request };

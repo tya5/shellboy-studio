@@ -565,7 +565,7 @@ describe("Insights over the fake transport", () => {
     db.answer = (c) => {
       if (c.command !== "usage.get") return plain(c);
       const items = Array.from({ length: 168 }, () => usageItem(`thread-${n++}`, { input: 1, cached: 0, output: 1 }));
-      return { ok: true, result: usagePage(items, "again") };
+      return { ok: true, result: usagePage(items, `window-${n}`) };
     };
     model.applyRoute({ view: "analytics", section: "threads" });
     await settleLong(t, db);
@@ -622,7 +622,7 @@ describe("Insights over the fake transport", () => {
       const before = model.insights.daily.state.value;
       const calls = t.calls("usage.get").length;
       const hint = data.listHint.value;
-      if (frame === "hello") t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", owner: connected });
+      if (frame === "hello") t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: connected });
       else t.push({ t: "owner", event: "restarted", owner: connected });
       expect(data.listHint.value).toBe(hint);
       await settle(t, db);
@@ -1225,4 +1225,67 @@ describe("rolling Overview", () => {
     expect(rolling.comparison.walk.state.peek().status).toBe("idle");
     model.dispose();
   });
+});
+
+it.each(["returned", "replaced", "moved"] as const)("keeps the Analytics cut until the qualified %s answer", async event => {
+  const f = await fixtureModel({ route: "analytics" });
+  const { t, model, data } = f;
+  const daily = model.insights.daily;
+  const calls = () => t.calls("usage.get");
+  const page = (key: string, cursor?: string) => usagePage([usageItem(key, { input: 10, cached: 0, output: 1 })], cursor);
+  try {
+    model.insights.setPeriod(14);
+    const first = calls().at(-1)!;
+    t.ok(first.id, page("kept", "next"));
+    await flush();
+    const held = calls().at(-1)!;
+    expect(held.args).toMatchObject({ cursor: "next" });
+    const kept = daily.state.peek().groups;
+    const before = calls().length;
+    t.drop();
+    expect(daily.state.peek()).toMatchObject({ groups: kept, unconfirmed: true, canContinue: false, error: undefined });
+    t.open();
+    const owner = event === "returned" ? connected : { ...connected, state: "connected" as const, info: { ...connected.info, instance_id: "i2" } };
+    t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: event === "moved" ? "/temp/owner-b" : "/temp/owner-a", owner });
+    await flush();
+    expect(calls()).toHaveLength(before + 1);
+    const resumed = calls().at(-1)!;
+    expect(resumed.args).toEqual(event === "returned" ? held.args : first.args);
+    expect([...daily.state.peek().groups.keys()]).toEqual(event === "moved" ? [] : ["kept"]);
+    t.ok(held.id, page("late", "never"));
+    t.ok(resumed.id, page("current"));
+    await flush();
+    expect(calls()).toHaveLength(before + 1);
+    expect(daily.state.peek().status).toBe("done");
+    expect([...daily.state.peek().groups.keys()]).toEqual(event === "returned" ? ["kept", "current"] : ["current"]);
+  } finally { model.dispose(); data.stop(); }
+});
+
+it.each(["busy", "cursor_expired"] as const)("retains Analytics figures and uses the typed %s result to decide Retry", async code => {
+  const { t, model, data } = await fixtureModel({ route: "analytics" });
+  const daily = model.insights.daily;
+  const calls = () => t.calls("usage.get");
+  try {
+    model.insights.setPeriod(14);
+    const first = calls().at(-1)!;
+    t.ok(first.id, usagePage([usageItem("kept", { input: 10, cached: 0, output: 1 })], "next"));
+    await flush();
+    const held = calls().at(-1)!;
+    const kept = daily.state.peek().groups;
+    t.ownerError(held.id, code, "unchanged owner detail");
+    await flush();
+    expect(daily.state.peek()).toMatchObject({ status: "failed", error: { message: "unchanged owner detail" }, canContinue: false });
+    const count = calls().length;
+    t.push({ t: "owner", event: "restarted", owner: connected });
+    expect(calls()).toHaveLength(count);
+    daily.retry();
+    const retry = calls().at(-1)!;
+    expect(retry.args).toEqual(code === "busy" ? held.args : first.args);
+    expect(daily.state.peek()).toMatchObject({ status: "failed", retrying: true, groups: kept });
+    daily.retry();
+    expect(calls()).toHaveLength(count + 1);
+    t.ok(retry.id, usagePage([usageItem("accepted", { input: 20, cached: 0, output: 1 })]));
+    await flush();
+    expect([...daily.state.peek().groups.keys()]).toEqual(code === "busy" ? ["kept", "accepted"] : ["accepted"]);
+  } finally { model.dispose(); data.stop(); }
 });
