@@ -68,10 +68,15 @@ type Confirmation = { label: string; visible: boolean; state?: ControlState | un
 
 /**
  * The sheet's outcome, in one place directly above the footer (Studio 640, 655).
- * A refusal is the bad Notice; a result is fact rows, drawn like the Facts part.
+ * A refusal is the bad Notice; a result is fact rows, drawn like the Facts part. A failure's next action (Retry) follows its
+ * message in that Notice, as in every failure Notice (Notice README, Studio 659); the footer keeps Cancel.
  */
-export type SheetOutcome = { readonly kind: "refused"; readonly message: string }
+export type SheetOutcomeAction = { readonly label: string; readonly variant: "retry" | "ghost"; readonly run: () => void; readonly state?: ControlState | undefined };
+export type SheetOutcome = { readonly kind: "refused"; readonly message: string; readonly action?: SheetOutcomeAction }
   | { readonly kind: "result"; readonly t: Translate; readonly language: string; readonly title: string; readonly facts: readonly PropertyRowSpec[] };
+function outcomeAction({ label, variant, run, state }: SheetOutcomeAction) {
+  return variant === "retry" ? <Button variant="retry" state={state} onClick={run}>{label}</Button> : <Button variant="ghost" state={state} onClick={run}>{label}</Button>;
+}
 
 type SheetBase = { t: Translate; outcome?: SheetOutcome | undefined; committedReturn?: boolean; open: boolean; title: string; onClose: () => void; children: ComponentChildren; role?: "dialog" | "alertdialog"; dismissOnOutside?: boolean; describedBy?: string; onKeyDown?: JSX.KeyboardEventHandler<HTMLDialogElement>; keyShortcuts?: string; getReturnFocusTarget: () => HTMLElement | null };
 type FooterClose = CloseControl & { placement: "footer" | "compact-footer" };
@@ -152,7 +157,7 @@ function WorkSheetDialog({ t, outcome, open, title, close, onClose, children, ro
   return <dialog {...dialog} onKeyDown={onKeyDown} aria-keyshortcuts={keyShortcuts} data-picker-sheet={pickerLayout || undefined} data-picker-preview={previewLayout || undefined} class={placement === "compact-footer" ? "work-sheet work-sheet-footer-close" : "work-sheet"} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy ?? bodyId}>
     <div class="work-sheet-head" data-sheet-head=""><h2 id={titleId}>{title}</h2>{iconClose}</div>
     <div ref={body} id={bodyId} class="work-sheet-body" data-sheet-body=""><RetiringAction.Provider value={retireAction}>{children}</RetiringAction.Provider></div>
-    {outcome ? <div class="work-sheet-outcome" data-sheet-outcome={outcome.kind}>{outcome.kind === "refused" ? <Notice tone="bad">{outcome.message}</Notice>
+    {outcome ? <div class="work-sheet-outcome" data-sheet-outcome={outcome.kind}>{outcome.kind === "refused" ? <Notice tone="bad" actions={outcome.action ? outcomeAction(outcome.action) : undefined}>{outcome.message}</Notice>
       : <SheetFacts t={outcome.t} language={outcome.language} title={outcome.title} rows={outcome.facts} />}</div> : null}
     {/* One footer: present while an action is left (Studio 640), mounted so a retiring confirmation can hand off its focus.
       Its note is the main action's reason; a picker's own note keeps the picker geometry. */}
