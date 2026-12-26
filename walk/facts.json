@@ -1,0 +1,54 @@
+{
+ "refused-1280-1-refused": {
+  "rows": [
+   "回答は日本語で、結論から書く",
+   "style.md"
+  ],
+  "switches": [
+   "true",
+   "true"
+  ],
+  "sheet": null,
+  "retry": true,
+  "connection": "connected"
+ },
+ "refused-1280-2-retried": {
+  "rows": [
+   "回答は日本語で、結論から書く",
+   "style.md"
+  ],
+  "switches": [
+   null,
+   null
+  ],
+  "sheet": null,
+  "retry": false,
+  "connection": "connected"
+ },
+ "refused-390-1-refused": {
+  "rows": [
+   "回答は日本語で、結論から書く",
+   "style.md"
+  ],
+  "switches": [
+   "true",
+   "true"
+  ],
+  "sheet": null,
+  "retry": true,
+  "connection": "connected"
+ },
+ "refused-390-2-retried": {
+  "rows": [
+   "回答は日本語で、結論から書く",
+   "style.md"
+  ],
+  "switches": [
+   null,
+   null
+  ],
+  "sheet": null,
+  "retry": false,
+  "connection": "connected"
+ }
+}
