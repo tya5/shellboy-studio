@@ -14,9 +14,9 @@ export function AppLaunch({ model, folderField, returnFocus, onClose = () => mod
   const connectionStatus = useContext(ConnectionStatus);
   const state = model.apps.launch.value;
   if (!state || (!state.spec && !state.error)) return null;
-  const { spec, draft, busy, error, confirmed } = state;
-  // A kept spec is not proven: Open waits in place until the current instance has read it (Studio #679).
-  const proof: Block | undefined = confirmed ? undefined : model.connection.value !== "connected" ? { kind: "connection" } : error ? { kind: "unavailable" } : { kind: "reading" };
+  const { spec, draft, opening: busy, reading, error, confirmed } = state;
+  // A kept spec is not proven: Open waits in place until the current instance has confirmed it (Studio #679).
+  const proof: Block | undefined = confirmed ? undefined : model.connection.value !== "connected" ? { kind: "connection" } : reading ? { kind: "reading" } : { kind: "unavailable" };
   const formId = "app-launch-form";
   const valueOf = (key: string) => Object.hasOwn(draft, key) ? draft[key]! : "";
   const missing = spec?.params.some(param => param.required && !valueOf(param.name));
