@@ -31,7 +31,7 @@ const watch = (cursor: string) => ({ ...watchReady(endpoint, cursor), [enrolledT
 
 async function mounted() {
   const marks = signal<UnreadRecord[]>([]);
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true, lang: "en",
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: call => call.command !== "message.send", lang: "en",
     unreadPreferences: { marks: () => marks.value, update: change => { marks.value = change(marks.peek()); }, visible: () => true } });
   type Pending = { done(value: unknown): void; abort?: AbortSignal };
   const calls: string[] = [];
@@ -163,6 +163,15 @@ it("keeps both sidebar levels, their rows and continuation mounted across Conver
     await s.shown(() => current(localLead()) === "true");
     expect(current(s.row("lead"))).toBeNull();
     expect(localLead()?.querySelector("[data-unread]")).toBeNull();
+    const localText = "Refused in this Studio only";
+    const request = s.f.t.request("message.send", () => true);
+    await act(async () => {
+      const send = s.f.model.send(localText);
+      s.f.t.ownerError((await request).id, "temporary_failure");
+      expect(await send).toBe(false);
+    });
+    const localRow = () => [...s.host.querySelectorAll('.convo [data-send-state="refused"]')].find(row => row.textContent?.includes(localText));
+    expect(localRow()).toBeDefined();
     await act(() => s.row("lead")!.querySelector("a")!.click());
     const pending = await s.next("history");
     const accepted = signalArrival(() => s.owners.session.value?.historyView.value.loaded || undefined);
@@ -172,6 +181,8 @@ it("keeps both sidebar levels, their rows and continuation mounted across Conver
     await s.shown(() => s.host.querySelector(".scroll-frame .scroll")?.textContent?.includes("Accepted answer") === true);
     expect(s.owners.session.value?.historyView.value).toMatchObject({ items: [expect.objectContaining({ excerpt: "Accepted answer" })] });
     expect(s.host.querySelector(".scroll-frame .scroll")?.textContent).toContain("Accepted answer");
+    expect(s.host.querySelector(".convo")?.textContent).not.toContain(localText);
+    expect(s.f.model.ownSends.peek()).toContainEqual(expect.objectContaining({ state: "refused", text: localText }));
     expect(retained()).toEqual(before);
     expect(s.host.querySelector(".convo .dock")).toBeNull();
     const caption = s.host.querySelector(".convo [data-item-partial]");
