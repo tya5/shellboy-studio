@@ -179,7 +179,7 @@ it("keeps both sidebar levels, their rows and continuation mounted across Conver
     expect(current(localLead())).toBeNull();
     expect(current(s.row("lead"))).toBe("true");
     const { db, t } = s.f;
-    db.threads.lead = { ...db.threads.lead!, last_end_message: { node_id: "local-finish", ended_at: "2026-11-07T10:20:00Z" } };
+    db.threads.lead = { ...db.threads.lead!, last_end_message: { node_id: "local-finish" } };
     await act(() => t.push({ t: "changed", thread_ids: ["lead"], list: true, config_changed: false }));
     await s.shown(() => !!localLead()?.querySelector("[data-unread]"));
     expect(current(s.row("lead"))).toBe("true");
