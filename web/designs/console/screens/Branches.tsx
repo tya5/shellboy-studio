@@ -119,13 +119,13 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
       {rewind.kind === "failed" ? <Notice tone="bad">{t("branches.rewindFailed", { message: rewind.error.message })}</Notice> : null}
       {rewindPrompt && <Field label={t("branches.forkRequest")} value={rewindPrompt} onInput={e => b.setRequestDraft("rewind", target, e.currentTarget.value)} />}
       <div class="branch-buttons">
-        <Button variant="warn" {...gate(rewind.kind === "rewinding" ? running(t("activity.actionPending")) : undefined)} onClick={() => void b.confirmRewind()}>{t("branches.rewindConfirm", { lane })}</Button>
+        <Button variant="primary" {...gate(rewind.kind === "rewinding" ? running(t("activity.actionPending")) : undefined)} onClick={() => void b.confirmRewind()}>{t("branches.rewindConfirm", { lane })}</Button>
         <Button variant="ghost" state={rewind.kind === "rewinding" ? running(t("activity.actionPending")) : undefined} onClick={() => b.clearActions()}>{t("branches.cancel")}</Button>
       </div>
     </>;
   }
   return <>
-    {fork.kind !== "forking" && <Field label={t("branches.forkRequest")} value={prompt} onInput={(e) => b.setRequestDraft("fork", target, e.currentTarget.value)} />}
+    <Field label={t("branches.forkRequest")} value={prompt} onInput={(e) => b.setRequestDraft("fork", target, e.currentTarget.value)} />
     <div class="branch-buttons">
       <Button variant="primary" {...gate(fork.kind === "forking" ? running(t("activity.actionPending")) : undefined)} onClick={() => void b.forkAt(target)}><Icon role="branch.mark" size="small" /><span data-icon-label="">{t("branches.forkHere")}</span></Button>
       <Button variant="ghost" {...gate(rewind.kind === "previewing" ? running(t("common.loadingRows")) : undefined)} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
@@ -428,7 +428,7 @@ export function Branches({ model }: { model: AppModel }) {
     </div>
     {graph && lanes.length > 1 ? <div class="branches-bar branches-phone-only">
       <span class="caption branches-bar-text" id={compareInstruction}>{canCompare ? <><LaneName mark={markOf(pickedLanes[0]!)} name={name(pickedLanes[0]!.item)} /> {t("branches.and")} <LaneName mark={markOf(pickedLanes[1]!)} name={name(pickedLanes[1]!.item)} /></> : t("branches.compareCount")}</span>
-      <Button variant="primary" state={canCompare ? undefined : { kind: "unavailable", by: compareInstruction }} onClick={openCompare}>{t("branches.compare")}</Button>
+      <Button variant="ghost" state={canCompare ? undefined : { kind: "unavailable", by: compareInstruction }} onClick={openCompare}>{t("branches.compare")}</Button>
     </div> : null}
   </div>;
 }

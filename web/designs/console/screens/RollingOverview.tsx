@@ -73,7 +73,7 @@ export function RollingOverview({ context }: { context: DesignContext }) {
   return <div class="rolling-overview">
     <div class="head">
       <div class="muted caption">{t("analytics.ownerWide")} <span>{intervalLabel}</span></div>
-      <Button aria-pressed={comparing} onClick={() => context.updatePrefs(() => ({ analyticsCompare: !comparing }))}>{t("analytics.compare24")}</Button>
+      <Button variant="outline" aria-pressed={comparing} onClick={() => context.updatePrefs(() => ({ analyticsCompare: !comparing }))}>{t("analytics.compare24")}</Button>
     </div>
     {comparing && !bothComplete ? <Notice tone="wait" actions={prior.status === "loading" ? <Button variant="ghost" onClick={() => rolling.comparison.walk.stop()}>{t("analytics.stopPrevious")}</Button>
       : prior.canContinue ? <Button variant="ghost" onClick={() => void rolling.comparison.walk.continue()}>{t("analytics.continuePrevious")}</Button>

@@ -6,10 +6,10 @@ import { CorePathPicker, type PathPickerModel } from "./CorePathPicker";
 import { Rich } from "./Rich";
 import { useThreadRows } from "./thread-rows";
 import { appTabKey } from "../../../ui-core/src/apps";
-import { useContext, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { APP_TEMPLATES, formatRoute, type AppModel, type DesignContext, type OpenApp } from "../../../ui-core/src";
 import { AppCard } from "../system/components/AppCard";
-import { ACTION_PENDING, ConnectionStatus, LOST_CONNECTION, blocked, control, pageBlock, running } from "../system/connection-status";
+import { ACTION_PENDING, ConnectionStatus, LOST_CONNECTION, UNAVAILABLE, blocked, control, pageBlock, running } from "../system/connection-status";
 import { AppFrame } from "../system/components/AppFrame";
 import { PhoneSectionOpener, SectionNav, type SectionNavItem } from "../system/components/SectionNav";
 import { AppRequest } from "../system/components/AppRequest";
@@ -77,6 +77,22 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
   const shown = useThreadRows(model.data, list.thread === undefined ? [] : [...new Set(cards.flatMap(card => card.thread ?? []))]);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState("");
+  // Opening the form from a focused opener moves focus into its request field; Cancel leaves with the form, so focus
+  // returns to New app, which is ready again (Studio issue 658).
+  const newApp = useRef<HTMLButtonElement>(null);
+  const requestField = useRef<HTMLTextAreaElement>(null);
+  const focusAfter = useRef<"request" | "opener">();
+  const open = (next: string, opener: EventTarget | null) => {
+    focusAfter.current = document.activeElement === opener ? "request" : undefined;
+    setDraft(next); setCreating(true);
+  };
+  const cancel = () => { focusAfter.current = "opener"; setCreating(false); };
+  useLayoutEffect(() => {
+    const target = focusAfter.current;
+    focusAfter.current = undefined;
+    if (target === "request") requestField.current?.focus();
+    else if (target === "opener" && (document.activeElement === document.body || document.activeElement === null)) newApp.current?.focus();
+  }, [creating, draft]);
   // A Thread without a known title is named by its id, which is machine text.
   const boundNote = (thread: string) => {
     const title = shown.get(thread)?.summary.title;
@@ -94,13 +110,13 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
     <div class="apps-list">
       <div class={phoneOpener ? "head secnav-toolbar" : "head"}>
         {phoneOpener}<h2>{t("view.apps")}</h2>
-        <div class="app-list-actions">{retry && !failed ? <IconButton glyph="action.retry" label={t("common.refresh")} {...retryControl} onClick={retry} /> : null}<Button variant="primary" aria-pressed={creating} onClick={() => { setDraft(""); setCreating(!creating); }}>{t("apps.new")}</Button></div>
+        <div class="app-list-actions">{retry && !failed ? <IconButton glyph="action.refresh" label={t("common.refresh")} {...retryControl} onClick={retry} /> : null}<Button variant="primary" buttonRef={newApp} state={creating ? UNAVAILABLE : undefined} onClick={event => open("", event.currentTarget)}>{t("apps.new")}</Button></div>
       </div>
-      {creating ? <AppRequest key={draft} title={t("apps.createTitle")} requestLabel={t("apps.request")} cwdLabel={t("apps.cwd")} reviewLabel={t("apps.preview")} previewLabel={t("apps.previewLabel")} sendLabel={t("apps.createSend")} prompt={t("apps.prompt")} control={control(blocked(submission === "sending" ? ACTION_PENDING : model.connection.value !== "connected" ? LOST_CONNECTION : submission === "unconfirmed" ? "activity.actionUnconfirmed" : undefined, t), connectionStatus)} requestReason={t("apps.enterRequest")} folderReason={t("apps.chooseFolder")} formatAccepted={thread => t("apps.createAccepted", { thread })} folderField={(cwd, onChange) => <AppFolderField model={model} cwd={cwd} onChange={onChange} />} defaultCwd={model.selectedRow.value?.summary.cwd ?? ""} templates={templates} templatesLabel={t("apps.templates")} initialDraft={draft} onSend={(text, cwd) => model.createAppRequest(text, cwd)} /> : null}
+      {creating ? <AppRequest key={draft} cancelLabel={t("apps.cancelRequest")} onCancel={cancel} requestRef={requestField} title={t("apps.createTitle")} requestLabel={t("apps.request")} cwdLabel={t("apps.cwd")} reviewLabel={t("apps.preview")} previewLabel={t("apps.previewLabel")} sendLabel={t("apps.createSend")} prompt={t("apps.prompt")} control={control(blocked(submission === "sending" ? ACTION_PENDING : model.connection.value !== "connected" ? LOST_CONNECTION : submission === "unconfirmed" ? "activity.actionUnconfirmed" : undefined, t), connectionStatus)} requestReason={t("apps.enterRequest")} folderReason={t("apps.chooseFolder")} formatAccepted={thread => t("apps.createAccepted", { thread })} folderField={(cwd, onChange) => <AppFolderField model={model} cwd={cwd} onChange={onChange} />} defaultCwd={model.selectedRow.value?.summary.cwd ?? ""} templates={templates} templatesLabel={t("apps.templates")} initialDraft={draft} onSend={(text, cwd) => model.createAppRequest(text, cwd)} /> : null}
       {failed ? <Notice tone="bad" actions={retry ? <Button variant="retry" {...retryControl} onClick={retry}>{t("action.retry")}</Button> : undefined}>
         {t(listState === "stale" ? "section.namedStale" : "section.namedFailure", { subject: t("view.apps") })}</Notice> : null}
       {list.loading && !list.loaded && !list.error ? <LoadingRows label={t("common.loading")} /> : null}
-      {panelPageState(list, false) === "empty" ? <><EmptyState role="empty.apps" title={t("apps.empty")} body={t("apps.emptyBody")} /><div>{t("apps.templates")}<div class="app-templates">{templates.map((item) => <Button key={item.id} variant="ghost" onClick={() => { setDraft(item.draft); setCreating(true); }}>{item.title}</Button>)}</div></div></> : null}
+      {!creating && panelPageState(list, false) === "empty" ? <><EmptyState role="empty.apps" title={t("apps.empty")} body={t("apps.emptyBody")} /><div>{t("apps.templates")}<div class="app-templates">{templates.map((item) => <Button key={item.id} variant="ghost" onClick={event => open(item.draft, event.currentTarget)}>{item.title}</Button>)}</div></div></> : null}
       {cards.length > 0 ? (
         <div class="grid">
           {cards.map((a) => (

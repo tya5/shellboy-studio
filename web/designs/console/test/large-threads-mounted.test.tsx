@@ -44,7 +44,7 @@ function fixture(host: HTMLElement, options: { commands?: Partial<LargeThreadsVi
   return { update, exportState, paint, archivedRow, rowAction, focusReturn };
 }
 
-it.each(["return", "disappears", "elsewhere"] as const)("hands focus back appropriately when the initiating control %s", disposition => {
+it.each(["return", "is unavailable", "elsewhere"] as const)("hands focus back appropriately when the initiating control %s", disposition => {
   const host = document.body.appendChild(document.createElement("div"));
   const view = fixture(host);
   try {
@@ -61,11 +61,11 @@ it.each(["return", "disappears", "elsewhere"] as const)("hands focus back approp
     act(() => view.update({ pending: { threadId: "two", name: "Duplicate", stopping: true } }));
     view.paint();
     expect(document.activeElement).toBe(host.querySelector('[role="status"][tabindex="-1"]'));
-    if (disposition === "disappears") act(() => view.update({ rows: new Map([["one", one]]), selected: new Set() }));
+    if (disposition === "is unavailable") act(() => view.update({ rows: new Map([["one", one]]), selected: new Set() }));
     if (disposition === "elsewhere") button(host, "largeThreads.backStorage").focus();
     act(() => view.update({ pending: undefined }));
     view.paint();
-    expect(document.activeElement).toBe(button(host, disposition === "return" ? "largeThreads.selected" : disposition === "disappears" ? "largeThreads.all" : "largeThreads.backStorage"));
+    expect(document.activeElement).toBe(button(host, disposition === "return" ? "largeThreads.selected" : disposition === "is unavailable" ? "largeThreads.all" : "largeThreads.backStorage"));
   } finally { act(() => render(null, host)); host.remove(); }
 });
 

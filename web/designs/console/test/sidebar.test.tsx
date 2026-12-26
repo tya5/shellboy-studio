@@ -1704,7 +1704,7 @@ it("renders first-load offline and hands continuation focus back to the parent o
   const parent = summary("parent", { has_children: true, archived_at });
   const child = summary("accepted", { parent_thread_id: "parent", archived_at });
   const scope = { listedRow: (_source: string, id: string) => [parent, child].find(row => row.thread_id === id) };
-  const labels = { more: "More", retry: "Retry", loading: "Loading", loaded: "Child Threads loaded", failure: "Child read failed", moreFailure: "Could not load more", offline: "Core disconnected" };
+  const labels = { more: "More", loading: "Loading", loaded: "Child Threads loaded", failure: "Child read failed", moreFailure: "Could not load more", offline: "Core disconnected" };
   let accept!: (ids?: readonly string[]) => void;
   const requestPage = vi.fn((_query: SidebarOccurrence["query"]) => new Promise<readonly string[] | undefined>(resolve => { accept = resolve; }));
   const occurrence = JSON.stringify(["archive", "parent"]);
@@ -1717,7 +1717,7 @@ it("renders first-load offline and hands continuation focus back to the parent o
     const tree = sidebarTree({ pages: new Map([[key, page]]), totals: count === undefined ? undefined : new Map([[key, {count, exact: true}]]), awaiting: [], ancestry: [], pinSet: true, listed: [], archived: [parent], pins: [], pinIds: [],
       flat: false, visible: true, closed: [], open: [occurrence], allMore: false, archiveMore: false });
     const node = tree.groups.find(band => band.key === "archive")!.roots[0]!;
-    render(<SidebarOccurrenceNode present={row => projectThread(row)} scope={scope} requestPage={requestPage} node={node} labels={labels}
+    render(<SidebarOccurrenceNode present={row => projectThread(row)} scope={scope} requestPage={requestPage} node={node} labels={labels} t={translator("en")}
       renderRow={(item, _, group) => <div role="treeitem" data-id={item.member.thread_id} tabIndex={-1}>
         <span id={sidebarLinkId(item.occurrence)} />{group}
       </div>} />, host);
@@ -2056,10 +2056,10 @@ it("re-renders only the row node whose own row changed (Studio issue 593)", () =
   const { groups } = sidebarTree({ pages: new Map(), awaiting: [], ancestry: [], pins: [], pinIds: [], pinSet: true, listed: [first, second], archived: [],
     flat: false, visible: true, closed: [], open: [], allMore: false, archiveMore: false });
   const renders: string[] = [];
-  const labels = { loading: "Loading", retry: "Retry", more: "More", failure: "Failed", moreFailure: "Could not load more", offline: "Offline" };
+  const labels = { loading: "Loading", more: "More", failure: "Failed", moreFailure: "Could not load more", offline: "Offline" };
   try {
     act(() => render(<>{groups.find(group => group.key === "all")!.roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={projectThread} scope={scope}
-      requestPage={() => Promise.resolve(undefined)} node={node} labels={labels}
+      requestPage={() => Promise.resolve(undefined)} node={node} labels={labels} t={translator("en")}
       renderRow={(item, presentation) => { renders.push(item.member.thread_id); return <div data-id={item.member.thread_id}>{presentation.summary.title}</div>; }} />)}</>, host));
     expect(renders).toEqual(["first", "second"]);
     // A commit republishes every projected row; only the one whose content differs renders again.

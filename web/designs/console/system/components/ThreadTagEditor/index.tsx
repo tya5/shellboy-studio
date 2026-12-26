@@ -38,8 +38,8 @@ export function ThreadTagEditor({ model, actions: org, threadId, opener, fallbac
       <Button variant="ghost" state={applying ? running(t("activity.actionPending")) : undefined} onClick={() => add(text)}>{t("org.tag.addButton")}</Button>
     </div>
     {problem ? <Notice tone="bad">{t(`org.tag.invalid.${problem}`)}</Notice> : null}
-    {draft.add.length ? <ButtonGroup label={t("org.tag.toAdd")}>{draft.add.map(tag => <Button key={tag} state={applying ? running(t("activity.actionPending")) : undefined} aria-pressed onClick={() => org.unaddTag(tag, draft.id)}>{tag}</Button>)}</ButtonGroup> : null}
-    {present.length ? <ButtonGroup label={t("org.tag.toRemove")}>{present.map(tag => <Button key={tag} state={applying ? running(t("activity.actionPending")) : undefined} aria-pressed={draft.remove.has(tag)} onClick={() => org.toggleRemoveTag(tag, draft.id)}>{tag}</Button>)}</ButtonGroup> : <div class="muted caption">{t("org.tag.noneToRemove")}</div>}
+    {draft.add.length ? <ButtonGroup label={t("org.tag.toAdd")}>{draft.add.map(tag => <Button variant="outline" key={tag} state={applying ? running(t("activity.actionPending")) : undefined} aria-pressed onClick={() => org.unaddTag(tag, draft.id)}>{tag}</Button>)}</ButtonGroup> : null}
+    {present.length ? <ButtonGroup label={t("org.tag.toRemove")}>{present.map(tag => <Button variant="outline" key={tag} state={applying ? running(t("activity.actionPending")) : undefined} aria-pressed={draft.remove.has(tag)} onClick={() => org.toggleRemoveTag(tag, draft.id)}>{tag}</Button>)}</ButtonGroup> : <div class="muted caption">{t("org.tag.noneToRemove")}</div>}
     <div class="band"><Button variant="primary" state={applying ? running(t("activity.actionPending")) : undefined} reasonSlot reason={!draft.add.length && !draft.remove.size ? t("org.noTagChanges") : undefined} onClick={() => {
       const claim = model.bandFeedback.peek().claim();
       void org.applyTags(draft.id, error => claim.settle(model.t.peek()(error.kind === "owner" && error.code === "input_limit" ? "org.tag.limit" : "org.tag.failed", { message: error.message })));

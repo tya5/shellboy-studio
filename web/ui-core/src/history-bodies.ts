@@ -6,6 +6,9 @@ export interface BodyState {
   loading: boolean;
   error: string | undefined;
   continuation?: string;
+  /** The person asked for this full message and its read runs (Studio issue 658). A background read alone never sets
+   * it: Show the full message stays pressable then, and a press joins that read. */
+  asked?: true;
 }
 
 export interface BodyLocation { nodeId: string; ordinal: number | undefined }

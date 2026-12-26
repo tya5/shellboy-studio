@@ -42,7 +42,7 @@ it("keeps focus and describes a blocked text action without activating it", () =
   const activate = vi.fn();
   const button = () => host.querySelector<HTMLButtonElement>("button")!;
   const draw = (reason?: string) => act(() => render(
-    <Button reasonSlot reason={reason} onClick={activate}>Refresh</Button>, host,
+    <Button variant="outline" reasonSlot reason={reason} onClick={activate}>Refresh</Button>, host,
   ));
   try {
     draw();
@@ -64,7 +64,7 @@ it("keeps focus and describes a blocked text action without activating it", () =
 it("does not turn a raw icon action's accessible name into an enabled hint", () => {
   const host = document.body.appendChild(document.createElement("div"));
   const draw = (reason?: string) => act(() => render(
-    <Button icon tooltipSlot label="Stop" reason={reason}><svg aria-hidden="true" /></Button>, host,
+    <Button variant="ghost" icon tooltipSlot label="Stop" reason={reason}><svg aria-hidden="true" /></Button>, host,
   ));
   try {
     draw();
@@ -80,7 +80,7 @@ it("does not turn a raw icon action's accessible name into an enabled hint", () 
 it("keeps focus and declines activation while held by a background read, then can be pressed", () => {
   const host = document.body.appendChild(document.createElement("div"));
   const activate = vi.fn();
-  const draw = (state?: ControlState) => act(() => render(<Button state={state} onClick={activate}>Answer</Button>, host));
+  const draw = (state?: ControlState) => act(() => render(<Button variant="outline" state={state} onClick={activate}>Answer</Button>, host));
   try {
     draw();
     const button = host.querySelector("button")!;
@@ -99,7 +99,7 @@ it("keeps focus and declines activation while held by a background read, then ca
 
 it("names a status shown elsewhere, and is natively disabled with nothing to say", () => {
   const host = document.body.appendChild(document.createElement("div"));
-  const draw = (state: ControlState) => act(() => render(<><span id="connection">Disconnected</span><Button state={state}>Send</Button></>, host));
+  const draw = (state: ControlState) => act(() => render(<><span id="connection">Disconnected</span><Button variant="outline" state={state}>Send</Button></>, host));
   try {
     draw({ kind: "unavailable", by: "connection" });
     const button = host.querySelector("button")!;

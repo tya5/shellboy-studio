@@ -38,14 +38,14 @@ function peakSummary(t: Translate, buckets: number, values: (number | undefined)
   return t(hourly ? lowerBound && known.length ? "chart.hour.peakLowerBound" : "chart.hour.peak" : lowerBound && known.length ? "chart.ariaPeakLowerBound" : "chart.ariaPeak", { days: buckets, value });
 }
 
-function WalkNotice({ t, state, onStop, onContinue, onRetry, retryLabel }: { t: Translate; state: WalkState; onStop: () => void; onContinue: () => void; onRetry: () => void; retryLabel?: string }) {
+function WalkNotice({ t, state, onStop, onContinue, onRetry }: { t: Translate; state: WalkState; onStop: () => void; onContinue: () => void; onRetry: () => void }) {
   const c = state.coverage;
   if (state.status === "loading")
     return <Notice actions={<Button variant="ghost" onClick={onStop}>{t("analytics.stop")}</Button>}>{t("analytics.walking", { n: c.windows + 1 })}</Notice>;
   if (state.status === "stopped")
     return <Notice tone="wait" actions={state.canContinue ? <Button variant="ghost" onClick={onContinue}>{t("analytics.continue")}</Button> : undefined}>{t("analytics.stopped", { n: c.windows })}</Notice>;
   if (state.status === "failed")
-    return <Notice tone="bad" actions={state.canContinue ? <Button variant="ghost" onClick={onContinue}>{t("analytics.continue")}</Button> : <Button variant="retry" onClick={onRetry}>{retryLabel ?? t("common.refresh")}</Button>}>{t("analytics.failed", { message: state.error?.message ?? "" })}</Notice>;
+    return <Notice tone="bad" actions={state.canContinue ? <Button variant="ghost" onClick={onContinue}>{t("analytics.continue")}</Button> : <Button variant="retry" onClick={onRetry}>{t("analytics.retry")}</Button>}>{t("analytics.failed", { message: state.error?.message ?? "" })}</Notice>;
   return null;
 }
 
@@ -236,7 +236,7 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
     {details ? <ThreadUsageDetails model={model} weights={weights} /> : <>
       <p class="muted caption">{t("ranking.note")}</p>
       <ButtonGroup label={t("ranking.metric")}>{RANK_METRICS.map((item, index) =>
-        <Button key={item.label} aria-pressed={choice === index} onClick={() => choose(index)}>{t(item.label)}</Button>)}</ButtonGroup>
+        <Button variant="outline" key={item.label} aria-pressed={choice === index} onClick={() => choose(index)}>{t(item.label)}</Button>)}</ButtonGroup>
       <WalkNotice t={t} state={walk} onStop={() => i.byThread.stop()} onContinue={() => void i.byThread.continue()} onRetry={() => void i.byThread.start()} />
       <Coverage language={language} t={t} walk={walk} source="usage.get group_by=thread" />
       {complete && rows.length > 0 && (detail ? <>
@@ -344,10 +344,10 @@ function PeriodHead({ model, section }: { model: AppModel; section: PeriodSectio
         <ButtonGroup label={t("analytics.period")}>
           {PERIODS.map((p) => (
             <Fragment key={p}>
-              <Button aria-pressed={!rolling && i.period.value.days === p} onClick={() => i.setPeriod(p)}>
+              <Button variant="outline" aria-pressed={!rolling && i.period.value.days === p} onClick={() => i.setPeriod(p)}>
                 {p === 1 ? t("analytics.today") : t("analytics.days", { n: p })}
               </Button>
-              {p === 1 ? <Button aria-pressed={rolling} onClick={() => i.setRollingPeriod()}>{t("analytics.hours24")}</Button> : null}
+              {p === 1 ? <Button variant="outline" aria-pressed={rolling} onClick={() => i.setRollingPeriod()}>{t("analytics.hours24")}</Button> : null}
             </Fragment>
           ))}
         </ButtonGroup>
@@ -432,7 +432,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
   return (
     <>
       <PeriodHead model={model} section={section} />
-      <WalkNotice t={t} state={walk} onStop={() => i.daily.stop()} onContinue={() => void i.daily.continue()} onRetry={() => i.daily.start()} retryLabel={t("analytics.retry")} />
+      <WalkNotice t={t} state={walk} onStop={() => i.daily.stop()} onContinue={() => void i.daily.continue()} onRetry={() => i.daily.start()} />
       <Coverage language={model.lang.value} t={t} walk={walk} source={<>usage.get group_by={bucket}{section === "overview" ? `, ${t("chart.effectiveLocal")}` : section === "compaction" ? "; compact.list" : ""}</>} />
       {complete && !hasSomething ? <Notice>{t("analytics.empty")}</Notice> : null}
 

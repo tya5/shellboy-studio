@@ -87,6 +87,13 @@ describe("design-system source boundaries", () => {
     expect(composition.flatMap(([path, source]) => imports(source).filter(entry => forbidden.test(entry)).map(entry => `${path}: ${entry}`))).toEqual([]);
   });
 
+  it("writes byte sizes only through the shared size", () => {
+    // No byte arithmetic in the design outside StableValue's ByteSizeValue (Studio issue 658).
+    const violations = Object.entries(productionSources).filter(([path, source]) =>
+      !path.startsWith("./") && !path.startsWith("../system/components/StableValue/") && /\b1024\b/.test(source)).map(([path]) => path);
+    expect(violations).toEqual([]);
+  });
+
   it("system source outside tokens has no raw colors", () => {
     const violations = Object.entries(systemSources).filter(([path, source]) => {
       const rel = path.replace("../system/", "").split("/");

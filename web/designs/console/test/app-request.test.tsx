@@ -10,7 +10,7 @@ function mount(defaultCwd = "/work") {
   const host = document.body.appendChild(document.createElement("div"));
   let settle!: (result: AppRequestSettlement) => void;
   const send = vi.fn(() => new Promise<AppRequestSettlement>(done => { settle = done; }));
-  const show = () => act(() => render(<AppRequest title="Create" requestLabel="Request" cwdLabel="Folder" reviewLabel="Review"
+  const show = () => act(() => render(<AppRequest cancelLabel="Cancel" onCancel={() => undefined} title="Create" requestLabel="Request" cwdLabel="Folder" reviewLabel="Review"
     previewLabel="Preview" sendLabel="Send" prompt="Instructions" control={{ state: READY }}
     requestReason="Enter request" folderReason="Choose folder"
     formatAccepted={thread => `Accepted in ${thread}`} folderField={(cwd, change) => <input aria-label="Folder" value={cwd} onInput={event => change(event.currentTarget.value)} />} defaultCwd={defaultCwd}

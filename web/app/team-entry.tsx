@@ -18,16 +18,18 @@ const copy = ja ? ({
   signed_out: ['チームのサインインページでサインイン', 'チームのサインインページでサインインしてから、このページに戻ってください。'],
   not_ready: ['Core の準備ができていません', 'サインイン済みです。Core の設定をチーム管理者に依頼してください。'],
   unreachable: ['Core に接続できません', 'サインインは維持されています。再接続しても解決しない場合は、チーム管理者にお問い合わせください。'],
-  gateway: 'チームのサインインページを開く', retry: '再接続', account: 'サインイン中:',
+  gateway: 'チームのサインインページを開く', 'teamEntry.retryConnection': '再接続', account: 'サインイン中:',
   gatewayAccount: (name: string) => `チームのアカウントでサインイン中: ${name}`, manageGateway: 'チームのセッションを管理',
 } as const) : ({
   oidc: ['Sign in to Studio', 'Use your team account to sign in.'], signIn: 'Sign in', signOut: 'Sign out', retrySignOut: 'Retry sign-out', signingOut: 'Waiting for sign-out to finish.',
   signed_out: ['Sign in with your team account', 'Sign in on your team’s sign-in page, then return to Studio.'],
   not_ready: ['Your Core is not ready', 'You are signed in, but your Core is not set up yet. Ask your team admin to finish setting it up.'],
   unreachable: ['Your Core is unreachable', 'You are still signed in. Retry the connection. If it still fails, contact your team admin.'],
-  gateway: 'Open team sign-in page', retry: 'Retry connection', account: 'Signed in as',
+  gateway: 'Open team sign-in page', 'teamEntry.retryConnection': 'Retry connection', account: 'Signed in as',
   gatewayAccount: (name: string) => `Signed in as ${name} with your team account`, manageGateway: 'Manage team session',
 } as const);
+// This page keeps its own copy; its one Retry draws a fixed Retry key through it (Button, Studio issue 658).
+const t = (key: 'teamEntry.retryConnection') => copy[key];
 const state = entryState === 'not_ready' || entryState === 'unreachable' ? entryState : 'signed_out';
 const [heading, description] = oidc && state === 'signed_out' ? copy.oidc : copy[state];
 document.documentElement.lang = ja ? 'ja' : 'en';
@@ -38,8 +40,8 @@ render(<main class="team-entry">
     <PageHeader title={heading} description={identity ? !oidc && state === 'unreachable' ? copy.gatewayAccount(identity) : `${copy.account} ${identity}` : undefined} />
     <p>{description}</p>
     {(state === 'unreachable' || (state === 'not_ready' && gateway)) && <div class="team-entry-actions">
-      {state === 'unreachable' && <Button variant="primary" onClick={() => location.reload()}>{copy.retry}</Button>}
-      {oidc ? <SignOut onSignOut={() => signOut(new SessionCopy(() => sessionStorage))} label={copy.signOut} retry={copy.retrySignOut} pendingReason={copy.signingOut} /> : gateway && <a class="nav-link" href={gateway}>{copy.manageGateway}</a>}
+      {state === 'unreachable' && <Button variant="retry" onClick={() => location.reload()}>{t('teamEntry.retryConnection')}</Button>}
+      {oidc ? <SignOut onSignOut={() => signOut(new SessionCopy(() => sessionStorage))} label={copy.signOut} t={() => copy.retrySignOut} pendingReason={copy.signingOut} /> : gateway && <a class="nav-link" href={gateway}>{copy.manageGateway}</a>}
     </div>}
     {state === 'signed_out' && gateway && <div><Button variant="primary" href={gateway}>{oidc ? copy.signIn : copy.gateway}</Button></div>}
   </div>

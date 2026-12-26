@@ -1,7 +1,7 @@
 import { CompactCountBadge, CountBadge, type CountFact } from "../StableValue";
 import { fullCount } from "../StableValue/spelling";
 import { useShellExtent } from "../../shell-extent";
-import { isImeKeydown, translator, type Lang } from "../../../../../ui-core/src";
+import { isImeKeydown, translator, type Lang, type Translate } from "../../../../../ui-core/src";
 import type { StatusKey } from "../../../../../ui-core/src";
 import { StatusMark } from "../StatusMark";
 import { ChildrenChip, type ChildrenChipProps } from "../ChildrenChip";
@@ -14,10 +14,11 @@ import type { MenuEntry } from "../Menu";
 
 const visualDepth = (depth: number) => ({ "--thread-visual-depth": Math.min(depth, 3) });
 
-type ContinuationProps = Omit<Extract<ComponentProps<typeof Button>, { href?: never }>, "class" | "role" | "variant">;
-/** A child list's continuation: Show more in the list-action form, Retry after a failed read in the retry form (Studio issue 624). */
-export function ThreadItemContinuation({ retry, ...props }: ContinuationProps & { retry: boolean }) {
-  return <ContinuationButton {...props} retry={retry} role="treeitem" class="thread-tree-continuation" />;
+type ContinuationProps = Omit<Extract<ComponentProps<typeof Button>, { href?: never }>, "class" | "role" | "variant" | "panelLink">;
+/** A child list's continuation: Show more in the list-action form, Retry after a failed read in the retry form (Studio issue 624).
+ * The caller's words label Show more; the Retry draws its own fixed Retry key (Studio issue 658). */
+export function ThreadItemContinuation({ retry, t, children, ...props }: ContinuationProps & { retry: boolean; t: Translate }) {
+  return <ContinuationButton {...props} retry={retry} t={t} role="treeitem" class="thread-tree-continuation">{children}</ContinuationButton>;
 }
 
 /** An expanded group's status line (its child read failed, or waits for the connection): its words start where the
