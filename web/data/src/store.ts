@@ -5,13 +5,13 @@ import { pendingHoldEnvelope, type PendingHoldCut } from "./pending-hold";
 import { activePosition, applyActivePage, chainStep, type ActivePage } from "./active-cut";
 import { decodeHistoryEnds, decodeHistoryOffers, HISTORY_IMAGE_CAPABILITY, type HistoryOffer } from "./history-image";
 import { summaryImages, SUMMARY_IMAGE_CAPABILITY, type SummaryEnvelope } from "./summary-image";
-import { ReadLifecycle, indexAction, readActivity, type Lifecycle as ReadState, type Accepted, type ReadResult } from "./read-lifecycle";
+import { ReadLifecycle, followTransport, indexAction, initialLifecycle, readActivity, type Lifecycle as ReadState, type Accepted, type ReadResult, type Request } from "./read-lifecycle";
 import { PageRun } from "./page-run";
 import { ThreadPanelReads } from "./thread-panel-reads";
 import { ArtifactFiles } from "./artifacts";
 import { ThreadExporter, type PageFileEffects } from "./thread-export";
 import { OwnerBinding, type BoundThread, type OwnerAvailability, type OwnerContext, type ThreadContext } from "./owner-context";
-import { EMPTY_WORK_BODIES, beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, projectCoreWork, retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type CoreWorkState, type WorkReceipt, type WorkScope } from "./store-work";
+import { EMPTY_WORK_BODIES, beginThreadWork, initThreadWork, markThreadWork, projectCoreWork, retireLabels, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type WorkReceipt, type WorkScope } from "./store-work";
 export { coreWorkKey } from "./store-work";
 import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, commitSavedSettings, currentDetail, definitionsNeeded, initObservation, qualifyObservedSettings, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope, type ObservationState, type SavedThreadSettings } from "./store-thread-observation";
 import { INDEX_RETENTION_REFUSAL, applyCommittedRows as commitRows, listAdmits, listedMember, sameMembers, type ListedMember, rowDecidesMembership, sameRow, type CutExact, admitsChildTotals, settleChildTotals, admitsRow, admitsDisplayRow, exactFacts, nextListPage, observeCut, projectRows, rowShape, qualifiedRows, qualifiesBoundary, newerPlacement, removeOccurrence, settleDisplayedObservation, sortsBefore, sameListFilter, settleCut, startList, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type RowFence, type RowProof, type PagedState, type PendingMember, type ThreadListState, type IndexValue, type IndexPage, type PlacementReceipt } from "./store-index";
@@ -28,7 +28,7 @@ import { Handoff, type HandoffRecord } from "./handoff";
 // The view-model: signals holding saved facts re-read through the proxy, never invented.
 // Saved row images require explicit owner and read qualification.
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
-import type { OpError, Outcome } from "./errors";
+import { lostConnection, type OpError, type Outcome } from "./errors";
 import { Link, type BridgeActions, type ConnectionState, type LinkEvent } from "./link";
 import { microtaskSchedule, type Preview, type PreviewDiscardReason, type Schedule } from "./live";
 import { Cancel, ownerReadKey, Operations, type ListQuery } from "./operations";
@@ -391,103 +391,87 @@ export class ShellboyData {
   readonly pathBrowse = computed(() => this.session.value.pathBrowse);
   readonly coreManagement = computed(() => this.session.value.coreManagement);
   readonly bundledServicesVersion = computed(() => this.session.value.bundledServicesVersion);
-  private readonly coreWorkState = signal<CoreWorkState>({ refs: 0 });
-  private coreWorkCancel?: Cancel;
-  private readonly coreWorkCache: RetainedMap<string, CoreWorkCut>;
-  private lastCoreWorkOwner?: string | null;
-  readonly coreWork = computed(() => {
-    const state = this.coreWorkState.value;
-    return projectCoreWork(state, state.scope ? this.coreWorkCache.get(state.scope.instance) : undefined);
-  });
+  private readonly coreWorkLife = signal<ReadState<CoreWorkCut>>(initialLifecycle());
+  private readonly coreWorkReader = new ReadLifecycle<CoreWorkCut>(life => { this.coreWorkLife.value = life; });
+  private coreWorkRefs = 0;
+  readonly coreWork = computed(() => projectCoreWork(this.coreWorkLife.value));
 
-  private stopCoreWorkWatch?: () => void;
+  /**
+   * Core settings' demand for the work list (Studio issue 674). A released page's cut is no proof any more: it is shown
+   * again at once on the next open and read again. The reader follows the owner from the first demand on.
+   */
   watchCoreStatus(): Handle {
-    const opened = coreDemand(this.coreWorkState.peek(), true);
-    this.coreWorkState.value = opened.state;
-    if (opened.start) {
-      const instance = computed(() => {
-        const owner = this.owner.value;
-        return this.coreManagement.value && owner.state === "connected" ? owner.info.instance_id : undefined;
-      });
-      this.stopCoreWorkWatch = effect(() => {
-        const id = instance.value;
-        untracked(() => {
-          this.retireCoreWork();
-          if (id) {
-            this.coreWorkCancel = new Cancel();
-            this.coreWorkCache.select(new Set([id]));
-            this.coreWorkState.value = selectCoreScope(this.coreWorkState.peek(), id);
-            this.refreshCoreWork();
-          }
-          this.scheduleWatch();
-        });
-      });
+    if (this.coreWorkRefs++ === 0) {
+      const request = this.coreWorkRequest();
+      if (this.coreWorkLife.peek().mode.attachment === "cooled") this.coreWorkReader.dispatch({ type: "warm", request });
+      else {
+        this.coreWorkReader.dispatch({ type: "demand", newScope: true, available: this.canRead() && this.coreManagement.peek(), request });
+        this.observePageTransport(event => this.followCoreWork(event));
+      }
+      this.scheduleWatch();
     }
     let closed = false;
     return { close: () => {
       if (closed) return;
       closed = true;
-      const released = coreDemand(this.coreWorkState.peek(), false);
-      this.coreWorkState.value = released.state;
-      if (released.stop) {
-        this.stopCoreWorkWatch?.();
-        this.stopCoreWorkWatch = undefined;
-        this.retireCoreWork();
-        this.scheduleWatch();
-      }
+      if (--this.coreWorkRefs) return;
+      batch(() => {
+        this.coreWorkReader.dispatch({ type: "cancel", unconfirm: true });
+        this.coreWorkReader.dispatch({ type: "cool" });
+      });
+      this.scheduleWatch();
     } };
   }
 
-  private refreshCoreWork(): void {
-    if (this.coreWorkState.peek().scope) void this.refresher.requestFresh("core-work");
-  }
-
-  private retireCoreWork(): void {
-    this.coreWorkCancel?.cancel();
-    this.coreWorkCancel = undefined;
+  /**
+   * A return of the same instance is no proof either: a frame may be missed while the connection was away, so the kept cut
+   * waits for the new generation's own walk. Without core management nothing is read.
+   */
+  private followCoreWork(event: PageTransport): void {
+    const managed = this.coreManagement.peek();
+    const unavailable = { type: "cancel", unavailable: true, unconfirm: true } as const;
     batch(() => {
-      this.coreWorkState.value = selectCoreScope(this.coreWorkState.peek());
-      this.coreWorkCache.select(new Set());
+      if (event === "returned") this.coreWorkReader.dispatch(unavailable);
+      if (managed || event === "owner-moved") this.coreWorkReader.dispatch(followTransport(event, this.coreWorkRequest(), { keep: true, unconfirmOnLoss: true }));
+      if (!managed) this.coreWorkReader.dispatch(unavailable);
     });
   }
 
-  private async readCoreWork(onSent: () => void): Promise<void> {
-    const scope = this.coreWorkState.peek().scope;
-    const cancel = this.coreWorkCancel;
+  private coreWorkRequest(): Request<CoreWorkCut> {
+    return { intent: "hint", execute: cancel => this.walkCoreWork(cancel) };
+  }
+
+  private refreshCoreWork(): void {
+    this.coreWorkReader.dispatch({ type: "demand", request: this.coreWorkRequest() });
+  }
+
+  /** At most four pages of one instance's list, accepted whole; a longer list is accepted as incomplete. */
+  private async walkCoreWork(cancel: Cancel): Promise<ReadResult<CoreWorkCut>> {
     const owner = this.owner.peek();
-    if (!scope || !cancel || owner.state !== "connected" || owner.info.instance_id !== scope.instance || !this.canRead()) return;
-    const lease = new ReadLease();
-    const detach = cancel.add(() => lease.close());
-    const walk = Symbol("Owner work snapshot");
+    const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
+    if (!instance || !this.coreManagement.peek()) return { kind: "cancelled" };
+    let bytes = 128 + retainedStringBytes(instance), accepted = false;
+    const charge = ReadCharge.pinned(this.retainedBudget, bytes);
+    const off = cancel.add(() => charge.close());
     const pages: Page<WorkItem>[] = [];
-    let bytes = 128;
     const cursors = new Set<string>();
     let cursor: string | undefined;
     try {
-      onSent();
-      for (let index = 0; index < 4; index++) {
-        const out = await this.operations.coreStatus(scope.instance, cursor, { cancel });
-        const next = corePage(this.coreWorkState.peek(), scope, !cancel.cancelled && this.canRead(), cursors, index, out);
-        if (next.kind === "obsolete") return;
-        if (next.kind === "refused") {
-          this.coreWorkState.value = { ...this.coreWorkState.peek(), error: next.error };
-          return;
-        }
-        const { ref, release } = this.reads.store(walk, String(index), next.page, 0);
-        lease.hold(ref, () => release);
-        const page = ref.peek();
-        if (!page) return;
-        pages.push(page);
-        bytes += retainedStringBytes(JSON.stringify(page));
-        cursor = next.next;
-        if (cursor === undefined) break;
-        cursors.add(cursor);
-      }
-      const accepted = this.coreWorkCache.set(scope.instance, { pages }, bytes + retainedStringBytes(scope.instance));
-      this.coreWorkState.value = { ...this.coreWorkState.peek(), error: accepted ? undefined : "Could not retain the work snapshot from Core" };
+      do {
+        if (cursor !== undefined) cursors.add(cursor);
+        const out = await this.operations.coreStatus(instance, cursor, { cancel });
+        if (cancel.cancelled) return { kind: "cancelled" };
+        // A read the connection ended is no result: the transport's next event asks again.
+        if (!out.ok) return out.error.kind === "cancelled" || lostConnection(out.error) ? { kind: "cancelled" } : { kind: "failed", error: out.error };
+        pages.push(out.value);
+        charge.resize(bytes += retainedStringBytes(JSON.stringify(out.value)));
+        cursor = out.value.next_cursor;
+      } while (cursor !== undefined && !cursors.has(cursor) && pages.length < 4);
+      accepted = true;
+      return { kind: "accepted", value: { instance, pages }, depth: pages.length, complete: cursor === undefined, leases: [charge], replace: "all" };
     } finally {
-      detach();
-      lease.close();
+      off();
+      if (!accepted) charge.close();
     }
   }
   private readonly listSig = signal<ThreadListState>(emptyPaged());
@@ -752,7 +736,6 @@ export class ShellboyData {
     this.authorizeEachRead = transport.authorizeEachRead === true;
     this.treeList = transport.flatThreadList !== true;
     this.retainedBudget = options.retainedBudget;
-    this.coreWorkCache = new RetainedMap(this.retainedBudget, undefined, true);
     this.reads = new ReadCache(this.retainedBudget, (scope, invalidate) => {
       if (typeof scope === "string") return this.watchHints(scope, invalidate);
       if (scope !== LIST_READ_SCOPE) return undefined;
@@ -1691,7 +1674,6 @@ export class ShellboyData {
           this.reads.clear();
           this.invalidateChildReads();
           this.listCacheWatch?.();
-          this.refreshCoreWork();
           this.invalidateDeletePreviews();
           this.configChanged.value++;
           this.invalidateResourceCuts(true, true);
@@ -1725,10 +1707,6 @@ export class ShellboyData {
           this.clearSessionReads();
           const { owner } = next.state;
           if (this.authorizeEachRead && owner.state === "connected") this.enrolledTree.value = owner.info.capabilities.includes(ENROLLED_TREE);
-          if (owner.state === "connected" && owner.info.instance_id !== this.lastCoreWorkOwner) {
-            this.coreWorkCache.clear();
-            this.lastCoreWorkOwner = owner.info.instance_id;
-          }
           if (next.identity) {
             this.threadActionScopeSig.peek().retire();
             this.threadActionScopeSig.value = new ThreadActionScope();
@@ -1937,7 +1915,7 @@ export class ShellboyData {
       unpaused: [...this.entries.values()].filter(entry => !entry.paused).map(entry => entry.id),
       hints: [...this.hintWatchers.keys()],
       named: this.namedReader?.demand,
-      list: this.listRefs > 0 || this.awaitingHumanRefs > 0 || this.enrolledQuestionHints.size > 0 || this.coreWorkState.peek().scope !== undefined || this.listCacheWatch !== undefined,
+      list: this.listRefs > 0 || this.awaitingHumanRefs > 0 || this.enrolledQuestionHints.size > 0 || this.coreWorkRefs > 0 || this.listCacheWatch !== undefined,
     };
   }
 
@@ -1981,7 +1959,6 @@ export class ShellboyData {
 
   private async readKey(key: string, onSent: () => void): Promise<void> {
     if (key === "child-totals") return this.readChildTotals(onSent);
-    if (key === "core-work") return this.readCoreWork(onSent);
     if (key === "held-rows") return this.readHeldRows();
     if (key === "open-rows") {
       const ids = [...this.entries.keys()];

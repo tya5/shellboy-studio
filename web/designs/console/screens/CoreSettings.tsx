@@ -60,13 +60,13 @@ function coreSettingsFacts(model: CoreSettingsInput) {
   const { owner, instance, managed, lifecycle, phase, label, stageLabel } = coreState(model);
   const allowed = model.data.coreManagement.value;
   const desktop = model.data.desktop.value;
-  const { snapshot, error } = model.data.coreWork.value;
+  const { snapshot, error, proof } = model.data.coreWork.value;
   const current = snapshot?.instance === instance ? snapshot : undefined;
   const canStart = allowed && coreOwnerFacts(model.data).absent && !!lifecycle && ["stopped", "exited", "failed", "external"].includes(lifecycle.phase);
   const canStop = allowed && (phase === "starting" ? lifecycle?.phase === "starting" && !instance : phase === "running" && !!instance && (!lifecycle || managed || ["external", "exited", "stopped", "failed"].includes(lifecycle.phase)));
   // Quit is the bridge's own call: `desktop` stays from the record over a closed socket, and the closed link blocks it (Studio issue 603).
   const linkOpen = bridgeOpen(model.data);
-  return { owner, instance, managed, lifecycle, label, stageLabel, allowed, desktop, linkOpen, current, error, canStart, canStop, starting: phase === "starting" };
+  return { owner, instance, managed, lifecycle, label, stageLabel, allowed, desktop, linkOpen, current, proof: proof && !!current, error, canStart, canStop, starting: phase === "starting" };
 }
 
 export function CoreSettings({ model }: { model: CoreSettingsInput }) {
@@ -122,12 +122,14 @@ export function CoreSettingsView({ view, heading, exitOpener, opener, returnExit
   const feedback = state.feedback && ("key" in state.feedback ? t(state.feedback.key) : state.feedback.owner === facts.owner ? state.feedback.message : undefined);
   const work = coreWorkView(current, error);
   const workState = coreWorkState(facts, state);
-  const { busy, available, refused } = workState;
-  // The first read of running work holds Restart without words; it is never a reason (Studio issue 624).
-  const restart = control(workState.pageBlock === "reading" ? { kind: "reading" } : blocked(workState.pageBlock, t), undefined);
-  const confirmRestart = control(blocked(workState.confirmationBlock, t), undefined);
-  const quitControl = control(blocked(linkOpen ? undefined : LOST_CONNECTION, t), useContext(ConnectionStatus));
-  const showWorkStatus = !managed || busy || available;
+  const { busy, covered, refused } = workState;
+  const connectionStatus = useContext(ConnectionStatus);
+  // Reading the running work holds Restart without words; it is never a reason (Studio issue 624).
+  const workControl = (block: typeof workState.pageBlock | typeof workState.confirmationBlock) => control(block === "reading" ? { kind: "reading" } : blocked(block, t), connectionStatus);
+  const restart = workControl(workState.pageBlock);
+  const confirmRestart = workControl(workState.confirmationBlock);
+  const quitControl = control(blocked(linkOpen ? undefined : LOST_CONNECTION, t), connectionStatus);
+  const showWorkStatus = !managed || busy || covered;
   const buttons = <>{canStart ? <Button variant="primary" onClick={() => onIntent({ type: "start" })}><Icon role="core.start" size="small" /><span data-icon-label="">{t("core.start")}</span></Button> : null}
     {managed ? <Button variant="primary" {...restart} reasonSlot buttonRef={opener} onClick={() => onIntent({ type: "restart" })}><Icon role="action.retry" size="small" /><span data-icon-label="">{t("launcher.restart")}</span></Button> : null}
     {canStop && !refused ? <Button variant="warn" state={busy ? running(t("core.actionPending")) : undefined} onClick={() => onIntent({ type: "stop" })}>{t("core.stop")}</Button> : null}
