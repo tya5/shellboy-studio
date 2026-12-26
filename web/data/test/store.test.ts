@@ -3658,10 +3658,14 @@ it.each(["late exact", "late page", "exact retention refusal", "image retention 
 });
 
 
-it("transfers shown placement during an unfinished source reread (#662)", async () => {
-  const { data, t, db } = await setup({ capabilities: [] });
+it.each([false, true])("transfers shown placement during an unfinished source reread (source already trimmed: %s, #662)", async trimmed => {
+  const { data, t, db } = await setup({ capabilities: trimmed ? ["events.thread_summary"] : [] });
   const old = summary("moving", { parent_thread_id: "a" });
   const resident = summary("resident", { parent_thread_id: "a" });
+  db.threads.a = summary("a", { has_children: true });
+  db.threads.b = summary("b", { has_children: true });
+  db.threads.moving = old;
+  db.threads.resident = resident;
   const parent = (id: string) => (call: { args?: unknown }) => (call.args as ThreadListArgs | undefined)?.parent === id;
   respondAsOwner(t, db, call => !parent("a")(call) && !parent("b")(call));
   const list = data.trackThreadList();
@@ -3683,14 +3687,25 @@ it("transfers shown placement during an unfinished source reread (#662)", async 
       // The initial B call cannot accept across the hint; its coalesced replacement can.
       t.ok(obsoleted.id, { items: [] });
       const entering = await destination;
+      const moved = { ...old, parent_thread_id: "b" };
       const snapshots: string[] = [];
       const stop = effect(() => {
         const inA = shown("a")?.rows.some(row => row.thread_id === "moving") ?? false;
         const inB = shown("b")?.rows.some(row => row.thread_id === "moving") ?? false;
-        snapshots.push(`${inA}:${inB}`);
+        const places = `${inA}:${inB}`;
+        if (places !== snapshots.at(-1)) snapshots.push(places);
       });
       try {
-        t.ok(entering.id, { items: [{ ...old, parent_thread_id: "b" }] });
+        if (trimmed) {
+          const exact = t.request("thread.list", call => (call.args as ThreadListArgs | undefined)?.thread_ids?.includes("moving") === true);
+          const read = data.holdThreadRows(["moving"]);
+          t.ok((await exact).id, { items: [moved], change_cursor: activeCursor(5) });
+          await read;
+          expect(data.childLists.value.get(key("a"))?.items).toEqual(["resident"]);
+          expect(shown("a")?.rows.map(row => row.thread_id)).toEqual(["moving", "resident"]);
+          expect(shown("b")?.loaded).toBe(false);
+        }
+        t.ok(entering.id, { items: [moved], change_cursor: activeCursor(6) });
         await signalArrival(() => shown("b")?.rows[0]).promise;
         expect(snapshots).toEqual(["true:false", "false:true"]);
         expect(shown("a")?.rows.map(row => row.thread_id)).toEqual(["resident"]);
