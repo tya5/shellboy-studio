@@ -387,3 +387,17 @@ it.each(["live", "expired"] as const)("keeps a %s continuation refusal visible b
   expect(life.state.failure).toBeUndefined();
   expect(life.state.cut?.value).toEqual([3]);
 });
+
+it("restores loss-only confirmation without a read but keeps a replaced cut unconfirmed", () => {
+  const cut = { ...acceptCut([1, 2], 1, true), token: {}, leases: [], keyed: new Map() };
+  const active = { mode: { attachment: "active", readiness: "ready" } as const, cut };
+  const loss = { type: "cancel", unavailable: true, unconfirm: true, reconfirmOnReturn: true } as const;
+  const lost = transition(active, loss).next;
+  expect(lost.cut?.unconfirmed).toBe(true);
+  const restored = transition(lost, { type: "ready" });
+  expect(restored.next.cut?.unconfirmed).toBeUndefined();
+  expect(restored.next.cut?.token).toBe(cut.token);
+  expect(restored.effects).toEqual([]);
+  const replacement = transition(lost, { type: "ready", replaced: true, keep: true }).next;
+  expect(transition(transition(replacement, loss).next, { type: "ready" }).next.cut?.unconfirmed).toBe(true);
+});

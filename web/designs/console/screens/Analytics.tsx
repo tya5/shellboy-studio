@@ -1,4 +1,4 @@
-import { usageTableState } from "../../../ui-core/src/insights";
+import { CONNECTION_STATUS_ID } from "./AppConnection";
 import { running } from "../system/connection-status";
 import { CountPhrase, countFact } from "../system/components/StableValue";
 import type { AnalyticsCell } from "../system/section/spec";
@@ -47,7 +47,7 @@ function WalkNotice({ t, state, onStop, onContinue, onRetry }: { t: Translate; s
   if (state.status === "stopped")
     return <Notice tone="wait" actions={state.canContinue ? <Button variant="ghost" onClick={onContinue}>{t("analytics.continue")}</Button> : undefined}>{t("analytics.stopped", { n: c.windows })}</Notice>;
   if (state.status === "failed")
-    return <Notice tone="bad" actions={<Button variant="retry" state={state.retrying ? running(t("common.loading")) : undefined} onClick={onRetry}>{t("analytics.retry")}</Button>}>{t("analytics.failed", { message: state.error?.message ?? "" })}</Notice>;
+    return <Notice tone="bad" actions={<Button variant="retry" state={state.retryBlocked ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : state.retrying ? running(t("common.loading")) : undefined} onClick={onRetry}>{t("analytics.retry")}</Button>}>{t("analytics.failed", { message: state.error?.message ?? "" })}</Notice>;
   return null;
 }
 
@@ -83,7 +83,7 @@ function Weighting({ context }: { context: DesignContext }) {
 
 function walkComplete(walk: WalkState): boolean {
   const c = walk.coverage;
-  return walk.status === "done" && !walk.capped && !c.scopeIncomplete && c.excludedTime === 0 && c.unknownTimeCompactions === 0 && c.malformedCompactions === 0;
+  return walk.cutComplete === true && !walk.capped && !c.scopeIncomplete && c.excludedTime === 0 && c.unknownTimeCompactions === 0 && c.malformedCompactions === 0;
 }
 
 /** A walk that ended (stopped, failed or done with gaps) without the cut a section needs. */
@@ -93,20 +93,18 @@ const WALK_ENDED = "walk-ended-incomplete";
 export function modelUsageState(walk: Pick<WalkState, "status" | "groups">, complete: boolean): SectionState {
   const loaded = walk.groups.size > 0;
   return subjectState({ loaded, firstLoading: walk.status === "loading" || walk.status === "idle",
-    error: walk.status === "failed" ? WALK_ENDED : undefined, emptyAllowed: !loaded && complete, readiness: "ready" });
+    emptyAllowed: !loaded && complete, readiness: walk.status === "failed" && !loaded && !complete ? "unavailable" : "ready" });
 }
 
 /** The ranking is decided only from a complete walk. */
 export function rankingState(walk: Pick<WalkState, "status">, complete: boolean, rows: number): SectionState {
-  return subjectState({ loaded: complete, firstLoading: walk.status === "loading", error: complete || walk.status === "loading" ? undefined : WALK_ENDED,
-    emptyAllowed: rows === 0, readiness: "ready" });
+  return subjectState({ loaded: complete, firstLoading: walk.status === "loading", emptyAllowed: complete && rows === 0, readiness: complete || walk.status === "loading" ? "ready" : "unavailable" });
 }
 
 /** The detailed ranking shows the rows read so far; with none, only a complete walk is empty. */
 export function usageDetailsState(walk: Pick<WalkState, "status">, complete: boolean, rows: number): SectionState {
   const loaded = rows > 0;
-  return subjectState({ loaded, firstLoading: walk.status === "loading", error: loaded || complete || walk.status === "loading" ? undefined : WALK_ENDED,
-    emptyAllowed: !loaded, readiness: "ready" });
+  return subjectState({ loaded, firstLoading: walk.status === "loading", emptyAllowed: complete && !loaded, readiness: loaded || complete || walk.status === "loading" ? "ready" : "unavailable" });
 }
 
 /** Compaction events of one Thread: without a Thread or a started read there is no cut to wait for. */
@@ -149,7 +147,7 @@ function ModelUsage({ model, threadId, title, onClose }: { model: AppModel; thre
   const state = walk.state.value;
   const label = t("usage.models", { thread: title });
   const complete = walkComplete(state);
-  const display = usageTableState(state, modelUsageState(state, complete));
+  const display = modelUsageState(state, complete);
   const rows = [...state.groups.values()].map(g => ({ id: g.key, cells: [
     { kind: "scope", name: g.key } satisfies PropertyValue, ...usageValues(g.conversation, !complete),
   ] }));
@@ -246,7 +244,7 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
         {detail.excluded ? <p>{excludedNote(t, detail.excluded)}</p> : null}
       </> : <RankedBarLegend labels={RANK_PARTS.map((part, index) => included.includes(index) ? t(part) : undefined)} />)}
       <TypedSection t={t} language={language} subject="analytics-thread-ranking" spec={{ title: detail?.title ?? t("threads.heading"),
-        state: usageTableState(walk, rankingState(walk, complete, rows.length)), view: table,
+        state: rankingState(walk, complete, rows.length), view: table,
         headingAction: detail ? { kind: "action", label: t("ranking.back"), buttonRef: detailBack, run: () => select(undefined) } : undefined,
       }} />
       {complete && detail && <>
@@ -297,7 +295,7 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
     <WalkNotice t={t} state={walk} onStop={() => i.byThread.stop()} onContinue={() => void i.byThread.continue()} onRetry={() => i.byThread.retry()} />
     <Coverage language={model.lang.value} t={t} walk={walk} source="usage.get group_by=thread" />
     <TypedSection t={t} language={model.lang.value} subject="analytics-thread-ranking" spec={{ title: t("threads.heading"), view,
-      state: usageTableState(walk, usageDetailsState(walk, complete, rows.length)),
+      state: usageDetailsState(walk, complete, rows.length),
     }} />
     {walk.groups.size > limit ? <Button variant="ghost" onClick={() => setLimit(limit + 25)}>{t("usage.moreRows")}</Button> : null}
     {selected ? <ModelUsage model={model} threadId={selected} title={nameOf(selected)} onClose={() => select(undefined)} /> : null}

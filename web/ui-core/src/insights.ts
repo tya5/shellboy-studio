@@ -4,7 +4,7 @@ import { batch, computed, effect, signal, type Signal } from "@preact/signals-co
 import { Cancel, lostConnection, memoryReadIssue, type MemoryFacts, type ModelListResult, type Operations, type OpError, type Outcome, type ReadOptions, type ThreadContext } from "../../data/src";
 import { ReadLifecycle, followTransport, continuationRefused, type Lifecycle, type ReadResult, type Request } from "../../data/src/read-lifecycle";
 import type { PageTransport } from "../../data/src/store";
-import { lastAcceptedPage, type SubjectState } from "./accepted-page";
+import { lastAcceptedPage } from "./accepted-page";
 import {
   addCoverage,
   EMPTY_COVERAGE,
@@ -53,11 +53,8 @@ export interface WalkState {
   suffix?: boolean;
   unconfirmed?: boolean;
   retrying?: boolean;
-}
-
-/** WalkNotice owns the failure; the table still shows its accepted figures. */
-export function usageTableState(walk: Pick<WalkState, "status">, table: SubjectState): SubjectState {
-  return walk.status === "failed" ? "ready" : table;
+  retryBlocked?: boolean;
+  cutComplete?: boolean;
 }
 
 function coverageComplete(c: WalkCoverage): boolean {
@@ -111,14 +108,14 @@ export class UsageWalk {
   private publish(state: Lifecycle<UsageCut>): void {
     const cut = state.cut;
     const ready = state.mode.readiness === "ready";
-    const error = ready ? state.failure?.error : undefined;
+    const error = state.failure?.error;
     if (error && !state.current) this.remaining = 0;
     const inProgress = this.remaining > 0;
     const status = error ? "failed" : inProgress && (ready || cut) ? "loading"
       : cut?.complete ? "done" : cut || (ready && state.mode.attachment === "active") ? "stopped" : "idle";
-    this.state.value = { ...emptyWalk, ...cut?.value, status, error, unconfirmed: cut?.unconfirmed,
-      canContinue: status === "stopped" && ready && !cut?.value.capped && !continuationRefused(state),
-      retrying: !!error && !!state.current };
+    this.state.value = { ...emptyWalk, ...cut?.value, status, error, unconfirmed: cut?.unconfirmed, cutComplete: cut?.complete,
+      canContinue: status === "stopped" && ready && (!cut?.value.capped || this.pageOne) && (this.pageOne || !continuationRefused(state)),
+      retrying: !!error && !!state.current, retryBlocked: !ready };
     if (!inProgress) this.settle();
   }
 
@@ -179,7 +176,7 @@ export class UsageWalk {
   }
 
   retry(): Promise<void> {
-    return this.state.peek().status === "failed" && !this.remaining ? this.begin(() => this.advance()) : Promise.resolve();
+    return this.state.peek().status === "failed" && !this.state.peek().retryBlocked && !this.remaining ? this.begin(() => this.advance()) : Promise.resolve();
   }
 
   private begin(start: () => void): Promise<void> {
@@ -218,7 +215,7 @@ export class UsageWalk {
     }
     // A qualified return authorizes this already-wanted walk, not a click on an unconfirmed cut.
     const request = this.looking && this.remaining ? this.window("reconcile", this.pageOne) : undefined;
-    this.life.dispatch(followTransport(event, request, { keep: true, unconfirmOnLoss: true }));
+    this.life.dispatch(followTransport(event, request, { keep: true, unconfirmOnLoss: true, reconfirmOnReturn: true }));
   }
 
   private window(intent: "more" | "reconcile", restart = false): Request<UsageCut> {
@@ -495,7 +492,7 @@ export class Insights {
   readonly byThread: UsageReader;
   private readonly bucketPanel = signal<BucketPanel | undefined>(undefined);
   readonly bucketDrilldown = computed(() => this.bucketPanel.value);
-  private readonly ownerScope = signal<string | undefined>(undefined);
+  private readonly ownerScope = signal<{ instanceId: string | null; directory: string | undefined } | undefined>(undefined);
   private readonly drilldownThread = signal<ThreadContext | undefined>(undefined);
   private readonly disposeDrilldown: () => void;
   private readonly compactionThread = signal<ThreadContext | undefined>(undefined);
@@ -531,10 +528,10 @@ export class Insights {
     this.byThread = new UsageReader(epoch, ops, "thread", period, options.observeUsageTransport);
     this.compactionRead = new EpochReader(() => {
       const thread = this.compactionThread.value;
-      return thread === undefined ? undefined : `${epoch()}:${thread.threadId}`;
+      return thread === undefined ? undefined : JSON.stringify([epoch(), this.ownerScope.value, thread.threadId]);
     }, emptyCompaction, () => this.readCompaction(this.compactionThread.peek()!, this.sel.peek()));
     this.disposeDrilldown = effect(() => {
-      const owner = this.ownerScope.value;
+      const owner = this.ownerScope.value?.instanceId;
       const epoch = this.epoch.value;
       const admitted = this.rolling.admitted.value;
       const key = this.rolling.selectedKey.value;
@@ -692,12 +689,14 @@ export class Insights {
     return new UsageWalk(this.ops, "model", period, context, this.options.observeUsageTransport);
   }
 
-  /** Owner identity scopes the optional bucket drill-down; list hints do not refresh Analytics. */
-  observePeriodOwner(instanceId: string | null): void {
-    const scope = instanceId ?? undefined;
-    if (this.ownerScope.peek() === scope) return;
+  /** Owner identity fences non-period reads without restarting the bound usage walks. */
+  observePeriodOwner(instanceId: string | null, directory: string | undefined): void {
+    const prior = this.ownerScope.peek();
+    if (prior && prior.instanceId === instanceId && prior.directory === directory) return;
     this.rolling.clearSelection();
-    this.ownerScope.value = scope;
+    this.cancelReads();
+    this.freshResources = true;
+    this.ownerScope.value = { instanceId, directory };
   }
 
   selectBucketThreads(key: string): void {
