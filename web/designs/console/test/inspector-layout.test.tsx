@@ -7,7 +7,7 @@ import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { render, type VNode } from "preact";
 import { act } from "preact/test-utils";
 import { expect, expectTypeOf, it } from "vitest";
-import { details, pendingReply, summary } from "../../../data/test/harness";
+import { details, pendingReply, settle, summary } from "../../../data/test/harness";
 import { domPublication } from "../../../test-support/dom-publication";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { ConversationInspectorParts } from "../screens/Conversation";
@@ -189,6 +189,38 @@ it("switches the standalone Usage lease to B while Conversation A stays selected
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
 });
 
+it("leads Usage with the model the execution image reported, and keeps it while a new image is on its way", async () => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window", "events.thread_execution"], ownerResponds: () => true, configure(db) {
+    const answer = db.answer.bind(db);
+    db.answer = call => call.command === "usage.get" ? { ok: true, result: { thread_id: "lead", coverage: { scope_complete: true }, model_attempts: { completed: {
+      count: 1, input_tokens: { known_sum: 400, overflow: false, unknown_count: 0 }, cached_tokens: { known_sum: 100, overflow: false, unknown_count: 0 },
+      output_tokens: { known_sum: 20, overflow: false, unknown_count: 0 } } } } } : answer(call);
+  } });
+  const host = document.createElement("div");
+  const runtime = { model: f.model, shown: true, visible: true, jumpQueued() { return false; }, artifactPlatform: undefined };
+  const image = (last_reported_selection?: { model?: string; model_name?: string }) => {
+    const select = f.t.sent.filter(frame => frame.t === "execution_select").at(-1);
+    if (select?.t !== "execution_select" || select.thread_id !== "lead") throw new Error("missing the lead's execution demand");
+    act(() => f.t.push({ t: "execution", selection: select.selection, execution: { thread_id: "lead", run_id: null, turn_id: null, recovering: false, last_reported_selection } }));
+  };
+  const state = () => host.querySelector("[data-section-state]")?.getAttribute("data-section-state");
+  const firstRow = () => [...host.querySelector("[data-row-family=metric]")?.children ?? []].map(cell => cell.textContent);
+  try {
+    act(() => render(<ConversationInspectorParts context={f.data.threadContext("lead")} sections={["usage"]} runtime={runtime} />, host));
+    await settle(f.t, f.db);
+    expect(state()).toBe("loading");
+    expect(host.textContent).not.toContain("25%");
+    image();
+    expect(state()).toBe("ready");
+    expect(firstRow()).toEqual(["Model", "No value"]);
+    image({ model: "opus", model_name: "Opus 5.5" });
+    expect(firstRow()).toEqual(["Model", "opus", "Opus 5.5"]);
+    act(() => f.t.push({ t: "resync" }));
+    expect(state()).toBe("ready");
+    expect(firstRow()).toEqual(["Model", "opus", "Opus 5.5"]);
+    expectSectionAnatomy(host, 1);
+  } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
+});
 
 it("offers a named Requests continuation without inventing hidden rows", async () => {
   const f = await fixtureModel({ ownerResponds: () => true, configure(db) {
