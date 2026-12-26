@@ -37,3 +37,17 @@ it("makes the title group a cap lane whose mark offset and baseline come from th
   expect(qitem).toContain(".qitem > span{display:block;margin-top");
   expect(qitem).toContain(".qitem small:has(> .mono){padding-block-end:var(--space-4)}");
 });
+
+
+it("offers Settings directly when it is the only phone action, otherwise uses overflow", () => {
+  const host = document.createElement("div");
+  let attempts = 0;
+  const settings = { label: "Settings", expanded: false, toggle: () => { attempts++; } };
+  render(<ConversationHeader title="Release" label="menu" entries={[]} settings={settings} phone />, host);
+  host.querySelector<HTMLButtonElement>("[data-settings-only] button")!.click();
+  expect(attempts).toBe(1);
+  expect(host.querySelector('[aria-haspopup="menu"]')).toBeNull();
+  render(<ConversationHeader title="Release" label="menu" entries={[{ key: "trim", label: "Trim", icon: "analytics.compaction" }]} settings={settings} phone />, host);
+  expect(host.querySelector("[data-settings-only]")).toBeNull();
+  expect(host.querySelector('[aria-haspopup="menu"]')).not.toBeNull();
+});
