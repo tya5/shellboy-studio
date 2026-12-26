@@ -3,8 +3,9 @@
 import { computed, signal, type Signal } from "@preact/signals-core";
 import { peekOwnerScope, scopeInfo, type OwnerScope } from "./owner-connection";
 import { Cancel, type Operations, type OpError, type ShellboyData } from "../../data/src";
+import type { PageTransport } from "../../data/src/store";
 import { LIST_READ_SCOPE } from "../../data/src/read-cache";
-import { PageRun } from "../../data/src/page-run";
+import { PageRun, pageContinuationBlock } from "../../data/src/page-run";
 import { formatLaunchQuery, parseLaunchQuery, type LaunchValues } from "./app-launch-route";
 
 import type { AppInfo, AppLaunchSpec, AppPage } from "../../data/src/app-catalogue";
@@ -20,9 +21,12 @@ export interface AppListState {
   apps: AppInfo[];
   /** Core's cursor for the next page of this Thread's artifacts; undefined when all were read. */
   next: string | undefined;
-  /** Why the list cannot be read now, again or further: the owner is out of reach, or the list's own read runs
-   * (`pageContinuationBlock`). Refresh and the next page share it. */
+  /** Why the list cannot be read again now: the owner is out of reach, or the list's own read runs. Refresh and Retry. */
   readBlock: "unavailable" | "busy" | undefined;
+  /** The lifecycle's own answer for the next page (`pageContinuationBlock`): it also refuses More on an unconfirmed cut. */
+  moreBlock: "unavailable" | "busy" | undefined;
+  /** The shown rows are the current instance's: loaded, not kept unconfirmed, and readable now (Studio #679). */
+  confirmed: boolean;
   error: OpError | undefined;
 }
 
@@ -54,6 +58,8 @@ export interface AppLaunchState {
   draft: LaunchValues;
   spec?: AppLaunchSpec;
   busy: boolean;
+  /** The shown spec was read by the current instance; only then does Open start the App (Studio #679). */
+  confirmed: boolean;
   error?: string;
   field?: string;
 }
@@ -111,8 +117,14 @@ export function errorReportText(app: Pick<OpenApp, "name" | "title">, errors: re
 
 type CataloguePage = AppPage & { cursor: string | undefined };
 
+type LaunchAsk = { cancel: Cancel; owner: OwnerScope };
+/** The open detail of one App route: kept over a loss and a new instance, asked again once on their return (Studio #679). */
+type LaunchScope = { name: string; query: string | undefined; malformed: boolean; activate(tab: OpenApp): void; retire?: () => void; asked: boolean; ask?: LaunchAsk; owed: boolean; stop?: () => void };
+const MALFORMED_LAUNCH = "This bookmark could not be read. Choose launch values below.";
+
 export class AppsModel {
   private readonly catalogue: PageRun<CataloguePage>;
+  /** The owner-wide catalogue is one kept run for its whole life; a Thread's follows that Thread's owner instance. */
   private scope?: { thread: string | undefined; owner: string | null | undefined };
   readonly list = computed<AppListState>(() => {
     const page = this.catalogue.state.value;
@@ -127,6 +139,8 @@ export class AppsModel {
       },
       next: page.cursor, error: page.error,
       readBlock: page.transportReady !== true ? "unavailable" : busy ? "busy" : undefined,
+      moreBlock: pageContinuationBlock(page),
+      confirmed: page.loaded === true && page.stale !== true && page.transportReady === true,
     };
   });
   readonly tabs: Signal<readonly OpenApp[]> = signal([]);
@@ -148,8 +162,10 @@ export class AppsModel {
 
   ensure(thread: string | undefined, owner: string | null | undefined): void {
     const current = this.scope;
-    if (current && current.thread === thread && current.owner === owner) return;
-    this.scope = { thread, owner };
+    // The owner-wide run is kept: a loss, a new instance and a move are its boundary's to settle (Studio #668, #679).
+    const key = thread === undefined ? undefined : owner;
+    if (current && current.thread === thread && current.owner === key) return;
+    this.scope = { thread, owner: key };
     const context = thread === undefined ? undefined : this.data.threadContext(thread);
     this.catalogue.observe(context ?? (notify => {
       const unsubscribe = this.data.listHint.subscribe(notify);
@@ -157,7 +173,13 @@ export class AppsModel {
     }), async (cursor, cancel, lease) => {
       const out = await this.ops.appsList(context, cursor, { retain: { scope: thread ?? LIST_READ_SCOPE, lease }, cancel });
       return out.ok ? { ok: true, value: { page: { items: [{ ...out.value, cursor }], next_cursor: out.value.next } } } : out;
-    });
+    }, { keep: thread === undefined });
+  }
+
+  /** A card opens only a row the current instance has confirmed (Studio #679); the card shows this same answer. */
+  admits(name: string): boolean {
+    const list = this.list.peek();
+    return list.confirmed && list.apps.some(app => app.name === name);
   }
 
   /** Exact layout admission follows the same Thread catalogue invalidation as the paged view. */
@@ -165,34 +187,104 @@ export class AppsModel {
     return this.data.watchHints(thread, kind => { if (kind === "data") notify(); });
   }
 
-  refresh(thread: string): Promise<void> {
-    const list = this.list.peek();
-    if (list.thread !== thread || list.readBlock !== undefined) return Promise.resolve();
-    return this.catalogue.refresh();
+  refresh(): Promise<void> {
+    return this.list.peek().readBlock === undefined ? this.catalogue.refresh() : Promise.resolve();
   }
 
-  more(): Promise<void> { const list = this.list.peek(); return list.next !== undefined && list.readBlock === undefined ? this.catalogue.more() : Promise.resolve(); }
+  /** The lifecycle refuses More on an unconfirmed cut itself; this only spares a request it would refuse. */
+  more(): Promise<void> { const list = this.list.peek(); return list.next !== undefined && list.moreBlock === undefined ? this.catalogue.more() : Promise.resolve(); }
 
   readonly launch = signal<AppLaunchState>();
-  private launchScope?: { cancel: Cancel; name: string; query: string | undefined; malformed: boolean; owner: OwnerScope; activate(tab: OpenApp): void };
+  private launchScope?: LaunchScope;
 
   leaveLaunch(): void {
-    this.launchScope?.cancel.cancel();
+    const scope = this.launchScope;
     this.launchScope = undefined;
+    scope?.ask?.cancel.cancel();
+    scope?.stop?.();
     this.launch.value = undefined;
   }
 
-  showLaunch(name: string, query: string | undefined, malformed: boolean, activate: (tab: OpenApp) => void): void {
-    const owner = peekOwnerScope(this.data);
+  /**
+   * The open detail of an App route. It follows the owner's transport, not the connection: a loss cancels its ask and
+   * keeps the spec and the draft; a return or a new instance asks once again; another data directory drops both first.
+   * With `retire`, the launch belongs to the owner it first asked instead: any later change of that owner ends it and
+   * calls `retire` (the standalone page stops rather than reopening on a successor).
+   */
+  showLaunch(name: string, query: string | undefined, malformed: boolean, activate: (tab: OpenApp) => void, retire?: () => void): void {
     const previous = this.launchScope;
-    if (previous?.name === name && previous.query === query && previous.malformed === malformed && previous.owner === owner) return;
+    if (previous?.name === name && previous.query === query && previous.malformed === malformed && previous.retire === retire) return;
     this.leaveLaunch();
-    const scope = { cancel: new Cancel(), name, query, malformed, owner, activate };
+    const scope: LaunchScope = { name, query, malformed, activate, retire, asked: false, owed: false };
     this.launchScope = scope;
-    const parsed = parseLaunchQuery(query ?? "");
-    this.launch.value = { name, draft: parsed.ok ? parsed.values : {}, busy: true };
-    if (query !== undefined && parsed.ok) void this.runLaunch(scope, parsed.values);
-    else void this.readLaunchSpec(scope, malformed ? { message: "This bookmark could not be read. Choose launch values below." } : undefined, !malformed);
+    this.launch.value = this.freshLaunch(scope);
+    let binding = true;
+    const stop = this.data.observePageTransport(event => {
+      if (this.launchScope !== scope) return;
+      if (binding) {
+        binding = false;
+        if (event === "unavailable") scope.owed = true;
+        else void this.startLaunch(scope);
+      } else this.followLaunch(scope, event);
+    });
+    if (this.launchScope === scope) scope.stop = stop;
+    else stop();
+  }
+
+  private freshLaunch(scope: LaunchScope): AppLaunchState {
+    const parsed = parseLaunchQuery(scope.query ?? "");
+    return { name: scope.name, draft: parsed.ok ? parsed.values : {}, busy: true, confirmed: false };
+  }
+
+  private followLaunch(scope: LaunchScope, event: PageTransport): void {
+    if (scope.retire && scope.asked) {
+      this.leaveLaunch();
+      scope.retire();
+      return;
+    }
+    const state = this.launch.peek();
+    if (event === "unavailable") {
+      scope.ask?.cancel.cancel();
+      scope.ask = undefined;
+      scope.owed = true;
+      if (state) this.launch.value = { ...state, busy: false, confirmed: false };
+      return;
+    }
+    // The same instance again with nothing open: the shown detail stays as it was confirmed.
+    if (event === "returned" && !scope.owed && !scope.ask) return;
+    scope.ask?.cancel.cancel();
+    scope.ask = undefined;
+    scope.owed = false;
+    if (event === "owner-moved" || !state) {
+      // Another data directory's App is another App: its spec and draft go before anything is asked.
+      if (event === "owner-moved") this.launch.value = this.freshLaunch(scope);
+      void this.startLaunch(scope);
+    } else if (state.spec) {
+      this.launch.value = { ...state, busy: false, confirmed: false };
+      void this.ask(scope, ask => this.readLaunchSpec(scope, ask));
+    } else {
+      this.launch.value = { ...state, busy: true, confirmed: false };
+      void this.startLaunch(scope);
+    }
+  }
+
+  private startLaunch(scope: LaunchScope): Promise<void> {
+    const parsed = parseLaunchQuery(scope.query ?? "");
+    return this.ask(scope, ask => scope.query !== undefined && parsed.ok ? this.runLaunch(scope, ask, parsed.values)
+      : this.readLaunchSpec(scope, ask, scope.malformed ? { message: MALFORMED_LAUNCH } : undefined, !scope.malformed));
+  }
+
+  private ask(scope: LaunchScope, run: (ask: LaunchAsk) => Promise<void>): Promise<void> {
+    scope.ask?.cancel.cancel();
+    const ask = { cancel: new Cancel(), owner: peekOwnerScope(this.data) };
+    scope.ask = ask;
+    scope.asked = true;
+    return run(ask).finally(() => { if (scope.ask === ask) scope.ask = undefined; });
+  }
+
+  /** The answer belongs to the detail still shown, asked of the owner still current. */
+  private current(scope: LaunchScope, ask: LaunchAsk): boolean {
+    return this.launchScope === scope && scope.ask === ask && !ask.cancel.cancelled && peekOwnerScope(this.data) === ask.owner;
   }
 
   editLaunch(key: string, value: string): void {
@@ -200,38 +292,39 @@ export class AppsModel {
     if (state?.spec && !state.busy) this.launch.value = { ...state, draft: { ...state.draft, [key]: value }, error: undefined, field: undefined };
   }
 
+  /** Refused until the current instance has read this App's spec: a kept detail starts nothing (Studio #679). */
   submitLaunch(): Promise<void> | undefined {
     const scope = this.launchScope;
     const state = this.launch.peek();
-    if (!scope || !state?.spec || state.busy) return;
+    if (!scope || !state?.spec || state.busy || !state.confirmed) return;
     const keys = state.spec.params.map(param => param.name).filter(key => Object.hasOwn(state.draft, key) && state.draft[key] !== "").sort();
     const values = Object.fromEntries(keys.map(key => [key, state.draft[key]!]));
     this.launch.value = { ...state, busy: true, error: undefined, field: undefined };
-    return this.runLaunch(scope, values);
+    return this.ask(scope, ask => this.runLaunch(scope, ask, values));
   }
 
-  private async readLaunchSpec(scope: NonNullable<AppsModel["launchScope"]>, refusal?: LaunchRefusal, allowDirect = false): Promise<void> {
-    const out = await this.ops.appsLaunchSpec(scope.name, { cancel: scope.cancel });
-    if (this.launchScope !== scope || peekOwnerScope(this.data) !== scope.owner) return;
+  private async readLaunchSpec(scope: LaunchScope, ask: LaunchAsk, refusal?: LaunchRefusal, allowDirect = false): Promise<void> {
+    const out = await this.ops.appsLaunchSpec(scope.name, { cancel: ask.cancel });
+    if (!this.current(scope, ask)) return;
     const state = this.launch.peek()!;
     if (!out.ok || out.value.name !== scope.name) {
-      this.launch.value = { ...state, busy: false, error: out.ok ? "Invalid app declaration" : out.error.message };
+      this.launch.value = { ...state, busy: false, confirmed: false, error: out.ok ? "Invalid app declaration" : out.error.message };
     } else if (allowDirect && !out.value.params.length) {
-      this.launch.value = { ...state, spec: out.value };
-      await this.runLaunch(scope, {});
-    } else this.launch.value = { ...state, busy: false, spec: out.value, error: refusal?.message, field: refusal?.field };
+      this.launch.value = { ...state, spec: out.value, confirmed: true };
+      await this.runLaunch(scope, ask, {});
+    } else this.launch.value = { ...state, busy: false, spec: out.value, confirmed: true, error: refusal?.message, field: refusal?.field };
   }
 
-  private async runLaunch(scope: NonNullable<AppsModel["launchScope"]>, values: LaunchValues): Promise<void> {
-    const result = await this.admitOpen(scope.name, values, scope.cancel);
-    if (this.launchScope !== scope || peekOwnerScope(this.data) !== scope.owner) return;
+  private async runLaunch(scope: LaunchScope, ask: LaunchAsk, values: LaunchValues): Promise<void> {
+    const result = await this.admitOpen(scope.name, values, ask.cancel);
+    if (!this.current(scope, ask)) return;
     if (result.kind === "accepted") {
       this.launch.value = undefined;
       scope.activate(result.tab);
     } else if (result.kind === "refused") {
       const state = this.launch.peek()!;
       if (state.spec) this.launch.value = { ...state, busy: false, error: result.refusal.message, field: result.refusal.field };
-      else await this.readLaunchSpec(scope, result.refusal);
+      else await this.readLaunchSpec(scope, ask, result.refusal);
     } else if (this.launch.peek()) this.launch.value = { ...this.launch.peek()!, busy: false };
   }
 

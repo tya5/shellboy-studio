@@ -103,17 +103,17 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
   // A lost connection is the status bar's fact: only a read that failed while connected is reported over retained apps (#603).
   const listState = subjectState({ loaded: list.loaded, firstLoading: false, error: list.error, readiness: list.unavailable ? "unavailable" : "ready" });
   const failed = listState === "stale" || listState === "failed";
-  const retry = list.thread === undefined ? undefined : () => void apps.refresh(list.thread!);
+  const retry = () => void apps.refresh();
   const retryControl = control(pageBlock(list.readBlock, t("common.loadingRows")), connectionStatus);
   const templates = APP_TEMPLATES.map((x) => ({ id: x.id, title: x.title[model.lang.value], draft: x.draft[model.lang.value] }));
   return (
     <div class="apps-list">
       <div class={phoneOpener ? "head secnav-toolbar" : "head"}>
         {phoneOpener}<h2>{t("view.apps")}</h2>
-        <div class="app-list-actions">{retry && !failed ? <IconButton glyph="action.refresh" label={t("common.refresh")} {...retryControl} onClick={retry} /> : null}<Button variant="primary" buttonRef={newApp} state={creating ? UNAVAILABLE : undefined} onClick={event => open("", event.currentTarget)}>{t("apps.new")}</Button></div>
+        <div class="app-list-actions">{list.thread !== undefined && !failed ? <IconButton glyph="action.refresh" label={t("common.refresh")} {...retryControl} onClick={retry} /> : null}<Button variant="primary" buttonRef={newApp} state={creating ? UNAVAILABLE : undefined} onClick={event => open("", event.currentTarget)}>{t("apps.new")}</Button></div>
       </div>
       {creating ? <AppRequest key={draft} cancelLabel={t("apps.cancelRequest")} onCancel={cancel} requestRef={requestField} title={t("apps.createTitle")} requestLabel={t("apps.request")} cwdLabel={t("apps.cwd")} reviewLabel={t("apps.preview")} previewLabel={t("apps.previewLabel")} sendLabel={t("apps.createSend")} prompt={t("apps.prompt")} control={control(blocked(submission === "sending" ? ACTION_PENDING : model.connection.value !== "connected" ? LOST_CONNECTION : submission === "unconfirmed" ? "activity.actionUnconfirmed" : undefined, t), connectionStatus)} requestReason={t("apps.enterRequest")} folderReason={t("apps.chooseFolder")} formatAccepted={thread => t("apps.createAccepted", { thread })} folderField={(cwd, onChange) => <AppFolderField model={model} cwd={cwd} onChange={onChange} />} defaultCwd={model.selectedRow.value?.summary.cwd ?? ""} templates={templates} templatesLabel={t("apps.templates")} initialDraft={draft} onSend={(text, cwd) => model.createAppRequest(text, cwd)} /> : null}
-      {failed ? <Notice tone="bad" actions={retry ? <Button variant="retry" {...retryControl} onClick={retry}>{t("action.retry")}</Button> : undefined}>
+      {failed ? <Notice tone="bad" actions={<Button variant="retry" {...retryControl} onClick={retry}>{t("action.retry")}</Button>}>
         {t(listState === "stale" ? "section.namedStale" : "section.namedFailure", { subject: t("view.apps") })}</Notice> : null}
       {list.loading && !list.loaded && !list.error ? <LoadingRows label={t("common.loading")} /> : null}
       {!creating && panelPageState(list, false) === "empty" ? <><EmptyState role="empty.apps" title={t("apps.empty")} body={t("apps.emptyBody")} /><div>{t("apps.templates")}<div class="app-templates">{templates.map((item) => <Button key={item.id} variant="ghost" onClick={event => open(item.draft, event.currentTarget)}>{item.title}</Button>)}</div></div></> : null}
@@ -123,7 +123,8 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
             <AppCard key={a.name}
               title={a.title}
               name={a.name}
-              disabled={launch?.busy && launch.name === a.name}
+              // Shown is not proven: a card opens only a row the current instance has confirmed (Studio #679).
+              disabled={!list.confirmed || launch?.busy && launch.name === a.name}
               href={formatRoute({ view: "apps", appName: a.name })}
               onActivate={opener => onCard(a.name, opener)}
               note={list.thread === undefined
@@ -133,7 +134,7 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
           ))}
         </div>
       ) : null}
-      {list.next !== undefined ? <Button variant="list-action" {...control(pageBlock(list.readBlock, t("common.loadingRows")), connectionStatus)} onClick={() => void apps.more()}>{t("apps.more")}</Button> : null}
+      {list.next !== undefined ? <Button variant="list-action" {...control(pageBlock(list.moreBlock, t("common.loadingRows")), connectionStatus)} onClick={() => void apps.more()}>{t("apps.more")}</Button> : null}
     </div>
   );
 }
@@ -187,6 +188,7 @@ export function AppsHost({ context }: { context: DesignContext }) {
       {open ? <Alerts model={model} tab={open} /> : null}
       {route.appRouteInvalid && <Notice tone="bad">{t("apps.linkInvalid")}</Notice>}
       {showLibrary ? <div ref={library}><AppList context={context} onCard={(name, target) => {
+        if (!apps.admits(name)) return;
         opener.current = target;
         model.navigate({ view: "apps", appName: name });
       }} /></div> : null}

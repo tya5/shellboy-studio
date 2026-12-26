@@ -107,7 +107,7 @@ describe("AppsModel over the fake transport", () => {
     await settle(t, db);
     const plain = db.answer;
     db.answer = (c) => (c.command === "apps.list" ? { ok: true, result: { apps: [{ name: "fresh", thread: "lead", title: "Fresh" }] } } : plain(c));
-    void model.apps.refresh("lead");
+    void model.apps.refresh();
     await settle(t, db);
     expect(model.apps.list.value.apps.map((a) => a.name)).toEqual(["fresh"]);
   });
@@ -148,7 +148,7 @@ describe("AppsModel over the fake transport", () => {
         ? { ok: true, result: { apps: [{ name: "a1", thread: "lead", title: "A1" }], next_cursor: "page2" } }
         : { ok: true, result: { apps: [{ name: "a2", thread: "lead", title: "A2" }] } };
     };
-    void model.apps.refresh("lead");
+    void model.apps.refresh();
     await settle(t, db);
     expect(model.apps.list.value.apps.map((a) => a.name)).toEqual(["a1"]);
     expect(model.apps.list.value.next).toBeDefined();
@@ -220,7 +220,7 @@ describe("AppsModel over the fake transport", () => {
     t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
     const hint = await notification;
     expect(model.apps.list.value.readBlock).toBeUndefined();
-    const request = action === "more" ? model.apps.more() : model.apps.refresh("lead");
+    const request = action === "more" ? model.apps.more() : model.apps.refresh();
     t.ok(hint.id, { apps: [{ name: "replaced", thread: "lead" }], next_cursor: "fresh" });
     await flush();
     const explicit = t.calls("apps.list").at(-1)!;
@@ -247,7 +247,7 @@ describe("AppsModel over the fake transport", () => {
       await more;
       expect(model.apps.list.value.apps.map(app => app.name)).toEqual(["before", "second"]);
 
-      const refresh = model.apps.refresh("lead");
+      const refresh = model.apps.refresh();
       await flush();
       const explicit = latest();
       const queued = t.request("apps.list", call => (call.args as { thread?: string }).thread === "lead");
@@ -277,7 +277,7 @@ describe("AppsModel over the fake transport", () => {
     await flush();
     expect(model.apps.list.value.readBlock).toBeUndefined();
 
-    void model.apps.refresh("lead");
+    void model.apps.refresh();
     await flush();
     const refresh = t.calls("apps.list").at(-1)!;
     expect(model.apps.list.value.loading).toBe(true);
