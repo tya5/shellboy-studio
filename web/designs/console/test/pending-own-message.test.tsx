@@ -406,7 +406,7 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
  } finally { HTMLElement.prototype.getBoundingClientRect=getRect; render(null,host);host.remove();f.model.dispose();f.data.stop(); }
 });
 
-it('a refused send gives its text back to its Thread\'s empty composer and ends at the next Send',async()=>{
+it('a refused send keeps its own row while the next send uses the composer',async()=>{
  const f=await fixtureModel();
  try{
   const sent=f.model.send('Original failed message');await flush(8);
@@ -1388,7 +1388,7 @@ it.each(['cancelled', 'target_unavailable', 'cancel here'] as const)('#642 requi
   const send = f.t.request('message.send', () => true);
   const sending = f.model.send('The complete own text while held');
   const beforeAck = readWork(); hint(); f.t.ok((await beforeAck).id, {items:rows});
-  expect(f.model.ownSendPending('lead')?.text).toBe('The complete own text while held');
+  expect(f.model.ownSendPendingRows('lead').at(-1)?.text).toBe('The complete own text while held');
   f.t.ok((await send).id, message);
   expect(await sending).toBe(true);
   terminalWitness = signalArrival(() => f.model.acceptedSends.value.some(row => row.messageId === id) ? undefined : true);
@@ -1401,14 +1401,14 @@ it.each(['cancelled', 'target_unavailable', 'cancel here'] as const)('#642 requi
    for (const status of ['applied', 'temporarily_unavailable', terminal]) {
     const work = readWork(), exact = readExact(); hint(); f.t.ok((await work).id, {items:[]});
     const call = await exact;
-    expect(f.model.ownSendPending('lead')?.text).toBe('The complete own text while held');
+    expect(f.model.ownSendPendingRows('lead').at(-1)?.text).toBe('The complete own text while held');
     if (status === 'applied' || status === 'cancelled') f.t.ok(call.id, {...message, delivery_status:status});
     else f.t.ownerError(call.id, status, status);
 
    }
   }
   await terminalWitness.promise;
-  expect(f.model.ownSendPending('lead')).toBeUndefined();
+  expect(f.model.ownSendPendingRows('lead').at(-1)).toBeUndefined();
  } finally { terminalWitness?.dispose(); ready.dispose(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -1420,7 +1420,7 @@ it.each(['ack during Work read', 'ack after Work', 'ack after recovery Work', 'o
   const matches = (call: {args?:unknown}) => (call.args as {message_id?:string}).message_id === id;
   const publish = (event: 'changed' | 'resync') => event === 'resync' ? f.t.push({t:'resync'})
    : f.t.push({t:'changed',thread_ids:[thread],list:false,config_changed:false});
-  const pending = () => f.model.ownSendPending(thread)?.text;
+  const pending = () => f.model.ownSendPendingRows(thread).at(-1)?.text;
   const probes = vi.spyOn(f.data.operations,'messageReceipt');
   const witnesses: {dispose():void}[] = [];
   const watch = <T,>(select:()=>T|undefined) => { const witness=signalArrival(select); witnesses.push(witness); return witness.promise; };
@@ -1608,17 +1608,17 @@ it.each(['Turn ended', 'held restart', 'two running sends', 'applied before Hist
     expect(await send.outcome).toBe(false);
     expect(model.ownSendTail(thread)).toMatchObject([{text:first,state:'refused'}]);
     expect(model.pageDrafts.get({thread}).text).toBe(newer);
-    expect(model.ownSendPending(thread)).toBeUndefined();
+    expect(model.ownSendPendingRows(thread).at(-1)).toBeUndefined();
     return;
    }
    const send = press(first);
    const call = await send.call;
-   expect((idleAtPress ? model.ownSendTail(thread)[0] : model.ownSendPending(thread))?.text).toBe(first);
+   expect((idleAtPress ? model.ownSendTail(thread)[0] : model.ownSendPendingRows(thread).at(-1))?.text).toBe(first);
    if (scenario === 'Turn ended') {
     db.threads[thread] = summary(thread);
     const idle = watch(() => model.selectedRow.value?.status === 'idle' ? true : undefined);
     hint(true); await idle;
-    expect(model.ownSendPending(thread)?.text).toBe(first);
+    expect(model.ownSendPendingRows(thread).at(-1)?.text).toBe(first);
    }
    t.ok(call.id,{thread_id:thread,message_id:'first',...(scenario !== 'Turn ended' && !hydrate && {delivery_status:'held'})});
    expect(await send.outcome).toBe(true);
@@ -1652,7 +1652,7 @@ it.each(['Turn ended', 'held restart', 'two running sends', 'applied before Hist
     if (scenario === 'retry on publication') {
      await act(async () => {t.ownerError(request.id,'io_failed','Exact body unavailable');});
      expect(exactCalls()).toHaveLength(1);
-     expect(model.ownSendPending(thread)?.text).toBe(first);
+     expect(model.ownSendPendingRows(thread).at(-1)?.text).toBe(first);
      const secondRead = t.request('history.window', next => exact(next.args as HistoryWindowArgs));
      model.longReader.peek()!.jumpToEnd();
      bodyRead = await secondRead;
@@ -1673,7 +1673,7 @@ it.each(['Turn ended', 'held restart', 'two running sends', 'applied before Hist
     reply(bodyRead.id);
     await retired;
     expect(plan()?.entries.filter(entry=>entry.item.source.nodeId === 'first')).toMatchObject([{item:{source:{kind:'user',text:first}}}]);
-    expect(model.ownSendPending(thread)).toBeUndefined();
+    expect(model.ownSendPendingRows(thread).at(-1)).toBeUndefined();
     if (scenario === 'hydrate tail after append') {
      expect(model.longReader.peek()!.acceptedView.peek()).toMatchObject({revision:3,total:2});
      expect(plan()?.entries.some(entry=>entry.item.source.nodeId === 'appended')).toBe(true);
@@ -1682,14 +1682,14 @@ it.each(['Turn ended', 'held restart', 'two running sends', 'applied before Hist
     expect(model.ownSendTail(thread)).toEqual([]);
     return;
    }
-   expect(model.ownSendPending(thread)).toMatchObject({text:first,state:'accepted',place:'pending'});
+   expect(model.ownSendPendingRows(thread).at(-1)).toMatchObject({text:first,state:'accepted',place:'pending'});
    if (scenario === 'two running sends') {
     const next = press(second);
     const nextCall = await next.call;
-    expect(model.ownSendPending(thread)?.text).toBe(second);
+    expect(model.ownSendPendingRows(thread).at(-1)?.text).toBe(second);
     t.ok(nextCall.id,{thread_id:thread,message_id:'second',delivery_status:'held'});
     expect(await next.outcome).toBe(true);
-    expect(model.ownSendPending(thread)?.text).toBe(second);
+    expect(model.ownSendPendingRows(thread).at(-1)?.text).toBe(second);
     expect(model.ownSendTail(thread)).toEqual([]);
     expect(model.acceptedSends.value.map(row=>row.text)).toEqual([first,second]);
     return;
@@ -1699,10 +1699,10 @@ it.each(['Turn ended', 'held restart', 'two running sends', 'applied before Hist
     const qualified = watch(() => model.longReader.value?.acceptedView.current.placement?.instance_id === 'i2' ? true : undefined);
     instance = 'i2';
     t.push({t:'owner',event:'restarted',owner:{state:'connected',info:{protocol_version:5,instance_id:'i2',operation_epoch:'epoch-2',capabilities}}});
-    expect(model.ownSendPending(thread)?.text).toBe(first);
+    expect(model.ownSendPendingRows(thread).at(-1)?.text).toBe(first);
     await replacementWork;
     await qualified;
-    expect(model.ownSendPending(thread)).toMatchObject({text:first,place:'pending'});
+    expect(model.ownSendPendingRows(thread).at(-1)).toMatchObject({text:first,place:'pending'});
     expect(model.ownSendTail(thread)).toEqual([]);
     return;
    }
@@ -1712,10 +1712,10 @@ it.each(['Turn ended', 'held restart', 'two running sends', 'applied before Hist
     const late = history(call.operation_id!); hint(); const request = await late;
     const receipt = await checking;
     t.ok(receipt.id,{thread_id:thread,message_id:'first',delivery_status:'applied'});
-    expect(model.ownSendPending(thread)?.text).toBe(first);
+    expect(model.ownSendPendingRows(thread).at(-1)?.text).toBe(first);
     const failed = watch(() => model.longReader.value?.error.value);
     t.ownerError(request.id,'io_failed','History read failed'); await failed;
-    expect(model.ownSendPending(thread)?.text).toBe(first);
+    expect(model.ownSendPendingRows(thread).at(-1)?.text).toBe(first);
    }
    manualHistory = false;
    const retired = watch(() => !model.acceptedSends.value.length ? true : undefined);
@@ -1723,7 +1723,7 @@ it.each(['Turn ended', 'held restart', 'two running sends', 'applied before Hist
    db.history[thread] = [{node_id:'first',kind:'user',items:[{kind:'text',item_identity:'input',text:first,text_complete:true}],provenance:{client_operation_id:call.operation_id,sender:{kind:'human'}}}];
    hint();
    await retired;
-   expect(model.ownSendPending(thread)).toBeUndefined();
+   expect(model.ownSendPendingRows(thread).at(-1)).toBeUndefined();
   } finally {for (const witness of watches) witness.dispose();model.dispose();data.stop();}
  });
 

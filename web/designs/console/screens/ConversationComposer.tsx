@@ -115,7 +115,7 @@ export function ConversationComposerView({ t, connectionStatus, turn, allowStop,
       {picking && local && hasTarget && corePicker(() => setPicking(false), () => picker.current)}
       {failure && record?.kind !== "plain" && <Notice tone="bad" actions={failure.configuration ? configurationRecovery : undefined}>{[t("composer.failed", { message: failure.message }), sendFailureDetails(t, failure)].filter(Boolean).join("\n")}</Notice>}
       <Composer label={t("composer.label")} placeholder={t("composer.placeholder")} shortcutHint={t("composer.hint")}
-        feedback={failure && record?.kind === "plain" ? t("composer.failed", { message: failure.message }) : record?.state === "unconfirmed" && !record.slotKey ? t("composer.pending.unconfirmed") : record?.state === "sending" && !record.slotKey && !ownSendAtTail(record) ? t("composer.pending.sending") : undefined}
+        feedback={failure && record?.kind === "plain" ? t("composer.failed", { message: failure.message }) : record?.state === "unconfirmed" && record.kind !== "plain" ? t("composer.pending.unconfirmed") : record?.state === "sending" && record.kind !== "plain" && !ownSendAtTail(record) ? t("composer.pending.sending") : undefined}
         feedbackDetail={failure && record?.kind === "plain" ? [t("composer.failed", { message: failure.message }), sendFailureDetails(t, failure)].filter(Boolean).join("\n") : undefined}
         feedbackActions={failure?.configuration && record?.kind === "plain" ? configurationRecovery : undefined}
         draftStatus={text => {

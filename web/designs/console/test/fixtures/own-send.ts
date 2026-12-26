@@ -4,7 +4,7 @@ import type { OwnSendRow } from "../../../../ui-core/src/own-send-presentation";
 /** The Thread the own-send table is shown in. */
 export const OWN_SEND_THREAD = "lead";
 const own = (state: OwnSend["state"], thread = OWN_SEND_THREAD): OwnSend =>
-  ({ thread, instance: "i1", place: "tail", operationId: `epoch-1:op-${state}`, text: "Please also check the Windows build", kind: "plain", state });
+  ({ thread, instance: "i1", place: "tail", operationId: `epoch-1:op-${state}`, text: "Please also check the Windows build", kind: "files", state });
 /** One own-send table that every footer row maps through `ownSendRow`; each row's test renders all of it. */
 export const OWN_SEND_STATES: readonly (OwnSend | undefined)[] = [
   undefined, own("sending"), own("refused"), own("unconfirmed"), own("unconfirmed", "other-thread"),
