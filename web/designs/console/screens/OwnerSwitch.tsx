@@ -3,44 +3,81 @@ import { INDEX_RETENTION_REFUSAL } from "../../../data/src/store-index";
 import type { DesignContext } from "../../../ui-core/src";
 import { panelPageState } from "../../../ui-core/src/accepted-page";
 import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
-import { Button } from "../system/components/Button";
-import { useEffect } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { Composer } from "../system/components/Composer";
-import { Section } from "../system/section/Section";
 import { Message } from "../system/components/Message";
-import { running, UNAVAILABLE } from "../system/connection-status";
+import { UNAVAILABLE } from "../system/connection-status";
+import { flatList } from "../../../data/src/store";
+import type { ScreenData } from "../../../ui-core/src/owner-connection";
+import { bandContinues, sidebarTree } from "../../../ui-core/src/sidebar";
+import { projectThread } from "../../../ui-core/src/threads";
+import { countFact } from "../system/components/StableValue";
+import { OwnerThreadList, useChildReads, type OwnerListValue } from "./OwnerThreadList";
 type RemoteProps = { context: DesignContext; owners: OwnerSwitch };
 
 function statusLabel(t: DesignContext["model"]["t"]["value"], state: "loading" | "unavailable" | "sign_in_needed") {
   return t(state === "loading" ? "common.loadingRows" : state === "sign_in_needed" ? "owners.signIn" : "owners.unavailable");
 }
 
-export function RemoteThreadList({ context, owners, owner, close }: RemoteProps & { owner: OwnerContext; close(): void }) {
-  const t = context.model.t.value, session = owners.session.value;
+/** The enrolled Studio's adapter: its session's accepted facts as one owner list value, read-only (Studio issue 654). */
+export function EnrolledThreadList({ context, owners, owner, stateId, close }: RemoteProps & { owner: OwnerContext; stateId: string; close(): void }) {
+  const session = owners.session.value;
   const data = session?.data.ownerContext === owner ? session.data : undefined;
-  const list = data?.threadList.value;
   const denied = owners.signInNeeded.value;
   useEffect(() => {
     if (!denied && !data) owners.enableAwaiting(owner);
     const demand = data?.trackThreadList();
     return () => demand?.close();
   }, [owners, owner, data, denied]);
-  const unavailable = list?.error || (data && data.availability.value === "ownerDown");
-  const selected = owners.selected.value === owner ? owners.thread.value : undefined;
-  const refreshing = list?.loading || list?.loadingMore || list?.actionBusy;
-  return <div class="side-list" data-remote-list="">
-    <div class="band"><Button variant="ghost" state={refreshing ? running(t("common.loadingRows")) : undefined} onClick={() => void owners.refreshSection(owner)}>{t("owners.reload")}</Button></div>
-    {denied || unavailable ? <div class="side-note" role="status">{t(denied ? "owners.signIn" : list?.error === INDEX_RETENTION_REFUSAL ? "owners.bounded" : "owners.unavailable")}</div> :
-      <Section hiddenPagingStatus={!!list?.loaded && !unavailable} t={t} subject="remote-threads" spec={{ title: t("threads.title"),
-        state: panelPageState(list, false),
-        rows: (list?.items ?? []).map(row => ({ family: "list", id: row.thread_id, title: row.title || row.thread_id,
-          mark: { kind: "icon", icon: "nav.conversation" }, selected: selected?.owner === owner && selected.threadId === row.thread_id,
-          target: { kind: "open", open: () => { if (data && owners.open(data.threadContext(row.thread_id))) close(); } },
-        })),
-        more: list?.action === "more" ? { hidden: "unknown", pending: list.loadingMore, blocked: list.actionBusy ? "busy" : undefined,
-          open: () => { void data?.loadMoreThreads(); } } : undefined,
-      }} />}
-  </div>;
+  const t = context.model.t.value, lang = context.model.lang.value;
+  if (!data || denied) return <OwnerThreadList value={{ t, lang, present: projectThread, bands: [], navigation: { kind: "command", open() {} },
+    status: { loading: !denied, empty: false, filtered: false, note: denied ? "sign-in" : undefined } }} />;
+  return <EnrolledOwnerList key={data.ownerContext.endpoint} context={context} owners={owners} data={data} stateId={stateId} close={close} />;
+}
+
+function EnrolledOwnerList({ context, owners, data, stateId, close }: RemoteProps & { data: ScreenData; stateId: string; close(): void }) {
+  const t = context.model.t.value;
+  const list = data.listMembership.value;
+  // Only a peer that reads trees gives roots, child pages and scoped totals; an older peer's list stays flat.
+  const tree = list.filter?.enrolledRoots === true;
+  useEffect(() => {
+    if (!tree) return;
+    const demand = data.trackAwaitingHuman();
+    return () => demand.close();
+  }, [data, tree]);
+  const [closed, setClosed] = useState<readonly string[]>([]);
+  const [open, setOpen] = useState<readonly string[]>([]);
+  const selected = owners.selected.value === data.ownerContext ? owners.thread.value?.threadId : undefined;
+  const pages = data.childMembership.value, totals = data.childTotals.value, awaiting = data.awaitingMembership.value;
+  const pins = data.pinnedMembership.value, pinIds = data.pinnedThreadIds.value, pinSet = data.pinSetAccepted.value, archive = data.archiveMembership.value;
+  const flat = !tree || flatList(list.filter);
+  const allMore = bandContinues(list), archiveMore = bandContinues(archive);
+  const { groups, demand, totalDemand } = useMemo(() => sidebarTree({ pages, totals, awaiting, ancestry: [], pins, pinIds, pinSet,
+    listed: list.members ?? [], archived: archive.members ?? [], flat, selected, visible: true, closed, open,
+    allMore, archiveMore }),
+  [pages, totals, awaiting, pins, pinIds, pinSet, list.members, allMore, archive.members, archiveMore, flat, selected, closed, open]);
+  useChildReads(data, demand, totalDemand);
+  const unavailable = !!list.error || data.availability.value === "ownerDown";
+  const shown = !!list.members?.length;
+  const note = unavailable && !shown ? list.error === INDEX_RETENTION_REFUSAL ? "bounded" as const : "unavailable" as const : undefined;
+  // The enrolled Studio's last answer blocks what its rows and More would do; the heading's mark says why.
+  const blockedBy = owners.state.value ? stateId : undefined;
+  const toggle = (keys: readonly string[], key: string, add: boolean) => add ? [...keys.filter(item => item !== key), key] : keys.filter(item => item !== key);
+  const value: OwnerListValue = { t, lang: context.model.lang.value, present: projectThread, selected, clock: context.model.coarseNow, blockedBy,
+    status: { note, loading: !note && !list.loaded && list.loading, empty: !note && panelPageState(list, false) === "empty", filtered: false },
+    navigation: { kind: "command", open: id => { if (!blockedBy && owners.open(data.threadContext(id))) close(); } },
+    tree: { scope: data, instance: data.sidebarOwner.value, requestPage: ({ parent, archiveMode }, action) => data.loadMoreParentChildren(data.threadContext(parent), archiveMode, action),
+      fold: (occurrence, add) => setOpen(keys => toggle(keys, occurrence, add)) },
+    bands: note ? [] : groups.map(group => {
+      const band = group.key === "archive" ? archive : list;
+      const action = band.action;
+      return { key: group.key, count: band.loaded ? countFact({ count: group.count, exact: !group.partial }) : undefined, loading: !band.loaded && band.loading,
+        open: group.open, fold: add => setClosed(keys => toggle(keys, group.key, add)), roots: group.roots,
+        actions: group.open && group.key !== "pins" && (action === "more" || action === "refresh" || action === "retry")
+          ? [{ intent: action, busy: band.actionBusy && !blockedBy, blocked: blockedBy ? { kind: "unavailable", by: blockedBy } : undefined,
+            run: () => { if (!blockedBy) void data.readThreadListAction(group.key === "archive" ? "archive" : "main", action); } }] : [] };
+    }) };
+  return <OwnerThreadList value={value} />;
 }
 
 export function RemoteConversation({ context, owners }: RemoteProps) {

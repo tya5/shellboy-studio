@@ -36,8 +36,10 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
   const data = owners.session.peek()!.data;
   const t = translator("en");
   const host = document.body.appendChild(document.createElement("div"));
-  const button = (label: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node).endsWith(label))!;
-  const rowButton = (title: string) => [...host.querySelectorAll("button")].find(node => node.querySelector("[data-row-title]")?.textContent === title);
+  const button = (label: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === label);
+  const row = (title: string) => [...host.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(node => node.textContent?.includes(title));
+  const loading = () => host.querySelector('.loadrows[role="status"]')?.getAttribute("aria-label");
+  const mark = () => host.querySelector('header .owner-state [role="img"]')?.getAttribute("aria-label") ?? undefined;
   const reply = async (cursor: "next-duty" | undefined, id: string, title: string, next_cursor?: string) => {
     const release = await reads.get(cursor)!.arrival;
     reads.set(cursor, held());
@@ -46,42 +48,39 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
   const published = (title: string) => domPublication(host, () => host.textContent?.includes(title) === true);
   const first = published("First duty"), later = published("Later duty"), refreshed = published("Updated duty");
   try {
-    await act(async () => render(<AwaitingSection t={t} binding={{ owner, data, label: "Studio B", open() {}, refresh: () => owners.refreshAwaiting(owner) }} />, host));
+    await act(async () => render(<AwaitingSection t={t} lang="en" binding={{ owner, data, label: "Studio B", open() {}, refresh: () => owners.refreshAwaiting(owner) }} />, host));
     await reads.get(undefined)!.arrival;
     await act(async () => {});
-    expect(host.querySelector("[role=status]")?.textContent).toBe(t("common.loading"));
+    expect(loading()).toBe(t("common.loading"));
     await act(async () => { await reply(undefined, "first", "First duty", "next-duty"); });
     await first.promise;
-    act(() => button("More from Studio B").click());
+    act(() => button(t("threads.more"))!.click());
     expect(host.textContent).toContain("First duty");
-    expect(host.querySelector("[role=status]")).toBeNull();
-    expect(button("More from Studio B").getAttribute("aria-busy")).toBe("true");
+    expect(loading()).toBeUndefined();
+    expect(button(t("threads.more"))!.getAttribute("aria-busy")).toBe("true");
     await act(async () => { await reply("next-duty", "later", "Later duty"); });
     await later.promise;
-    act(() => button("Refresh Studio B").click());
-    expect(host.querySelector("[role=status]")).toBeNull();
+    act(() => button(t("common.refresh"))!.click());
+    expect(loading()).toBeUndefined();
     await act(async () => { await reply(undefined, "first", "Updated duty", "next-duty"); });
     expect(host.textContent).toContain("Later duty");
-    expect(button("Refresh Studio B").getAttribute("aria-busy")).toBe("true");
+    expect(button(t("common.refresh"))!.getAttribute("aria-busy")).toBe("true");
     await act(async () => { await reply("next-duty", "later", "Later duty"); });
     await refreshed.promise;
     expect(host.textContent).toContain("Later duty");
-    expect(button("Refresh Studio B").disabled).toBe(false);
-    const unavailable = published(t("owners.unavailable"));
+    expect(button(t("common.refresh"))!.disabled).toBe(false);
+    const unavailable = domPublication(host, () => mark() === t("owners.unavailable"));
     try {
       await act(async () => { (await wait.arrival)(undefined); });
       await unavailable.promise;
     } finally { unavailable.dispose(); }
-    expect(host.textContent).toContain("Updated duty");
-    expect(host.textContent).toContain("Later duty");
-    const heading = host.querySelector("h3");
-    const state = host.querySelector("[role=status]");
-    expect(heading?.textContent).toBe("Studio B");
-    expect(state?.textContent).toBe(t("owners.unavailable"));
-    expect(heading?.contains(state)).toBe(false);
-    expect(rowButton("Updated duty")).toBeUndefined();
-    expect(rowButton("Later duty")).toBeUndefined();
-    expect(button("More from Studio B")).toBeUndefined();
+    // The rows stay where they were and open nothing; the heading's mark says why, not a note.
+    for (const title of ["Updated duty", "Later duty"]) {
+      expect(row(title)?.getAttribute("aria-disabled")).toBe("true");
+      expect(row(title)?.getAttribute("aria-describedby")).toContain(host.querySelector('header .owner-state [role="img"]')!.id);
+    }
+    expect(host.querySelector('.side-note[role="status"]')).toBeNull();
+    expect(button(t("threads.more"))).toBeUndefined();
     expect(owners.signInNeeded.peek()).toBe(false);
     wait = held();
     recovering = true;
@@ -94,9 +93,8 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
       });
       await recovered.promise;
 
-      expect(rowButton("Recovered duty")).toBeDefined();
-      expect(host.textContent).not.toContain(t("owners.unavailable"));
-      expect(host.textContent).not.toContain(t("owners.signIn"));
+      expect(row("Recovered duty")?.getAttribute("aria-disabled")).toBeNull();
+      expect(mark()).toBeUndefined();
     } finally { recovered.dispose(); }
   } finally {
     first.dispose(); refreshed.dispose(); later.dispose();
@@ -126,11 +124,11 @@ it("keeps Refresh as it was while a hint re-reads the accepted list (#530)", asy
   const data = owners.session.peek()!.data;
   const t = translator("en");
   const host = document.body.appendChild(document.createElement("div"));
-  const refresh = () => [...host.querySelectorAll("button")].find(node => node.getAttribute("aria-label") === t("owners.refreshNamed", { owner: "Studio B" }))!;
+  const refresh = () => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === t("common.refresh"))!;
   const page = (title: string) => ({ owner: endpoint, state: "ready", page: { limit: 50, filters: {}, items: [summary("first", { title })] } });
   const shown = domPublication(host, () => host.textContent?.includes("First duty") === true);
   try {
-    act(() => render(<AwaitingSection t={t} binding={{ owner, data, label: "Studio B", open() {}, refresh: () => owners.refreshAwaiting(owner) }} />, host));
+    act(() => render(<AwaitingSection t={t} lang="en" binding={{ owner, data, label: "Studio B", open() {}, refresh: () => owners.refreshAwaiting(owner) }} />, host));
     await act(async () => { (await reads.next())(page("First duty")); });
     await shown.promise;
     await act(async () => { (await changes.next())({ owner: endpoint, state: "ready", page: { cursor: "c1", reset: false, reconcile: false, thread_ids: [] } }); });

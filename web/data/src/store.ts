@@ -811,8 +811,9 @@ export class ShellboyData {
       for (const [key, page] of this.childLists.value) add(key, page.rows);
       return index;
     });
-    // An owner without `thread.tags` (every enrolled one) has no pins: an accepted, empty set.
-    this.pinSetAccepted = computed(() => this.pinnedCut.value.loaded === true
+    // An owner without `thread.tags` has no pins: an accepted, empty set. The enrolled route never reads tags, so its set
+    // stays accepted over an outage and a `pin` tag never moves an enrolled row out of All (Studio issue 654).
+    this.pinSetAccepted = computed(() => this.pinnedCut.value.loaded === true || this.authorizeEachRead
       || this.owner.value.state === "connected" && !this.capabilities.value.includes(CAPABILITY_THREAD_TAGS));
     this.pinnedError = computed(() => this.pinnedCut.value.error);
     this.pinnedRetryPending = computed(() => this.pinnedCut.value.actionBusy === true);

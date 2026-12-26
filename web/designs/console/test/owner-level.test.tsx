@@ -40,7 +40,8 @@ it.each([
   const host = document.body.appendChild(document.createElement("div"));
   const t = f.model.t.value;
   const side = () => host.querySelector("aside")!;
-  const levels = () => [...side().querySelectorAll<HTMLButtonElement>("section[aria-label] > button[aria-expanded]")];
+  const levels = () => [...side().querySelectorAll<HTMLButtonElement>('section[data-level="1"] > header > button[aria-expanded]')]
+    .filter(level => level.closest("section")!.getAttribute("aria-label") !== t("sidebar.needsYou"));
   const bands = () => side().querySelectorAll(".tgroup").length;
   const rows = () => [...side().querySelectorAll<HTMLElement>('[role="treeitem"]')];
   const notes = () => [...side().querySelectorAll('.sidebar-owner-section > .side-note[role="status"]')].map(e => e.textContent);
@@ -78,12 +79,12 @@ it.each([
       const mark = () => slot()?.querySelector("[role=img]")?.getAttribute("aria-label") ?? undefined;
       expect([slot()?.dataset.ownerState, mark()]).toEqual(["", undefined]);
       expect(shownLevels[0]!.querySelector(".owner-state")).toBeNull();
-      const name = shownLevels[1]!.querySelector(".owner-level-name");
+      const name = shownLevels[1]!.querySelector(".tgroup-name");
       // Opening the enrolled Studio shows its own state inside; the levels stay where they were.
       await act(async () => { shownLevels[1]!.click(); await flush(); });
       expect(levels()).toEqual(shownLevels);
       expect(shownLevels[1]!.getAttribute("aria-expanded")).toBe("true");
-      expect(shownLevels[1]!.querySelector(".owner-level-name")).toBe(name);
+      expect(shownLevels[1]!.querySelector(".tgroup-name")).toBe(name);
       if (list === "offline") {
         // The enrolled Studio's list read is refused: its row shows the unreachable mark, the name does not move.
         const refused = signalArrival(() => owners.session.value?.data.threadList.value.error ? true : undefined);
@@ -97,7 +98,7 @@ it.each([
         // the Studio's last answer and goes; the list keeps its own note, and nothing reads the list again by itself.
         // The first answer is the watch's baseline, which reads the list once by its ordinary way (it fails again).
         const changes = (cursor: string) => ({ owner: endpoint, state: "ready", page: { cursor, reset: false, reconcile: false, thread_ids: [] } });
-        const listText = () => shownLevels[1]!.parentElement!.textContent!.replace(shownLevels[1]!.textContent!, "");
+        const listText = () => shownLevels[1]!.closest("section")!.textContent!.replace(shownLevels[1]!.textContent!, "");
         const reads = sent.filter(path => path === "thread-list").length, note = listText();
         expect(note).not.toBe("");
         for (const [answer, cursor] of [[1, "c2"], [2, "c3"]] as const) {

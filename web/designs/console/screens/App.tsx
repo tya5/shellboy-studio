@@ -7,29 +7,28 @@ import { MessageExternalImages } from "../system/components/Message";
 import { ThreadInstructionsBinding } from "./thread-settings-destination";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 import { SchedulerContext } from "../system/scheduler-context";
-import { AppFrame, AppSidebar, AppSidebarBand, AppSidebarTools, AppSidebarListStatus, AppSidebarOccurrence, sidebarLinkId } from "./AppFrame";
+import { AppFrame, AppSidebar, AppSidebarTools, sidebarLinkId } from "./AppFrame";
 import { initialFrame, projectFrame, rememberSidebarLink, sidebarFocusLink, transitionFrame, type SidebarPosition } from "./app-frame-state";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { AppRescue, AppRescueConversation, AppRescuePlacement } from "./app-rescue";
-import { useComputed, useSignal } from "@preact/signals";
-import { type ComponentChildren, type ComponentProps, type ComponentType, type RefObject } from "preact";
+import { useSignal } from "@preact/signals";
+import { type ComponentProps, type ComponentType, type RefObject } from "preact";
 import { visibleFocusTarget } from "../system/focus";
 import { AppConnectionFooter, AppQuit, AppStartupChrome, CONNECTION_STATUS_ID, type BandNoticeView } from "./AppConnection";
-import { ConnectionStatus, type ControlState, HELD, running } from "../system/connection-status";
+import { ConnectionStatus, running } from "../system/connection-status";
 import { bandNotice, isDatabaseStage, projectAppConnection, runQuit, transitionAppConnection, type AppConnectionState } from "./app-connection-state";
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
-import { sidebarAge, useClockPane } from "./clock-display";
 import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
 import { CoreStatusLink } from "./CoreSettings";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
-import { flatList, PAGE_LIMIT, sameRow, type ListFilter, type ListSource, type Handle, type ShellboyData } from "../../../data/src/store";
-import type { ThreadSummary } from "../../../data/src/protocol";
+import { flatList, type ListFilter } from "../../../data/src/store";
 import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
-import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
+import { bandContinues, sidebarTree } from "../../../ui-core/src/sidebar";
 import { useThreadRows } from "./thread-rows";
+import { OwnerThreadList, useChildReads, type OwnerListValue } from "./OwnerThreadList";
 import { threadMenuEntries } from "../system/components/thread-menu";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type MutableRef } from "preact/hooks";
-import { isImeKeydown, CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, viewShortcut, navShortcut, panelShortcut, type AppModel, type DesignContext, type ThreadPresentation, type ViewName } from "../../../ui-core/src";
+import { isImeKeydown, CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, viewShortcut, navShortcut, panelShortcut, type AppModel, type DesignContext, type ViewName } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Field } from "../system/components/Field";
 import { FilterChips } from "../system/components/FilterChips";
@@ -39,11 +38,10 @@ import { MoreMenu } from "../system/components/MoreMenu";
 import { NavItem } from "../system/components/NavItem";
 import { Notice } from "../system/components/Notice";
 import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
-import { ThreadItemContinuation, ThreadItemGroupStatus, ThreadItemLoadingAnnouncement, ThreadItemLoadingRows } from "../system/components/ThreadItem";
 import { ThreadTagEditor } from "../system/components/ThreadTagEditor";
 import { ThreadMovePicker } from "../system/components/ThreadMovePicker";
 import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
-import { SidebarSelectionBar, SidebarSelectionCheckbox, SidebarSelectionDialog, SidebarSelectionStart, useSidebarThreadSelection, type SidebarThreadSelectionState } from "../system/components/SidebarThreadSelection";
+import { SidebarSelectionBar, SidebarSelectionDialog, SidebarSelectionStart, useSidebarThreadSelection, type SidebarThreadSelectionState } from "../system/components/SidebarThreadSelection";
 import { countFact, type CountFact } from "../system/components/StableValue";
 import { pendingRelease } from "./StudioUpdates";
 import { ThreadHeader } from "./ThreadHeader";
@@ -61,95 +59,11 @@ import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { layoutWidthStyle, shellWidths, type ShellFacts } from "../system/layout";
 import { ownerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
 import { panelPageState, readFailed } from "../../../ui-core/src/accepted-page";
-import type { Translate } from "../../../ui-core/src/i18n";
 
 const SEARCH_DEBOUNCE_MS = 200;
 // Every sidebar scope reserves one tag filter for the Pinned band.
 const MAX_SELECTED_TAGS = threadListLimits.maxTags - 1;
 const sidebarItem = (link: Element | null | undefined) => link?.closest<HTMLElement>('[role="treeitem"]');
-type SidebarNodeProps = { present: (row: ThreadSummary) => ThreadPresentation; scope: Pick<ShellboyData, "listedRow">; instance?: string | null; requestPage(query: SidebarOccurrence["query"], action: "more" | "retry" | "retry-read"): Promise<readonly string[] | undefined>; node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, presentation: ThreadPresentation, group: ComponentChildren, firstLoading: boolean) => ComponentChildren; labels: { loaded?: string; loading: string; retry: string; more: string; failure: string; moreFailure: string; offline: string } };
-export function SidebarOccurrenceNode({ present, scope, instance, requestPage, node, renderRow, labels }: SidebarNodeProps) {
-  const { parent, archiveMode } = node.query;
-  const opener = useRef<HTMLButtonElement>(null);
-  const [focused, setFocused] = useState(false);
-  type Handoff = { kind: "idle" } | { kind: "pending"; token: object } | { kind: "accepted"; target?: string };
-  const claim = useSignal<Handoff>({ kind: "idle" });
-  const handoff = claim.value;
-  const revoke = () => { if (claim.peek().kind !== "idle") claim.value = { kind: "idle" }; };
-  useLayoutEffect(() => revoke, [scope, instance, parent, archiveMode, node.expanded]);
-  useLayoutEffect(() => {
-    if (handoff.kind !== "accepted" || claim.peek() !== handoff) return;
-    if (document.activeElement === opener.current || (focused && (document.activeElement === document.body || !document.activeElement?.isConnected))) {
-      const child = node.children.find(child => child.member.thread_id === handoff.target);
-      if (child) sidebarItem(document.getElementById(sidebarLinkId(child.occurrence)))?.focus();
-      else if (!opener.current?.isConnected) sidebarItem(document.getElementById(sidebarLinkId(node.occurrence)))?.focus();
-    }
-    setFocused(false);
-    revoke();
-  }, [handoff, node.children, focused]);
-  useLayoutEffect(() => {
-    const button = opener.current;
-    if (!node.footer && handoff.kind === "idle" && focused && button && document.activeElement === button) {
-      sidebarItem(button.closest('[role="group"]'))?.focus();
-    }
-  }, [node.footer, handoff.kind, focused]);
-  const row = useListedRow(scope, node.source, node.member.thread_id);
-  const presentation = row && present(row);
-  const action = node.page?.action;
-  const continuationFailed = readFailed(node.page?.continuationError);
-  const readFailedHere = node.readRetryPosition !== undefined;
-  const disabled = action === "offline" || node.busy || !node.footer || handoff.kind !== "idle";
-  const firstLoading = node.expanded && !!node.page?.firstLoading && !readFailedHere && action !== "offline";
-  const placeholderRows = firstLoading && node.totals?.count !== undefined ? Math.min(node.totals.count, PAGE_LIMIT) : 0;
-  const continuationState = action === "offline" ? { kind: "unavailable", by: CONNECTION_STATUS_ID } as const
-    : node.busy || handoff.kind === "pending" ? running(labels.loading) : disabled ? HELD : undefined;
-  const hadPending = useRef(false);
-  const [announcement, announce] = useState("");
-  useEffect(() => {
-    if (!node.expanded || firstLoading) announce("");
-    else if (hadPending.current && node.page?.loaded && !node.page.error) announce(labels.loaded ?? "");
-    hadPending.current = node.expanded && firstLoading;
-  }, [node.expanded, firstLoading, node.page?.loaded, node.page?.error, labels.loaded]);
-  const continuePage = () => {
-    if (disabled || claim.peek().kind !== "idle") return;
-    const token = document.activeElement === opener.current ? {} : undefined;
-    if (token) claim.value = { kind: "pending", token };
-    void requestPage(node.query, continuationFailed ? "retry" : "more").then(accepted => {
-      const current = claim.peek();
-      if (current.kind === "pending" && current.token === token) claim.value = { kind: "accepted", target: accepted?.[0] };
-    });
-  };
-  const failureId = `thread-tree-failure-${encodeURIComponent(node.occurrence)}`;
-  const group = node.expanded ? <div role="group" aria-label={presentation?.summary.title} aria-busy={node.busy || undefined}>
-    {node.readRetryPosition && <Notice lane="tree" tone="bad" treeAction actions={<Button variant="retry" role="treeitem"
-      aria-describedby={`${failureId}-read`} aria-level={node.depth + 2} aria-setsize={node.readRetryPosition.setsize} aria-posinset={node.readRetryPosition.posinset} tabIndex={-1}
-      state={node.page?.readRetryBlocked ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : node.page?.readRetryBusy ? running(labels.loading) : undefined}
-      onClick={() => void requestPage(node.query, "retry-read")}>{labels.retry}</Button>}><span id={`${failureId}-read`}>{labels.failure}</span></Notice>}
-    {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} present={present} scope={scope} instance={instance} requestPage={requestPage} node={child} renderRow={renderRow} labels={labels} />)}
-    {placeholderRows ? <ThreadItemLoadingRows rows={placeholderRows} /> : null}
-    {action === "offline" && !readFailedHere && !node.footer ? <ThreadItemGroupStatus>{labels.offline}</ThreadItemGroupStatus> : null}
-    {node.footer || handoff.kind !== "idle" || focused ? <Notice key="continuation" lane="tree" treeAction tone={continuationFailed ? "bad" : undefined}
-      actions={<ThreadItemContinuation key="control" retry={continuationFailed} id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`}
-        aria-describedby={continuationFailed ? failureId : undefined} buttonRef={opener} aria-level={node.depth + 2} aria-setsize={node.footerPosition?.setsize}
-        aria-posinset={node.footerPosition?.posinset} tabIndex={-1} state={continuationState}
-        onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); revoke(); }} onClick={continuePage}>{continuationFailed ? labels.retry : labels.more}</ThreadItemContinuation>}>
-      <span id={failureId}>{labels.moreFailure}</span>
-    </Notice> : null}
-  </div> : null;
-  // The member left its list in this same update; the surface drops the node on its next render.
-  if (!presentation) return null;
-  return renderRow(node, presentation, <>{group}<ThreadItemLoadingAnnouncement message={announcement} /></>, firstLoading);
-}
-
-/** A row node reads its own row by key: content-only commits re-render this node alone (Studio issue 593). */
-function useListedRow(scope: Pick<ShellboyData, "listedRow">, source: ListSource, id: string): ThreadSummary | undefined {
-  const last = useRef<ThreadSummary>();
-  return useComputed(() => {
-    const next = scope.listedRow(source, id);
-    return last.current = next && last.current && sameRow(last.current, next) ? last.current : next;
-  }).value;
-}
-
 export function App({ context }: { context: DesignContext }) {
   const scheduler = useContext(SchedulerContext);
   return <SchedulerContext.Provider value={context.scheduler ?? scheduler}><MessageExternalImages.Provider value={context.prefs.value.externalImages !== false}><OverlayHost><AppSurface context={context} /></OverlayHost></MessageExternalImages.Provider></SchedulerContext.Provider>;
@@ -170,7 +84,6 @@ function AppSurface({ context }: { context: DesignContext }) {
   const instructionsScope = { thread: model.handle.value?.threadId,
     instance: scopeInfo(instructionsOwner)?.instance_id };
   const appRef = useRef<HTMLDivElement>(null);
-  const sidebarPane = useClockPane();
   const [phonePanel, setPhonePanel] = useState<string>();
   const activityThread = model.coreActivityThread.value;
   const openThread = model.handle.value?.threadId;
@@ -181,10 +94,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const tagDraft = actions.tagDraft.value;
   const move = actions.move.value;
   const sidebarListRef = useRef<HTMLDivElement>(null);
-  const setSidebarPane = useCallback((node: HTMLDivElement | null) => {
-    sidebarListRef.current = node;
-    sidebarPane.ref(node);
-  }, [sidebarPane.ref]);
+  const setSidebarPane = useCallback((node: HTMLDivElement | null) => { sidebarListRef.current = node; }, []);
   const lastSidebarFocus = useRef<string>();
   // Where the last focused link is, so focus can land on whatever takes its place. One entry.
   const sidebarPosition = useRef<SidebarPosition>();
@@ -258,7 +168,6 @@ function AppSurface({ context }: { context: DesignContext }) {
   const dialog = useWorkSheetDialog({ open: drawerOpen, onClose: closeDrawer,
     getReturnFocusTarget: () => drawerOpener.current,
     focusOnOpen: () => drawerClose.current?.focus() });
-  const sidebarClock = sidebarPane.visible ? model.coarseNow : undefined;
   const picker = model.modelPicker.value;
   useEffect(() => { if (picker.open && picker.thread !== model.selectedId.value) model.closeModelPicker(); }, [picker.open, picker.thread, model.selectedId.value]);
 
@@ -329,33 +238,14 @@ function AppSurface({ context }: { context: DesignContext }) {
   const awaiting = model.data.awaitingMembership.value;
   const pinSet = model.data.pinSetAccepted.value;
   const ancestry = model.selectedAncestry.value;
+  const allMore = bandContinues(list), archiveMore = bandContinues(archive);
   const { groups, demand: childDemand, totalDemand, revealBands, revealParents, revealRead } = useMemo(() => sidebarTree({ pages: childPages, totals: childTotals, awaiting, ancestry,
     pins: pinned, pinIds: pinnedIds, pinSet, listed: listed ?? [], archived: archived ?? [], flat, selected: sidebarSelected, visible: sidebarVisible, closed: closedBands, open: openParents ?? [],
-    allMore: list.nextCursor !== undefined, archiveMore: archive.nextCursor !== undefined }),
-    [awaiting, ancestry, pinned, pinnedIds, pinSet, listed, list.nextCursor, archived, archive.nextCursor, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages, childTotals]);
+    allMore, archiveMore }),
+    [awaiting, ancestry, pinned, pinnedIds, pinSet, listed, allMore, archived, archiveMore, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages, childTotals]);
   // The opened Thread's ancestors that no sidebar read holds, read by ID to reveal it (Studio issue 587).
   useThreadRows(model.data, revealRead);
-  const childHandles = useRef<{ owner: typeof model.data; handles: Map<string, Handle> }>({ owner: model.data, handles: new Map() });
-  useLayoutEffect(() => {
-    const current = childHandles.current;
-    if (current.owner !== model.data) {
-      for (const handle of current.handles.values()) handle.close();
-      current.handles.clear();
-      current.owner = model.data;
-    }
-    for (const [key, query] of childDemand) {
-      if (!current.handles.has(key)) current.handles.set(key, current.owner.trackParentChildren(current.owner.threadContext(query.parent), query.archiveMode));
-    }
-    for (const [key, query] of totalDemand) {
-      if (!current.handles.has(`total:${key}`)) current.handles.set(`total:${key}`, current.owner.trackChildTotals(current.owner.threadContext(query.parent), query.archiveMode));
-    }
-    for (const [key, handle] of current.handles) {
-      if (key.startsWith("total:") ? totalDemand.has(key.slice(6)) : childDemand.has(key)) continue;
-      handle.close();
-      current.handles.delete(key);
-    }
-  }, [model.data, childDemand, totalDemand]);
-  useLayoutEffect(() => () => { for (const handle of childHandles.current.handles.values()) handle.close(); childHandles.current.handles.clear(); }, [model.data]);
+  useChildReads(model.data, childDemand, totalDemand);
   // Apply each proven path once per selection. Disclosure after that is the user's decision.
   const revealed = useRef<{ bands: Set<string>; parents: Set<string> }>();
   const instance = model.data.sidebarOwner.value;
@@ -463,7 +353,7 @@ function AppSurface({ context }: { context: DesignContext }) {
 
   const firstSidebarRow = groups.find(group => group.open && group.roots.length > 0)?.roots[0]?.occurrence;
   const sidebar: AppSidebarFacts = { model, t, route, query, frameIntent, filterEntries, activeFilters, canTag, canCwd, setDrawer, threadSelection,
-    setSidebarPane, rememberSidebarPosition, lastSidebarFocus, sidebarListRef, groups, archive, list, firstSidebarRow, sidebarSelected, sidebarClock,
+    setSidebarPane, rememberSidebarPosition, lastSidebarFocus, sidebarListRef, groups, archive, list, firstSidebarRow, sidebarSelected,
     setFold, actions, editThreadTags, moveThread, instance };
   const shell: AppShellFacts = { context, model, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, moreItems,
     threadSelection, layout, route, renameThread, selected, fallback, actions, settings, panelView, frameIntent, drawerOpener, setDrawer, editThreadTags,
@@ -486,7 +376,7 @@ type AppSidebarFacts = {
   canTag: boolean; canCwd: boolean; setDrawer(open: boolean): void; threadSelection: SidebarThreadSelectionState;
   setSidebarPane(node: HTMLDivElement | null): void; rememberSidebarPosition(id: string): void; lastSidebarFocus: MutableRef<string | undefined>;
   sidebarListRef: RefObject<HTMLDivElement>; groups: ReturnType<typeof sidebarTree>["groups"]; archive: AppModel["data"]["archiveMembership"]["value"];
-  list: AppModel["data"]["listMembership"]["value"]; firstSidebarRow?: string; sidebarSelected?: string; sidebarClock?: AppModel["coarseNow"];
+  list: AppModel["data"]["listMembership"]["value"]; firstSidebarRow?: string; sidebarSelected?: string;
   setFold(field: "sidebarClosedBands" | "sidebarOpenParents", id: string, add: boolean): void; actions: AppModel["threadActions"]["value"];
   editThreadTags(id: string, opener: HTMLElement | null): void; moveThread(id: string, title: string | undefined, parentId: string | undefined, opener: HTMLElement | null): void;
   instance: AppModel["data"]["sidebarOwner"]["value"];
@@ -508,52 +398,37 @@ function AppThreadTools({ sidebar }: { sidebar: AppSidebarFacts }) {
 </>;
 }
 
+/** This Studio's adapter: its accepted facts and capabilities as one owner list value (Studio issue 654). */
 function AppThreadList({ sidebar }: { sidebar: AppSidebarFacts }) {
   const { model, t, query, activeFilters, threadSelection, setSidebarPane, rememberSidebarPosition, lastSidebarFocus, sidebarListRef, groups, archive, list,
-    firstSidebarRow, sidebarSelected, sidebarClock, setFold, setDrawer, actions, canTag, editThreadTags, moveThread, instance } = sidebar;
-  return (
-    <div class="side-list" ref={setSidebarPane} onFocusIn={(event) => {
-      const target = event.target as HTMLElement;
-      const link = target.closest<HTMLAnchorElement>('a[id^="thread-link-sidebar-"]') ?? (target.tagName === "BUTTON" && target.getAttribute("role") === "treeitem" ? null : sidebarItem(target))?.querySelector<HTMLAnchorElement>('a[id^="thread-link-sidebar-"]');
-      if (!link) return;
-      rememberSidebarPosition(link.id);
-      lastSidebarFocus.current = link.id;
-    }} onFocusOut={(event) => {
-      const next = event.relatedTarget;
-      if (!(next instanceof Node) || !sidebarListRef.current?.contains(next)) lastSidebarFocus.current = undefined;
-    }}>
-      {readFailed(model.data.pinnedError.value) ? <div class="side-search"><Notice tone="bad" actions={<Button variant="retry" state={model.connection.value !== "connected" ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : model.data.pinnedRetryPending.value ? running(t("common.loading")) : undefined} onClick={() => void model.data.readThreadListAction("pinned", "retry")}>{t("action.retry")}</Button>}>
-        {t("section.namedFailure", { subject: t("sidebar.readPinned") })}</Notice></div> : null}
-      <div class="tree">
-        {groups.map(group => {
-          const label = t(group.key === "pins" ? "sidebar.pinned" : group.key === "archive" ? "sidebar.archive" : "sidebar.all");
-          const open = group.open;
-          const pages = group.key === "archive" ? archive : list;
-          const roots = group.roots;
-          const renderRow = (node: SidebarOccurrence, presentation: ThreadPresentation, descendants: ComponentChildren, firstLoading: boolean) => {
-            const { occurrence } = node;
-            const { summary: live } = presentation;
-            const id = live.thread_id;
-            const unread = model.sidebarUnread(live);
-            return <AppSidebarOccurrence key={occurrence} shellLeading={occurrence === firstSidebarRow} node={node} presentation={presentation} firstLoading={firstLoading} selected={sidebarSelected} t={t} lang={model.lang.value}
-              unread={unread} group={descendants} age={sidebarAge(sidebarClock, live.updated_at)} beforeLink={threadSelection.selecting ? <SidebarSelectionCheckbox selection={threadSelection} id={id} title={live.title} archived={live.archived_at !== undefined} /> : undefined}
-              onFold={value => setFold("sidebarOpenParents", occurrence, value)}
-              onSelect={() => setDrawer(false)}
-              menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => actions.scope.admit(() => model.markSidebarUnread(live, !unread)) }, ...threadMenuEntries(model, live,
-                (target, opener) => { actions.deletion.value = { threadId: target.thread_id, rowKey: occurrence, opener }; }, actions, { ...(canTag ? { onEditTags: opener => editThreadTags(id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => moveThread(id, live.title, live.parent_thread_id, opener) } : {}) })] }} />;
-          };
-          return <AppSidebarBand key={group.key} label={label} count={pages.loaded ? countFact(group.count, !group.partial) : undefined} lang={model.lang.value} partial={group.key === "all" && model.data.activePartial.value} loading={!pages.loaded && pages.loading} open={open} t={t}
-            onFold={add => setFold("sidebarClosedBands", group.key, add)}
-            rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={model.sidebarRow} scope={model.data} instance={instance} requestPage={({ parent, archiveMode }, action) => model.data.loadMoreParentChildren(model.data.threadContext(parent), archiveMode, action)} node={node} renderRow={renderRow} labels={{ loaded: t("sidebar.childrenLoaded"), loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), moreFailure: t("section.moreFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
-            continuation={open && group.key !== "pins" && (pages.action === "more" || pages.action === "refresh" || pages.action === "retry") ? <div class="side-note">
-              {continuation(pages.action, pages.actionBusy ? running(t("common.loadingRows")) : undefined, () => {
-                const action = pages.action;
-                if (action === "more" || action === "refresh" || action === "retry") void model.data.readThreadListAction(group.key === "archive" ? "archive" : "main", action);
-              }, t)}</div> : null} />;
-        })}
-      </div>
-      <AppSidebarListStatus loading={!list.loaded && list.loading} empty={panelPageState(list, false) === "empty"} filtered={!!(query || activeFilters.length)} t={t} />
-    </div>);
+    firstSidebarRow, sidebarSelected, setFold, setDrawer, actions, canTag, editThreadTags, moveThread, instance } = sidebar;
+  const data = model.data;
+  const availability = data.availability.value;
+  const unavailable = availability === "ownerDown" || availability === "authNeeded" || !!list.error;
+  const shown = !!list.members?.length || !!archive.members?.length || data.pinnedMembership.value.length > 0;
+  // Without a row to keep, an unreachable owner's list is its note (the connection says why).
+  const note = unavailable && !shown ? availability === "authNeeded" ? "sign-in" as const : "unavailable" as const : undefined;
+  const pinError = data.pinnedError.value;
+  const value: OwnerListValue = { t, lang: model.lang.value, present: model.sidebarRow, selected: sidebarSelected, leading: firstSidebarRow, clock: model.coarseNow,
+    status: { note, loading: !note && !list.loaded && list.loading, empty: !note && panelPageState(list, false) === "empty", filtered: !!(query || activeFilters.length),
+      pinError: readFailed(pinError) ? { retry: () => void data.readThreadListAction("pinned", "retry"),
+        state: model.connection.value !== "connected" ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : data.pinnedRetryPending.value ? running(t("common.loading")) : undefined } : undefined },
+    navigation: { kind: "route", after: () => setDrawer(false) },
+    selection: threadSelection, unread: row => model.sidebarUnread(row),
+    menu: (live, occurrence, unread) => [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => actions.scope.admit(() => model.markSidebarUnread(live, !unread)) }, ...threadMenuEntries(model, live,
+      (target, opener) => { actions.deletion.value = { threadId: target.thread_id, rowKey: occurrence, opener }; }, actions, { ...(canTag ? { onEditTags: opener => editThreadTags(live.thread_id, opener) } : {}), ...(data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => moveThread(live.thread_id, live.title, live.parent_thread_id, opener) } : {}) })],
+    tree: { scope: data, instance, requestPage: ({ parent, archiveMode }, action) => data.loadMoreParentChildren(data.threadContext(parent), archiveMode, action),
+      fold: (occurrence, open) => setFold("sidebarOpenParents", occurrence, open) },
+    focus: { pane: setSidebarPane, remember: rememberSidebarPosition, last: lastSidebarFocus, list: sidebarListRef },
+    bands: note ? [] : groups.map(group => {
+      const pages = group.key === "archive" ? archive : list;
+      const action = pages.action;
+      return { key: group.key, count: pages.loaded ? countFact({ count: group.count, exact: !group.partial }) : undefined, partial: group.key === "all" && data.activePartial.value,
+        loading: !pages.loaded && pages.loading, open: group.open, fold: add => setFold("sidebarClosedBands", group.key, add), roots: group.roots,
+        actions: group.open && group.key !== "pins" && (action === "more" || action === "refresh" || action === "retry")
+          ? [{ intent: action, busy: pages.actionBusy, run: () => void data.readThreadListAction(group.key === "archive" ? "archive" : "main", action) }] : [] };
+    }) };
+  return <OwnerThreadList value={value} />;
 }
 
 type NavFact = { key: string; href: string; role: IconRole; label: string; current: boolean; count?: CountFact };
@@ -646,14 +521,5 @@ function appBandNotice(context: DesignContext, model: AppModel, conn: AppModel["
     case "release": return { fact, dismiss: () => context.updatePrefs(() => ({ dismissedRelease: fact.version })) };
     case "setup": return { fact, details: <SetupWarning t={t} warning={fact.text} dataDir={model.data.dataDir.value} log={launcher?.studio_log} /> };
     case "diagnostic": return { fact, details: <SetupWarning t={t} title={t("desktop.failure.diagnostic")} warning={fact.text} dataDir={model.data.dataDir.value} log={launcher?.studio_log} /> };
-  }
-}
-
-/** The sidebar list's next read: each action is one decision of its form and its label (Studio issue 624). */
-function continuation(action: "more" | "refresh" | "retry", state: ControlState | undefined, run: () => void, t: Translate) {
-  switch (action) {
-    case "more": return <Button variant="list-action" state={state} onClick={run}>{t("threads.more")}</Button>;
-    case "retry": return <Button variant="retry" state={state} onClick={run}>{t("action.retry")}</Button>;
-    case "refresh": return <Button variant="ghost" state={state} onClick={run}>{t("common.refresh")}</Button>;
   }
 }

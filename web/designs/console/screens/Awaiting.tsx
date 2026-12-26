@@ -1,46 +1,60 @@
 import { batch } from "@preact/signals-core";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useId, useState } from "preact/hooks";
 import type { OwnerContext, ThreadContext } from "../../../data/src";
 import { pageContinuationBlock } from "../../../data/src/page-run";
 import type { ScreenData } from "../../../ui-core/src/owner-connection";
-import type { DesignContext } from "../../../ui-core/src";
+import type { AppModel, DesignContext, Lang } from "../../../ui-core/src";
+import type { EnrolledState } from "../../../ui-core/src/owner-switch";
 import { ownerPageState } from "../../../ui-core/src/accepted-page";
+import { projectThread, provenAwaitingTotal } from "../../../ui-core/src/threads";
 import { ThreadGroup } from "../system/components/ThreadGroup";
-import { Section } from "../system/section/Section";
+import { countFact } from "../system/components/StableValue";
+import { ownerStateView } from "../system/components/StatusMark";
+import { HELD } from "../system/connection-status";
+import { CONNECTION_STATUS_ID } from "./AppConnection";
+import { flatOwnerRows, OwnerThreadList, type OwnerListAction } from "./OwnerThreadList";
 
 interface AwaitingBinding {
   owner: OwnerContext;
   label: string;
   data?: ScreenData;
   signInNeeded?: boolean;
+  /** The enrolled Studio's last answer, shown by the mark in its heading; this Studio's state is the status bar's. */
+  state?: EnrolledState;
   refresh?(): void;
   open(thread: ThreadContext): void;
 }
 type Translate = DesignContext["model"]["t"]["value"];
 
-export function AwaitingSection({ binding, t }: { binding: AwaitingBinding; t: Translate }) {
+/** One owner's Threads that wait for a person, under that owner's heading (Studio issue 654). */
+export function AwaitingSection({ binding, t, lang, clock }: { binding: AwaitingBinding; t: Translate; lang: Lang; clock?: AppModel["coarseNow"] }) {
   const { owner, label, refresh, signInNeeded } = binding;
+  const [open, setOpen] = useState(true);
   const data = binding.data?.ownerContext === owner ? binding.data : undefined;
   useEffect(() => {
     const demand = data?.trackAwaitingHuman();
     return () => demand?.close();
   }, [data]);
+  const stateId = useId();
   const page = data?.awaitingHuman.state.value;
-  const unavailable = page?.unavailable ?? false;
-  const block = page ? pageContinuationBlock(page) : undefined;
-  return <Section t={t} subject={owner.endpoint} spec={{ title: label, state: ownerPageState(page, !!signInNeeded),
-    headingAction: refresh ? { kind: "icon", icon: "action.refresh", compact: true, label: t("owners.refreshNamed", { owner: label }), block: page?.refreshing ? { kind: "running", words: t("common.loadingRows") } : page?.loadingMore || page?.loading && !page.loaded ? { kind: "reading" } : undefined, run: refresh } : undefined,
-    rows: (page?.items ?? []).map(row => ({ family: "list", id: row.thread_id, title: row.title || row.thread_id,
-      mark: { kind: "icon", icon: "nav.conversation" }, line2: { left: { kind: "scope", name: label } },
-      target: unavailable ? { kind: "none" } : { kind: "open", open: () => { if (data) binding.open(data.threadContext(row.thread_id)); } },
-    })),
-    more: !unavailable && page && (page.loadingMore || page.cursor !== undefined) ? { hidden: "unknown", owner: label,
-      pending: page.loadingMore, blocked: block, open: () => { void data?.awaitingHuman.more(); } } : undefined,
-  }} />;
-}
-
-export function CombinedAwaiting({ bindings, t }: { bindings: readonly AwaitingBinding[]; t: Translate }) {
-  return <>{bindings.map(binding => <AwaitingSection key={binding.owner.endpoint} binding={binding} t={t} />)}</>;
+  const state = ownerPageState(page, !!signInNeeded);
+  const enrolled = !!refresh;
+  const mark = enrolled ? ownerStateView(binding.state ?? (page?.unavailable ? "unavailable" : undefined), t, stateId) : undefined;
+  // An unreachable page keeps its rows where they are; they open nothing, and the owner's state says why.
+  const blockedBy = page?.unavailable ? mark ? stateId : CONNECTION_STATUS_ID : undefined;
+  const actions: OwnerListAction[] = signInNeeded || !page ? [] : [
+    ...(page.loadingMore || page.cursor !== undefined ? [{ intent: "more" as const, busy: page.loadingMore && !blockedBy,
+      blocked: blockedBy ? { kind: "unavailable" as const, by: blockedBy } : pageContinuationBlock(page) ? HELD : undefined, run: () => { if (!blockedBy) void data?.awaitingHuman.more(); } }] : []),
+    ...(refresh ? [{ intent: "refresh" as const, busy: page.refreshing, run: refresh }] : []),
+  ];
+  return <ThreadGroup level={2} label={label} verbatim={enrolled} ownerState={mark}
+    fold={{ open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), onToggle: () => setOpen(!open) }}>
+    {open ? <OwnerThreadList value={{ t, lang, clock, present: projectThread, blockedBy,
+      navigation: { kind: "command", open: id => { if (data && !blockedBy) binding.open(data.threadContext(id)); } },
+      status: { loading: state === "loading", empty: state === "empty", filtered: false, note: signInNeeded ? "sign-in" : undefined },
+      bands: [{ key: "rows", rows: flatOwnerRows(`awaiting:${owner.endpoint}`, signInNeeded ? [] : page?.items ?? []), actions }],
+    }} /> : null}
+  </ThreadGroup>;
 }
 
 export function AwaitingPlacement({ model, owners, local, remote, close }: {
@@ -57,18 +71,23 @@ export function AwaitingPlacement({ model, owners, local, remote, close }: {
         batch(() => { owners.selectLocal(); model.openThread(thread.threadId); });
         close();
       } },
-    { owner: remote, label: new URL(remote.endpoint).host, data, signInNeeded: owners.signInNeeded.value,
+    { owner: remote, label: new URL(remote.endpoint).host, data, signInNeeded: owners.signInNeeded.value, state: owners.state.value,
       refresh: () => owners.refreshAwaiting(remote),
       open: thread => { if (owners.openAwaiting(thread)) close(); } },
   ];
+  // The band's total stands only while every owner's cut proves it (Studio issue 654).
+  const total = provenAwaitingTotal(bindings.map(binding => {
+    const page = binding.signInNeeded || binding.data?.ownerContext !== binding.owner ? undefined : binding.data.awaitingHuman.state.value;
+    return page && { items: page.items, complete: !!page.loaded && page.cursor === undefined };
+  }));
   const label = t("sidebar.needsYou");
-  return <ThreadGroup label={label} count={undefined} fold={{ open,
+  return <ThreadGroup level={1} label={label} count={countFact(total)} locale={model.lang.value} fold={{ open,
     show: t("sidebar.expand"), hide: t("sidebar.collapse"),
     onToggle: () => {
       if (!open && !owners.signInNeeded.peek()) owners.enableAwaiting(remote);
       setOpen(!open);
     },
   }}>
-    {open && <CombinedAwaiting bindings={bindings} t={t} />}
+    {open && bindings.map(binding => <AwaitingSection key={binding.owner.endpoint} binding={binding} t={t} lang={model.lang.value} clock={model.coarseNow} />)}
   </ThreadGroup>;
 }

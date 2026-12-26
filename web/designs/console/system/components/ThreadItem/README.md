@@ -12,7 +12,7 @@ menu remains a separate trailing action. `ThreadListRow` owns the in-flow action
 hover, `:focus-within`, selection, or an open menu; touch devices always show it.
 The title owns the remaining link width after the status and fixed pending lane.
 The trailing menu rail is separate from the link and never changes that width
-when the action is revealed or the menu opens. Truncate only if the title text
+when the action is revealed or the menu opens. A sidebar row without actions (another Studio's read-only list, Needs you) keeps that column empty and hidden from assistive technology at the same width, so title, mark and age stay at the same x as rows with menus (Studio issue 654). Truncate only if the title text
 exceeds its available width. The menu follows shadcn/ui
 `DropdownMenu` / Radix and the WAI-ARIA APG Menu Button pattern.
 
@@ -45,7 +45,7 @@ reflect the same Thread ID. Do not show it outside selection mode.
 The status mark in the metadata cluster follows [Icon alignment](../Icon/README.md).
 
 
-The child fold may be uncounted when the accepted scoped list row says `has_children` but has not supplied count evidence. Never render zero in that state. The child continuation uses the shared borderless `Button` list-action variant; after a failed read it is Retry in the `retry` form, one element each (`retry` prop, Studio issue 624). While its own read runs it keeps its label and is `running`. It is a separate `role=treeitem` placed last inside its owning group; it participates in SidebarTree arrow navigation and is not a tabbable control outside the tree. Its inset uses the same capped depth classes and spacing tokens as the direct child rows. Band-level continuation controls do not use this inset.
+The child fold may be uncounted when the accepted scoped list row says `has_children` but has not supplied count evidence. Never render zero in that state. The child continuation uses the shared borderless `Button` list-action variant; after a failed read it is Retry in the `retry` form, one element each (`retry` prop, Studio issue 624). While its own read runs it keeps its label and is `running`. It is a separate `role=treeitem` placed last inside its owning group; it participates in SidebarTree arrow navigation and is not a tabbable control outside the tree. Its words start at the x of the child titles it continues: the capped child indent plus the branch track (`size-row-action`), for Show more and Retry alike (Studio issue 654, decision 8079088357). A band's continuation (Show more, Retry, Refresh after the rows) starts its words at the root titles' x the same way; `OwnerThreadList` draws both.
 
 Tree-item keyboard actions ignore keydowns that belong to IME composition.
 
@@ -68,6 +68,8 @@ When the sidebar selects this as its leading row, the link declares its laid-out
 
 In the local owner section, the existing link callback receives the click event
 so ordinary activation can switch owners; modified clicks retain link semantics.
+A row of another owner, or of Needs you, has no route: it opens by its owner's command. While that owner's last
+answer is unreachable the row stays where it is, `aria-disabled`, described by the owner's state mark (`blockedBy`), and opens nothing.
 
 `ThreadItemLoadingRows` shows decorative first-page placeholders indented like child rows, only when the scoped child count is known (Primer Tree View, #451). The parent group owns `aria-busy`; the completion announcement is outside that group so it can be read after the accepted page arrives. Unknown counts use the disclosure spinner alone. Errors and pagination keep their existing rows. If a focused Retry starts the first page, retain the disabled Retry for focus handoff; do not relabel it Loading.
 

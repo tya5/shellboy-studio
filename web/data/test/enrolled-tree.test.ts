@@ -222,6 +222,22 @@ it("re-enters a branch at its accepted prefix after losing the watch during More
   } finally { f.close(); }
 });
 
+it("keeps the accepted All band over an outage: no pin set to wait for, and an unfinished list stays unfinished", async () => {
+  const f = fixture();
+  const rows = [summary("pinned", { tags: ["pin"] }), ...Array.from({ length: 49 }, (_, i) => summary(`t${i}`))];
+  try {
+    (await f.awaitCall("changes")).reply(capable("opening"));
+    (await f.tree("roots")).reply(ready({ kind: "roots", limit: 50, items: rows, next_cursor: "more" }));
+    await signalArrival(() => f.data.listMembership.value.members?.length === 50 ? true : undefined).promise;
+    // What the sidebar places from: a `pin` tag moves a row out of All only before an accepted pin set.
+    const placed = () => ({ pinSet: f.data.pinSetAccepted.value, first: f.data.listMembership.value.members?.[0]?.thread_id, complete: f.data.listMembership.value.complete });
+    expect(placed()).toEqual({ pinSet: true, first: "pinned", complete: false });
+    (await f.awaitCall("changes", 1)).reply(undefined);
+    await signalArrival(() => f.data.owner.value.state !== "connected" ? true : undefined).promise;
+    expect(placed()).toEqual({ pinSet: true, first: "pinned", complete: false });
+  } finally { f.close(); }
+});
+
 it("times out just the branch and rejects its late reply without leaving tree mode", async () => {
   const f = fixture(), key = childPageKey("parent", "exclude");
   const thread = f.data.threadContext("parent");

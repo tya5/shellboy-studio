@@ -2,7 +2,7 @@
 
 - **Use for:** Give list items a shared shell with a row-owned action column when the row has a menu; compose Thread links and checkboxes as siblings, or use a button for panel selection.
 - **Do not use for:** Use Message for conversation bodies and ThreadGroup for section bands.
-- **Why:** The row owns its menu through `useRowMenu`; the panel action slot reserves the full hit area so the existing one-line title can truncate without horizontal scroll. Reserve that space on the menu row even when its trigger is hidden, so the title does not shift. Touch always exposes the action. Rows without a menu do not reserve menu space.
+- **Why:** The row owns its menu through `useRowMenu`; the panel action slot reserves the full hit area so the existing one-line title can truncate without horizontal scroll. Reserve that space on the menu row even when its trigger is hidden, so the title does not shift. Touch always exposes the action. Rows without a menu do not reserve menu space, except sidebar Thread rows: they keep the empty column so every owner's rows share one geometry (Studio issue 654).
 - **Source:** [Studio Thread list (Orca, shadcn/ui, APG)](../../patterns/thread-list.md); [Studio row actions (shadcn/ui, Radix, APG)](../../patterns/row-actions.md)
 
 Shared list shell for one item with an in-flow action slot when that item has a menu. It owns the row

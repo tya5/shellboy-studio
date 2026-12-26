@@ -17,8 +17,8 @@ const OWNERS = {
 };
 /** The data store declares the pages. */
 const PROVIDER = "data/src/store.ts";
-/** A listed row's content is read only by the sidebar row node, through `ShellboyData.listedRow` (Studio issue 593). */
-const ROW_NODE = "designs/console/screens/App.tsx";
+/** A listed row's content is read only by the sidebar row node of the one owner list, through `ShellboyData.listedRow` (Studio issues 593, 654). */
+const ROW_NODE = "designs/console/screens/OwnerThreadList.tsx";
 /** The by-ID row cache is not a list either: outside its owners a lookup by ID is the only use. */
 const CACHE = new Set(["threadRows"]);
 const CACHE_OWNERS = new Set([PROVIDER, "ui-core/src/model.ts"]);

@@ -40,10 +40,11 @@ moves. An authored placement is kept as it is. The retired `owner-picker` placem
 renders. Layout files never supply endpoint or action authority.
 
 Each section binds one exact OwnerContext. While a remote owner is enrolled,
-each section is headed by an [OwnerLevel](../system/components/OwnerLevel/README.md)
-(#600); local and remote disclosure are independent, the local list starts
+each section is headed by its machine's level 1 [ThreadGroup](../system/components/ThreadGroup/README.md)
+strip (#600, form A of #654); local and remote disclosure are independent, the local list starts
 open and the remote list starts closed. With no enrolled owner the local
-section has no level and is always open. Use the existing qualified Thread rows. No
+section has no level and is always open. Both sections, and Needs you, draw their rows with the one
+`OwnerThreadList` from each owner's adapter (#654); sidebar composition does not use Section. No
 merged list or ordering across owners. Register composition in the catalogue,
 not in App.tsx. N-upstream enrollment is #444.
 

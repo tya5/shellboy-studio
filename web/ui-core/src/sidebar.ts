@@ -1,5 +1,5 @@
 import { readFailed } from "./accepted-page";
-import { childPageKey, type ChildMembership, type ListedMember, type ListSource, type ShellboyData } from "../../data/src/store";
+import { childPageKey, type ChildMembership, type ListedMember, type ListMembership, type ListSource, type ShellboyData } from "../../data/src/store";
 import type { ThreadSummary } from "../../data/src";
 import type { CountEvidence } from "./accepted-page";
 
@@ -92,6 +92,14 @@ export function threadAncestry<R extends Pick<ThreadSummary, "thread_id" | "pare
     next = row.parent_thread_id;
   }
   return chain;
+}
+
+/**
+ * An accepted band that has not reached its end, so its count is a lower bound. Its end is the accepted cut's own fact:
+ * a continuation dropped by an outage leaves the band where it was (Studio issue 654).
+ */
+export function bandContinues(band: Pick<ListMembership, "loaded" | "complete">): boolean {
+  return band.loaded === true && band.complete !== true;
 }
 
 export function sidebarTree({ pages, totals, awaiting, ancestry, pins, pinIds, pinSet, listed, archived, flat, visible, closed, open, allMore, archiveMore, selected }: {

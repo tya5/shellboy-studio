@@ -273,9 +273,9 @@ function EmbeddedView({ view, title, t, language }: { view: ViewSpec; title: str
 }
 
 /** Components and formatters are private to this typed entry point. */
-type SectionProps = { t: Translate; subject: string; clock?: ReadonlySignal<number>; language?: string; hiddenPagingStatus?: boolean }
+type SectionProps = { t: Translate; subject: string; clock?: ReadonlySignal<number>; language?: string }
   & ({ spec: SectionSpec; labelOnly?: undefined } | { spec: LabelOnlySectionSpec; labelOnly: true });
-export function Section({ spec, labelOnly, t, subject, clock, hiddenPagingStatus, language: formatterLanguage }: SectionProps) {
+export function Section({ spec, labelOnly, t, subject, clock, language: formatterLanguage }: SectionProps) {
   const modelLanguage = useContext(SectionLanguage)?.value;
   const connectionStatus = useContext(ConnectionStatus);
   const language = modelLanguage ?? formatterLanguage ?? "en";
@@ -310,8 +310,7 @@ export function Section({ spec, labelOnly, t, subject, clock, hiddenPagingStatus
   const values = active && !list ? spec.rows : undefined;
   // A row blocked by the lost connection names the status bar's connection status (Studio issue 603).
   const rowBlocker = (row: PropertyRowSpec) => row.sharedBlocker ? connectionStatus : undefined;
-  const pagingAnnouncement = state === "ready" && !capped && !!hiddenPagingStatus && more && !more.owner;
-  const status = state === "ready" ? (!pagingAnnouncement && more?.pending && !more.owner ? t(stateLabel.loading) : undefined)
+  const status = state === "ready" ? (more?.pending && !more.owner ? t(stateLabel.loading) : undefined)
     : state === "empty" ? undefined : t(stateLabel[state]);
   const statusLine = <p class="section-status" role="status" data-section-slot="status">{status}</p>;
   const failed = state === "stale" || state === "failed";
@@ -348,7 +347,6 @@ export function Section({ spec, labelOnly, t, subject, clock, hiddenPagingStatus
     {!labelOnly && <div class="section-heading" data-section-slot="heading" data-inspector-heading="true"><div class="section-title"><Heading headingRef={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
       <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count} locale={language} /></Heading></div><span class="section-action-lane" data-section-slot="action-lane">{action}</span></div>}
     <div data-section-body="" data-reserved-control={list?.some(row => row.control) || undefined}>
-      {pagingAnnouncement && <p class="section-status section-status-hidden" role="status" data-section-slot="status">{more.pending ? t(stateLabel.loading) : null}</p>}
       {status && (failed ? <Notice key="section-failure" tone="bad" actions={retry}><span data-section-slot="status">{spec.failureSubject ? t(state === "stale" ? "section.namedStale" : "section.namedFailure", { subject: spec.failureSubject }) : status}</span></Notice> : statusLine)}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
       {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock, connectionStatus)} sectionFamily="list" />)}

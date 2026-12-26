@@ -10,7 +10,6 @@
 owner-field screens/Conversation.tsx activity
 owner-field screens/Conversation.tsx activity
 raw-count screens/App.tsx countFact
-raw-count screens/App.tsx countFact
 raw-count screens/AppFrame.tsx countFact
 raw-count screens/AppFrame.tsx countFact
 raw-count screens/Branches.tsx countFact
