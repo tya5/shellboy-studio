@@ -431,9 +431,24 @@ async fn upstream_request<T: DeserializeOwned>(
     cancel: &tokio_util::sync::CancellationToken,
     bound: usize,
 ) -> Result<T, StatusCode> {
+    upstream_reply(request, cancel, bound, |_| ())
+        .await
+        .map(|(value, ())| value)
+}
+
+async fn upstream_reply<T: DeserializeOwned, M>(
+    request: reqwest::RequestBuilder,
+    cancel: &tokio_util::sync::CancellationToken,
+    bound: usize,
+    metadata: impl FnOnce(&HeaderMap) -> M,
+) -> Result<(T, M), StatusCode> {
     tokio::select! {
         _ = cancel.cancelled() => Err(StatusCode::SERVICE_UNAVAILABLE),
-        result = async { receive(request.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?, bound).await } => result,
+        result = async {
+            let response = request.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+            let metadata = metadata(response.headers());
+            Ok((receive(response, bound).await?, metadata))
+        } => result,
     }
 }
 

@@ -1,7 +1,7 @@
 //! A fixed read for the enrolled owner's Thread facts, never a Core event relay.
 use super::{
-    AppState, BODY_LIMIT, Command, Owner, TIMEOUT, auth, bearer, json_response, person, receive,
-    request_body, tree,
+    AppState, BODY_LIMIT, Command, Owner, TIMEOUT, auth, bearer, json_response, person,
+    request_body, tree, upstream_reply,
 };
 use axum::{
     Json,
@@ -365,16 +365,13 @@ async fn relay<O: Owner>(
     };
     let call = request_body(upstream.request(route).bearer_auth(&token), &request)?;
     let opening = request.cursor.is_none() && request.named.is_none();
-    let reply = tokio::select! {
-        _ = state.cancel.cancelled() => Err(StatusCode::SERVICE_UNAVAILABLE),
-        result = async {
-            let response = call.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
-            let supported = opening && response.headers().get(tree::CAPABILITY_HEADER)
-                .is_some_and(|value| value == tree::CAPABILITY);
-            let page = receive::<Changes>(response, BODY_LIMIT).await?;
-            Ok((page, supported))
-        } => result,
-    };
+    let reply = upstream_reply::<Changes, _>(call, &state.cancel, BODY_LIMIT, |headers| {
+        opening
+            && headers
+                .get(tree::CAPABILITY_HEADER)
+                .is_some_and(|value| value == tree::CAPABILITY)
+    })
+    .await;
     let mut slot = upstream.session.lock().await;
     if !slot.as_ref().is_some_and(|session| {
         auth::same(&session.browser, &browser) && auth::same(&session.bearer, &token)
@@ -467,6 +464,180 @@ mod tests {
         assert_eq!(cut.thread_ids, ["covered"]);
         let wire = serde_json::to_value(cut).unwrap();
         assert!(!wire.to_string().contains("not an enrolled change fact"));
+    }
+
+    struct Quiet;
+
+    impl Owner for Quiet {
+        async fn call(
+            &self,
+            command: Command,
+            _: Option<String>,
+            _: Option<Origin>,
+        ) -> Result<OwnerResponse<Value>, ApiError> {
+            assert!(matches!(command, Command::EventsWait(_)));
+            Ok(OwnerResponse::success(
+                "read",
+                json!({
+                    "status":"changed", "change_cursor":"opaque", "changes":[], "more":false,
+                    "config_changed":false, "index_changed":false, "retention_changed":false
+                }),
+            ))
+        }
+    }
+
+    #[tokio::test]
+    async fn tree_capability_crosses_only_an_advertised_opening_watch() {
+        let make_state = |issuer, upstream| {
+            let mut state = Shared::new(
+                Arc::new(Quiet),
+                Hub::new(),
+                auth::Auth::new("unused".into()),
+                ServerConfig {
+                    listen: "127.0.0.1:0".parse().unwrap(),
+                    extra_hosts: vec![],
+                    debug: false,
+                    data_dir: Default::default(),
+                    config_dir: Default::default(),
+                },
+            );
+            Arc::get_mut(&mut state)
+                .unwrap()
+                .configure_enrolled_read(issuer, upstream)
+                .unwrap();
+            state
+        };
+        let issuer_state = make_state(true, None);
+        let code = "c".repeat(64);
+        let now = std::time::Instant::now();
+        let mut slot = Slot::Pending {
+            code: super::super::digest(&code),
+            expires: now + TIMEOUT,
+            answer: false,
+        };
+        let grant = slot.redeem(&code, now).unwrap();
+        *issuer_state.enrolled.issuer.as_ref().unwrap().lock().await = slot;
+        let mut bearer_headers = HeaderMap::new();
+        bearer_headers.insert(
+            header::AUTHORIZATION,
+            format!("Bearer {}", grant.bearer).parse().unwrap(),
+        );
+        let request = |cursor: Option<&str>| {
+            Json(ReadRequest {
+                cursor: cursor.map(str::to_owned),
+            })
+        };
+        for (cursor, advertised) in [(None, true), (Some("opaque"), false)] {
+            let response = handle(
+                State(issuer_state.clone()),
+                bearer_headers.clone(),
+                request(cursor),
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                response.headers().contains_key(tree::CAPABILITY_HEADER),
+                advertised
+            );
+        }
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let relay_state = make_state(false, Some(address.as_str()));
+        let browser = relay_state.auth.issue_session().unwrap();
+        let mut browser_headers = HeaderMap::new();
+        browser_headers.insert(
+            header::COOKIE,
+            format!(
+                "{}={browser}",
+                auth::cookie_name(relay_state.config.listen.port())
+            )
+            .parse()
+            .unwrap(),
+        );
+        *relay_state
+            .enrolled
+            .upstream
+            .as_ref()
+            .unwrap()
+            .session
+            .lock()
+            .await = Some(super::super::Session {
+            browser,
+            bearer: grant.bearer,
+            answer: None,
+        });
+        let app = axum::Router::new().route(
+            PATH,
+            axum::routing::post(|Json(watch): Json<Request>| async move {
+                let mut response = json_response(
+                    json!({"cursor":"opaque", "reset":false, "reconcile":false, "thread_ids":[]}),
+                );
+                match watch.cursor.as_deref() {
+                    None => tree::advertise(&mut response),
+                    Some("opaque") => tree::advertise(&mut response), // Never forward a capability on continuation.
+                    _ => {}
+                }
+                response
+            }),
+        );
+        let legacy = axum::Router::new().route(
+            PATH,
+            axum::routing::post(|| async {
+                json_response(
+                    json!({"cursor":"opaque", "reset":false, "reconcile":false, "thread_ids":[]}),
+                )
+            }),
+        );
+        let server = tokio::spawn(async { axum::serve(listener, app).await.unwrap() });
+        for (cursor, advertised) in [(None, true), (Some("opaque"), false)] {
+            let response = handle(
+                State(relay_state.clone()),
+                browser_headers.clone(),
+                request(cursor),
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                response.headers().contains_key(tree::CAPABILITY_HEADER),
+                advertised
+            );
+        }
+        server.abort();
+        let _ = server.await;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let legacy_relay = make_state(false, Some(address.as_str()));
+        let browser = legacy_relay.auth.issue_session().unwrap();
+        browser_headers.insert(
+            header::COOKIE,
+            format!(
+                "{}={browser}",
+                auth::cookie_name(legacy_relay.config.listen.port())
+            )
+            .parse()
+            .unwrap(),
+        );
+        *legacy_relay
+            .enrolled
+            .upstream
+            .as_ref()
+            .unwrap()
+            .session
+            .lock()
+            .await = Some(super::super::Session {
+            browser,
+            bearer: "fixture".into(),
+            answer: None,
+        });
+        let server = tokio::spawn(async { axum::serve(listener, legacy).await.unwrap() });
+        let response = handle(State(legacy_relay), browser_headers, request(None))
+            .await
+            .unwrap();
+        assert!(!response.headers().contains_key(tree::CAPABILITY_HEADER));
+        server.abort();
+        let _ = server.await;
     }
 
     struct Waiting {
