@@ -56,11 +56,12 @@ function who(t: Translate, kind: string | undefined): string {
   if (kind === "user") return t("branches.whoUser");
   if (kind === "assistant" || kind === "assistant_response") return t("branches.whoAssistant");
   if (kind === "summary") return t("compact.summaryKind");
+  if (kind === "tool_result") return t("branches.whoTool");
   return t("branches.whoOther");
 }
 
 function Said({ t, excerpt }: { t: Translate; excerpt: NodeExcerpt }) {
-  return isGraphMessage(excerpt.kind) ? <><b>{who(t, excerpt.kind)}</b> {graphExcerpt(excerpt) ?? ""}</> : <span class="muted">{t("branches.whoOther")}</span>;
+  return isGraphMessage(excerpt.kind) ? <><b>{who(t, excerpt.kind)}</b> {graphExcerpt(excerpt) ?? ""}</> : <span class="muted">{who(t, excerpt.kind)}</span>;
 }
 
 function LaneStatus({ t, item }: { t: Translate; item: BranchItem }) {
@@ -163,7 +164,7 @@ function CompareSideView({ model, t, language, side, lane, name, now, gate, onMo
     {first ? <LoadingRows label={t("common.loading")} rows={2} /> : null}
     {side.error ? <Notice tone="wait">{t("branches.compareError")}</Notice> : null}
     {plan ? plan.sequence.length ? <SavedConversationItems model={model} nodes={rows} displayPlan={plan} />
-      : <EmptyState role="empty.conversation" title={t("branches.noOwn")} /> : null}
+      : side.next === undefined ? <EmptyState role="empty.conversation" title={t("branches.noOwn")} /> : null : null}
     {side.next !== undefined && side.pages.length < 4 ? <Button variant="list-action" {...gate(side.busy ? running(t("common.loading")) : undefined)} onClick={onMore}>{t("branches.compareMore")}</Button> : null}
     <a class="nav-link branch-open" href={conversation(side.item.threadId)}><span data-icon-label="">{t("branches.openConversation")}</span><Icon role="app.open" size="small" /></a>
   </LaneTinted>;
@@ -359,7 +360,7 @@ export function Branches({ model }: { model: AppModel }) {
     const pending = !excerpt && supported && !failed;
     const kindOnly = excerpt && !isGraphMessage(excerpt.kind);
     const whoText = excerpt ? kindOnly ? undefined : who(t, excerpt.kind) : fallback ? (row.kind === "tip" ? t("branches.lastRequest") : t("branches.request")) : undefined;
-    const text: ComponentChildren = excerpt ? kindOnly ? <span class="muted">{t("branches.whoOther")}</span> : graphExcerpt(excerpt) ?? ""
+    const text: ComponentChildren = excerpt ? kindOnly ? <span class="muted">{who(t, excerpt.kind)}</span> : graphExcerpt(excerpt) ?? ""
       : fallback ? fallback
       : row.kind === "start" ? (lane.start > 0 ? t("branches.firstAfter") : t("branches.startText"))
       : t("branches.unread");

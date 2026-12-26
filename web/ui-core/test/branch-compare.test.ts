@@ -101,6 +101,25 @@ describe("limited Branches compare contracts", () => {
     expect(c.state.value.sides[0]!.pages).toHaveLength(4); expect(c.state.value.sides[0]!.pages.every(p => p.length === 50)).toBe(true);
     expect(calls).toHaveLength(11); expect(calls.slice(4).every(x => x.args.after === 49 && x.args.expect_node_id && x.args.items === true)).toBe(true);
   });
+  it("holds the accepted pages on a repeated continuation node and permits only the expected overlap", async () => {
+    const { c, handle, normal } = fixture();
+    await c.refresh(root, family());
+    const pages = c.state.peek().sides[0]!.pages;
+    handle((kind, args) => {
+      const out = normal(kind, args);
+      out.value.items[1].node_id = pages[0]![1]!.node_id;
+      return out;
+    });
+    await c.more(0);
+    expect(c.state.peek().sides[0]).toMatchObject({ error: "pathChanged" });
+    expect(c.state.peek().sides[0]!.pages).toBe(pages);
+    handle(undefined);
+    await c.more(0);
+    const accepted = c.state.peek().sides[0]!;
+    expect(accepted.error).toBeUndefined();
+    expect(accepted.pages).toHaveLength(2);
+    expect(accepted.pages[1]![0]!.node_id).toBe(pages[0]!.at(-1)!.node_id);
+  });
   it("rejects changed revisions/unsafe ordinals and never copies left ordinal", async () => {
     const { c, calls, handle, normal } = fixture();
     handle((kind, args) => { const out = normal(kind, args); if (args.ordinal !== undefined) out.value.revision = "changed"; return out; });
