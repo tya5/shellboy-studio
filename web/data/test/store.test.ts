@@ -381,6 +381,22 @@ describe("Activity status publication", () => {
     } finally { firstWatcher.close(); lastWatcher.close(); data.stop(); }
   });
 
+  it("accepts at most four pages of Core work, and a repeated cursor, as an incomplete list", async () => {
+    for (const [next, pages] of [[(n: number) => `page-${n}`, 4], [() => "same", 2]] as const) {
+      const { t, data } = await setup({ owner: false });
+      let asked = 0;
+      t.onCall = call => { if (call.command === "status") queueMicrotask(() => t.ok(call.id, { instance_id: "i1", items: [{ kind: "shell", id: `s${asked}`, thread_id: "lead", state: "running" }], next_cursor: next(++asked) })); };
+      const settled = new Promise<void>(resolve => {
+        const stop = effect(() => { if (data.coreWork.value.proof) { resolve(); queueMicrotask(() => stop()); } });
+      });
+      t.push({ t: "hello", enrolled_owner: null, bridge_version: "fixture", core_management: true, owner: connected });
+      const watcher = data.watchCoreStatus();
+      await settled;
+      expect([asked, data.coreWork.value.snapshot?.rows.length, data.coreWork.value.snapshot?.complete]).toEqual([pages, pages, false]);
+      watcher.close(); data.stop();
+    }
+  });
+
   it("replaces Work membership before replacement excerpts settle", async () => {
     const { t, data, db } = await setup();
     db.work.lead = [{ kind: "message", id: "old", message_id: "old", thread_id: "lead", state: "held" }];

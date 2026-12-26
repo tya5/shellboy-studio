@@ -1,6 +1,7 @@
 import { coreWorkKey } from "../../../data/src/store";
 import type { OwnerScope } from "../../../ui-core/src/owner-connection";
 import type { Outcome, WorkItem } from "../../../data/src";
+import { LOST_CONNECTION } from "../system/connection-status";
 
 export type Snapshot = { instance: string; rows: readonly WorkItem[]; complete: boolean };
 const workStamp = (snapshot: Snapshot) => JSON.stringify([snapshot.instance, snapshot.complete, snapshot.rows.map(coreWorkKey).sort()]);
@@ -13,25 +14,29 @@ export type CoreSettingsState = {
 };
 export type CoreSettingsFacts = {
   owner: OwnerScope; instance?: string; managed: boolean; starting: boolean; desktop: boolean; canStart: boolean; canStop: boolean;
-  current?: Snapshot; error?: string;
+  /** The work list shown, and whether it is the connected instance's own answer in this connection (Studio issue 674). */
+  current?: Snapshot; proof: boolean; error?: string;
 };
 export type CoreSettingsIntent = { type: "start" | "stop" | "restart" | "confirmRestart" | "cancelRestart" | "askExit" | "cancelExit" | "exit" };
 export type CoreSettingsEvent = CoreSettingsIntent | { type: "sent"; request: Request; sent: boolean }
   | { type: "shutdownResult"; request: Request; result: Outcome<true> };
 
 export function coreWorkState(facts: CoreSettingsFacts, state: CoreSettingsState) {
-  const { current, error } = facts;
+  const { current, proof, error } = facts;
   const busy = state.shutdown?.owner === facts.owner;
   const refused = state.refusal?.owner === facts.owner ? state.refusal : undefined;
-  const available = !error && !!current && (current.complete || current.rows.length > 0);
-  const changed = !!state.restartStamp && (!!error || !current || state.restartStamp !== workStamp(current));
-  const pageBlock = busy ? "core.actionPending" : available ? undefined : error ? "core.restartWorkUnavailable" : !current ? "reading" : "core.partial";
-  const confirmationBlock = changed ? "core.changed" : !facts.canStop || !facts.managed ? "core.restartOwnerChanged" : busy ? "core.actionPending" : undefined;
-  return { busy, refused, available, pageBlock, confirmationBlock } as const;
+  // `covered` is about what the list shows; Restart also needs `proof`, so a kept list never sends it.
+  const covered = !error && !!current && (current.complete || current.rows.length > 0);
+  const unproved = error ? "core.restartWorkUnavailable" : !proof ? "reading" : undefined;
+  const pageBlock = busy ? "core.actionPending" : unproved ?? (covered ? undefined : "core.partial");
+  // The open sheet stays over a loss; the walk after the return decides whether the person's answer still holds.
+  const confirmationBlock = !facts.instance ? LOST_CONNECTION : unproved
+    ?? (!current || state.restartStamp !== workStamp(current) ? "core.changed" : !facts.canStop || !facts.managed ? "core.restartOwnerChanged" : busy ? "core.actionPending" : undefined);
+  return { busy, refused, covered, pageBlock, confirmationBlock } as const;
 }
 
 export function transitionCoreSettings(previous: CoreSettingsState, facts: CoreSettingsFacts, event: CoreSettingsEvent): CoreSettingsState {
-  const { busy, refused, available, confirmationBlock } = coreWorkState(facts, previous);
+  const { busy, refused, pageBlock, confirmationBlock } = coreWorkState(facts, previous);
   const state = { ...previous, shutdown: busy ? previous.shutdown : undefined, refusal: refused };
   const issue = (command: Command, patch: Partial<CoreSettingsState> = {}) => ({ ...state, ...patch, sequence: state.sequence + 1,
     [command.action === "shutdown" ? "shutdown" : "request"]: { id: state.sequence + 1, command, owner: facts.owner } });
@@ -39,7 +44,7 @@ export function transitionCoreSettings(previous: CoreSettingsState, facts: CoreS
     case "start": return facts.canStart ? issue({ action: "start" }) : state;
     case "stop": return !busy && facts.canStop && !refused ? facts.managed || facts.starting ? issue({ action: "stop", instance: facts.instance }, { feedback: undefined })
       : facts.instance ? issue({ action: "shutdown", instance: facts.instance }, { feedback: undefined }) : state : state;
-    case "restart": return !busy && facts.managed && available && facts.current ? facts.current.rows.length === 0 && facts.current.complete
+    case "restart": return facts.managed && !pageBlock && facts.current ? facts.current.rows.length === 0 && facts.current.complete
       ? issue({ action: "restart", instance: facts.instance }, { feedback: undefined }) : { ...state, restartStamp: workStamp(facts.current) } : state;
     case "confirmRestart": return state.restartStamp && !confirmationBlock ? issue({ action: "restart", instance: facts.instance }, { restartStamp: undefined, feedback: undefined }) : state;
     case "cancelRestart": return { ...state, restartStamp: undefined };
