@@ -18,7 +18,9 @@ struct Core {
     terminal: Option<ErrorCode>,
     receipt_error: ErrorCode,
     wrong_reply_id: bool,
+    qualified: std::sync::atomic::AtomicUsize,
     writes: std::sync::atomic::AtomicUsize,
+    committed_cancellation: std::sync::atomic::AtomicBool,
 }
 
 impl Owner for Core {
@@ -60,7 +62,11 @@ impl Owner for Core {
                     ApiError::new(self.receipt_error, "fixture receipt"),
                 )
             }
-            Command::MessageGet(_) => OwnerResponse::success("read", self.details.clone()),
+            Command::MessageGet(_) => {
+                self.qualified
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                OwnerResponse::success("read", self.details.clone())
+            }
             Command::MessageReply(MessageReplyArgs::Text { message_id, .. }) => {
                 self.writes
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -70,6 +76,10 @@ impl Owner for Core {
                 } else {
                     id
                 };
+                if self.terminal == Some(ErrorCode::InvalidState) {
+                    self.committed_cancellation
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
                 match self.terminal {
                     Some(code) => {
                         OwnerResponse::failure(id, ApiError::new(code, "fixture no longer pending"))
@@ -90,7 +100,16 @@ async fn setup(
     pause_at: Option<&'static str>,
     terminal: Option<ErrorCode>,
 ) -> (AppState<Core>, HeaderMap, Answer) {
-    let core = Core {
+    setup_with(recipient, pause_at, terminal, |_| {}).await
+}
+
+async fn setup_with(
+    recipient: &str,
+    pause_at: Option<&'static str>,
+    terminal: Option<ErrorCode>,
+    configure: impl FnOnce(&mut Core),
+) -> (AppState<Core>, HeaderMap, Answer) {
+    let mut core = Core {
         details: json!({"message_id":"q", "thread_id":"t", "named_recipient": recipient,
             "sender":{"kind":"model","thread_id":"t"}, "expect_reply":true, "reply":{"state":"pending"},
             "delivery_status":"applied", "assignment":"pending", "context":{"state":"applied"}}),
@@ -100,8 +119,11 @@ async fn setup(
         terminal,
         receipt_error: ErrorCode::OperationNotFound,
         wrong_reply_id: false,
+        qualified: Default::default(),
         writes: Default::default(),
+        committed_cancellation: Default::default(),
     };
+    configure(&mut core);
     let mut state = Shared::new(
         Arc::new(core),
         Hub::new(),
@@ -184,14 +206,21 @@ async fn only_matching_domain_refusals_prove_not_applied() {
         (AppNotRunning, false, Outcome::NotAnswered),
         (ProtocolMismatch, false, Outcome::NotAnswered),
     ] {
-        let (mut state, headers, request) = setup("human", None, Some(code)).await;
-        Arc::get_mut(&mut Arc::get_mut(&mut state).unwrap().owner)
-            .unwrap()
-            .wrong_reply_id = wrong_id;
+        let (state, headers, request) = setup_with("human", None, Some(code), |core| {
+            core.wrong_reply_id = wrong_id;
+        })
+        .await;
         assert_eq!(
-            read(answer(State(state), headers, Json(request)).await).await,
+            read(answer(State(state.clone()), headers, Json(request)).await).await,
             Ok(outcome),
             "{code:?}, wrong id: {wrong_id}"
+        );
+        assert_eq!(
+            state
+                .owner
+                .committed_cancellation
+                .load(std::sync::atomic::Ordering::Relaxed),
+            code == InvalidState
         );
     }
 }
@@ -199,18 +228,22 @@ async fn only_matching_domain_refusals_prove_not_applied() {
 #[tokio::test]
 async fn failed_receipt_does_not_read_terminal_or_unreadable_target_or_dispatch() {
     for details in [json!({"reply":{"state":"answered"}}), json!("unreadable")] {
-        let (mut state, headers, request) = setup("human", None, None).await;
-        let core = Arc::get_mut(&mut Arc::get_mut(&mut state).unwrap().owner).unwrap();
-        core.details = details;
-        core.receipt_error = ErrorCode::IoFailed;
-        core.pause_at = Some("qualify"); // a fallthrough would hit the outer timeout
-        let outcome = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
-            answer(State(state.clone()), headers, Json(request)),
-        )
-        .await
-        .unwrap();
-        assert_eq!(read(outcome).await, Ok(Outcome::NotAnswered));
+        let (state, headers, request) = setup_with("human", None, None, |core| {
+            core.details = details;
+            core.receipt_error = ErrorCode::IoFailed;
+        })
+        .await;
+        assert_eq!(
+            read(answer(State(state.clone()), headers, Json(request)).await).await,
+            Ok(Outcome::NotAnswered)
+        );
+        assert_eq!(
+            state
+                .owner
+                .qualified
+                .load(std::sync::atomic::Ordering::Relaxed),
+            0
+        );
         assert_eq!(
             state
                 .owner
