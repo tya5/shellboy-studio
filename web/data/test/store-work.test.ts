@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, projectCoreWork,
-  retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand } from "../src/store-work";
+import { beginThreadWork, initThreadWork, markThreadWork, projectCoreWork,
+  retireLabels, settleLabels, settleThreadWork, workDemand } from "../src/store-work";
 import type { WorkItem } from "../src/protocol";
 
 const scope = { hint: 0, owner: {}, live: 0, cancellation: {}, readable: true };
@@ -8,20 +8,18 @@ const message = (id: string, state = "held"): WorkItem => ({ kind: "message", id
 const refused = { ok: false, error: { kind: "owner", code: "unavailable", message: "unavailable" } } as const;
 
 describe("Work transitions", () => {
-  it("qualifies Core pages by the exact watcher scope and preserves incomplete and deduplicated output", () => {
-    const opened = coreDemand({ refs: 0 }, true);
-    expect(opened.start).toBe(true);
-    const state = selectCoreScope(opened.state, "core");
-    const receipt = state.scope!;
+  it("proves Core work only by the current instance's own answer, and shows a kept or refused list without that proof (Studio issue 674)", () => {
     const shell: WorkItem = { kind: "shell", id: "s", thread_id: "t", state: "running" };
-    const first = { items: [message("m"), shell], next_cursor: "tail" };
-    const last = { items: [shell], next_cursor: "tail" };
-    expect(corePage(state, receipt, true, new Set(), 0, { ok: true, value: first })).toMatchObject({ kind: "page", next: "tail" });
-    expect(corePage(state, receipt, true, new Set(["tail"]), 1, { ok: true, value: last })).toMatchObject({ kind: "page", next: undefined });
-    expect(corePage(state, receipt, true, new Set(), 3, { ok: true, value: first })).toMatchObject({ kind: "page", next: undefined });
-    expect(projectCoreWork(state, { pages: [first, last] })).toMatchObject({ snapshot: { instance: "core", rows: [shell], complete: false } });
-    expect(coreDemand(state, false).stop).toBe(true);
-    expect(corePage(selectCoreScope(state, "core"), receipt, true, new Set(), 0, refused)).toEqual({ kind: "obsolete" });
+    const cut = { value: { instance: "core", pages: [{ items: [message("m"), shell], next_cursor: "tail" }, { items: [shell], next_cursor: "tail" }] },
+      depth: 2, complete: false, token: {}, leases: [], keyed: new Map() };
+    const mode = { attachment: "active", readiness: "ready" } as const;
+    const snapshot = { instance: "core", rows: [shell], complete: false };
+    expect(projectCoreWork({ mode, cut })).toEqual({ snapshot, proof: true, error: undefined });
+    expect(projectCoreWork({ mode, cut: { ...cut, unconfirmed: true } })).toEqual({ snapshot, proof: false, error: undefined });
+    expect(projectCoreWork({ mode: { ...mode, readiness: "unavailable" }, cut }).proof).toBe(false);
+    expect(projectCoreWork({ mode: { ...mode, attachment: "cooled" }, cut }).proof).toBe(false);
+    expect(projectCoreWork({ mode, cut, failure: { kind: "section", error: refused.error } })).toEqual({ snapshot, proof: false, error: "unavailable" });
+    expect(projectCoreWork({ mode })).toEqual({ proof: false, error: undefined });
   });
 
   it("retires held status success and refusal across last release and reattach", () => {

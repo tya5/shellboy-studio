@@ -190,7 +190,7 @@ it("retires held and published catalog rows on replacement even with the same co
 
 const work: WorkItem[] = [{ kind: "run", id: "run-1", thread_id: "a", thread_title: "Live work", state: "live" }];
 const coreFacts: CoreSettingsFacts = { owner: scopeOf(catalogOwner), instance: "core", managed: true, starting: false, desktop: true, canStart: false, canStop: true,
-  current: { instance: "core", rows: work, complete: true } };
+  current: { instance: "core", rows: work, complete: true }, proof: true };
 const stopped: LauncherState = { phase: "stopped", instance_id: null, ready_at_ms: null, automatic_restart_available: true, restarted_after: null, failure: null };
 const tuiRefusal: Outcome<true> = { ok: false, error: { kind: "owner", code: "invalid_state", message: "shutdown is only available for serve owners" } };
 
@@ -221,7 +221,7 @@ function coreInput(launcher: LauncherState | null) {
   const connection = signal<ConnectionState>("open");
   const model: Input = { t: signal(t), lang: signal("en"), coreActivityThread: signal(undefined), navigate: vi.fn(), coreShutdownRefusal: signal(undefined),
     config: { pendingRestart: signal<readonly string[]>(["ui.language"]) }, ops: { ownerShutdown: shutdown }, data: screenData({
-      owner, launcher: lifecycle, startupStage: stage, connection, coreWork: signal({ snapshot: { instance: "core", rows: work, complete: true }, error: undefined }),
+      owner, launcher: lifecycle, startupStage: stage, connection, coreWork: signal({ snapshot: { instance: "core", rows: work, complete: true }, proof: true, error: undefined }),
       coreManagement: signal(true), desktop: signal(true), dataDir: signal("/synthetic path"), bridge: { launcherAction }, watchCoreStatus,
     }) };
   return { model, owner, lifecycle, stage, connection, launcherAction, shutdown, watchCoreStatus, close };

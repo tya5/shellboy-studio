@@ -1,38 +1,29 @@
 import type { Outcome } from "./errors";
 import type { Page, WorkItem } from "./protocol";
+import type { Lifecycle } from "./read-lifecycle";
+import { canStart } from "./read-mode";
 import type { Resource } from "./store";
 
-export type CoreWorkCut = { pages: readonly Page<WorkItem>[] };
-export type CoreScope = { readonly instance: string };
-export type CoreWorkState = { refs: number; scope?: CoreScope; error?: string };
+/** The work one Core instance answered in one walk of its list. */
+export type CoreWorkCut = { readonly instance: string; readonly pages: readonly Page<WorkItem>[] };
 
 export const coreWorkKey = (row: WorkItem) => `${row.kind}:${row.id}`;
 
-export function projectCoreWork(state: CoreWorkState, cut: CoreWorkCut | undefined) {
-  const { scope, error } = state;
-  if (!scope || !cut) return { error };
+/**
+ * Core settings' work list (Studio issue 674). `proof` is the current instance's own answer in this connection: a cut kept
+ * over a loss, a new read generation, another instance or a closed page is shown, but Restart may not rest on it.
+ */
+export function projectCoreWork(life: Pick<Lifecycle<CoreWorkCut>, "mode" | "cut" | "failure">) {
+  const { cut, failure } = life;
+  const error = failure?.error.message;
+  if (!cut) return { error, proof: false };
   const rows = new Map<string, WorkItem>();
-  for (const page of cut.pages) for (const row of page.items) {
+  for (const page of cut.value.pages) for (const row of page.items) {
     const key = coreWorkKey(row);
     if ((row.kind === "run" || row.kind === "shell") && !rows.has(key)) rows.set(key, row);
   }
-  return { error, snapshot: { instance: scope.instance, rows: [...rows.values()], complete: cut.pages.at(-1)?.next_cursor === undefined } };
-}
-
-export function coreDemand(state: CoreWorkState, attach: boolean) {
-  const refs = state.refs + (attach ? 1 : -1);
-  return { state: { ...state, refs }, start: attach && refs === 1, stop: !attach && refs === 0 };
-}
-
-export function selectCoreScope(state: CoreWorkState, instance?: string): CoreWorkState {
-  return { refs: state.refs, scope: instance === undefined ? undefined : { instance } };
-}
-
-export function corePage(state: CoreWorkState, scope: CoreScope, readable: boolean, seen: ReadonlySet<string>, index: number, out: Outcome<Page<WorkItem>>) {
-  if (state.scope !== scope || !readable) return { kind: "obsolete" } as const;
-  if (!out.ok) return { kind: "refused", error: out.error.message } as const;
-  const cursor = out.value.next_cursor;
-  return { kind: "page", page: out.value, next: cursor === undefined || seen.has(cursor) || index === 3 ? undefined : cursor } as const;
+  return { error, proof: canStart(life.mode) && !cut.unconfirmed && !failure,
+    snapshot: { instance: cut.value.instance, rows: [...rows.values()], complete: cut.complete } };
 }
 
 const emptyWork = (stale: boolean): Resource<Page<WorkItem>> => ({ value: undefined, loading: false, stale, error: undefined });
