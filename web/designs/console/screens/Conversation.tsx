@@ -1608,7 +1608,7 @@ function useInspectorDirectChildren(context: ThreadContext) {
       endCount: awaiting && awaiting.count > 0 ? { count: countFact(awaiting)!, label: t("sidebar.childrenAwaiting", { n: awaiting.count }) } : undefined,
       target: { kind: "link" as const, href: formatRoute({ view: "conversation", threadId: row.thread_id }) } };
     return mark ? { ...facts, mark, value: mark,
-      line2: status.mark === "error" && row.excerpt ? { left: { kind: "excerpt", text: row.excerpt } } : undefined } : facts;
+      line2: status.mark === "error" && row.excerpt ? { left: { kind: "excerpt", text: row.excerpt } } : undefined } : { ...facts, value: undefined };
   }) ?? [];
   const more = continuation ? { hidden: "unknown" as const, retry: continuation.retry, pending: continuation.pending, ...(continuation.blocked && { blocked: "unavailable" as const }),
     open: () => model.data.loadMoreParentChildren(context, "exclude", continuation.retry ? "retry" : "more") } : undefined;
