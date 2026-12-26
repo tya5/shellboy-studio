@@ -2753,6 +2753,26 @@ export class ShellboyData {
     return !shown?.loaded || !sameListFilter(shown.filter, value.filter) || !!shown.members?.some(row => row.thread_id === id);
   }
 
+  /** A prior edit can already have trimmed the source cut while #614 still holds its shown place. */
+  private removeHeldOnlyOccurrences(target: ListPages, value: IndexValue, ids: ReadonlySet<string>): void {
+    const scope = this.placementScope(target, value.filter);
+    if (!this.holdsPlaces() || !scope || !ids.size) return;
+    for (const other of this.indexEntries()) {
+      if (other === target) continue;
+      const shown = other.key ? this.shownChildPlaces.shown(other.key)
+        : other === this.listPages ? this.listMembership.shown()
+          : other === this.archivePages ? this.archiveMembership.shown() : undefined;
+      const cut = other.machine.state.cut?.value;
+      if (!shown || !cut || this.placementScope(other, "rows" in shown ? cut.filter : shown.filter) !== scope) continue;
+      const members = "rows" in shown ? shown.rows : shown.members;
+      const heldOnly = new Set(members?.filter(row => ids.has(row.thread_id) && !cut.items.includes(row.thread_id)).map(row => row.thread_id));
+      if (!heldOnly.size) continue;
+      this.removeShownOccurrences(other, heldOnly);
+      // Republish the existing cut to invalidate its membership projection, without touching any lease.
+      other.machine.dispatch({ type: "revise", revise: cut => cut });
+    }
+  }
+
   private removePlacedOccurrences(target: ListPages, ids: ReadonlySet<string>, shown: ReadonlySet<string>): void {
     this.removeShownOccurrences(target, shown);
     target.machine.dispatch({ type: "revise", revise: cut => {
@@ -2961,9 +2981,12 @@ export class ShellboyData {
         cursor, complete: cursor === undefined,
         ...acceptance,
         afterPublish: () => {
-          for (const [other, ids] of placed.edits) {
-            const shown = new Set([...ids].filter(id => this.showsAcceptedPlace(target, placed.value, id)));
-            this.removePlacedOccurrences(other, ids, shown);
+          if (scoped) {
+            const shown = new Set([...qualified.rows.keys()].filter(id => this.showsAcceptedPlace(target, placed.value, id)));
+            for (const [other, ids] of placed.edits) {
+              this.removePlacedOccurrences(other, ids, new Set([...ids].filter(id => shown.has(id))));
+            }
+            this.removeHeldOnlyOccurrences(target, placed.value, shown);
           }
           acceptance.afterPublish();
         },
