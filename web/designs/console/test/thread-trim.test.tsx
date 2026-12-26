@@ -81,52 +81,27 @@ it("the Extract option opens the extraction, says it is expanded, and takes the 
   }
 });
 
-it.each(["ask", "picker", "other"] as const)("hands off retiring extraction focus only when owned: %s", async cause => {
+it.each(["stale", "queued", "other"] as const)("the Trim sheet hands off its retiring extraction's focus to Cancel only when owned: %s", async cause => {
   const host = document.body.appendChild(document.createElement("div"));
-  const accepted = vi.fn();
-  function Sheet({ valid }: { valid: boolean }) {
-    const [open, setOpen] = useState(false);
-    const [sent, setSent] = useState(false);
-    const opener = useRef<HTMLButtonElement>(null);
-    return <OverlayHost><WorkSheet t={t} open title="Trim" close={{ placement: "compact-footer", focus: "initial", cancel: { label: "Cancel" } }}
-      onClose={() => {}} getReturnFocusTarget={() => null}>
-      <button>Outside disclosure</button>
-      <button ref={opener} aria-expanded={open} onClick={() => setOpen(!open)}>{t("sheet.trim.extractAction")}</button>
-      <WorkSheetRetiringRegion visible={valid && !sent}>
-        <TrimExtractionDisclosure t={t} open={open} setOpen={setOpen} opener={() => opener.current} rows={[docs]} qualified={[docs]}
-          onAsk={(source, key) => { accepted(source, key); setSent(true); }} />
-      </WorkSheetRetiringRegion>
-    </WorkSheet></OverlayHost>;
-  }
-  const paint = (valid: boolean) => act(async () => render(<Sheet valid={valid} />, host));
-  const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')]
-    .find(b => buttonAccessibleName(b) === label)!;
+  const preview: ThreadTrimPreview = { threadId: "thread", sourceIds: ["original"], marker: "reviewed", timeSpan: null,
+    logicalBytes: 12, summaries: 1, spills: 0, protectedSources: 0, sharedSummaries: 0, sharedSpills: 0, spillRetrievalLost: false };
+  const paint = (state: TrimReviewState) => act(async () => render(<OverlayHost>
+    <ThreadTrimSheet thread={{ id: "thread", title: "Thread" }} t={t} state={state} exportView={{ available: true }} confirmation={{ kind: "hidden" }}
+      extracting onClose={() => {}} getReturnFocusTarget={() => null} onPreview={() => {}} onConfirm={() => {}} onExport={() => {}} onExtractToggle={() => {}}
+      extraction={<TrimExtractionDisclosure t={t} open setOpen={() => {}} opener={() => null} rows={[docs]} qualified={[docs]} onAsk={() => {}} />} />
+  </OverlayHost>, host));
+  const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(b => buttonAccessibleName(b) === label)!;
   try {
-    await paint(true);
-    const opener = button(t("sheet.trim.extractAction"));
-    opener.focus();
-    await act(async () => opener.click());
+    await paint({ kind: "ready", preview });
     const picker = document.querySelector<HTMLSelectElement>('dialog[open] select')!;
-    const cancel = button("Cancel");
-    const other = button("Outside disclosure");
-    expect(document.activeElement).toBe(picker);
-    if (cause === "ask") {
-      await act(async () => {
-        picker.value = guideDestinationKey(docs);
-        picker.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-      const ask = button(t("thread.trimAsk"));
-      ask.focus();
-      await act(async () => ask.click());
-      expect(accepted).toHaveBeenCalledExactlyOnceWith(docs, guideDestinationKey(docs));
-    } else {
-      if (cause === "other") other.focus();
-      await paint(false);
-      expect(accepted).not.toHaveBeenCalled();
-    }
+    const cancel = button(t("thread.deleteCancel"));
+    const close = button(t("common.close"));
+    picker.focus();
+    if (cause === "other") close.focus();
+    await paint(cause === "queued" ? { kind: "queued", jobId: "job" } : { kind: "stale" });
     // The retired extraction is dropped after it handed off only the focus it owned.
     expect(picker.isConnected).toBe(false);
-    expect(document.activeElement).toBe(cause === "other" ? other : cancel);
+    expect(document.activeElement).toBe(cause === "other" ? close : cancel);
   } finally {
     await act(async () => render(null, host));
     host.remove();
