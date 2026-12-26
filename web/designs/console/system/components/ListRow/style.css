@@ -165,8 +165,7 @@ div.panel-list-main { cursor:default; }
 
 .list-row[data-storage-row] .panel-list-title:has([data-part]){position:relative;overflow:visible}
 
-/* The trailing choice fact and the mark occupy separate tracks. */
-.list-row[data-row-family="list"][data-card-row][data-card-choice-value] > .panel-list-main:not(:has(> [data-execution-line])){grid-template-columns:var(--size-icon) minmax(0,1fr) minmax(0,max-content) var(--size-icon-small)}
-.list-row[data-row-family="list"][data-card-row][data-card-choice-value] .panel-list-choice{grid-column:4}
-.list-row[data-card-choice-date] .panel-list-value{inline-size:auto;min-inline-size:0;font-variant-numeric:tabular-nums}
-[data-sheet-part="choices"] .list-row[data-row-family="list"][data-card-row][data-card-choice-value] .panel-list-choice{grid-column:3}
+/* Sheet choices already have independent value and mark columns. Card lists use the leading icon track too. */
+.list-row[data-row-family="list"][data-card-row][data-card-choice-value]:not(:where([data-sheet-part="choices"] *)) > .panel-list-main:not(:has(> [data-execution-line])){grid-template-columns:var(--size-icon) minmax(0,1fr) minmax(0,max-content) var(--size-icon-small)}
+.list-row[data-row-family="list"][data-card-row][data-card-choice-value]:not(:where([data-sheet-part="choices"] *)) .panel-list-choice{grid-column:4}
+.list-row[data-row-family="list"][data-card-row][data-card-choice-date] > .panel-list-main > .panel-list-value{inline-size:auto;min-inline-size:0;font-variant-numeric:tabular-nums}
