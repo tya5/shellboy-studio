@@ -11,6 +11,7 @@
 @container app (max-width:899px){
   .conversation-header-status{inline-size:var(--size-icon-small)}
   .conversation-header-folder,.conversation-header-actions{display:none}
+  .conversation-header-actions[data-settings-only]{display:flex;order:1}
   .conversation-header .row-menu-trigger{
     --row-action-button-size:var(--size-touch);
     --row-action-hit-inset:calc(-1 * var(--space-2));
