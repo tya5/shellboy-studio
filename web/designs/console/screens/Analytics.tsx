@@ -98,13 +98,15 @@ export function modelUsageState(walk: Pick<WalkState, "status" | "groups">, comp
 
 /** The ranking is decided only from a complete walk. */
 export function rankingState(walk: Pick<WalkState, "status">, complete: boolean, rows: number): SectionState {
-  return subjectState({ loaded: complete, firstLoading: walk.status === "loading", emptyAllowed: complete && rows === 0, readiness: complete || walk.status === "loading" ? "ready" : "unavailable" });
+  return subjectState({ loaded: complete, firstLoading: walk.status === "loading", error: complete || walk.status === "loading" || walk.status === "failed" ? undefined : WALK_ENDED,
+    emptyAllowed: complete && rows === 0, readiness: !complete && walk.status === "failed" ? "unavailable" : "ready" });
 }
 
 /** The detailed ranking shows the rows read so far; with none, only a complete walk is empty. */
 export function usageDetailsState(walk: Pick<WalkState, "status">, complete: boolean, rows: number): SectionState {
   const loaded = rows > 0;
-  return subjectState({ loaded, firstLoading: walk.status === "loading", emptyAllowed: complete && !loaded, readiness: loaded || complete || walk.status === "loading" ? "ready" : "unavailable" });
+  return subjectState({ loaded, firstLoading: walk.status === "loading", error: loaded || complete || walk.status === "loading" || walk.status === "failed" ? undefined : WALK_ENDED,
+    emptyAllowed: complete && !loaded, readiness: !loaded && !complete && walk.status === "failed" ? "unavailable" : "ready" });
 }
 
 /** Compaction events of one Thread: without a Thread or a started read there is no cut to wait for. */

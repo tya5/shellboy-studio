@@ -70,13 +70,13 @@ describe("Analytics walks (from accepted cuts)", () => {
     [1, "stopped", false, "ready"], [1, "failed", false, "ready"], [1, "done", false, "ready"], [1, "done", true, "ready"],
   ], (groups, status, complete) => modelUsageState(walk(status, groups), complete)));
   it("Thread ranking: [rows, status, complete]", () => check<[number, WalkStatus, boolean]>([
-    [0, "idle", false, "unavailable"], [0, "loading", false, "loading"], [0, "stopped", false, "unavailable"], [0, "failed", false, "unavailable"],
-    [0, "done", false, "unavailable"], [0, "done", true, "empty"], [1, "idle", false, "unavailable"], [1, "loading", false, "loading"],
-    [1, "stopped", false, "unavailable"], [1, "failed", false, "unavailable"], [1, "done", false, "unavailable"], [1, "done", true, "ready"],
+    [0, "idle", false, "failed"], [0, "loading", false, "loading"], [0, "stopped", false, "failed"], [0, "failed", false, "unavailable"],
+    [0, "done", false, "failed"], [0, "done", true, "empty"], [1, "idle", false, "failed"], [1, "loading", false, "loading"],
+    [1, "stopped", false, "failed"], [1, "failed", false, "unavailable"], [1, "done", false, "failed"], [1, "done", true, "ready"],
   ], (rows, status, complete) => rankingState(walk(status), complete, rows)));
   it("detailed Thread usage: [rows, status, complete]", () => check<[number, WalkStatus, boolean]>([
-    [0, "idle", false, "unavailable"], [0, "loading", false, "loading"], [0, "stopped", false, "unavailable"], [0, "failed", false, "unavailable"],
-    [0, "done", false, "unavailable"], [0, "done", true, "empty"], [1, "idle", false, "ready"], [1, "loading", false, "ready"],
+    [0, "idle", false, "failed"], [0, "loading", false, "loading"], [0, "stopped", false, "failed"], [0, "failed", false, "unavailable"],
+    [0, "done", false, "failed"], [0, "done", true, "empty"], [1, "idle", false, "ready"], [1, "loading", false, "ready"],
     [1, "stopped", false, "ready"], [1, "failed", false, "ready"], [1, "done", false, "ready"], [1, "done", true, "ready"],
   ], (rows, status, complete) => usageDetailsState(walk(status), complete, rows)));
   // The one changed count: before, every walk state gave an exact count. Now only a complete walk does.
