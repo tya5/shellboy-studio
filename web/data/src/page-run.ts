@@ -21,8 +21,8 @@ export type AcceptedRead = { firstPage: boolean; brought: ReadonlySet<string | n
  * `keep`: an owner-wide run (`observeOwner`, or the Inbox's `observe` with `keep`). Its cut stays over a new
  * instance of the same data directory and over a rebinding of the run, published as `stale` (unconfirmed)
  * until the new owner's first page replaces it (Studio issue 590); nothing acts on an unconfirmed row.
- * `rebinds`: the caller binds the run again on every owner change, and that binding starts the read; the
- * transport only cancels reads, or empties the run for another data directory.
+ * `rebinds`: the caller binds the run again on every owner announcement and every resync, and that binding starts
+ * the read; the transport only cancels reads, or empties the run for another data directory.
  */
 type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; watch?: Handle; attachOwnerWatch?: () => Handle; stopTransport?: () => void; resumable: boolean; displayOnly: boolean; keep: boolean; rebinds: boolean; refs?: number };
 /** `continuationRefused`: the lifecycle refuses More on this cut (unconfirmed, no confirming read in flight; Studio #668). */

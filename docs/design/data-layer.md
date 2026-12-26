@@ -179,6 +179,9 @@ a reader's `ReadLifecycle`. `PageRun` uses it, and so can any composite reader
 - A `cancelled` reply starts nothing. Before a first cut it keeps the read
   wanted, so the first Reading stays.
 - A refusal is not asked again by itself.
+- A run its caller binds again (`rebinds`, the Inbox) follows only `unavailable`
+  and `owner-moved`; the caller binds it on every announcement and every resync,
+  and that binding is the one read.
 - An unconfirmed cut can be shown but gives no authority: More and the index's
   extend are refused by the lifecycle until the current instance confirms the
   cut. One predicate, `continuationRefused`, gives that answer to the request
@@ -318,8 +321,8 @@ is not shown.
 The You group in Requests by recipient uses HumanInbox, which binds one `PageRun` to `message.list` with
 `to: "human"`, 16 rows per request and at most 128 retained rows. Its hint
 source is the list hint (`listHint`), not one Thread's hints: on a list change
-or resync it re-reads its loaded page count. A new owner value starts a new
-scope. It never fans out to Thread details; titles come from the by-ID
+it re-reads its loaded page count. A new owner value, or a resync, starts a
+new scope, and binding the run again is its one read (Studio #668). It never fans out to Thread details; titles come from the by-ID
 summary read of the retained questions' Threads. AppModel owns panel
 selection; existing `history.read` and `message.reply` provide the full text
 and reply operation.
