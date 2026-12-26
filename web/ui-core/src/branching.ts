@@ -977,7 +977,7 @@ export class ThreadActions {
 
   private readonly selectionState = signal(emptySelection());
   readonly selection: ReadonlySignal<SelectionState> = this.selectionState;
-  readonly deletion = signal<{ threadId: string; rowKey?: string; opener: HTMLElement | null } | undefined>();
+  readonly deletion = signal<{ threadId: string; title: string | undefined; rowKey?: string; opener: HTMLElement | null } | undefined>();
   constructor(private readonly ops: Operations, readonly scope: ThreadActionScope) {}
 
   run<T>(work: (ops: Operations) => Promise<T>, receive: (value: T) => void): Promise<void> {

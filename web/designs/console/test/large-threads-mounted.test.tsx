@@ -93,7 +93,7 @@ it("separates export receipts and opens an independent Delete review", async () 
     act(() => { view.exportState.value = "saved"; }); view.paint();
     expect(dialog().textContent).toContain(t("thread.trimExport.saved"));
     click(button(dialog(), "largeThreads.reviewDelete"));
-    expect(dialog().textContent).toContain(t("thread.deletePreview"));
+    expect(dialog().textContent).toContain(t("sheet.title.deleteThreads"));
     expect(dialog().getAttribute("role")).toBe("alertdialog");
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); }
 });
@@ -246,7 +246,7 @@ it("opens the Trim sheet when Conversation consumes the real route handoff", asy
     act(() => render(<OverlayHost><Route /></OverlayHost>, host));
     expect(dialog()).toBeNull();
     act(() => model.openThreadTrim("two", "i1", "epoch"));
-    expect(dialog().textContent).toContain(t("thread.trimLoss"));
+    expect(dialog().textContent).toContain(t("sheet.trim.effect"));
   } finally { act(() => render(null, host)); model.dispose(); host.remove(); }
 });
 
@@ -262,10 +262,10 @@ it("copies the exact original IDs from the Conversation sheet's typed ready publ
     sharedSummaries: 0, sharedSpills: 0, spillRetrievalLost: false,
   };
   try {
-    act(() => render(<OverlayHost><ThreadTrimSheet t={t} state={{ kind: "ready", preview }} exportView={{ available: true }}
+    act(() => render(<OverlayHost><ThreadTrimSheet thread={{ id: "thread", title: "Thread" }} t={t} state={{ kind: "ready", preview }} exportView={{ available: true }}
       confirmation={{ kind: "ready", preview }} extracting={false} onClose={() => {}} getReturnFocusTarget={() => null}
       onConfirm={() => {}} onExport={() => {}} onPreview={() => {}} /></OverlayHost>, host));
-    click(button(dialog(), "thread.trimCopy"));
+    click(dialog().querySelector<HTMLButtonElement>(`button[aria-label="${t("sheet.trim.copyAction")} ${t("sheet.trim.copyTitle")}"]`)!);
     expect(clipboard).toHaveBeenCalledExactlyOnceWith("exact-original-two");
   } finally {
     act(() => render(null, host)); host.remove();

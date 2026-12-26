@@ -8,10 +8,16 @@
 A modal alert dialog for the exact singleton-delete preview and confirmation. The
 screen supplies the target thread id and an id-based getter for its row link. The
 sheet invokes that getter at dismissal, after closing; Cancel therefore returns to
-the still-present row link. Cancel and the delete sit in the footer like Trim: compact-footer
-Cancel and a `stop-confirm` confirmation, drawn held until the preview allows it (#640). The
-sheet draws nothing in the body while the first preview is read. Delete closes synchronously
-before starting the request. The request result updates only the notice and never moves focus.
+the still-present row link. The sheet is built from the WorkSheet sheet parts (#640): its title
+says the act (Delete Thread, Delete selected Threads), its first fact names the Thread by its name
+and the short ID (first 8 characters, as Apps, Branches and Analytics show it), then the surviving
+child Threads and the Running and Stopping Runs, then one sentence on what happens, which says that
+it cannot be undone. A single delete sends `descendants: false`, so every child survives and only
+that row is shown. Cancel and the delete sit in the footer: Cancel, then a `stop-confirm`
+confirmation, drawn held until the preview allows it; the heading's close icon always closes.
+A refusal is the sheet's outcome, a bad Notice directly above the footer. The sheet draws nothing
+in the body while the first preview is read. Delete closes synchronously before starting the
+request. The request result updates only the notice and never moves focus.
 
 When a row is removed, the list that renders it owns focus recovery while it still
 holds a focus claim for that row. The claim is set on row focus and cleared when focus
@@ -31,11 +37,11 @@ References from the Reviewer audit: Radix `alert-dialog:117` (outside dismissal
 blocked), `alert-dialog:109,115` (initial Cancel focus), and WAI-ARIA APG Alert
 Dialog pattern.
 
-Styles: style.css in this directory
+Styles: none of its own; the WorkSheet sheet parts draw it.
 
 For a selected set (#36), one atomic request is sent from the same footer confirmation; while it
-runs that confirmation is `running` and the close control reads Close and still closes the sheet
-(#635). A failure that arrives once the sheet closed goes to its target's owner (the band for the
+runs that confirmation is `running`, Cancel keeps its word and stands `running` beside it, and the
+heading's close icon still closes the sheet (#640, replacing #635's "reads Close"). A failure that arrives once the sheet closed goes to its target's owner (the band for the
 sidebar selection, the Large Threads review's error there), and an accepted delete still removes
 its rows, whenever it arrives. It re-reads the exact set when its selection or saved owner targets
 change and never commits a refreshed preview automatically: the shown list stays until the next
@@ -47,17 +53,14 @@ its Threads out of the selection, but ends only the opening that sent it; a newe
 the remaining Threads stays open and reads its preview again. While a set delete sent from any
 earlier sheet runs, a newer sheet's confirmation is `unavailable`; the owner's Thread action scope
 holds that delete, so closing the sheet or its selection (Large Threads closes it on every dismiss)
-does not end the hold, only the delete's own settlement does. It displays the
-requested IDs, per-target blockers and scheduled stops. Cancel returns focus
+does not end the hold, only the delete's own settlement does. Its facts are each requested
+Thread by its name and short ID, then the Running and Stopping Runs and, only when there are any,
+the scheduled executions it stops, summed over the set. Cancel returns focus
 to the selection bar Delete control or the sidebar heading if it is gone.
-
-The set preview aligns with the sheet content edge, with `space-8` between
-Threads, `space-4` between related lines, and a `space-12` inset for Run and
-scheduled-execution lists. IDs use `type-code`.
 
 Owner lifetime: the accepted-owner transition retires the shared Thread action controller before exposing the replacement. Submit through that controller; any follow-on operation must also be admitted by it. Retirement discards local intent and late receipts, not mutations already sent to Core. The Console remains mounted. If focus was inside the retired action surface, return it to its surviving opener or the Thread list.
 
-Trim uses the same alert-dialog treatment for its exact preview: a descriptive warning, compact-footer Cancel initially focused, and a `stop-confirm` footer action. Cancel returns to the surviving Thread menu opener or Conversation fallback. Trim keeps the Thread, so it shows the accepted cleanup receipt in place; never auto-confirm on refresh, export, or an Ask reply. The exact node IDs are copyable; the displayed time interval is context, not an alternate selector.
+Trim uses the same alert-dialog treatment for its exact preview: facts, one sentence on what happens, its options (export, copy the original IDs, extract knowledge) as described rows with a trailing action, footer Cancel initially focused, and a `stop-confirm` footer action. While a sent Trim runs, its facts and options stay in place, held. Cancel returns to the surviving Thread menu opener or Conversation fallback. Trim keeps the Thread, so it shows the accepted cleanup receipt in place; never auto-confirm on refresh, export, or an Ask reply. The exact node IDs are copyable; the displayed time interval is context, not an alternate selector.
 
 A snapshot-based caller may remove its rows with `onAccepted` only after the same set selection settles on an accepted owner receipt. Preview, refusal, and uncertain completion do not remove rows.
  An optional `onMissing` reports a typed owner refusal only when the exact admitted selection contains a single ID; a multi-Thread refusal does not identify the missing Thread.

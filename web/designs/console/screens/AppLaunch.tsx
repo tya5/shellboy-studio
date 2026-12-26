@@ -14,15 +14,19 @@ export function AppLaunch({ model, folderField, returnFocus, onClose = () => mod
   const state = model.apps.launch.value;
   if (!state || (!state.spec && !state.error)) return null;
   const { spec, draft, busy, error } = state;
+  const formId = "app-launch-form";
+  const reasonId = "app-launch-reason";
   const valueOf = (key: string) => Object.hasOwn(draft, key) ? draft[key]! : "";
   const missing = spec?.params.some(param => param.required && !valueOf(param.name));
   const fieldError = error && spec?.params.some(param => param.name === state.field) ? state.field : undefined;
   const unknown = spec && Object.keys(draft).filter(key => !spec.params.some(param => param.name === key));
   return <WorkSheet open committedReturn title={spec?.title ?? t("apps.open")} close={{ label: t("common.close"), placement: "compact-footer", cancel: { label: t("apps.cancelLaunch") } }}
+    footerNote={spec && missing ? <span id={reasonId}>{t("apps.requiredMissing")}</span> : undefined}
+    footerActions={spec && <Button type="submit" form={formId} variant="primary" state={busy ? running(t("activity.actionPending")) : missing ? { kind: "unavailable", by: reasonId } : undefined}>{t("apps.open")}</Button>}
     onClose={onClose} getReturnFocusTarget={returnFocus}>
     {error && !fieldError ? <Notice tone="bad">{error}</Notice> : null}
     {unknown?.length ? <Notice>{t("apps.obsoleteFields", { keys: unknown.join(", ") })}</Notice> : null}
-    {spec && <form class="stack" aria-label={spec.title} onSubmit={event => {
+    {spec && <form id={formId} class="stack" aria-label={spec.title} onSubmit={event => {
       event.preventDefault();
       if (!busy && !missing) void model.apps.submitLaunch();
     }}>
@@ -39,7 +43,6 @@ export function AppLaunch({ model, folderField, returnFocus, onClose = () => mod
         }
         return <Field key={param.name} label={label} required={param.required} value={value} error={detail} disabled={busy} onInput={event => change(event.currentTarget.value)} />;
       })}
-      <div class="fieldrow"><Button type="submit" variant="primary" state={busy ? running(t("activity.actionPending")) : undefined} reasonSlot reason={missing ? t("apps.requiredMissing") : undefined}>{t("apps.open")}</Button></div>
     </form>}
   </WorkSheet>;
 }

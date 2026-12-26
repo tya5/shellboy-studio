@@ -528,7 +528,7 @@ describe('right panel purpose',()=>{
    await act(async () => f.t.ok((await stop).id, {}));
    await choose('スケジュールを削除');
    const dialog=f.host.querySelector('[role="alertdialog"]')!;
-   expect(dialog.textContent).toContain('実行中の場合はシェルを停止');
+   expect(dialog.textContent).toContain('実行中ならシェルを停止');
    schedules=[{...schedules[0]!,description:'Refreshed schedule'}];
    await interact(hint);
    await observePublication(f.host, () => !!dialog.textContent?.includes('Refreshed schedule'));

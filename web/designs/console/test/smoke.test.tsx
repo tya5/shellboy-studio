@@ -2704,7 +2704,7 @@ describe("Settings", () => {
     act(() => share.click());
     const dialog = el.querySelector("dialog[open]");
     expect(dialog).not.toBeNull();
-    expect(text(dialog!)).toContain(t("share.intro"));
+    expect(text(dialog!)).toContain(t("sheet.share.effect"));
     act(() => [...dialog!.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === t("common.close"))!.click());
     expect(el.querySelector("dialog[open]")).toBeNull();
     expect(document.activeElement).toBe(share);

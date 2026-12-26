@@ -31,7 +31,7 @@ export function Settings({ context, onClose }: { context: DesignContext; onClose
   return (
     <aside ref={root} class="panel" aria-label={t("settings.title")}>
       <AppearanceChoices context={context} showTheme={false} />
-      <a class="btn link" href={formatRoute({ view: "settings", section: "general" })} onClick={onClose}>
+      <a class="nav-link" href={formatRoute({ view: "settings", section: "general" })} onClick={onClose}>
         {t("settings.all")}
       </a>
       {context.teamSession?.confirmed.value ? <SignOut onSignOut={context.teamSession.signOut} label={t("team.signOut")} retry={t("team.retrySignOut")} pendingReason={t("activity.actionPending")} /> : null}
