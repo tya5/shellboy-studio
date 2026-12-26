@@ -251,6 +251,8 @@ Object.assign(window, {
     const fact = value === undefined ? undefined : countFact(Number.parseInt(String(value), 10), typeof value === "number");
     const n = value === undefined ? 0 : Number.parseInt(String(value), 10);
     const local = translator(locale);
+    const phone = innerWidth < 500;
+    const settingsSlot = `.conversation-header-actions${phone ? "[data-settings-only]" : ""}`;
     const execution = { icon: "panel.work" as const, title: "Execution title", command: "A command alongside elapsed time",
       status: wideStatus ? "completed" as const : undefined, time: value ? { kind: "duration" as const, ms: Math.min(n, 999) * 1234567 } : undefined };
     render(<main style={{ container: "app / inline-size", padding: "16px", maxInlineSize: "570px" }}>
@@ -267,7 +269,7 @@ Object.assign(window, {
         status="running" statusLabel="Running" age="12m" childrenFold={{ locale, label: "Child Threads", count: fact, awaiting: fact, running: fact, urgency: "awaiting", open: false, onToggle: noop }} /></div>
       <div data-case="question"><QuestionItem locale={locale} title="Question title" question="Question text" count={fact} age="15m" current={false} onClick={noop} /></div>
       <div data-case="header"><ConversationHeader title={<button>Conversation title</button>} label="Actions" entries={[]}
-        status={wideStatus ? <StatusMark shell status="completed" label={longStatus} word={innerWidth > 500} /> : undefined} actions={<button>Stop</button>} /></div>
+        status={wideStatus ? <StatusMark shell status="completed" label={longStatus} word={innerWidth > 500} /> : undefined} settings={{ label: local("view.settings"), expanded: false, toggle: noop }} /></div>
       <div data-case="filter"><div style={{ display: "flex" }}><FilterMenu label="Filters" count={countFact(n)} data={filterData} canTag={false} canCwd={false} entries={() => []} /><button>Neighbour</button></div></div>
       <div data-case="history"><ExecutionLine facts={execution} t={statusText} /></div>
       <div data-case="inspector"><ExecutionLine facts={execution} t={statusText} statusWord={false} /></div>
@@ -276,12 +278,14 @@ Object.assign(window, {
     await document.fonts.ready;
     const selectors = { section: ['h3 > span:first-child', 'button', '[data-row-title]', '.panel-list-fact-left', '[data-panel-row-id=secondary]', '[data-panel-row-id=secondary] [data-row-title]'], divider: ['h3 > span:first-child', 'button'], page: ['h2', 'button'],
       nav: ['svg', '.nav-label'], thread: ['.tree-link', '.thread-item-name', '.children-chip button', '.thread-item-age'], question: ['b', '.mono'],
-      header: ['.conversation-header-name > button', '.conversation-header-actions'], filter: ['button svg', 'button + button'],
+      header: ['.conversation-header-name > button', settingsSlot, `${settingsSlot} button[data-settings-toggle]`], filter: ['button svg', 'button + button'],
       history: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'], inspector: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'] };
     const boxes = Object.fromEntries([...Object.entries(selectors).map(([name, list]) => {
       const group = root.querySelector(`[data-case="${name}"]`)!;
       return [name, [box(group), ...list.map(selector => { const el = group.querySelector(selector); if (!el) throw new Error(`MISSING ${name} ${selector}`); return box(el); })]];
     }), ['below', box(root.querySelector('p')!)]]);
+    const gear = boxes.header![3]!;
+    if (gear[2] === 0 || gear[3] === 0) throw new Error("Hidden Conversation Settings gear");
     const badges = Object.fromEntries(["nav", "thread", "filter"].map(name => {
       const node = root.querySelector(`[data-case="${name}"] [data-count-badge]`);
       return [name, node ? countText(node) : null];
