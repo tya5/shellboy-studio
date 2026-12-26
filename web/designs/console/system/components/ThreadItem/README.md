@@ -89,7 +89,7 @@ Use the leading branch disclosure, title, pending badge, StatusMark, age and
 menu in that order. The branch track and depth step are both `size-row-action`;
 through visual depth 3, a child track begins at its parent's title, and a leaf reserves the same
 empty track without an action. Expanded groups paint a thin decorative `line`
-guide below their own disclosure through their descendants. Loading rows,
+guide below their own disclosure through their descendants. Below the capped depth children share their parent's indent, so the guide stays at the last uncapped column: a line under the parent's own disclosure would cross its children's (#659). Loading rows,
 continuations and the group's status line use the same capped visual depth as their sibling rows; ARIA depth stays exact.
 `ThreadItemGroupStatus` (a failed child read, or the reconnect wait) starts where the continuation's words start, whether
 or not a Retry is shown (#634). Do not clip the full-width row ground.
