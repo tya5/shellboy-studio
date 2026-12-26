@@ -1,3 +1,4 @@
+import { signal } from "@preact/signals-core";
 import { expect, it } from "vitest";
 import { EnrolledAnswers } from "../../../data/src/enrolled-answers";
 import type { EnrolledRequest } from "../../../data/src/enrolled-transport";
@@ -15,21 +16,28 @@ const question = { thread_id: "remote-thread", message_id: "q", excerpt: "Questi
 
 /** One page of the tab with the enrolled Inbox; `reply` is what the remote answers to the questions read. */
 function page(storage: MemoryStorage, reply: { current: unknown }) {
-  const request: EnrolledRequest = async (path, _body, signal) => {
+  /** The open long-poll of the changes feed, after its baseline. */
+  const feed = signal<(reply: unknown) => void>();
+  const request: EnrolledRequest = async (path, _body, abort) => {
     if (path === "questions") return reply.current;
-    return new Promise(resolve => signal?.addEventListener("abort", () => resolve(undefined), { once: true }));
+    return new Promise(resolve => {
+      if (path === "changes") feed.value = resolve;
+      abort?.addEventListener("abort", () => resolve(undefined), { once: true });
+    });
   };
   request.watchDenial = () => () => {};
   const owners = new OwnerSwitch(new RetainedBudget(), watchBaseline(endpoint, request), new WatchClock());
   owners.follow(endpoint);
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
-    () => owners.enableAwaiting(remote), request, () => {}, () => "nonce", new SessionCopy(() => storage));
+    () => owners.enableAwaiting(remote), request, () => {}, () => "nonce", { copy: new SessionCopy(() => storage), denied: () => owners.signInNeeded.value });
   const stop = answers.observe();
   /** The remote confirmed a grant: its first page is accepted and counted under that scope. */
   const confirmed = () => signalArrival(() => answers.count.value).promise;
   const close = () => { stop(); owners.session.peek()?.data.retireReadOwner(); };
-  return { answers, owners, confirmed, close };
+  /** The remote refuses the person on the changes feed, the read that is always open. */
+  const denyOnFeed = async () => (await signalArrival(() => feed.value).promise)({ owner: endpoint, state: "sign_in_needed" });
+  return { answers, owners, confirmed, denyOnFeed, close };
 }
 const ready = (grant: string, items: unknown[]) => ({ owner: endpoint, state: "ready", result: {
   grant, instance: "one", epoch: "one.1", items, next_cursor: null } });
@@ -60,15 +68,14 @@ it("brings back an enrolled half-written answer once the remote confirms the sam
   } finally { third.close(); }
 });
 
-it("removes the copy of a grant that no longer answers, before anything else can read it", async () => {
+it("removes the copy of a grant whose remote asks the person to sign in, whichever read sees it", async () => {
   const storage = new MemoryStorage(), reply = { current: ready("a".repeat(64), [question]) as unknown };
   const first = page(storage, reply);
   try {
     await first.confirmed();
     first.answers.pick("q");
     first.answers.edit("half-written");
-    reply.current = { owner: endpoint, state: "sign_in_needed" };
-    first.answers.refresh();
+    await first.denyOnFeed();
     expect(await signalArrival(() => first.answers.permission.value).promise).toBe("sign_in_needed");
     expect(storage.length).toBe(0);
   } finally { first.close(); }

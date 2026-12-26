@@ -25,6 +25,7 @@ function parseKey(key: string): [scope: string, target: string] | undefined {
 }
 
 export class SessionCopy {
+  private ended = false;
   constructor(private readonly storage: () => CopyStorage | undefined) {}
 
   private keys(scope?: string): string[] {
@@ -40,6 +41,7 @@ export class SessionCopy {
     } catch { return []; }
   }
   private store(): CopyStorage | undefined {
+    if (this.ended) return undefined;
     try { return this.storage(); } catch { return undefined; }
   }
 
@@ -70,8 +72,11 @@ export class SessionCopy {
 
   /** The copies of one scope go: its grant was revoked. */
   removeScope(scope: string): void { for (const key of this.keys(scope)) this.remove(key); }
-  /** Every copy goes: the person signed out. */
-  clear(): void { for (const key of this.keys()) this.remove(key); }
+  /** The person signed out: every copy goes, and this page writes none again before it navigates away. */
+  end(): void {
+    for (const key of this.keys()) this.remove(key);
+    this.ended = true;
+  }
 
   private remove(key: string): boolean {
     try { this.store()?.removeItem(key); return true; } catch { return false; }

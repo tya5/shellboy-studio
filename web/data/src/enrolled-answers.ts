@@ -72,6 +72,12 @@ function decode(raw: unknown, continuation?: Cursor) {
 }
 
 /** The remote adapter binds the enrolled Inbox to one accepted owner/grant/instance. */
+/**
+ * The tab's reload copy of the enrolled drafts (#650), and whether the selected enrolled Studio refused the person: the
+ * one owner of a sign-in denial, from any enrolled read, which a change to another enrolled Studio is not.
+ */
+export type EnrolledCopy = { copy: SessionCopy; denied: () => boolean };
+
 export class EnrolledAnswers {
   private readonly binding = signal<{ data: EnrolledStore; pages: PageRun<Question, QuestionHeader> }>();
   private readonly access = signal<"read_only" | "sign_in_needed" | undefined>();
@@ -122,13 +128,21 @@ export class EnrolledAnswers {
 
   constructor(private readonly endpoint: () => string | undefined, private readonly store: () => EnrolledStore | undefined,
     private readonly enable: (intent?: "recheck") => void, private readonly request: EnrolledRequest, private readonly denyOwner: (endpoint: string) => void,
-    private readonly nonce: () => string, copy?: SessionCopy) {
-    const mirror = this.reloadCopy = copy && new CopyMirror(copy);
+    private readonly nonce: () => string, reload?: EnrolledCopy) {
+    const mirror = this.reloadCopy = reload && new CopyMirror(reload.copy);
+    if (!reload || !mirror) return;
     // The copy follows the drafts; it writes only under the grant whose copy was read when its first page confirmed it.
-    if (mirror) effect(() => {
+    effect(() => {
       const scope = this.scope.value, drafts = this.drafts.value;
       const values = new Map([...drafts].map(([id, text]) => [copyTarget(id), { text }]));
       untracked(() => mirror.sync(scope && copyScope(scope), values));
+    });
+    // The store goes with a refusal of the person, from whichever enrolled read saw it, or with another enrolled Studio.
+    // A refusal ends the grant's copy; another Studio is a change of scope, and the copy waits for that grant again.
+    effect(() => {
+      if (this.store()) return;
+      const denied = reload.denied();
+      untracked(() => { if (denied) mirror.revoke(); else mirror.suspend(); });
     });
   }
 
@@ -247,7 +261,10 @@ export class EnrolledAnswers {
             if (cancel.cancelled || this.binding.peek() !== binding) return unavailable("cancelled");
             if (reply?.owner !== data.ownerContext.endpoint) return unavailable();
             if (reply.state === "sign_in_needed" || reply.state === "read_only") {
-              batch(() => { this.refused(reply.state as "sign_in_needed" | "read_only"); if (reply.state === "sign_in_needed") this.denyOwner(data.ownerContext.endpoint); });
+              batch(() => {
+                if (reply.state === "read_only") this.refused("read_only");
+                else { this.retire("sign_in_needed"); this.denyOwner(data.ownerContext.endpoint); }
+              });
               return unavailable("cancelled");
             }
             const loaded = reply.state === "ready" ? decode(reply.result, next) : undefined;
@@ -318,9 +335,10 @@ export class EnrolledAnswers {
       // No reply closes the question or frees it: it waits, blocked with its draft, for the next read that began after
       // the reply; that read replaces any running one (Studio issue 602).
       this.setAction(id, { waiting: true, ...(failure && { failure }) });
-      if (value === "sign_in_needed" || value === "read_only") {
-        this.refused(value);
-        if (value === "sign_in_needed") this.denyOwner(owner);
+      if (value === "read_only") this.refused(value);
+      else if (value === "sign_in_needed") {
+        this.retire(value);
+        this.denyOwner(owner);
       } else if (value === "grant_changed") {
         this.reloadCopy?.revoke();
         this.retireScope();
@@ -362,10 +380,10 @@ export class EnrolledAnswers {
   }
 
   /**
-   * The grant itself refused a request: its reload copy goes with its drafts (#650). Losing the store, as when the bridge
-   * announces another enrolled Studio, is a change of scope, not a refusal: that grant's copy stays for when it is active again.
+   * The grant answers Read only: its reload copy goes with its drafts (#650). A sign-in denial goes to the owner's denial
+   * instead, which ends the copy with the store.
    */
-  private refused(permission: "read_only" | "sign_in_needed"): void {
+  private refused(permission: "read_only"): void {
     this.reloadCopy?.revoke();
     this.retire(permission);
   }

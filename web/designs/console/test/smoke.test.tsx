@@ -3423,7 +3423,8 @@ it("only offers team sign-out in the application panel while auth mode confirms 
   const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ authentication_required: true }) });
   vi.stubGlobal("fetch", fetcher);
   await showAuthMode();
-  const signOutAction = vi.fn(signOut);
+  const { SessionCopy } = await import("../../../data/src/session-copy");
+  const signOutAction = vi.fn(() => signOut(new SessionCopy(() => sessionStorage)));
   const page = draw(model, {}, { confirmed: teamOidc, signOut: signOutAction });
   act(() => page.querySelector<HTMLButtonElement>("[data-settings-toggle]")!.click());
   const action = () => [...page.querySelectorAll<HTMLButtonElement>("aside button")]
