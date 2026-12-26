@@ -42,3 +42,5 @@ Inside a screen that provides `ImageViewerHost`, a plain primary click (or Enter
 Read-only Compare (#665) supplies saved text without message actions or their slot. Paragraph spacing is the same as in Conversation. It does not use the selected Conversation body or actions.
 
 A retained own send puts its failure Notice in the `notice` slot, at the message text edge and one `space-8` below the body. The short delivery state stays beside the sender. The composer explains only failures returned to its draft, not failures of a retained Message.
+
+Plain-send Notices stay at the attempt’s dispatch-time History or Pending slot. Retrying a proved refusal replaces the operation without changing that visual slot. The Pending region may contain more than one local attempt; attachment draft feedback remains in the composer region.

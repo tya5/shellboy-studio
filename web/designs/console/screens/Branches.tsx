@@ -154,7 +154,7 @@ function CompareSideView({ model, t, language, side, lane, name, now, gate, onMo
     const projection = projectHistoryWindowItems({ keyScope: [scope], revision, nodes: rows }).projection;
     return { rows, plan: createConversationDisplayPlan({ rows, scope, generation: 0, revision, coverage: "complete",
       capability: undefined, firstOrdinal: rows[0]?.selection?.ordinal, projection, canonicalProjection: projection,
-      userDecision: { cohortVersion: { accepted: [] }, localRegion: { cohort: [], localRows: [], retire: [], tailRows: [] } } }) };
+      userDecision: { cohortVersion: [], localRegion: { cohort: [], localRows: [], retire: [], tailRows: [] } } }) };
   }, [pages, revision, context]);
   const count = side.total !== undefined && side.ordinal !== undefined ? side.total - side.ordinal - 1 : undefined;
   const age = useClockText(count === undefined ? undefined : now, clock => formatAge(side.item.tipAt, clock), [side.item.tipAt]);

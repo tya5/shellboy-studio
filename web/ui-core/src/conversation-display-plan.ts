@@ -28,7 +28,7 @@ export interface ConversationDisplayPlanEntry<C = AcceptedCapability> {
   readonly work?: CapturedWorkElement;
   readonly lifetime: DisplayLifetime<C>;
 }
-export interface DisplayCohortVersion { readonly accepted: readonly { readonly operationId: string; readonly state: string; readonly messageId?: string }[]; readonly pending?: { readonly operationId: string; readonly state: string }; }
+export type DisplayCohortVersion = readonly Pick<OwnSend, "operationId" | "state" | "messageId">[];
 export interface OwnUserDecision { readonly cohortVersion: DisplayCohortVersion; readonly localRegion: OwnSendLocalRegion; }
 
 export interface AcceptedWorkGroup extends WorkGroup {
@@ -71,7 +71,7 @@ export interface AcceptedPublicationInput<C = AcceptedCapability> {
 }
 
 export function conversationCohortKey(version: DisplayCohortVersion): string {
-  return [...version.accepted.map(row => `${row.operationId}:${row.state}:${row.messageId ?? ''}`), version.pending ? `pending:${version.pending.operationId}:${version.pending.state}` : 'pending:none'].join('|');
+  return version.map(row => `${row.operationId}:${row.state}:${row.messageId ?? ''}`).join('|');
 }
 
 /** Replies a plan places: the owner's writing reply, or (without owner placement) the live tail's unsaved attempts. */
@@ -173,10 +173,7 @@ export interface ComposedConversationDisplay {
 
 export function composeConversationDisplayPlan(input: ConversationDisplayComposition, retained?: ConversationDisplayPlan, prior?: ConversationDisplayPlan): ComposedConversationDisplay {
   const projection=input.projection;
-  const cohortVersion: DisplayCohortVersion = Object.freeze({
-    accepted: Object.freeze(input.userDecision.cohortVersion.accepted.map(row => Object.freeze({ ...row }))),
-    ...(input.userDecision.cohortVersion.pending ? { pending: Object.freeze({ ...input.userDecision.cohortVersion.pending }) } : {}),
-  });
+  const cohortVersion: DisplayCohortVersion = Object.freeze(input.userDecision.cohortVersion.map(row => Object.freeze({ ...row })));
   const captured = Object.freeze({...input,projection,userDecision:Object.freeze({cohortVersion,localRegion:input.userDecision.localRegion})});
   return Object.freeze({ projection, plan: createConversationDisplayPlan(captured, retained, prior) });
 }

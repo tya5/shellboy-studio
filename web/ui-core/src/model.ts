@@ -104,6 +104,8 @@ export interface OwnSend {
   readonly thread: string;
   readonly instance: string;
   readonly operationId: string;
+  /** A plain in-page slot and its reservation survive a fresh-ID retry. Not copied on reload. */
+  readonly slotKey?: string;
   readonly text: string;
   readonly kind: "plain" | "files" | "path";
   readonly place: "tail" | "pending";
@@ -130,8 +132,9 @@ export interface ReturnedSend {
   readonly failure: SendFailure;
 }
 export type OwnSendEntry = OwnSend | ReturnedSend;
-/** Sending, unconfirmed, or refused with its text still in the record: it blocks Send. */
-export const isOpenSend = (row: OwnSendEntry): row is OwnSend => row.state === "sending" || row.state === "unconfirmed" || row.state === "refused";
+export const ownSendKey = (row: OwnSendEntry): string => ("slotKey" in row ? row.slotKey : undefined) ?? row.operationId;
+/** Only preparation, dispatch and Unconfirmed occupy the live-send gate. */
+export const isOpenSend = (row: OwnSendEntry): row is OwnSend => row.state === "sending" || row.state === "unconfirmed";
 /** Records the conversation shows as own rows: all but a refused one whose text went back. */
 export const shownSend = (row: OwnSendEntry): row is OwnSend => row.state !== "returned";
 /**
@@ -151,6 +154,7 @@ const COARSE_TICK_MS = 30_000;
 
 export interface AppModelOptions {
   scheduler: DesignScheduler;
+  rescueConversation?: boolean;
   /** The tab's reload copy of what the person typed (Studio #650); none: nothing survives a reload. */
   copy?: SessionCopy | undefined;
   unreadPreferences?: UnreadPreferences;
@@ -455,7 +459,9 @@ export class AppModel {
 
   readonly scheduler: AppModelOptions["scheduler"];
 
+  private readonly rescueConversation: boolean;
   constructor(options: AppModelOptions) {
+    this.rescueConversation = options.rescueConversation === true;
     this.scheduler = options.scheduler;
     this.unreadPreferences = options.unreadPreferences;
     this.source = options.data;
@@ -676,7 +682,7 @@ export class AppModel {
       untracked(() => {
         const gone = this.ownSends.peek().filter(row => row.state === "accepted" && !this.threadShown(row.thread));
         if (!gone.length) return;
-        this.releaseOwnSends(gone.map(row => row.operationId));
+        this.releaseOwnSends(gone.map(ownSendKey));
         this.ownSends.value = this.ownSends.peek().filter(row => !gone.includes(row));
       });
     }));
@@ -1041,7 +1047,7 @@ export class AppModel {
     const gone = this.ownSends.peek().filter(row => deleted.has(row.thread));
     batch(() => {
       if (gone.length) {
-        this.releaseOwnSends(gone.map(row => row.operationId));
+        this.releaseOwnSends(gone.map(ownSendKey));
         this.ownSends.value = this.ownSends.peek().filter(row => !gone.includes(row));
       }
       for (const thread of deleted) this.pageDrafts.clear({ thread });
@@ -1165,25 +1171,21 @@ export class AppModel {
     const current = () => this.handle.peek() === handle
       && handle.liveEpoch() === lifetime && reader.acceptedView.currentCapability === capability;
     const records = replacement ?? handle.handoff.value;
-    const { accepted, pending } = this.ownRowsOf(handle.threadId);
-    const identity = createConversationIdentity({ scope, rows: snapshot.rows, revision: snapshot.revision, records, current: current() },
-      { accepted, pending });
-    return { scope, current, records, accepted, pending, identity };
+    const cohort = this.shownSends.value.filter(row => row.thread === handle.threadId);
+    const identity = createConversationIdentity({ scope, rows: snapshot.rows, revision: snapshot.revision, records, current: current() }, cohort);
+    return { scope, current, records, cohort, identity };
   }
 
   private captureWindowConversation(reader: ConversationWindow, handle: ThreadHandle, snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[], retiring?: ReadonlySet<string>) {
-    const { scope, current, records, accepted, pending, identity } = this.windowConversationSource(reader, handle, snapshot, replacement);
+    const { scope, current, records, cohort, identity } = this.windowConversationSource(reader, handle, snapshot, replacement);
     const input = captureConversationInput(snapshot, { scope, threadId: handle.threadId, records, current, retiring });
-    const cohortAccepted = accepted, cohortPending = pending;
-    const localRows = [...cohortAccepted, ...(cohortPending ? [cohortPending] : [])];
-    const cohort = current() ? localRows : [];
     const decide = (projection: typeof input.projection, matched?: ReturnType<typeof ownSendPresentation>["deferredInputs"]) =>
-      ownSendPresentation(cohort, snapshot.rows, input.liveTail ?? [], projection, snapshot.placement, snapshot.ownerPlacement, matched);
+      ownSendPresentation(current() ? cohort : [], snapshot.rows, input.liveTail ?? [], projection, snapshot.placement, snapshot.ownerPlacement, matched);
     const base = decide(input.projection);
     const projection = base.deferredInputs ? projectDeferredOwnInputs(input.projection, base.deferredInputs) : input.projection;
     const decision = base.deferredInputs ? decide(projection, base.deferredInputs) : base;
     return { ...input, identity, projection,
-      decision: { cohortVersion: { accepted: cohortAccepted, pending: cohortPending }, localRegion: decision },
+      decision: { cohortVersion: cohort, localRegion: decision },
       isCurrent: () => current() && (replacement !== undefined || handle.handoff.peek() === input.identity.records) };
   }
 
@@ -1387,11 +1389,6 @@ export class AppModel {
 
   /** The open send of a Thread, by default the shown one; an open send blocks Send only in its own Thread (#618). */
   private openSend(thread = this.selectedId.peek()): OwnSend | undefined { return this.ownSends.peek().find((row): row is OwnSend => row.thread === thread && isOpenSend(row)); }
-  /** A Thread's own rows. Another Thread's send leaves them equal row by row, so it does not draw this one again (#618). */
-  private ownRowsOf(thread: string): { accepted: readonly OwnSend[]; pending: OwnSend | undefined } {
-    const rows = this.shownSends.value.filter(row => row.thread === thread);
-    return { accepted: rows.filter(row => row.state === "accepted"), pending: rows.find(row => row.state !== "accepted") };
-  }
   /** Conversation content, including a send presented outside the History tail. */
   conversationHasOwnSend(thread: string): boolean {
     return this.ownSends.value.some(row => row.thread === thread && shownSend(row) && !row.preparing);
@@ -1399,12 +1396,20 @@ export class AppModel {
   ownSendTail(thread: string | undefined): readonly OwnSend[] {
     return this.shownSends.value.filter(row => row.thread === thread && ownSendAtTail(row));
   }
+  ownSendPendingRows(thread: string | undefined): readonly OwnSend[] {
+    return this.shownSends.value.filter(row => row.thread === thread && row.slotKey && row.place === "pending" && !row.preparing);
+  }
   ownSendPending(thread: string | undefined): OwnSend | undefined {
+    return this.ownSendPendingRows(thread).at(-1) ?? this.legacyPendingSend(thread);
+  }
+  legacyPendingSend(thread: string | undefined): OwnSend | undefined {
     return ownSendInPending(this.shownSends.value.filter(row => row.thread === thread));
   }
   /** The record of a Thread that is not accepted: sending, unconfirmed, refused or its returned diagnosis. It shows only in its Thread. */
   ownSendIn(thread: string | undefined): OwnSendEntry | undefined {
-    return thread === undefined ? undefined : this.ownSends.value.find(row => row.thread === thread && row.state !== "accepted");
+    const rows = this.ownSends.value;
+    return rows.find(row => row.thread === thread && isOpenSend(row))
+      ?? [...rows].reverse().find(row => row.thread === thread && row.state !== "accepted");
   }
   /** Whether the conversation of this Thread is the one shown. */
   private threadShown(thread: string): boolean {
@@ -1417,7 +1422,8 @@ export class AppModel {
     return true;
   }
   private endSend(record: OwnSendEntry): void {
-    this.releaseOwnSends([record.operationId]);
+    if (!this.ownSends.peek().includes(record)) return;
+    this.releaseOwnSends([ownSendKey(record)]);
     this.setSend(record, undefined);
   }
 
@@ -1467,8 +1473,8 @@ export class AppModel {
   }
 
   /**
-   * Core refused a send (#618). A files or path draft is editable again. Plain text goes back into its Thread's
-   * composer when that is empty; otherwise the record keeps it, with Send again and Discard, and blocks Send.
+   * Core refused a send. A files or path draft is editable again. In-page plain text stays in its slot (#664);
+   * a restored unresolved send still follows the reload contract (#650).
    */
   private refuseSend(record: OwnSend, failure: SendFailure): void {
     if (!this.ownSends.peek().includes(record)) return;
@@ -1478,7 +1484,7 @@ export class AppModel {
       if (record.draftKey && path?.key === record.draftKey && path.message.kind === "uncertain" && path.message.id === record.operationId)
         this.pageDrafts.settleMessage(target, record.draftKey, record.operationId, "refused");
     } else if (record.kind === "files") this.pageDrafts.finishImages(target);
-    const back = record.kind !== "plain" || (!draftHasContent(draft) && !draft.pathAttachment);
+    const back = record.kind !== "plain" || (!record.slotKey && !draftHasContent(draft) && !draft.pathAttachment);
     if (record.kind === "plain" && back) this.pageDrafts.text(target, record.text);
     if (back) this.returnSend(record, failure);
     else this.setSend(record, { ...record, state: "refused", failure });
@@ -1487,9 +1493,10 @@ export class AppModel {
   /** The text went back: the record becomes its diagnosis, and its charge becomes the diagnosis's (#618). */
   private returnSend(record: OwnSend, failure: SendFailure): void {
     const returned: ReturnedSend = { thread: record.thread, operationId: record.operationId, state: "returned", kind: record.kind, failure };
-    const release = this.ownSendHolds.peek(record.operationId);
+    const key = ownSendKey(record);
+    const release = this.ownSendHolds.peek(key);
     // A diagnosis the page's retained budget cannot hold ends with the send; its text is already in the draft.
-    if (!release || !this.ownSendHolds.set(record.operationId, release, ownSendCharge(record.thread, { failure }))) this.endSend(record);
+    if (!release || !this.ownSendHolds.set(key, release, ownSendCharge(record.thread, { failure }))) this.endSend(record);
     else this.setSend(record, returned);
   }
 
@@ -1553,6 +1560,20 @@ export class AppModel {
     return true;
   }
 
+  canEditSend(record: OwnSend): boolean {
+    if (record.state !== "refused" || record.kind !== "plain" || !this.ownSends.value.includes(record) || !this.threadShown(record.thread)) return false;
+    const draft = this.pageDrafts.get({ thread: record.thread });
+    return draft.text.length === 0 && !draftHasContent(draft) && !draft.pathAttachment && !draft.preparingImages;
+  }
+  editSend(record: OwnSend): boolean {
+    if (!this.canEditSend(record)) return false;
+    batch(() => {
+      this.pageDrafts.text({ thread: record.thread }, record.text);
+      this.endSend(record);
+    });
+    return true;
+  }
+
   localSendAdmission(text:string) {
     const handle=this.handle.value;
     if(!handle||handle.threadId!==this.selectedId.value)return "unavailable" as const;
@@ -1565,13 +1586,14 @@ export class AppModel {
     if (!record || !this.ownSends.value.includes(record) || record.kind !== "plain" || owner.state !== "connected") return false;
     // Unconfirmed: its own ID, only to the instance it was first sent to. Refused with its text: a new ID (#618).
     const sendable = record.state === "unconfirmed" ? owner.info.instance_id === record.instance : record.state === "refused";
-    return sendable && this.handle.value?.threadId === record.thread && this.selectedId.value === record.thread;
+    return sendable && this.handle.value?.threadId === record.thread && this.selectedId.value === record.thread
+      && this.sendAdmission(record.thread, record.text, record) === "ready";
   }
   /** Send is blocked in a Thread by its own open send or by its count of unsaved accepted rows (#618). */
   ownSendBlocked(thread = this.selectedId.value): boolean {
     if (thread === undefined) return false;
     const rows = this.ownSends.value.filter(row => row.thread === thread);
-    const admission = localSendAdmission(rows.some(isOpenSend), rows.filter(row => row.state === "accepted").length, [], "", () => true);
+    const admission = localSendAdmission(rows.some(isOpenSend), rows.filter(shownSend).length, [], "", () => true);
     return admission === "pendingphase" || admission === "slotsfull";
   }
   /** The shown Thread's open send, read reactively. */
@@ -1583,10 +1605,12 @@ export class AppModel {
    * The one local admission of a send in a Thread (#618): its open send, its count, then the page's bytes, both the
    * retained text bound and whether the page's retained budget can hold the new record's charge.
    */
-  private sendAdmission(thread: string, text: string, open = this.ownSends.value.some(row => row.thread === thread && isOpenSend(row))) {
-    const rows = this.ownSends.value;
-    return localSendAdmission(open, rows.filter(row => row.thread === thread && row.state === "accepted").length,
-      rows.filter(shownSend), text, () => this.source.retainedBudget.admits(ownSendCharge(thread, { text })).value);
+  private sendAdmission(thread: string, text: string, replacing?: OwnSend) {
+    const rows = this.ownSends.value.filter(row => row !== replacing);
+    return localSendAdmission(rows.some(row => row.thread === thread && isOpenSend(row)),
+      rows.filter(row => row.thread === thread && shownSend(row)).length, rows.filter(shownSend), text,
+      () => replacing && text === replacing.text && this.ownSendHolds.get(ownSendKey(replacing)) !== undefined
+        || this.source.retainedBudget.admits(ownSendCharge(thread, { text })).value);
   }
 
   /** History of a Thread that holds a send's operation ID ends that record, in any state, as accepted (#618). */
@@ -1604,7 +1628,7 @@ export class AppModel {
     const retiring = new Set(region.retire.map(row => row.operationId));
     batch(() => {
       for (const row of rows) if (retiring.has(row.operationId)) this.settleDraftOf(row);
-      this.releaseOwnSends(retiring);
+      this.releaseOwnSends(rows.filter(row => retiring.has(row.operationId)).map(ownSendKey));
       const previous = this.ownSends.peek();
       const kept = previous.filter(row => !retiring.has(row.operationId));
       if (kept.length !== previous.length) this.ownSends.value = kept;
@@ -1647,7 +1671,8 @@ export class AppModel {
     const open = this.openSend(threadId);
     if (open && open !== retry) return false;
     if (retry && (retry.state === "sending" || retry.state === "accepted" || retry.text !== text || !this.ownSends.peek().includes(retry))) return false;
-    if (!retry && untracked(() => this.sendAdmission(threadId, text, false)) !== "ready") return false;
+    if (untracked(() => this.sendAdmission(threadId, text, retry)) !== "ready") return false;
+    if (retry?.kind === "plain" && !untracked(() => this.canResend(retry))) return false;
     const owner = this.source.owner.peek();
     if (owner.state !== "connected") return false;
     // The page makes every operation ID, in the owner's epoch, before the first dispatch (#618).
@@ -1662,9 +1687,10 @@ export class AppModel {
     // Only an unconfirmed send goes again with its ID; Core replays the saved refusal of a refused ID, so that one takes a new ID.
     const sameId = retry?.state === "unconfirmed";
     const operationId = sameId ? retry.operationId : frozenMessage?.id ?? nextId();
-    if (!sameId) {
-      const release = this.ownSendHolds.pin(operationId);
-      if (!this.ownSendHolds.set(operationId, release, ownSendCharge(threadId, { text }))) {
+    const chargeKey = retry ? ownSendKey(retry) : operationId;
+    if (!retry) {
+      const release = this.ownSendHolds.pin(chargeKey);
+      if (!this.ownSendHolds.set(chargeKey, release, ownSendCharge(threadId, { text }))) {
         release();
         return false;
       }
@@ -1672,11 +1698,11 @@ export class AppModel {
     const kind: OwnSend["kind"] = withImages ? "files" : pathAttachment ? "path" : "plain";
     const resumeRecovery = retry ? retry.resumeRecovery : this.route.peek().view === "conversation" && this.recovery.peek() ? true : undefined;
     const args: MessageSendArgs = retry?.args ?? { thread_id: threadId, text, deliver: "next", ...(resumeRecovery ? { resume_recovery: true } : {}) };
-    let record: OwnSend = { thread: threadId, place: retry?.place ?? (this.selectedRow.peek()?.status === "running" ? "pending" : "tail"),
+    let record: OwnSend = { thread: threadId, place: retry?.place ?? (!this.rescueConversation && this.selectedRow.peek()?.status === "running" ? "pending" : "tail"),
+      ...(kind === "plain" && (retry?.slotKey || !sameId) && { slotKey: chargeKey }),
       ...((withImages || pathAttachment && pathAttachment.attachment.kind !== "confirmed") && { preparing: true as const }), instance: sameId ? retry.instance : instance, operationId, text, kind, state: "sending",
       ...(kind === "plain" && { args }), ...(pathAttachment && { draftKey: pathAttachment.key }), ...(resumeRecovery && { resumeRecovery }) };
     if (retry) {
-      if (!sameId) this.releaseOwnSends([retry.operationId]);
       this.setSend(retry, record);
     } else this.ownSends.value = [...this.ownSends.peek(), record];
     const live = () => this.ownSends.peek().includes(record);

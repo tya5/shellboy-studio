@@ -4,7 +4,7 @@ import { conversationViewport, type SlotMeasurement } from "./conversationViewpo
 import type { ViewportCut } from "../../../ui-core/src/viewport-planner";
 import { Fragment, type ComponentChildren, type RefCallback } from 'preact';
 import { canonicalSavedItemKey, type WorkGroup } from "../../../ui-core/src/conversation-items";
-import type { OwnSend } from '../../../ui-core/src/model';
+import { ownSendKey, type OwnSend } from '../../../ui-core/src/model';
 import type { PositionedOwnSendRow } from '../../../ui-core/src/own-send-presentation';
 
 /** Internal normalized presentation input, not a Core wire DTO or a body proof. */
@@ -47,7 +47,7 @@ interface Props<Group extends WorkGroup> {
 function localKey(tail: PositionedOwnSendRow): string {
   if (tail.kind === "live") return tail.item.key;
   const id = tail.row.messageId;
-  return id === undefined ? `own:${tail.row.operationId}` : canonicalSavedItemKey(id, JSON.stringify([id, "/content/0"]));
+  return id === undefined ? `own:${ownSendKey(tail.row)}` : canonicalSavedItemKey(id, JSON.stringify([id, "/content/0"]));
 }
 
 /** Projection owns classification and membership; presentation only follows its sequence. */

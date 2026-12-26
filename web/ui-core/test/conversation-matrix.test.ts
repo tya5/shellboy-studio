@@ -237,7 +237,7 @@ describe("reply announcement: one plan-owned fact on both placement paths (#558 
     const rows = (step.saved ?? []).map(savedRow);
     return createConversationDisplayPlan({ generation: ++generation, revision: 1, capability, coverage: "complete", rows, firstOrdinal: 0,
       projection: empty, canonicalProjection: empty, scope: step.scope ?? scope, ...(step.exactReply ? { exactReply: step.exactReply } : {}),
-      userDecision: { cohortVersion: { accepted: [] }, localRegion: ownSendPresentation([], rows, (step.live ?? []).flatMap(liveRow)) } },
+      userDecision: { cohortVersion: [], localRegion: ownSendPresentation([], rows, (step.live ?? []).flatMap(liveRow)) } },
     undefined, prior);
   };
   // Each step: the publication, and the announcement it must carry. `same` means the prior plan's announcement object, unchanged.

@@ -53,7 +53,7 @@ import { CANONICAL_CASES, type CanonicalCase, withPresentationContainers, workDi
 import type { HistoryItem, AttemptOutputLimit } from "../../../data/src/protocol";
 import { Markdown } from "../system/components/Message";
 import { ConversationAppLinks } from "./ConversationAppLink";
-import type { RightPanelTab } from "../../../ui-core/src/model";
+import { ownSendKey, type RightPanelTab } from "../../../ui-core/src/model";
 import type { RecoveryRunTarget } from "../../../ui-core/src/status";
 import type { WindowAcceptedSnapshot } from "../../../ui-core/src/window";
 import type { ConversationDisplayPlan } from "../../../ui-core/src/conversation-display-plan";
@@ -384,19 +384,32 @@ function renderOwnSend(model: AppModel, message: import("../../../ui-core/src/mo
     return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null;
   }
   const t = model.t.value;
-  const refused = message.state === "refused";
-  const caption = refused ? "composer.pending.failed" : message.state === "sending" ? "composer.pending.sending" : "composer.pending.waiting";
-  return <aside key={message.operationId} data-pending-own-message={message.operationId} data-send-state={message.state} data-canonical-queued={message.messageId} tabIndex={-1}>
+  const caption = message.state === "refused" ? "composer.pending.failed" : message.state === "unconfirmed" ? "composer.pending.unconfirmed"
+    : message.state === "sending" ? "composer.pending.sending" : "composer.pending.waiting";
+  return <aside key={ownSendKey(message)} data-pending-own-message={message.operationId} data-send-state={message.state} data-canonical-queued={message.messageId} tabIndex={-1}>
     <Message bot={false} who={t("convo.you")} text={message.text} at={t(caption)} copyLabel={t("code.copy")} copiedLabel={t("code.copied")}
-      notice={refused ? <Notice tone="bad" actions={<NoticeActions>
-        <Button variant="retry" state={model.canResend(message) ? undefined : { kind: "unavailable" }} onClick={() => void model.resend(message)}>{t("composer.retry")}</Button>
-        <Button variant="ghost" onClick={() => model.discardSend(message)}>{t("composer.discard")}</Button>
-      </NoticeActions>}>
-        {message.failure?.message}{message.failure?.configuration ? <> <ConnectionRecovery model={model} /></> : null}
-      </Notice> : undefined} />
+      notice={message.state === "refused" || message.state === "unconfirmed" ? <OwnSendNotice model={model} record={message} /> : undefined} />
     {message.heldAtAcceptance ? <div class="caption muted"><OwnerDiagnostic t={t} code="held" message={t("diagnostic.heldAtAcceptance")} hint={message.heldAtAcceptance.hint} operationId={message.heldAtAcceptance.operationId} /></div> : null}
     <QueuedCancel model={model} id={message.messageId} />
   </aside>;
+}
+
+function OwnSendNotice({ model, record }: { model: AppModel; record: import("../../../ui-core/src/model").OwnSend }) {
+  const t = model.t.value;
+  const refused = record.state === "refused";
+  const retry = model.canResend(record);
+  const unavailable = { kind: "unavailable" } as const;
+  return <Notice tone={refused ? "bad" : "wait"} actions={<NoticeActions>
+    {!refused && <Button variant="warn" onClick={() => void model.checkSendReceipt(record)}>{t("composer.checkReceipt")}</Button>}
+    {(refused || retry) && <Button variant="retry" state={retry ? undefined : unavailable} onClick={() => void model.resend(record)}>{t("composer.retry")}</Button>}
+    {refused && record.slotKey && <Button variant="ghost" state={model.canEditSend(record) ? undefined : unavailable} onClick={() => {
+      if (model.editSend(record)) document.getElementById("composer")?.focus();
+    }}>{t("composer.editSend")}</Button>}
+    <Button variant="ghost" onClick={() => model.discardSend(record)}>{t("composer.discard")}</Button>
+  </NoticeActions>}>
+    {refused ? record.failure?.message : t("composer.pending.unconfirmed")}
+    {refused && record.failure?.configuration ? <> <ConnectionRecovery model={model} /></> : null}
+  </Notice>;
 }
 
 export function SavedWindowContent({ model, snapshot, openThreadSettings }: { model: AppModel; snapshot: WindowAcceptedSnapshot; openThreadSettings?: OpenThreadSettings }) {
@@ -462,9 +475,12 @@ export function ConversationStatus({ model, openWork }: { model: AppModel; openW
 }
 
 function ConversationHeld({ model, openWork }: { model: AppModel; openWork: () => void }) {
-  const record = model.ownSendPending(model.selectedId.value);
-  return <ConversationHeldView t={model.t.value} lang={model.lang.value} work={model.work.value} open={openWork}
-    send={ownSendRow(record, model.selectedId.value)} ownText={record && record.state !== "unconfirmed" ? record.text : undefined} unconfirmedActions={record?.state === "unconfirmed" ? unconfirmedSendActions(model, record) : undefined} />;
+  const thread = model.selectedId.value;
+  const rows = model.ownSendPendingRows(thread);
+  const record = model.legacyPendingSend(thread);
+  return <>{rows.length ? <div class="pending-own-sends">{rows.map(row => renderOwnSend(model, row))}</div> : null}
+    {!rows.length || record ? <ConversationHeldView t={model.t.value} lang={model.lang.value} work={model.work.value} open={openWork}
+    send={ownSendRow(record, model.selectedId.value)} ownText={record && record.state !== "unconfirmed" ? record.text : undefined} unconfirmedActions={record?.state === "unconfirmed" ? unconfirmedSendActions(model, record) : undefined} /> : null}</>;
 }
 
 type RunStopTarget = { runId: string; opener: HTMLElement | null };

@@ -50,7 +50,7 @@ export function AppRescue({ t, state, mainReady, readRescue, send, scope, childr
 /** Rescue's one footer row: always mounted, it changes in place between idle and an unconfirmed own send (no Work panel, so no open control or count). */
 export function RescueHeldRow({ model }: { model: AppModel }) {
   const t = model.t.value;
-  const record = model.ownSendIn(model.selectedId.value);
+  const record = model.legacyPendingSend(model.selectedId.value);
   const send = ownSendRow(record, model.selectedId.value);
   return send.kind === "unconfirmed" && record?.state === "unconfirmed"
     ? <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")} text={send.text} rowActions={unconfirmedSendActions(model, record)} />
@@ -70,7 +70,7 @@ export function AppRescueConversation({ main, session, thread, transport }: { ma
     });
     // The preference has one owner: the main app's model, which the page's preferences keep current. Rescue mirrors it, it never resolves its own.
     // Rescue's Core has its own data directory, so its reload copy is its own scope of the same tab copy (#650).
-    const model = new AppModel({ data, scheduler, lang: main.lang.peek(), copy: main.sessionCopy });
+    const model = new AppModel({ data, scheduler, lang: main.lang.peek(), copy: main.sessionCopy, rescueConversation: true });
     const followLanguage = effect(() => { model.lang.value = main.lang.value; });
     model.applyRoute({ view: "conversation", threadId: thread });
     model.start();
