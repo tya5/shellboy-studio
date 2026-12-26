@@ -6,10 +6,10 @@ import { qualifiedResource, type ReadState } from "../../../ui-core/src/insights
 import { scratchGroups, type IndexFacts, type StorageFacts } from "../../../ui-core/src/resources";
 import { SheetParts, WorkSheet, type SheetOutcome, type SheetStep } from "../system/components/WorkSheet";
 import { Section } from "../system/section/Section";
-import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
+import { lastAcceptedPage, SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import type { FormViewSpec, ListRowSpec, PropertyRowSpec, PropertyValue } from "../system/section/spec";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
-import { canConfirm, indexPreview, matchesEvidence, StorageReviewSession, type Attempt, type PreviewRequest, type ReviewAction } from "./storage-review-state";
+import { canConfirm, indexPreview, indexReviewKey, matchesEvidence, StorageReviewSession, type Attempt, type Evidence, type PreviewRequest, type ReviewAction } from "./storage-review-state";
 import { ownerScope, peekOwnerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
 import { ACTION_PENDING, READY, UNAVAILABLE } from "../system/connection-status";
 
@@ -83,23 +83,23 @@ function useReviewOpening(opening: StorageOpening | undefined, session: StorageR
   }, [opening, session]);
 }
 
-function submit(port: ReviewPort, request: PreviewRequest, publication: ReadState<unknown>, mode: Attempt["mode"]) {
+function submit(port: ReviewPort, request: PreviewRequest, publication: ReadState<unknown>, mode: Attempt["mode"], current: Evidence = { owner: port.owner }) {
   if (!port.available || !port.qualifies(publication)) return;
   const previous = port.session.state.peek().attempt;
-  const { attempt } = port.session.accept({ type: "confirm", request, current: { owner: port.owner, catalogue: request.catalogue && qualifiedResource(publication) as object | undefined }, mode });
+  const { attempt } = port.session.accept({ type: "confirm", request, current, mode });
   if (attempt && attempt !== previous) port.send(attempt);
 }
 
-function useReviewPort<T>(model: AppModel, read: { value: ReadState<T>; peek(): ReadState<T> }, relevant?: (value: T, attempt: Attempt) => boolean): ReviewPort {
+function useReviewPort<T>(model: AppModel, read: { value: ReadState<T>; peek(): ReadState<T> }, index?: { key(value: T): string; admits(value: T, attempt: Attempt): boolean }): ReviewPort {
   const { owner, instance, canSend } = useCleanupOwner(model);
   const [session] = useState(() => new StorageReviewSession());
-  const qualifies: ReviewPort["qualifies"] = publication => canSend() && qualifiedResource(publication) !== undefined;
+  const qualifies: ReviewPort["qualifies"] = publication => canSend() && (index ? lastAcceptedPage(publication) : qualifiedResource(publication)) !== undefined;
   const send = (attempt: Attempt) => {
     if (!instance) return;
     const dispatch = { selectedInstance: instance, canSend: () => {
       const publication = read.peek();
-      return qualifies(publication) && (!relevant || publication.value !== undefined && relevant(publication.value, attempt))
-        && session.admitsSend(attempt, { owner: peekOwnerScope(model.data), catalogue: relevant ? publication.value as object : undefined });
+      return qualifies(publication) && (!index || publication.value !== undefined && index.admits(publication.value, attempt))
+        && session.admitsSend(attempt, { owner: peekOwnerScope(model.data), index: index && publication.value !== undefined ? index.key(publication.value) : undefined });
     }, onSent() {} };
     const action = attempt.action;
     const call = action.kind === "raw" ? model.ops.collectRawStorage(dispatch)
@@ -124,13 +124,13 @@ function indexResult(t: Translate, kind: string) {
   return t(kind === "remove" ? "storage.cleanupIndexQueued" : kind === "cancel" ? "storage.cleanupIndexCancelled" : "storage.cleanupIndexAccepted");
 }
 
-export function storageRowStatus(port: ReviewPort, conversion?: IndexFacts["conversion"]) {
+export function storageRowStatus(port: ReviewPort, catalogue?: { conversion?: IndexFacts["conversion"] }) {
   const { t, session, owner } = port;
   const { attempt } = session.state.value;
   const receipt = currentReceipt(port);
   if (attempt?.owner === owner) return t(ACTION_PENDING);
-  if (conversion) return t(conversion.failed ? "storage.cleanupIndexState.failed" : "storage.cleanupIndexState.running");
-  if (receipt?.ok === false) return receipt.error.message;
+  if (catalogue?.conversion) return t(catalogue.conversion.failed ? "storage.cleanupIndexState.failed" : "storage.cleanupIndexState.running");
+  if (receipt?.ok === false) return catalogue ? undefined : receipt.error.message;
   if (receipt?.ok) {
     const value = receipt.value;
     return value.kind === "raw" ? t("storage.sheet.rawCollected", { amount: amount(t, value.bytes) })
@@ -191,16 +191,16 @@ export function StorageCollectionReviewView({ port, publication, category, local
 }
 
 export function useStorageIndex(model: AppModel) {
-  return useReviewPort(model, model.insights.index, (facts, { action }) => action.kind !== "remove" || facts.spaces.some(space => space.id === action.space && space.retained && !space.selected));
+  return useReviewPort(model, model.insights.index, { key: indexReviewKey, admits: (facts, { action }) => action.kind !== "remove" || facts.spaces.some(space => space.id === action.space && space.retained && !space.selected) });
 }
 
 export function StorageIndexReview({ model, opening, port }: { model: AppModel; opening?: StorageOpening; port: ReviewPort }) {
   const catalogue = model.insights.index.value;
   const request = port.session.state.value.review;
-  const accepted = port.qualifies(catalogue) ? catalogue.value : undefined;
+  const accepted = port.qualifies(catalogue) && catalogue.value ? indexReviewKey(catalogue.value) : undefined;
   useEffect(() => { if (opening) model.insights.ensureIndexReview(); }, [model, opening]);
   useEffect(() => {
-    if (!request || request.preview || !accepted || !matchesEvidence(request.request, { owner: port.owner, catalogue: accepted })) return;
+    if (!request || request.preview || request.expired || !accepted || !matchesEvidence(request.request, { owner: port.owner, index: accepted })) return;
     const { action } = request.request;
     const owner = peekOwnerScope(model.data);
     const info = scopeInfo(owner);
@@ -212,7 +212,7 @@ export function StorageIndexReview({ model, opening, port }: { model: AppModel; 
       : model.ops.previewIndexShrink(action.kind === "revert", instance, cancel);
     void call.then(receipt => {
       const current = model.insights.index.peek();
-      if (!cancel.cancelled && port.qualifies(current) && matchesEvidence(request.request, { owner: peekOwnerScope(model.data), catalogue: current.value }))
+      if (!cancel.cancelled && port.qualifies(current) && matchesEvidence(request.request, { owner: peekOwnerScope(model.data), index: current.value && indexReviewKey(current.value) }))
         port.session.accept({ type: "preview", request: request.request, receipt: indexPreview(action, receipt) });
     });
     return () => cancel.cancel();
@@ -225,26 +225,27 @@ export function StorageIndexReviewView({ port, catalogue, opening, retryCatalogu
   const { review, result, attempt, open } = session.state.value;
   useReviewOpening(opening, session);
   const facts = catalogue.value;
-  const accepted = port.qualifies(catalogue) ? facts : undefined;
+  const accepted = port.qualifies(catalogue) && facts ? indexReviewKey(facts) : undefined;
   const spaces = facts?.spaces.filter(space => space.retained && !space.selected) ?? [];
   const reviewed = review?.request.action;
-  const usable = review && accepted && matchesEvidence(review.request, { owner, catalogue: accepted }) && (reviewed?.kind !== "remove" || spaces.some(space => space.id === reviewed.space)) ? review : undefined;
+  const usable = review && !review.expired && accepted && matchesEvidence(review.request, { owner, index: accepted }) && (reviewed?.kind !== "remove" || spaces.some(space => space.id === reviewed.space)) ? review : undefined;
   const receipt = result?.owner === owner ? result.receipt : undefined;
   useEffect(() => {
     const state = session.state.peek();
-    if (open && opening && accepted && !state.review && !state.attempt && !state.result) session.accept({ type: "review", request: { owner, catalogue: accepted, action: { kind: "run" } } });
+    if (open && opening && accepted && !state.review && !state.attempt && !state.result) session.accept({ type: "review", request: { owner, index: accepted, action: { kind: "run" } } });
   }, [open, opening, accepted, owner, session]);
+  useLayoutEffect(() => {
+    if (review && (review.request.owner !== owner || catalogue.error || accepted && !matchesEvidence(review.request, { owner, index: accepted })))
+      session.accept({ type: "expire-index-review", request: review.request });
+  }, [review, owner, accepted, catalogue.error, session]);
   const preview = usable?.preview;
   const v = preview?.ok ? preview.value : undefined;
   const apply = available && !!usable && canConfirm(usable, "apply");
   const stop = available && !!usable && canConfirm(usable, "cancel");
   const title = t("res.cat.index");
   const resultText = receipt?.ok && indexResult(t, receipt.value.kind);
-  const outcome: SheetOutcome | undefined = receipt?.ok === false ? { kind: "refused", message: receipt.error.message }
-    : resultText && !usable ? { kind: "result", t, language: locale, title: t("storage.sheet.result"), facts: [sheetFact("status", t("storage.sheet.state"), sheetText(resultText))] } : undefined;
-  if (!opening) return null;
   const select = (action: ReviewAction) => {
-    if (accepted) session.accept({ type: "review", request: { owner, catalogue: accepted, action } });
+    if (accepted) session.accept({ type: "review", request: { owner, index: accepted, action } });
   };
   const expired = !!review && !usable;
   const failure = expired ? t("storage.cleanupPreviewExpired") : preview?.ok === false ? preview.error.message : undefined;
@@ -257,7 +258,12 @@ export function StorageIndexReviewView({ port, catalogue, opening, retryCatalogu
   };
   const retry = failure && reviewed && accepted && (reviewed.kind !== "remove" || spaces.some(space => space.id === reviewed.space)) ? reviewed : undefined;
   const catalogueError = available && catalogue.error;
-  const state = catalogueError ? retryCatalogue ? undefined : catalogueError.message : available && !accepted && !review ? t("common.loading") : !available ? t("config.cardUnavailable") : expired && !facts ? failure : attempt || usable && !preview ? t("common.loading")
+  const outcome: SheetOutcome | undefined = catalogueError ? { kind: "refused", message: catalogueError.message, action: retryCatalogue && { retry: "convo.retryLoad", run: retryCatalogue } }
+    : retry ? { kind: "refused", message: failure!, action: { retry: "convo.retryLoad", run: () => select(retry) } }
+    : receipt?.ok === false ? collectionRefusal(t, receipt.error)
+    : resultText && !usable ? { kind: "result", t, language: locale, title: t("storage.sheet.result"), facts: [sheetFact("status", t("storage.sheet.state"), sheetText(resultText))] } : undefined;
+  if (!opening) return null;
+  const state = catalogueError ? undefined : available && !accepted && !review ? t("common.loading") : !available ? t("config.cardUnavailable") : expired && !facts ? failure : attempt || usable && !preview ? t("common.loading")
     : v?.kind !== "remove" && v?.state && (apply || stop) ? t(`storage.cleanupIndexState.${v.state}`) : undefined;
   const details = [ ...(facts?.truncated || facts && facts.spaces.length < facts.spacesTotal ? [sheetFact("partial", t("storage.sheet.state"), sheetText(t("storage.cleanupIndexPartial")))] : []), ...(state ? [sheetFact("state", t("storage.sheet.state"), sheetText(state))] : []),
     ...(v?.kind === "run" ? [sheetFact("added", t("storage.sheet.added"), sheetSize(v.addedBytes))] : []),
@@ -268,15 +274,10 @@ export function StorageIndexReviewView({ port, catalogue, opening, retryCatalogu
     onClose={opening.close} getReturnFocusTarget={() => opening.opener}
     confirmation={{ visible: stop || apply, variant: stop ? "ghost" : v?.kind === "remove" ? undefined : "primary",
       label: t(stop ? "storage.cleanupIndexCancel" : v?.kind === "remove" ? "studioStorage.delete" : v?.kind === "revert" ? "storage.sheet.confirmRevert" : "storage.sheet.startShrink"),
-      activate: () => { if (usable) submit(port, usable.request, catalogue, stop ? "cancel" : "apply"); } }}>
+      activate: () => { if (usable) submit(port, usable.request, catalogue, stop ? "cancel" : "apply", { owner, index: accepted }); } }}>
     <SheetParts t={t} language={locale} title={title} choices={facts && [choice("run", t("storage.sheet.shrink"), { kind: "run" }), choice("revert", t("storage.sheet.revert"), { kind: "revert" }), ...spaces.map(space => choice(space.id, t("storage.sheet.remove", { name: space.model ?? space.id }), { kind: "remove", space: space.id }))]}
-      facts={details} options={catalogueError && retryCatalogue ? [reviewOption("catalogue-retry", title, catalogueError.message, t("convo.retryLoad"), retryCatalogue)]
-        : retry ? [reviewOption("preview-retry", title, failure!, t("convo.retryLoad"), () => select(retry))] : undefined} effect={v && t(v.kind === "run" ? "storage.sheet.indexShrink" : v.kind === "revert" ? "storage.sheet.indexRevert" : "storage.sheet.indexRemove")} />
+      facts={details} effect={v && t(v.kind === "run" ? "storage.sheet.indexShrink" : v.kind === "revert" ? "storage.sheet.indexRevert" : "storage.sheet.indexRemove")} />
   </WorkSheet>;
-}
-
-export function reviewOption(id: string, title: string, description: string, label: string, run: () => void): ListRowSpec {
-  return { family: "list", id, title, description, target: { kind: "none" }, action: { label, run } };
 }
 
 export function storageConsultDraft(facts: StorageFacts, goal: string) {

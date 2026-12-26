@@ -73,7 +73,7 @@ type Confirmation = { label: string; visible: boolean; state?: ControlState | un
  * message in that Notice, as in every failure Notice (Notice README, Studio 659); the footer keeps Cancel.
  */
 /** The Notice outcome's action is always the Retry form (Button README); the caller names its fixed Retry key and what runs. */
-export type SheetOutcomeAction = { readonly retry: "studioStorage.retry" | "thread.trimRefresh"; readonly run: () => void; readonly state?: ControlState | undefined };
+export type SheetOutcomeAction = { readonly retry: "studioStorage.retry" | "thread.trimRefresh" | "convo.retryLoad"; readonly run: () => void; readonly state?: ControlState | undefined };
 export type SheetOutcome = { readonly kind: "refused" | "changed"; readonly message: string; readonly action?: SheetOutcomeAction; readonly diagnostic?: JSX.Element }
   | { readonly kind: "result"; readonly t: Translate; readonly language: string; readonly title: string; readonly facts: readonly PropertyRowSpec[] };
 
@@ -81,6 +81,7 @@ export type SheetOutcome = { readonly kind: "refused" | "changed"; readonly mess
 function OutcomeRetry({ t, action }: { t: Translate; action: SheetOutcomeAction }) {
   const press = { state: action.state, onClick: action.run };
   return action.retry === "thread.trimRefresh" ? <Button variant="retry" {...press}>{t("thread.trimRefresh")}</Button>
+    : action.retry === "convo.retryLoad" ? <Button variant="retry" {...press}>{t("convo.retryLoad")}</Button>
     : <Button variant="retry" {...press}>{t("studioStorage.retry")}</Button>;
 }
 

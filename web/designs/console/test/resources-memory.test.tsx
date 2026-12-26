@@ -11,7 +11,8 @@ import { IndexPane, MemoryPane, StoragePane } from "../screens/Resources";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { act } from "preact/test-utils";
 import { signalArrival } from "../../../test-support/signal-arrival";
-import { flush, settle } from "../../../data/test/harness";
+import { domPublication } from "../../../test-support/dom-publication";
+import { settle } from "../../../data/test/harness";
 
 import { startStorageConsult, storageConsultDraft, StorageIndexReviewView, StorageCollectionReviewView, storageRowStatus } from "../screens/StorageActions";
 import { indexPreview, StorageReviewSession, type Attempt } from "../screens/storage-review-state";
@@ -470,7 +471,7 @@ it("retires stale Index confirmation with focus return and localizes shrink and 
  } finally { act(() => render(null, host)); host.remove(); opener.remove(); }
 });
 
-it("keeps Index Confirm across a held read but retires it on replacement or failure", () => {
+it("keeps Index Confirm across a held read and equal publication but retires it on failure", () => {
  const host = document.body.appendChild(document.createElement("div"));
  const opener = document.body.appendChild(document.createElement("button"));
  let opening: { opener: HTMLButtonElement; close(): void } | undefined;
@@ -493,9 +494,8 @@ it("keeps Index Confirm across a held read but retires it on replacement or fail
   expect(named(host, t("studioStorage.delete"))).toBe(confirm);
   expect(host.textContent).not.toContain(t("common.loading"));
   show(listing());
-  expect(named(host, t("studioStorage.delete"))).toBeUndefined();
-  expect(document.activeElement).not.toBe(confirm);
-  expect(host.textContent).toContain(t("storage.cleanupPreviewExpired"));
+  expect(named(host, t("studioStorage.delete"))).toBe(confirm);
+  expect(document.activeElement).toBe(confirm);
   expect(host.querySelector("[data-panel-row-id=older][data-row-selected=true]")).not.toBeNull();
   show({ ...listing(), error: { kind: "invalid_response", message: "unreadable" } });
   expect(named(host, t("studioStorage.delete"))).toBeUndefined();
@@ -515,6 +515,11 @@ it("previews Shrink on opening and sends only another Revert preview on that cho
  const { model, t } = f;
  const host = document.body.appendChild(document.createElement("div"));
  const tr = model.t.value;
+ const answer = async (reply: () => void, visible: () => boolean) => {
+  const seen = domPublication(host, visible);
+  try { await act(async () => { reply(); }); await seen.promise; }
+  finally { seen.dispose(); }
+ };
  const preview = (revert: boolean) => t.request("index.shrink", call => call.selected_instance === "i1" &&
   (call.args as { dry_run?: boolean; revert?: boolean }).dry_run === true && (call.args as { revert?: boolean }).revert === revert);
  try {
@@ -526,12 +531,12 @@ it("previews Shrink on opening and sends only another Revert preview on that cho
   const shrink = preview(false);
   act(() => named(host, tr("res.cat.index"))!.click());
   const first = await shrink;
-  await act(async () => { t.ok(first.id, { dry_run: true, revert: false, state: "low_disk" }); await flush(); });
+  await answer(() => t.ok(first.id, { dry_run: true, revert: false, state: "low_disk" }), () => host.querySelector("dialog [data-panel-row-id=run][data-row-selected=true]")?.textContent?.includes(tr("storage.cleanupIndexState.low_disk")) === true);
   expect(host.querySelector("dialog [data-panel-row-id=run][data-row-selected=true]")?.textContent).toContain(tr("storage.cleanupIndexState.low_disk"));
   const revert = preview(true);
   act(() => named(host, tr("storage.sheet.revert"))!.click());
   const failed = await revert;
-  await act(async () => { t.ok(failed.id, { dry_run: true, revert: true }); await flush(); });
+  await answer(() => t.ok(failed.id, { dry_run: true, revert: true }), () => !!host.querySelector('[data-sheet-outcome="refused"]') && !!named(host, tr("convo.retryLoad")));
   expect(host.querySelector("dialog [data-panel-row-id=revert][data-row-selected=true]")).not.toBeNull();
   expect(host.querySelector(".work-sheet-confirmation:not([hidden])")).toBeNull();
   const retried = preview(true);
@@ -543,11 +548,65 @@ it("previews Shrink on opening and sends only another Revert preview on that cho
   expect(t.calls("index.shrink").map(call => call.args)).toEqual([
    { dry_run: true, revert: false }, { dry_run: true, revert: true }, { dry_run: true, revert: true },
   ]);
-  await act(async () => { t.ok(retry.id, { dry_run: true, revert: true, state: "ready", requeue: "automatic" }); await flush(); });
+  await answer(() => t.ok(retry.id, { dry_run: true, revert: true, state: "ready", requeue: "automatic" }), () => !!named(host, tr("storage.sheet.confirmRevert")));
   expect(named(host, tr("storage.sheet.confirmRevert"))).toBeDefined();
  } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
 });
 
+
+it.each(["running", "shrink", "conversion ended", "paused", "auto history"])("checks Index review against action facts: %s", async scenario => {
+ const f = await fixtureModel({ desktop: true, ownerResponds: call => call.command !== "index.shrink" });
+ const { model, t } = f;
+ const host = document.body.appendChild(document.createElement("div"));
+ const tr = model.t.value;
+ const running = scenario === "running" || scenario === "conversion ended";
+ const publish = (done: number, loading = false, changes: Record<string, unknown> = {}) => {
+  act(() => { model.insights.index.value = { ...published(readIndex({ done, shrink: running ? { phase: "copy" } : undefined, ...changes })), loading }; });
+ };
+ const observe = async (action: () => void, visible: () => boolean) => {
+  const seen = domPublication(host, visible);
+  try { await act(async () => { action(); }); await seen.promise; }
+  finally { seen.dispose(); }
+ };
+ const label = tr(running ? "storage.cleanupIndexCancel" : "storage.sheet.startShrink");
+ try {
+  publish(1);
+  act(() => {
+   model.insights.storage.value = published(readStorage({ db_bytes: 4096, logical_index_bytes: 1024 }));
+   render(<OverlayHost><StoragePane model={model} /></OverlayHost>, host);
+  });
+  const preview = t.request("index.shrink", call => (call.args as { dry_run?: boolean }).dry_run === true);
+  act(() => named(host, tr("res.cat.index"))!.click());
+  const first = await preview;
+  publish(2, true);
+  await observe(() => t.ok(first.id, { dry_run: true, revert: false, state: running ? "running" : "ready", conversion: running ? { phase: "copy" } : undefined, added_vector_payload_bytes: 2048 }), () => !!named(host, label));
+  const action = named(host, label)!;
+  publish(3);
+  publish(4);
+  expect(named(host, label)).toBe(action);
+  expect(t.calls("index.shrink")).toHaveLength(1);
+  if (scenario === "running" || scenario === "shrink") {
+   const sent = t.request("index.shrink", call => (call.args as { cancel?: boolean }).cancel === running);
+   act(() => { action.click(); action.click(); });
+   const dispatch = await sent;
+   expect(t.calls("index.shrink").map(call => call.args)).toEqual([{ dry_run: true, revert: false }, { revert: false, cancel: running }]);
+   if (running) {
+    publish(5, false, { shrink: undefined });
+    const refusal = "The conversion already finished";
+    await observe(() => t.ownerError(dispatch.id, "invalid_state", refusal), () => host.querySelector('[data-sheet-outcome="refused"]')?.textContent?.includes(refusal) === true);
+    expect(host.querySelector('[data-panel-row-id="index"]')?.textContent).not.toContain(refusal);
+    expect(named(host, label)).toBeUndefined();
+   }
+  } else {
+   publish(5, false, scenario === "paused" ? { paused: true } : scenario === "auto history" ? { auto_history: true } : { shrink: undefined });
+   expect(named(host, label)).toBeUndefined();
+   expect(named(host, tr("convo.retryLoad"))).toBeDefined();
+   publish(6);
+   expect(named(host, label)).toBeUndefined();
+   expect(t.calls("index.shrink")).toHaveLength(1);
+  }
+ } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
+});
 
 it("opens zero-byte scratch diagnostics from the Storage row without a cleanup action", async () => {
  const f = await fixtureModel({ desktop: true });

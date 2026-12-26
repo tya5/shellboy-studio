@@ -72,7 +72,7 @@ export function StoragePane({ model, onLargeThreads }: { model: AppModel; onLarg
   const opening = useMemo(() => selection && { opener: selection.opener, close: () => select(undefined) }, [selection]);
   const opened = (id: string): StorageOpening | undefined => selection?.id === id ? opening : undefined;
   const raw = useStorageCollection(model), managed = useStorageCollection(model), index = useStorageIndex(model);
-  const rawStatus = storageRowStatus(raw), managedStatus = storageRowStatus(managed), indexStatus = storageRowStatus(index, i.index.value.value?.conversion);
+  const rawStatus = storageRowStatus(raw), managedStatus = storageRowStatus(managed), indexStatus = storageRowStatus(index, i.index.value.value ?? {});
   const rotated = t("storage.sheet.rotated");
   const logs = useManagedMaintenance({ model, action: "clear_logs", label: rotated, opening: opened("rotated") });
   const shrink = useManagedMaintenance({ model, action: "vacuum", label: t("res.reusable"), opening: opened("vacuum-db") });

@@ -40,6 +40,7 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
     title={t(`studioStorage.${selection.group}`)}
     close={{ placement: "compact-footer", focus: { transition: failure ? "failure" : "confirm" }, cancel: { label: t("core.cancel"), state: pending ? running(t(ACTION_PENDING)) : undefined } }}
     onClose={() => onIntent({ type: "close" })} getReturnFocusTarget={() => returnFocus(selection.group)}
+    outcome={failure ? { kind: "refused", message: `${t(failure.title)}: ${failure.reason}`, action: { retry: "studioStorage.retry", run: () => onIntent({ type: "delete" }), state: sheetAction } } : undefined}
     confirmation={{ visible: !failure, label: t("studioStorage.delete"), state: sheetAction, activate: () => onIntent({ type: "delete" }) }}>
     <SheetParts t={t} language={language} title={t(`studioStorage.${selection.group}`)} facts={[
       { family: "property", id: "count", label: t("storage.sheet.items"), value: { kind: "exact", n: selection.total.count } },

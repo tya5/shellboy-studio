@@ -11,4 +11,4 @@
 .composition-thresholds { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-12); }
 
 [data-storage-row] .composition-key{display:inline}
-[data-storage-row] .composition-key-swatch{position:absolute;inset-inline-end:calc(100% + var(--space-8));inset-block-start:calc((var(--storage-first-line) - var(--size-chart-swatch)) / 2)}
+[data-storage-row] .composition-key-swatch{position:absolute;inset-inline-end:calc(100% + var(--space-8));inset-block-start:calc((1lh - var(--size-chart-swatch)) / 2)}
