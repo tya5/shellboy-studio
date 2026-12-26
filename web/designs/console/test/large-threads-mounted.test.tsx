@@ -141,7 +141,7 @@ it.each(["native restoration", "outside before close", "outside after close"] as
     previouslyFocused.focus();
     act(() => opener.click()); // Open without focusing the trigger.
     const sheet = dialog();
-    const closeControl = sheet.querySelector<HTMLButtonElement>(`button[aria-label="${t("thread.deleteCancel")}"]`)!;
+    const closeControl = sheet.querySelector<HTMLButtonElement>(`button[aria-label="${t("common.close")}"]`)!;
     const close = sheet.close.bind(sheet);
     // Happy DOM does not model native dialog focus restoration.
     sheet.close = (...args) => {

@@ -65,7 +65,7 @@ export function CorePathPickerView({ view, onIntent, returnFocus, onResultKeyDow
     sort: sort.key === key ? (sort.descending ? "descending" as const : "ascending" as const) : undefined,
     onSort: () => onIntent({ type: "sort", key }) }));
   const places = [[t("picker.home"), listing?.home], [t("picker.threadFolder"), workingFolder], [t("picker.root"), listing?.ancestors[0]?.path ?? listing?.directory]] as const;
-  return <Picker title={t(kind === "folder" ? "picker.folder" : "picker.file")} chooseLabel={chooseLabel ?? t("picker.use")} closeLabel={t("common.close")} cancel={{ label: t("threadSettings.cancel") }}
+  return <Picker title={t(kind === "folder" ? "picker.folder" : "picker.file")} chooseLabel={chooseLabel ?? t("picker.use")} t={t} cancel={{ label: t("threadSettings.cancel") }}
     onClose={() => onIntent({ type: "close" })} returnFocus={returnFocus} chooseDisabled={!choice} onChoose={() => { if (choice) onIntent({ type: "choose" }); }}
     onKeyDown={event => {
       if (!parent || busy || !pickerParentShortcut(event, mac)) return;

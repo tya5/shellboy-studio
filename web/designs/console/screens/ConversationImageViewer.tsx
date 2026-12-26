@@ -22,11 +22,11 @@ export function ConversationImageViewer({ model, children }: { model: ViewerMode
     ? ({ crop, line }: { crop: File; line: string }) => model.pageDrafts.addNote(target, crop, line) : undefined;
   return <ImageViewerHost.Provider value={open}>
     {children}
-    {view ? <ImageViewer images={view.images} index={view.index} addNote={addNote}
+    {view ? <ImageViewer t={t} images={view.images} index={view.index} addNote={addNote}
       onIndex={index => setView(current => current && { ...current, index })} onClose={() => setView(undefined)}
       getReturnFocusTarget={() => opener.current?.isConnected ? opener.current : null}
       labels={{
-        title: (n, total) => t("viewer.title", { n, total }), close: t("viewer.close"), image: t("viewer.image"),
+        title: (n, total) => t("viewer.title", { n, total }), image: t("viewer.image"),
         previous: t("viewer.previous"), next: t("viewer.next"), zoomIn: t("viewer.zoomIn"), zoomOut: t("viewer.zoomOut"), fit: zoom => t("viewer.fit", { zoom }),
         markArea: t("viewer.markArea"), noteWhole: t("viewer.noteWhole"), noteLabel: t("viewer.noteLabel"),
         addNote: t("viewer.addNote"), cancelNote: t("viewer.cancelNote"), pending: t("activity.actionPending"),

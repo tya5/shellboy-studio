@@ -233,7 +233,7 @@ it("uses the Core status watch and restarts the exact managed instance after con
   click(opener);
   expect(launcherAction).not.toHaveBeenCalled();
   expect(sheet(host).textContent).toContain("Live work");
-  expect(document.activeElement).toBe(button(sheet(host), t("core.cancel")));
+  expect(document.activeElement).toBe(button(sheet(host), t("common.close")));
   click(button(sheet(host), t("launcher.restart")));
   expect(launcherAction).toHaveBeenCalledExactlyOnceWith("restart", "core");
   expect(shutdown).not.toHaveBeenCalled();
@@ -492,4 +492,19 @@ it("blocks Apply for an oversized batch and maps file refusals without opening a
   draw(<SettingsShareView state={failed} facts={facts} t={t} firstRun onIntent={nothing} />);
   expect(host.textContent).toContain(t("share.syntax", { line: 2, column: 3 }));
   expect(button(host, t("share.apply"))).toBeUndefined();
+}));
+
+it("draws the Share sheet's options with the same controls as the page: blocked Export says why, the import toggle is expanded and running (Studio 640)", () => mount((host, draw) => {
+  const disconnected: ShareFacts = { ...shareFacts("present"), connected: false };
+  draw(<SettingsShareView inSheet state={initShare(false)} facts={disconnected} t={t} firstRun={false} onIntent={nothing} />);
+  const exportAction = host.querySelector<HTMLButtonElement>(`button[aria-label="${t("sheet.trim.exportAction")} ${t("share.export")}"]`)!;
+  expect(exportAction.getAttribute("aria-disabled")).toBe("true");
+  const described = (button: HTMLElement) => (button.getAttribute("aria-describedby") ?? "").split(" ").map(id => document.getElementById(id)?.textContent);
+  expect(described(exportAction)).toContain(t("activity.actionDisconnected"));
+  const connected = shareFacts("present");
+  const pending = transitionShare(transitionShare(initShare(false), connected, { type: "toggle" }), connected, { type: "pick" });
+  draw(<SettingsShareView inSheet state={pending} facts={connected} t={t} firstRun={false} onIntent={nothing} />);
+  const toggle = host.querySelector<HTMLButtonElement>(`button[aria-label^="${t("sheet.share.choose")} "], button[aria-label^="${t("threadSettings.change")} "]`)!;
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(toggle.getAttribute("aria-busy")).toBe("true");
 }));

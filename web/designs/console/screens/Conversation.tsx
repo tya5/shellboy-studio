@@ -474,9 +474,9 @@ function RunStopConfirmation({ model, target, close, confirm }: { model: AppMode
   const description = useId();
   // Blocked while the connection is lost, as the schedule removal sheet (#603).
   const block = control(blocked(model.connection.value === "connected" ? undefined : LOST_CONNECTION, t), useContext(ConnectionStatus));
-  return <WorkSheet open role="alertdialog" dismissOnOutside={false}
+  return <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false}
     footerActions={<Button variant="stop-confirm" reasonSlot {...block} onClick={() => { close(); confirm(target.runId); }}>{t("action.stopEverything")}</Button>}
-    title={t("action.stopEverything")} close={{ label: t("common.close"), placement: "footer", focus: "initial", cancel: { label: t("thread.deleteCancel") } }} describedBy={description} onClose={close} getReturnFocusTarget={() => target.opener}>
+    title={t("action.stopEverything")} close={{ placement: "footer", focus: "initial", cancel: { label: t("thread.deleteCancel") } }} describedBy={description} onClose={close} getReturnFocusTarget={() => target.opener}>
     <p id={description}>{t("action.stopEverythingDescription")}</p>
   </WorkSheet>;
 }
@@ -857,9 +857,9 @@ function AttachmentRemovalOverlay({ model, live, refusal, thread, instance, targ
   return <>
       {live && refusal && refusal.thread === thread && refusal.instance === instance && <Notice tone="bad"><OwnerDiagnostic t={t} message={refusal.error.message}
         code={"code" in refusal.error ? refusal.error.code : undefined} hint={refusal.error.kind === "owner" ? refusal.error.hint : undefined} /></Notice>}
-      {target && <WorkSheet open committedReturn role="alertdialog" title={t("attachment.removeNamed", { name: target.name })}
+      {target && <WorkSheet t={t} open committedReturn role="alertdialog" title={t("attachment.removeNamed", { name: target.name })}
         dismissOnOutside={false} describedBy={description}
-        close={{ label: t("common.close"), placement: "compact-footer", focus: "initial",
+        close={{ placement: "compact-footer", focus: "initial",
           cancel: { label: t("thread.deleteCancel"), state: pending && committedRemoval.current === target.id ? running(t(ACTION_PENDING)) : undefined } }}
         onClose={cancel} getReturnFocusTarget={() => {
           if (committedRemoval.current !== target.id && target.opener.isConnected) return target.opener;

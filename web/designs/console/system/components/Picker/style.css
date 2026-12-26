@@ -14,6 +14,7 @@ dialog[data-picker-sheet] {
 [data-picker-controls], [data-picker-completions] { display:flex; flex-wrap:wrap; gap:var(--space-8); align-items:center; }
 [data-picker-sheet] [role=status], [data-picker-completions] button { overflow-wrap:anywhere; }
 [data-picker-sheet] footer { display:flex; flex:none; align-items:baseline; justify-content:space-between; gap:var(--space-8); padding-block-start:var(--space-12); border-block-start:thin solid var(--line); font:var(--type-body); }
+[data-picker-sheet] footer[hidden] { display:none; }
 [data-picker-sheet] footer [role=status] { min-inline-size:0; }
 [data-picker-sheet] footer [data-sheet-actions] { flex:none; }
 [data-picker-sheet] table { table-layout:fixed; }

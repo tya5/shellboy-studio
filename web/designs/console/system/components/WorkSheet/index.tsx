@@ -1,9 +1,9 @@
-import { CommittedFocusScope, returnFocusAfterCommit } from "../../focus";
+import { CommittedFocusScope, returnFocusAfterCommit, tabStops } from "../../focus";
 import { createContext, type ComponentChildren, type JSX } from "preact";
 import { ModalOverlaySlot, ModalSurface, useOverlayOwner } from "../OverlayHost";
 import { Button, IconButton } from "../Button";
 import { Notice } from "../Notice";
-import { useContext, useId, useLayoutEffect, useRef } from "preact/hooks";
+import { useContext, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type ControlState, HELD } from "../../connection-status";
 import { SUBJECT_READY } from "../../../../../ui-core/src/accepted-page";
 import { CopyButton } from "../CopyButton";
@@ -46,8 +46,8 @@ export function useWorkSheetDialog({ open, onClose, getReturnFocusTarget, focusO
   }, onCancel: (event: Event) => { event.preventDefault(); onClose(); } };
 }
 
+/** The close icon's name is always the Close word; WorkSheet owns it, so no caller can name the icon otherwise (Studio 640). */
 type CloseControl = {
-  label: string;
   placement?: "header" | "footer" | "compact-footer";
   focus?: "initial" | { transition: string } | undefined;
   /**
@@ -58,10 +58,13 @@ type CloseControl = {
 };
 
 /**
- * `state`: the confirmation's own control state (Button README); ready when absent. `reason`: words the person can act on;
- * they stand at the start of the footer row and the confirmation is unavailable by them, as App launch's Open (Studio 640).
+ * The sheet's one main action; the footer's note and presence follow from it (Studio 640). `state`: its control state (Button
+ * README); ready when absent. `reason`: words the person can act on; while it is not running they stand at the start of the
+ * footer row and the action is unavailable by them. `variant`: stop-confirm unless the act is a plain go-ahead (`primary`,
+ * App launch's Open). `form`: the action is the native submit of that form instead of `activate`.
  */
-type Confirmation = { label: string; visible: boolean; state?: ControlState | undefined; reason?: string | undefined; activate: () => void };
+type Confirmation = { label: string; visible: boolean; state?: ControlState | undefined; reason?: string | undefined; variant?: "primary" }
+  & ({ activate: () => void; form?: never } | { form: string; activate?: never });
 
 /**
  * The sheet's outcome, in one place directly above the footer (Studio 640, 655).
@@ -70,52 +73,60 @@ type Confirmation = { label: string; visible: boolean; state?: ControlState | un
 export type SheetOutcome = { readonly kind: "refused"; readonly message: string }
   | { readonly kind: "result"; readonly t: Translate; readonly language: string; readonly title: string; readonly facts: readonly PropertyRowSpec[] };
 
-type SheetBase = { outcome?: SheetOutcome | undefined; committedReturn?: boolean; open: boolean; title: string; onClose: () => void; children: ComponentChildren; role?: "dialog" | "alertdialog"; dismissOnOutside?: boolean; describedBy?: string; onKeyDown?: JSX.KeyboardEventHandler<HTMLDialogElement>; keyShortcuts?: string; getReturnFocusTarget: () => HTMLElement | null };
+type SheetBase = { t: Translate; outcome?: SheetOutcome | undefined; committedReturn?: boolean; open: boolean; title: string; onClose: () => void; children: ComponentChildren; role?: "dialog" | "alertdialog"; dismissOnOutside?: boolean; describedBy?: string; onKeyDown?: JSX.KeyboardEventHandler<HTMLDialogElement>; keyShortcuts?: string; getReturnFocusTarget: () => HTMLElement | null };
 type FooterClose = CloseControl & { placement: "footer" | "compact-footer" };
 type NoFooter = { footerActions?: never; confirmation?: never; pickerLayout?: never; previewLayout?: never; footerNote?: never };
 
 /** Footer props exist only where the footer renders: a header sheet cannot be given an action it would drop. */
 type WorkSheetProps =
   | (SheetBase & NoFooter & { close: Omit<CloseControl, "placement"> & { placement?: "header" } })
-  | (SheetBase & { close: FooterClose; footerActions?: ComponentChildren; confirmation?: Confirmation; pickerLayout?: never; previewLayout?: never; footerNote?: ComponentChildren })
+  | (SheetBase & { close: FooterClose; footerActions?: ComponentChildren; confirmation?: Confirmation; pickerLayout?: never; previewLayout?: never; footerNote?: never })
   | (SheetBase & { close: FooterClose; footerActions?: ComponentChildren; confirmation?: Confirmation; pickerLayout: true; previewLayout?: boolean; footerNote?: ComponentChildren });
-
-const FOCUSABLE = "input:not([disabled]),select:not([disabled]),textarea:not([disabled]),button:not([disabled]),a[href],[tabindex]:not([tabindex='-1'])";
 
 const RetiringAction = createContext<(action: HTMLElement) => void>(() => {});
 
+/**
+ * Content that retires with its source (a preview, an open step). On retirement it hands off only focus it owned, then drops
+ * what it showed: the last shown content stays for that one hand-off render and is never kept as a second display source.
+ */
 export function WorkSheetRetiringRegion({ visible, children }: { visible: boolean; children: ComponentChildren }) {
   const region = useRef<HTMLDivElement>(null);
   const retire = useContext(RetiringAction);
+  const shown = useRef<ComponentChildren>(visible ? children : null);
+  if (visible) shown.current = children;
+  const [, dropped] = useState(0);
   useLayoutEffect(() => {
     const element = region.current;
     if (!element) return;
-    if (!visible) retire(element);
     element.hidden = !visible;
+    if (visible || shown.current === null) return;
+    retire(element);
+    shown.current = null;
+    dropped(n => n + 1);
   }, [visible, retire]);
-  return <div ref={region} class="work-sheet-region">{children}</div>;
+  return <div ref={region} class="work-sheet-region" hidden={!visible}>{visible ? children : shown.current}</div>;
 }
 
 export function WorkSheet(props: WorkSheetProps) {
   return <ModalSurface><WorkSheetDialog {...props} /></ModalSurface>;
 }
 
-function WorkSheetDialog({ outcome, open, title, close, onClose, children, role = "dialog", dismissOnOutside = true, describedBy, footerActions, confirmation, pickerLayout, previewLayout, footerNote, getReturnFocusTarget, committedReturn, onKeyDown, keyShortcuts }: WorkSheetProps) {
+function WorkSheetDialog({ t, outcome, open, title, close, onClose, children, role = "dialog", dismissOnOutside = true, describedBy, footerActions, confirmation, pickerLayout, previewLayout, footerNote, getReturnFocusTarget, committedReturn, onKeyDown, keyShortcuts }: WorkSheetProps) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
   const titleId = `work-sheet-title-${useId()}`;
   const bodyId = `work-sheet-body-${useId()}`;
-  const { label, placement = "header", focus } = close;
+  const { placement = "header", focus } = close;
   const dialog = useWorkSheetDialog({ open, onClose, getReturnFocusTarget, dismissOnOutside, committedReturn });
   const focusRequested = focus !== undefined;
   const transition = typeof focus === "object" ? focus.transition : undefined;
   useLayoutEffect(() => {
     if (open && focusRequested) (cancelButton.current ?? closeButton.current)?.focus();
-    // Without a requested target, the native dialog focus lands on the heading's close icon; the body's first control takes
-    // it instead, and the icon keeps it only when the body has nothing to focus (Studio 640). Focus the body already took stays.
-    else if (open && document.activeElement === closeButton.current) body.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    // Without a requested target, the body's first tab stop takes the focus, and the heading's close icon only when the body has
+    // none (Studio 640). Focus the body already took stays.
+    else if (open && body.current && !body.current.contains(document.activeElement)) (tabStops(body.current)[0] ?? closeButton.current)?.focus();
   }, [open, focusRequested, transition]);
   const retireAction = (action: HTMLElement) => {
     if (action.contains(document.activeElement)) (cancelButton.current ?? closeButton.current)?.focus({ preventScroll: true });
@@ -130,12 +141,12 @@ function WorkSheetDialog({ outcome, open, title, close, onClose, children, role 
     if (!showConfirmation) retireAction(button);
     button.hidden = !showConfirmation;
   }, [showConfirmation]);
-  const confirmationAction = confirmation ? <Button buttonRef={confirmButton} class="work-sheet-confirmation" variant="stop-confirm"
+  const confirmationAction = confirmation ? <Button buttonRef={confirmButton} class="work-sheet-confirmation" variant={confirmation.variant ?? "stop-confirm"}
     state={!showConfirmation ? HELD : reason !== undefined ? { kind: "unavailable", by: reasonId } : confirmation.state}
-    onClick={() => confirmation.activate()}>{confirmation.label}</Button> : null;
+    {...(confirmation.form !== undefined ? { type: "submit" as const, form: confirmation.form } : { onClick: () => confirmation.activate() })}>{confirmation.label}</Button> : null;
   const inFooter = placement !== "header";
   // Closing is always the icon at the inline end of the heading row; the footer holds only Cancel and the actions (Studio 640).
-  const iconClose = <IconButton buttonRef={closeButton} onClick={onClose} glyph="settings.close" label={label} />;
+  const iconClose = <IconButton buttonRef={closeButton} onClick={onClose} glyph="settings.close" label={t("common.close")} />;
   const cancel = close.cancel;
   const closeAction = inFooter && cancel ? <Button buttonRef={cancelButton} variant="ghost" state={cancel.state} onClick={onClose}>{cancel.label}</Button> : null;
   return <dialog {...dialog} onKeyDown={onKeyDown} aria-keyshortcuts={keyShortcuts} data-picker-sheet={pickerLayout || undefined} data-picker-preview={previewLayout || undefined} class={placement === "compact-footer" ? "work-sheet work-sheet-footer-close" : "work-sheet"} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy ?? bodyId}>
@@ -143,9 +154,11 @@ function WorkSheetDialog({ outcome, open, title, close, onClose, children, role 
     <div ref={body} id={bodyId} class="work-sheet-body" data-sheet-body=""><RetiringAction.Provider value={retireAction}>{children}</RetiringAction.Provider></div>
     {outcome ? <div class="work-sheet-outcome" data-sheet-outcome={outcome.kind}>{outcome.kind === "refused" ? <Notice tone="bad">{outcome.message}</Notice>
       : <SheetFacts t={outcome.t} language={outcome.language} title={outcome.title} rows={outcome.facts} />}</div> : null}
-    {pickerLayout ? <footer>{footerNote}<div class="work-sheet-actions" data-sheet-actions="">{closeAction}{footerActions}{confirmationAction}</div></footer>
-      // With no action left the footer goes (Studio 640); it stays mounted so a retiring confirmation can hand off its focus.
-      : inFooter ? <footer class="work-sheet-footer" hidden={!(closeAction || footerActions || showConfirmation)}>{reason !== undefined ? <div class="work-sheet-note"><span id={reasonId}>{reason}</span></div> : footerNote ? <div class="work-sheet-note">{footerNote}</div> : null}<div class="work-sheet-actions" data-sheet-actions="">{closeAction}{footerActions}{confirmationAction}</div></footer> : null}
+    {/* One footer: present while an action is left (Studio 640), mounted so a retiring confirmation can hand off its focus.
+      Its note is the main action's reason; a picker's own note keeps the picker geometry. */}
+    {inFooter ? <footer class={pickerLayout ? undefined : "work-sheet-footer"} hidden={!(closeAction || footerActions || showConfirmation)}>
+      {reason !== undefined ? <div class="work-sheet-note"><span id={reasonId}>{reason}</span></div> : footerNote}
+      <div class="work-sheet-actions" data-sheet-actions="">{closeAction}{footerActions}{confirmationAction}</div></footer> : null}
     <ModalOverlaySlot />
   </dialog>;
 }
