@@ -1,0 +1,31 @@
+# Studio #636 — which Text actions still stretch?
+
+Base: `f820155d9d46375303776c2c23c845cbccd14e92`. Pictures only; the console is current main on an isolated synthetic owner (Japanese, light). The after frames place the same controls in existing component slots in the capture fixture only. No product code, broad Button rule, or phone tab-menu change. Each link is a whole viewport at native scale; box data, including text start, is in [geometry.json](geometry.json).
+
+## What remains
+
+| Place | What the action belongs to | 1280 × 900 before / after | 390 × 844 before / after | Button widths (desktop / phone) |
+| --- | --- | --- | --- | --- |
+| Guide source (`GuideRegistrationContent.tsx:53`) | Browse changes the path field. Give that field an ActionRow directly under it, before the source name; keep Cancel and Save in the WorkSheet footer. | [before](guide-1280-before.png) / [after](guide-1280-after.png) | [before](guide-390-before.png) / [after](guide-390-after.png) | 566 → 158.2 / 332 → 158.2 |
+| Expired agent command (`AgentConnectionSettings.tsx:144`) | Reopen resolves the expired-command message. It belongs in that Notice's action slot, not on a separate row. | [before](agent-1280-before.png) / [after](agent-1280-after.png) | [before](agent-390-before.png) / [after](agent-390-after.png) | 742 → 117 / 366 → 117 |
+| Usage by Thread ranking (`Analytics.tsx:256`) | More reveals rows in this table. Put an ActionRow inside the Section, immediately after the table, not at page level. | [before](ranking-1280-before.png) / [after](ranking-1280-after.png) | [before](ranking-390-before.png) / [after](ranking-390-after.png) | 727 → 135 / 351 → 135 |
+| Detailed usage by Thread (`Analytics.tsx:302`) | Same table action, attached to the detail table it extends. The plain pressed view toggle is unchanged. | [before](threads-1280-before.png) / [after](threads-1280-after.png) | [before](threads-390-before.png) / [after](threads-390-after.png) | 727 → 135 / 351 → 135 |
+| Rolling hour detail (`RollingOverview.tsx:162`) | Same table action, attached to the chosen hour's table, not to the chart or scope selector. | [before](rolling-1280-before.png) / [after](rolling-1280-after.png) | [before](rolling-390-before.png) / [after](rolling-390-after.png) | 727 → 135 / 351 → 135 |
+| Setup fixed address (`Setup.tsx:138`; OpenAI preset shown) | Edit changes the connection address/format, not the key or test. On this fixed-address state, put it in the address Section's heading action. Where the address is already editable and only the format is fixed, the action still belongs with the connection fields; this picture does not cover a second preset. | [before](setup-1280-before.png) / [after](setup-1280-after.png) | [before](setup-390-before.png) / [after](setup-390-after.png) | 760 → 147.1 / 351 → 147.1 |
+| Startup failure diagnostics (`StartupTroubleshooting.tsx:64,72`) | Copy belongs to the diagnostics Section it copies. The parent is a single-column grid, not flex, but it has the same observed stretch. | [before](startup-1280-before.png) / [after](startup-1280-after.png) | [before](startup-390-before.png) / [after](startup-390-after.png) | 705.8 → 94.8 / 342 → 94.8 |
+| Artifact file Open (`ArtifactPanel.tsx:329`) | Open belongs to the file facts; use that Section's heading action. The phone inspector is a flex column; desktop is already content-width. | [unchanged](artifactopen-1280-before.png) | [before](artifactopen-390-before.png) / [after](artifactopen-390-after.png) | 44 unchanged / 366 → 44 |
+| Artifact Return to latest (`ArtifactPanel.tsx:322`) | Return belongs to the versions Section. The phone after also shows Open in its own file-facts heading action. | [unchanged](artifactlatest-1280-before.png) | [before](artifactlatest-390-before.png) / [after](artifactlatest-390-after.png) | 83 unchanged / 366 → 83 |
+
+## Historical trace cross-check
+
+| #624 / first #636 cut | f820155d finding | Current whole screen |
+| --- | --- | --- |
+| Six managed-file actions | #655: rotating logs, four scratch groups and managed files are six sized openable rows in the same Section. All six were made openable with positive fixture facts, and all six openers show in DOM evidence. | [1280](storage-1280-main.png) / [390](storage-390-main.png) |
+| App launch Browse | `Apps.tsx:62` still has a direct column child but the launch form does not stretch it: 158.2 px inside 566 / 332 px. Different from Guide. | [1280](appfolder-1280-main.png) / [390](appfolder-390-main.png) |
+| App tab menu Reload / Open separately | Intentional phone menu; untouched. Desktop is a row. | [1280](apptab-1280-main.png) / [390](apptab-390-main.png) |
+| Settings popover / Sign out | All Settings is a `nav-link`, not a Text Button. Sign out is in `.band`. | [1280](settings-1280-main.png) / [390](settings-390-main.png) |
+| Trim retry | Now `retry` in the sheet outcome Notice. | [1280](trim-1280-main.png) / [390](trim-390-main.png) |
+| Large Threads Archive / Export / Go to deletion | All are primary phases in the existing WorkSheet footer, not loose text in the body. | Archive [1280](archive-1280-main.png) / [390](archive-390-main.png); Export [1280](export-1280-main.png) / [390](export-390-main.png); after save [1280](exportsaved-1280-main.png) / [390](exportsaved-390-main.png) |
+| Clear Key | The supplied confirmation is now in the WorkSheet footer. | [1280](clearkey-1280-main.png) / [390](clearkey-390-main.png) |
+
+Also traced the prior non-stretch sites in source: enrolled Refresh is now in `OwnerThreadList`'s block `.side-note`; Share Cancel remains in `.band` / `.setup-actions`; Branches action bars, Apps failure Notice, PageHeader actions in Core/Resources, sheet/picker footers, rename/tag controls, Rescue End's block wrapper, Section Undo and continuations, row-menu, composer and copy/icon hosts are not bare stretching Text actions. Plain choices, picker values, list continuations and intentionally sized controls are out of scope. These exclusions are code checks, not a claim to have browser-reverified each rare state. The OpenAI Setup preset is pictured; other Setup presets and installed-owner behavior were not independently checked. Screenshots show placement proposals, not approval or behavior verification of the afters.
