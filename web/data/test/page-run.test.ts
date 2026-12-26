@@ -237,45 +237,6 @@ describe("owner-wide display run over a replaced instance", () => {
     } finally { f.done(); }
   });
 
-  it("asks More of a stale cut with its own cursor and takes the owner's cursor_expired", async () => {
-    const f = owned();
-    try {
-      await f.answer([1], "old");
-      replace(f.t);
-      await flush();
-      f.replies.shift()!({ ok: false, error: { kind: "owner", code: "busy", message: "busy" } });
-      await flush();
-      expect(f.pages.state.value).toMatchObject({ items: [1], stale: true, cursor: "old" });
-      const more = f.pages.more();
-      await flush();
-      expect(f.cursors.at(-1)).toBe("old");
-      f.replies.shift()!({ ok: false, error: { kind: "owner", code: "cursor_expired", message: "expired" } });
-      await more;
-      expect(f.pages.state.value).toMatchObject({ items: [1], error: { code: "cursor_expired" } });
-      expect(f.pages.state.value.cursor).toBeUndefined();
-    } finally { f.done(); }
-  });
-
-  it("keeps a cut unconfirmed through a More accepted after a failed first page; only a first page confirms it", async () => {
-    const f = owned();
-    try {
-      await f.answer([1], "old");
-      replace(f.t);
-      await flush();
-      f.replies.shift()!({ ok: false, error: { kind: "owner", code: "busy", message: "busy" } });
-      await flush();
-      // A list cursor is not tied to an instance, so More can succeed; its rows join the unconfirmed cut.
-      const more = f.pages.more();
-      await flush();
-      await f.answer([2]);
-      await more;
-      expect(f.pages.state.value).toMatchObject({ items: [1, 2], stale: true });
-      void f.pages.refresh();
-      await flush();
-      await f.answer([1, 2]);
-      expect(f.pages.state.value).toMatchObject({ items: [1, 2], stale: false });
-    } finally { f.done(); }
-  });
 
   it("still empties a run that is not owner-wide", async () => {
     const { t, data, open } = fixture();

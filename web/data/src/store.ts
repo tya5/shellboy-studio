@@ -74,7 +74,12 @@ interface ListPages {
 type HintKind = "owner" | "data";
 
 /** `owner-replaced`: a new instance of the same data directory; `owner-moved`: another data directory (Studio issue 590). */
-export type PageTransport = "unavailable" | "available" | "owner-replaced" | "owner-moved";
+/**
+ * The store's qualified owner lifecycle for readers (Studio #668): `returned` is a new read generation of the same
+ * instance, with or without a seen disconnect (an announcement or a resync), which retires every read in flight;
+ * `available` is readable with no new generation (a subscription's first notify).
+ */
+export type PageTransport = "unavailable" | "available" | "returned" | "owner-replaced" | "owner-moved";
 export interface HintWatch extends Handle { cool(): void }
 
 export interface Handle {
@@ -1718,11 +1723,14 @@ export class ShellboyData {
             this.discardSessionPreviews("owner_unreachable");
           }
           if (next.restarted) this.discardSessionPreviews("owner_restarted");
-          this.publishPageTransport(moved ? "owner-moved" : replaced ? "owner-replaced" : this.canRead() ? "available" : "unavailable");
+          this.publishPageTransport(moved ? "owner-moved" : replaced ? "owner-replaced" : this.canRead() ? "returned" : "unavailable");
         });
         if (!next.refreshTracked) return;
         break;
     }
+    // A resync retired every read in flight (a new read generation): an open read is asked again once, before the hints
+    // that ask the other readers; a read the hints then ask waits behind it as a hint does (Studio #668).
+    if (next.kind === "resync" && this.canRead()) this.publishPageTransport("returned");
     this.notifyHints(next.kind === "resync" ? "data" : "owner");
     if (this.canRead()) void this.resyncAll();
   }
