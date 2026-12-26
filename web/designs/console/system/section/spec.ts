@@ -54,10 +54,19 @@ type RowCheckSpec = { readonly label: string; readonly checked: boolean; readonl
 type RowActionSpec = { readonly label: string; readonly state?: ControlState } & (
   | { readonly run: (opener: HTMLButtonElement) => void; readonly reason?: string | undefined; readonly expanded?: boolean; readonly copy?: never }
   | { readonly copy: { readonly text: string; readonly copiedLabel: string; readonly failedLabel: string }; readonly run?: never });
-/** A measured size, or the word for a size that is not known yet. */
-type MeasuredSize = Size | { readonly kind: "measure-state"; readonly state: "unmeasured" | "measuring" | "unreadable" };
-type NoMarkFacts = { readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageSize?: never; readonly pendingInput?: never };
-type OtherAnatomy = { readonly check?: never; readonly size?: never; readonly archived?: never; readonly description?: never };
+/**
+ * A Storage row's one value at the end of its title line: a size (or Not reported), the word for a size not known yet
+ * (Large Threads: not measured, measuring, could not measure), a count phrase ("3 / 3") or a wall-clock time (Studio issue 671).
+ */
+export type StorageValue = { readonly kind: "bytes"; readonly bytes: number; readonly lowerBound?: boolean; readonly atLimit?: boolean } | { readonly kind: "unreported" }
+  | { readonly kind: "measure-state"; readonly state: "unmeasured" | "measuring" | "unreadable" }
+  | { readonly kind: "count-phrase"; readonly pattern: string; readonly facts: Readonly<Record<string, CountFact>> }
+  /** `localDate`: today's local day key (`AppModel.localDate`), so the time drops its date on the day it was taken (`formatClock`). */
+  | { readonly kind: "clock-time"; readonly iso: string; readonly localDate: string };
+type NoMarkFacts = { readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageValue?: never; readonly pendingInput?: never };
+type OtherAnatomy = { readonly check?: never; readonly description?: never };
+/** Only a navigation row that opens takes a `block`. */
+type Unblocked = { readonly navigation?: never; readonly block?: never };
 
 export type ListRowSpec = {
   readonly family: "list";
@@ -75,23 +84,25 @@ export type ListRowSpec = {
   | { readonly control?: SwitchSpec | IconActionSpec; readonly action?: never }
   | { readonly action: RowActionSpec; readonly control?: never }
 ) & (
-  /** A selectable item: check, title, the archived word in its own column, then its size. */
-  | ({ readonly check: RowCheckSpec; readonly size: MeasuredSize; readonly archived?: boolean; readonly description?: never } & NoMarkFacts)
-  | (NoMarkFacts & OtherAnatomy & { readonly mark?: never })
-  | ({ readonly target: Extract<RowTarget, { kind: "choose" }>; readonly mark?: never } & OtherAnatomy & NoMarkFacts)
-  | ({ readonly navigation: true; readonly target: Extract<RowTarget, { kind: "open" | "link" }>; readonly control?: never; readonly action?: never; readonly menu?: never } & OtherAnatomy & NoMarkFacts)
+  | (NoMarkFacts & OtherAnatomy & Unblocked & { readonly mark?: never })
+  | ({ readonly target: Extract<RowTarget, { kind: "choose" }>; readonly mark?: never } & OtherAnatomy & Unblocked & NoMarkFacts)
+  /** `block`: only for a row that starts an action on a proven subject; it stays in place, blocked like a Button (Studio issue 671). */
+  | ({ readonly navigation: true; readonly control?: never; readonly action?: never; readonly menu?: never } & OtherAnatomy & NoMarkFacts
+    & ({ readonly target: Extract<RowTarget, { kind: "open" }>; readonly block?: Exclude<Block, { kind: "reason" }> } | { readonly target: Extract<RowTarget, { kind: "link" }>; readonly block?: never }))
   /** A titled choice with wrapped supporting text and no leading mark. */
-  | ({ readonly description: string; readonly check?: never; readonly size?: never; readonly archived?: never } & NoMarkFacts)
-  | ({ readonly mark: { readonly kind: "execution" } & Omit<ExecutionFacts, "title">; readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageSize?: never; readonly pendingInput?: never } & OtherAnatomy)
-  | ({ readonly mark: StatusKind | KindIcon; readonly value?: ShortValue; readonly valuePlacement?: "secondary"; readonly storageSize?: never;
+  | ({ readonly description: string; readonly check?: never } & Unblocked & NoMarkFacts)
+  | ({ readonly mark: { readonly kind: "execution" } & Omit<ExecutionFacts, "title">; readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageValue?: never; readonly pendingInput?: never } & OtherAnatomy & Unblocked)
+  | ({ readonly mark: StatusKind | KindIcon; readonly value?: ShortValue; readonly valuePlacement?: "secondary"; readonly storageValue?: never;
   readonly pendingInput?: { readonly holder?: { readonly kind: "shell"; readonly label?: string } | { readonly kind: "run"; readonly label?: string } };
   readonly line2?: { readonly left?: Code | Path | Party | Scope | Excerpt | { readonly kind: "connection"; readonly model?: string; readonly default: boolean; readonly credential: "stored" | "env" | "none" | "unknown" } | { readonly kind: "revision"; readonly version: number } | { readonly kind: "delivery"; readonly state: string }; readonly right?: Time | { readonly kind: "clock-time"; readonly iso: string } | { readonly kind: "compact-date"; readonly iso: string } | Duration | Size | Count; };
-  } & OtherAnatomy)
+  } & OtherAnatomy & Unblocked)
   | ({ readonly target: Exclude<RowTarget, { kind: "choose" }>; readonly mark?: never;
-      readonly storageSize: { readonly kind: "bytes"; readonly bytes: number; readonly lowerBound?: boolean; readonly atLimit?: boolean } | { readonly kind: "unreported" };
+      readonly storageValue: StorageValue;
+      /** A selectable Storage row (Large Threads): its checkbox in its own leading column; the row's target still opens. */
+      readonly check?: RowCheckSpec; readonly description?: never;
       readonly storageDepth?: 1 | 2 | 3; readonly storageKey?: CompositionPart | "overhead"; readonly storageFact?: string | { readonly count: ExactCountFact; readonly pattern: string };
       readonly line2?: never; readonly value?: never; readonly valuePlacement?: never; readonly pendingInput?: never;
-      readonly control?: never; readonly action?: never; readonly menu?: never } & OtherAnatomy)
+      readonly control?: never; readonly action?: never; readonly menu?: never } & Unblocked)
 );
 
 type NumberValue = { readonly kind: "count-fact"; readonly fact: CountFact } | Count | Time | Duration | Size
@@ -205,6 +216,14 @@ export type TableShape<Cell> = { readonly columns: readonly (string | { readonly
 export type FormViewSpec = { readonly kind: "form"; readonly field: { label: string; value: string; maxLength?: number; change(value: string): void };
   readonly action: { label: string } & Control; readonly submit: () => void; readonly refusal?: string };
 
+/**
+ * One row of Text actions at the card's inline end, on the whole card's subject (Studio issue 671): at most three, never a row's
+ * action. Each place keeps its action from start to end; an action that replaces another (Stop for Measure all) takes its place.
+ * A blocked action names its reason itself (tooltip and description); the card has no line for it, so nothing moves.
+ */
+export type CardAction = Blockable & { readonly label: string; readonly run: (opener: HTMLButtonElement) => void; readonly buttonRef?: Ref<HTMLButtonElement> };
+export type CardActions = { readonly items: readonly [CardAction] | readonly [CardAction, CardAction] | readonly [CardAction, CardAction, CardAction] };
+
 export type ViewSpec =
   | { readonly kind: "composition-bar"; readonly total: number; readonly subtotal: number; readonly parts: readonly { readonly key: CompositionPart; readonly value: number }[] }
   | { readonly kind: "qr-code"; readonly url: string; readonly label: string }
@@ -238,6 +257,7 @@ export type SectionSpec = {
   readonly more?: ContinuationSpec;
   readonly settingId?: string;
   readonly count?: CountFact; readonly headingAction?: HeadingAction; readonly headingRef?: Ref<HTMLHeadingElement>;
+  readonly actions?: CardActions;
 } & (
   | { readonly rows: readonly ListRowSpec[] | readonly PropertyRowSpec[] | readonly MetricRowSpec[]; readonly view?: never; readonly completeFacts?: never }
   | { readonly completeFacts: true; readonly rows: readonly ListRowSpec[]; readonly view?: never; readonly more?: never; readonly count?: never }

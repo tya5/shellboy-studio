@@ -27,7 +27,7 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
     const action = deleteAction(total);
     const reviewable = group !== "guides" && action.kind === "ready";
     return { family: "list", id: group, title,
-      storageSize: total && !total.reason ? { kind: "bytes", bytes: total.bytes } : { kind: "unreported" },
+      storageValue: total && !total.reason ? { kind: "bytes", bytes: total.bytes } : { kind: "unreported" },
       storageFact: state.deletion?.selection.group === group ? t(ACTION_PENDING) : !reviewable && total
         ? total.reason ?? { count: countFact(total.count), pattern: t("studioStorage.items") } : undefined,
       target: reviewable ? { kind: "open", open: opener => onIntent({ type: "select", group }, opener) } : { kind: "none" },

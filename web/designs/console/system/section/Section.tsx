@@ -11,7 +11,7 @@ import { useContext, useId, useLayoutEffect, useRef, useState } from "preact/hoo
 import { type ReadonlySignal } from "@preact/signals";
 import { deliveryStateLabel } from "../../../../ui-core/src/status";
 import type { Translate } from "../../../../ui-core/src/i18n";
-import { activityStatusLabel, formatBytes, formatDuration, formatNumber, isImeKeydown, parseTime } from "../../../../ui-core/src";
+import { activityStatusLabel, formatBytes, formatClock, formatDuration, formatNumber, isImeKeydown, parseTime } from "../../../../ui-core/src";
 import { AppFrame } from "../components/AppFrame";
 import { CompositionBar, CompositionKey } from "../components/CompositionBar";
 import { Chart } from "../components/Chart";
@@ -19,7 +19,7 @@ import { DataTable } from "../components/DataTable";
 import { LogBlock } from "../components/LogBlock";
 import { ButtonGroup } from "../components/ButtonGroup";
 import { Check } from "../components/Check";
-import { Button, ContinuationButton, IconButton } from "../components/Button";
+import { ActionRow, Button, ContinuationButton, IconButton } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { ListRow, readOnlyRow, rowButton, rowChoice } from "../components/ListRow";
 import { Notice } from "../components/Notice";
@@ -54,6 +54,16 @@ function SpeakerSlot({ fact, t }: { fact: Extract<NonNullable<NonNullable<ListRo
     {fact.waitingOnOwnAsk && <> {t("convo.relation.awaiting_own_ask")}</>}</>;
 }
 
+function storageValue(value: NonNullable<ListRowSpec["storageValue"]>, t: Translate, language: string): ComponentChildren {
+  switch (value.kind) {
+    case "unreported": return t("common.notReported");
+    case "bytes": return <span data-tone={value.atLimit ? "bad" : undefined}><ByteSizeValue bytes={value.bytes} lowerBound={value.lowerBound} /></span>;
+    case "measure-state": return t(value.state === "measuring" ? "largeThreads.rowMeasuring" : value.state === "unreadable" ? "largeThreads.unreadable" : "largeThreads.unmeasured");
+    case "count-phrase": return <CountPhrase locale={language} pattern={value.pattern} facts={value.facts} />;
+    case "clock-time": return <time dateTime={value.iso}>{formatClock(value.iso, false, value.localDate, language)}</time>;
+  }
+}
+
 function clockTime(iso: string, language: string) {
   return new Date(iso).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
 }
@@ -66,13 +76,12 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
   const target = row.target.kind === "none" ? readOnlyRow : row.target.kind === "open" ? rowButton(row.target.open, undefined, row.target.triggerRef)
     : row.target.kind === "choose" ? rowChoice(row.target.choose, row.target.disabled)
     : { kind: "link" as const, href: row.target.href, onNavigate: row.target.navigate };
-  if ("navigation" in row) return { id: row.id, title: row.title, navigation: true, target };
+  if ("navigation" in row) return { id: row.id, title: row.title, navigation: true,
+    target: row.target.kind === "open" && row.block ? rowButton(row.target.open, undefined, row.target.triggerRef, controlOf(row.block, connectionStatus).state) : target };
   const control = row.control;
   const action = row.action;
-  const size = row.size && (row.size.kind === "size" ? <ByteSizeValue bytes={row.size.bytes} />
-    : t(row.size.state === "measuring" ? "largeThreads.rowMeasuring" : row.size.state === "unreadable" ? "largeThreads.unreadable" : "largeThreads.unmeasured"));
   const value = row.value && (row.value.kind === "guide-config-owned" ? t("guide.configOwned") : row.value.kind === "instruction-state" ? instructionState(t, row.value.state) : row.value.kind === "definition-state" ? t(row.value.enabled ? "schedule.on" : "schedule.off") : row.value.kind === "attachment-kind" ? t(row.value.image ? "panel.attachmentImage" : "panel.attachmentFile") : (row.value.kind === "thread-status" ? row.value.label : undefined) ?? activityStatusLabel(t, row.value.state));
-  const storage = row.storageSize;
+  const storage = row.storageValue;
   const holder = row.pendingInput?.holder;
   const line = row.line2;
   const left = line?.left;
@@ -90,17 +99,16 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     : undefined;
   return {
     execution: mark?.kind === "execution" ? { facts: { title: row.title, ...mark }, t, clock } : undefined,
-    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!mark && (!!row.pendingInput || !!line || !topValue), titleLane: row.pendingInput ? "pending-input" : undefined, trailingValue: row.target.kind === "choose" ? row.target.reason : topValue ? value : size,
+    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!mark && (!!row.pendingInput || !!line || !topValue), titleLane: row.pendingInput ? "pending-input" : undefined, trailingValue: row.target.kind === "choose" ? row.target.reason : topValue ? value : undefined,
     check: row.check && { label: row.check.label, checked: row.check.checked, onToggle: row.check.toggle }, description: row.description, endCount: row.endCount,
     holder: holder && <>{t("panel.heldBy")}: {holder.kind === "run" ? holder.label ?? t("core.run") : holder.label ?? t("output.shellSummary")}</>,
     error: row.feedback?.kind === "error" ? row.feedback.message : undefined,
     menuLabel: row.menu?.label,
     actions: row.menu?.items.map(item => ({ key: item.id, icon: item.icon, label: item.label, disabled: item.disabled, disabledReason: item.disabledReason,
       destructive: item.destructive, modalHandoff: item.modalHandoff, run: item.run, href: item.href })),
-    subtitle: row.archived ? t("largeThreads.archived") : undefined,
     storage: storage && { depth: row.storageDepth, fact: typeof row.storageFact === "object" ? <CountPhrase locale={language} pattern={row.storageFact.pattern} facts={{ count: row.storageFact.count }} /> : row.storageFact,
       title: row.storageKey ? <CompositionKey part={row.storageKey} label={row.title} /> : undefined,
-      size: storage.kind === "unreported" ? t("common.notReported") : <span data-tone={storage.atLimit ? "bad" : undefined}><ByteSizeValue bytes={storage.bytes} lowerBound={storage.lowerBound} /></span> },
+      size: storageValue(storage, t, language) },
     facts: line || row.valuePlacement === "secondary" ? {
       left: leftText,
       right: right?.kind === "time" ? { kind: "full-timestamp", iso: right.iso, label: new Date(right.iso).toLocaleString(language) }
@@ -360,6 +368,11 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
         {showAll(hidden)}<span class="section-drill-in-cue"><Icon role="list.openDetail" size="small" /></span>
       </Button></div>}
       {!capped && continuation}
+      {spec.actions && <div data-section-slot="actions">
+        {/* Each place keeps its action from start to end; a replacing action takes the same Button, so focus stays (Studio issue 671). */}
+        <ActionRow>{spec.actions.items.map((item, index) => <Button key={index} variant="ghost" tooltipSlot buttonRef={item.buttonRef} {...controlOf(item.block, connectionStatus)}
+          onClick={event => item.run(event.currentTarget)}>{item.label}</Button>)}</ActionRow>
+      </div>}
     </div>
   </section>;
 }

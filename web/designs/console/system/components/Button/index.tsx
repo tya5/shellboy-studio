@@ -27,12 +27,12 @@ type NativeProps = SharedProps & Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement
   buttonRef?: Ref<HTMLButtonElement>;
   /** What it can do now (`connection-status.ts`); ready when absent. */
   state?: ControlState;
-  /** Standing words the person can act on: a caption under a text action, the tooltip of an icon action. It stays
+  /** Standing words the person can act on: a caption under a text action, the tooltip of an action with `tooltipSlot`. It stays
    * while the state is running or unavailable; alone it means the button cannot be pressed. */
   reason?: string | undefined;
   /** Keep the text action mounted as an inline explanation appears or disappears. */
   reasonSlot?: boolean;
-  /** Reserve the Tooltip anchor for a raw icon action. */
+  /** Reserve the Tooltip anchor: a raw icon action, or a text action whose reason must not add a line (a card's `actions`). */
   tooltipSlot?: boolean;
   /** Enabled tooltip for icon actions with a disabled reason. */
   actionTooltip?: string;
@@ -76,7 +76,7 @@ export function Button(props: ActionProps | LinkProps) {
   // Natively disabled only when there is nothing to reach: no reason, no named status, no kept focus.
   const native = state.kind === "unavailable" && !by && !state.keepsFocus && !reason;
   const declines = state.kind !== "ready" || !!reason;
-  const showTooltip = icon && tooltipSlot;
+  const showTooltip = tooltipSlot;
   const tooltipDescription = showTooltip && !declines && describeActionTooltip && actionTooltip;
   // One computed description: the caller's, the named status, the reason, the pending words (Studio issue 624).
   const description = [describedBy, by, (reason || tooltipDescription) && reasonId, running && pendingId].filter(Boolean).join(" ") || undefined;
@@ -90,7 +90,7 @@ export function Button(props: ActionProps | LinkProps) {
       {running ? <span id={pendingId} hidden>{state.words}</span> : null}
     </button>
   );
-  if (showTooltip) return <Tooltip label={reason ?? actionTooltip} descriptionId={reason || tooltipDescription ? reasonId : undefined}>{action}</Tooltip>;
+  if (showTooltip) return <Tooltip label={reason ?? actionTooltip} descriptionId={reason || tooltipDescription ? reasonId : undefined} tap={!!reason}>{action}</Tooltip>;
   return reasonSlot || reason ? <span class="btn-with-reason">{action}{reason ? <span class="muted caption" id={reasonId}>{reason}</span> : null}</span> : action;
 }
 

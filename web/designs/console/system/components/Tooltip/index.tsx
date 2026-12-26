@@ -6,17 +6,20 @@ type TooltipOptions = {
   descriptionId?: string;
   /** Reads the text to show from the element the pointer or focus reached; no text means no bubble. */
   measure?: (anchor: HTMLElement) => string | undefined;
+  /** The trigger declines its action and the text says why: a tap opens the bubble, as touch has no hover (Studio issue 671). */
+  tap?: boolean;
 };
 
 /**
  * The shared hover and focus behavior. A component that cannot add a wrapper element (a row whose
  * layout selects its direct children) spreads `handlers` on its existing focusable trigger and renders `bubble` as a sibling.
  */
-export function useTooltip({ label, descriptionId, measure }: TooltipOptions) {
+export function useTooltip({ label, descriptionId, measure, tap = false }: TooltipOptions) {
   const anchor = useRef<HTMLElement | null>(null);
   const tip = useRef<HTMLSpanElement>(null);
   const hover = useRef(false);
   const focus = useRef(false);
+  const tapped = useRef(false);
   const dismissed = useRef(false);
   const [measured, setMeasured] = useState<string | undefined>();
   const text = measure ? measured : label;
@@ -26,7 +29,7 @@ export function useTooltip({ label, descriptionId, measure }: TooltipOptions) {
   };
   const update = () => {
     const node = tip.current;
-    if (!text || dismissed.current || !(hover.current || focus.current) || !anchor.current || !node?.showPopover) { hide(); return; }
+    if (!text || dismissed.current || !(hover.current || focus.current || tapped.current) || !anchor.current || !node?.showPopover) { hide(); return; }
     if (!node.matches(":popover-open")) node.showPopover();
     const rect = anchor.current.getBoundingClientRect();
     const size = node.getBoundingClientRect();
@@ -34,35 +37,43 @@ export function useTooltip({ label, descriptionId, measure }: TooltipOptions) {
     node.style.top = `${rect.top >= size.height ? rect.top - size.height : rect.bottom}px`;
   };
   useEffect(() => {
-    const dismiss = () => { dismissed.current = true; hide(); };
+    const dismiss = () => { dismissed.current = true; tapped.current = false; hide(); };
+    const elsewhere = (event: PointerEvent) => { if (tapped.current && event.target instanceof Node && !anchor.current?.contains(event.target)) { tapped.current = false; if (!hover.current && !focus.current) hide(); } };
     const escape = (event: KeyboardEvent) => { if (event.key === "Escape") dismiss(); };
     addEventListener("keydown", escape);
+    addEventListener("pointerdown", elsewhere, true);
     addEventListener("scroll", dismiss, true);
     addEventListener("resize", dismiss);
     return () => {
       removeEventListener("keydown", escape);
+      removeEventListener("pointerdown", elsewhere, true);
       removeEventListener("scroll", dismiss, true);
       removeEventListener("resize", dismiss);
     };
   }, []);
-  useEffect(update, [text]);
+  // The words a tap opened go with the reason; the next reason waits for its own tap.
+  useEffect(() => { if (!tap) tapped.current = false; update(); }, [text, tap]);
   const reach = (element: HTMLElement) => {
     anchor.current = element;
     if (!measure) { update(); return; }
     const next = measure(element);
     if (next === measured) update(); else setMeasured(next);
   };
-  const handlers: Pick<JSX.HTMLAttributes<HTMLElement>, "onPointerEnter" | "onPointerLeave" | "onFocusIn" | "onFocusOut"> = {
+  const handlers: Pick<JSX.HTMLAttributes<HTMLElement>, "onPointerEnter" | "onPointerLeave" | "onPointerUp" | "onFocusIn" | "onFocusOut"> = {
     onPointerEnter: event => {
       if (event.pointerType === "touch") return;
       hover.current = true; dismissed.current = false; reach(event.currentTarget);
     },
     onPointerLeave: () => { hover.current = false; update(); },
+    onPointerUp: event => {
+      if (!tap || event.pointerType !== "touch") return;
+      tapped.current = true; dismissed.current = false; reach(event.currentTarget);
+    },
     onFocusIn: event => {
       focus.current = event.target instanceof HTMLElement && event.target.matches(":focus-visible");
       dismissed.current = false; reach(event.currentTarget);
     },
-    onFocusOut: () => { focus.current = false; update(); },
+    onFocusOut: () => { focus.current = false; tapped.current = false; update(); },
   };
   return { handlers, bubble: { tip, text, descriptionId } };
 }
@@ -86,7 +97,7 @@ export function truncatedText(anchor: HTMLElement): string | undefined {
 }
 
 /** The trigger supplies its own accessible name; the floating text can also supply a description. */
-export function Tooltip({ label, descriptionId, className, children }: { label?: string; descriptionId?: string; className?: string; children: ComponentChildren }) {
-  const { handlers, bubble } = useTooltip({ label, descriptionId });
+export function Tooltip({ label, descriptionId, tap, className, children }: { label?: string; descriptionId?: string; tap?: boolean; className?: string; children: ComponentChildren }) {
+  const { handlers, bubble } = useTooltip({ label, descriptionId, tap });
   return <span class={`tooltip-anchor ${className ?? ""}`.trim()} {...handlers}>{children}<TooltipBubble {...bubble} /></span>;
 }

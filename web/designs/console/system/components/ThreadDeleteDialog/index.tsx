@@ -24,8 +24,11 @@ function DeleteSheet({ model, title, getReturnFocusTarget, onClose, sent = false
     outcome={outcome} confirmation={confirmation} describedBy={described ? "thread-delete-description" : undefined} getReturnFocusTarget={getReturnFocusTarget} onClose={onClose}>{children}</WorkSheet>;
 }
 
-/** The caller captures its reporter at confirmation for failures after Close. */
-type SetTarget = { threadIds: readonly string[]; session: object | undefined; titleOf: (id: string) => string | undefined;
+/**
+ * The caller captures its reporter at confirmation for failures after Close. `effect`: an opener that shows Thread sizes takes
+ * the sentence that also says what the delete gives back to disk (Studio 671).
+ */
+type SetTarget = { threadIds: readonly string[]; session: object | undefined; titleOf: (id: string) => string | undefined; effect?: "sheet.delete.setSpace";
   claimClosedFailure: () => (message: string) => void };
 export function ThreadDeleteDialog({ target, model, actions, getReturnFocusTarget, onClose, onAccepted, onMissing }: { actions: ThreadActions; target: ThreadDeleteTarget | SetTarget; model: AppModel; getReturnFocusTarget: (id: string) => HTMLElement | null; onClose: () => void; onAccepted?: (ids: readonly string[]) => void; onMissing?: (id: string, message: string) => void }) {
   if ("threadIds" in target) return <SetDeleteDialog model={model} actions={actions} target={target} onAccepted={onAccepted} onMissing={onMissing} getReturnFocusTarget={() => getReturnFocusTarget(target.threadIds[0] ?? "")} onClose={onClose} />;
@@ -134,7 +137,7 @@ function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps
     ...counts.scheduled.count ? [fact("scheduled", t("sheet.delete.scheduled"), counts.scheduled)] : []] : undefined;
   return <DeleteSheet {...sheet} title={t("sheet.title.deleteThreads")} sent={pending} described confirmation={confirmation} outcome={refusal ? { kind: "refused", message: refusal } : undefined} onClose={onClose}>
     <SheetParts t={t} language={model.lang.value} title={t("sheet.title.deleteThreads")} facts={facts}
-      effect={t("sheet.delete.set", { n: ids.length })} effectId="thread-delete-description" />
+      effect={t(target.effect ?? "sheet.delete.set", { n: ids.length })} effectId="thread-delete-description" />
   </DeleteSheet>;
 }
 

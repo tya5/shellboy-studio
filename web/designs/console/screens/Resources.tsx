@@ -76,10 +76,10 @@ export function StoragePane({ model, onLargeThreads }: { model: AppModel; onLarg
   const rotated = t("storage.sheet.rotated");
   const logs = useManagedMaintenance({ model, action: "clear_logs", label: rotated, opening: opened("rotated") });
   const shrink = useManagedMaintenance({ model, action: "vacuum", label: t("res.reusable"), opening: opened("vacuum-db") });
-  type StorageRow = Extract<ListRowSpec, { readonly storageSize: object }>;
+  type StorageRow = Extract<ListRowSpec, { readonly storageValue: object }>;
   const row = (id: string, title: string, bytes?: number, options: { review?: boolean; depth?: 1 | 2 | 3; mark?: StorageRow["storageKey"]; lowerBound?: boolean; atLimit?: boolean; fact?: string } = {}): StorageRow => ({
     family: "list", id, title, storageDepth: options.depth, storageKey: options.mark, storageFact: options.fact,
-    storageSize: bytes === undefined ? { kind: "unreported" } : { kind: "bytes", bytes, lowerBound: options.lowerBound, atLimit: options.atLimit },
+    storageValue: bytes === undefined ? { kind: "unreported" } : { kind: "bytes", bytes, lowerBound: options.lowerBound, atLimit: options.atLimit },
     target: options.review ? { kind: "open", open: opener => select({ id, opener }) } : { kind: "none" },
   });
   const positive = (value?: number) => value !== undefined && value > 0;

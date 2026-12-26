@@ -6,7 +6,7 @@ import { Cancel, type Operations } from "../../data/src";
 import { LargeThreadReview } from "../src/large-threads";
 import { fixtureModel } from "./fixture";
 
-const size = { history: 1, total: 2, measuredAt: "2026-12-06T12:00:00Z" };
+const size = { history: 1, raw: 1, managed: 0, total: 2, measuredAt: "2026-12-06T12:00:00Z" };
 const measurement = (context: ReturnType<typeof fixtureThread>) => ({ promise: Promise.resolve({ ok: true, source: { ...fixtureSource, thread: context }, value: { ...size, total: context.threadId.length } } as const), stop: () => undefined });
 
 const page = (ids: string[], next_cursor?: string) => ({ ok: true, source: fixtureSource, value: { items: ids.map(id => summary(id)), ...(next_cursor ? { next_cursor } : {}) } } as const);
@@ -44,7 +44,7 @@ it.each([false, true])("stops without starting a successor (cancellation refused
     expect(review.pending.value?.stopping).toBe(true);
     if (refused) await until(() => review.pending.value?.finishBeforeStop === true);
     expect(review.pending.value?.finishBeforeStop).toBe(refused ? true : undefined);
-    finish({ ok: true, source: { ...fixtureSource, thread: fixtureThread("first") }, value: refused ? { history: 1, total: 2, measuredAt: "2026-12-06T12:00:00Z" } : null });
+    finish({ ok: true, source: { ...fixtureSource, thread: fixtureThread("first") }, value: refused ? { history: 1, raw: 1, managed: 0, total: 2, measuredAt: "2026-12-06T12:00:00Z" } : null });
     await attempt;
     expect(threadSize).toHaveBeenCalledTimes(1);
     expect(review.sizes.value.has("first")).toBe(refused);
@@ -101,6 +101,17 @@ it("correlates Stop to the exact measurement and accepts local retirement for bo
   expect(await stopping).toMatchObject({ ok: true, value: { status: "retired" } });
   t.push({ t: "measurement_retired", id: size.id });
   expect(await attempt.promise).toMatchObject({ ok: true, value: null });
+  model.dispose();
+});
+
+it("keeps Core's History, raw output and managed files amounts apart, and their exact sum as the total (Studio #671)", async () => {
+  const { t, model } = await fixtureModel({ desktop: true, operationEpoch: "epoch", ownerResponds: () => true });
+  const sizeRequest = t.request("thread.size", call => (call.args as { thread_id?: string }).thread_id === "lead");
+  const attempt = model.ops.threadSize(model.data.threadContext("lead"), "i1", "epoch", new Cancel());
+  const size = await sizeRequest;
+  t.okRaw(size.id, { thread_id: "lead", status: "measured", measured_at: "2026-12-25T01:20:00Z",
+    history: { own_bytes: 10_000_000, shared_bytes: 240_000 }, raw: { own_bytes: 1_500_000, shared_bytes: 0 }, managed: { own_bytes: 960_000, shared_bytes: 100_000 } });
+  expect(await attempt.promise).toMatchObject({ ok: true, value: { history: 10_240_000, raw: 1_500_000, managed: 1_060_000, total: 12_800_000, measuredAt: "2026-12-25T01:20:00Z" } });
   model.dispose();
 });
 

@@ -47,10 +47,12 @@
 .list-row[data-panel-row-navigation] { border-radius:0; }
 .list-row[data-panel-row-navigation] + .list-row[data-panel-row-navigation] { border-block-start:1px solid var(--line); }
 .list-row[data-panel-row-navigation] > .panel-list-main { align-self:stretch; }
+/* A blocked navigation row keeps its place and looks like a blocked Button, its chevron included (Studio issue 671). */
+.list-row[data-panel-row-navigation] > .panel-list-main[aria-disabled="true"] { color:var(--muted); opacity:.55; cursor:not-allowed; }
 @media (hover:hover) {
-  .list-row[data-panel-row-navigation] > .panel-list-main:hover { background:var(--hover); }
+  .list-row[data-panel-row-navigation] > .panel-list-main:hover:not([aria-disabled="true"]) { background:var(--hover); }
 }
-.list-row[data-panel-row-navigation] > .panel-list-main:active { background:var(--accent-bg); }
+.list-row[data-panel-row-navigation] > .panel-list-main:active:not([aria-disabled="true"]) { background:var(--accent-bg); }
 .list-row[data-panel-row-navigation][data-panel-row-stacked] > .panel-list-main { grid-template-columns:auto minmax(0,1fr) auto; }
 .list-row[data-panel-row-navigation][data-panel-row-stacked] .panel-list-main > svg { grid-column:1; grid-row:1; align-self:center; }
 .list-row[data-panel-row-navigation] .panel-list-subtitle { white-space:normal; overflow-wrap:anywhere; }
@@ -126,18 +128,8 @@ div.panel-list-main { cursor:default; }
 .panel-list-description{color:var(--muted);font:var(--type-caption);white-space:normal;overflow-wrap:anywhere}
 .list-row[data-row-family="list"][data-card-row][data-panel-row-described] > .panel-list-main{display:grid;grid-template-columns:minmax(0,1fr);row-gap:var(--space-4);align-content:center}
 .list-row[data-row-family="list"][data-card-row][data-panel-row-described] > .panel-list-main > *{grid-column:1}
-/* A selectable row: title, the archived word in its own column, the size end-aligned with tabular figures. */
-.list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main{display:grid;grid-template-columns:minmax(0,1fr) var(--size-stable-status) var(--size-stable-status);column-gap:var(--space-8);align-items:center}
-.list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main > .panel-list-title{grid-column:1;grid-row:1;font-weight:500}
-.list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main > .panel-list-subtitle{display:block;grid-column:2;grid-row:1;margin:0;min-inline-size:0;overflow:hidden;text-overflow:ellipsis}
-.list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main > .panel-list-value{grid-column:3;grid-row:1;inline-size:auto;font-variant-numeric:tabular-nums}
-@container app (max-width:899px){
-  /* Every selectable row has two lines: the title over the full width, then the size and the archived word. */
-  .list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main{grid-template-columns:var(--size-stable-status) minmax(0,1fr);row-gap:0}
-  .list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main > .panel-list-title{grid-column:1 / -1}
-  .list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main > .panel-list-value{grid-column:1;grid-row:2;text-align:start}
-  .list-row[data-row-family="list"][data-card-row][data-panel-row-check] > .panel-list-main > .panel-list-subtitle{grid-column:2;grid-row:2}
-}
+/* A selectable Storage row (Studio 605, 671): its title keeps the weight of a named item; the Storage columns place the rest. */
+.list-row[data-storage-row][data-panel-row-check] .panel-list-title{font-weight:500}
 
 /* A checked row without its own target: its main part is the checkbox's label, and the pointer says so. */
 .list-row label[data-row-check-label] { cursor: pointer; }

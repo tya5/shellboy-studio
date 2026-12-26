@@ -6,6 +6,7 @@ import { summary } from "../../../data/test/harness";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { translator } from "../../../ui-core/src/i18n";
+import { formatClock } from "../../../ui-core/src";
 import { fixtureModel, settle } from "../../../ui-core/test/fixture";
 import { render } from "../../../test/mounted-render";
 import { LargeThreads, LargeThreadsView, type LargeThreadsSnapshot, type LargeThreadsViewProps } from "../screens/LargeThreads";
@@ -16,13 +17,16 @@ import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
 import { createCommittedFocusReturn } from "../system/focus";
 import { ConnectionStatus } from "../system/connection-status";
 import { OverlayHost } from "../system/components/OverlayHost";
+import { accessibleDescription } from "./fixtures/accessible-name";
 
 const t = translator("en");
 const two = { thread_id: "two", title: "Duplicate", archived: true };
 const one = { thread_id: "one", title: "Duplicate", archived: false };
-const size = { total: 19, history: 12, measuredAt: "2026-12-06T12:00:00Z" };
+const size = { total: 19, history: 12, raw: 4, managed: 3, measuredAt: "2026-12-06T12:00:00Z" };
 const click = (el: HTMLElement) => act(() => { el.focus(); el.click(); });
 const button = (root: ParentNode, key: Parameters<typeof t>[0]) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === t(key))!;
+/** The Thread list's rows, not the Measurement card's facts. */
+const THREAD_ROWS = 'section[aria-label="Threads"] .list-row';
 const dialog = () => document.querySelector<HTMLDialogElement>("dialog[open]")!;
 
 function fixture(host: HTMLElement, options: { commands?: Partial<LargeThreadsViewProps["commands"]>; renderDelete?: LargeThreadsViewProps["renderDelete"] } = {}) {
@@ -37,11 +41,11 @@ function fixture(host: HTMLElement, options: { commands?: Partial<LargeThreadsVi
     startDelete: () => false, consult: async () => undefined, ...options.commands };
   const scope = {};
   const focusReturn = createCommittedFocusReturn();
-  const view = () => <LargeThreadsView t={t} language="en" snapshot={snapshot.value} focusReturn={focusReturn} onBack={noop} blocked={false} canConsult consultScope={scope}
+  const view = () => <LargeThreadsView t={t} language="en" localDate="2026-12-06" snapshot={snapshot.value} focusReturn={focusReturn} onBack={noop} blocked={false} canConsult consultScope={scope}
     commands={actions} exportState={exportState.value} renderDelete={options.renderDelete ?? (() => null)} />;
   const paint = () => act(() => render(<ConnectionStatus.Provider value="connection-status"><OverlayHost>{view()}</OverlayHost></ConnectionStatus.Provider>, host));
-  const archivedRow = () => [...host.querySelectorAll<HTMLElement>('.list-row')].find(el => el.textContent?.includes("Duplicate") && el.textContent.includes(t("largeThreads.archived")));
-  const rowAction = (key: Parameters<typeof t>[0]) => [...host.querySelectorAll<HTMLElement>(".list-row")].find(el => el.querySelector(".panel-list-title")?.textContent === t(key))!.querySelector("button")!;
+  const archivedRow = () => [...host.querySelectorAll<HTMLElement>(THREAD_ROWS)].find(el => el.textContent?.includes("Duplicate") && el.textContent.includes(t("largeThreads.archived")));
+  const rowAction = (key: Parameters<typeof t>[0]) => [...host.querySelectorAll<HTMLElement>("[data-panel-row-navigation]")].find(el => el.querySelector(".panel-list-title")?.textContent === t(key))!.querySelector("button")!;
   return { update, exportState, paint, archivedRow, rowAction, focusReturn };
 }
 
@@ -51,17 +55,24 @@ it.each(["return", "is unavailable", "elsewhere"] as const)("hands focus back ap
   try {
     view.paint();
     expect(view.archivedRow()?.textContent).toContain("19 B");
+    const firstPlace = button(host, "largeThreads.all");
     click(button(host, "largeThreads.selected"));
     act(() => view.update({ pending: { threadId: "two", name: "Duplicate" } }));
     view.paint();
+    // Stop takes Measure all's place: the same Button (Studio #671).
     const stop = button(host, "largeThreads.stop");
+    expect([stop, button(host, "largeThreads.all")]).toEqual([firstPlace, undefined]);
     expect(document.activeElement).toBe(stop);
     expect(view.archivedRow()?.textContent).toContain(t("largeThreads.rowMeasuring"));
-    expect([...host.querySelectorAll('.list-row')].filter(el => el.textContent?.includes(t("largeThreads.rowMeasuring")))).toEqual([view.archivedRow()]);
+    expect([...host.querySelectorAll(THREAD_ROWS)].filter(el => el.textContent?.includes(t("largeThreads.rowMeasuring")))).toEqual([view.archivedRow()]);
     click(stop);
     act(() => view.update({ pending: { threadId: "two", name: "Duplicate", stopping: true } }));
     view.paint();
-    expect(document.activeElement).toBe(host.querySelector('[role="status"][tabindex="-1"]'));
+    expect(document.activeElement).toBe(stop);
+    expect([stop.getAttribute("aria-busy"), accessibleDescription(stop)]).toEqual(["true", t("largeThreads.stopping", { name: "Duplicate" })]);
+    act(() => view.update({ pending: { threadId: "two", name: "Duplicate", stopping: true, finishBeforeStop: true } }));
+    view.paint();
+    expect([document.activeElement === stop, accessibleDescription(stop)]).toEqual([true, t("largeThreads.finishBeforeStop", { name: "Duplicate" })]);
     if (disposition === "is unavailable") act(() => view.update({ rows: new Map([["one", one]]), selected: new Set() }));
     if (disposition === "elsewhere") button(host, "largeThreads.backStorage").focus();
     act(() => view.update({ pending: undefined }));
@@ -81,11 +92,13 @@ it("separates export receipts and opens an independent Delete review", async () 
     actions.reviewSelectedDelete(session, true);
     return true;
   } }, renderDelete: (row, close, returnFocus) => <ThreadDeleteDialog model={model} actions={actions}
-    target={{ threadIds: [row.thread_id], session: actions.selection.value.session, titleOf: () => row.title, claimClosedFailure: () => () => { throw new Error("no closed failure"); } }}
+    target={{ threadIds: [row.thread_id], session: actions.selection.value.session, titleOf: () => row.title, effect: "sheet.delete.setSpace", claimClosedFailure: () => () => { throw new Error("no closed failure"); } }}
     getReturnFocusTarget={returnFocus} onClose={close} /> });
   try {
     view.paint();
     click(view.archivedRow()!.querySelector("button")!); click(view.rowAction("largeThreads.exportDelete"));
+    // What the delete gives back to disk is said where the person decides on space (Studio #671).
+    expect(dialog().querySelector(".sheet-steps")?.textContent).toContain("the measured total is not the amount returned to disk");
     click(button(dialog(), "sheet.title.exportThread"));
     expect(button(dialog(), "sheet.export.toDelete")).toBeUndefined();
     act(() => { view.exportState.value = "handedOff"; }); view.paint();
@@ -96,6 +109,7 @@ it("separates export receipts and opens an independent Delete review", async () 
     click(button(dialog(), "sheet.export.toDelete"));
     expect(dialog().textContent).toContain(t("sheet.title.deleteThreads"));
     expect(dialog().getAttribute("role")).toBe("alertdialog");
+    expect(accessibleDescription(dialog())).toBe(t("sheet.delete.setSpace", { n: 1 }));
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); }
 });
 
@@ -201,7 +215,7 @@ it("renders Archive refusal and exact-row retirement from typed snapshot values"
   const view = fixture(host, { commands: { archive } });
   try {
     view.paint();
-    click([...host.querySelectorAll<HTMLElement>('.list-row')].find(row => row !== view.archivedRow())!.querySelector("button")!);
+    click([...host.querySelectorAll<HTMLElement>(THREAD_ROWS)].find(row => row !== view.archivedRow())!.querySelector("button")!);
     expect(archive).not.toHaveBeenCalled();
     click(view.rowAction("action.archive"));
     expect(dialog()).not.toBeNull();
@@ -215,7 +229,7 @@ it("renders Archive refusal and exact-row retirement from typed snapshot values"
     view.update({ rows: new Map([["two", two]]), error: "Fixture target gone" });
     view.paint();
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Fixture target gone");
-    expect([...host.querySelectorAll('.list-row')]).toEqual([view.archivedRow()]);
+    expect([...host.querySelectorAll(THREAD_ROWS)]).toEqual([view.archivedRow()]);
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
@@ -280,8 +294,8 @@ it("keeps every part of a row in its slot when the row gets its size while the l
   const view = fixture(host);
   try {
     view.paint();
-    const rowOne = () => [...host.querySelectorAll<HTMLElement>(".list-row")].find(row => row !== view.archivedRow())!;
-    const parts = (row: HTMLElement) => ({ row, check: row.querySelector("input[type=checkbox]"), title: row.querySelector(".panel-list-title"), value: row.querySelector(".panel-list-value"),
+    const rowOne = () => [...host.querySelectorAll<HTMLElement>(THREAD_ROWS)].find(row => row !== view.archivedRow())!;
+    const parts = (row: HTMLElement) => ({ row, check: row.querySelector("input[type=checkbox]"), title: row.querySelector(".panel-list-title"), value: row.querySelector(".panel-storage-size"),
       action: row.querySelector("button"), slots: [...row.querySelectorAll(".panel-list-main > *")].map(el => el.className) });
     const before = parts(rowOne());
     expect(before.value?.textContent).toBe(t("largeThreads.unmeasured"));
@@ -295,21 +309,39 @@ it("keeps every part of a row in its slot when the row gets its size while the l
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
-it("selects a row from a press on its title, opens nothing, and names each Review by its row (Studio issue 605)", () => {
+it("opens the detail from the row and selects only from its checkbox (Studio #605, #671)", () => {
   const host = document.body.appendChild(document.createElement("div"));
   const select = vi.fn<(id: string, checked: boolean) => void>();
   const view = fixture(host, { commands: { select } });
   try {
     view.paint();
-    const rowOne = [...host.querySelectorAll<HTMLElement>(".list-row")].find(row => row !== view.archivedRow())!;
-    act(() => rowOne.querySelector<HTMLElement>(".panel-list-title")!.click());
+    const rowOne = () => [...host.querySelectorAll<HTMLElement>(THREAD_ROWS)].find(row => row !== view.archivedRow())!;
+    act(() => rowOne().querySelector<HTMLInputElement>("input[type=checkbox]")!.click());
     expect(select).toHaveBeenCalledExactlyOnceWith("one", true);
-    expect(dialog()).toBeNull();
-    expect(host.querySelector('[data-panel-row-id="one"]')).not.toBeNull();
-    const names = () => [...host.querySelectorAll<HTMLButtonElement>("[data-row-text-action] button")].map(b => b.getAttribute("aria-label"));
-    expect(names()).toEqual([`${t("largeThreads.review")} Duplicate`, `${t("largeThreads.review")} Duplicate`]);
-    click(view.archivedRow()!.querySelector("[data-row-text-action] button")!);
-    expect(names()).toEqual([t("thread.trim"), t("largeThreads.delete"), t("largeThreads.exportDelete")].map(title => `${t("largeThreads.review")} ${title}`));
+    expect(rowOne().querySelector("input")?.getAttribute("aria-label")).toBe("Duplicate");
+    expect(button(host, "largeThreads.backList")).toBeUndefined();
+    click(rowOne().querySelector<HTMLElement>(".panel-list-title")!.closest("button")!);
+    expect(select).toHaveBeenCalledOnce();
+    expect(button(host, "largeThreads.backList")).toBeDefined();
+    const actions = [...host.querySelectorAll<HTMLButtonElement>("[data-panel-row-navigation] > button")].map(b => b.textContent);
+    expect(actions).toEqual([t("thread.trim"), t("action.archive"), t("largeThreads.exportDelete"), t("largeThreads.delete")]);
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
+it("shows Core's three amounts, their total and the measured time in the detail, and only the measured time's word when unmeasured (Studio #671)", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const view = fixture(host);
+  const facts = () => [...host.querySelectorAll<HTMLElement>('section[aria-label="Logical usage"] .list-row')].map(row => [row.querySelector(".panel-list-title")?.textContent, row.querySelector(".panel-storage-size")?.textContent]);
+  try {
+    view.paint();
+    click(view.archivedRow()!.querySelector("button")!);
+    expect(facts()).toEqual([[t("largeThreads.total"), "19 B"], [t("largeThreads.historyPart"), "12 B"], [t("largeThreads.raw"), "4 B"], [t("largeThreads.managed"), "3 B"],
+      [t("largeThreads.measurement"), formatClock(size.measuredAt, false, "2026-12-06", "en")]]);
+    expect(host.querySelector('section[aria-label="Logical usage"] time')?.getAttribute("datetime")).toBe(size.measuredAt);
+    // The page does not explain itself: a size row is its name and its value only.
+    expect(host.querySelector('section[aria-label="Logical usage"]')?.textContent).not.toContain("History may be shared");
+    act(() => view.update({ sizes: new Map() })); view.paint();
+    expect(facts()).toEqual([[t("largeThreads.measurement"), t("largeThreads.unmeasured")]]);
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
@@ -374,15 +406,19 @@ it("keeps a reopened Delete review unavailable while the Delete sent before Clos
 it("blocks every action on rows the current instance has not confirmed, and ends an open review when that proof ends (Studio #670)", () => {
   const host = document.body.appendChild(document.createElement("div"));
   const view = fixture(host);
-  const titles = [t("thread.trim"), t("largeThreads.delete"), t("largeThreads.exportDelete")].map(title => `${t("largeThreads.review")} ${title}`);
-  const reviews = (disabled: string | null) => [...host.querySelectorAll<HTMLButtonElement>("[data-row-text-action] button")].filter(b => b.getAttribute("aria-disabled") === disabled).map(b => b.getAttribute("aria-label"));
+  const titles = [t("thread.trim"), t("largeThreads.exportDelete"), t("largeThreads.delete")];
+  const reviews = (disabled: string | null) => [...host.querySelectorAll<HTMLButtonElement>("[data-panel-row-navigation] > button")].filter(b => b.getAttribute("aria-disabled") === disabled).map(b => b.textContent);
   try {
     view.paint();
-    click(view.archivedRow()!.querySelector("[data-row-text-action] button")!);
+    click(view.archivedRow()!.querySelector("button")!);
     click(view.rowAction("largeThreads.exportDelete"));
     expect(dialog()).not.toBeNull();
-    act(() => view.update({ confirmed: false })); view.paint();
+    act(() => view.update({ confirmed: false, readable: false })); view.paint();
     expect(dialog()).toBeNull();
+    expect(reviews("true")).toEqual(titles);
+    // Named by the status bar's connection status, focusable (Studio #671).
+    expect(view.rowAction("thread.trim").getAttribute("aria-describedby")).toBe("connection-status");
+    act(() => view.update({ readable: true })); view.paint();
     expect(reviews("true")).toEqual(titles);
     click(view.rowAction("largeThreads.exportDelete"));
     expect(dialog()).toBeNull();
@@ -395,9 +431,9 @@ it("keeps Measure, More and Refresh in their place, with the focus, while the co
   const host = document.body.appendChild(document.createElement("div"));
   const measure = vi.fn(), more = vi.fn(), refresh = vi.fn();
   const view = fixture(host, { commands: { measure, more, refresh } });
-  const keys = ["largeThreads.all", "largeThreads.selected", "threads.more", "common.refresh"] as const;
+  const keys = ["largeThreads.all", "largeThreads.selected", "section.showMore", "common.refresh"] as const;
   try {
-    act(() => view.update({ cursor: "next", stale: true })); view.paint();
+    act(() => view.update({ cursor: "next" })); view.paint();
     const before = keys.map(key => button(host, key));
     before[0]!.focus();
     for (const blocked of [
@@ -418,24 +454,55 @@ it("keeps Measure, More and Refresh in their place, with the focus, while the co
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
-it("puts Retry in the failure of a refused list read, and keeps Refresh for the changed-list note alone (Studio #670)", () => {
+it("puts Retry in the list's failure of a refused read; Refresh stays in the Measurement heading (Studio #670, #671)", () => {
   const host = document.body.appendChild(document.createElement("div"));
   const refresh = vi.fn();
   const view = fixture(host, { commands: { refresh } });
   try {
-    act(() => view.update({ stale: true, listError: "refused" })); view.paint();
-    const retry = button(host, "action.retry");
-    expect(retry.closest(".notice")?.textContent).toContain(t("largeThreads.listFailed", { reason: "refused" }));
+    view.paint();
+    const reload = button(host, "common.refresh");
+    expect(reload.closest('[data-section-slot="action-lane"]')?.closest("section")?.getAttribute("aria-label")).toBe(t("largeThreads.measurement"));
+    act(() => view.update({ listError: "refused" })); view.paint();
+    const retry = host.querySelector<HTMLButtonElement>(".btn-retry")!;
+    expect(retry.closest("section")?.getAttribute("aria-label")).toBe(t("largeThreads.threads"));
+    expect(retry.closest(".notice")?.textContent).toContain(t("section.namedStale", { subject: t("largeThreads.list") }));
     expect(retry.classList.contains("btn-retry")).toBe(true);
-    expect(button(host, "common.refresh")).toBeUndefined();
+    expect(button(host, "common.refresh")).toBe(reload);
     click(retry);
     expect(refresh).toHaveBeenCalledOnce();
     act(() => view.update({ loading: true, confirmed: false })); view.paint();
-    expect(button(host, "action.retry")).toBe(retry);
-    expect([retry.getAttribute("aria-disabled"), document.activeElement === retry]).toEqual(["true", true]);
+    expect(host.querySelector(".btn-retry")).toBe(retry);
+    expect([retry.getAttribute("aria-disabled"), document.activeElement === retry, reload.getAttribute("aria-busy")]).toEqual(["true", true, "true"]);
     act(() => view.update({ loading: false, confirmed: true, listError: undefined })); view.paint();
-    expect(button(host, "action.retry")).toBeUndefined();
-    expect(button(host, "common.refresh")).toBeDefined();
+    expect(host.querySelector(".btn-retry")).toBeNull();
+    expect(button(host, "common.refresh")).toBe(reload);
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
+it("says a changed list by holding the measure actions in place with its words, keeping rows, sizes and selection (Studio #671)", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const measure = vi.fn();
+  const view = fixture(host, { commands: { measure } });
+  try {
+    view.paint();
+    const all = button(host, "largeThreads.all"), selected = button(host, "largeThreads.selected");
+    const rows = [...host.querySelectorAll(THREAD_ROWS)];
+    // Every box a card or row can stand in, but the words an action names itself with (its tooltip bubble).
+    const boxes = () => [...host.querySelectorAll('section, section *')].filter(el => !el.closest('[popover]'));
+    const before = boxes();
+    act(() => view.update({ stale: true })); view.paint();
+    // From fresh to changed no element comes or goes, so no row and no card moves.
+    expect(boxes()).toEqual(before);
+    expect([button(host, "largeThreads.all"), button(host, "largeThreads.selected")]).toEqual([all, selected]);
+    for (const b of [all, selected]) expect([b.getAttribute("aria-disabled"), b.getAttribute("aria-describedby"), b.disabled]).toEqual(["true", b.nextElementSibling?.id, false]);
+    for (const b of [all, selected]) expect([accessibleDescription(b), b.nextElementSibling?.getAttribute("role")]).toEqual([t("largeThreads.stale"), "tooltip"]);
+    act(() => { all.click(); selected.click(); });
+    expect(measure).not.toHaveBeenCalled();
+    expect([...host.querySelectorAll(THREAD_ROWS)]).toEqual(rows);
+    expect(view.archivedRow()?.textContent).toContain("19 B");
+    expect(view.archivedRow()?.querySelector("input")?.checked).toBe(true);
+    act(() => view.update({ stale: false })); view.paint();
+    expect([boxes(), accessibleDescription(all), all.getAttribute("aria-disabled")]).toEqual([before, "", null]);
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
@@ -453,12 +520,13 @@ async function page() {
   const list = () => wire.request("thread.list", listed);
   const answer = async (call: { id: number }) => {
     wire.ok(call.id, { items: [summary("one", { title: "Duplicate" })] });
-    await shown(() => !!host.querySelector(".list-row"));
+    // The Thread's row in the list, or its action rows in its open detail.
+    await shown(() => !!host.querySelector(`${THREAD_ROWS}, [data-panel-row-navigation]`));
   };
   const owner = (instance_id: string, operation_epoch: string) => ({ state: "connected" as const, info: { protocol_version: 5, instance_id, operation_epoch, capabilities: ["history.window", "events.named_request_fence"] } });
   const first = list();
   act(() => render(<OverlayHost><LargeThreads model={model} onBack={() => {}} /></OverlayHost>, host));
-  const rowAction = (key: Parameters<typeof t>[0]) => [...host.querySelectorAll<HTMLElement>(".list-row")].find(el => el.querySelector(".panel-list-title")?.textContent === t(key))!.querySelector("button")!;
+  const rowAction = (key: Parameters<typeof t>[0]) => [...host.querySelectorAll<HTMLElement>("[data-panel-row-navigation]")].find(el => el.querySelector(".panel-list-title")?.textContent === t(key))!.querySelector("button")!;
   return { wire, host, list, first, answer, owner, rowAction, shown, close: () => { act(() => render(null, host)); model.dispose(); host.remove(); } };
 }
 
@@ -466,7 +534,7 @@ it("opens Delete on a row a restarted Core has confirmed again (Studio #670)", a
   const f = await page();
   try {
     await f.answer(await f.first);
-    click(f.host.querySelector("[data-row-text-action] button")!);
+    click(f.host.querySelector<HTMLElement>(`${THREAD_ROWS} button`)!);
     const again = f.list();
     act(() => f.wire.push({ t: "owner", event: "restarted", owner: f.owner("i2", "epoch-2") }));
     const confirming = await again;

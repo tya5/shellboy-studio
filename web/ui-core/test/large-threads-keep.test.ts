@@ -9,7 +9,7 @@ import { fixtureModel } from "./fixture";
 // Studio #670 (decision 8087861184): the Large Threads list is a kept run. Its rows, sizes and selection stay over a loss
 // and a restart of the same data directory; nothing is acted on until the current instance confirms the rows; another
 // data directory starts empty, its sizes and selection too.
-const size = { history: 1, total: 2, measuredAt: "2026-12-06T12:00:00Z" };
+const size = { history: 1, raw: 1, managed: 0, total: 2, measuredAt: "2026-12-06T12:00:00Z" };
 const measurement = (context: ReturnType<typeof fixtureThread>) => ({ promise: Promise.resolve({ ok: true, source: { ...fixtureSource, thread: context }, value: size } as const), stop: () => undefined });
 const until = async (test: () => boolean) => { const arrived = signalArrival(() => test() ? true : undefined); try { await arrived.promise; } finally { arrived.dispose(); } };
 const listed = (call: { command: string; args?: unknown }) => { const args = call.args as { order?: string; archived?: string; limit?: number }; return call.command === "thread.list" && args.order === "created" && args.archived === "include" && args.limit === 50; };

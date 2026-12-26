@@ -38,7 +38,7 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "designs/console/screens/Conversation.tsx": [17, "body/output and first loads; attachment Retry is blocked while the same failure remains visible"],
   "designs/console/screens/EnrolledInbox.tsx": [2, "first load (`!loaded`)"],
   "designs/console/screens/Inbox.tsx": [8, "first load only; scoped Retry buttons are blocked while their own read runs"],
-  "designs/console/screens/LargeThreads.tsx": [3, "own `stale`: the list changed since a manual cut; destructured `loading` is the explicit manual page read (hints only set `stale`)"],
+  "designs/console/screens/LargeThreads.tsx": [2, "own `stale`: the list changed since a manual cut, said by holding the measure actions; destructured `loading` is the explicit manual page read (hints only set `stale`)"],
   "designs/console/screens/OwnerSwitch.tsx": [2, "first load (`!loaded`)"],
   "designs/console/screens/OwnerThreadList.tsx": [4, "a child page's first load; `labels.loading` is the continuation label text and its running words (the footer follows the last accepted cut, #532)"],
   "designs/console/screens/Resources.tsx": [8, "first load (no read time) and Retry after a failure; Head destructures that `loading`"],

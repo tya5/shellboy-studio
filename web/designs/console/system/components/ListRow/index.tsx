@@ -6,10 +6,12 @@ import type { MenuEntry, MenuItem } from "../Menu";
 import { ExecutionLine, type ExecutionLineProps } from "../WorkElementRow";
 import { Icon, type IconRole } from "../Icon";
 import { TooltipBubble, truncatedText, useTooltip } from "../Tooltip";
+import type { ControlState } from "../../connection-status";
 
 export type RowTarget =
   | { kind: "link"; href: string; onNavigate?: () => void }
-  | { kind: "button"; onSelect: (opener: HTMLButtonElement) => void; disabled?: boolean; triggerRef?: (button: HTMLButtonElement | null) => void }
+  /** `state`: a navigation row that starts an action keeps its place blocked like a Button: focusable, `aria-disabled`, its reason named (Studio issue 671). */
+  | { kind: "button"; onSelect: (opener: HTMLButtonElement) => void; disabled?: boolean; triggerRef?: (button: HTMLButtonElement | null) => void; state?: ControlState }
   /** One option of a single-choice list: the row's `selected` is its pressed state, shown by a check, never a chevron. */
   | { kind: "choice"; onSelect: () => void; disabled?: boolean }
   | { kind: "read-only" };
@@ -24,8 +26,8 @@ export function RowCheckbox({ label, checked, disabled, disabledDescriptionId, o
 }
 
 export const readOnlyRow: RowTarget = { kind: "read-only" };
-export function rowButton(onSelect: (opener: HTMLButtonElement) => void, disabled?: boolean, triggerRef?: (button: HTMLButtonElement | null) => void): RowTarget {
-  return { kind: "button", onSelect, disabled, triggerRef };
+export function rowButton(onSelect: (opener: HTMLButtonElement) => void, disabled?: boolean, triggerRef?: (button: HTMLButtonElement | null) => void, state?: ControlState): RowTarget {
+  return { kind: "button", onSelect, disabled, triggerRef, state };
 }
 export function rowChoice(onSelect: () => void, disabled?: boolean): RowTarget {
   return { kind: "choice", onSelect, disabled };
@@ -125,7 +127,11 @@ function Row({ check, description, target, execution, trailingValue, storage, le
     {storage ? <><span class="panel-storage-size" data-storage-size=""><span>{storage.size}</span></span><span class="panel-storage-disclosure" data-storage-disclosure="" aria-hidden="true">{target.kind !== "read-only" && <Icon role="list.openDetail" size="small" />}</span>{storage.fact && <span class="panel-storage-fact">{storage.fact}</span>}</> : choice ? <span class="panel-list-choice">{selected ? <Icon role="list.chosen" size="small" /> : null}</span>
       : !trailingValue && (navigation || marked) && target.kind !== "read-only" ? <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span> : null}</>;
   const countId = useId();
-  const trigger = { "aria-describedby": endCount ? countId : undefined, class: "panel-list-main", "data-panel-row-trigger": "", "data-wrap-title": wrapTitle || undefined, ...tip.handlers };
+  const pendingId = useId();
+  const state = target.kind === "button" ? target.state : undefined;
+  const declines = !!state && state.kind !== "ready";
+  const blockedBy = state?.kind === "unavailable" ? state.by : undefined;
+  const trigger = { "aria-describedby": [endCount && countId, blockedBy, state?.kind === "running" && pendingId].filter(Boolean).join(" ") || undefined, class: "panel-list-main", "data-panel-row-trigger": "", "data-wrap-title": wrapTitle || undefined, ...tip.handlers };
   return <><div class="list-row" data-row-menu-owner="" data-panel-row-id={id} data-storage-row={!!storage || undefined} data-storage-depth={storage?.depth} data-setting-id={settingId} data-row-family={sectionFamily} data-row-title-lane={titleLane} data-has-row-control={!!afterActions || undefined} data-panel-row-marked={marked || undefined} data-panel-row-check={check ? "" : undefined} data-panel-row-described={description !== undefined || undefined}
     data-panel-row-navigation={navigation || undefined} data-card-row={card || undefined} data-panel-row-stacked={!!stacked || undefined}
     data-waiting={waiting || undefined} data-row-selected={selected || undefined} data-menu-open={menu.open || undefined}
@@ -135,7 +141,8 @@ function Row({ check, description, target, execution, trailingValue, storage, le
       if (!target.onNavigate || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault(); target.onNavigate();
     }}>{primary}</a> : target.kind === "button" ? <button {...trigger} ref={target.triggerRef} type="button" disabled={target.disabled}
-      onClick={event => target.onSelect(event.currentTarget)}>{primary}</button> : target.kind === "choice" ? <button {...trigger} type="button" disabled={target.disabled}
+      aria-disabled={declines || undefined} aria-busy={state?.kind === "running" || undefined}
+      onClick={event => { if (!declines) target.onSelect(event.currentTarget); }}>{primary}{state?.kind === "running" ? <span id={pendingId} hidden>{state.words}</span> : null}</button> : target.kind === "choice" ? <button {...trigger} type="button" disabled={target.disabled}
       aria-pressed={!!selected} onClick={target.onSelect}>{primary}</button> : selects ? <label class="panel-list-main" for={checkId} data-row-check-label="" {...tip.handlers}>{primary}</label>
       : <div class="panel-list-main" {...tip.handlers}>{primary}</div>}
     {endCount && <><span class="panel-list-end-count" aria-hidden="true"><CompactCountBadge count={endCount.count} /></span><span hidden id={countId}>{endCount.label}</span></>}
