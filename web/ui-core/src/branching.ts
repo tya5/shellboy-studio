@@ -6,6 +6,8 @@ import { LANE_CONCURRENCY, LANE_EXCERPT_CHARS, LANE_OPENED_MAX, LANE_PAGE, LANE_
 import { readFamily, readRewind, type BranchFamily as BranchFamilyPayload, type BranchItem, type RewindFacts } from "./branches";
 import { CAPABILITY_TAGS, checkTag, TAGS_PER_CALL, type TagInvalid } from "./org";
 import { readFailed } from "./accepted-page";
+import type { Translate } from "./i18n";
+import { refusalWords } from "./refusal-words";
 import type { ThreadDeleteOutcome, UnconfirmedDelete } from "./thread-delete-outcome";
 
 const BRANCH_PAGE = 200;
@@ -950,7 +952,7 @@ export interface TagDraft {
 }
 
 type SelectedThread = { title: string; archived: boolean };
-type SelectionArchive = { kind: "pending" } | { kind: "result"; verb: "archive" | "unarchive"; result: { archived?: string[]; unarchived?: string[]; already?: string[]; not_found?: string[] } };
+type SelectionArchive = { kind: "pending" } | { kind: "result"; verb: "archive" | "unarchive"; confirmed: number; already: number };
 type SelectionState = {
   session?: object;
   /** The open review's identity; closing and reopening the review makes a new one (Studio 640). */
@@ -1128,7 +1130,7 @@ export class ThreadActions {
     this.deleteOutcome.deleted(gone);
   }
 
-  archive(verb: "archive" | "unarchive", ids: string[], session: object | undefined, words: (error: OpError) => string): Promise<void> {
+  archive(verb: "archive" | "unarchive", ids: string[], session: object | undefined, t: Translate): Promise<void> {
     const start = this.selectionFor(session);
     if (!start || !ids.length || ids.some(id => !start.selected.has(id)) || start.archive?.kind === "pending") return Promise.resolve();
     const attempt = { kind: "pending" } as const;
@@ -1137,13 +1139,16 @@ export class ThreadActions {
       this.selectionState.value = { ...start, archive: attempt };
       return verb === "archive" ? ops.threadArchive(ids, { descendants: start.descendants }) : ops.threadUnarchive(ids, { descendants: start.descendants });
     }, out => {
+      const missing = out.ok ? out.value.not_found?.length ?? 0 : 0;
+      report.settle(out.ok ? missing ? t("org.notFound", { n: missing }) : undefined : refusalWords(t, `thread.${verb}`, out.error, "band"));
       const state = this.selection.peek();
-      report.settle(out.ok ? out.value.not_found?.length ? "" : undefined : words(out.error));
       if (state.archive !== attempt) return;
       if (!out.ok) { this.selectionState.value = { ...state, archive: undefined }; return; }
       const confirmed = (verb === "archive" ? out.value.archived : out.value.unarchived) ?? [];
+      const already = out.value.already?.length ?? 0;
       const selected = subtractSubmitted(state.selected, start.selected, confirmed.filter(id => ids.includes(id)));
-      this.selectionState.value = { ...state, selected, archive: { kind: "result", verb, result: out.value } };
+      const archive = confirmed.length || already || !missing ? { kind: "result" as const, verb, confirmed: confirmed.length, already } : undefined;
+      this.selectionState.value = { ...state, selected, archive };
     });
   }
 
@@ -1187,7 +1192,8 @@ export class ThreadActions {
     this.tagOpener = opener;
     const draft = this.tagDraft.peek();
     if (draft.target === threadId) {
-      this.tagDraft.value = { ...draft, open: true, place };
+      const action = draft.place !== place && draft.action.kind !== "running" ? { kind: "idle" as const } : draft.action;
+      this.tagDraft.value = { ...draft, open: true, place, action };
       return;
     }
     this.tagDraft.value = { id: draft.id + 1, action: { kind: "idle" }, open: true, place, target: threadId, add: [], remove: new Set() };
@@ -1226,8 +1232,7 @@ export class ThreadActions {
     this.tagDraft.value = { ...draft, add: draft.add.filter((t) => t !== tag), remove };
   }
 
-  /** A result belongs to the draft that sent it. `closed` receives its failure when that draft is no longer the open one
-   *  (another Thread's draft, or closed); the same draft still keeps it for a reopen (Studio 635). */
+  /** A refusal belongs to the editor that sent it or to its captured outside surface, never to both. */
   async applyTags(draftId: number, closed: (error: OpError) => void, accepted?: () => void, missingAfterClose?: (ids: readonly string[]) => void): Promise<void> {
     const draft = this.editableTags(draftId);
     const id = draft?.target;
@@ -1246,11 +1251,11 @@ export class ThreadActions {
       }
       if (current.id !== draft.id) return;
       if (!out.ok) {
-        this.tagDraft.value = { ...current, action: { kind: "failed", error: out.error } };
+        this.tagDraft.value = { ...current, action: shown ? { kind: "failed", error: out.error } : { kind: "idle" } };
       } else {
         const missing = out.value.not_found;
         this.tagDraft.value = { ...current, add: [], remove: new Set(),
-          action: missing.length ? { kind: "missing", targets: missing } : { kind: "idle" } };
+          action: shown && missing.length ? { kind: "missing", targets: missing } : { kind: "idle" } };
       }
     });
   }

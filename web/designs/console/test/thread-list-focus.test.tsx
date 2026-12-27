@@ -409,12 +409,12 @@ describe("sidebar exact-set delete", () => {
       expect(stop).toHaveBeenCalledWith("held-run");
       await open();
       await click(button("Delete selected Threads")!);
-      const slot = rig.host.querySelector("footer.status [data-band-notice]")!;
-      expect(slot.textContent).toBe("");
       await act(async () => finishStop());
-      const message = "Stop the model didn't go through.";
-      expect(rig.host.querySelector("#thread-sidebar .side-feedback")?.textContent).toContain(message);
-      expect(slot.textContent).not.toContain(message);
+      const t = rig.model.t.value;
+      const message = t("refusal.action.run.stop");
+      const list = rig.host.querySelector(`[aria-label="${t("threads.title")}"]`)!;
+      expect([...list.querySelectorAll('[role="alert"]')].some(node => node.textContent?.includes(message))).toBe(true);
+      expect([...rig.host.querySelectorAll('footer [role="alert"]')].some(node => node.textContent?.includes(message))).toBe(false);
     } finally { await unmount(rig); }
   });
 
