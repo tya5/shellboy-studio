@@ -1,4 +1,3 @@
-import { refusalWords } from "../../../../../ui-core/src/refusal-words";
 import type { ThreadActions } from "../../../../../ui-core/src/branching";
 import { returnFocusAfterCommit, visibleFocusTarget } from "../../focus";
 import { useId, useMemo, useRef } from "preact/hooks";
@@ -56,14 +55,14 @@ export function SidebarSelectionBar({ selection }: Props) {
   const activeIds = [...selected].filter(([, item]) => !item.archived).map(([id]) => id);
   return <>
     <SelectionBar text={t("org.selected", { n: selected.size })}>
-    {activeIds.length ? <Button tooltipSlot variant="ghost" icon label={t("action.archive")} actionTooltip={t("action.archive")} state={archiveRunning ? running(t("activity.actionPending")) : undefined} onClick={() => void actions.archive("archive", activeIds, session, error => refusalWords(t, "thread.archive", error, "band"))}><Icon role="action.archive" size="small" /></Button> : null}
-    {archivedIds.length ? <Button tooltipSlot variant="ghost" icon label={t("org.unarchive")} actionTooltip={t("org.unarchive")} state={archiveRunning ? running(t("activity.actionPending")) : undefined} onClick={() => void actions.archive("unarchive", archivedIds, session, error => refusalWords(t, "thread.unarchive", error, "band"))}><Icon role="action.unarchive" size="small" /></Button> : null}
+    {activeIds.length ? <Button tooltipSlot variant="ghost" icon label={t("action.archive")} actionTooltip={t("action.archive")} state={archiveRunning ? running(t("activity.actionPending")) : undefined} onClick={() => void actions.archive("archive", activeIds, session, t)}><Icon role="action.archive" size="small" /></Button> : null}
+    {archivedIds.length ? <Button tooltipSlot variant="ghost" icon label={t("org.unarchive")} actionTooltip={t("org.unarchive")} state={archiveRunning ? running(t("activity.actionPending")) : undefined} onClick={() => void actions.archive("unarchive", archivedIds, session, t)}><Icon role="action.unarchive" size="small" /></Button> : null}
     <Button tooltipSlot variant="ghost" icon label={t("thread.deleteSetAction")} actionTooltip={t("thread.deleteSetAction")} buttonRef={opener} reason={!selected.size ? t("org.selectThreadFirst") : undefined} onClick={() => actions.reviewSelectedDelete(session, true)}><Icon role="action.delete" size="small" /></Button>
     <div data-row-menu-owner><RowMenuTrigger menu={more} /><RowMenu menu={more} /></div>
     <IconButton glyph="settings.close" label={t("common.close")} onClick={event => { if (actions.closeSelection(session)) returnFocusAfterCommit(() => visibleFocusTarget(startControl.current?.querySelector("button")) ?? getHeading(), event.currentTarget); }} />
     </SelectionBar>
     {atLimit ? <p class="muted caption" id={limitDescription}>{t("org.selectionLimit", { n: DELETE_SET_LIMIT })}</p> : null}
-    {archiveResult ? <Notice>{t(archiveResult.verb === "archive" ? "org.archivedResult" : "org.unarchivedResult", { n: (archiveResult.verb === "archive" ? archiveResult.result.archived : archiveResult.result.unarchived)?.length ?? 0, already: archiveResult.result.already?.length ?? 0 })}{archiveResult.result.not_found?.length ? ` ${t("org.notFound", { n: archiveResult.result.not_found.length })}` : ""}</Notice> : null}
+    {archiveResult ? <Notice>{t(archiveResult.verb === "archive" ? "org.archivedResult" : "org.unarchivedResult", { n: archiveResult.confirmed, already: archiveResult.already })}</Notice> : null}
   </>;
 }
 
