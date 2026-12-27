@@ -223,9 +223,6 @@ it("does not let a held read undo an exact Archive or removal", async () => {
     expect(review.sizes.value.has("deleted")).toBe(true);
     const refresh = review.refresh();
     review.settleArchive("deleted", { ok: false, error: { kind: "owner", code: "io_failed", diagnosticText: "refused" } });
-    expect(review.error.value).toBe(refusalTranslator("en")("refusal.code.io_failed"));
-    review.settleArchive("deleted", { ok: false, error: { kind: "unconfirmed", diagnosticText: "connection ended before a reply" } });
-    expect(review.error.value).toBe(refusalTranslator("en")("refusal.kind.unconfirmed"));
     expect(review.rows.value.has("deleted")).toBe(true);
     expect(review.selected.value.has("deleted")).toBe(true);
     expect(review.sizes.value.has("deleted")).toBe(true);

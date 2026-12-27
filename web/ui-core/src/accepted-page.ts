@@ -32,7 +32,7 @@ export function countFromCut(cut: CountCut, n: number): CountEvidence {
 }
 
 /** The display state of one subject (Section README: state vocabulary). */
-export type SubjectState = "ready" | "loading" | "partial" | "empty" | "failed" | "stale" | "sign-in-needed" | "unavailable" | "retained-unavailable";
+export type SubjectState = "ready" | "loading" | "partial" | "empty" | "failed" | "stale" | "sign-in-needed" | "disconnected" | "unavailable" | "retained-unavailable";
 
 /** For a card that is ready whenever it is shown (recovery, stop settlement). */
 export const SUBJECT_READY = "ready" satisfies SubjectState;
@@ -49,7 +49,7 @@ export type SubjectRead = {
   readonly error?: unknown;
   /** The reader admits the accepted cut as a complete empty cut. */
   readonly emptyAllowed?: boolean;
-  readonly readiness: "ready" | "unavailable" | "denied";
+  readonly readiness: "ready" | "unavailable" | "disconnected" | "denied";
 };
 
 const opError = (error: unknown): error is OpError => typeof error === "object" && error !== null && "kind" in error;
@@ -66,8 +66,8 @@ export function readFailed(error: unknown): boolean {
 
 /**
  * `loading` only before the first accepted cut; `stale` is retained facts plus a read that failed while connected.
- * A lost connection (`unavailable`, or a read it ended) leaves retained facts in their state, so nothing in a Section
- * appears, moves or goes without the person acting (#603); before a first cut it is `unavailable`.
+ * A lost connection leaves retained facts in their state. Before a first cut, a read ended by lost connection
+ * is silent in the Section; this is distinct from unavailable access (#603).
  */
 export function subjectState(read: SubjectRead): SubjectState {
   if (read.readiness === "denied") return "sign-in-needed";
@@ -75,6 +75,7 @@ export function subjectState(read: SubjectRead): SubjectState {
   if (read.loaded) return failed ? "stale" : read.emptyAllowed ? "empty" : "ready";
   // A pending reread does not replace the settled failure or its Retry (#603, #659).
   if (failed) return "failed";
+  if (read.readiness === "disconnected" || (opError(read.error) && lostConnection(read.error))) return "disconnected";
   if (!unavailable && read.firstLoading) return "loading";
   if (unavailable || read.error !== undefined) return "unavailable";
   return read.emptyAllowed ? "empty" : "ready";

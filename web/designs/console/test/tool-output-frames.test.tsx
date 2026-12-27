@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { respondAsOwner, settle } from "../../../data/test/harness";
+import { domPublication } from "../../../test-support/dom-publication";
 import { loadPrefs, translator, type DesignContext } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
@@ -99,11 +100,18 @@ it('keeps the last readable log alongside a refresh failure', async () => {
   const r = await toolFixture('running');
   const row = await r.expand();
   expect(row.textContent).toContain('Retained fixture log');
-  const answer = r.db.answer.bind(r.db);
-  r.db.answer = call => call.command === 'shell.read' ? { ok: false, code: 'io_failed', message: 'Fixture read failed' } : answer(call);
+  respondAsOwner(r.t, r.db);
+  const output = r.t.request('shell.read', call => (call.args as { execution_id?: string }).execution_id === 'exec-1');
   r.db.shells.lead = [{ execution_id: 'exec-1', state: 'exited', exit_code: 0 }];
-  await act(async () => { r.t.push({ t: 'changed', thread_ids: ['lead'], config_changed: false, list: false }); await settle(r.t, r.db); });
-  expect(row.textContent).toContain(translator("en")("refusal.read"));
+  await act(async () => { r.t.push({ t: 'changed', thread_ids: ['lead'], config_changed: false, list: false }); });
+  const call = await output;
+  const words = translator("en")("refusal.read");
+  const painted = domPublication(r.host, () => row.textContent?.includes(words) === true);
+  try {
+    await act(async () => { r.t.ownerError(call.id, 'io_failed', 'Fixture read failed'); });
+    await painted.promise;
+  } finally { painted.dispose(); }
+  expect(row.textContent).toContain(words);
   expect(row.textContent).toContain('Retained fixture log');
 });
 

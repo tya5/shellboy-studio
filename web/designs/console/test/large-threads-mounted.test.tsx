@@ -545,3 +545,25 @@ it("opens Delete on a row a restarted Core has confirmed again (Studio #670)", a
     expect(dialog().textContent).toContain(t("sheet.title.deleteThreads"));
   } finally { f.close(); }
 });
+
+it.each([false, true])("shows the Archive outcome at its action (unanswered: %s)", async unanswered => {
+  const f = await page();
+  try {
+    await f.answer(await f.first);
+    click(f.host.querySelector<HTMLElement>(`${THREAD_ROWS} button`)!);
+    click(f.rowAction("action.archive"));
+    const archive = f.wire.request("thread.archive", call => (call.args as { thread_ids?: string[] }).thread_ids?.join() === "one");
+    click(button(dialog(), "sheet.title.archiveThread"));
+    const call = await archive;
+    const words = t(unanswered ? "refusal.kind.unconfirmed" : "refusal.code.io_failed");
+    const notices = () => [...f.host.querySelectorAll('[role="alert"]')].filter(alert => alert.textContent === words);
+    await act(async () => {
+      if (unanswered) f.wire.push({ t: "result", id: call.id, error: { code: "call_lost", message: "no answer arrived" } });
+      else f.wire.ownerError(call.id, "io_failed", "private refusal");
+    });
+    await f.shown(() => notices().length > 0);
+    expect(notices()).toHaveLength(1);
+    expect(f.host.textContent).not.toContain(t("refusal.read"));
+    expect(f.rowAction("action.archive")).toBeDefined();
+  } finally { f.close(); }
+});
