@@ -315,7 +315,7 @@ function CompactionEffect({ model, weights }: { model: AppModel; weights: Weight
   const name = c.threadId ? (shown.get(c.threadId)?.summary.title ?? c.threadId.slice(0, 8)) : "";
   const state = compactionState(c);
   return <>
-    {c.error && <Notice tone="bad">{refusalWords(t, "model.list", c.error)}</Notice>}
+    {c.error && <Notice tone="bad">{refusalWords(t, "read", c.error)}</Notice>}
     <TypedSection t={t} language={model.lang.value} subject={c.threadId ? "analytics-compaction" : "analytics-compaction-no-thread"} spec={{
       title: t("compact.heading"), state,
       headingAction: { kind: "action", label: t("compact.other"), href: formatRoute({ view: "analytics", section: "threads" }) },

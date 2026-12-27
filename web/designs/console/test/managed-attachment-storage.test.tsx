@@ -95,5 +95,8 @@ it("keeps managed-image confirmation across a re-read, withholds it on a failed 
     expect(refusal.querySelector('[data-owner-diagnostic] code')?.textContent).toBe("temporarily_unavailable");
     expect(refusal.querySelector('[data-owner-diagnostic]')?.textContent).toContain("Review the owner state.");
     expect(refusal.querySelector('[data-owner-diagnostic]')?.textContent).toContain("Could not collect managed files.");
+    const withoutDiagnostic = refusal.cloneNode(true) as HTMLElement;
+    withoutDiagnostic.querySelector('[data-owner-diagnostic]')!.remove();
+    expect(withoutDiagnostic.textContent).not.toContain("Could not collect managed files.");
   } finally { act(() => render(null, host)); host.remove(); opener.remove(); }
 });
