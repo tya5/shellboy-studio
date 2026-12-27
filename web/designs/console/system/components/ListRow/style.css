@@ -96,6 +96,20 @@ div.panel-list-main { cursor:default; }
 
 /* Card choices have one trailing fact track and one fixed mark track at every width. The
    gaps at the outside tracks keep the title and mark aligned when there is no value. */
+/* Paint beyond the row without moving its content, hit target, or Section separator. */
+.list-row.list-row-card-choice{position:relative;isolation:isolate}
+.list-row.list-row-card-choice[data-row-selected="true"]{background:none}
+.list-row.list-row-card-choice::after{
+  content:"";position:absolute;inset-block:0;inset-inline:calc(-1 * var(--space-8));
+  border-radius:var(--radius-s);pointer-events:none;z-index:-1;
+}
+.list-row.list-row-card-choice:where(:has(> .panel-list-main:is(:hover,:focus-visible)))::after{background:var(--hover)}
+.list-row.list-row-card-choice[data-row-selected="true"]::after{background:var(--accent-bg)}
+.list-row.list-row-card-choice > button.panel-list-main:is(:hover,:focus-visible){background:none;outline:none}
+.list-row.list-row-card-choice:has(> .panel-list-main:focus-visible){z-index:1}
+.list-row.list-row-card-choice:has(> .panel-list-main:focus-visible)::after{
+  outline:var(--focus-stroke) solid var(--accent);outline-offset:var(--focus-offset);
+}
 .list-row.list-row-card-choice > .panel-list-main{
   display:grid;column-gap:0;
   grid-template-columns:calc(var(--size-icon) + var(--space-8)) minmax(0,1fr) fit-content(50%) calc(var(--size-icon-small) + var(--space-8));
