@@ -157,7 +157,7 @@ export class LargeThreadReview {
     if (this.reads.cancelled) return;
     if (!result.ok) {
       batch(() => {
-        this.error.value = refusalWords(this.translate(), "read", result.error);
+        this.error.value = refusalWords(this.translate(), "thread.archive", result.error);
         if (result.error.kind === "owner" && result.error.code === "thread_not_found") this.setMembership(id, "missing");
       });
       return;
