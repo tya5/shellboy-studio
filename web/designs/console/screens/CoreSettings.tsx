@@ -148,7 +148,9 @@ export function CoreSettingsView({ view, heading, opener, returnRestartFocus, on
   return <>
     <PageHeader title={t("set.section.core")} description={t("set.sub.core")} />
     <Section t={t} language={lang} subject="core-status" spec={{ title: label, headingRef: heading, state: SUBJECT_READY, rows: properties, actions }} />
-      {lifecycle?.failure ? <Notice tone="bad">{lifecycle.failure.kind === "protocol_mismatch" ? protocolRefusalText(lifecycle.failure.message, t) : lifecycle.failure.message}</Notice> : restartedAfter ? <Notice tone="wait">{t("core.restarted", { reason: restartedAfter })}</Notice> : null}
+      {lifecycle?.failure ? <Notice tone="bad">{lifecycle.failure.kind === "protocol_mismatch" ? protocolRefusalText(lifecycle.failure.message, t)
+        : lifecycle.failure.kind === "exited_before_ready" ? `${t("desktop.failure.exited_before_ready")}; ${t("desktop.failure.status")}: ${lifecycle.failure.message}`
+        : t(`desktop.failure.${lifecycle.failure.kind}`)}</Notice> : restartedAfter ? <Notice tone="wait">{t("core.restarted", { reason: restartedAfter })}</Notice> : null}
       {refused ? <Notice tone="wait" title={t("core.refused")}>{refusalWords(t, "owner.shutdown", refused.error)}</Notice> : null}
       {feedback ? <Notice tone="bad">{feedback}</Notice> : null}
       {manual && command ? <Section t={t} language={lang} subject="core-manual" spec={{ title: t("core.manualStart"), state: SUBJECT_READY, view: { kind: "copyable-command", command } }} /> : null}

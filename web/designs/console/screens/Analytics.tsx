@@ -47,8 +47,11 @@ function WalkNotice({ t, state, onStop, onContinue, onRetry }: { t: Translate; s
     return <Notice actions={<Button variant="ghost" onClick={onStop}>{t("analytics.stop")}</Button>}>{t("analytics.walking", { n: c.windows + 1 })}</Notice>;
   if (state.status === "stopped")
     return <Notice tone="wait" actions={state.canContinue ? <Button variant="ghost" onClick={onContinue}>{t("analytics.continue")}</Button> : undefined}>{t("analytics.stopped", { n: c.windows })}</Notice>;
-  if (state.status === "failed")
-    return <Notice tone="bad" actions={<Button variant="retry" state={state.retryBlocked ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : state.retrying ? running(t("common.loading")) : undefined} onClick={onRetry}>{t("analytics.retry")}</Button>}>{state.error ? refusalWords(t, "read", state.error) : t("refusal.read")}</Notice>;
+  if (state.status === "failed") {
+    const refusal = state.error ? refusalWords(t, "read", state.error) : t("refusal.read");
+    const words = c.windows > 0 ? t("refusal.joinSentences", { left: refusal, right: t("analytics.incomplete") }) : refusal;
+    return <Notice tone="bad" actions={<Button variant="retry" state={state.retryBlocked ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : state.retrying ? running(t("common.loading")) : undefined} onClick={onRetry}>{t("analytics.retry")}</Button>}>{words}</Notice>;
+  }
   return null;
 }
 

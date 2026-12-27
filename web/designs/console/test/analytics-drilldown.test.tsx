@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { flush } from '../../../data/test/harness';
 import { fixtureModel, NOW, settle, usageItem, usagePage } from '../../../ui-core/test/fixture';
 import { expectSectionAnatomy } from './fixtures/section-invariant';
+import { App } from '../screens/App';
 import { RollingOverview } from '../screens/RollingOverview';
 
 describe('Analytics selected-bucket screen path', () => {
@@ -99,4 +100,24 @@ describe('Analytics selected-bucket screen path', () => {
       model.dispose();
     }
   });
+});
+
+it.each([0, 1])('shows incomplete Analytics only after %s accepted windows', async windows => {
+  const { model, t, db, data } = await fixtureModel({ route: 'analytics', section: 'tokens', configure(db) {
+    const answer = db.answer.bind(db);
+    db.answer = call => call.command !== 'usage.get' ? answer(call) : (call.args as { cursor?: string }).cursor === undefined && windows > 0
+      ? { ok: true, result: usagePage([usageItem('2026-11-07', { input: 120, cached: 30, output: 70 })], 'next') }
+      : { ok: false, code: 'io_failed', message: 'Fixture read stopped' };
+  } });
+  const host = document.body.appendChild(document.createElement('div'));
+  try {
+    await act(async () => {
+      render(<App context={{ model, designs: [], prefs: signal({ design: 'console', theme: 'light', lang: 'en', weights: { cached: 0.1, output: 5 } }), updatePrefs() {}, submitToken: async () => false }} />, host);
+    });
+    await act(async () => { await settle(t, db); });
+    expect(model.insights.daily.state.value.coverage.windows).toBe(windows);
+    expect(host.textContent).toContain(model.t.value('refusal.code.io_failed'));
+    expect(host.textContent?.includes(model.t.value('analytics.incomplete'))).toBe(windows > 0);
+    expect(host.textContent).not.toContain('Fixture read stopped');
+  } finally { render(null, host); host.remove(); model.dispose(); data.stop(); }
 });
