@@ -189,7 +189,7 @@ function PropertyEditor({ editor, feedback, label, value, t, blockedBy }: { feed
   if (editor.kind === "config-choice") {
     const own = shared(editor.control, blockedBy);
     return <><ButtonGroup label={label}>
-      {editor.choices.map(choice => <Button variant="outline" key={choice}
+      {editor.choices.map(choice => <Button variant="outline" key={choice} reasonSlot
         state={own.reason && own.state.kind === "ready" ? { kind: "unavailable", by: choiceReasonId } : own.state}
         aria-describedby={own.reason && own.state.kind !== "ready" ? choiceReasonId : undefined}
         aria-pressed={editor.current === choice} onClick={() => editor.change(choice)}>{choice}</Button>)}
