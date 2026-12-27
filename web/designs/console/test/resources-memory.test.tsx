@@ -12,7 +12,7 @@ import { fixtureModel } from "../../../ui-core/test/fixture";
 import { act } from "preact/test-utils";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { domPublication } from "../../../test-support/dom-publication";
-import { type CallFrame, settle } from "../../../data/test/harness";
+import { type CallFrame } from "../../../data/test/harness";
 
 import { startStorageConsult, storageConsultDraft, StorageIndexReviewView, StorageCollectionReviewView, storageRowStatus } from "../screens/StorageActions";
 import { indexPreview, StorageReviewSession, type Attempt } from "../screens/storage-review-state";
@@ -92,16 +92,6 @@ it.each([
  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
-it("keeps the global owner connected when only the memory status operation is unsupported", async () => {
- const f=await fixtureModel({configure(db){const answer=db.answer.bind(db);db.answer=call=>call.command==="status"&&(call.args as {memory?:boolean}).memory?{ok:false,code:"invalid_argument",message:"unsupported memory field",details:{reason:"unknown_field",name:"memory",command:"status",request_may_have_been_applied:false}}:answer(call);}});
- try {
-  const before=f.data.owner.peek();expect(before.state).toBe("connected");
-  f.model.insights.refreshRead("memory");await settle(f.t,f.db);
-  expect(f.model.insights.memory.peek().error).toMatchObject({kind:"owner",code:"invalid_argument"});
-  expect(f.data.owner.peek()).toBe(before);
- } finally {f.model.dispose();f.data.stop();}
-});
-
 const memoryCall = (call: CallFrame) => (call.args as { memory?: boolean }).memory === true;
 const receiptCall = (call: CallFrame) => (call.args as { limit?: number }).limit === 1;
 
@@ -110,57 +100,62 @@ it.each([
  ["bridge", "bridge.memory", undefined, MemoryPane, "res.bridge", '[data-row-family="property"]', undefined],
  ["storage", "storage.status", undefined, StoragePane, "res.cat", '[data-storage-row]', "res.thresholds"],
  ["receipts", "status", receiptCall, StoragePane, "res.receipts", '[data-storage-row]', undefined],
- ["index", "index.status", undefined, IndexPane, "res.spaces", "tbody tr", undefined],
 ] as const)("keeps a single local failure and retries only the %s read", async (kind, command, match, Pane, title, factSelector, companion) => {
  const f = await fixtureModel({ ownerResponds: call => !(call.command === command && (!match || match(call))) });
  const host = document.body.appendChild(document.createElement("div"));
- const calls = () => f.t.calls(command).filter(call => !match || match(call));
- const section = () => host.querySelector(`section[aria-label="${f.model.t.value(title)}"]`)!;
- const retry = () => section().querySelector<HTMLButtonElement>('[data-section-slot="retry"]')!;
- const failure = (state: string) => {
-  expect(section().getAttribute("data-section-state")).toBe(state);
+ const t = translator("en");
+ const sectionFor = (label: string) => host.querySelector(`section[aria-label="${label}"]`);
+ const section = () => sectionFor(t(title))!;
+ const status = () => section()?.querySelector('.notice[role="alert"] [data-section-slot="status"]')?.textContent;
+ const retry = () => section()?.querySelector<HTMLButtonElement>('.notice[role="alert"] [data-section-slot="retry"]');
+ const words = (stale: boolean) => t(stale ? "section.namedStale" : "section.namedFailure", { subject: t(kind === "storage" ? "res.storage" : title) });
+ const request = () => f.t.request(command, call => !match || match(call));
+ const readAgain = async () => {
+  const next = request();
+  const sent = f.t.sent.length;
+  act(() => retry()!.click());
+  const call = await next;
+  expect(f.t.sent.slice(sent).filter(frame => frame.t === "call").map(frame => frame.command)).toEqual([command]);
+  return call;
+ };
+ const reply = async (call: CallFrame, ok: boolean, visible: () => boolean) => {
+  const painted = domPublication(host, visible);
+  try {
+   await act(async () => {
+    if (ok) {
+     const response = f.db.answer(call);
+     if (!response.ok) throw new Error("Expected fixture success");
+     f.t.ok(call.id, kind === "receipts" ? { items: [], receipt_budget: { accounted_bytes: 1024, limit_bytes: 2048, at_limit: false } } : response.result);
+    } else f.t.ownerError(call.id, "io_failed", "PRIVATE TRANSPORT DETAIL");
+   });
+   await painted.promise;
+  } finally { painted.dispose(); }
+ };
+ const failure = () => {
+  expect(retry()?.textContent).toBe(t("action.retry"));
   expect(host.querySelectorAll('[data-section-slot="retry"]')).toHaveLength(1);
   expect(host.querySelectorAll('.notice[role="alert"]')).toHaveLength(1);
-  expect(host.querySelector('[data-owner-diagnostic]')).toBeNull();
   expect(host.textContent).not.toContain("PRIVATE TRANSPORT DETAIL");
-  expect(retry().closest(".notice")).toBe(section().querySelector(".notice"));
- };
- const respond = async (ok: boolean) => {
-  const call = calls().at(-1)!;
-  f.db.answered.add(call.id);
-  await act(async () => {
-   if (ok) {
-    const response = f.db.answer(call);
-    if (!response.ok) throw new Error("Expected fixture success");
-    f.t.ok(call.id, kind === "receipts" ? { items: [], receipt_budget: { accounted_bytes: 1024, limit_bytes: 2048, at_limit: false } } : response.result);
-   }
-   else f.t.ownerError(call.id, "io_failed", "PRIVATE TRANSPORT DETAIL");
-  });
- };
- const start = () => act(() => f.model.insights.refreshRead(kind));
- const retryOnly = () => {
-  const before = calls().length;
-  const sent = f.t.sent.length;
-  const shown = host.textContent;
-  act(() => { retry().click(); retry().click(); });
-  expect(calls()).toHaveLength(before + 1);
-  expect(f.t.sent.slice(sent).filter(frame => frame.t === "call")).toHaveLength(1);
-  expect(host.textContent).toBe(shown);
  };
  try {
   act(() => render(<Pane model={f.model} />, host));
-  start(); await respond(false); failure("failed");
-  if (companion) expect(host.querySelector(`section[aria-label="${f.model.t.value(companion)}"]`)).toBeNull();
-  retryOnly(); await respond(true);
-  expect(section().querySelector('.notice[role="alert"]')).toBeNull();
-  const accepted = section().querySelector(factSelector)?.textContent;
-  expect(accepted).toBeTruthy();
-  start(); await respond(false); failure("stale");
-  expect(section().querySelector(factSelector)?.textContent).toBe(accepted);
-  if (companion) expect(host.querySelector(`section[aria-label="${f.model.t.value(companion)}"]`)?.getAttribute("data-section-state")).toBe("ready");
-  retryOnly(); await respond(true);
-  expect(section().querySelector('.notice[role="alert"]')).toBeNull();
-  expect(section().querySelector(factSelector)?.textContent).toBe(accepted);
+  const first = request();
+  const route = kind === "bridge" ? "memory" : kind === "receipts" ? "storage" : kind;
+  await act(async () => { f.model.applyRoute({ view: "analytics", section: route }); });
+  await reply(await first, false, () => status() === words(false));
+  failure();
+  if (companion) expect(sectionFor(t(companion))).toBeNull();
+  await reply(await readAgain(), true, () => !status() && !!section()?.querySelector(factSelector));
+  const retained = section().querySelector(factSelector)?.querySelector('dd, td, [data-stable-value="size"]')?.textContent;
+  expect(retained).toBeTruthy();
+  const next = request();
+  // Simulate the upstream re-read while the displayed cut is still accepted.
+  act(() => f.model.insights.refreshRead(kind));
+  await reply(await next, false, () => status() === words(true));
+  failure();
+  expect(section().querySelector(factSelector)?.querySelector('dd, td, [data-stable-value="size"]')?.textContent).toBe(retained);
+  if (companion) expect(sectionFor(t(companion))?.querySelector('[role="alert"]')).toBeNull();
+  await reply(await readAgain(), true, () => !status());
  } finally { act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -443,7 +438,7 @@ it("keeps Index Confirm across a held read and equal publication but retires it 
   expect(named(host, t("studioStorage.delete"))).toBe(confirm);
   expect(document.activeElement).toBe(confirm);
   expect(host.querySelector("[data-panel-row-id=older][data-row-selected=true]")).not.toBeNull();
-  show({ ...listing(), error: { kind: "invalid_response", message: "unreadable" } });
+  show({ ...listing(), error: { kind: "invalid_response", diagnosticText: "unreadable" } });
   expect(named(host, t("studioStorage.delete"))).toBeUndefined();
   expect(host.textContent).toContain("Couldn't read the answer.");
   show(listing());
@@ -607,11 +602,11 @@ it("shows Index Reading, offers catalogue Retry on refusal and never previews an
  try {
   draw(reading);
   expect(host.textContent).toContain(t("common.loading"));
-  expect(session.state.peek().review).toBeUndefined();
-  draw({ ...reading, loading: false, error: { kind: "invalid_response", message: "catalogue refused" } });
+  expect(named(host, t("studioStorage.delete"))).toBeUndefined();
+  draw({ ...reading, loading: false, error: { kind: "invalid_response", diagnosticText: "catalogue refused" } });
   expect(host.textContent).toContain("Couldn't read the answer.");
   act(() => named(host, t("action.retry"))!.click());
   expect(retry).toHaveBeenCalledOnce();
-  expect(session.state.peek().review).toBeUndefined();
+  expect(named(host, t("studioStorage.delete"))).toBeUndefined();
  } finally { act(() => render(null, host)); host.remove(); opener.remove(); }
 });

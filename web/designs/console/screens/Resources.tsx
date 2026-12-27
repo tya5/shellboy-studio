@@ -8,6 +8,9 @@ import type { ReadState, ResourceRead } from "../../../ui-core/src/insights";
 import { sectionRetry } from "./panel-read";
 import { formatBytes, formatClock, formatRoute, type AppModel, type Translate } from "../../../ui-core/src";
 import { countFromCut, subjectState, type SubjectState } from "../../../ui-core/src/accepted-page";
+import { ReadDiagnostic } from "./OwnerDiagnostic";
+import { Button } from "../system/components/Button";
+import { running } from "../system/connection-status";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { Section } from "../system/section/Section";
@@ -20,13 +23,13 @@ import { useClockText } from "./clock-display";
 const cacheName = (t: Translate, name: string): string => ["body", "layout", "attachment", "replay"].includes(name) ? t(`res.cache.${name}` as "res.cache.body") : name;
 const metricName = (t: Translate, name: string): string => (["footprint", "rss", "pss", "working_set", "private_bytes"].includes(name) ? t(`res.metric.${name}` as "res.metric.rss") : name);
 
-function Head({ model, title, sub, loading, readAt }: { model: AppModel; title: string; sub: string; loading: boolean; readAt?: string }) {
+function Head({ model, title, sub, loading, readAt, retry }: { model: AppModel; title: string; sub: string; loading: boolean; readAt?: string; retry?: () => void }) {
   const t = model.t.value;
   const time = formatClock(readAt, false, model.localDate.value, model.lang.value);
   const description = time ? `${sub} ${t("analytics.asOf", { time })}` : sub;
   return <PageHeader title={title} description={description} actions={loading && !time
     ? <span class="muted caption" role="status">{t("common.loading")}</span>
-    : undefined} />;
+    : retry && <Button variant="retry" state={loading ? running(t("common.loadingRows")) : undefined} onClick={retry}>{t("action.retry")}</Button>} />;
 }
 
 function resourceFailure(model: AppModel, kind: ResourceRead, read: ReadState<unknown>, subject: string) {
@@ -180,10 +183,9 @@ export function IndexPane({ model }: { model: AppModel }) {
   // An absent count is unknown, never 0 (Core 136).
   const counted = (n: number | undefined) => n ?? t("common.notReported");
   return <>
-    <Head model={model} title={t("res.index")} sub={t("ana.sub.index")} loading={!facts && !index.error} readAt={index.readAt} />
+    <Head model={model} title={t("res.index")} sub={t("ana.sub.index")} loading={index.loading} readAt={index.readAt} retry={index.error && (() => i.refreshRead("index"))} />
     <Section t={t} subject="resource-index" language={model.lang.value} spec={{ title: t("res.spaces"),
       state: resourceState(facts !== undefined, index.error, facts !== undefined && !facts.spaces.length && !facts.truncated),
-      ...resourceFailure(model, "index", index, t("res.spaces")),
       view: { kind: "data-table", columns: [t("res.space.model"), t("res.space.state"), { label: t("res.space.dimension"), numeric: true }, { label: t("res.space.segments"), numeric: true }, { label: t("res.space.size"), numeric: true }],
         rows: (facts?.spaces ?? []).map(sp => ({ id: sp.id, cells: [
           { kind: "index-model", connection: sp.connection, model: sp.model },
@@ -194,6 +196,7 @@ export function IndexPane({ model }: { model: AppModel }) {
         ] })),
       },
     }} />
+    {index.error && <Notice tone="bad"><ReadDiagnostic t={t} error={index.error} ownerOperationId={index.ownerOperationId} log /></Notice>}
     {facts?.paused && <Notice tone="wait">{t("res.indexPaused")}</Notice>}
     {facts?.reason && <p class="muted">{facts.reason}</p>}
     {facts && <p class="muted caption">{t("res.indexCounts", { pending: counted(facts.pending), running: counted(facts.running), done: counted(facts.done), failed: counted(facts.failed), held: counted(facts.held) })}</p>}

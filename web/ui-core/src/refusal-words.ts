@@ -203,7 +203,7 @@ export function refusalWords(t: Translate, operation: RefusalOperation, error: O
 /** A named Section read failure, optionally followed by the localized reason. */
 export function readFailureWords(t: Translate, subject: string, stale: boolean, error: OpError): string {
   const issue = memoryReadIssue(error);
-  const reason = issue === "owner_busy" ? "refusal.kind.busy" : issue === "unsupported" ? "refusal.readUnsupported"
+  const reason = issue === "owner_busy" ? "refusal.code.invalid_state" : issue === "unsupported" ? "refusal.readUnsupported"
     : error.kind === "owner" ? (error.code === "app_not_running" ? "refusal.kind.connection_lost" : undefined) : STUDIO[error.kind];
   const summary = t(stale ? "section.namedStale" : "section.namedFailure", { subject });
   return reason ? t("refusal.joinSentences", { left: summary, right: t(reason) }) : summary;

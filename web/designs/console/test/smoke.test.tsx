@@ -1725,6 +1725,17 @@ describe("Analytics", () => {
       expectSectionAnatomy(el.querySelector(".subview-main")!, 2);
     } finally { model.dispose(); }
   });
+  it("renders Index read error details in a LogBlock", async () => {
+    const message = JSON.stringify({ error: "synthetic index read failure" });
+    const { model } = await fixtureModel({ route: "analytics", section: "index", configure(db) {
+      const answer = db.answer.bind(db);
+      db.answer = call => call.command === "index.status" ? { ok: false, code: "invalid_argument", message } : answer(call);
+    } });
+    try {
+      const el = draw(model);
+      expect(text(el.querySelector(".subview-main pre.log")!)).toContain(message);
+    } finally { model.dispose(); }
+  });
   it("binds offline commands to the selected profile and links restricted scratch cleanup to the CLI reference", async () => {
     const { model } = await fixtureModel({ route: "analytics", section: "storage", configure(db) {
       const answer = db.answer.bind(db);

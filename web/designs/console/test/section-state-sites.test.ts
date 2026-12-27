@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { readSubjectState } from "../../../ui-core/src/accepted-page";
 import type { WalkStatus } from "../../../ui-core/src";
 import { compactionState, modelUsageState, rankingState, usageDetailsState, usageEvents } from "../screens/Analytics";
-import { receiptsState, resourceState } from "../screens/Resources";
+import { resourceState } from "../screens/Resources";
 import { bucketState } from "../screens/RollingOverview";
 
 const failure = { kind: "owner", code: "internal", message: "read failed" };

@@ -39,7 +39,7 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "designs/console/screens/LargeThreads.tsx": [2, "own `stale`: the list changed since a manual cut, said by holding the measure actions; destructured `loading` is the explicit manual page read (hints only set `stale`)"],
   "designs/console/screens/OwnerSwitch.tsx": [2, "first load (`!loaded`)"],
   "designs/console/screens/OwnerThreadList.tsx": [4, "a child page's first load; `labels.loading` is the continuation label text and its running words (the footer follows the last accepted cut, #532)"],
-  "designs/console/screens/Resources.tsx": [2, "Head receives only the unresolved first display; Retry checks the live read at press without changing its presentation"],
+  "designs/console/screens/Resources.tsx": [4, "first display and existing Index header Retry; local resource Retry checks the live read at press"],
   "designs/console/screens/RollingOverview.tsx": [2, "bucket ranking for other bounds or after a failure"],
   "designs/console/screens/SettingsConfig.tsx": [1, "first load (no facts)"],
   "designs/console/screens/SettingsView.tsx": [2, "first load (no facts)"],
