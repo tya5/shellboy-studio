@@ -1,6 +1,11 @@
 import { countFact } from "../system/components/StableValue";
 
 // @vitest-environment happy-dom
+import { fixtureModel } from "../../../ui-core/test/fixture";
+import { idleScheduler } from "../../../test-support/manual-scheduler";
+import { GuideSourcesView } from "../screens/GuideRegistrationContent";
+import { initGuideSources } from "../screens/guide-registration-state";
+import { Setup } from "../screens/Setup";
 import { signal } from "@preact/signals";
 import { act } from "preact/test-utils";
 import { SectionLanguage } from "../system/section/language";
@@ -320,4 +325,27 @@ it("reserves a list-wide track before the title-line value arrives (#681)", () =
     expect(host.querySelector("[data-section-body][data-disclosure-only]")).toBeNull();
     expect(host.querySelector(".panel-list-value")).not.toBeNull();
   } finally { render(null, host); }
+});
+
+
+it.each(["en", "ja"] as const)("includes the rendered heading caption in the action's accessible name (%s)", async lang => {
+  const local = translator(lang);
+  const { model, data } = await fixtureModel({ route: "setup", lang, capabilities: ["connection.setup"] });
+  const host = document.createElement("div");
+  const context = { model, scheduler: idleScheduler, designs: [], prefs: signal({ design: "console", theme: "light", lang, weights: { cached: 0.1, output: 5 } }), updatePrefs() {}, submitToken: async () => false };
+  const checkHeadingAction = (regionName: string, caption: string) => {
+    const region = [...host.querySelectorAll("section[aria-label]")].find(node => node.getAttribute("aria-label") === regionName)!;
+    const action = [...region.querySelectorAll("button")].find(node => node.textContent?.trim() === caption)!;
+    expect(action).toBeDefined();
+    expect(buttonAccessibleName(action)).toContain(action.textContent!.trim());
+    expect(buttonAccessibleName(action)).not.toBe(action.textContent!.trim());
+  };
+  try {
+    model.setup.beginAdd();
+    model.setup.choose("openai");
+    act(() => render(<><GuideSourcesView view={{ t: local, state: initGuideSources(), rows: [], confirmed: true,
+      canBrowse: false, disconnected: false, loading: false }} returnFocus={() => null} onIntent={() => {}} /><Setup context={context} /></>, host));
+    checkHeadingAction(local("guide.sources"), local("guide.addSource.short"));
+    checkHeadingAction(local("setup.url.fixed"), local("setup.edit.short"));
+  } finally { render(null, host); model.dispose(); data.stop(); }
 });

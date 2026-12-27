@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
+import { fixtureModel } from "../../../ui-core/test/fixture";
+import { domPublication } from "../../../test-support/dom-publication";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { translator } from "../../../ui-core/src/i18n";
-import { artifactAction, ArtifactDetailView, type ArtifactDetailViewState } from "../screens/ArtifactPanel";
+import { artifactAction, ArtifactDetail, ArtifactDetailView, type ArtifactDetailViewState } from "../screens/ArtifactPanel";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { ConnectionStatus } from "../system/connection-status";
 import { artifactReadIn, selectedArtifactVersion, transitionArtifactRead as step, transitionArtifactVersion as stepVersion, type ArtifactRead } from "../screens/artifact-panel-state";
@@ -28,35 +30,56 @@ it.each([
   } finally { render(null, host); }
 });
 
-it("renders the exact selected URI and preview, and emits version, latest and reveal intents", () => {
+const named = (root: ParentNode, name: string) => [...root.querySelectorAll("button")].find(button => buttonAccessibleName(button) === name)!;
+const versionOne = (host: HTMLElement) => [...host.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')]
+  .find(button => buttonAccessibleName(button).startsWith("v1"))!;
+
+it("renders the version date, URI and named Copy action", () => {
   const host = document.createElement("div");
-  const latest = version("/work/latest.md", "text/markdown");
-  const selected = version("/work/draft.md", "text/markdown", 1);
-  const onIntent = vi.fn();
-  const view = { ...facts(latest), platform: "finder" as const };
+  const latest = version("/work/latest.md", null);
   try {
-    act(() => render(<ArtifactDetailView view={view} onIntent={onIntent} />, host));
-    const region = (name: string) => [...host.querySelectorAll('section[aria-label]')].find(e => e.getAttribute('aria-label') === name)!;
-    const named = (root: ParentNode, name: string) => [...root.querySelectorAll('button')].find(b => buttonAccessibleName(b) === name)!;
-    const versions = () => region(t("artifact.versions"));
-    const versionButton = () => [...versions().querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find(b => buttonAccessibleName(b).startsWith('v1'))!;
-    expect(versionButton()?.getAttribute("aria-pressed")).toBe("false");
-    expect(versionButton().querySelector("time")?.getAttribute("datetime")).toBe(at);
-    act(() => versionButton().click());
-    expect(onIntent).toHaveBeenLastCalledWith({ type: "select", version: 1 });
-    act(() => render(<ArtifactDetailView view={{ ...view, selection: 1, version: selected, action: artifactAction(selected, true),
-      preview: { kind: "text", value: "Earlier report" }, revealStatus: "revealed" }} onIntent={onIntent} />, host));
-    expect(versionButton()?.getAttribute("aria-pressed")).toBe("true");
-    const details = region(latest.title);
-    expect(details.textContent).toContain(selected.uri);
-    expect(named(details, t("artifact.copyPath"))).toBeDefined();
-    expect(host.textContent).toContain("Earlier report");
-    expect([...host.querySelectorAll('[role="status"]')].some(node => node.textContent === t("artifact.reveal.revealed"))).toBe(true);
-    act(() => host.querySelector<HTMLButtonElement>(`button[aria-label="${t("artifact.reveal.finder")}"]`)?.click());
-    expect(onIntent).toHaveBeenLastCalledWith({ type: "reveal" });
-    act(() => named(versions(), t("artifact.latest")).click());
-    expect(onIntent).toHaveBeenLastCalledWith({ type: "select", version: undefined });
+    act(() => render(<ArtifactDetailView view={facts(latest)} onIntent={() => {}} />, host));
+    expect(versionOne(host).querySelector("time")?.getAttribute("datetime")).toBe(at);
+    expect(host.textContent).toContain(latest.uri);
+    expect(named(host, t("artifact.copyPath"))).toBeDefined();
   } finally { render(null, host); }
+});
+
+it("shows the old URI after picking its version and the latest URI on return", async () => {
+  const { model, t: transport, data } = await fixtureModel({ route: "conversation", threadId: "lead", lang: "en",
+    capabilities: ["artifact.list.page"], ownerResponds: () => true });
+  const latest = version("/work/latest.md", null);
+  const draft = version("/work/draft.md", null, 1);
+  const { latest: _, ...identity } = facts(latest).cut.header!;
+  const host = document.body.appendChild(document.createElement("div"));
+  const show = async (uri: string, action: () => void) => {
+    const published = domPublication(host, () => !!host.textContent?.includes(uri));
+    try {
+      await act(async () => { action(); });
+      await published.promise;
+    } finally { published.dispose(); }
+  };
+  let closeHistory: (() => void) | undefined;
+  try {
+    const readVersion = (number?: number) => transport.request("artifact.get", call => {
+      const args = call.args as { artifact_id?: string; version?: number };
+      return args.artifact_id === identity.artifact_id && args.version === number;
+    });
+    const header = readVersion();
+    await act(async () => {
+      closeHistory = model.artifacts.observeHistory(data.threadContext("lead"), "report");
+      render(<ArtifactDetail model={model} platform={undefined} />, host);
+    });
+    const first = await header;
+    await show(latest.uri, () => transport.ok(first.id, { ...identity, latest, versions: { items: [{ version: 1, created_at: at }] } }));
+    const older = readVersion(1);
+    act(() => versionOne(host).click());
+    const selected = await older;
+    await show(draft.uri, () => transport.ok(selected.id, { ...identity, version: draft }));
+    expect(host.textContent).not.toContain(latest.uri);
+    await show(latest.uri, () => named(host, t("artifact.latest")).click());
+    expect(host.textContent).not.toContain(draft.uri);
+  } finally { render(null, host); closeHistory?.(); host.remove(); model.dispose(); data.stop(); }
 });
 
 it("rejects superseded results and clears, and hides a published result outside its scope", () => {
