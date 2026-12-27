@@ -44,7 +44,7 @@
 }
 
 /* Studio issue 658: in an action row the caption leaves its button's wrapper and stands under the whole row. */
-.action-row{display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--space-8);row-gap:var(--space-4);min-inline-size:0}
+.action-row{--action-row-first-text-offset:initial;display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--space-8);row-gap:var(--space-4);min-inline-size:0}
 .action-row>.btn-with-reason{display:contents}
 .action-row>.btn-with-reason>.caption{order:1;flex-basis:100%;overflow-wrap:anywhere}
 
