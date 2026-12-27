@@ -112,8 +112,11 @@ it("keeps a refused shell Stop in Work, clears on success, and hands undismissed
 it("keeps a newer band refusal when a pending action is cancelled", async () => {
   const { data, t, host } = await mount();
   const create = data.operations.threadCreate.bind(data.operations);
-  const pending = Promise.withResolvers<Awaited<ReturnType<typeof create>>>();
-  const operation = vi.spyOn(data.operations, "threadCreate").mockImplementationOnce(() => pending.promise);
+  let cancel!: () => void;
+  const pending = new Promise<Awaited<ReturnType<typeof create>>>(resolve => {
+    cancel = () => resolve({ ok: false, error: { kind: "cancelled", diagnosticText: "cancelled" } });
+  });
+  const operation = vi.spyOn(data.operations, "threadCreate").mockImplementationOnce(() => pending);
   onTestFinished(() => { operation.mockRestore(); });
   const newThread = async () => {
     click(await observe(() => button(host, tr("threads.open"))));
@@ -125,7 +128,7 @@ it("keeps a newer band refusal when a pending action is cancelled", async () => 
   const refused = await next;
   const reason = tr("refusal.code.invalid_state");
   await observe(() => bandAlert(host, reason), () => act(() => t.ownerError(refused.id, "invalid_state")));
-  await act(async () => { pending.resolve({ ok: false, error: { kind: "cancelled", diagnosticText: "cancelled" } }); await pending.promise; });
+  await act(async () => { cancel(); await pending; });
   expect(bandAlert(host, reason)).toBeDefined();
 });
 
