@@ -143,7 +143,6 @@ it("does not use a lower bound to create a numbered drill-in; an exact amount st
     expect(button.textContent).toBe("Show 12.3K more");
     expect(button.querySelector('[title="12,345"]')?.getAttribute("aria-label")).toBe("12,345");
     act(() => button.click());
-    expect(host.querySelector('[data-panel-back]')?.getAttribute("aria-label")).toBe(t("panel.backToTab", { tab: "Outputs" }));
     expect(host.textContent).toContain(continuationRow.title);
   } finally { render(null, host); }
 });

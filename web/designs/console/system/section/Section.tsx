@@ -399,7 +399,7 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
       </div>}
     </div>
   </section>;
-  return full && page ? <div class="panel-detail" data-panel-detail="">
+  return full && page ? <div>
     <div class="panel-detail-head"><PanelBack t={t} tabLabel={page.tabLabel} buttonRef={back}
       onBack={() => { restore.current = true; page.open(); }} /></div>
     {card}
