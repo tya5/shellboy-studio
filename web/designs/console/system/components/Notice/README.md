@@ -45,7 +45,7 @@ A failed read or operation uses the same bad Notice in the owning column. Retry 
 
 For a tree continuation, use `treeAction` to announce the message without placing the actionable treeitem inside an alert. Keep the intervening wrappers presentational.
 
-The trailing Dismiss hit target and focus ring fit inside the Notice. `shared/notice-actions.css` composes the Notice with Button’s Retry and standalone text treatments; boxed decision buttons retain their own style and layout.
+`shared/notice-actions.css` composes the Notice with Button’s Retry and standalone text treatments; boxed decision buttons retain their own style and layout.
 
 A continuation lane keeps its outer element and action mounted in both healthy and failed states; only a settled refusal adds the Notice presentation.
 
