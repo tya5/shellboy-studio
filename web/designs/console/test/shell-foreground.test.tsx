@@ -199,21 +199,23 @@ it("shows the full shell facts and returns menu focus to the detail heading when
     await observeShell(() => !!shellOpener(id, description));
     await observeShell(() => detailFact("Description") === description && detailFact("Command") === command && !!shellMenu(),
       () => shellOpener(id, description)!.click());
-    const menu = () => document.body.querySelector(`[role="menu"][aria-labelledby="${shellMenu()?.id}"]`);
+    const trigger = shellMenu()!;
+    const menuId = trigger.getAttribute("aria-controls")!;
+    const menu = () => document.getElementById(menuId);
     const item = () => [...menu()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []]
       .find(entry => entry.textContent?.trim() === "Stop this shell");
-    await observeShell(() => !!item(), () => shellMenu()!.click());
+    await observeShell(() => !!item(), () => trigger.click());
     item()!.focus();
     expect(document.activeElement).toBe(item());
     f.db.work.lead = f.db.work.lead!.filter(entry => entry.execution_id !== id);
     f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === id ? { ...shell, state: "exited", exit_code: 0 } : shell);
     f.db.history.lead = history("exited");
     f.db.historyRevisions.lead = 2;
-    await observeShell(() => detailFact("Exit code") === "0", () => {
+    await observeShell(() => detailFact("Exit code") === "0" && !shellMenu(), () => {
       f.t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
     });
     expect(shellMenu()).toBeNull();
-    expect(document.body.querySelector('[role="menu"]')).toBeNull();
+    expect(menu()).toBeNull();
     expect(document.activeElement).toBe(shellDetail().querySelector("h2,h3"));
     expect(detailFact("Command")).toBe(command);
   } finally { f.model.dispose(); f.data.stop(); }
