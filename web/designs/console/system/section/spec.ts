@@ -1,4 +1,5 @@
 import type { InlineText } from "../InlineText";
+import type { RefusalOperation } from "../../../../ui-core/src/refusal-words";
 import type { CountFact, ExactCountFact } from "../components/StableValue";
 import type { ControlState } from "../connection-status";
 import type { AnalyticsCell } from "./analytics-table";
@@ -8,7 +9,7 @@ import type { ConfigPreviewValue } from "../../../../ui-core/src/settings-share"
 import type { ConnectionModel } from "../components/ModelPicker/ConnectionModelList";
 import type { ReadonlySignal } from "@preact/signals";
 import type { AppModel, CompactionEvent, Weights } from "../../../../ui-core/src";
-import type { ArtifactRevealError } from "../../../../data/src";
+import type { ArtifactRevealError, OpError } from "../../../../data/src";
 import type { Speaker } from "../../../../ui-core/src/conversation";
 import type { SenderTitle } from "../../../../ui-core/src/sender-titles";
 import type { Ref } from "preact";
@@ -256,7 +257,7 @@ export type SectionSpec = {
    * It stays over a lost connection, blocked by the status bar's connection status like every other action (Studio issue 603).
    */
   readonly failureSubject?: string;
-  readonly failureMessage?: string;
+  readonly failureEvidence?: { readonly operation: RefusalOperation; readonly error: OpError };
   readonly retry?: { readonly run: () => void; readonly blockedBy?: "connection"; readonly busy?: boolean };
   readonly more?: ContinuationSpec;
   readonly settingId?: string;

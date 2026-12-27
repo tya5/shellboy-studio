@@ -1,4 +1,5 @@
 import { InlineSentence } from "../InlineText";
+import { refusalReason } from "../../../../ui-core/src/refusal-words";
 import { Heading } from "../heading-level";
 import { ByteSizeValue, ClockTimeValue, CountPhrase, CountValue, countFact, hiddenCount, StableValue, type CountFact } from "../components/StableValue";
 import { AnalyticsTable } from "./analytics-table";
@@ -342,6 +343,10 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
     : state === "empty" ? undefined : t(stateLabel[state]);
   const statusLine = <p class="section-status" role="status" data-section-slot="status">{status}</p>;
   const failed = state === "stale" || state === "failed";
+  const failureSummary = failed && spec.failureSubject
+    ? t(state === "stale" ? "section.namedStale" : "section.namedFailure", { subject: spec.failureSubject }) : status;
+  const reason = failed && spec.failureSubject && spec.failureEvidence
+    ? refusalReason(t, spec.failureEvidence.operation, spec.failureEvidence.error) : undefined;
   const retry = spec.retry && (state === "stale" || state === "failed") ? <Button variant="retry" data-section-slot="retry"
     {...controlOf(spec.retry.blockedBy === "connection" ? { kind: "connection" } : spec.retry.busy ? { kind: "running", words: t("common.loadingRows") } : undefined, connectionStatus)} onClick={spec.retry.run}>{t("action.retry")}</Button> : undefined;
   const openContinuation = () => {
@@ -377,7 +382,7 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
     {!labelOnly && <div class="section-heading" data-section-slot="heading" data-inspector-heading="true"><div class="section-title"><Heading headingRef={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
       <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count} locale={language} /></Heading></div><span class="section-action-lane" data-section-slot="action-lane">{action}</span></div>}
     <div data-section-body="" data-table-layout={layout} data-disclosure-only={list ? !list.some(reservesTitleValue) || undefined : undefined} data-reserved-control={list?.some(row => row.control) || undefined}>
-      {status && (failed ? <Notice key="section-failure" tone="bad" actions={retry}><span data-section-slot="status">{spec.failureMessage ?? (spec.failureSubject ? t(state === "stale" ? "section.namedStale" : "section.namedFailure", { subject: spec.failureSubject }) : status)}</span></Notice> : statusLine)}
+      {status && (failed ? <Notice key="section-failure" tone="bad" actions={retry}><span data-section-slot="status">{reason && failureSummary ? t("refusal.joinSentences", { left: failureSummary, right: reason }) : failureSummary}</span></Notice> : statusLine)}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
       {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock, connectionStatus)} sectionFamily="list" />)}
       {values?.map(row => {
