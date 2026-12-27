@@ -133,7 +133,7 @@ const continuationRow: ListRowSpec = { family: "list", id: "visible", title: "Vi
 
 it("does not use a lower bound to create a numbered drill-in; an exact amount still opens the same list", () => {
   const host = document.createElement("div");
-  const draw = (exact: boolean) => act(() => render(<SectionPages><Section t={t} subject="outputs"
+  const draw = (exact: boolean) => act(() => render(<SectionPages tabLabel="Outputs"><Section t={t} subject="outputs"
     spec={{ title: "Outputs", state: "ready", rows: [continuationRow], count: countFact(12_346, exact) }} /></SectionPages>, host));
   try {
     draw(false);
@@ -143,7 +143,7 @@ it("does not use a lower bound to create a numbered drill-in; an exact amount st
     expect(button.textContent).toBe("Show 12.3K more");
     expect(button.querySelector('[title="12,345"]')?.getAttribute("aria-label")).toBe("12,345");
     act(() => button.click());
-    expect(host.querySelector('[data-section-slot="back"]')?.textContent).toBe(t("panel.listBack"));
+    expect(host.querySelector('[data-panel-back]')?.getAttribute("aria-label")).toBe(t("panel.backToTab", { tab: "Outputs" }));
     expect(host.textContent).toContain(continuationRow.title);
   } finally { render(null, host); }
 });

@@ -16,6 +16,7 @@ import type { ListRowSpec } from "../system/section/spec";
 
 import type { InspectorPart } from "../screens/inspector-layout";
 
+import { SectionPages } from "../system/section/navigation";
 import { InspectorTab, conversationInspectorLayout, type ThreadPart } from "../screens/inspector-layout";
 
 it("passes an exact Thread context to independently ordered parts", () => {
@@ -341,7 +342,7 @@ it("keeps a named list open when its subject labels change", () => {
     const outputs: ThreadPart = () => [{ subject: "attachments", t, spec: { title, state: "ready", rows:
       Array.from({ length: 6 }, (_, i): ListRowSpec => ({ family: "list", id: String(i), title: `Report ${i + 1}`, mark: { kind: "icon", icon: "panel.attachment" }, target: { kind: "none" } })),
       count: countFact(6) } }, { subject: "direct-children", t, spec: { title: "Direct children", state: "ready", rows: [] } }];
-    act(() => render(<InspectorTab context={context} sections={["outputs"]} parts={{ outputs }} />, host));
+    act(() => render(<SectionPages tabLabel={t("panel.tab.outputs")}><InspectorTab context={context} sections={["outputs"]} parts={{ outputs }} /></SectionPages>, host));
   };
   const button = (label: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === label);
   try {
@@ -351,7 +352,7 @@ it("keeps a named list open when its subject labels change", () => {
     draw("成果物", "ja");
     expect(host.textContent).toContain("Report 6");
     expect(host.textContent).not.toContain("Direct children");
-    act(() => button(translator("ja")("panel.listBack"))!.click());
+    act(() => button(translator("ja")("panel.backToTab", { tab: translator("ja")("panel.tab.outputs") }))!.click());
     expect(host.textContent).not.toContain("Report 6");
     expect(host.textContent).toContain("Direct children");
     expect(document.activeElement).toBe(button(translator("ja")("panel.showAll", { n: 1 })));

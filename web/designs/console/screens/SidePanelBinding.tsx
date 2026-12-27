@@ -3,8 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ReadonlySignal } from "@preact/signals-core";
 import type { Translate } from "../../../ui-core/src/i18n";
 import type { RightPanelDetail, RightPanelTab } from "../../../ui-core/src/model";
-import { Button } from "../system/components/Button";
-import { Icon } from "../system/components/Icon";
+import { PanelBack, SectionPages } from "../system/section/navigation";
 import { PanelTabs, type PanelTabItem } from "../system/components/PanelTabs";
 import type { ConsoleLayout, LayoutApp } from "../../../ui-core/src/layout";
 import { Region } from "../layout/region";
@@ -23,7 +22,7 @@ export function panelFocusReturn(opener?: HTMLElement | null): (() => boolean) |
 export function SidePanelBack({ t, tabLabel, onBack }: { t: Translate; tabLabel: string; onBack: () => void }) {
   const backRef = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => { if (backRef.current?.offsetParent) backRef.current.focus(); }, []);
-  return <Button buttonRef={backRef} variant="ghost" aria-label={t("panel.backToTab", { tab: tabLabel })} data-panel-back onClick={onBack}><Icon role="panel.back" size="small" /><span data-icon-label="">{tabLabel}</span></Button>;
+  return <PanelBack t={t} tabLabel={tabLabel} onBack={onBack} buttonRef={backRef} />;
 }
 
 export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, panelCollapsed, phone, onSheetActiveLabel,
@@ -94,7 +93,7 @@ export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, pa
       const item = tabItem(part);
       const { drilledIn } = panelPage(item.id, selected, detail, !visible);
       return <InspectorLeaf visible={visible} drilledIn={drilledIn}
-        list={exposed => renderList(item.id, exposed)} detail={drilledIn && detail ? renderDetail(item, detail, closeDetail) : null} />;
+        list={exposed => <SectionPages tabLabel={item.label}>{renderList(item.id, exposed)}</SectionPages>} detail={drilledIn && detail ? renderDetail(item, detail, closeDetail) : null} />;
     }} />;
   return <aside id="conversation-right-panel" ref={root} class={`details${panelCollapsed ? " details-collapsed" : ""}`} aria-label={t("panel.title")} data-panel-root="" data-phone-panel={phone || undefined} data-panel-rail={panelCollapsed ? "" : undefined}>
     {panelCollapsed && <PanelTabs label={t("panel.title")} items={tabs} selected={selected} rail onSelect={select} />}

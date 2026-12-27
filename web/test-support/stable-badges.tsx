@@ -220,7 +220,7 @@ Object.assign(window, {
           onIntent={noop} returnFocus={() => null} />
         <Section t={local} subject="paged" spec={{ title: "Paged outputs", state: "ready", rows: [row],
           more: { hidden: "unknown", open: noop } }} />
-        <SectionPages><Section t={local} subject="preview" spec={{ title: "Output preview", state: "ready", rows: [row],
+        <SectionPages tabLabel="Outputs"><Section t={local} subject="preview" spec={{ title: "Output preview", state: "ready", rows: [row],
           count: large ? countFact(12_346) : undefined }} /></SectionPages>
       </SectionLanguage.Provider>
     </main>, root);

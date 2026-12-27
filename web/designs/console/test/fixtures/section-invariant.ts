@@ -22,7 +22,7 @@ export function expectSectionAnatomy(scope: ParentNode, minimum: number) {
     expect(section.matches("section[data-section][data-section-state]")).toBe(true);
     for (const child of section.childNodes) {
       if (child.nodeType === 3 && !child.textContent?.trim()) continue;
-      expect(child instanceof Element && child.matches('[data-section-body], [data-section-slot="heading"], button[data-section-slot="back"]')).toBe(true);
+      expect(child instanceof Element && child.matches('[data-section-body], [data-section-slot="heading"]')).toBe(true);
     }
     expect(section.getAttribute("aria-label")).toBeTruthy();
     expect(section.querySelectorAll(':scope > [data-section-slot="heading"] :is(h2,h3)')).toHaveLength(1);
