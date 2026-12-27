@@ -41,7 +41,6 @@ type PanelRowBase = {
   /** Supporting text under the title that wraps instead of truncating. */
   readonly description?: string;
   readonly trailingValue?: ComponentChildren;
-  readonly choiceDate?: boolean;
   readonly execution?: ExecutionLineProps;
   readonly meta?: ComponentChildren;
 
@@ -95,7 +94,7 @@ export function ListRow(props: PanelRow) {
   return <Row {...props} />;
 }
 
-function Row({ check, description, target, execution, trailingValue, choiceDate, storage, leading, meta, icon, subtitle, facts, holder, stacked, command, title, id, settingId, sectionFamily, titleLane, navigation, card, waiting, selected, endCount,
+function Row({ check, description, target, execution, trailingValue, storage, leading, meta, icon, subtitle, facts, holder, stacked, command, title, id, settingId, sectionFamily, titleLane, navigation, card, waiting, selected, endCount,
   actions, menuLabel, afterActions, wrapTitle, children, error, feedback }: PanelRow) {
   const entries: MenuEntry[] | undefined = actions?.map(action => ({ key: action.key, label: action.label, icon: action.icon, destructive: action.destructive, modalHandoff: action.modalHandoff,
     disabled: action.disabled, disabledReason: action.disabledReason, onSelect: action.run, href: action.href }));
@@ -134,7 +133,7 @@ function Row({ check, description, target, execution, trailingValue, choiceDate,
   const blockedBy = state?.kind === "unavailable" ? state.by : undefined;
   const trigger = { "aria-describedby": [endCount && countId, blockedBy, state?.kind === "running" && pendingId].filter(Boolean).join(" ") || undefined, class: "panel-list-main", "data-panel-row-trigger": "", "data-wrap-title": wrapTitle || undefined, ...tip.handlers };
   return <><div class="list-row" data-row-menu-owner="" data-panel-row-id={id} data-storage-row={!!storage || undefined} data-storage-depth={storage?.depth} data-setting-id={settingId} data-row-family={sectionFamily} data-row-title-lane={titleLane} data-has-row-control={!!afterActions || undefined} data-panel-row-marked={marked || undefined} data-panel-row-check={check ? "" : undefined} data-panel-row-described={description !== undefined || undefined}
-    data-card-choice-value={card && choice && !!trailingValue || undefined} data-card-choice-date={card && choice && choiceDate || undefined}
+    data-card-choice={card && choice || undefined}
     data-panel-row-navigation={navigation || undefined} data-card-row={card || undefined} data-panel-row-stacked={!!stacked || undefined}
     data-waiting={waiting || undefined} data-row-selected={selected || undefined} data-menu-open={menu.open || undefined}
     aria-current={selected && !choice ? "true" : undefined} {...menu.rowHandlers}>

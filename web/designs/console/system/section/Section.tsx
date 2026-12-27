@@ -15,7 +15,7 @@ import { activityStatusLabel, formatBytes, formatClock, formatDateTime, formatDu
 import { AppFrame } from "../components/AppFrame";
 import { CompositionBar, CompositionKey } from "../components/CompositionBar";
 import { Chart } from "../components/Chart";
-import { DataTable } from "../components/DataTable";
+import { DataTable, tableLayout } from "../components/DataTable";
 import { LogBlock } from "../components/LogBlock";
 import { ButtonGroup } from "../components/ButtonGroup";
 import { Check } from "../components/Check";
@@ -114,7 +114,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     : row.target.kind === "choose" ? row.target.reason : undefined;
   return {
     execution: mark?.kind === "execution" ? { facts: { title: row.title, ...mark }, t, clock } : undefined,
-    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!mark && (!!row.pendingInput || !!line || (!topValue && !choiceDate)), titleLane: row.pendingInput ? "pending-input" : undefined, trailingValue: row.target.kind === "choose" ? choiceValue : topValue ? value : undefined, choiceDate: !!choiceDate,
+    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!mark && (!!row.pendingInput || !!line || !topValue), titleLane: row.pendingInput ? "pending-input" : undefined, trailingValue: row.target.kind === "choose" ? choiceValue : topValue ? value : undefined,
     check: row.check && { label: row.check.label, checked: row.check.checked, onToggle: row.check.toggle }, description: row.description, endCount: row.endCount,
     holder: holder && <>{t("panel.heldBy")}: {holder.kind === "run" ? holder.label ?? t("core.run") : holder.label ?? t("output.shellSummary")}</>,
     error: row.feedback?.kind === "error" ? row.feedback.message : undefined,
@@ -364,12 +364,15 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
       ? <Button {...headingControl!} label={headingAction.name} variant="ghost" buttonRef={headingAction.buttonRef} onClick={event => headingAction.run(event.currentTarget)}>{headingAction.label}</Button>
       : <Button label={headingAction.name} variant="ghost" href={headingAction.href}>{headingAction.label}</Button>
     : headingAction?.kind === "menu" ? <span data-row-menu-owner=""><RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></span> : undefined;
+  const view = spec.view;
+  const layout = view?.kind === "analytics-table" || view?.kind === "data-table" ? tableLayout(view.flat, view.compact)
+    : view?.kind === "compaction-table" ? tableLayout() : undefined;
   if (page?.active && !full) return null;
   return <section ref={section} class="sect" lang={modelLanguage} aria-label={spec.title} data-setting-id={spec.settingId} data-section="" data-section-state={state}>
     {full && <Button variant="ghost" buttonRef={back} data-section-slot="back" onClick={() => { restore.current = true; page?.open(); }}>{t("panel.listBack")}</Button>}
     {!labelOnly && <div class="section-heading" data-section-slot="heading" data-inspector-heading="true"><div class="section-title"><Heading headingRef={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
       <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count} locale={language} /></Heading></div><span class="section-action-lane" data-section-slot="action-lane">{action}</span></div>}
-    <div data-section-body="" data-disclosure-only={list ? !list.some(reservesTitleValue) || undefined : undefined} data-reserved-control={list?.some(row => row.control) || undefined}>
+    <div data-section-body="" data-table-layout={layout} data-disclosure-only={list ? !list.some(reservesTitleValue) || undefined : undefined} data-reserved-control={list?.some(row => row.control) || undefined}>
       {status && (failed ? <Notice key="section-failure" tone="bad" actions={retry}><span data-section-slot="status">{spec.failureSubject ? t(state === "stale" ? "section.namedStale" : "section.namedFailure", { subject: spec.failureSubject }) : status}</span></Notice> : statusLine)}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
       {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock, connectionStatus)} sectionFamily="list" />)}

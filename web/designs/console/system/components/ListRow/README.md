@@ -122,3 +122,5 @@ The shared size value keeps a bound with its number and unit. In Breakdown, the 
 The Storage title uses the label role. Its computed line height also centers the size, disclosure and swatch; generic secondary statuses keep their own line height.
 
 A card choice with a trailing value keeps a separate mark lane, even when unchosen. Section renders a typed date before that lane at the same precision as property dates. A blocked choice still shows its reason first (#636).
+
+Card choices cap the trailing fact track at half the row so a long date or reason cannot consume the title. The check retains its own track with or without a fact; sheets keep their own choices layout.

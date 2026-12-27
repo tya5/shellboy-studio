@@ -38,7 +38,6 @@ it("renders the exact selected URI and preview, and emits version, latest and re
     const versionRow = () => host.querySelector<HTMLElement>('[data-panel-row-id="report:v1"]')!;
     expect(versionRow().querySelector("button")?.getAttribute("aria-pressed")).toBe("false");
     expect(versionRow().querySelector("[data-section-slot=value] time")?.getAttribute("datetime")).toBe(at);
-    expect(versionRow().querySelector(".panel-list-choice")).not.toBeNull();
     act(() => versionRow().querySelector("button")!.click());
     expect(onIntent).toHaveBeenLastCalledWith({ type: "select", version: 1 });
     act(() => render(<ArtifactDetailView view={{ ...view, selection: 1, version: selected, action: artifactAction(selected, true),

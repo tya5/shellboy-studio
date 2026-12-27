@@ -43,9 +43,12 @@ describe('Analytics selected-bucket screen path', () => {
       const discloseRanks = async () => {
         const table = host.querySelector('select')!.closest('[role=region]')!.querySelector('tbody')!;
         expect(table.querySelectorAll("tr")).toHaveLength(25);
-        const more = [...host.querySelectorAll('button')].find(button => button.textContent === 'Show more usage rows');
+        const more = [...host.querySelectorAll('button')].find(button => button.textContent === 'Show 1 more');
+        const reads = t.calls('usage.get').length;
+        expect(more).toBeDefined();
         await act(async () => { more!.click(); });
         expect(table.querySelectorAll("tr")).toHaveLength(26);
+        expect(t.calls('usage.get')).toHaveLength(reads);
       };
       await discloseRanks();
       const lastLink = [...host.querySelectorAll<HTMLAnchorElement>('tbody a')].at(-1)!;
