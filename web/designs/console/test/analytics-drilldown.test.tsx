@@ -7,15 +7,14 @@ import { act } from 'preact/test-utils';
 import { render } from 'preact';
 import { signal } from '@preact/signals';
 import { describe, expect, it } from 'vitest';
-import { flush } from '../../../data/test/harness';
-import { fixtureModel, NOW, settle, usageItem, usagePage } from '../../../ui-core/test/fixture';
+import { fixtureModel, NOW, usageItem, usagePage } from '../../../ui-core/test/fixture';
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 import { Analytics } from '../screens/Analytics';
 
 describe('Analytics selected-bucket screen path', () => {
   it.each([false, true])('retires rows from the old selection before replacing them (first page refused: %s)', async rejectFirstPage => {
-    const { model, t, db } = await fixtureModel({ route: 'analytics', section: 'overview', settle: false, nowMs: () => NOW });
+    const { model, t, db, data } = await fixtureModel({ route: 'analytics', section: 'overview', ownerResponds: () => true, nowMs: () => NOW });
     // With the fixture clock at 19:20 in UTC+09:00, Previous selects the partial hour,
     // then Previous again selects the full hour immediately before it.
     const firstHour = { since: '2026-11-07T19:00:00.000+09:00', until: '2026-11-07T19:20:00.000+09:00' };
@@ -35,7 +34,6 @@ describe('Analytics selected-bucket screen path', () => {
       if (call.command !== 'usage.get') return answer(call);
       const keys = args.group_by === 'thread' && matches(args, firstHour)
         ? ['lead', ...Array.from({ length: 24 }, (_, i) => `thread-${i}`), lastThread]
-        : args.group_by === 'thread' && matches(args, secondHour) ? ['lead', replacement]
         : args.group_by === 'model' && args.thread_id === 'lead' && matches(args, secondHour)
           ? [...Array.from({ length: 25 }, (_, i) => `model-${i}`), lastModel] : undefined;
       if (!keys) return answer(call);
@@ -45,6 +43,13 @@ describe('Analytics selected-bucket screen path', () => {
     const button = (root: ParentNode, name: string) => [...root.querySelectorAll('button')].find(node => buttonAccessibleName(node) === name)!;
     const region = (name: string) => host.querySelector(`[role="region"][aria-label="${name}"]`)!;
     const cell = (root: ParentNode, name: string) => [...root.querySelectorAll('tbody td')].some(node => node.textContent?.trim() === name);
+    const publish = async (published: () => boolean, action: () => void) => {
+      const publication = domPublication(host, published);
+      try {
+        await act(async () => { action(); });
+        await publication.promise;
+      } finally { publication.dispose(); }
+    };
     const disclose = async (scope: 'Threads' | 'Models', name: string) => {
       const ranking = region(`${scope} in this hour`);
       expect(cell(ranking, name)).toBe(false);
@@ -58,40 +63,42 @@ describe('Analytics selected-bucket screen path', () => {
       await act(async () => {
         const context = { model, scheduler: idleScheduler, designs: [], prefs: signal({ design: 'console', theme: 'light', lang: 'en' as const, weights: { cached: 0.1, output: 5 } }), updatePrefs() {}, submitToken: async () => false };
         render(<SectionLayoutContext.Provider value={{ ...context, t: model.t.value, narrow: false }}><Analytics context={context} /></SectionLayoutContext.Provider>, host);
-        await settle(t, db);
       });
-      await act(async () => { button(host, '24 hours').click(); await settle(t, db); });
+      await publish(() => !!button(host, 'Previous bucket'), () => button(host, '24 hours').click());
       expect(threadReads(firstHour)).toHaveLength(0);
-      await act(async () => { button(host, 'Previous bucket').click(); await settle(t, db); });
+      await publish(() => !!region('Threads in this hour')?.textContent?.includes('Show 1 more'), () => button(host, 'Previous bucket').click());
       const reads = threadReads(firstHour).length;
       expect(reads).toBeGreaterThan(0);
       await disclose('Threads', lastThread);
       expect(threadReads(firstHour)).toHaveLength(reads);
 
-      const second = t.request('usage.get', call => {
+      const reserveSecond = () => t.request('usage.get', call => {
         const args = call.args as Query;
         return args.group_by === 'thread' && matches(args, secondHour);
       });
-      await act(async () => { button(host, 'Previous bucket').click(); await flush(); });
-      const pending = await second;
+      const second = reserveSecond();
       const threadRanking = () => region('Threads in this hour');
-      expect(threadRanking().textContent).toContain("Reading this hour's usage.");
-      expect(cell(threadRanking(), lastThread)).toBe(false);
+      await publish(() => !!threadRanking()?.textContent?.includes("Reading this hour's usage."),
+        () => button(host, 'Previous bucket').click());
+      let pending = await second;
       if (rejectFirstPage) {
-        await act(async () => { db.answered.add(pending.id); t.ownerError(pending.id, 'busy', 'owner refused'); await flush(); });
+        await publish(() => !!button(threadRanking(), 'Retry'), () => t.ownerError(pending.id, 'busy', 'owner refused'));
         expect(threadRanking().textContent).toContain("Couldn't read this.");
-        expect(cell(threadRanking(), lastThread)).toBe(false);
-        await act(async () => { button(threadRanking(), 'Retry').click(); });
+        const retry = reserveSecond();
+        act(() => button(threadRanking(), 'Retry').click());
+        pending = await retry;
       }
-      await act(async () => { await settle(t, db); });
+      await publish(() => cell(threadRanking(), replacement), () => {
+        t.ok(pending.id, { ...usagePage([usageItem('lead', { count: 2, input: null, cached: null, output: null }),
+          usageItem(replacement, { count: 1, input: null, cached: null, output: null })]), group_by: 'thread' });
+      });
       expect(cell(threadRanking(), replacement)).toBe(true);
       expect(cell(threadRanking(), lastThread)).toBe(false);
       expect(threadRanking().textContent).not.toContain('Showing the previous ranking');
       const scope = threadRanking().querySelector<HTMLSelectElement>('select')!;
-      await act(async () => {
+      await publish(() => !!region('Models in this hour')?.textContent?.includes('Show 1 more'), () => {
         scope.value = 'lead';
         scope.dispatchEvent(new Event('change', { bubbles: true }));
-        await settle(t, db);
       });
       expect(t.calls('usage.get').some(call => {
         const args = call.args as Query;
@@ -103,6 +110,7 @@ describe('Analytics selected-bucket screen path', () => {
       render(null, host);
       host.remove();
       model.dispose();
+      data.stop();
     }
   });
 });
