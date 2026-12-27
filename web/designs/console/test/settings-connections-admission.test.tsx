@@ -10,7 +10,7 @@ import { fixtureModel } from "../../../ui-core/test/fixture";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
 import { openConnection } from "./connection-navigation";
-import { buttonAccessibleName } from "./fixtures/accessible-name";
+import { accessibleDescription, buttonAccessibleName, visibleText } from "./fixtures/accessible-name";
 
 const facts = (revision: string, source = "stored", command?: string, definition = "agent-definition-a") => {
   const side = { valid: true, present: true, content_hash: revision, values: { connections: { shared: command ? { kind: "agent", handler: { command: [command] } } : { base_url: "https://example.invalid" } } } };
@@ -379,6 +379,16 @@ it("sends a secret value that did not go out only on Enter, and the row's close 
   } finally { save.mockRestore(); dispose(); }
 });
 
+function selectedCheck(tryReply = false) {
+  return (call: { args?: unknown }) => {
+    const args = call.args as { connection?: string; expected_hash?: string; try_reply?: boolean } | undefined;
+    return args?.connection === "shared" && args.expected_hash === "A" && (args.try_reply === true) === tryReply;
+  };
+}
+
+const checkStatus = (host: HTMLElement, label: string, text: string) => [...host.querySelectorAll("section")]
+  .find(section => section.getAttribute("aria-label") === label)?.querySelector('[role="status"]')?.textContent === text;
+
 const readyAgent = { stage: "handshake", disposition: "reported", launchable: true, protocol_supported: true,
   auth: "signed_in", capabilities: { resume: true, cwd_change: false }, auth_label: "Account shown only on success" };
 
@@ -389,15 +399,16 @@ it("blocks the named reply action before Check and clears ready facts on the nex
   try {
     expect(check().textContent).toContain("確認");
     expect(reply().textContent).toContain("試す");
-    expect(document.getElementById(reply().getAttribute("aria-describedby")!)?.textContent).toBe(tr("agentConnection.checkFirst"));
+    expect(accessibleDescription(reply())).toBe(tr("agentConnection.checkFirst"));
     click(reply());
-    expect(t.calls("connection.test")).toHaveLength(0);
-    const first = t.request("connection.test", () => true);
+    expect(t.calls("connection.test").filter(selectedCheck(true))).toHaveLength(0);
+    expect(checkStatus(host, tr("config.connectionCheck"), tr("config.checkIdle"))).toBe(true);
+    const first = t.request("connection.test", selectedCheck());
     click(check());
-    const ready = contains(readyAgent.auth_label);
+    const ready = domPublication(host, () => checkStatus(host, tr("config.connectionCheck"), tr("config.checkReadyValue")));
     t.ok((await first).id, readyAgent);
     await ready.promise;
-    const second = t.request("connection.test", () => true);
+    const second = t.request("connection.test", selectedCheck());
     click(check());
     expect(host.textContent).not.toContain(readyAgent.auth_label);
     const refused = contains(tr("agentConnection.unsupportedProtocol"));
@@ -406,34 +417,36 @@ it("blocks the named reply action before Check and clears ready facts on the nex
     expect(host.textContent).not.toContain(readyAgent.auth_label);
     expect(host.textContent).not.toContain(tr("agentConnection.unsupported"));
     click(reply());
-    expect(t.calls("connection.test")).toHaveLength(2);
+    expect(t.calls("connection.test").filter(selectedCheck())).toHaveLength(2);
+    expect(t.calls("connection.test").filter(selectedCheck(true))).toHaveLength(0);
   } finally { dispose(); }
 });
 
 it.each(["received", "failed", "uncertain"] as const)("renders the %s reply through the named action without repeating it", async outcome => {
-  const { t, tr, button, click, contains, dispose } = await mount("en", "agent-a");
+  const { t, tr, host, button, click, contains, dispose } = await mount("en", "agent-a");
   try {
-    const first = t.request("connection.test", () => true);
+    const first = t.request("connection.test", selectedCheck());
     click(button(tr("agentConnection.check")));
     const ready = contains(readyAgent.auth_label);
     t.ok((await first).id, readyAgent);
     await ready.promise;
-    const tried = t.request("connection.test", () => true);
+    const tried = t.request("connection.test", selectedCheck(true));
     click(button(tr("agentConnection.tryReply")));
     const call = await tried;
-    expect(call.args).toEqual({ connection: "shared", expected_hash: "A", try_reply: true });
-    const result = contains(tr(`agentConnection.reply.${outcome}`));
+    const result = outcome === "received"
+      ? domPublication(host, () => checkStatus(host, tr("agentConnection.replyTest"), tr("agentConnection.reply.received")))
+      : contains(tr(`agentConnection.reply.${outcome}`));
     t.ok(call.id, outcome === "uncertain" ? { stage: "reply", disposition: "uncertain" }
       : { stage: "reply", disposition: "reported", received_reply: outcome === "received" });
     await result.promise;
-    expect(t.calls("connection.test")).toHaveLength(2);
+    expect(t.calls("connection.test").filter(selectedCheck(true))).toHaveLength(1);
   } finally { dispose(); }
 });
 
 it.each(["auth", "url", "unreachable", "timeout", "tls", "rate_limit", "server", "other"] as const)("shows the typed HTTP %s refusal in the check card", async kind => {
   const { t, tr, host, button, click, contains, dispose } = await mount();
   try {
-    const request = t.request("connection.test", () => true);
+    const request = t.request("connection.test", selectedCheck());
     click(button(tr("agentConnection.check")));
     const call = await request;
     const words = tr(`setup.test.fail.${kind}`, { status: tr("setup.status", { n: 404 }) }).replaceAll("`", "");
@@ -441,25 +454,25 @@ it.each(["auth", "url", "unreachable", "timeout", "tls", "rate_limit", "server",
     t.ok(call.id, { ok: false, sent: true, http_status: 404, failure: { class: kind } });
     await result.promise;
     expect(host.textContent).not.toContain(tr("config.checkReadyValue"));
-    expect(t.calls("connection.test")).toHaveLength(1);
+    expect(t.calls("connection.test").filter(selectedCheck())).toHaveLength(1);
   } finally { dispose(); }
 });
 
 it.each([undefined, "agent-a"])("shows an unconfirmed check result until the person checks again (%s)", async command => {
   const { t, tr, host, button, click, contains, dispose } = await mount("en", command);
   try {
-    const request = t.request("connection.test", () => true);
+    const request = t.request("connection.test", selectedCheck());
     click(button(tr("agentConnection.check")));
     const call = await request;
     const result = contains(tr("config.sentUnconfirmed"));
     t.ok(call.id, null);
     await result.promise;
-    expect(t.calls("connection.test")).toHaveLength(1);
-    const next = t.request("connection.test", () => true);
+    expect(t.calls("connection.test").filter(selectedCheck())).toHaveLength(1);
+    const next = t.request("connection.test", selectedCheck());
     click(button(tr("agentConnection.check")));
     await next;
     expect(host.textContent).not.toContain(tr("config.sentUnconfirmed"));
-    expect(t.calls("connection.test")).toHaveLength(2);
+    expect(t.calls("connection.test").filter(selectedCheck())).toHaveLength(2);
   } finally { dispose(); }
 });
 
@@ -472,13 +485,14 @@ it.each([
 ] as const)("shows a launch failure and leaves Try blocked (%j)", async (failure, key, params) => {
   const { t, tr, button, click, contains, dispose } = await mount("en", "agent-a");
   try {
-    const request = t.request("connection.test", () => true);
+    const request = t.request("connection.test", selectedCheck());
     click(button(tr("agentConnection.check")));
     const result = contains(tr("agentConnection.cannotStart", { explanation: tr(key, params) }));
     t.ok((await request).id, { stage: "handshake", disposition: "unavailable", launchable: false, launch_failure: failure });
     await result.promise;
     click(button(tr("agentConnection.tryReply")));
-    expect(t.calls("connection.test")).toHaveLength(1);
+    expect(t.calls("connection.test").filter(selectedCheck())).toHaveLength(1);
+    expect(t.calls("connection.test").filter(selectedCheck(true))).toHaveLength(0);
   } finally { dispose(); }
 });
 
@@ -492,10 +506,35 @@ it("gives the HTTP format choices one shared unreadable-setting explanation", as
     const ready = domPublication(host, () => actions().every(b => b?.getAttribute("aria-disabled") === "true"));
     t.ok(update.id, unavailable);
     await ready.promise;
-    const ids = actions().map(b => b.getAttribute("aria-describedby"));
-    expect(new Set(ids).size).toBe(1);
-    expect(document.getElementById(ids[0]!)?.textContent).toBe(reason);
-    for (const action of actions()) click(action);
+    const format = actions()[0]!.closest("dl")!;
+    expect(visibleText(format).split(reason)).toHaveLength(2);
+    for (const action of actions()) {
+      expect(accessibleDescription(action)).toBe(reason);
+      click(action);
+    }
     expect(t.calls("config.set")).toHaveLength(0);
+  } finally { dispose(); }
+});
+
+it("reports an unsent Try without claiming it failed or used quota", async () => {
+  const { t, tr, host, button, click, contains, dispose } = await mount("en", "agent-a");
+  try {
+    const check = t.request("connection.test", selectedCheck());
+    click(button(tr("agentConnection.check")));
+    const ready = contains(readyAgent.auth_label);
+    t.ok((await check).id, readyAgent);
+    await ready.promise;
+    const send = t.send.bind(t);
+    const match = selectedCheck(true);
+    const attempts = vi.spyOn(t, "send").mockImplementation(frame => frame.t === "call" && frame.command === "connection.test" && match(frame) ? false : send(frame));
+    try {
+      const notSent = contains(tr("config.notSent"));
+      click(button(tr("agentConnection.tryReply")));
+      await notSent.promise;
+      expect(host.textContent).not.toContain(tr("agentConnection.reply.failed"));
+      expect(host.textContent).not.toContain(tr("agentConnection.reply.uncertain"));
+      expect(t.calls("connection.test").filter(match)).toHaveLength(0);
+      expect(attempts.mock.calls.filter(([frame]) => frame.t === "call" && frame.command === "connection.test" && match(frame))).toHaveLength(1);
+    } finally { attempts.mockRestore(); }
   } finally { dispose(); }
 });

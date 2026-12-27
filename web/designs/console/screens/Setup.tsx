@@ -8,7 +8,7 @@ import { Field } from "../system/components/Field";
 import { Section as TypedSection } from "../system/section/Section";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
-import { Rich } from "./Rich";
+import { Rich } from "../system/InlineText";
 import { SetupEmbedding } from "./SetupEmbedding";
 import { External, FIRST_SETUP_GUIDE, RestartAfterSetup, TestResult, Unavailable } from "./SetupParts";
 import { SettingsShare } from "./SettingsShare";

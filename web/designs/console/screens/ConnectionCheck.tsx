@@ -12,14 +12,18 @@ type Outcome = Extract<PropertyValue, { kind: "connection-check" }>["outcome"];
 function projectCheck(t: Translate, kind: CheckKind, receipt: ConnectionReceipt | undefined, command: unknown): { outcome: Outcome; feedback?: PropertyRowSpec["feedback"] } {
   const fail = (message: NonNullable<PropertyRowSpec["feedback"]>["message"]) => ({ outcome: "failed" as const, feedback: { kind: "error" as const, message } });
   if (!receipt) return { outcome: "idle" };
-  if (receipt.state === "queued" || receipt.state === "sent") return { outcome: "running" };
-  if (receipt.state === "expired") return fail(t("config.targetExpired"));
+  switch (receipt.state) {
+    case "queued": case "sent": return { outcome: "running" };
+    case "expired": return fail(t("config.targetExpired"));
+    case "notSent": return fail(t("config.notSent"));
+    case "unconfirmed": return fail(t(kind === "reply" ? "agentConnection.reply.uncertain" : "config.sentUnconfirmed"));
+    case "rejected": return fail(t(kind === "reply" ? "agentConnection.reply.failed" : kind === "agent" ? "agentConnection.checkUnavailable" : "config.action.testUnavailable"));
+    case "confirmed": break;
+  }
   if (kind === "reply") {
     if (receipt.agentReply === "received") return { outcome: "received" };
-    return fail(t(receipt.agentReply === "uncertain" || receipt.state === "unconfirmed" ? "agentConnection.reply.uncertain" : "agentConnection.reply.failed"));
+    return fail(t(receipt.agentReply === "uncertain" ? "agentConnection.reply.uncertain" : "agentConnection.reply.failed"));
   }
-  if (receipt.state === "unconfirmed") return fail(t("config.sentUnconfirmed"));
-  if (receipt.state === "notSent") return fail(t("config.notSent"));
   if (kind === "agent") {
     const facts = receipt.agentCheck;
     if (!facts) return fail(t("agentConnection.checkUnavailable"));

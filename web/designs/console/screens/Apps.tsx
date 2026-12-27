@@ -3,7 +3,7 @@ import { AppTabToolbar } from "./AppTabToolbar";
 import { useAppFrameRelay } from "./app-frame-relay";
 import { AppLaunch } from "./AppLaunch";
 import { CorePathPicker, type PathPickerModel } from "./CorePathPicker";
-import { Rich } from "./Rich";
+import { Rich } from "../system/InlineText";
 import { useThreadRows } from "./thread-rows";
 import { appTabKey } from "../../../ui-core/src/apps";
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";

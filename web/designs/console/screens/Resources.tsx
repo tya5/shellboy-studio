@@ -12,7 +12,7 @@ import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { Section } from "../system/section/Section";
 import type { ListRowSpec, PropertyValue } from "../system/section/spec";
-import { Rich } from "./Rich";
+import { Rich } from "../system/InlineText";
 import { StorageConsult, StorageIndexReview, StorageCollectionReviewView, StorageScratchReview, storageRowStatus, useStorageCollection, useStorageIndex, type StorageOpening } from "./StorageActions";
 import { StudioStorage } from "./StudioStorage";
 import { useClockText } from "./clock-display";

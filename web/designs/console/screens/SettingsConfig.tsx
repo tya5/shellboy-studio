@@ -17,7 +17,7 @@ import { Disclosure } from "../system/components/Disclosure";
 import { visibleFocusTarget } from "../system/focus";
 import { ownerLacks } from "../../../ui-core/src/owner-connection";
 import { SheetParts, WorkSheet } from "../system/components/WorkSheet";
-import { Rich } from "./Rich";
+import { Rich } from "../system/InlineText";
 import { ACTION_PENDING, type Control, HELD, READY, running } from "../system/connection-status";
 
 type T = AppModel["t"]["value"];

@@ -40,8 +40,8 @@ export function formatProperty(value: PropertyValue | ReportedModel, t: Translat
       return <span data-tone={value.atLimit ? "bad" : undefined}>{value.entries === undefined ? t("res.cacheText", { used, limit }) : <CountPhrase locale={language} pattern={t("res.cacheEntries", { used, limit })} facts={{ entries: countFact(value.entries) }} />}</span>;
     }
     case "unreported-resource": return value.reason ? <>{t("common.notReported")} <span class="section-value-note">{value.reason}</span></> : t("common.notReported");
-    case "connection-check": return t(value.outcome === "idle" ? "config.checkIdle" : value.outcome === "running" ? value.reply ? "agentConnection.reply.runningValue" : "config.checkRunningValue"
-      : value.outcome === "failed" ? "config.checkFailedValue" : value.outcome === "received" ? "agentConnection.reply.received" : "config.checkReadyValue");
+    case "connection-check": return <span role="status">{t(value.outcome === "idle" ? "config.checkIdle" : value.outcome === "running" ? value.reply ? "agentConnection.reply.runningValue" : "config.checkRunningValue"
+      : value.outcome === "failed" ? "config.checkFailedValue" : value.outcome === "received" ? "agentConnection.reply.received" : "config.checkReadyValue")}</span>;
     case "config-transition": return <code>{showConfigValue(value.before) ?? t("share.unset")} {"\u2192"} {showConfigValue(value.after) ?? t("share.unset")}</code>;
     case "count-fact": return <CountPhrase locale={language} pattern="{n}" facts={{ n: value.fact }} />;
     case "exact": return formatNumber(value.n, language);
