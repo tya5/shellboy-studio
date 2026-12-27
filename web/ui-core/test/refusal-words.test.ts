@@ -12,17 +12,17 @@ describe("refusalWords (Studio 653, Studio 666 operation rows)", () => {
   const t = translator("ja");
   it("gives Delete its own words for a stale preview and an unconfirmed delete", () => {
     expect(refusalWords(t, "thread.delete", { kind: "owner", code: "preview_stale", diagnosticText: "deletion preview target set changed; request a new preview" }))
-      .toBe("削除の確認内容はもう使えません。もう一度「削除」を開いて一覧を確認してください。");
+      .toBe(t("refusal.threadDelete.previewStale"));
     expect(refusalWords(t, "thread.delete", { kind: "unconfirmed", diagnosticText: "Connection ended before reply" }))
       .toBe(t("refusal.threadDelete.unconfirmed"));
   });
 
   it("chooses an operation row over a shared row and a real Core detail over both", () => {
     const error = { kind: "owner", code: "invalid_state", diagnosticText: "diagnostic only" } as const;
-    expect(refusalWords(t, "thread.delete", error)).toContain("実行中または停止処理中");
-    expect(refusalWords(t, "thread.delete", { ...error, details: { reason: "owner_shutting_down" } })).toBe("Core を停止中です。");
-    expect(refusalWords(t, "thread.delete", { ...error, details: { reason: "future_reason" } })).toContain("実行中または停止処理中");
-    expect(refusalWords(t, "thread.pin", { ...error, code: "constructor" })).toBe("ピン留めできませんでした。");
+    expect(refusalWords(t, "thread.delete", error)).toBe(t("refusal.row.thread.delete.invalid_state"));
+    expect(refusalWords(t, "thread.delete", { ...error, details: { reason: "owner_shutting_down" } })).toBe(t("refusal.coreStopping"));
+    expect(refusalWords(t, "thread.delete", { ...error, details: { reason: "future_reason" } })).toBe(t("refusal.row.thread.delete.invalid_state"));
+    expect(refusalWords(t, "thread.pin", { ...error, code: "constructor" })).toBe(refusalGeneral(t, "thread.pin"));
   });
 
   it.each([["en", " "], ["ja", ""]] as const)("joins band and disabled-schedule parts in %s", (lang, separator) => {

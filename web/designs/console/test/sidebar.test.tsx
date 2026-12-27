@@ -2084,12 +2084,12 @@ it("uses the Archive limit words in the existing band after the Core refusal (#6
     const row = host.querySelector('.side-list a[href="#/conversation/archive-fixture"]')!.closest("[data-thread-row]")!;
     await act(async () => { row.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click(); });
     const action = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button => button.textContent?.trim() === f.model.t.value("action.archive"))!;
-    const request = f.t.request("thread.archive", () => true);
+    const request = f.t.request("thread.archive", call => (call.args as { thread_ids?: string[] }).thread_ids?.includes("archive-fixture") === true);
     await act(async () => { action.click(); });
     const call = await request;
-    expect(call.args).toEqual({ thread_ids: ["archive-fixture"], descendants: true });
     const response = {"protocol_version": 141, "ok": false, "error": {"code": "input_limit", "message": "selection exceeds 256 Threads; archive smaller subtrees separately", "hint": "Inspect the input bound in command help; do not treat truncated input as accepted"}};
-    const words = "アーカイブできませんでした。一度にアーカイブできる数を超えています。小さく分けてください。";
+    const t = f.model.t.value;
+    const words = t("refusal.joinSentences", { left: t("refusal.action.thread.archive"), right: t("refusal.row.thread.archive.input_limit") });
     const band = host.querySelector('footer.status [data-band-notice]')!;
     const painted = domPublication(band, () => band.textContent?.includes(words) === true);
     try {

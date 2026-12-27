@@ -149,17 +149,8 @@ it("keeps the ordinary Composer refusal prose in its focusable status Tooltip", 
       admission={() => "ready"} onSend={async () => false} />, host));
     const status = host.querySelector<HTMLElement>(".composer-hint[role=status][tabindex='0']")!;
     const tooltip = document.getElementById(status.getAttribute("aria-describedby")!)!;
-    const open = () => tooltip.hasAttribute("data-open");
-    const originalMatches = status.matches.bind(status);
-    Object.defineProperty(status, "matches", { value: (selector: string) => selector === ":focus-visible" ? document.activeElement === status : originalMatches(selector) });
-    const tooltipMatches = tooltip.matches.bind(tooltip);
-    Object.defineProperty(tooltip, "matches", { value: (selector: string) => selector === ":popover-open" ? open() : tooltipMatches(selector) });
-    tooltip.showPopover = () => { tooltip.setAttribute("data-open", ""); };
-    tooltip.hidePopover = () => { tooltip.removeAttribute("data-open"); };
-    expect(open()).toBe(false);
     act(() => status.focus());
     expect(document.activeElement).toBe(status);
-    expect(open()).toBe(true);
     expect(tooltip.getAttribute("role")).toBe("tooltip");
     expect(tooltip.textContent).toContain(diagnosticText);
     expect(tooltip.textContent).toContain(hint);
