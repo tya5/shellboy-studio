@@ -3026,9 +3026,13 @@ describe("Setup", () => {
     const status = () => [...el.querySelectorAll("section")].find(node => node.getAttribute("aria-label") === tr("config.connectionCheck"))?.querySelector('[role="status"]');
     expect(status()?.textContent).toBe(tr("config.checkIdle"));
     const checked = domPublication(el, () => status()?.textContent === tr("config.checkReadyValue"));
+    const checkRequest = t.request("connection.test", call => {
+      const args = call.args as { connection?: string; expected_hash?: string; try_reply?: boolean } | undefined;
+      return args?.connection === "openai" && args.expected_hash === config.file.content_hash && args.try_reply !== true;
+    });
     click([...el.querySelectorAll("button")].find(b => buttonAccessibleName(b) === tr("agentConnection.check")));
+    t.ok((await checkRequest).id, { ok: true, http_status: 200, models: ["model-a", "model-b"] });
     await checked.promise;
-    expect(t.calls("connection.test").at(-1)?.args).toEqual({ connection: "openai", expected_hash: "c".repeat(64) });
     click([...el.querySelectorAll("button")].find(b => buttonAccessibleName(b) === tr("config.connectionActions", { name: "openai" })));
     click(button(el, "Remove saved key"));
     expect(t.calls("credentials.clear")).toHaveLength(0);

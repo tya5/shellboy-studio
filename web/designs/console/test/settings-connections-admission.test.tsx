@@ -386,8 +386,16 @@ function selectedCheck(tryReply = false) {
   };
 }
 
-const checkStatus = (host: HTMLElement, label: string, text: string) => [...host.querySelectorAll("section")]
-  .find(section => section.getAttribute("aria-label") === label)?.querySelector('[role="status"]')?.textContent === text;
+const namedSurface = (host: HTMLElement, label: string) => [...host.querySelectorAll<HTMLElement>("[aria-label]")]
+  .find(node => node.getAttribute("aria-label") === label);
+const checkStatus = (host: HTMLElement, label: string, text: string) =>
+  namedSurface(host, label)?.querySelector('[role="status"]')?.textContent === text;
+
+function namedFact(surface: HTMLElement, label: string) {
+  const term = [...surface.querySelectorAll('dt, [role="term"]')].find(node => node.textContent === label);
+  const value = term?.nextElementSibling;
+  return value?.matches('dd, [role="definition"]') ? visibleText(value).trim() : undefined;
+}
 
 const readyAgent = { stage: "handshake", disposition: "reported", launchable: true, protocol_supported: true,
   auth: "signed_in", capabilities: { resume: true, cwd_change: false }, auth_label: "Account shown only on success" };
@@ -408,14 +416,22 @@ it("blocks the named reply action before Check and clears ready facts on the nex
     const ready = domPublication(host, () => checkStatus(host, tr("config.connectionCheck"), tr("config.checkReadyValue")));
     t.ok((await first).id, readyAgent);
     await ready.promise;
+    const card = () => namedSurface(host, tr("config.connectionCheck"))!;
+    const facts = [
+      [tr("agentConnection.login"), tr("agentConnection.login.signedIn")],
+      [tr("agentConnection.resumeLabel"), tr("agentConnection.supported")],
+      [tr("agentConnection.cwdLabel"), tr("agentConnection.unsupported")],
+    ] as const;
+    expect(visibleText(card())).toContain(readyAgent.auth_label);
+    for (const [label, value] of facts) expect(namedFact(card(), label)).toBe(value);
     const second = t.request("connection.test", selectedCheck());
     click(check());
     expect(host.textContent).not.toContain(readyAgent.auth_label);
     const refused = contains(tr("agentConnection.unsupportedProtocol"));
     t.ok((await second).id, { ...readyAgent, protocol_supported: false });
     await refused.promise;
-    expect(host.textContent).not.toContain(readyAgent.auth_label);
-    expect(host.textContent).not.toContain(tr("agentConnection.unsupported"));
+    expect(visibleText(card())).not.toContain(readyAgent.auth_label);
+    for (const [label] of facts) expect(namedFact(card(), label)).toBe(tr("config.checkIdle"));
     click(reply());
     expect(t.calls("connection.test").filter(selectedCheck())).toHaveLength(2);
     expect(t.calls("connection.test").filter(selectedCheck(true))).toHaveLength(0);
@@ -506,8 +522,8 @@ it("gives the HTTP format choices one shared unreadable-setting explanation", as
     const ready = domPublication(host, () => actions().every(b => b?.getAttribute("aria-disabled") === "true"));
     t.ok(update.id, unavailable);
     await ready.promise;
-    const format = actions()[0]!.closest("dl")!;
-    expect(visibleText(format).split(reason)).toHaveLength(2);
+    const properties = namedSurface(host, tr("set.section.connections"))!;
+    expect(properties.innerText.split(reason)).toHaveLength(2);
     for (const action of actions()) {
       expect(accessibleDescription(action)).toBe(reason);
       click(action);
