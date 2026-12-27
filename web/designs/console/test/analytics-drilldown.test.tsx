@@ -46,13 +46,20 @@ describe('Analytics selected-bucket screen path', () => {
         const table = region.querySelector('tbody')!;
         expect(table.querySelectorAll("tr")).toHaveLength(25);
         const more = [...region.querySelectorAll('button')].find(button => buttonAccessibleName(button) === 'Show 1 more');
-        const threadReads = () => t.calls('usage.get').filter(call => (call.args as { group_by?: string }).group_by === 'thread');
+        const bounds = model.insights.bucketDrilldown.peek()!.displayed!.bounds;
+        const threadReads = () => t.calls('usage.get').filter(call => {
+          const { group_by, since, until } = call.args as { group_by?: string; since?: string; until?: string };
+          return group_by === 'thread' && since === bounds.since && until === bounds.until;
+        });
         const reads = threadReads().length;
         expect(more).toBeDefined();
         await act(async () => { more!.click(); });
         expect(table.querySelectorAll("tr")).toHaveLength(26);
         expect(table.querySelector('tr:last-child')?.textContent).toContain(scope === 'Threads' ? 'thread-24' : 'model-25');
-        if (scope === 'Threads') expect(threadReads()).toHaveLength(reads);
+        if (scope === 'Threads') {
+          expect(reads).toBeGreaterThan(0);
+          expect(threadReads()).toHaveLength(reads);
+        }
       };
       await discloseRanks("Threads");
       const lastLink = [...host.querySelectorAll<HTMLAnchorElement>('tbody a')].at(-1)!;
