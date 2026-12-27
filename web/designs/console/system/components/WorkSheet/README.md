@@ -120,3 +120,5 @@ paragraphs. Every sheet's width follows the viewport the same way (`space-12` on
 heading, body, outcome and footer stand `space-12` apart.
 
 A sole stop-in-progress action uses `confirmation.variant: "ghost"` to share footer focus retirement without taking a filled primary look. A refused outcome can show the caller’s existing owner diagnostic after the refusal sentence, within the same Notice.
+
+The sheet's choices provide the sheet ListRow layout; the row selects that class instead of its card-choice layout.

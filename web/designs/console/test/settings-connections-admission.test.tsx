@@ -93,7 +93,7 @@ it("retires the original Command, explicitly reopens the replacement, and shows 
     });
     t.ok(held.id, facts("B", "none", "agent-b"));
     await changed.promise;
-    expect(button(tr("agentConnection.reopenCommand"))?.closest(".notice")?.textContent).toContain(tr("agentConnection.commandChanged"));
+    expect(button(tr("agentConnection.reopenCommand"))?.closest('[role="status"]')?.textContent).toContain(tr("agentConnection.commandChanged"));
     expect(command()).toBeUndefined();
     expect(t.calls("config.set")).toHaveLength(0);
     const reopened = domPublication(host, () => command()?.value === "agent-b");

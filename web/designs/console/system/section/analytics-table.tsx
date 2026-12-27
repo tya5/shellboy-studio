@@ -20,7 +20,7 @@ export type AnalyticsCell = PropertyValue
   | { readonly kind: "rank-bar"; readonly name?: string; readonly parts: readonly number[]; readonly max: number }
   | { readonly kind: "table-action"; readonly label: string; readonly accessibleLabel: string; readonly buttonRef?: Ref<HTMLButtonElement>; readonly run: () => void; readonly excluded?: number };
 export function AnalyticsTable({ view, title, t, language }: { view: TableShape<AnalyticsCell>; title: string; t: Translate; language: string }) {
-  return <DataTable caption={view.caption ?? title} flat={view.flat} compact={view.compact} centerRows={view.centerRows}
+  return <DataTable caption={view.caption ?? title} centerRows={view.centerRows}
     columns={view.columns.map(column => typeof column === "string" ? { label: column } : column)}
     rows={view.rows.map(row => ({ key: row.id, cells: row.cells.map(value => {
       switch (value.kind) {

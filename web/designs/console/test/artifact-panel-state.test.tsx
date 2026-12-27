@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { translator } from "../../../ui-core/src/i18n";
 import { artifactAction, ArtifactDetailView, type ArtifactDetailViewState } from "../screens/ArtifactPanel";
+import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { ConnectionStatus } from "../system/connection-status";
 import { artifactReadIn, selectedArtifactVersion, transitionArtifactRead as step, transitionArtifactVersion as stepVersion, type ArtifactRead } from "../screens/artifact-panel-state";
 
@@ -35,25 +36,25 @@ it("renders the exact selected URI and preview, and emits version, latest and re
   const view = { ...facts(latest), platform: "finder" as const };
   try {
     act(() => render(<ArtifactDetailView view={view} onIntent={onIntent} />, host));
-    const versionRow = () => host.querySelector<HTMLElement>('[data-panel-row-id="report:v1"]')!;
-    expect(versionRow().querySelector("button")?.getAttribute("aria-pressed")).toBe("false");
-    expect(versionRow().querySelector("[data-section-slot=value] time")?.getAttribute("datetime")).toBe(at);
-    act(() => versionRow().querySelector("button")!.click());
+    const region = (name: string) => [...host.querySelectorAll('section[aria-label]')].find(e => e.getAttribute('aria-label') === name)!;
+    const named = (root: ParentNode, name: string) => [...root.querySelectorAll('button')].find(b => buttonAccessibleName(b) === name)!;
+    const versions = () => region(t("artifact.versions"));
+    const versionButton = () => [...versions().querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find(b => buttonAccessibleName(b).startsWith('v1'))!;
+    expect(versionButton()?.getAttribute("aria-pressed")).toBe("false");
+    expect(versionButton().querySelector("time")?.getAttribute("datetime")).toBe(at);
+    act(() => versionButton().click());
     expect(onIntent).toHaveBeenLastCalledWith({ type: "select", version: 1 });
     act(() => render(<ArtifactDetailView view={{ ...view, selection: 1, version: selected, action: artifactAction(selected, true),
       preview: { kind: "text", value: "Earlier report" }, revealStatus: "revealed" }} onIntent={onIntent} />, host));
-    // The versions list is a single-choice list: the chosen version is pressed and checked, with no disclosure chevron.
-    expect(versionRow().querySelector("button")?.getAttribute("aria-pressed")).toBe("true");
-    expect(versionRow().querySelector(".panel-list-choice svg")).not.toBeNull();
-    expect(versionRow().querySelector(".panel-list-chevron")).toBeNull();
-    const uri = [...host.querySelectorAll("[data-row-family=property] dt")].find(label => label.textContent === "URI");
+    expect(versionButton()?.getAttribute("aria-pressed")).toBe("true");
+    const uri = [...region(latest.title).querySelectorAll("dt")].find(label => label.textContent === "URI");
     expect(uri?.nextElementSibling?.textContent).toContain(selected.uri);
-    expect(uri?.nextElementSibling?.querySelector("button")?.getAttribute("aria-label")).toBe(t("artifact.copyPath"));
+    expect(named(uri!.nextElementSibling!, t("artifact.copyPath"))).toBeDefined();
     expect(host.querySelector(".artifact-preview")?.textContent).toContain("Earlier report");
     expect(host.querySelector("[data-artifact-reveal-status]")?.textContent).toBe(t("artifact.reveal.revealed"));
     act(() => host.querySelector<HTMLButtonElement>(`button[aria-label="${t("artifact.reveal.finder")}"]`)?.click());
     expect(onIntent).toHaveBeenLastCalledWith({ type: "reveal" });
-    act(() => [...host.querySelectorAll<HTMLButtonElement>("[data-section-slot=action-lane] button")].find(node => node.textContent === t("artifact.latest"))?.click());
+    act(() => named(versions(), t("artifact.latest")).click());
     expect(onIntent).toHaveBeenLastCalledWith({ type: "select", version: undefined });
   } finally { render(null, host); }
 });

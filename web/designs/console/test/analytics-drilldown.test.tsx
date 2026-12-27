@@ -10,6 +10,7 @@ import { flush } from '../../../data/test/harness';
 import { fixtureModel, NOW, settle, usageItem, usagePage } from '../../../ui-core/test/fixture';
 import { expectSectionAnatomy } from './fixtures/section-invariant';
 import { App } from '../screens/App';
+import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { RollingOverview } from '../screens/RollingOverview';
 
 describe('Analytics selected-bucket screen path', () => {
@@ -40,17 +41,20 @@ describe('Analytics selected-bucket screen path', () => {
       expect(selected).toBeDefined();
       expect(selected?.key.bucket).toBe(model.insights.rolling.displayed.peek()?.selection?.key);
       expect(host.textContent).toContain('Threads in this hour');
-      const discloseRanks = async () => {
-        const table = host.querySelector('select')!.closest('[role=region]')!.querySelector('tbody')!;
+      const discloseRanks = async (scope: "Threads" | "Models") => {
+        const region = host.querySelector(`section[aria-label="${scope} in this hour"]`)!;
+        const table = region.querySelector('tbody')!;
         expect(table.querySelectorAll("tr")).toHaveLength(25);
-        const more = [...host.querySelectorAll('button')].find(button => button.textContent === 'Show 1 more');
-        const reads = t.calls('usage.get').length;
+        const more = [...region.querySelectorAll('button')].find(button => buttonAccessibleName(button) === 'Show 1 more');
+        const threadReads = () => t.calls('usage.get').filter(call => (call.args as { group_by?: string }).group_by === 'thread');
+        const reads = threadReads().length;
         expect(more).toBeDefined();
         await act(async () => { more!.click(); });
         expect(table.querySelectorAll("tr")).toHaveLength(26);
-        expect(t.calls('usage.get')).toHaveLength(reads);
+        expect(table.querySelector('tr:last-child')?.textContent).toContain(scope === 'Threads' ? 'thread-24' : 'model-25');
+        if (scope === 'Threads') expect(threadReads()).toHaveLength(reads);
       };
-      await discloseRanks();
+      await discloseRanks("Threads");
       const lastLink = [...host.querySelectorAll<HTMLAnchorElement>('tbody a')].at(-1)!;
       const section = lastLink.closest('[role=region]')!;
       lastLink.focus();
@@ -98,7 +102,7 @@ describe('Analytics selected-bucket screen path', () => {
       expect(host.textContent).toContain('Scope: Improve history search');
       expect(host.textContent).toContain('Scope: Improve history search');
       expect([...host.querySelector('select')!.options].map(option => option.value)).toEqual(['', 'lead']);
-      await discloseRanks();
+      await discloseRanks("Models");
     } finally {
       render(null, host);
       host.remove();

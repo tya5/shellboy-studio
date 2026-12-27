@@ -20,3 +20,5 @@ Picker may provide sortable column headers and named tracks shared by headers an
 Pass `contained` when a bounded parent (such as the Picker table viewport) already owns scrolling. The table wrapper then does not create a second scrollport; the containing layout may keep the native header sticky.
 
 `tableLayout` declares the shared cell inset for flat, compact, and stacked tables. A Section that hosts a table uses the same layout token for its continuation; it does not inspect the table chrome.
+
+For an embedded Section table, the adapter resolves the mode once and passes it to the table through `EmbeddedTableLayout`. Standalone tables resolve their own mode; only the Section host shares its inset with the continuation.

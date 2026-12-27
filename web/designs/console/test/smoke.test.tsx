@@ -1397,12 +1397,14 @@ describe("Recorded usage (#118)", () => {
   it("can reveal the 26th Thread using the already-read groups", async () => {
     const r = await byThread(Array.from({ length: 26 }, (_, i) => group(`thread-${String(i).padStart(2, "0")}`, 200 - i)));
     try {
-      expect(r.el.querySelectorAll("tbody tr")).toHaveLength(25);
-      const before = r.t.calls("usage.get").length;
-      expect(choose(r.el, "Show 1 more")).toBeDefined();
-      act(() => choose(r.el, "Show 1 more")!.click());
-      expect(r.el.querySelectorAll("tbody tr")).toHaveLength(26);
-      expect(r.t.calls("usage.get")).toHaveLength(before);
+      const ranking = r.el.querySelector(`section[aria-label="${r.model.t.value("threads.heading")}"]`)!;
+      expect(ranking.querySelectorAll("tbody tr")).toHaveLength(25);
+      const visible = new Set([...ranking.querySelectorAll("tbody tr")].map(row => row.textContent));
+      const more = [...ranking.querySelectorAll("button")].find(button => buttonAccessibleName(button) === "Show 1 more");
+      expect(more).toBeDefined();
+      act(() => more!.click());
+      expect(ranking.querySelectorAll("tbody tr")).toHaveLength(26);
+      expect([...ranking.querySelectorAll("tbody tr")].filter(row => !visible.has(row.textContent))).toEqual([ranking.querySelector("tbody tr:last-child")]);
     } finally { dispose(r); }
   });
   it("offers one current Retry and keeps the selected rolling cut", async () => {

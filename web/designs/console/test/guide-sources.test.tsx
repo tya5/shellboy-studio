@@ -9,6 +9,7 @@ import { expect, it } from 'vitest';
 import type { DesignContext } from '../../../ui-core/src';
 import { loadPrefs } from '../../../ui-core/src/prefs';
 import { fixtureModel } from '../../../ui-core/test/fixture';
+import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { App } from '../screens/App';
 
 const config = { name: 'company', path: '/guides/company', launch_provided: true, read_only: true };
@@ -36,10 +37,10 @@ it('shares the registry read between Settings and open Places; only an owner hin
   const f = await mountRegistry({ ownerResponds: call => call.command !== 'docs.source.list' });
   const { host, context } = f;
   const t = f.model.t.value;
-  const sources = () => host.querySelector<HTMLElement>('[data-setting-id="guide.sources"]')!;
+  const sources = () => host.querySelector<HTMLElement>(`section[aria-label="${t('guide.sources')}"]`)!;
   const editor = () => host.querySelector<HTMLDialogElement>('dialog[open]:not([data-picker-sheet])')!;
   const picker = () => host.querySelector<HTMLDialogElement>('dialog[data-picker-sheet][open]')!;
-  const button = (root: HTMLElement, label: string) => [...root.querySelectorAll('button')].find(node => node.textContent?.trim() === label)!;
+  const button = (root: HTMLElement, label: string) => [...root.querySelectorAll('button')].find(node => buttonAccessibleName(node) === label)!;
   const click = (root: HTMLElement, label: string) => act(async () => { const b = button(root, label); expect(b.disabled).toBe(false); b.focus(); b.click(); });
   const changed = async () => {
     const request = f.list('i1');
@@ -59,7 +60,7 @@ it('shares the registry read between Settings and open Places; only an owner hin
     await committed;
     expect(sources().textContent).toContain(t('guide.configOwned'));
     expect(button(sources(), t('guide.removeSource'))).toBeUndefined();
-    await click(sources(), t('guide.addSource.short'));
+    await click(sources(), t('guide.addSource'));
     const beforePicker = f.listIds('i1');
     const browse = f.t.request('bridge.path_browse', call => {
       const args = call.args as { instance_id?: string; path?: string; hidden?: boolean };
@@ -217,9 +218,9 @@ it('keeps Guide registry refresh and recovery independent of Add acknowledgement
   const t = f.model.t.value;
   let observer: MutationObserver | undefined;
   onTestFinished(() => { observer?.disconnect(); f.close(); });
-  const section = () => f.host.querySelector<HTMLElement>('[data-setting-id="guide.sources"]')!;
+  const section = () => f.host.querySelector<HTMLElement>(`section[aria-label="${t('guide.sources')}"]`)!;
   const dialog = () => f.host.querySelector<HTMLDialogElement>('dialog[open]');
-  const click = (root: ParentNode, label: string) => [...root.querySelectorAll('button')].find(b => b.textContent === label)!.click();
+  const click = (root: ParentNode, label: string) => [...root.querySelectorAll('button')].find(b => buttonAccessibleName(b) === label)!.click();
   const nextList = (before: ReadonlySet<number>) => {
     const calls = f.t.calls('docs.source.list').filter(call => !before.has(call.id));
     expect(calls.map(call => call.selected_instance)).toEqual(['i1']);
@@ -251,8 +252,7 @@ it('keeps Guide registry refresh and recovery independent of Add acknowledgement
   const ready = publication(() => shows(t('panel.emptyList')));
   await f.reply(nextList(beforeMount), { items: [] });
   await ready;
-  expect(section().querySelector('[data-section-slot=action-lane] button')?.getAttribute('aria-label')).toBe(t('guide.addSource'));
-  await act(async () => click(section(), t('guide.addSource.short')));
+  await act(async () => click(section(), t('guide.addSource')));
   await act(async () => {
     const input = dialog()!.querySelector('input')!;
     input.value = team.path;
@@ -297,9 +297,9 @@ it('keeps Guide registry refresh and recovery independent of Add acknowledgement
 it('keeps a mounted Add draft when its in-flight write loses the connection', async () => {
   const f = await mountRegistry({ ownerResponds: call => !call.command.startsWith('docs.source.') });
   const t = f.model.t.value;
-  const sourceSection = () => f.host.querySelector<HTMLElement>('[data-setting-id="guide.sources"]')!;
+  const sourceSection = () => f.host.querySelector<HTMLElement>(`section[aria-label="${t('guide.sources')}"]`)!;
   const sheet = () => f.host.querySelector<HTMLDialogElement>('dialog[open]:not([data-picker-sheet])');
-  const button = (root: ParentNode, label: string) => [...root.querySelectorAll('button')].find(b => b.textContent?.trim() === label)!;
+  const button = (root: ParentNode, label: string) => [...root.querySelectorAll('button')].find(b => buttonAccessibleName(b) === label)!;
   const owner = (instance_id: string, data_dir = '/fixture') => ({ state: 'connected' as const, info: {
     protocol_version: 87, instance_id, capabilities: [], locations: { data_dir, config_path: null },
   } });
@@ -313,7 +313,7 @@ it('keeps a mounted Add draft when its in-flight write loses the connection', as
     const shown = f.observe(() => sourceSection().textContent?.includes(config.path) === true);
     await f.reply(await initial, { items: [config] });
     await shown;
-    await act(async () => button(sourceSection(), t('guide.addSource.short')).click());
+    await act(async () => button(sourceSection(), t('guide.addSource')).click());
     const draft = sheet()!;
     const path = draft.querySelector('input')!;
     const save = button(draft, t('threadSettings.save'));
@@ -359,9 +359,9 @@ it('keeps a mounted Add draft when its in-flight write loses the connection', as
 it('keeps Remove through a hint and closes it only if the confirmed row is gone', async () => {
   const f = await mountRegistry({ ownerResponds: call => call.command !== 'docs.source.list' });
   const t = f.model.t.value;
-  const section = () => f.host.querySelector('[data-setting-id="guide.sources"]')!;
+  const section = () => f.host.querySelector(`section[aria-label="${t('guide.sources')}"]`)!;
   const sheet = () => f.host.querySelector('dialog[open][role="alertdialog"]');
-  const add = () => [...section().querySelectorAll('button')].find(b => b.textContent?.trim() === t('guide.addSource.short'))!;
+  const add = () => [...section().querySelectorAll('button')].find(b => buttonAccessibleName(b) === t('guide.addSource'))!;
   const owner = { state: 'connected' as const, info: { protocol_version: 87, instance_id: 'i1', capabilities: [] } };
   try {
     const initial = f.list('i1');
