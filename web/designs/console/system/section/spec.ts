@@ -214,7 +214,7 @@ type IndexCell = PropertyValue
   | { readonly kind: "index-model"; readonly connection?: string; readonly model?: string }
   | { readonly kind: "index-state"; readonly state?: string; readonly selected: boolean };
 
-export type TableShape<Cell> = { readonly columns: readonly (string | { readonly label: string; readonly numeric?: boolean })[]; readonly rows: readonly { readonly id: string; readonly cells: readonly Cell[] }[]; readonly caption?: string; readonly flat?: boolean; readonly compact?: boolean; readonly centerRows?: boolean };
+export type TableShape<Cell> = { readonly columns: readonly (string | { readonly label: string; readonly numeric?: boolean; readonly name?: boolean })[]; readonly rows: readonly { readonly id: string; readonly cells: readonly Cell[] }[]; readonly caption?: string; readonly flat?: boolean; readonly compact?: boolean; readonly centerRows?: boolean };
 
 export type FormViewSpec = { readonly kind: "form"; readonly field: { label: string; value: string; maxLength?: number; change(value: string): void };
   readonly action: { label: string } & Control; readonly submit: () => void; readonly refusal?: string };

@@ -43,10 +43,11 @@
 .tip-row span:last-child{color:var(--muted);min-width:0}
 .tip-key{flex:none;width:var(--size-chart-swatch);height:var(--size-chart-tip-key-thickness)}
 .tip-note{color:var(--muted)}
-.chart-table summary{cursor:pointer;font:var(--type-caption);color:var(--muted);min-height:var(--size-row-action);display:flex;align-items:center}
+.chart-table>summary{box-sizing:border-box;inline-size:fit-content;max-inline-size:100%;cursor:pointer;font:var(--type-label);line-height:var(--size-row-action);min-block-size:var(--size-row-action);list-style-position:inside;border-radius:var(--radius-s)}
+.chart-table>summary:hover,.chart-table>summary:focus-visible{background:var(--hover)}
 .chart-table[open] summary{margin-bottom:var(--space-8)}
 @container app (max-width:899px){
-  .chart-table summary{min-height:var(--size-touch)}
+  .chart-table>summary{line-height:var(--size-touch)}
   .chart-figure{padding:var(--space-12)}
 }
 

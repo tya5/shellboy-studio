@@ -237,8 +237,12 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
     ] }; }),
   };
   return <>
-    <PeriodHead model={model} section="threads" />
-    <Button variant="plain" aria-pressed={details} onClick={() => setDetails(!details)}>{t("ranking.detailed")}</Button>
+    <PeriodHead model={model} section="threads" viewChoice={
+      <ButtonGroup label={t("ranking.view")}>
+        <Button variant="outline" aria-pressed={!details} onClick={() => setDetails(false)}>{t("ranking.viewRanking")}</Button>
+        <Button variant="outline" aria-pressed={details} onClick={() => setDetails(true)}>{t("ranking.viewTable")}</Button>
+      </ButtonGroup>
+    } />
     {details ? <ThreadUsageDetails model={model} weights={weights} /> : <>
       <p class="muted caption">{t("ranking.note")}</p>
       <ButtonGroup label={t("ranking.metric")}>{RANK_METRICS.map((item, index) =>
@@ -276,7 +280,8 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
   const complete = walkComplete(walk);
   const placeholder = periodPlaceholder(t, walk, complete);
   const view: Extract<ViewSpec, { kind: "analytics-table" }> = { kind: "analytics-table",
-    columns: [{ label: t("threads.thread") }, ...usageColumns(t), { label: t("series.effective"), numeric: true }, { label: t("series.cacheRate"), numeric: true }, { label: t("usage.summary") }, { label: t("threads.mean"), numeric: true }, { label: t("threads.max"), numeric: true }, { label: t("threads.events"), numeric: true }, { label: "" }],
+    centerRows: true,
+    columns: [{ label: t("threads.thread"), name: true }, ...usageColumns(t), { label: t("series.effective"), numeric: true }, { label: t("series.cacheRate"), numeric: true }, { label: t("usage.summary") }, { label: t("threads.mean"), numeric: true }, { label: t("threads.max"), numeric: true }, { label: t("threads.events"), numeric: true }, { label: "" }],
     rows: rows.map(({ g, effective }) => {
       const rate = cacheRate(g.conversation, g.unknownPairs, g.cachePairs);
       const cells: AnalyticsCell[] = [
@@ -289,7 +294,7 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
         { kind: "tokens", known: meanInput(g), lowerBound: false },
         { kind: "tokens", known: g.inputMax, lowerBound: false },
         { kind: "count-fact", fact: countFact(usageEvents(g.compactions, complete)) },
-        { kind: "table-model-actions", thread: nameOf(g.key), opened: selected === g.key, toggle: () => select(selected === g.key ? undefined : g.key),
+        { kind: "table-model-actions", thread: nameOf(g.key), show: () => select(g.key),
           compactionHref: formatRoute({ view: "analytics", section: "compaction", threadId: g.key }) },
       ];
       return { id: g.key, cells };
@@ -331,7 +336,7 @@ const ICONS: Record<AnalyticsSection, IconRole> = { overview: "analytics.overvie
 
 type PeriodSection = Extract<AnalyticsSection, "overview" | "tokens" | "compaction" | "threads">;
 
-function PeriodHead({ model, section }: { model: AppModel; section: PeriodSection }) {
+function PeriodHead({ model, section, viewChoice }: { model: AppModel; section: PeriodSection; viewChoice?: ComponentChildren }) {
   const t = model.t.value;
   const i = model.insights;
   const rolling = i.period.value.kind === "rolling";
@@ -357,6 +362,7 @@ function PeriodHead({ model, section }: { model: AppModel; section: PeriodSectio
             </Fragment>
           ))}
         </ButtonGroup>
+        {viewChoice}
       </div>
     )} />
   );

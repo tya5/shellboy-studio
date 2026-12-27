@@ -22,3 +22,5 @@ Pass `contained` when a bounded parent (such as the Picker table viewport) alrea
 `tableLayout` declares the shared cell inset for flat, compact, and stacked tables. A Section that hosts a table uses the same layout token for its continuation; it does not inspect the table chrome.
 
 For an embedded Section table, the adapter resolves the mode once and passes it to the table through `EmbeddedTableLayout`. Standalone tables resolve their own mode; only the Section host shares its inset with the continuation.
+
+A subject-name column takes its natural single-line width up to 16em, retaining its full title on the name link or span. Wide tables with a name column scroll in the existing table wrapper. On phones, the label and name share one line within the stacked pair; notes may follow below.

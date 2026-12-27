@@ -13,7 +13,7 @@ export type AnalyticsCell = PropertyValue
   | { readonly kind: "blank" }
   | { readonly kind: "table-thread"; readonly name: string; readonly href?: string; readonly incomplete: boolean }
   | { readonly kind: "table-summary"; readonly tokens?: readonly { readonly label: string; readonly value: PropertyValue }[]; readonly requests: number; readonly lowerBound: boolean }
-  | { readonly kind: "table-model-actions"; readonly thread: string; readonly opened: boolean; readonly toggle: () => void; readonly compactionHref: string }
+  | { readonly kind: "table-model-actions"; readonly thread: string; readonly show: () => void; readonly compactionHref: string }
   | { readonly kind: "table-cache-rate"; readonly fraction?: number; readonly missing: string; readonly excluded: number }
   | { readonly kind: "rank-share"; readonly value: number; readonly total: number }
   | { readonly kind: "rank-count"; readonly n: number; readonly href?: string }
@@ -25,13 +25,13 @@ export function AnalyticsTable({ view, title, t, language }: { view: TableShape<
     rows={view.rows.map(row => ({ key: row.id, cells: row.cells.map(value => {
       switch (value.kind) {
           case "blank": return null;
-          case "table-thread": return <>{value.href ? <a class="nav-link" href={value.href}>{value.name}</a> : <span class="mono">{value.name}</span>}
+          case "table-thread": return <>{value.href ? <a class="nav-link" href={value.href} title={value.name}>{value.name}</a> : <span class="mono" title={value.name}>{value.name}</span>}
             {value.incomplete && <div class="muted caption">{t("common.incomplete")}</div>}</>;
           case "table-summary": {
             const text = <>{t("usage.requests")}: <CountPhrase locale={language} pattern="{n}" facts={{ n: countFact(value.requests, !value.lowerBound) }} lowerBound={value => t("usage.minimum", { value })} /></>;
             return value.tokens ? <>{value.tokens.map(token => <div key={token.label}>{token.label}: {formatProperty(token.value, t, language)}</div>)}<div>{text}</div></> : text;
           }
-          case "table-model-actions": return <><Button variant="plain" aria-pressed={value.opened} aria-label={`${t("usage.showModels")}: ${value.thread}`} onClick={value.toggle}>{t("usage.showModels")}</Button>
+          case "table-model-actions": return <><Button variant="ghost" aria-label={`${t("usage.showModels")}: ${value.thread}`} onClick={value.show}>{t("usage.showModels")}</Button>
             <a class="nav-link" href={value.compactionHref}>{t("threads.show")}</a></>;
           case "table-cache-rate": return <>{value.fraction === undefined ? value.missing : new Intl.NumberFormat(language, { style: "percent" }).format(value.fraction)}
             {value.excluded > 0 && <div class="muted caption">{excludedUsageLabel(t, value.excluded)}</div>}</>;

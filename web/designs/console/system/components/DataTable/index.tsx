@@ -6,6 +6,8 @@ export interface DataColumn {
   label: string;
   /** Numbers align right, in the mono face. */
   numeric?: boolean;
+  /** First child is a subject name (link or span), followed by optional notes. */
+  name?: boolean;
   track?: string;
   sort?: "ascending" | "descending";
   onSort?: () => void;
@@ -22,7 +24,7 @@ export function DataTable({ caption, columns, rows, flat, centerRows, compact, c
   const layout = embedded ?? tableLayout(flat, compact);
   return (
     <div class="tbl-wrap" data-table-layout={embedded ? undefined : layout} data-contained={contained || undefined}>
-      <table class={layout === "stack" ? "tbl tbl-stack" : "tbl"} data-center-rows={centerRows || undefined} data-compact={layout === "compact" || undefined}>
+      <table class={layout === "stack" ? "tbl tbl-stack" : "tbl"} data-name-column={columns.some(c => c.name) || undefined} data-center-rows={centerRows || undefined} data-compact={layout === "compact" || undefined}>
         <caption class="vh">{caption}</caption>
         {columns.some(c => c.track) ? <colgroup>{columns.map(c => <col key={c.track ?? c.label} data-picker-track={c.track} />)}</colgroup> : null}
         <thead>
@@ -36,7 +38,7 @@ export function DataTable({ caption, columns, rows, flat, centerRows, compact, c
           {rows.map((r) => (
             <tr key={r.key}>
               {r.cells.map((cell, i) => (
-                <td key={i} class={columns[i]?.numeric ? "num" : undefined} data-label={columns[i]?.label}>
+                <td key={i} class={columns[i]?.numeric ? "num" : undefined} data-label={columns[i]?.label} data-name-cell={columns[i]?.name || undefined}>
                   <div class="cell">{cell}</div>
                 </td>
               ))}

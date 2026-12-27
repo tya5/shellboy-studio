@@ -1168,7 +1168,7 @@ describe("Frame", () => {
 
 describe("Recorded usage (#118)", () => {
   const group = (key: string, input = 100) => usageItem(key, { input, cached: 40, output: 3, count: 1 });
-  const choose = (el: HTMLElement, label: string) => Array.from(el.querySelectorAll("button")).find(b => b.textContent === label);
+  const choose = (el: HTMLElement, label: string) => Array.from(el.querySelectorAll("button")).find(b => buttonAccessibleName(b) === label);
   async function byThread(items: ReturnType<typeof usageItem>[]) {
     const r = await fixtureModel({ route: "analytics", section: "threads", configure(db) {
       const orig = db.answer.bind(db);
@@ -1176,7 +1176,7 @@ describe("Recorded usage (#118)", () => {
         ? { ...usagePage([group("historical-model", 100)]), thread_id: "lead" } : usagePage(items) } : orig(c);
     } });
     const el = draw(r.model);
-    act(() => choose(el, "Detailed usage table")!.click());
+    act(() => choose(el, "Table")!.click());
     return { ...r, el };
   }
   const dispose = (r: Awaited<ReturnType<typeof fixtureModel>>) => { r.model.dispose(); r.data.stop(); };
@@ -1184,11 +1184,59 @@ describe("Recorded usage (#118)", () => {
     const r = await byThread([group("lead")]);
     try {
       expect(r.t.calls("usage.get").some(c => (c.args as { group_by?: string }).group_by === "model")).toBe(false);
-      expect(choose(r.el, "Show models")).toBeDefined();
-      act(() => choose(r.el, "Show models")!.click());
+      const show = choose(r.el, "Show models: Improve history search")!;
+      const breakdown = () => r.el.querySelector('section[aria-label="Models for Improve history search"]');
+      expect(show.hasAttribute("aria-pressed")).toBe(false);
+      act(() => show.click());
       await act(async () => { await settle(r.t, r.db); });
-      expect(text(r.el)).toContain("historical-model");
+      expect(text(breakdown()!)).toContain("historical-model");
+      act(() => show.click());
+      expect(breakdown()).not.toBeNull();
+      act(() => choose(r.el, "Ranking")!.click());
+      expect(breakdown()).toBeNull();
+      act(() => choose(r.el, "Table")!.click());
+      expect(breakdown()).toBeNull();
+      act(() => choose(r.el, "Show models: Improve history search")!.click());
+      await act(async () => { await settle(r.t, r.db); });
+      act(() => choose(r.el, "Close models")!.click());
+      expect(breakdown()).toBeNull();
       expect(r.t.calls("usage.get").at(-1)?.args).toMatchObject({ thread_id: "lead", group_by: "model" });
+    } finally { dispose(r); }
+  });
+  it.each(["empty", "first refusal", "later refusal"] as const)("keeps the named view choice through a period change and %s", async outcome => {
+    const r = await fixtureModel({ route: "analytics", section: "threads", configure(db) {
+      const answer = db.answer.bind(db);
+      db.answer = call => {
+        if (call.command !== "usage.get" || (call.args as { group_by?: string }).group_by !== "thread") return answer(call);
+        const { cursor } = call.args as { cursor?: string };
+        if (outcome === "first refusal" || cursor) return { ok: false, code: "io_failed", message: "refused" };
+        return { ok: true, result: outcome === "empty" ? usagePage([]) : usagePage([group("lead")], "next") };
+      };
+    } });
+    try {
+      const el = draw(r.model);
+      const view = el.querySelector<HTMLElement>('[role="group"][aria-label="By Thread view"]')!;
+      const table = choose(view, "Table")!;
+      expect(choose(view, "Ranking")?.getAttribute("aria-pressed")).toBe("true");
+      table.focus();
+      act(() => table.click());
+      expect(el.ownerDocument.activeElement).toBe(table);
+      expect(table.getAttribute("aria-pressed")).toBe("true");
+      await act(async () => { choose(el, "14 days")!.click(); await settle(r.t, r.db); });
+      expect(table.getAttribute("aria-pressed")).toBe("true");
+      const usage = el.querySelector('section[aria-label="Usage by Thread"]')!;
+      const details = usage.querySelector("table");
+      if (outcome === "empty") {
+        expect(text(usage)).toContain(r.model.t.value("panel.emptyList"));
+        expect(choose(el, "Retry")).toBeUndefined();
+      } else {
+        expect(choose(el, "Retry")).toBeDefined();
+      }
+      if (outcome === "later refusal") {
+        expect(choose(usage as HTMLElement, "Show models: Improve history search")).toBeDefined();
+        await act(async () => { choose(el, "Retry")!.click(); await settle(r.t, r.db); });
+        expect(choose(usage as HTMLElement, "Show models: Improve history search")).toBeDefined();
+      } else expect(details).toBeNull();
     } finally { dispose(r); }
   });
   async function info(missingUsage = false) {
@@ -1301,7 +1349,7 @@ describe("Recorded usage (#118)", () => {
       } });
       try {
         const el = draw(r.model);
-        if (section === "threads") act(() => choose(el, "Detailed usage table")!.click());
+        if (section === "threads") act(() => choose(el, "Table")!.click());
         const values = el.querySelector(section === "threads" ? "tbody tr" : ".stats")!;
         expect(text(values)).toContain("At least 1.17k");
         expect(text(values)).toContain("Period scan incomplete");
@@ -1382,7 +1430,7 @@ describe("Recorded usage (#118)", () => {
     try {
       await expect(settle(r.t, r.db)).rejects.toThrow("hold next page");
       const el = draw(r.model);
-      act(() => choose(el, "Detailed usage table")!.click());
+      act(() => choose(el, "Table")!.click());
       const row = el.querySelector<HTMLTableRowElement>("tbody tr")!;
       const table = row.closest("table")!;
       const headers = [...table.querySelectorAll("thead th")].map(cell => cell.textContent ?? "");
@@ -1792,7 +1840,7 @@ describe("Analytics", () => {
     expect(text(el)).toContain("Improve history search");
     const entry = [...el.querySelectorAll("button")].find(button => view === "ranking"
       ? button.getAttribute("aria-label") === "Open breakdown for Improve history search"
-      : text(button) === "Detailed usage table")!;
+      : text(button) === "Table")!;
     act(() => entry.click());
     const show = [...el.querySelectorAll<HTMLAnchorElement>("a[href]")].find(link => text(link) === "Show compaction")!;
     expect(show.getAttribute("href")).toBe("#/analytics/compaction/lead");
@@ -2200,8 +2248,8 @@ describe("Settings controls previously colocated with Threads", () => {
     } });
     const el = draw(model);
     await act(async () => { await settle(t, db); });
-    const group = el.querySelector<HTMLFieldSetElement>("fieldset.settings-checks")!;
-    expect(text(group.querySelector("legend")!)).toBe("Content to index");
+    const group = [...el.querySelectorAll("fieldset")].find(fieldset => el.ownerDocument.getElementById(fieldset.getAttribute("aria-labelledby") ?? "")?.textContent === "Content to index")!;
+    expect(el.textContent?.match(/Content to index/g)).toHaveLength(1);
     expect(group.disabled).toBe(false);
     const choices = [...group.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
     expect(choices.map(choice => choice.checked)).toEqual([true, true, false, false, false, false]);
