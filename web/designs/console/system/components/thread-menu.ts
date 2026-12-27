@@ -12,20 +12,21 @@ import type { MenuEntry } from "./Menu";
  * thread.get); another row has only its summary and reads its Run when pressed. Retry is never offered after
  * a policy refusal, whether the projection already knows it or the read at press finds it.
  */
-export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "controls" | "bandFeedback">, row: ThreadSummary, onDelete: (row: ThreadSummary, opener: HTMLElement | null) => void, actions: Pick<ThreadActions, "run"> & { scope: Pick<ThreadActions["scope"], "admit"> }, opts?: { onEditTags?: (opener: HTMLElement | null) => void; onMove?: (opener: HTMLElement | null) => void }): MenuEntry[] {
+export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "controls" | "bandFeedback">, row: ThreadSummary, onDelete: (row: ThreadSummary, opener: HTMLElement | null) => void, actions: Pick<ThreadActions, "run"> & { scope: Pick<ThreadActions["scope"], "admit"> }, opts?: { onEditTags?: (opener: HTMLElement | null) => void; onMove?: (opener: HTMLElement | null) => void; listFeedback?: ThreadActions["deleteOutcome"] }): MenuEntry[] {
   const archived = row.archived_at !== undefined;
   const controls = (model.selectedId.value === row.thread_id ? model.controls.value : undefined) ?? threadControls({ threadId: row.thread_id, summary: row, ownerId: undefined });
   const refused = "reason" in controls.retry && controls.retry.reason === "recovery.continue";
   type Result = { ok: boolean; error?: OpError };
-  // A success publishes nothing: the row, list or status shows the result (Studio 552).
+  const claim = (action: string) => opts?.listFeedback?.claimAction(action, [row.thread_id]) ?? model.bandFeedback.peek().claim();
+  // A success adds no words: the row, list or status shows the result (Studio 552).
   const feedback = (action: Parameters<typeof refusalWords>[1], result: Result) => result.ok ? undefined : result.error ? refusalWords(model.t.value, action, result.error, "band") : refusalGeneral(model.t.value, action);
   const report = (action: Parameters<typeof refusalWords>[1], work: (ops: Operations) => Promise<Result>) => {
-    const publish = model.bandFeedback.peek().claim().settle;
+    const publish = claim(action).settle;
     return actions.run(work, result => publish(feedback(action, result)));
   };
   const runAction = (verb: "stop" | "retry") => {
     const action = verb === "stop" ? "run.stop" : "run.retry";
-    const publish = model.bandFeedback.peek().claim().settle;
+    const publish = claim(action).settle;
     void actions.run(ops => ops.threadGet(ops.threadContext(row.thread_id)), details => {
       if (verb === "retry" && details.ok && isRefusal(recoveryFacts(details.value))) {
         publish(model.t.value("recovery.agentFailure.refused"));
@@ -54,11 +55,11 @@ export function threadMenuEntries(model: Pick<AppModel, "t" | "selectedId" | "co
       }) },
       { key: "edit-tags", modalHandoff: true, icon: "action.editTags" as const, label: model.t.value("sidebar.editTags"), establish: establish(opts.onEditTags) },
     ] : []),
-    { key: "archive", icon: archived ? "action.unarchive" : "action.archive", label: archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), onSelect: () => {
-      const publish = model.bandFeedback.peek().claim().settle;
-      return actions.run(ops => archived ? ops.threadUnarchive([row.thread_id], { descendants: true }) : ops.threadArchive([row.thread_id], { descendants: true }),
-        result => publish(result.ok ? undefined : refusalWords(model.t.value, archived ? "thread.unarchive" : "thread.archive", result.error, "band")));
-    } },
+    { key: "archive", icon: archived ? "action.unarchive" : "action.archive", label: archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), onSelect: () =>
+      report(archived ? "thread.unarchive" : "thread.archive", async ops => {
+        const result = await (archived ? ops.threadUnarchive([row.thread_id], { descendants: true }) : ops.threadArchive([row.thread_id], { descendants: true }));
+        return opts?.listFeedback && result.ok && result.value.not_found?.includes(row.thread_id) ? { ok: false } : result;
+      }) },
     { key: "stop", icon: "action.stop", label: model.t.value("action.stop"), disabled: "reason" in controls.stopRun, onSelect: () => runAction("stop") },
     { key: "retry", icon: "action.retry", label: model.t.value("action.retry"), disabled: "reason" in controls.retry,
       ...(refused ? { disabledReason: model.t.value("recovery.continue") } : {}), onSelect: () => runAction("retry") },

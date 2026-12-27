@@ -1,16 +1,17 @@
+import type { FeedbackClaim } from "./band-feedback";
 import { batch, computed, signal, type ReadonlySignal } from "@preact/signals-core";
 
 /** Threads a delete was sent for whose end Core did not confirm. Its identity is the token an answer is taken for. */
 export type UnconfirmedDelete = { readonly ids: readonly string[] };
 
 /**
- * What a Thread delete left behind after its sheet closed (#653), and the one unconfirmed delete (#666): one per page, so
+ * The Thread list's one action failure (#653, #685) and the one unconfirmed delete (#666): one pair per page, so
  * a Core restart in the same data directory keeps both; another data directory drops them without a word.
- * The words are the Thread list's one failure: a delete clears them when it is sent, and a newer failure replaces them.
+ * A newer failure replaces the words; acceptance clears only the same action and target.
  */
 export class ThreadDeleteOutcome {
   private directory = {};
-  private readonly words = signal<{ text: string }>();
+  private readonly words = signal<{ text: string; key?: string }>();
   readonly failure: ReadonlySignal<string | undefined> = computed(() => this.words.value?.text);
   private readonly record = signal<{ held: UnconfirmedDelete; words: object | undefined }>();
   readonly unconfirmed: ReadonlySignal<UnconfirmedDelete | undefined> = computed(() => this.record.value?.held);
@@ -21,8 +22,18 @@ export class ThreadDeleteOutcome {
   /** At a delete's send: the shown failure goes; the returned report writes a failure only into this data directory. */
   claim(): (message: string) => void {
     const directory = this.directory;
-    this.dismiss();
-    return message => { if (this.directory === directory) this.words.value = { text: message }; };
+    if (this.words.peek()?.key === undefined) this.dismiss();
+    return message => { if (message && this.directory === directory) this.words.value = { text: message }; };
+  }
+
+  claimAction(action: string, targets: readonly string[]): FeedbackClaim {
+    const directory = this.directory;
+    const key = JSON.stringify([action, [...targets].sort()]);
+    return { settle: text => {
+      if (this.directory !== directory) return;
+      if (text) this.words.value = { text, key };
+      else if (text === undefined && this.words.peek()?.key === key) this.dismiss();
+    } };
   }
 
   dismiss(): void { this.words.value = undefined; }

@@ -1920,8 +1920,8 @@ export class AppModel {
     claim.settle(this.failure("turn.interrupt", await this.ops.turnInterrupt(turnId)));
   }
 
-  async stopRun(runId: string): Promise<void> {
-    const claim = this.claimReport();
+  async stopRun(runId: string, report?: FeedbackClaim): Promise<void> {
+    const claim = report ?? this.claimReport();
     claim.settle(this.failure("run.stop", await this.ops.runStop(runId)));
   }
 
@@ -1934,15 +1934,15 @@ export class AppModel {
     return this.connection.value === "connected" && this.shellRunning(executionId);
   }
 
-  async backgroundShell(executionId: string): Promise<void> {
+  async backgroundShell(executionId: string, report?: FeedbackClaim): Promise<void> {
     if (!this.canActOnShell(executionId)) return;
-    const claim = this.claimReport();
+    const claim = report ?? this.claimReport();
     claim.settle(this.failure("shell.background", await this.ops.shellBackground(executionId)));
   }
 
-  async stopShell(executionId: string): Promise<void> {
+  async stopShell(executionId: string, report?: FeedbackClaim): Promise<void> {
     if (!this.canActOnShell(executionId)) return;
-    const claim = this.claimReport();
+    const claim = report ?? this.claimReport();
     claim.settle(this.failure("shell.stop", await this.ops.shellStop(executionId)));
   }
 
@@ -2002,6 +2002,6 @@ export class AppModel {
   private claimReport(): FeedbackClaim { return this.bandFeedback.peek().claim(); }
 
   private failure(action: RefusalOperation, out: { ok: true } | { ok: false; error: OpError }): string | undefined {
-    return out.ok ? undefined : refusalWords(this.t.peek(), action, out.error, "band") || undefined;
+    return out.ok ? undefined : refusalWords(this.t.peek(), action, out.error, "band");
   }
 }

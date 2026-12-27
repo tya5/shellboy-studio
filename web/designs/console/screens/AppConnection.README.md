@@ -16,7 +16,7 @@ chosen by the single priority function `bandNotice` in `app-connection-state`:
 1. an action error: `AppModel.bandFeedback`, the one owner for every action
    (Thread menu, header, Stop, Interrupt, Retry, Archive, New, shell actions)
    except a Thread delete: its failure after the sheet closed stands at the
-   foot of the Thread list (`AppModel.threadDelete`, Studio 653), never here. An action that reports here clears the line when it starts;
+   foot of the Thread list (`AppModel.threadDelete`, Studio 653/685), never here. A Work panel sheet failure reaches the band if the sheet has closed, unless it was dismissed. An action that reports here clears the line when it starts;
    the newest arriving failure replaces it. Success, previews, and actions with
    their own error surface do not change it. Dismissal and navigation clear the
    line; a directory move or page reload also retires old results. A reconnect

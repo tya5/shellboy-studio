@@ -37,8 +37,8 @@ export function ThreadMovePicker({ model, actions: org, opener, fallback }: { mo
       {move.kind === "refused" ? <Notice tone="bad">{refusalWords(t, "thread.move", move.error)}</Notice> : null}
     </>,
     actions: move.kind === "moved" || move.kind === "refused" ? undefined : <Button variant="primary" state={move.kind === "moving" ? running(t("activity.actionPending")) : undefined} onClick={() => {
-      const claim = model.bandFeedback.peek().claim();
-      void org.confirmMove(move, error => claim.settle(refusalWords(model.t.peek(), "thread.move", error, "band")));
+      const claim = move.place === "list" ? org.deleteOutcome.claimAction("thread.move", [move.threadId]) : model.bandFeedback.peek().claim();
+      void org.confirmMove(move, error => claim.settle(refusalWords(model.t.peek(), "thread.move", error, "band")), () => claim.settle(undefined));
     }}>{t("org.confirmMove")}</Button>,
   };
   return <Picker title={t("org.moveTitle", { title })} t={t}

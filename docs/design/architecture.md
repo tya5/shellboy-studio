@@ -418,7 +418,7 @@ Views below are data-layer view models; their layout belongs to presentation.
   cursor is never replaced by the Thread baseline cursor. Stop, recovery, and
   Inspector use the admitted execution image; saved Settings continue to use
   the ordinary detail reply and its existing revision admission.
-- **Composer**: Send uses `message.send` with default delivery. The recovery Notice above the composer shows the accepted recovery state and saved reason, with applicable actions. A new human instruction in recovery wait sets `resume_recovery` on that send; Stop model uses `turn.interrupt` for the current Turn and never stops shells. Stop everything (`run.stop`) requires confirmation, whether opened from the Activity panel or through Stop in the recovery Notice.
+- **Composer**: Send uses `message.send` with default delivery. The status row shows the accepted recovery state, saved reason and applicable actions. A new human instruction in recovery wait sets `resume_recovery` on that send; Stop model uses `turn.interrupt` for the current Turn and never stops shells. Stop everything (`run.stop`) requires confirmation, whether opened from the Activity panel or through Stop in the recovery row.
   Held/queued input shows the owner's delivery state from `message.get`.
 
 ### 4.2 Vocabulary (no text glyphs)
