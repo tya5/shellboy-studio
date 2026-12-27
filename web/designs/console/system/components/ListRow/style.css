@@ -101,7 +101,7 @@ div.panel-list-main { cursor:default; }
 .list-row.list-row-card-choice[data-row-selected="true"]{background:none}
 .list-row.list-row-card-choice::after{
   content:"";position:absolute;inset-block:0;inset-inline:calc(-1 * var(--space-8));
-  border-radius:var(--radius-s);pointer-events:none;z-index:-1;
+  border-radius:var(--radius);pointer-events:none;z-index:-1;
 }
 .list-row.list-row-card-choice:where(:has(> .panel-list-main:is(:hover,:focus-visible)))::after{background:var(--hover)}
 .list-row.list-row-card-choice[data-row-selected="true"]::after{background:var(--accent-bg)}
