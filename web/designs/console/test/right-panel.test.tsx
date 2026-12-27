@@ -1696,14 +1696,14 @@ describe('right panel purpose',()=>{
    const row=()=>f.host.querySelector(`[data-panel-row-id="${execution}"]`)!;
    const title=()=>row().querySelector('[data-row-title]')?.textContent;
    const meta=()=>row().querySelector('[data-section-slot=line2] code')?.textContent;
-   const facts = () => [...f.host.querySelectorAll('section[aria-label="Execution details"] dt')].map(term =>
+   const facts = () => [...f.host.querySelectorAll('section[aria-label="実行の詳細"] dt')].map(term =>
     [term.textContent, term.nextElementSibling?.textContent]);
    await observePublication(f.host, () => !!row()?.textContent?.includes('Current verification'));
    expect(title()).toBe('Current verification');
    expect(meta()).toContain('npm test');
    await act(async()=>row().querySelector('button')!.click());
-   await observePublication(f.host, () => facts().some(([name]) => name === 'Command'));
-   expect(facts().slice(0, 2)).toEqual([['Description', 'Current verification'], ['Command', 'npm test']]);
+   await observePublication(f.host, () => facts().some(([name]) => name === 'コマンド'));
+   expect(facts().slice(0, 2)).toEqual([['説明', 'Current verification'], ['コマンド', 'npm test']]);
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    execution = 'shell-without-description';
    f.db.work.lead = f.db.work.lead!.map(item => item.execution_id === 'shell-running' ? { ...item, id: execution, execution_id: execution, description: undefined, command_excerpt: 'npm test' } : item);
@@ -1713,9 +1713,9 @@ describe('right panel purpose',()=>{
    expect(title()).toBe('npm test');
    expect(meta() ?? "").not.toContain('npm test');
    await act(async()=>row().querySelector('button')!.click());
-   await observePublication(f.host, () => facts().some(([name]) => name === 'Command'));
-   expect(facts()[0]).toEqual(['Command', 'npm test']);
-   expect(facts().some(([name]) => name === 'Description')).toBe(false);
+   await observePublication(f.host, () => facts().some(([name]) => name === 'コマンド'));
+   expect(facts()[0]).toEqual(['コマンド', 'npm test']);
+   expect(facts().some(([name]) => name === '説明')).toBe(false);
   }finally{f.model.dispose();f.data.stop();}
  });
 
