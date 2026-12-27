@@ -3,8 +3,6 @@
 /* Use the sheet perimeter instead of the browser dialog gutter and dock inset. */
 .work-sheet:has(> .work-sheet-body > [data-phone-panel]){box-sizing:border-box;max-inline-size:100%;padding-inline:var(--space-12);block-size:100dvh}
 .work-sheet:has(> .work-sheet-body > [data-phone-panel]) > .work-sheet-outcome{margin-block:var(--space-12) 0;min-inline-size:0}
-/* Keep the outcome's trailing touch target and outward focus ring inside the sheet. */
-.work-sheet:has(> .work-sheet-body > [data-phone-panel]) > .work-sheet-outcome .notice > .tooltip-anchor:last-child:has(> .btn-icon){margin-inline-end:0}
 .work-sheet-body > [data-phone-panel]{overflow:visible;min-height:0;padding-inline:0;border-inline-start:0}
 
 @container app (width < 900px){
