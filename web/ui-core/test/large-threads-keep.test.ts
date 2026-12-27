@@ -83,7 +83,7 @@ it("shows a refused confirming read as the list's failure; the kept rows stay un
     const again = f.read();
     f.t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", operation_epoch: "epoch-2", capabilities: ["history.window", "events.named_request_fence"] } } });
     f.t.ownerError((await again).id, "io_failed", "List refused");
-    await until(() => f.review.listError.value === refusalTranslator("en")("refusal.code.io_failed"));
+    await until(() => f.review.listError.value === refusalTranslator("en")("refusal.read"));
     expect([...f.review.rows.value.keys()]).toEqual(["a"]);
     expect(f.review.confirmed.value).toBe(false);
     expect(f.review.moreBlock.value).toBe("unavailable");
@@ -136,7 +136,7 @@ it("retries the loaded depth, and a failed retry leaves rows, sizes, order and c
     f.t.ok(head.id, { items: [summary("a")], next_cursor: "next" });
     f.t.ownerError((await tail).id, "io_failed", "List refused");
     await retried;
-    expect(f.review.snapshot).toMatchObject({ rows: before.rows, sizes: before.sizes, cursor: before.cursor, listError: refusalTranslator("en")("refusal.code.io_failed") });
+    expect(f.review.snapshot).toMatchObject({ rows: before.rows, sizes: before.sizes, cursor: before.cursor, listError: refusalTranslator("en")("refusal.read") });
     expect([...f.review.rows.value.keys()]).toEqual(["a", "b"]);
   } finally { f.close(); }
 });
