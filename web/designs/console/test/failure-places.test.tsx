@@ -2,7 +2,7 @@
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { act } from "preact/test-utils";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { details, summary } from "../../../data/test/harness";
 import { render } from "../../../test/mounted-render";
 import { domPublication } from "../../../test-support/dom-publication";
@@ -109,6 +109,26 @@ it("keeps a refused shell Stop in Work, clears on success, and hands undismissed
   expect(alert(sheet()!, lateWords)).toBeUndefined();
 });
 
+it("keeps a newer band refusal when a pending action is cancelled", async () => {
+  const { data, t, host } = await mount();
+  const create = data.operations.threadCreate.bind(data.operations);
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof create>>>();
+  const operation = vi.spyOn(data.operations, "threadCreate").mockImplementationOnce(() => pending.promise);
+  onTestFinished(() => { operation.mockRestore(); });
+  const newThread = async () => {
+    click(await observe(() => button(host, tr("threads.open"))));
+    click(await observe(() => listDialog(host) && button(listDialog(host)!, tr("threads.new"))));
+  };
+  await newThread();
+  const next = t.request("thread.create", call => !(call.args as { parent_thread_id?: string }).parent_thread_id);
+  await newThread();
+  const refused = await next;
+  const reason = tr("refusal.code.invalid_state");
+  await observe(() => bandAlert(host, reason), () => act(() => t.ownerError(refused.id, "invalid_state")));
+  await act(async () => { pending.resolve({ ok: false, error: { kind: "cancelled", diagnosticText: "cancelled" } }); await pending.promise; });
+  expect(bandAlert(host, reason)).toBeDefined();
+});
+
 it.each(["closed", "reopened from list", "reopened from header"] as const)("settles Edit tags in one place: %s", async scenario => {
   const { host, t } = await mount();
   const list = () => listDialog(host);
@@ -136,18 +156,19 @@ it.each(["closed", "reopened from list", "reopened from header"] as const)("sett
   } else if (scenario === "reopened from list") await editFromList();
   const missing = scenario === "reopened from list";
   const refusal = missing ? tr("org.tag.missing", { targets: "lead" }) : tr("refusal.action.thread.tag");
-  const markedList = () => button(host, label => label.startsWith(tr("threads.open")) && label.includes(refusal));
+  const markedList = (words: string) => button(host, label => label.startsWith(tr("threads.open")) && label.includes(words));
   const editorWords = missing ? refusal : tr("refusal.code.invalid_state");
   const answer = () => act(() => missing ? t.ok(call.id, { changed: [], unchanged: [], not_found: ["lead"], add: ["urgent"], remove: [] }) : t.ownerError(call.id, "invalid_state"));
   if (scenario === "closed") {
-    await observe(markedList, answer);
+    await observe(() => markedList(refusal), answer);
     expect(editor()).toBeUndefined();
   } else {
     await observe(editor);
     await observe(() => editor() && alert(editor()!, editorWords), answer);
-    expect(markedList()).toBeUndefined();
+    expect(markedList(editorWords)).toBeUndefined();
+    expect([...host.querySelectorAll('[role="alert"]')].filter(node => !editor()?.contains(node) && node.textContent?.includes(editorWords))).toHaveLength(0);
   }
-  expect(bandAlert(host, refusal)).toBeUndefined();
+  expect(bandAlert(host, scenario === "closed" ? refusal : editorWords)).toBeUndefined();
 });
 
 it("reports the missing part of a bulk Archive after selection closes", async () => {
