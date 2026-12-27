@@ -23,3 +23,10 @@ export function visibleText(element: Element): string {
   content.querySelectorAll("[hidden]").forEach(node => node.remove());
   return content.textContent ?? "";
 }
+
+// Groups can be named by references, an explicit label, or a fieldset legend.
+export function groupAccessibleName(group: Element): string {
+  const refs = group.getAttribute("aria-labelledby")?.trim().split(/\s+/) ?? [];
+  const referenced = refs.map(id => group.ownerDocument.getElementById(id)?.textContent?.trim()).filter(Boolean).join(" ");
+  return referenced || group.getAttribute("aria-label")?.trim() || group.querySelector(":scope > legend")?.textContent?.trim() || "";
+}

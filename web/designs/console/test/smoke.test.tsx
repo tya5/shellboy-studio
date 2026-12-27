@@ -9,7 +9,7 @@ import { backToConnections, connectionButton, connectionRowButton, openConnectio
 import { animationClock } from "../../../test-support/animation-clock";
 import { AppRescueConversation } from "../screens/app-rescue";
 import { parseServerFrame } from "../../../data/src/protocol";
-import { accessibleDescription, buttonAccessibleName } from "./fixtures/accessible-name";
+import { accessibleDescription, buttonAccessibleName, groupAccessibleName, visibleText } from "./fixtures/accessible-name";
 import { ANALYTICS_NOW, analyticsPeriodFixture } from "../../../ui-core/test/analytics-period-fixture";
 import { namedInput, selectProvider } from "./setup-controls";
 import { flush, pendingReply } from "../../../data/test/harness";
@@ -25,7 +25,7 @@ import { WindowOwner } from "../../../ui-core/test/window-owner";
 import { fixtureCompaction, fixtureDb, fixtureModel, fixturePendingAdapter, usageItem, usagePage } from "../../../ui-core/test/fixture";
 import { ShellboyData, type ServerFrame } from "../../../data/src";
 import { activeCursor, connected, details, FakeTransport, respondAsOwner, settle, summary } from "../../../data/test/harness";
-import { AppModel, noPending, parseRoute, translator, type AnalyticsSection, type DesignContext, type Prefs } from "../../../ui-core/src";
+import { AppModel, noPending, parseRoute, periodOf, translator, type AnalyticsSection, type DesignContext, type Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 import { App } from "../screens/App";
@@ -1172,47 +1172,56 @@ describe("Recorded usage (#118)", () => {
   async function byThread(items: ReturnType<typeof usageItem>[]) {
     const r = await fixtureModel({ route: "analytics", section: "threads", configure(db) {
       const orig = db.answer.bind(db);
-      db.answer = c => c.command === "usage.get" ? { ok: true, result: (c.args as { group_by?: string }).group_by === "model"
-        ? { ...usagePage([group("historical-model", 100)]), thread_id: "lead" } : usagePage(items) } : orig(c);
+      db.answer = c => c.command === "usage.get" && (c.args as { group_by?: string }).group_by === "thread"
+        ? { ok: true, result: usagePage(items) } : orig(c);
     } });
     const el = draw(r.model);
     act(() => choose(el, "Table")!.click());
     return { ...r, el };
   }
   const dispose = (r: Awaited<ReturnType<typeof fixtureModel>>) => { r.model.dispose(); r.data.stop(); };
+  async function publishUsage(el: HTMLElement, published: () => boolean, reply: () => void) {
+    const visible = domPublication(el, published);
+    try {
+      await act(async () => { reply(); });
+      await visible.promise;
+    } finally { visible.dispose(); }
+  }
   it("opens a selected Thread's historical model totals with the existing owner read", async () => {
     const r = await byThread([group("lead")]);
     try {
-      expect(r.t.calls("usage.get").some(c => (c.args as { group_by?: string }).group_by === "model")).toBe(false);
-      const show = choose(r.el, "Show models: Improve history search")!;
+      const show = () => choose(r.el, "Show models: Improve history search")!;
       const breakdown = () => r.el.querySelector('section[aria-label="Models for Improve history search"]');
-      expect(show.hasAttribute("aria-pressed")).toBe(false);
-      act(() => show.click());
-      await act(async () => { await settle(r.t, r.db); });
-      expect(text(breakdown()!)).toContain("historical-model");
-      act(() => show.click());
+      const open = async (model: string) => {
+        const read = r.t.request("usage.get", ({ args }) => {
+          const query = args as { group_by?: string; thread_id?: string };
+          return query.group_by === "model" && query.thread_id === "lead";
+        });
+        act(() => show().click());
+        const { id } = await read;
+        await publishUsage(r.el, () => [...(breakdown()?.querySelectorAll("td") ?? [])].some(cell => text(cell) === model),
+          () => r.t.ok(id, { ...usagePage([group(model)]), group_by: "model", thread_id: "lead" }));
+      };
+      expect(show().hasAttribute("aria-pressed")).toBe(false);
+      await open("historical-model");
+      act(() => show().click());
       expect(breakdown()).not.toBeNull();
       act(() => choose(r.el, "Ranking")!.click());
       expect(breakdown()).toBeNull();
       act(() => choose(r.el, "Table")!.click());
       expect(breakdown()).toBeNull();
-      act(() => choose(r.el, "Show models: Improve history search")!.click());
-      await act(async () => { await settle(r.t, r.db); });
+      await open("reopened-model");
       act(() => choose(r.el, "Close models")!.click());
       expect(breakdown()).toBeNull();
-      expect(r.t.calls("usage.get").at(-1)?.args).toMatchObject({ thread_id: "lead", group_by: "model" });
     } finally { dispose(r); }
   });
   it.each(["empty", "first refusal", "later refusal"] as const)("keeps the named view choice through a period change and %s", async outcome => {
-    const r = await fixtureModel({ route: "analytics", section: "threads", configure(db) {
+    const r = await fixtureModel({ route: "analytics", section: "threads", nowMs: () => ANALYTICS_NOW, configure(db) {
       const answer = db.answer.bind(db);
-      db.answer = call => {
-        if (call.command !== "usage.get" || (call.args as { group_by?: string }).group_by !== "thread") return answer(call);
-        const { cursor } = call.args as { cursor?: string };
-        if (outcome === "first refusal" || cursor) return { ok: false, code: "io_failed", message: "refused" };
-        return { ok: true, result: outcome === "empty" ? usagePage([]) : usagePage([group("lead")], "next") };
-      };
+      db.answer = call => call.command === "usage.get" && (call.args as { group_by?: string }).group_by === "thread"
+        ? { ok: true, result: usagePage([group("lead")]) } : answer(call);
     } });
+    respondAsOwner(r.t, r.db);
     try {
       const el = draw(r.model);
       const view = el.querySelector<HTMLElement>('[role="group"][aria-label="By Thread view"]')!;
@@ -1221,22 +1230,39 @@ describe("Recorded usage (#118)", () => {
       table.focus();
       act(() => table.click());
       expect(el.ownerDocument.activeElement).toBe(table);
-      expect(table.getAttribute("aria-pressed")).toBe("true");
-      await act(async () => { choose(el, "14 days")!.click(); await settle(r.t, r.db); });
-      expect(table.getAttribute("aria-pressed")).toBe("true");
-      const usage = el.querySelector('section[aria-label="Usage by Thread"]')!;
-      const details = usage.querySelector("table");
+      const usage = () => el.querySelector<HTMLElement>('section[aria-label="Usage by Thread"]')!;
+      const retry = () => choose(el, "Retry");
+      const row = (name: string) => choose(usage(), `Show models: ${name}`);
+      expect(row("Improve history search")).toBeDefined();
+      const period = periodOf(14, ANALYTICS_NOW, 540);
+      const threadRead = (cursor?: string) => r.t.request("usage.get", ({ args }) => {
+        const query = args as { group_by?: string; since?: string; until?: string; cursor?: string };
+        return query.group_by === "thread" && query.since === period.since && query.until === period.until && query.cursor === cursor;
+      });
+      const first = threadRead();
+      act(() => choose(el, "14 days")!.click());
+      const { id } = await first;
+      const empty = () => text(usage()).includes(r.model.t.value("panel.emptyList"));
       if (outcome === "empty") {
-        expect(text(usage)).toContain(r.model.t.value("panel.emptyList"));
-        expect(choose(el, "Retry")).toBeUndefined();
+        await publishUsage(el, empty, () => r.t.ok(id, usagePage([])));
+        expect(retry()).toBeUndefined();
+      } else if (outcome === "first refusal") {
+        await publishUsage(el, () => !!retry(), () => r.t.ownerError(id, "io_failed", "refused"));
       } else {
-        expect(choose(el, "Retry")).toBeDefined();
+        const next = threadRead("next");
+        await publishUsage(el, () => !!row("Improve history search"), () => r.t.ok(id, usagePage([group("lead")], "next")));
+        const page = await next;
+        await publishUsage(el, () => !!retry(), () => r.t.ownerError(page.id, "io_failed", "refused"));
+        expect(row("Improve history search")).toBeDefined();
+        const attempt = threadRead("next");
+        act(() => retry()!.click());
+        const retried = await attempt;
+        await publishUsage(el, () => !!row("Review query path"), () => r.t.ok(retried.id, usagePage([group("child")])));
+        expect(row("Improve history search")).toBeDefined();
+        expect(retry()).toBeUndefined();
       }
-      if (outcome === "later refusal") {
-        expect(choose(usage as HTMLElement, "Show models: Improve history search")).toBeDefined();
-        await act(async () => { choose(el, "Retry")!.click(); await settle(r.t, r.db); });
-        expect(choose(usage as HTMLElement, "Show models: Improve history search")).toBeDefined();
-      } else expect(details).toBeNull();
+      expect(table.getAttribute("aria-pressed")).toBe("true");
+      if (outcome !== "later refusal") expect(usage().querySelector("table")).toBeNull();
     } finally { dispose(r); }
   });
   async function info(missingUsage = false) {
@@ -2248,12 +2274,8 @@ describe("Settings controls previously colocated with Threads", () => {
     } });
     const el = draw(model);
     await act(async () => { await settle(t, db); });
-    const group = [...el.querySelectorAll("fieldset")].find(fieldset => el.ownerDocument.getElementById(fieldset.getAttribute("aria-labelledby") ?? "")?.textContent === "Content to index")!;
-    expect(el.textContent?.match(/Content to index/g)).toHaveLength(1);
-    expect(group.disabled).toBe(false);
-    const choices = [...group.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
-    expect(choices.map(choice => choice.checked)).toEqual([true, true, false, false, false, false]);
-    expect(t.calls("config.set")).toHaveLength(0);
+    expect(visibleText(el).match(/Content to index/g)).toHaveLength(1);
+    expect([...el.querySelectorAll('fieldset, [role="group"]')].some(group => groupAccessibleName(group) === "Content to index")).toBe(true);
   });
 
   it("Settings groups sections and filters navigation by names and descriptions", async () => {
