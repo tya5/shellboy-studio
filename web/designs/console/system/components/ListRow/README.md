@@ -124,3 +124,5 @@ The Storage title uses the label role. Its computed line height also centers the
 A card choice with a trailing value keeps a separate mark lane, even when unchosen. Section renders a typed date before that lane at the same precision as property dates. A blocked choice still shows its reason first (#636).
 
 Card choices cap the trailing fact track at half the row so a long date or reason cannot consume the title. The check retains its own track with or without a fact; sheets keep their own choices layout.
+
+The card-choice surface extends one `--space-8` on each side in selected, hover and keyboard-focus states. Content and hit boxes stay on their columns; Section separators stay straight and keep their existing span. A chosen row keeps its accent fill on focus, with the shared focus ring around the expanded surface and above adjacent rows. Sheet choices and other row families keep their own surfaces.
