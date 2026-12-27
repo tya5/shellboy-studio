@@ -109,7 +109,7 @@ it("keeps a refused shell Stop in Work, clears on success, and hands undismissed
   expect(alert(sheet()!, lateWords)).toBeUndefined();
 });
 
-it.each(["header refusal", "list refusal", "list missing"] as const)("reports late Edit tags outside a replacement editor: %s", async scenario => {
+it.each(["closed", "reopened from list", "reopened from header"] as const)("settles Edit tags in one place: %s", async scenario => {
   const { host, t } = await mount();
   const list = () => listDialog(host);
   const editor = () => namedDialog(host, tr("sheet.title.tags"));
@@ -129,17 +129,24 @@ it.each(["header refusal", "list refusal", "list missing"] as const)("reports la
   click(button(editor()!, tr("sheet.apply")));
   const call = await request;
   click(button(editor()!, tr("common.close")));
-  if (scenario === "header refusal") {
+  if (scenario === "reopened from header") {
     const header = await observe(() => [...host.querySelectorAll("header")].find(el => !el.closest("dialog") && button(el, rowMenu)));
     click(button(header, rowMenu));
     click(await observe(() => menu(editTags)));
-  } else await editFromList();
-  await observe(editor);
-  const missing = scenario === "list missing";
+  } else if (scenario === "reopened from list") await editFromList();
+  const missing = scenario === "reopened from list";
   const refusal = missing ? tr("org.tag.missing", { targets: "lead" }) : tr("refusal.action.thread.tag");
-  await observe(() => button(host, label => label.startsWith(tr("threads.open")) && label.includes(refusal)),
-    () => act(() => missing ? t.ok(call.id, { changed: [], unchanged: [], not_found: ["lead"], add: ["urgent"], remove: [] }) : t.ownerError(call.id, "invalid_state")));
-  expect(alert(editor()!, missing ? refusal : tr("refusal.code.invalid_state"))).toBeUndefined();
+  const markedList = () => button(host, label => label.startsWith(tr("threads.open")) && label.includes(refusal));
+  const editorWords = missing ? refusal : tr("refusal.code.invalid_state");
+  const answer = () => act(() => missing ? t.ok(call.id, { changed: [], unchanged: [], not_found: ["lead"], add: ["urgent"], remove: [] }) : t.ownerError(call.id, "invalid_state"));
+  if (scenario === "closed") {
+    await observe(markedList, answer);
+    expect(editor()).toBeUndefined();
+  } else {
+    await observe(editor);
+    await observe(() => editor() && alert(editor()!, editorWords), answer);
+    expect(markedList()).toBeUndefined();
+  }
   expect(bandAlert(host, refusal)).toBeUndefined();
 });
 

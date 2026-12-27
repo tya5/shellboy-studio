@@ -1184,13 +1184,10 @@ export class ThreadActions {
     });
   }
 
-  private tagPresentation?: object;
-
   closeTags(draftId: number): void {
     this.scope.admit(() => {
       const draft = this.tagDraft.peek();
       if (draft.id !== draftId) return;
-      this.tagPresentation = undefined;
       this.tagOpener = null;
       this.tagDraft.value = { ...draft, open: false, action: draft.action.kind === "running" ? draft.action : { kind: "idle" } };
     });
@@ -1198,11 +1195,9 @@ export class ThreadActions {
 
   openTagsFor(threadId: string, opener: HTMLElement | null = null, place: EditorPlace = "band"): void {
     this.tagOpener = opener;
-    this.tagPresentation = {};
     const draft = this.tagDraft.peek();
     if (draft.target === threadId) {
-      const action = draft.action.kind === "running" ? draft.action : { kind: "idle" as const };
-      this.tagDraft.value = { ...draft, open: true, place, action };
+      this.tagDraft.value = { ...draft, open: true, place };
       return;
     }
     this.tagDraft.value = { id: draft.id + 1, action: { kind: "idle" }, open: true, place, target: threadId, add: [], remove: new Set() };
@@ -1246,14 +1241,13 @@ export class ThreadActions {
     const draft = this.editableTags(draftId);
     const id = draft?.target;
     if (!draft || !id || (draft.add.length === 0 && draft.remove.size === 0)) return;
-    const presentation = this.tagPresentation;
     const remove = [...draft.remove];
     await this.run(ops => {
       this.tagDraft.value = { ...draft, action: { kind: "running" } };
       return ops.threadTag({ thread_ids: [id], ...(draft.add.length > 0 && { add: draft.add }), ...(remove.length > 0 && { remove }) });
     }, out => {
       const current = this.tagDraft.peek();
-      const shown = presentation !== undefined && this.tagPresentation === presentation;
+      const shown = current.id === draft.id && current.open;
       if (!out.ok && !shown) closed(out.error);
       if (out.ok) {
         if (!out.value.not_found.length) accepted?.();
