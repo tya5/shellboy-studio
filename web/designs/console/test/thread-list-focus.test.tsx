@@ -276,17 +276,22 @@ describe("screen-owned thread-list focus", () => {
     } finally { await unmount(rig); }
   });
   it("words the single Delete input-limit blocker in the open sheet", async () => {
-    const rig = await mount("sidebar", undefined, db => {
-      const answer = db.answer.bind(db);
-      db.answer = call => call.command === "thread.delete_preview" ? { ok: true, result: {
-        ...preview(1, "unused").value, thread_id: (call.args as { thread_id: string }).thread_id,
-        deletable_now: false, preview_marker: undefined, preview_marker_unavailable_reason: "input_limit",
-      } } : answer(call);
-    });
+    const rig = await mount("sidebar");
     try {
+      const request = rig.t.request("thread.delete_preview", () => true);
       const dialog = await openDelete(rig, rowLinks(rig)[0]!);
-      await act(async () => { await settle(rig.t, rig.db); });
-      expect(dialog.querySelector('[data-sheet-outcome="refused"]')?.textContent).toBe(rig.model.t.value("thread.blocker.inputLimit"));
+      const call = await request;
+      const words = rig.model.t.value("thread.blocker.inputLimit");
+      const outcome = () => dialog.querySelector('[data-sheet-outcome="refused"]')?.textContent;
+      const painted = domPublication(dialog, () => outcome() === words);
+      try {
+        await act(async () => { rig.t.ok(call.id, {
+          ...preview(1, "unused").value, thread_id: (call.args as { thread_id: string }).thread_id,
+          deletable_now: false, preview_marker: undefined, preview_marker_unavailable_reason: "input_limit",
+        }); });
+        await painted.promise;
+        expect(outcome()).toBe(words);
+      } finally { painted.dispose(); }
     } finally { await unmount(rig); }
   });
   it("rejects a held single Delete preview after accepted owner replacement", async () => {
