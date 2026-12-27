@@ -1,12 +1,14 @@
 # Studio v0.19.0
 
+**Held draft:** Do not use these notes to upgrade yet. The Core and Services releases still need to be pinned and verified.
+
 [日本語](#日本語)
 
 ## English
 
 Changes since Studio v0.18.0.
 
-- Update Core, Services and Studio together, then reload every open Studio tab. The desktop package includes all three; for separate installs, pair Studio v0.19.0 with Core v0.32.0 and Services v0.14.0.
+- Before updating, quit Studio and Core, then back up the entire Core data directory and any external configuration. Update Core, Services and Studio together, then reload every open Studio tab; the desktop package includes all three, or install Studio v0.19.0 with Core v0.32.0 and Services v0.14.0 separately.
 - If another Studio is enrolled, update both. Before updating, verify any unconfirmed remote answer on the Studio that owns the question rather than sending it again.
 
 ### Conversation
@@ -41,9 +43,11 @@ CLI archives and desktop bundles include [third-party notices](development/third
 
 ## 日本語
 
+**公開保留中の下書き:** このノートに従って更新するのは、組み合わせる Core と Services のリリースを確定し、検証してからにしてください。
+
 Studio v0.18.0 からの変更点です。
 
-- Core、Services、Studio を一緒に更新し、開いている Studio のタブをすべて読み込み直してください。デスクトップ版には 3 つとも含まれます。個別にインストールする場合は、Studio v0.19.0 を Core v0.32.0 と Services v0.14.0 と組み合わせてください。
+- 更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、ディレクトリ外に置いた設定をバックアップしてください。Core、Services、Studio を一緒に更新してから、開いている Studio のタブをすべて読み込み直してください（デスクトップ版には 3 つとも同梱され、個別にインストールする場合は Studio v0.19.0 を Core v0.32.0 と Services v0.14.0 と組み合わせます）。
 - ほかの Studio を登録している場合は、両方を更新してください。結果が未確認の回答は、送り直すのではなく、更新前に質問のある Studio で確認してください。
 
 ### 会話
