@@ -96,13 +96,13 @@ div.panel-list-main { cursor:default; }
 
 /* Card choices have one trailing fact track and one fixed mark track at every width. The
    gaps at the outside tracks keep the title and mark aligned when there is no value. */
-.list-row-card-choice > .panel-list-main{
+.list-row.list-row-card-choice > .panel-list-main{
   display:grid;column-gap:0;
   grid-template-columns:calc(var(--size-icon) + var(--space-8)) minmax(0,1fr) fit-content(50%) calc(var(--size-icon-small) + var(--space-8));
 }
-.list-row-card-choice > .panel-list-main > .panel-list-title{grid-column:2;grid-row:1}
-.list-row-card-choice > .panel-list-main > .panel-list-choice{grid-column:4}
-.list-row-card-choice > .panel-list-main > .panel-list-value{inline-size:auto;min-inline-size:0;padding-inline-start:var(--space-8);font-variant-numeric:tabular-nums}
+.list-row.list-row-card-choice > .panel-list-main > .panel-list-title{grid-column:2;grid-row:1}
+.list-row.list-row-card-choice > .panel-list-main > .panel-list-choice{grid-column:4}
+.list-row.list-row-card-choice > .panel-list-main > .panel-list-value{inline-size:auto;min-inline-size:0;padding-inline-start:var(--space-8);font-variant-numeric:tabular-nums}
 .panel-list-secondary-line{display:flex;align-items:center;gap:var(--space-8);min-inline-size:0;inline-size:100%;color:var(--muted);font:var(--type-caption)}
 .panel-list-fact-left{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .panel-list-fact-right{margin-inline-start:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -152,10 +152,10 @@ div.panel-list-main { cursor:default; }
 .panel-list-end-count{display:flex;align-items:center;justify-content:center;flex:0 0 var(--size-touch);min-inline-size:0;overflow:hidden}
 /* Rows inside a sheet's parts (WorkSheet `SheetParts`, Studio 640/655). A choice row draws no card fill; its title takes the free
    width and its reason or value wraps beside it. An option row has the same space above its title as below its description. */
-.list-row.list-row-sheet-choice{background:none}
-.list-row.list-row-sheet-choice > .panel-list-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content) var(--size-icon-small);inline-size:100%}
-.list-row.list-row-sheet-choice .panel-list-title{grid-column:1;white-space:normal;overflow-wrap:anywhere}
-.list-row.list-row-sheet-choice .panel-list-value{grid-column:2;inline-size:auto;white-space:normal;overflow-wrap:anywhere}
+.list-row.list-row-sheet-choice[data-row-family="list"]{background:none}
+.list-row.list-row-sheet-choice[data-row-family="list"] > .panel-list-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content) var(--size-icon-small);inline-size:100%}
+.list-row.list-row-sheet-choice[data-row-family="list"] .panel-list-title{grid-column:1;white-space:normal;overflow-wrap:anywhere}
+.list-row.list-row-sheet-choice[data-row-family="list"] .panel-list-value{grid-column:2;inline-size:auto;white-space:normal;overflow-wrap:anywhere}
 [data-sheet-part="options"] .list-row[data-row-family="list"][data-card-row] > .panel-list-main{padding-block:var(--space-8);min-block-size:0}
 
 .list-row[data-row-family="list"][data-card-row][data-storage-row] > .panel-list-main{font:var(--type-label);display:grid;grid-template-columns:minmax(0,1fr) max-content var(--size-icon-small);column-gap:var(--space-8);align-content:center;align-items:start;align-self:stretch;width:100%}
