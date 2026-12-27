@@ -6,7 +6,7 @@ import { ChoiceList } from "../system/components/ChoiceList";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
-import { Rich } from "./Rich";
+import { Rich } from "../system/InlineText";
 import { RestartAfterSetup, TestResult } from "./SetupParts";
 import { running } from "../system/connection-status";
 

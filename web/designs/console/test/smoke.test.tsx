@@ -3023,9 +3023,9 @@ describe("Setup", () => {
     await row.promise;
     openConnection(el, "openai");
     const tr = model.t.value;
-    const status = () => [...el.querySelectorAll("section")].find(node => node.getAttribute("aria-label") === tr("config.connectionCheck"));
-    expect(status()?.textContent).toContain(tr("config.checkIdle"));
-    const checked = domPublication(el, () => status()?.textContent?.includes(tr("config.checkReadyValue")) === true);
+    const status = () => [...el.querySelectorAll("section")].find(node => node.getAttribute("aria-label") === tr("config.connectionCheck"))?.querySelector('[role="status"]');
+    expect(status()?.textContent).toBe(tr("config.checkIdle"));
+    const checked = domPublication(el, () => status()?.textContent === tr("config.checkReadyValue"));
     click([...el.querySelectorAll("button")].find(b => buttonAccessibleName(b) === tr("agentConnection.check")));
     await checked.promise;
     expect(t.calls("connection.test").at(-1)?.args).toEqual({ connection: "openai", expected_hash: "c".repeat(64) });

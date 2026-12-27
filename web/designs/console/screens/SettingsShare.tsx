@@ -10,7 +10,7 @@ import { Button } from "../system/components/Button";
 import { Check } from "../system/components/Check";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
-import { Rich } from "./Rich";
+import { Rich } from "../system/InlineText";
 import { Section } from "../system/section/Section";
 import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import { SheetParts } from "../system/components/WorkSheet";

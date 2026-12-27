@@ -1,7 +1,7 @@
 import type { DesignContext, MessageKey, TestState } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
-import { Rich } from "./Rich";
+import { Rich } from "../system/InlineText";
 import { ownerInfo } from "../../../ui-core/src/owner-connection";
 
 export const FIRST_SETUP_GUIDE = "https://github.com/tya5/shellboy/blob/v0.16.0/docs/guides/configuration.md#first-setup-without-an-owner";
