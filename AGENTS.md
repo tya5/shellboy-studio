@@ -52,7 +52,6 @@ not expanded automatically.
 
 - Run checks appropriate to the change (`cargo test`, `cargo clippy`,
   `npm run check`, Playwright suite once they exist).
-- When changing a component's props or a type they use, also run `npm run storybook:types` in `web/storybook`.
 - Test against a real `shellboy serve` from the pinned tag with a temporary data
   directory and a local mock provider. No paid API calls, no user data.
 - Distinguish environment, command, observed result and untested cases.
