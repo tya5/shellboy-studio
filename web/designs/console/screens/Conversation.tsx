@@ -1167,8 +1167,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const operation = model.panelOperations.value.get(detail.id);
   if (detail.kind === "step") {
     const command = step?.command ?? running?.command;
-    const runningDescription = running && running.label !== (running.command?.trim() || t("output.shellSummary")) ? running.label : undefined;
-    const description = step?.description?.trim() || runningDescription;
+    const description = step?.description?.trim() || running?.description?.trim();
     const shellCommand = command ?? running?.command ?? model.shells.value.get(detail.id)?.command_excerpt
       ?? toolLabel(running?.label ?? description, command, t("work.textUnavailable"));
     return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}{!step && !running && <Heading>{t("details.title")}</Heading>}</div>

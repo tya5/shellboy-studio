@@ -28,8 +28,8 @@ const runModel = "Verification model";
 const started = "2026-11-07T10:20:00Z";
 const work = (id: string) => ({ kind: "shell", id: `work-${id}`, thread_id: "lead", run_id: "run-1", execution_id: id, state: "running", turn_id: "turn-1", started_at: started });
 
-async function open(lang: Lang = "en", phone = false, modelStep = false, configure?: (db: FakeOwnerDb) => void) {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], lang, configure(db) {
+async function open(lang: Lang = "en", phone = false, modelStep = false, configure?: (db: FakeOwnerDb) => void, automaticOwner = false) {
+  const f = await fixtureModel({ ownerResponds: automaticOwner ? () => true : undefined, route: "conversation", threadId: "lead", capabilities: ["history.window"], lang, configure(db) {
     db.details.lead = details("lead", { run_id: "run-1", turn_id: "turn-1", model: modelStep ? runModel : null });
     if (modelStep) db.threads.lead = { ...db.threads.lead!, activity: "awaiting_model" };
     db.work.lead = [{kind:"turn",id:"turn-1",thread_id:"lead",run_id:"run-1",state:"running"}, { ...work("exec-fg"), command_excerpt: foregroundCommand }, { ...work("exec-bg"), command_excerpt: "python -m http.server" }, work("exec-unknown")];
@@ -50,7 +50,7 @@ async function open(lang: Lang = "en", phone = false, modelStep = false, configu
       admittedThread: thread, requestedThread, open: () => setRequestedThread(thread), close: () => setRequestedThread(undefined) });
     return <Conversation model={f.model} panelView={panel} />;
   };
-  await act(async () => { render(<View />, host!); await settle(f.t, f.db); });
+  await act(async () => { render(<View />, host!); if (!automaticOwner) await settle(f.t, f.db); });
   return f;
 }
 
@@ -155,8 +155,34 @@ it("coalesces placement hints and keeps accepted exact facts when an older list 
 
 const shellDetail = () => host!.querySelector<HTMLElement>('section[aria-label="Execution details"]')!;
 const shellMenu = () => shellDetail()?.querySelector<HTMLButtonElement>('button[aria-label="Shell actions"]');
-const detailFact = (label: string) => [...shellDetail().querySelectorAll('dt')]
+const detailFact = (label: string) => [...shellDetail()?.querySelectorAll('dt') ?? []]
   .find(term => term.textContent === label)?.nextElementSibling?.textContent;
+
+async function observeShell(published: () => boolean, action?: () => void) {
+  const observation = domPublication(document.body, published);
+  try {
+    if (action) act(action);
+    await observation.promise;
+  } finally { observation.dispose(); }
+}
+
+const shellOpener = (id: string, label: string) => [...row(id)?.querySelectorAll('button') ?? []]
+  .find(button => button.textContent?.includes(label));
+
+it.each([
+  { description: "npm test", command: "npm test", expectedCommand: "npm test" },
+  { description: "Shell execution", command: undefined, expectedCommand: "Message text unavailable" },
+])("shows the owner description '$description' even when Work's label is ambiguous", async ({ description, command, expectedCommand }) => {
+  const id = "exec-bg";
+  const f = await open("en", false, false, db => {
+    db.work.lead = db.work.lead!.map(item => item.execution_id === id ? { ...item, command_excerpt: command, description } : item);
+  }, true);
+  try {
+    await observeShell(() => !!shellOpener(id, description));
+    await observeShell(() => detailFact("Command") === expectedCommand, () => shellOpener(id, description)!.click());
+    expect(detailFact("Description")).toBe(description);
+  } finally { f.model.dispose(); f.data.stop(); }
+});
 
 it("shows the full shell facts and returns menu focus to the detail heading when the shell ends", async () => {
   const command = "python3 tools/weekly_report.py --input reports/weekly --output reports/draft --period december --format markdown";
@@ -168,27 +194,28 @@ it("shows the full shell facts and returns menu focus to the detail heading when
   const f = await open("en", false, false, db => {
     db.history.lead = history("running");
     db.work.lead = db.work.lead!.map(item => item.execution_id === id ? { ...item, command_excerpt: command, description } : item);
-  });
+  }, true);
   try {
-    const opener = [...row(id).querySelectorAll('button')].find(button => button.textContent?.includes(description))!;
-    await act(async () => { opener.click(); await settle(f.t, f.db); });
-    expect(detailFact("Description")).toBe(description);
-    expect(detailFact("Command")).toBe(command);
-    await act(async () => { shellMenu()!.click(); await flush(); });
-    const menu = document.body.querySelector('[role="menu"][aria-labelledby]')!;
-    const item = menu.querySelector<HTMLElement>('[role="menuitem"]')!;
-    item.focus();
-    expect(document.activeElement).toBe(item);
+    await observeShell(() => !!shellOpener(id, description));
+    await observeShell(() => detailFact("Description") === description && detailFact("Command") === command && !!shellMenu(),
+      () => shellOpener(id, description)!.click());
+    const menu = () => document.body.querySelector(`[role="menu"][aria-labelledby="${shellMenu()?.id}"]`);
+    const item = () => [...menu()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []]
+      .find(entry => entry.textContent?.trim() === "Stop this shell");
+    await observeShell(() => !!item(), () => shellMenu()!.click());
+    item()!.focus();
+    expect(document.activeElement).toBe(item());
     f.db.work.lead = f.db.work.lead!.filter(entry => entry.execution_id !== id);
     f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === id ? { ...shell, state: "exited", exit_code: 0 } : shell);
     f.db.history.lead = history("exited");
     f.db.historyRevisions.lead = 2;
-    await act(async () => { f.t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); await settle(f.t, f.db); });
+    await observeShell(() => detailFact("Exit code") === "0", () => {
+      f.t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
+    });
     expect(shellMenu()).toBeNull();
-    expect(menu.isConnected).toBe(false);
+    expect(document.body.querySelector('[role="menu"]')).toBeNull();
     expect(document.activeElement).toBe(shellDetail().querySelector("h2,h3"));
     expect(detailFact("Command")).toBe(command);
-    expect(detailFact("Exit code")).toBe("0");
   } finally { f.model.dispose(); f.data.stop(); }
 });
 
