@@ -11,9 +11,7 @@ export class BandFeedback {
   claim(): FeedbackClaim {
     const directory = this.directory;
     this.dismiss();
-    return { settle: error => {
-      if (error !== undefined && this.directory === directory) this.error.value = { text: error };
-    } };
+    return { settle: text => this.settle(directory, text) };
   }
 
   /** A panel action does not clear unrelated words when pressed, even if it later settles in the band. */
@@ -21,11 +19,13 @@ export class BandFeedback {
     const directory = this.directory;
     const key = JSON.stringify([action, target]);
     const isCurrent = () => this.directory === directory;
-    return { isCurrent, settle: text => {
-      if (!isCurrent()) return;
-      if (text) this.error.value = { text, key };
-      else if (text === undefined && this.error.peek()?.key === key) this.dismiss();
-    } };
+    return { isCurrent, settle: text => this.settle(directory, text, key) };
+  }
+
+  private settle(directory: object, text: string | undefined, key?: string): void {
+    if (this.directory !== directory || text === "") return;
+    if (text !== undefined) this.error.value = key === undefined ? { text } : { text, key };
+    else if (key !== undefined && this.error.peek()?.key === key) this.dismiss();
   }
 
   dismiss(): void { this.error.value = undefined; }
