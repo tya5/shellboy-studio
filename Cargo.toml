@@ -42,9 +42,9 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core main 2b222563 (IPC 141) brings typed shutdown reasons, the live-Turn attachment fix, Index Revert requeue, and disabled schedules on refused delete (Core #773, #776-#778); move Services when the CLI contract changes and at release.
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "2b22256322d1dca655f7643ac38167d2b96cefdb" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "2b22256322d1dca655f7643ac38167d2b96cefdb" }
+# Core main 3b1ec28c (IPC 142) adds automatic retry charge advice; move Services when the CLI contract changes and at release.
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "3b1ec28c9f93c5341d5b25c9179e6b054377a143" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "3b1ec28c9f93c5341d5b25c9179e6b054377a143" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }
