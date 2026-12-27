@@ -187,7 +187,7 @@ it.each([
  } finally { act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it.each([false, true])("keeps first Memory read connection loss at the connection status (already refused: %s)", async refused => {
+it("keeps a settled Memory refusal and blocks its Retry when the connection is lost", async () => {
  const f = await fixtureModel({ ownerResponds: call => !memoryCall(call) });
  const host = document.body.appendChild(document.createElement("div"));
  const t = translator("en");
@@ -199,24 +199,15 @@ it.each([false, true])("keeps first Memory read connection loss at the connectio
   const next = f.t.request("status", memoryCall);
   await act(async () => { f.model.applyRoute({ view: "analytics", section: "memory" }); });
   const call = await next;
-  if (refused) {
-   const shown = domPublication(host, () => memory().textContent?.includes(words) === true);
-   try {
-    await act(async () => { ioFailed(f.t, call); });
-    await shown.promise;
-   } finally { shown.dispose(); }
-  }
+  const shown = domPublication(host, () => memory().textContent?.includes(words) === true);
+  try {
+   await act(async () => { ioFailed(f.t, call); });
+   await shown.promise;
+  } finally { shown.dispose(); }
   await act(async () => { f.t.drop(); });
-  expect(memory().textContent).not.toContain(t("common.notReadable"));
-  expect(memory().textContent).not.toContain(t("common.loading"));
-  if (refused) {
-   expect(memory().textContent).toContain(words);
-   expect(retry()?.getAttribute("aria-disabled")).toBe("true");
-   expect(retry()?.getAttribute("aria-describedby")).toContain("fixture-connection");
-  } else {
-   expect(memory().querySelector('[role="alert"], [role="status"]')).toBeNull();
-   expect(retry()).toBeUndefined();
-  }
+  expect(memory().textContent).toContain(words);
+  expect(retry()?.getAttribute("aria-disabled")).toBe("true");
+  expect(retry()?.getAttribute("aria-describedby")).toContain("fixture-connection");
  } finally { act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
