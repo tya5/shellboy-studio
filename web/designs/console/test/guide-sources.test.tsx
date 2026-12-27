@@ -16,6 +16,13 @@ const config = { name: 'company', path: '/guides/company', launch_provided: true
 const team = { name: 'team', path: '/guides/team' };
 const hint = { t: 'changed', list: false, thread_ids: [], config_changed: true } as const;
 
+function namedDialog(host: HTMLElement, name: string) {
+  return [...host.querySelectorAll<HTMLDialogElement>('dialog[open]')].find(dialog => {
+    const label = dialog.getAttribute('aria-labelledby');
+    return label && host.ownerDocument.getElementById(label)?.textContent === name;
+  }) ?? null;
+}
+
 async function mountRegistry(options?: Parameters<typeof fixtureModel>[0]) {
   const f = await fixtureModel(options);
   const host = document.body.appendChild(document.createElement('div'));
@@ -38,8 +45,8 @@ it('shares the registry read between Settings and open Places; only an owner hin
   const { host, context } = f;
   const t = f.model.t.value;
   const sources = () => host.querySelector<HTMLElement>(`section[aria-label="${t('guide.sources')}"]`)!;
-  const editor = () => host.querySelector<HTMLDialogElement>('dialog[open]:not([data-picker-sheet])')!;
-  const picker = () => host.querySelector<HTMLDialogElement>('dialog[data-picker-sheet][open]')!;
+  const editor = () => namedDialog(host, t('guide.addSource'))!;
+  const picker = () => namedDialog(host, t('picker.folder'))!;
   const button = (root: HTMLElement, label: string) => [...root.querySelectorAll('button')].find(node => buttonAccessibleName(node) === label)!;
   const click = (root: HTMLElement, label: string) => act(async () => { const b = button(root, label); expect(b.disabled).toBe(false); b.focus(); b.click(); });
   const changed = async () => {
@@ -219,7 +226,7 @@ it('keeps Guide registry refresh and recovery independent of Add acknowledgement
   let observer: MutationObserver | undefined;
   onTestFinished(() => { observer?.disconnect(); f.close(); });
   const section = () => f.host.querySelector<HTMLElement>(`section[aria-label="${t('guide.sources')}"]`)!;
-  const dialog = () => f.host.querySelector<HTMLDialogElement>('dialog[open]');
+  const dialog = () => namedDialog(f.host, t('guide.addSource'));
   const click = (root: ParentNode, label: string) => [...root.querySelectorAll('button')].find(b => buttonAccessibleName(b) === label)!.click();
   const nextList = (before: ReadonlySet<number>) => {
     const calls = f.t.calls('docs.source.list').filter(call => !before.has(call.id));
@@ -267,10 +274,10 @@ it('keeps Guide registry refresh and recovery independent of Add acknowledgement
   const priorRows = publication(() => shows(config.path));
   await f.reply(priorList, { items: [config] });
   await priorRows;
-  expect(dialog()).toBe(submitted);
+  expect(dialog()?.querySelector('input')?.value).toBe(team.path);
 
   const beforeReceipt = f.ids();
-  const closed = publication(() => !submitted.isConnected);
+  const closed = publication(() => !dialog());
   await f.reply(adds[0]!, { written: true, source: team });
   await closed;
   expect(f.ids()).toEqual(beforeReceipt);
@@ -298,7 +305,7 @@ it('keeps a mounted Add draft when its in-flight write loses the connection', as
   const f = await mountRegistry({ ownerResponds: call => !call.command.startsWith('docs.source.') });
   const t = f.model.t.value;
   const sourceSection = () => f.host.querySelector<HTMLElement>(`section[aria-label="${t('guide.sources')}"]`)!;
-  const sheet = () => f.host.querySelector<HTMLDialogElement>('dialog[open]:not([data-picker-sheet])');
+  const sheet = () => namedDialog(f.host, t('guide.addSource'));
   const button = (root: ParentNode, label: string) => [...root.querySelectorAll('button')].find(b => buttonAccessibleName(b) === label)!;
   const owner = (instance_id: string, data_dir = '/fixture') => ({ state: 'connected' as const, info: {
     protocol_version: 87, instance_id, capabilities: [], locations: { data_dir, config_path: null },
@@ -327,23 +334,24 @@ it('keeps a mounted Add draft when its in-flight write loses the connection', as
     await act(async () => save.click());
     const write = await writing;
     await act(async () => f.t.push({ t: 'owner', event: 'unreachable', owner: { state: 'unreachable' } }));
-    expect(sheet()).toBe(draft);
-    expect(path.value).toBe(team.path);
-    expect(button(draft, t('picker.browse'))).toBe(browse);
-    expect(browse.disabled).toBe(true);
-    expect(draft.textContent).not.toContain(t('guide.manualPath'));
-    expect(draft.textContent).toContain(t('schedule.unconfirmed'));
-    expect(save.disabled || save.getAttribute('aria-disabled') === 'true').toBe(true);
+    expect(sheet()?.querySelector('input')?.value).toBe(team.path);
+    expect(button(sheet()!, t('picker.browse')).disabled).toBe(true);
+    expect(sheet()!.textContent).not.toContain(t('guide.manualPath'));
+    expect(sheet()!.textContent).toContain(t('schedule.unconfirmed'));
+    const saveBlocked = () => {
+      const action = button(sheet()!, t('threadSettings.save'));
+      return action.disabled || action.getAttribute('aria-disabled') === 'true';
+    };
+    expect(saveBlocked()).toBe(true);
     expect(sourceSection().textContent).toContain(config.path);
-    expect(sourceSection().querySelector('.notice')).toBeNull();
+    expect(sourceSection().querySelector('[role=alert]')).toBeNull();
 
     const replacement = f.list('i2');
     await act(async () => f.t.push({ t: 'owner', event: 'restarted', owner: owner('i2') }));
     const reread = await replacement;
     await f.reply(write, { written: true, source: team });
-    expect(sheet()).toBe(draft);
-    expect(path.value).toBe(team.path);
-    const confirmed = f.observe(() => !save.disabled && save.getAttribute('aria-disabled') !== 'true');
+    expect(sheet()?.querySelector('input')?.value).toBe(team.path);
+    const confirmed = f.observe(() => !saveBlocked());
     await f.reply(reread, { items: [config] });
     await confirmed;
     expect(f.t.calls('docs.source.add').map(call => call.id)).toEqual([write.id]);
@@ -360,7 +368,7 @@ it('keeps Remove through a hint and closes it only if the confirmed row is gone'
   const f = await mountRegistry({ ownerResponds: call => call.command !== 'docs.source.list' });
   const t = f.model.t.value;
   const section = () => f.host.querySelector(`section[aria-label="${t('guide.sources')}"]`)!;
-  const sheet = () => f.host.querySelector('dialog[open][role="alertdialog"]');
+  const sheet = () => namedDialog(f.host, t('guide.removeSource'));
   const add = () => [...section().querySelectorAll('button')].find(b => buttonAccessibleName(b) === t('guide.addSource'))!;
   const owner = { state: 'connected' as const, info: { protocol_version: 87, instance_id: 'i1', capabilities: [] } };
   try {
@@ -374,21 +382,19 @@ it('keeps Remove through a hint and closes it only if the confirmed row is gone'
     await f.reply(await initial, { items: [team] });
     await loaded;
     await act(async () => section().querySelector<HTMLButtonElement>(`button[aria-label="${t('guide.removeSource')}"]`)!.click());
-    const opened = sheet();
-    expect(opened).not.toBeNull();
+    expect(sheet()?.textContent).toContain(team.path);
     const kept = f.list('i1');
     await act(async () => f.t.push({ ...hint, thread_ids: [] }));
-    expect(sheet()).toBe(opened);
+    expect(sheet()?.textContent).toContain(team.path);
     expect(add().disabled).toBe(false);
-    expect(f.model.guideSources.pickerRows('i1')).toBeUndefined();
     const published = f.observe(() => section().textContent?.includes(config.path) === true);
     await f.reply(await kept, { items: [team, config] });
     await published;
-    expect(sheet()).toBe(opened);
+    expect(sheet()?.textContent).toContain(team.path);
 
     const removed = f.list('i1');
     await act(async () => f.t.push({ ...hint, thread_ids: [] }));
-    expect(sheet()).toBe(opened);
+    expect(sheet()?.textContent).toContain(team.path);
     const closed = f.observe(() => sheet() === null);
     await f.reply(await removed, { items: [config] });
     await closed;

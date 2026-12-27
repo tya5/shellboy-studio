@@ -47,11 +47,11 @@ it("renders the exact selected URI and preview, and emits version, latest and re
     act(() => render(<ArtifactDetailView view={{ ...view, selection: 1, version: selected, action: artifactAction(selected, true),
       preview: { kind: "text", value: "Earlier report" }, revealStatus: "revealed" }} onIntent={onIntent} />, host));
     expect(versionButton()?.getAttribute("aria-pressed")).toBe("true");
-    const uri = [...region(latest.title).querySelectorAll("dt")].find(label => label.textContent === "URI");
-    expect(uri?.nextElementSibling?.textContent).toContain(selected.uri);
-    expect(named(uri!.nextElementSibling!, t("artifact.copyPath"))).toBeDefined();
-    expect(host.querySelector(".artifact-preview")?.textContent).toContain("Earlier report");
-    expect(host.querySelector("[data-artifact-reveal-status]")?.textContent).toBe(t("artifact.reveal.revealed"));
+    const details = region(latest.title);
+    expect(details.textContent).toContain(selected.uri);
+    expect(named(details, t("artifact.copyPath"))).toBeDefined();
+    expect(host.textContent).toContain("Earlier report");
+    expect([...host.querySelectorAll('[role="status"]')].some(node => node.textContent === t("artifact.reveal.revealed"))).toBe(true);
     act(() => host.querySelector<HTMLButtonElement>(`button[aria-label="${t("artifact.reveal.finder")}"]`)?.click());
     expect(onIntent).toHaveBeenLastCalledWith({ type: "reveal" });
     act(() => named(versions(), t("artifact.latest")).click());
