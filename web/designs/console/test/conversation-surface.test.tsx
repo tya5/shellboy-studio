@@ -387,12 +387,18 @@ it("keeps the same status row in place when another open Thread is chosen", asyn
   } finally { act(() => drawMounted(null, host)); f.model.dispose(); f.data.stop(); }
 });
 
-it("shows the destination's saved History without a previous Thread's live text or a scope diagnostic", async () => {
+it("shows the destination's saved History without a previous Thread's live text or a scope diagnostic", async ({ onTestFailed }) => {
+  let waitingFor: string | undefined;
+  onTestFailed(() => {
+    if (waitingFor) throw new Error(`Missing outcome: ${waitingFor}.`);
+  });
   const f = await fixtureConversation({ nodes: [{ node_id: "lead-message", kind: "user", excerpt: "Source saved message" }], ownerResponds: () => true });
-  const shown = async (message: string, without?: string) => {
+  const shown = async (outcome: string, message: string, without?: string) => {
+    waitingFor = outcome;
     const publication = domPublication(host, () => host.textContent?.includes(message) === true
       && (without === undefined || !host.textContent.includes(without)));
     try { await publication.promise; } finally { publication.dispose(); }
+    waitingFor = undefined;
   };
   try {
     f.db.details.child = details("child", { title: "Destination Thread" });
@@ -402,21 +408,23 @@ it("shows the destination's saved History without a previous Thread's live text 
         : ordinal === 3 * WINDOW_NODES - 1 ? tailText : `Saved message ${ordinal}`,
     }));
     act(() => render(<CurrentSavedView fixture={f} />, host));
-    await shown("Source saved message");
+    await shown("source saved History appears", "Source saved message");
     act(() => f.t.push({ t: "live", thread_id: "lead", attempt_id: "lead-live", gap: false,
       deltas: [{ offset: 0, reasoning: false, text: "Source live text" }] }));
-    await shown("Source live text");
+    await shown("source live text appears", "Source live text");
 
     const destination = f.t.request("history.window", call => (call.args as { thread_id: string }).thread_id === "child");
     act(() => f.model.openThread("child"));
-    const deliver = async (request: typeof destination) => {
+    const deliver = async (request: typeof destination, page: string) => {
+      waitingFor = `destination History ${page} request is sent and answered`;
       const call = await request;
       const reply = f.db.answer(call);
       if (!reply.ok) throw new Error(`Destination History fixture failed: ${reply.code}`);
       act(() => f.t.ok(call.id, reply.result));
+      waitingFor = undefined;
     };
-    await deliver(destination);
-    await shown(tailText);
+    await deliver(destination, "tail");
+    await shown("destination tail History appears", tailText);
     const reader = f.model.longReader.value!;
     for (const ordinal of [WINDOW_NODES, 0]) {
       const earlier = f.t.request("history.window", call => {
@@ -424,8 +432,9 @@ it("shows the destination's saved History without a previous Thread's live text 
         return args.thread_id === "child" && args.ordinal === ordinal;
       });
       act(() => reader.requestOlder());
-      await deliver(earlier);
-      await shown(ordinal === 0 ? olderText : `Saved message ${ordinal}`);
+      const page = ordinal === 0 ? "oldest page" : "middle page";
+      await deliver(earlier, page);
+      await shown(`destination History ${page} appears`, ordinal === 0 ? olderText : `Saved message ${ordinal}`);
     }
     // Navigate to the oldest loaded page and let the normal budget evict the cold tail.
     act(() => {
@@ -433,7 +442,7 @@ it("shows the destination's saved History without a previous Thread's live text 
       const budget = f.data.retainedBudget;
       budget.setLimit(budget.usage.peek().pinned);
     });
-    await shown(olderText, tailText);
+    await shown("destination oldest text remains and tail text disappears after eviction", olderText, tailText);
     expect(host.textContent).not.toContain("Source live text");
     expect(host.textContent).not.toContain("scope-qualification-rejected");
     expect(host.textContent).not.toContain("CLIENT:");
