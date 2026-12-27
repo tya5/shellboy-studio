@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { LauncherState, ProtocolRefusal, StartupStage } from "../../../data/src/protocol";
 import { protocolVersionFacts } from "../../../ui-core/src/refusal-words";
 import type { Translate } from "../../../ui-core/src/i18n";
@@ -39,7 +39,7 @@ function protocolDiagnostic(refusal: ProtocolRefusal, t: Translate): string {
 }
 
 export function StartupTroubleshooting({ state, t, dataDir, onRetry }: { state: LauncherState; t: Translate; dataDir?: string; onRetry(): boolean }) {
-  const [feedback, setFeedback] = useState("");
+  const [retryMessage, setRetryMessage] = useState("");
   const cause = state.failure?.kind ?? "owner_failure";
   const title = t(`desktop.failure.${cause}`);
   const guidance = state.startup_stage === "owner_lock" ? "ownerLock"
@@ -53,35 +53,42 @@ export function StartupTroubleshooting({ state, t, dataDir, onRetry }: { state: 
     ...startupLocationFacts(state, dataDir, t),
   ];
   const details = [title, ...rows.map(row => `${row.key}: ${row.value}`), ...(state.startup_stage ? [`stage: ${state.startup_stage}`] : [])].join("\n");
+  const copy = useCopyDetails(t, details);
   return <main class="startup-troubleshooting">
     <PageHeader title={t("desktop.failure.title")} />
     <EmptyState role="status.error" title={title} body={guidance ? t(`desktop.failure.${guidance}`) : undefined}>
       <Button variant="retry" onClick={() => {
-        if (!onRetry()) setFeedback(t("core.notSent"));
+        setRetryMessage(onRetry() ? "" : t("core.notSent"));
       }}>{t("desktop.failure.retry")}</Button>
     </EmptyState>
     <Section t={t} subject="startup-diagnostics" spec={{ title: t("desktop.failure.details"), state: "ready", rows: diagnosticRows(rows),
-      headingAction: { kind: "action", label: t("desktop.failure.copy"), run: async () => {
-        try { await navigator.clipboard.writeText(details); setFeedback(t("desktop.failure.copied")); }
-        catch { setFeedback(t("desktop.failure.copyUnavailable")); }
-      } },
+      headingAction: { kind: "action", label: copy.label, run: copy.run },
     }} />
-    <p role="status">{feedback}</p>
+    <div>
+      <p role="status">{copy.message}</p>
+      <p role="status">{retryMessage}</p>
+    </div>
   </main>;
 }
 
-export function CopyDetails({ t, text }: { t: Translate; text: string }) {
+function useCopyDetails(t: Translate, text: string) {
   const [message, setMessage] = useState("");
+  const current = useRef(0);
+  return { label: t("desktop.failure.copy"), message, run: async () => {
+    const attempt = ++current.current;
+    setMessage("");
+    let word: "desktop.failure.copied" | "desktop.failure.copyUnavailable";
+    try { await navigator.clipboard.writeText(text); word = "desktop.failure.copied"; }
+    catch { word = "desktop.failure.copyUnavailable"; }
+    if (attempt === current.current) setMessage(t(word));
+  } };
+}
+
+export function CopyDetails({ t, text }: { t: Translate; text: string }) {
+  const copy = useCopyDetails(t, text);
   return <>
-    <Button variant="ghost" onClick={async () => {
-      try {
-        await navigator.clipboard.writeText(text);
-        setMessage(t("desktop.failure.copied"));
-      } catch {
-        setMessage(t("desktop.failure.copyUnavailable"));
-      }
-    }}>{t("desktop.failure.copy")}</Button>
-    {message ? <span role="status">{message}</span> : null}
+    <Button variant="ghost" onClick={copy.run}>{copy.label}</Button>
+    {copy.message ? <span role="status">{copy.message}</span> : null}
   </>;
 }
 

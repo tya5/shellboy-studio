@@ -7,6 +7,7 @@ import { useCallback, useContext, useId, useLayoutEffect, useRef, useState } fro
 import { type ControlState, HELD } from "../../connection-status";
 import { SUBJECT_READY } from "../../../../../ui-core/src/accepted-page";
 import { CopyButton } from "../CopyButton";
+import { SheetChoiceRows } from "../ListRow";
 import { Section } from "../../section/Section";
 import type { ListRowSpec, PropertyRowSpec } from "../../section/spec";
 import type { Translate } from "../../../../../ui-core/src/i18n";
@@ -217,7 +218,7 @@ export function SheetParts({ t, language, title, choices, facts, effect, effectI
   options?: readonly ListRowSpec[]; steps?: readonly SheetStep[]; reference?: { readonly href: string; readonly label: string };
 }) {
   return <>
-    {choices?.length ? <div class="sheet-choices" data-sheet-part="choices"><Section labelOnly t={t} language={language} subject={`sheet-choices-${title}`} spec={{ title, state: SUBJECT_READY, rows: choices }} /></div> : null}
+    {choices?.length ? <div class="sheet-choices" data-sheet-part="choices"><SheetChoiceRows.Provider value={true}><Section labelOnly t={t} language={language} subject={`sheet-choices-${title}`} spec={{ title, state: SUBJECT_READY, rows: choices }} /></SheetChoiceRows.Provider></div> : null}
     {facts?.length ? <SheetFacts t={t} language={language} title={title} rows={facts} /> : null}
     {effect ? <p class="sheet-effect" id={effectId}>{effect}</p> : null}
     {options?.length ? <div class="sheet-options" data-sheet-part="options"><Section labelOnly t={t} language={language} subject={`sheet-options-${title}`} spec={{ title, state: SUBJECT_READY, rows: options }} /></div> : null}

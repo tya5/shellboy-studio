@@ -8,8 +8,11 @@ import { signalArrival } from '../../../test-support/signal-arrival';
 import { summary, type CallFrame } from '../../../data/test/harness';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
 import { loadPrefs } from '../../../ui-core/src/prefs';
+import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { App } from '../screens/App';
 import { namedInput, selectProvider } from './setup-controls';
+import { StartupTroubleshooting } from "../screens/StartupTroubleshooting";
+import { translator } from "../../../ui-core/src/i18n";
 import { Setup } from '../screens/Setup';
 import { Conversation } from '../screens/Conversation';
 
@@ -218,7 +221,9 @@ it('waits for launcher facts before offering a Core retry', async () => {
     await step(() => f.t.push({ t: 'launcher_state', state: { ...phase, phase: 'failed', failure: { kind: 'exited_before_ready', message } } }));
     const troubleshooting = host.querySelector('main.startup-troubleshooting');
     expect(troubleshooting).not.toBeNull();
-    expect(troubleshooting?.querySelector('[data-section-slot=action-lane] button')?.textContent).toBe(f.model.t.value('desktop.failure.copy'));
+    const tr = f.model.t.value;
+    const diagnostics = troubleshooting?.querySelector(`section[aria-label="${tr('desktop.failure.details')}"]`);
+    expect([...diagnostics!.querySelectorAll('button')].some(button => buttonAccessibleName(button) === tr('desktop.failure.copy'))).toBe(true);
     expect([...troubleshooting!.querySelectorAll('dd')].some(value => value.textContent === message)).toBe(true);
     expect(host.querySelector('.startup-progress [role=status]')).toBeNull();
     await step(() => button(host, 'Retry').click());
@@ -390,4 +395,40 @@ it('keeps mounted History, Pinned and Archived rows until a managed restart repl
       expect(missing).toBe(false);
     } finally { observer.disconnect(); }
   } finally { accepted.dispose(); await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+
+it('keeps startup Retry refusal independent of the latest clipboard outcome', async () => {
+  const t = translator('en');
+  const host = document.createElement('div');
+  const writes: { resolve: () => void; reject: () => void }[] = [];
+  const writeText = vi.fn(() => new Promise<void>((resolve, reject) => writes.push({ resolve, reject })));
+  const old = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  const onRetry = vi.fn(() => false);
+  try {
+    act(() => render(<StartupTroubleshooting t={t} onRetry={onRetry} state={{ phase: 'failed', instance_id: null, ready_at_ms: null, restarted_after: null, automatic_restart_available: false, failure: { kind: 'configuration', message: 'Unreadable settings' } }} />, host));
+    const details = host.querySelector(`section[aria-label="${t('desktop.failure.details')}"]`)!;
+    const copy = [...details.querySelectorAll('button')].find(node => buttonAccessibleName(node) === t('desktop.failure.copy'))!;
+    const status = () => [...host.querySelectorAll('[role="status"]')].map(node => node.textContent);
+    act(() => copy.click());
+    act(() => button(host, t('desktop.failure.retry')).click());
+    await act(async () => writes[0]!.resolve());
+    expect(status()).toContain(t('core.notSent'));
+    expect(status()).toContain(t('desktop.failure.copied'));
+    act(() => copy.click());
+    expect(status()).not.toContain(t('desktop.failure.copied'));
+    act(() => copy.click());
+    await act(async () => writes[2]!.reject());
+    await act(async () => writes[1]!.resolve());
+    expect(status()).toContain(t('desktop.failure.copyUnavailable'));
+    expect(status()).not.toContain(t('desktop.failure.copied'));
+    expect(status()).toContain(t('core.notSent'));
+    expect(writeText).toHaveBeenCalledTimes(3);
+    expect(onRetry).toHaveBeenCalledOnce();
+  } finally {
+    render(null, host);
+    if (old) Object.defineProperty(navigator, 'clipboard', old);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
 });

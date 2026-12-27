@@ -1,12 +1,14 @@
-import { Component, type ComponentChildren, type JSX } from "preact";
+import { Component, createContext, type ComponentChildren, type JSX } from "preact";
 import { CompactCountBadge, type CountFact } from "../StableValue";
-import { useId } from "preact/hooks";
+import { useContext, useId } from "preact/hooks";
 import { RowMenu, RowMenuTrigger, useRowMenu } from "../useRowMenu";
 import type { MenuEntry, MenuItem } from "../Menu";
 import { ExecutionLine, type ExecutionLineProps } from "../WorkElementRow";
 import { Icon, type IconRole } from "../Icon";
 import { TooltipBubble, truncatedText, useTooltip } from "../Tooltip";
 import type { ControlState } from "../../connection-status";
+
+export const SheetChoiceRows = createContext(false);
 
 export type RowTarget =
   | { kind: "link"; href: string; onNavigate?: () => void }
@@ -106,6 +108,8 @@ function Row({ check, description, target, execution, trailingValue, storage, le
   const selects = !!check && target.kind === "read-only";
   const marked = leading !== undefined;
   const choice = target.kind === "choice";
+  const sheetChoice = useContext(SheetChoiceRows);
+  const choiceClass = card && choice ? (sheetChoice ? " list-row-sheet-choice" : " list-row-card-choice") : "";
   const pendingInput = titleLane === "pending-input";
   const line = facts && (facts.left != null || facts.right != null) ? <span class="panel-list-secondary-line" data-section-slot="line2" data-row-timestamp={facts.right?.kind === "full-timestamp" || undefined}>
     {facts.left != null && <span class="panel-list-fact-left" data-truncatable="">{facts.left}</span>}
@@ -132,8 +136,7 @@ function Row({ check, description, target, execution, trailingValue, storage, le
   const declines = !!state && state.kind !== "ready";
   const blockedBy = state?.kind === "unavailable" ? state.by : undefined;
   const trigger = { "aria-describedby": [endCount && countId, blockedBy, state?.kind === "running" && pendingId].filter(Boolean).join(" ") || undefined, class: "panel-list-main", "data-panel-row-trigger": "", "data-wrap-title": wrapTitle || undefined, ...tip.handlers };
-  return <><div class="list-row" data-row-menu-owner="" data-panel-row-id={id} data-storage-row={!!storage || undefined} data-storage-depth={storage?.depth} data-setting-id={settingId} data-row-family={sectionFamily} data-row-title-lane={titleLane} data-has-row-control={!!afterActions || undefined} data-panel-row-marked={marked || undefined} data-panel-row-check={check ? "" : undefined} data-panel-row-described={description !== undefined || undefined}
-    data-card-choice={card && choice || undefined}
+  return <><div class={`list-row${choiceClass}`} data-row-menu-owner="" data-panel-row-id={id} data-storage-row={!!storage || undefined} data-storage-depth={storage?.depth} data-setting-id={settingId} data-row-family={sectionFamily} data-row-title-lane={titleLane} data-has-row-control={!!afterActions || undefined} data-panel-row-marked={marked || undefined} data-panel-row-check={check ? "" : undefined} data-panel-row-described={description !== undefined || undefined}
     data-panel-row-navigation={navigation || undefined} data-card-row={card || undefined} data-panel-row-stacked={!!stacked || undefined}
     data-waiting={waiting || undefined} data-row-selected={selected || undefined} data-menu-open={menu.open || undefined}
     aria-current={selected && !choice ? "true" : undefined} {...menu.rowHandlers}>

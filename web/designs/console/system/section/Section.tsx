@@ -15,7 +15,7 @@ import { activityStatusLabel, formatBytes, formatClock, formatDateTime, formatDu
 import { AppFrame } from "../components/AppFrame";
 import { CompositionBar, CompositionKey } from "../components/CompositionBar";
 import { Chart } from "../components/Chart";
-import { DataTable, tableLayout } from "../components/DataTable";
+import { DataTable, EmbeddedTableLayout, tableLayout } from "../components/DataTable";
 import { LogBlock } from "../components/LogBlock";
 import { ButtonGroup } from "../components/ButtonGroup";
 import { Check } from "../components/Check";
@@ -175,7 +175,7 @@ function shared(own: Control, by: string | undefined): Control {
 
 function PropertyEditor({ editor, feedback, label, value, t, blockedBy }: { feedback?: PropertyRowSpec["feedback"]; blockedBy?: string; label: string; value: ComponentChildren; editor: NonNullable<PropertyRowSpec["editor"]>; t: Translate }) {
   const connectionStatus = useContext(ConnectionStatus);
-  if (editor.kind === "copy") return <>{value}<CopyButton text={editor.text} label={editor.label} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></>;
+  if (editor.kind === "copy") return <span class="section-property-copy"><span>{value}</span><CopyButton text={editor.text} label={editor.label} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></span>;
   if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} browse={editor.browse} t={t} label={editor.chooserLabel} control={shared(editor.control, blockedBy)} readChoice={editor.readChoice} onSave={editor.change} />;
   if (editor.kind === "config-effort") {
     // While its own save runs the segments are running, and no line comes and goes under them (Studio issue 629).
@@ -279,7 +279,7 @@ function EmbeddedView({ view, title, t, language }: { view: ViewSpec; title: str
     case "app-frame": return <AppFrame title={view.title} url={view.admittedUrl} hidden={view.hidden} />;
     case "compaction-table": return <CompactionTable t={t} language={language} events={view.events} weights={view.weights} dateKey={view.dateKey} />;
     case "analytics-table": return <AnalyticsTable view={view} title={title} t={t} language={language} />;
-    case "data-table": return <DataTable caption={view.caption ?? title} flat={view.flat} compact={view.compact} centerRows={view.centerRows}
+    case "data-table": return <DataTable caption={view.caption ?? title} centerRows={view.centerRows}
       columns={view.columns.map(column => typeof column === "string" ? { label: column } : column)}
       rows={view.rows.map(row => ({ key: row.id, cells: row.cells.map(value => {
         switch (value.kind) {
@@ -383,7 +383,7 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
         {row.family === "property" && row.feedback && <dd id={row.feedback.id} role={row.feedback.kind === "error" ? "alert" : "status"}>{row.feedback.message}{row.feedback.undo && <Button {...shared(row.feedback.undo.control, row.sharedBlocker?.undo ? rowBlocker(row) : undefined)} variant="ghost" onClick={row.feedback.undo.run}>{t("config.undo")}</Button>}</dd>}
         {row.family === "property" && row.help && <dd class="section-value-help" id={row.help.id}>{row.help.text}{row.help.link && <> <a class="nav-link" href={row.help.link.href}>{row.help.link.label}</a></>}</dd>}
       </dl>)}
-      {active && spec.view ? <div data-embedded-view={spec.view.kind}><EmbeddedView view={spec.view} title={spec.title} t={t} language={language} /></div> : null}
+      {active && spec.view ? <div data-embedded-view={spec.view.kind}><EmbeddedTableLayout.Provider value={layout}><EmbeddedView view={spec.view} title={spec.title} t={t} language={language} /></EmbeddedTableLayout.Provider></div> : null}
       {active && capped && <div data-section-slot="continuation-lane"><Button variant="list-action" buttonRef={opener} data-section-slot="show-all" onClick={() => page?.open({ id: subject })}>
         {showAll(hidden)}<span class="section-drill-in-cue"><Icon role="list.openDetail" size="small" /></span>
       </Button></div>}
