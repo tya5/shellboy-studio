@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import { signal } from "@preact/signals-core";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
@@ -29,7 +28,6 @@ async function mount(lang: "en" | "ja" = "en", command?: string) {
   const host = document.body.appendChild(document.createElement("div"));
   act(() => render(<App context={{ model, designs: DESIGNS, prefs: signal<Prefs>({ design: "console", theme: "console", lang, weights: { cached: 0.1, output: 5 } }), updatePrefs: () => {}, submitToken: async () => true }} />, host));
   openConnection(host, "shared");
-  expectSectionAnatomy(host.querySelector(".subview-main")!, command ? 1 : 2);
   const tr = model.t.value;
   const button = (label: string) => [...host.querySelectorAll("button")].find(node => !node.hidden && buttonAccessibleName(node) === label)!;
   const click = (node: HTMLElement) => act(() => node.click());
@@ -115,7 +113,7 @@ it.each([true, false])("keeps both original settlements visible when the first s
   const { t, tr, host, button, click, contains, replace, dispose } = await mount();
   const check = async () => {
     const request = t.request("connection.test", () => true);
-    click(button(tr("config.check")));
+    click(button(tr("agentConnection.check")));
     return request;
   };
   const accept = async (id: string, instance: string, epoch: string, source: "env" | "none") => {
@@ -130,7 +128,7 @@ it.each([true, false])("keeps both original settlements visible when the first s
     await accept("B", "i2", "b", "env");
     const b = await check();
     await accept("C", "i3", "c", "none");
-    click(button(tr("config.check")));
+    click(button(tr("agentConnection.check")));
     expect(t.calls("connection.test")).toHaveLength(2);
     for (const [call, message] of (firstA ? [[a, "Original A refused"], [b, "Original B refused"]] : [[b, "Original B refused"], [a, "Original A refused"]]) as [typeof a, string][]) {
       const code = message.includes(" A ") ? "invalid_argument" : "io_failed";
@@ -192,8 +190,8 @@ it("does not show an old Check, allow Try, or restrict Conversation cwd after th
     await act(async () => { t.ok(check.id, { stage: "handshake", disposition: "reported", launchable: true, protocol_supported: true,
       auth: "unknown", capabilities: { resume: false, cwd_change: false } }); });
     await ready.promise;
-    expect(host.textContent).not.toContain(tr("agentConnection.canStart"));
-    expect(button(tr("agentConnection.tryReply"))).toBeUndefined();
+    expect(host.textContent).not.toContain(tr("config.checkReadyValue"));
+    expect(button(tr("agentConnection.tryReply")).getAttribute("aria-disabled")).toBe("true");
     expect(t.calls("connection.test")).toHaveLength(1);
 
     const cwd = () => host.querySelector<HTMLElement>('[data-setting-id="thread.cwd"]');
@@ -214,7 +212,7 @@ it.each(["check", "try"] as const)("shows Changed/Reopen for the original Agent 
     expect(check.args).toEqual({ connection: "shared", expected_hash: "A" });
     let actionCall = check;
     if (action === "try") {
-      const ready = contains(tr("agentConnection.tryReply"));
+      const ready = contains(tr("config.checkReadyValue"));
       t.ok(check.id, { stage: "handshake", disposition: "reported", launchable: true, protocol_supported: true,
         auth: "unknown", capabilities: { resume: false, cwd_change: true } });
       await ready.promise;
@@ -226,7 +224,7 @@ it.each(["check", "try"] as const)("shows Changed/Reopen for the original Agent 
     const checkButton = () => button(tr("agentConnection.check"));
     const actionButton = () => action === "check" ? checkButton() : button(tr("agentConnection.tryReply"));
     const expiry = tr("config.targetExpired");
-    const expired = domPublication(host, () => actionButton()?.closest('[role="region"]')?.textContent?.includes(expiry) === true);
+    const expired = domPublication(host, () => actionButton()?.closest('section')?.textContent?.includes(expiry) === true);
     t.ownerError(actionCall.id, "operation_conflict", "Saved configuration changed", {
       reason: "expected_hash_changed", request_may_have_been_applied: false,
     });
@@ -238,8 +236,8 @@ it.each(["check", "try"] as const)("shows Changed/Reopen for the original Agent 
     const fresh = domPublication(host, () => !!button(tr("agentConnection.check")) && !button(tr("agentConnection.check")).disabled);
     t.ok(accepted.id, facts("B", "stored", "agent-b", "agent-definition-b"));
     await fresh.promise;
-    expect(checkButton().closest('[role="region"]')?.textContent).not.toContain(expiry);
-    expect(button(tr("agentConnection.tryReply"))).toBeUndefined();
+    expect(checkButton().closest('section')?.textContent).not.toContain(expiry);
+    expect(button(tr("agentConnection.tryReply")).getAttribute("aria-disabled")).toBe("true");
     expect(t.calls("connection.test")).toHaveLength(action === "try" ? 2 : 1);
   } finally { dispose(); }
 });
@@ -255,7 +253,7 @@ it("keeps the Agent check ready and sends the accepted hash while a hint re-read
     const check = await checkRequest;
     expect(check.args).toEqual({ connection: "shared", expected_hash: "A" });
     const expiry = tr("config.targetExpired");
-    const expired = domPublication(host, () => button(tr("agentConnection.check"))?.closest('[role="region"]')?.textContent?.includes(expiry) === true);
+    const expired = domPublication(host, () => button(tr("agentConnection.check"))?.closest('section')?.textContent?.includes(expiry) === true);
     t.ownerError(check.id, "operation_conflict", "Saved configuration changed", { reason: "expected_hash_changed", request_may_have_been_applied: false });
     await expired.promise;
     act(() => { t.ok(held.id, facts("B", "stored", "agent-a")); });
@@ -269,7 +267,7 @@ it.each([true, false])("renders the optional typed auth label in agent detail: %
     const request = t.request("connection.test", () => true);
     click(button(tr("agentConnection.check")));
     const call = await request;
-    const ready = contains(tr("agentConnection.tryReply"));
+    const ready = contains(tr("config.checkReadyValue"));
     t.ok(call.id, { stage: "handshake", disposition: "reported", launchable: true, protocol_supported: true,
       auth: "unknown", capabilities: { resume: false, cwd_change: true }, ...(labeled && { auth_label: authLabel }) });
     await ready.promise;
@@ -344,7 +342,7 @@ it.each(["close", "leave"] as const)("a secret value is discarded by the row's o
       expect(t.calls("config.set")).toHaveLength(0);
     } else {
       const request = t.request("config.set", () => true);
-      act(() => button(tr("config.check")).focus());
+      act(() => button(tr("agentConnection.check")).focus());
       expect((await request).args).toMatchObject({ changes: [{ value: "partial" }] });
     }
   } finally { dispose(); }
@@ -360,7 +358,7 @@ it("sends a secret value that did not go out only on Enter, and the row's close 
     const type = (input: HTMLInputElement, value: string) => act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
     const value = () => group.querySelector<HTMLInputElement>("input[type=password]")!;
     const enter = () => act(async () => { value().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-    const leave = async () => { act(() => value().focus()); await act(async () => { button(tr("config.check")).focus(); }); };
+    const leave = async () => { act(() => value().focus()); await act(async () => { button(tr("agentConnection.check")).focus(); }); };
     add();
     type(group.querySelector<HTMLInputElement>(".close-row input")!, "X-Report");
     act(() => value().focus());
@@ -379,4 +377,125 @@ it("sends a secret value that did not go out only on Enter, and the row's close 
     expect(value()).toBeNull();
     expect(save).toHaveBeenCalledTimes(2);
   } finally { save.mockRestore(); dispose(); }
+});
+
+const readyAgent = { stage: "handshake", disposition: "reported", launchable: true, protocol_supported: true,
+  auth: "signed_in", capabilities: { resume: true, cwd_change: false }, auth_label: "Account shown only on success" };
+
+it("blocks the named reply action before Check and clears ready facts on the next check", async () => {
+  const { t, tr, host, button, click, contains, dispose } = await mount("ja", "agent-a");
+  const check = () => button("接続を確認");
+  const reply = () => button("応答を試す");
+  try {
+    expect(check().textContent).toContain("確認");
+    expect(reply().textContent).toContain("試す");
+    expect(document.getElementById(reply().getAttribute("aria-describedby")!)?.textContent).toBe(tr("agentConnection.checkFirst"));
+    click(reply());
+    expect(t.calls("connection.test")).toHaveLength(0);
+    const first = t.request("connection.test", () => true);
+    click(check());
+    const ready = contains(readyAgent.auth_label);
+    t.ok((await first).id, readyAgent);
+    await ready.promise;
+    const second = t.request("connection.test", () => true);
+    click(check());
+    expect(host.textContent).not.toContain(readyAgent.auth_label);
+    const refused = contains(tr("agentConnection.unsupportedProtocol"));
+    t.ok((await second).id, { ...readyAgent, protocol_supported: false });
+    await refused.promise;
+    expect(host.textContent).not.toContain(readyAgent.auth_label);
+    expect(host.textContent).not.toContain(tr("agentConnection.unsupported"));
+    click(reply());
+    expect(t.calls("connection.test")).toHaveLength(2);
+  } finally { dispose(); }
+});
+
+it.each(["received", "failed", "uncertain"] as const)("renders the %s reply through the named action without repeating it", async outcome => {
+  const { t, tr, button, click, contains, dispose } = await mount("en", "agent-a");
+  try {
+    const first = t.request("connection.test", () => true);
+    click(button(tr("agentConnection.check")));
+    const ready = contains(readyAgent.auth_label);
+    t.ok((await first).id, readyAgent);
+    await ready.promise;
+    const tried = t.request("connection.test", () => true);
+    click(button(tr("agentConnection.tryReply")));
+    const call = await tried;
+    expect(call.args).toEqual({ connection: "shared", expected_hash: "A", try_reply: true });
+    const result = contains(tr(`agentConnection.reply.${outcome}`));
+    t.ok(call.id, outcome === "uncertain" ? { stage: "reply", disposition: "uncertain" }
+      : { stage: "reply", disposition: "reported", received_reply: outcome === "received" });
+    await result.promise;
+    expect(t.calls("connection.test")).toHaveLength(2);
+  } finally { dispose(); }
+});
+
+it.each(["auth", "url", "unreachable", "timeout", "tls", "rate_limit", "server", "other"] as const)("shows the typed HTTP %s refusal in the check card", async kind => {
+  const { t, tr, host, button, click, contains, dispose } = await mount();
+  try {
+    const request = t.request("connection.test", () => true);
+    click(button(tr("agentConnection.check")));
+    const call = await request;
+    const words = tr(`setup.test.fail.${kind}`, { status: tr("setup.status", { n: 404 }) }).replaceAll("`", "");
+    const result = contains(words);
+    t.ok(call.id, { ok: false, sent: true, http_status: 404, failure: { class: kind } });
+    await result.promise;
+    expect(host.textContent).not.toContain(tr("config.checkReadyValue"));
+    expect(t.calls("connection.test")).toHaveLength(1);
+  } finally { dispose(); }
+});
+
+it.each([undefined, "agent-a"])("shows an unconfirmed check result until the person checks again (%s)", async command => {
+  const { t, tr, host, button, click, contains, dispose } = await mount("en", command);
+  try {
+    const request = t.request("connection.test", () => true);
+    click(button(tr("agentConnection.check")));
+    const call = await request;
+    const result = contains(tr("config.sentUnconfirmed"));
+    t.ok(call.id, null);
+    await result.promise;
+    expect(t.calls("connection.test")).toHaveLength(1);
+    const next = t.request("connection.test", () => true);
+    click(button(tr("agentConnection.check")));
+    await next;
+    expect(host.textContent).not.toContain(tr("config.sentUnconfirmed"));
+    expect(t.calls("connection.test")).toHaveLength(2);
+  } finally { dispose(); }
+});
+
+it.each([
+  [{ kind: "not_found" }, "agentConnection.launchMissing", undefined],
+  [{ kind: "not_executable" }, "agentConnection.launchNotExecutable", undefined],
+  [{ kind: "exited", code: 2 }, "agentConnection.launchExitCode", { status: 2 }],
+  [{ kind: "exited", signal: 15 }, "agentConnection.launchExitSignal", { status: 15 }],
+  [{ kind: "exited" }, "agentConnection.launchExited", undefined],
+] as const)("shows a launch failure and leaves Try blocked (%j)", async (failure, key, params) => {
+  const { t, tr, button, click, contains, dispose } = await mount("en", "agent-a");
+  try {
+    const request = t.request("connection.test", () => true);
+    click(button(tr("agentConnection.check")));
+    const result = contains(tr("agentConnection.cannotStart", { explanation: tr(key, params) }));
+    t.ok((await request).id, { stage: "handshake", disposition: "unavailable", launchable: false, launch_failure: failure });
+    await result.promise;
+    click(button(tr("agentConnection.tryReply")));
+    expect(t.calls("connection.test")).toHaveLength(1);
+  } finally { dispose(); }
+});
+
+it("gives the HTTP format choices one shared unreadable-setting explanation", async () => {
+  const { t, tr, host, button, click, change, dispose } = await mount();
+  try {
+    const update = await change();
+    const unavailable = facts("");
+    const reason = tr("config.fileUnavailable");
+    const actions = () => ["responses", "chat_completions", "anthropic_messages"].map(button);
+    const ready = domPublication(host, () => actions().every(b => b?.getAttribute("aria-disabled") === "true"));
+    t.ok(update.id, unavailable);
+    await ready.promise;
+    const ids = actions().map(b => b.getAttribute("aria-describedby"));
+    expect(new Set(ids).size).toBe(1);
+    expect(document.getElementById(ids[0]!)?.textContent).toBe(reason);
+    for (const action of actions()) click(action);
+    expect(t.calls("config.set")).toHaveLength(0);
+  } finally { dispose(); }
 });

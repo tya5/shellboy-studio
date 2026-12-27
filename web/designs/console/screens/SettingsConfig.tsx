@@ -1,6 +1,7 @@
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { PropertyRowSpec } from "../system/section/spec";
-import { AgentCommandEditor, AgentConnectionCheck, agentLaunchExplanation, type AgentConnectionCheckState } from "./AgentConnectionSettings";
+import { AgentCommandEditor } from "./AgentConnectionSettings";
+import { ConnectionCheck } from "./ConnectionCheck";
 import type { ComponentChildren } from "preact";
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { SUBJECT_READY, subjectState } from "../../../ui-core/src/accepted-page";
@@ -221,26 +222,15 @@ export function ConnectionDetail({ model, facts, name, settings, onConfirm, tool
     const saveFeedback = saved ? <Notice tone={saved.outcome === "rejected" || saved.outcome === "unconfirmed" ? "bad" : undefined}>{receiptLabel(model, saved)}</Notice> : undefined;
     const hash = facts.file.contentHash;
     const { check, reply } = model.config.agentReceipts(name);
-    const receipt = check?.agentCheck;
-    const replyState = !reply || reply.state === "expired" ? undefined : reply.state === "queued" || reply.state === "sent" ? "pending"
-      : reply.agentReply ?? (reply.state === "unconfirmed" ? "uncertain" : "failed");
     const command = valueAt(values, ["connections", name, "handler", "command"]);
-    const failure = typeof receipt === "object" ? receipt.launchFailure : undefined;
-    const state: AgentConnectionCheckState = check?.state === "queued" || check?.state === "sent" ? { kind: "checking" }
-      : check && check.state !== "expired" && !receipt ? { kind: "result", launch: { kind: "cannotStart", explanation: t("agentConnection.checkUnavailable") } }
-      : !receipt ? { kind: "idle" }
-      : { kind: "result", authLabel: receipt.authLabel, launch: !receipt.launchable ? { kind: "cannotStart", explanation: agentLaunchExplanation(t, command, failure) }
-        : !receipt.protocolSupported ? { kind: "incompatible" }
-        : { kind: "ready", login: receipt.auth, canResume: receipt.resume, cwdChange: receipt.cwdChange } };
-    return <><PageHeader title={name} toolbar={toolbar} />
-      <Section t={t} subject="connection-properties" spec={{ title: t("setup.svc.label"), state: SUBJECT_READY, rows: [
+    return <><PageHeader title={name} toolbar={toolbar} /><div class="stack">
+      <Section t={t} subject="connection-properties" spec={{ title: t("set.section.connections"), state: SUBJECT_READY, rows: [
         { family: "property", id: "provider", label: t("setup.svc.label"), value: { kind: "scope", name: t("agentConnection.provider") } },
       ] }} />
       <AgentCommandEditor model={model} name={name} accepted={command} hash={hash} feedback={saveFeedback} />
-      <AgentConnectionCheck t={t} state={state} reply={replyState}
-        checkFeedback={expiredFeedback(model, check)}
-        replyFeedback={expiredFeedback(model, reply)}
-        disabled={model.config.connectionAdmission(name, "agent-check") !== "ready"} onCheck={() => void model.config.checkAgent(name)} onTryReply={() => void model.config.tryAgentReply(name)} />
+      <ConnectionCheck t={t} kind="agent" receipt={check} reply={reply} command={command}
+        admission={model.config.connectionAdmission(name, "agent-check")} onCheck={() => void model.config.checkAgent(name)} onReply={() => void model.config.tryAgentReply(name)} />
+      </div>
     </>;
   }
   const rows: Record<ConnectionField["placement"], PropertyRowSpec[]> = { main: [], advanced: [] };
@@ -269,7 +259,6 @@ function ConnectionDetailRows({ model, name, facts, rows, secrets, toolbar, onCo
 }) {
   const t = model.t.value;
   const config = model.config;
-  const checkButton = useRef<HTMLButtonElement>(null);
   const source = facts?.loaded.credentialSource?.[name];
   const credential = source === "env" || source === "stored" || source === "none" ? source : "unknown";
   const clearAdmission = config.connectionAdmission(name, "clear");
@@ -289,25 +278,13 @@ function ConnectionDetailRows({ model, name, facts, rows, secrets, toolbar, onCo
   const defaultModel = valueAt(values, ["default_model"]);
   const availability = model.config.connectionAdmission(name, "check");
   const check = model.config.connectionCheckReceipt(name);
-  const failure = check?.check?.failure;
-  const status = check?.check?.httpStatus;
-  const checkError = check?.state === "rejected" || check?.state === "expired" || check?.state === "unconfirmed" || check?.state === "notSent" || check?.check?.ok === false;
-  // Until the live instance confirmed the snapshot Check is held without words; the status bar or the section says why (#676).
-  const checkFeedback = availability === "waiting" && !check ? null : availability === "unavailable" ? t("config.fileUnavailable")
-    : failure ? <Rich text={t(`setup.test.fail.${failure.kind}`, { status: status === undefined ? t("setup.status.none") : t("setup.status", { n: status }) })} />
-    : check?.state === "queued" || check?.state === "sent" ? t("config.action.testing")
-    : check?.state === "expired" ? t("config.targetExpired")
-    : check?.state === "unconfirmed" ? t("config.sentUnconfirmed")
-    : check?.state === "notSent" ? t("config.notSent")
-    : checkError ? t("config.action.testUnavailable")
-    : check?.state === "confirmed" ? t("config.action.ok") : t("config.checkIdle");
   const runCheck = () => {
     const intent = model.config.openConnectionAction(name, "check");
     if (intent) void model.config.submitConnectionAction(intent);
   };
   return <>
     <PageHeader title={name} toolbar={toolbar} titleAction={menu.length ? <DetailActionMenu label={t("config.connectionActions", { name })} entries={menu} captureIntent /> : undefined} />
-    <Section t={t} subject="connection-properties" language={model.lang.value} spec={{ title: t("set.section.connections"), state: subjectState({ loaded: !!facts, firstLoading: !facts, readiness: "ready", error: config.read.value.error }),
+    <div class="stack"><Section t={t} subject="connection-properties" language={model.lang.value} spec={{ title: t("set.section.connections"), state: subjectState({ loaded: !!facts, firstLoading: !facts, readiness: "ready", error: config.read.value.error }),
       retry: { run: () => config.retry() }, rows: [
       ...rows.main,
       ...(valueAt(values, ["default_connection"]) === name ? [{ family: "property" as const, id: "default-model", label: t("set.models.defaultModel"),
@@ -316,22 +293,14 @@ function ConnectionDetailRows({ model, name, facts, rows, secrets, toolbar, onCo
       }] : []),
       { family: "property", id: "api-key", label: t("config.apiKey"), value: { kind: "scope", name: t(`config.keyValue.${credential}`) } },
     ] }} />
-    {facts && <div role="region" aria-label={t("config.connectionCheck")} class="stack">
-      <Button variant="ghost" buttonRef={checkButton} {...admissionControl(t, availability)} reasonSlot onClick={runCheck}>{t("config.check")}</Button>
-      {checkError ? <Notice tone="bad">{checkFeedback}</Notice> : <span role="status" aria-label={t("config.connectionCheck")}>{checkFeedback}</span>}
-    </div>}
+    {facts && <ConnectionCheck t={t} kind="http" admission={availability} receipt={check} onCheck={runCheck} />}
     <Disclosure touchTarget><summary>{t("config.connectionsAdvanced")}</summary>
       <Section t={t} subject="connection-properties" language={model.lang.value} spec={{ title: t("config.connectionsAdvanced"), state: subjectState({ loaded: !!facts, firstLoading: !facts, readiness: "ready" }), rows: rows.advanced }} />
       {secrets.map(({ settingId, path, label, field }) => "json" in field && <div key={settingId} role="group" aria-label={t(label)} data-setting-id={settingId} class="stack">
         <strong>{t(label)}</strong><SecretEntries model={model} path={path} label={t(label)} json={field.json} />
       </div>)}
-    </Disclosure>
+    </Disclosure></div>
   </>;
-}
-
-function expiredFeedback(model: AppModel, receipt: ConnectionReceipt | undefined) {
-  const settled = settledReceipt(model, receipt);
-  return settled?.outcome === "expired" ? <Notice tone="wait">{receiptLabel(model, settled)}</Notice> : undefined;
 }
 
 /** The opening intent owns the confirmation, independently of the selected row. */
