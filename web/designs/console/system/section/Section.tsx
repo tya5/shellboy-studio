@@ -174,9 +174,8 @@ function shared(own: Control, by: string | undefined): Control {
   return by === undefined || own.state.kind === "running" ? own : { state: { kind: "unavailable", by } };
 }
 
-function PropertyEditor({ editor, feedback, label, value, t, blockedBy }: { feedback?: PropertyRowSpec["feedback"]; blockedBy?: string; label: string; value: ComponentChildren; editor: NonNullable<PropertyRowSpec["editor"]>; t: Translate }) {
+function PropertyEditor({ editor, feedback, label, value, t, blockedBy, choiceReasonId }: { choiceReasonId?: string; feedback?: PropertyRowSpec["feedback"]; blockedBy?: string; label: string; value: ComponentChildren; editor: NonNullable<PropertyRowSpec["editor"]>; t: Translate }) {
   const connectionStatus = useContext(ConnectionStatus);
-  const choiceReasonId = useId();
   if (editor.kind === "copy") return <span class="section-property-copy">{value}<CopyButton text={editor.text} label={editor.label} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></span>;
   if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} browse={editor.browse} t={t} label={editor.chooserLabel} control={shared(editor.control, blockedBy)} readChoice={editor.readChoice} onSave={editor.change} />;
   if (editor.kind === "config-effort") {
@@ -188,12 +187,12 @@ function PropertyEditor({ editor, feedback, label, value, t, blockedBy }: { feed
   if (editor.kind === "config-text") return <ConfigText editor={editor} feedback={feedback} label={label} t={t} />;
   if (editor.kind === "config-choice") {
     const own = shared(editor.control, blockedBy);
-    return <><ButtonGroup label={label}>
+    return <ButtonGroup label={label}>
       {editor.choices.map(choice => <Button variant="outline" key={choice} reasonSlot
-        state={own.reason && own.state.kind === "ready" ? { kind: "unavailable", by: choiceReasonId } : own.state}
-        aria-describedby={own.reason && own.state.kind !== "ready" ? choiceReasonId : undefined}
+        state={choiceReasonId && own.state.kind === "ready" ? { kind: "unavailable", by: choiceReasonId } : own.state}
+        aria-describedby={own.state.kind !== "ready" ? choiceReasonId : undefined}
         aria-pressed={editor.current === choice} onClick={() => editor.change(choice)}>{choice}</Button>)}
-    </ButtonGroup>{own.reason && <span class="muted caption" id={choiceReasonId}>{own.reason}</span>}</>;
+    </ButtonGroup>;
   }
   if (editor.kind === "config-boolean") {
     const own = shared(editor.control, blockedBy);
@@ -314,6 +313,7 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
   const opener = useRef<HTMLButtonElement>(null), back = useRef<HTMLButtonElement>(null), restore = useRef(false);
   const section = useRef<HTMLElement>(null), continuationButton = useRef<HTMLButtonElement>(null);
   const continuationMessage = useId();
+  const feedbackPrefix = useId();
   const [handoff, setHandoff] = useState<{ ids?: readonly string[] }>();
   useLayoutEffect(() => {
     if (!handoff?.ids) return;
@@ -381,13 +381,21 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
       {status && (failed ? <Notice key="section-failure" tone="bad" actions={retry}><span data-section-slot="status">{spec.failureSubject ? t(state === "stale" ? "section.namedStale" : "section.namedFailure", { subject: spec.failureSubject }) : status}</span></Notice> : statusLine)}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
       {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock, connectionStatus)} sectionFamily="list" />)}
-      {values?.map(row => row.family === "list" ? null : <dl key={row.id} class="section-value-row" data-row-family={row.family} data-value-text={row.value.kind === "reported-model" || undefined} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>
-        <dt>{row.family === "property" && row.compositionKey ? <CompositionKey part={row.compositionKey} label={row.label} /> : row.label}</dt><dd data-tone={row.value.kind === "connection-check" && row.value.outcome === "failed" ? "bad" : undefined}>{row.family === "property" && row.editor ? <PropertyEditor blockedBy={row.sharedBlocker?.edit ? rowBlocker(row) : undefined} editor={row.editor} feedback={row.feedback} label={row.label} value={formatProperty(row.value, t, language, clock)} t={t} /> : formatProperty(row.value, t, language, clock)}</dd>
-        {valueNote(row.value, t) && <dd class="section-value-note">{valueNote(row.value, t)}</dd>}
-        {/* A message has its own row right under its setting, before the help; the field and label never move (Studio issue 676). */}
-        {row.family === "property" && row.feedback && <dd id={row.feedback.id} role={row.feedback.kind === "error" ? "alert" : "status"}>{typeof row.feedback.message === "string" ? row.feedback.message : <InlineSentence parts={row.feedback.message} />}{row.feedback.undo && <Button {...shared(row.feedback.undo.control, row.sharedBlocker?.undo ? rowBlocker(row) : undefined)} variant="ghost" onClick={row.feedback.undo.run}>{t("config.undo")}</Button>}</dd>}
-        {row.family === "property" && row.help && <dd class="section-value-help" id={row.help.id}>{row.help.text}{row.help.link && <> <a class="nav-link" href={row.help.link.href}>{row.help.link.label}</a></>}</dd>}
-      </dl>)}
+      {values?.map(row => {
+        if (row.family === "list") return null;
+        const editor = row.family === "property" ? row.editor : undefined;
+        const blockedBy = row.family === "property" && row.sharedBlocker?.edit ? rowBlocker(row) : undefined;
+        const choiceReason = editor?.kind === "config-choice" ? shared(editor.control, blockedBy).reason : undefined;
+        const choiceReasonId = choiceReason ? `${feedbackPrefix}-choice-${row.id}` : undefined;
+        return <dl key={row.id} class="section-value-row" data-row-family={row.family} data-value-text={row.value.kind === "reported-model" || undefined} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>
+          <dt>{row.family === "property" && row.compositionKey ? <CompositionKey part={row.compositionKey} label={row.label} /> : row.label}</dt><dd data-tone={row.value.kind === "connection-check" && row.value.outcome === "failed" ? "bad" : undefined}>{row.family === "property" && row.editor ? <PropertyEditor blockedBy={blockedBy} choiceReasonId={choiceReasonId} editor={row.editor} feedback={row.feedback} label={row.label} value={formatProperty(row.value, t, language, clock)} t={t} /> : formatProperty(row.value, t, language, clock)}</dd>
+          {valueNote(row.value, t) && <dd class="section-value-note">{valueNote(row.value, t)}</dd>}
+          {/* A message has its own row right under its setting, before the help; the field and label never move (Studio issue 676). */}
+          {choiceReason && <dd role="status" id={choiceReasonId}>{choiceReason}</dd>}
+          {row.family === "property" && row.feedback && <dd id={row.feedback.id} role={row.feedback.kind === "error" ? "alert" : "status"}>{typeof row.feedback.message === "string" ? row.feedback.message : <InlineSentence parts={row.feedback.message} />}{row.feedback.undo && <Button {...shared(row.feedback.undo.control, row.sharedBlocker?.undo ? rowBlocker(row) : undefined)} variant="ghost" onClick={row.feedback.undo.run}>{t("config.undo")}</Button>}</dd>}
+          {row.family === "property" && row.help && <dd class="section-value-help" id={row.help.id}>{row.help.text}{row.help.link && <> <a class="nav-link" href={row.help.link.href}>{row.help.link.label}</a></>}</dd>}
+        </dl>;
+      })}
       {active && spec.view ? <div data-embedded-view={spec.view.kind}><EmbeddedTableLayout.Provider value={layout}><EmbeddedView view={spec.view} title={spec.title} t={t} language={language} /></EmbeddedTableLayout.Provider></div> : null}
       {active && capped && <div data-section-slot="continuation-lane"><Button variant="list-action" buttonRef={opener} data-section-slot="show-all" onClick={() => page?.open({ id: subject })}>
         {showAll(hidden)}<span class="section-drill-in-cue"><Icon role="list.openDetail" size="small" /></span>
