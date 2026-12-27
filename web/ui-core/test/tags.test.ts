@@ -31,7 +31,7 @@ describe("single-Thread tag editing", () => {
     const draftId = actions.tagDraft.peek().id;
     actions.addTag("urgent", draftId);
     const tagging = actions.applyTags(draftId, error => closed.push(`tag: ${error.diagnosticText}`));
-    actions.openTags(false, draftId);
+    actions.closeTags(draftId);
     await Promise.resolve();
     t.ownerError(t.calls("thread.tag").at(-1)!.id, "conflict", "tag refused");
     await tagging;
@@ -54,7 +54,7 @@ describe("single-Thread tag editing", () => {
     const first = actions.tagDraft.peek().id;
     actions.addTag("urgent", first);
     const tagging = actions.applyTags(first, error => closed.push(error.diagnosticText));
-    actions.openTags(false, first);
+    actions.closeTags(first);
     actions.openTagsFor("other");
     const reopened = actions.tagDraft.peek();
     await Promise.resolve();
