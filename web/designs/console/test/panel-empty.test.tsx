@@ -54,7 +54,7 @@ it("replaces a five-row preview with that section alone and restores the opener 
   const root = document.body.appendChild(document.createElement("div"));
   const rows = Array.from({ length: 6 }, (_, i): ListRowSpec => ({ family: "list", id: `artifact-${i}`, title: `Report ${i + 1}`, mark: { kind: "icon", icon: "nav.conversation" }, target: { kind: "open", open: () => {} } }));
   const button = (label: string) => [...root.querySelectorAll("button")].find(node => (node.getAttribute("aria-label") ?? node.textContent) === label)!;
-  const show = (current: typeof rows | undefined) => render(<SectionPages>
+  const show = (current: typeof rows | undefined) => render(<SectionPages tabLabel="Outputs">
     {current && <Section t={t} subject="artifacts" spec={{ title: "Artifacts", state: current.length ? "ready" : "empty", rows: current, count: countFact(current.length) }} />}
     <Section t={t} subject="attachments" spec={{ title: "Attachments", state: "empty", rows: [] }} />
   </SectionPages>, root);
@@ -64,14 +64,14 @@ it("replaces a five-row preview with that section alone and restores the opener 
     act(() => button(t("panel.showAll", { n: 1 })).click());
     expect(root.textContent).toContain("Report 6");
     expect(root.textContent).not.toContain("Attachments");
-    expect(document.activeElement).toBe(button(t("panel.listBack")));
-    act(() => button(t("panel.listBack")).click());
+    expect(document.activeElement).toBe(button(t("panel.backToTab", { tab: "Outputs" })));
+    act(() => button(t("panel.backToTab", { tab: "Outputs" })).click());
     expect(root.textContent).toContain("Attachments");
     expect(root.textContent).not.toContain("Report 6");
     expect(document.activeElement).toBe(button(t("panel.showAll", { n: 1 })));
     act(() => button(t("panel.showAll", { n: 1 })).click());
     act(() => show([]));
-    expect(button(t("panel.listBack"))).toBeDefined();
+    expect(button(t("panel.backToTab", { tab: "Outputs" }))).toBeDefined();
     expect(root.textContent).toContain(t("panel.emptyList"));
     expect(root.textContent).not.toContain("Attachments");
     act(() => show(undefined));

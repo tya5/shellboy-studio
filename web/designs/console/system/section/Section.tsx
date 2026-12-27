@@ -29,7 +29,7 @@ import { LocationPath } from "../components/LocationPath";
 import { CompactionTable } from "./compaction-table";
 import { SectionLanguage } from "./language";
 import { ACTION_PENDING, ConnectionStatus, type Control, control as controlOf, pageBlock, READY, running } from "../connection-status";
-import { SectionPage } from "./navigation";
+import { PanelBack, SectionPage } from "./navigation";
 import { INDEX_CONTENT } from "./spec";
 import { StatusMark } from "../components/StatusMark";
 import { RowMenu, RowMenuTrigger, useRowMenu } from "../components/useRowMenu";
@@ -368,8 +368,7 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
   const layout = view?.kind === "analytics-table" || view?.kind === "data-table" ? tableLayout(view.flat, view.compact)
     : view?.kind === "compaction-table" ? tableLayout() : undefined;
   if (page?.active && !full) return null;
-  return <section ref={section} class="sect" lang={modelLanguage} aria-label={spec.title} data-setting-id={spec.settingId} data-section="" data-section-state={state}>
-    {full && <Button variant="ghost" buttonRef={back} data-section-slot="back" onClick={() => { restore.current = true; page?.open(); }}>{t("panel.listBack")}</Button>}
+  const card = <section ref={section} class="sect" lang={modelLanguage} aria-label={spec.title} data-setting-id={spec.settingId} data-section="" data-section-state={state}>
     {!labelOnly && <div class="section-heading" data-section-slot="heading" data-inspector-heading="true"><div class="section-title"><Heading headingRef={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
       <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count} locale={language} /></Heading></div><span class="section-action-lane" data-section-slot="action-lane">{action}</span></div>}
     <div data-section-body="" data-table-layout={layout} data-disclosure-only={list ? !list.some(reservesTitleValue) || undefined : undefined} data-reserved-control={list?.some(row => row.control) || undefined}>
@@ -400,4 +399,9 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
       </div>}
     </div>
   </section>;
+  return full && page ? <div class="panel-detail" data-panel-detail="">
+    <div class="panel-detail-head"><PanelBack t={t} tabLabel={page.tabLabel} buttonRef={back}
+      onBack={() => { restore.current = true; page.open(); }} /></div>
+    {card}
+  </div> : card;
 }
