@@ -109,6 +109,22 @@ it("keeps a refused shell Stop in Work, clears on success, and hands undismissed
   expect(alert(sheet()!, lateWords)).toBeUndefined();
 });
 
+it("keeps a refused shell detail menu action in the open Work sheet", async () => {
+  const { host, t } = await mount();
+  const sheet = () => namedDialog(host, tr("panel.title"));
+  const refusal = tr("refusal.row.shell.stop.target_unavailable");
+  click(await observe(() => button(host, tr("panel.expand"))));
+  click(await observe(() => sheet() && button(sheet()!, label => label.startsWith("cargo check"))));
+  const detail = () => sheet()?.querySelector<HTMLElement>('section[aria-label="Execution details"]');
+  click(await observe(() => detail() && button(detail()!, tr("action.shellMenu"))));
+  const request = t.request("shell.background", call => (call.args as { execution_id?: string }).execution_id === "exec");
+  click(await observe(() => menu(tr("action.shellBackground"))));
+  const { id } = await request;
+  await observe(() => sheet() && alert(sheet()!, refusal), () => act(() => t.ownerError(id, "target_unavailable")));
+  expect(bandAlert(host, refusal)).toBeUndefined();
+  expect(alert(detail()!, refusal)).toBeUndefined();
+});
+
 it("keeps a newer band refusal when a pending action is cancelled", async () => {
   const { data, t, host } = await mount();
   const create = data.operations.threadCreate.bind(data.operations);

@@ -64,7 +64,6 @@ import type { WindowAcceptedSnapshot } from "../../../ui-core/src/window";
 import type { ConversationDisplayPlan } from "../../../ui-core/src/conversation-display-plan";
 import { createContext, type ComponentChildren, type Ref } from "preact";
 import { Cancel } from "../../../data/src/operations";
-import { RowMenu, RowMenuTrigger, useRowMenu } from "../system/components/useRowMenu";
 import type { SavedItemProjection } from "../../../ui-core/src/conversation-items";
 import { ConversationItems, type ConversationItem, type ConversationToolSummary } from "./ConversationItems";
 import { ConversationHeldView, ConversationStatusView } from "./ConversationStatusView";
@@ -1104,13 +1103,6 @@ function shellActionEntries(model: AppModel, executionId: string, command: strin
     {key:"stop",label:t("action.shellStop"),icon:"action.stop" as const,destructive:true,...block,run:()=>requestStop({executionId,command,report: claim?.("shell.stop", executionId)})},
   ];
 }
-function ShellActionMenu({ model, executionId, command }: { model: AppModel; executionId: string; command: string }) {
-  const requestStop=useContext(RequestShellStop);
-  const claim = useContext(PanelFailure);
-  const menu=useRowMenu({label:model.t.value("action.shellMenu"),entries:shellActionEntries(model,executionId,command,requestStop,claim).map(({run,...entry})=>({...entry,onSelect:run}))});
-  return <span class="shell-action-menu"><RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></span>;
-}
-
 function property(id: string, label: string, value: PropertyValue): PropertyRowSpec {
   return { family: "property", id, label, value };
 }
@@ -1138,6 +1130,9 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const t = model.t.value;
   const detail = model.panelDetail.value;
   const connectionStatus = useContext(ConnectionStatus);
+  const requestStop = useContext(RequestShellStop);
+  const claim = useContext(PanelFailure);
+  const shellHeading = useRef<HTMLHeadingElement>(null);
   const step = model.selectedStep.value;
   const running = detail?.kind === "step" ? model.work.value.running.find(row => row.id === detail.id) : undefined;
   const startedAt = step?.startedAt ?? running?.startedAt;
@@ -1172,21 +1167,25 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const operation = model.panelOperations.value.get(detail.id);
   if (detail.kind === "step") {
     const command = step?.command ?? running?.command;
-    const description = step?.description?.trim() || (running?.label !== running?.command?.trim() ? running?.label : undefined);
-    const label = toolLabel(description, command, t("work.textUnavailable"));
-    const shellCommand = command ?? running?.command ?? model.shells.value.get(detail.id)?.command_excerpt ?? label;
+    const runningDescription = running && running.label !== (running.command?.trim() || t("output.shellSummary")) ? running.label : undefined;
+    const description = step?.description?.trim() || runningDescription;
+    const shellCommand = command ?? running?.command ?? model.shells.value.get(detail.id)?.command_excerpt
+      ?? toolLabel(running?.label ?? description, command, t("work.textUnavailable"));
     return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}{!step && !running && <Heading>{t("details.title")}</Heading>}</div>
-      {step || running ? <><div class="cmd"><Icon role="work.command" />{description ? <span class="stack"><span>{label}</span>{command && command.trim() !== label ? <span class="mono muted caption">{command}</span> : null}</span> : <span data-icon-label="">{label}</span>}</div>
-        <TypedSection t={t} language={model.lang.value} clock={visible ? model.now : undefined} subject="inspector-detail" spec={{ title: t("details.title"), state: "ready", rows: [
+      {step || running ? <TypedSection t={t} language={model.lang.value} clock={visible ? model.now : undefined} subject="inspector-detail" spec={{
+        title: t("details.title"), state: "ready", headingRef: shellHeading,
+        headingAction: model.shellRunning(detail.id) ? { kind: "menu", label: t("action.shellMenu"),
+          items: shellActionEntries(model, detail.id, shellCommand, requestStop, claim).map(({ key, ...entry }) => ({ id: key, ...entry })) } : undefined,
+        rows: [
+          ...(description ? [property("description", t("details.description"), { kind: "scope", name: description })] : []),
+          property("command", t("schedule.command"), { kind: "command", command: command || running?.command || t("work.textUnavailable") }),
           ...(step?.status ? [property("status", t("details.status"), { kind: "execution-result", state: step.status })] : []),
           ...(step?.durationMs !== undefined ? [property("duration", t("details.duration"), { kind: "duration", ms: step.durationMs })]
             : step?.status === "running" && step.startedAt ? [property("duration", t("details.duration"), { kind: "elapsed", startedAt: step.startedAt })] : []),
           ...(typeof step?.exitCode === "number" ? [property("exit", t("details.exit"), { kind: "exact", n: step.exitCode })] : []),
           ...(startedAt ? [property("started", t("details.started"), { kind: "time", iso: startedAt })] : []),
           ...(step?.cwd ? [property("cwd", t("details.directory"), { kind: "path", path: step.cwd })] : []),
-        ] }} />
-        {model.shellRunning(detail.id) ? <ShellActionMenu model={model} executionId={detail.id} command={shellCommand} /> : null}
-      </> : null}
+        ] }} /> : null}
       <Output model={model} id={detail.id} command={command ?? ""} complete={step?.status === "completed" || step?.status === "failed" || step?.state === "exited"} boxed />
     </div>;
   }

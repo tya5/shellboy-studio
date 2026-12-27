@@ -122,7 +122,7 @@
 .details [role=tablist]{flex:none}
 
 .details :is(h2,h3){margin:0;font:var(--type-body);font-weight:600}
-.details .cmd{display:flex;gap:var(--space-8);align-items:flex-start;font:var(--type-code);overflow-wrap:anywhere;min-width:0}
+.details [data-panel-detail] > [data-section] + .output-actions{margin-block-start:var(--space-12)}
 
 .mon{flex:1;min-width:0;overflow:auto;padding:var(--space-16) var(--space-24);display:flex;flex-direction:column;gap:var(--space-16)}
 .head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--space-8);align-items:flex-start}

@@ -1,5 +1,5 @@
 import type { JSX } from "preact";
-import { useId, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useState } from "preact/hooks";
 import { Button } from "../Button";
 import { Icon } from "../Icon";
 import { tabStops } from "../../focus";
@@ -24,6 +24,8 @@ export function useRowMenu(options: RowMenuOptions | undefined): RowMenuState {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [returnFocusTo, setReturnFocusTo] = useState<HTMLElement | null>(null);
   const [opening, setOpening] = useState<MenuEntry[]>();
+  const available = options !== undefined;
+  useLayoutEffect(() => { if (!available && open) setOpen(false); }, [available, open]);
   const show = (placement: HTMLElement, returnTo: HTMLElement | null) => {
     setOpening(options?.captureIntent ? options.entries : undefined);
     setAnchor(placement);

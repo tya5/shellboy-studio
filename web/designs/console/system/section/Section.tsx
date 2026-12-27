@@ -9,7 +9,7 @@ import { EffortControl } from "../components/ModelPicker/EffortControl";
 import { ConnectionModelBinding } from "../components/ModelPicker/ConnectionModelBinding";
 import { PairingQr } from "../components/PairingQr";
 import type { ComponentChildren, ComponentProps, JSX } from "preact";
-import { useContext, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type ReadonlySignal } from "@preact/signals";
 import { deliveryStateLabel } from "../../../../ui-core/src/status";
 import type { Translate } from "../../../../ui-core/src/i18n";
@@ -363,6 +363,20 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
       onClick={openContinuation}>{!more || more.hidden === "unknown" ? more?.owner ? t("owners.moreNamed", { owner: more.owner }) : t("section.showMore") : showAll(more.hidden)}</ContinuationButton>}>
     <span id={continuationMessage}>{t("section.moreFailed")}</span>
   </Notice>;
+  const menuOwnerRef = useRef<HTMLSpanElement | null>(null);
+  const bindHeadingMenu = useCallback((node: HTMLSpanElement | null) => {
+    const previous = menuOwnerRef.current;
+    menuOwnerRef.current = node;
+    if (node || !previous?.isConnected) return;
+    const title = previous.closest('[data-section-slot="heading"]')?.querySelector<HTMLElement>('h2[tabindex="-1"],h3[tabindex="-1"]');
+    if (!title) return;
+    const doc = previous.ownerDocument;
+    const menuId = previous.querySelector("[aria-controls]")?.getAttribute("aria-controls");
+    const active = doc.activeElement;
+    if (active && (previous.contains(active) || (menuId && doc.getElementById(menuId)?.contains(active)))) {
+      title.focus();
+    }
+  }, []);
   const menu = useRowMenu(headingAction?.kind === "menu" ? { label: headingAction.label,
     entries: headingAction.items.map(item => ({ key: item.id, label: item.label, icon: item.icon, destructive: item.destructive,
       disabled: item.disabled, disabledReason: item.disabledReason, onSelect: item.run, href: item.href })) } : undefined);
@@ -373,7 +387,7 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
     ? headingAction.href === undefined
       ? <Button tooltipSlot {...headingControl!} label={headingAction.name} variant="ghost" buttonRef={headingAction.buttonRef} onClick={event => headingAction.run(event.currentTarget)}>{headingAction.label}</Button>
       : <Button label={headingAction.name} variant="ghost" href={headingAction.href}>{headingAction.label}</Button>
-    : headingAction?.kind === "menu" ? <span data-row-menu-owner=""><RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></span> : undefined;
+    : headingAction?.kind === "menu" ? <span ref={bindHeadingMenu} data-row-menu-owner=""><RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></span> : undefined;
   const view = spec.view;
   const layout = view?.kind === "analytics-table" || view?.kind === "data-table" ? tableLayout(view.flat, view.compact)
     : view?.kind === "compaction-table" ? tableLayout() : undefined;
