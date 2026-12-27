@@ -30,7 +30,7 @@ function ComposerPicker({ state }: { state: 'ready' | 'named' | 'closed' | 'load
   const [effort, setEffort] = useState('medium');
   return <ModelPickerView t={t} picker={{ open, qualified: true, configStatus: state === 'unavailable' ? 'unavailable' : 'ready', kinds,
     connections: state === 'loading' ? [{ connection: 'Local', kind: 'http', state: 'waiting' }] : state === 'failed' ? [{ connection: 'Local', kind: 'http', state: 'failed', error: 'Could not reach the connection' }, listed[1]!] : state === 'empty' ? [] : state === 'named' ? [listed[0]!, named] : listed,
-    error: state === 'refused' ? { kind: 'owner', message: 'The owner refused the requested model.' } : undefined }}
+    error: state === 'refused' ? { kind: 'owner', error: { kind: 'owner', code: 'invalid_argument', diagnosticText: 'Fixture: model is not available on the selected connection.' } } : undefined }}
     details={{ ...choice, effort }} kind={kinds.get(choice.connection)} disabled={state === 'blocked'} disabledReason="Thread settings are not ready."
     onToggle={() => setOpen(!open)} onClose={() => setOpen(false)} onSelect={select}
     onCommitId={(model, connection) => select({ model, connection: connection ?? choice.connection })} onEffort={setEffort} onThreadSettings={noop} />;
