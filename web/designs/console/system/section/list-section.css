@@ -65,12 +65,7 @@
 [data-section-slot="actions"]:first-child{margin-block-start:0}
 .section-copyable-command{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-8)}
 .section-copyable-command > code{overflow-wrap:anywhere}
-[data-section-slot="actions"] > .action-row{justify-content:flex-end}
+[data-section-slot="actions"] > .action-row{justify-content:flex-end;--action-row-first-text-offset:0px}
 
-/* Match the preceding table's text inset; list continuations and Retry keep their own geometry. */
-[data-section-body] > [data-embedded-view]:has(> .tbl-wrap) + [data-section-slot="continuation-lane"]{--section-table-text-inset:var(--space-8)}
-@container app (max-width:899px){
-  [data-section-body] > [data-embedded-view]:has(> .tbl-wrap > .tbl-stack) + [data-section-slot="continuation-lane"]{--section-table-text-inset:0px}
-  [data-section-body] > [data-embedded-view]:has(> .tbl-wrap > .tbl[data-compact="true"]:not(.tbl-stack)) + [data-section-slot="continuation-lane"]{--section-table-text-inset:var(--space-4)}
-}
-[data-section-body] > [data-embedded-view]:has(> .tbl-wrap) + [data-section-slot="continuation-lane"] > .btn-list-action{margin-inline-start:calc(var(--section-table-text-inset) - var(--space-row-inset))}
+/* Table bodies declare the layout that controls the shared DataTable cell inset. */
+[data-section-body][data-table-layout] > [data-section-slot="continuation-lane"] > .btn-list-action{margin-inline-start:calc(var(--table-cell-inline-inset) - var(--space-row-inset))}

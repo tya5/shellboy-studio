@@ -1399,8 +1399,8 @@ describe("Recorded usage (#118)", () => {
     try {
       expect(r.el.querySelectorAll("tbody tr")).toHaveLength(25);
       const before = r.t.calls("usage.get").length;
-      expect(choose(r.el, "Show more usage rows")).toBeDefined();
-      act(() => choose(r.el, "Show more usage rows")!.click());
+      expect(choose(r.el, "Show 1 more")).toBeDefined();
+      act(() => choose(r.el, "Show 1 more")!.click());
       expect(r.el.querySelectorAll("tbody tr")).toHaveLength(26);
       expect(r.t.calls("usage.get")).toHaveLength(before);
     } finally { dispose(r); }

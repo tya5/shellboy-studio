@@ -52,3 +52,5 @@ The ready-only `form` view owns one labeled field and one primary submit at the 
 For a table view, the Section continuation's first glyph aligns with the first cell text, including the compact and stacked table insets. List continuations and Retry keep their own placement (#636).
 
 A text `headingAction` may supply a full accessible `name` containing its visible `label`; use it when the card title supplies the object of a short action word. (#636).
+
+Table continuations use the same cell inset as DataTable, resolved from its layout token; end-aligned card actions opt out of the start-aligned ActionRow text offset.

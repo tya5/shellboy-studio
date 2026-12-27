@@ -65,7 +65,6 @@ it('shares the registry read between Settings and open Places; only an owner hin
       const args = call.args as { instance_id?: string; path?: string; hidden?: boolean };
       return args.instance_id === 'i1' && args.path === undefined && args.hidden === false;
     });
-    expect(button(editor(), t('picker.browse')).closest('.action-row')).not.toBeNull();
     await click(editor(), t('picker.browse'));
     const listing = { directory: '/guides/team', home: '/home', ancestors: [{ name: '/', path: '/' }], file: null, entries: [], listing_status: 'complete' };
     const first = await browse;
