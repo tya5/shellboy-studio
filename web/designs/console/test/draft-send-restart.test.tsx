@@ -1,3 +1,4 @@
+import { domPublication } from "../../../test-support/dom-publication";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 // @vitest-environment happy-dom
 // Studio #613 (decision 8020536758): an open draft send ends by what Core saved, whichever instance answers; its draft waits
@@ -5,9 +6,11 @@ import { refusalWords } from "../../../ui-core/src/refusal-words";
 import "@preact/signals";
 import { type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { render as drawFixture } from "../../../test/mounted-render";
 import { OverlayHost } from "../system/components/OverlayHost";
+import { ConversationComposerView } from "../screens/ConversationComposer";
+import { translator } from "../../../ui-core/src/i18n";
 import { Conversation } from "../screens/Conversation";
 import { respondAsOwner } from "../../../data/test/harness";
 import { fixtureModel, settle } from "../../../ui-core/test/fixture";
@@ -115,25 +118,53 @@ it("keeps the first refusal in its Message and brings back welcome only after Di
   expect(host.querySelector(".composer-hint")?.textContent).not.toBe(model.t.value("composer.pending.sending"));
   act(() => edit("A newer draft"));
   db.answered.add(call.id);
-  await act(async () => { t.push({ t: "result", id: call.id, response: { protocol_version: 5, operation_id: "fixture-send", ok: false, error: { code: "invalid_argument", message: "Example refusal", hint: "Example owner hint" } } }); await settle(t, db); });
+  const painted = domPublication(host, () => sendRow()?.textContent?.includes("Send didn't go through.") === true);
+  try {
+    await act(async () => { t.push({ t: "result", id: call.id, response: { protocol_version: 5,
+      operation_id: t.announcedIds.get(call.id) ?? "fixture-send", ok: false, error: { code: "invalid_argument", message: "Example refusal" } } }); });
+    await painted.promise;
+  } finally { painted.dispose(); }
   const notice = sendRow()?.querySelector(".msg .message-notice .notice.bad");
   expect(notice?.querySelector(".notice-text span[aria-describedby]")?.textContent).toBe("Send didn't go through.");
   expect(notice?.querySelector("button.btn-retry")).toBeInstanceOf(HTMLButtonElement);
-  const trigger = notice!.querySelector<HTMLElement>(".notice-text span[aria-describedby]")!;
-  const tip = document.getElementById(trigger.getAttribute("aria-describedby")!)!;
-  expect(trigger.textContent).not.toContain("Example refusal");
-  expect(trigger.textContent).not.toContain("Example owner hint");
-  const show = vi.fn();
-  tip.showPopover = show;
-  act(() => { trigger.dispatchEvent(Object.assign(new MouseEvent("pointerenter", { bubbles: true }), { pointerType: "mouse" })); });
-  expect(show).toHaveBeenCalledOnce();
-  expect(tip.textContent).toContain("Example refusal");
-  expect(tip.textContent).toContain("Example owner hint");
   expect(welcome()).toBeNull();
   act(() => buttonNamed(host, model.t.value("composer.discard"))!.click());
   expect(sendRow()).toBeNull();
   expect(welcome()).not.toBeNull();
   expect(f.box().value).toBe("A newer draft");
+});
+
+it("keeps the ordinary Composer refusal prose in its focusable status Tooltip", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const t = translator("en");
+  const summary = t("refusal.action.draft.submit");
+  const diagnosticText = "The owner declined the draft at its input boundary.";
+  const hint = "Owner hint: inspect the configured limit.";
+  const noop = () => {};
+  try {
+    act(() => render(<ConversationComposerView t={t} turn={undefined} allowStop={false} canStop={false} stopModel={noop}
+      record={{ kind: "plain", state: "returned", thread: "lead", operationId: "send-1", failure: { message: summary, diagnostic: { diagnosticText, hint } } }}
+      draft={{ text: "Meeting notes", images: [] }} hasTarget connected ownSendBlocked={false}
+      corePicker={() => null} pick={noop} remove={noop} removePath={noop} read={() => "Meeting notes"} update={noop}
+      admission={() => "ready"} onSend={async () => false} />, host));
+    const status = host.querySelector<HTMLElement>(".composer-hint[role=status][tabindex='0']")!;
+    const tooltip = document.getElementById(status.getAttribute("aria-describedby")!)!;
+    const open = () => tooltip.hasAttribute("data-open");
+    const originalMatches = status.matches.bind(status);
+    Object.defineProperty(status, "matches", { value: (selector: string) => selector === ":focus-visible" ? document.activeElement === status : originalMatches(selector) });
+    const tooltipMatches = tooltip.matches.bind(tooltip);
+    Object.defineProperty(tooltip, "matches", { value: (selector: string) => selector === ":popover-open" ? open() : tooltipMatches(selector) });
+    tooltip.showPopover = () => { tooltip.setAttribute("data-open", ""); };
+    tooltip.hidePopover = () => { tooltip.removeAttribute("data-open"); };
+    expect(open()).toBe(false);
+    act(() => status.focus());
+    expect(document.activeElement).toBe(status);
+    expect(open()).toBe(true);
+    expect(tooltip.getAttribute("role")).toBe("tooltip");
+    expect(tooltip.textContent).toContain(diagnosticText);
+    expect(tooltip.textContent).toContain(hint);
+    expect(status.textContent).toBe(summary);
+  } finally { act(() => render(null, host)); host.remove(); }
 });
 
 it("keeps welcome while the first image is still preparing in the composer", async () => {

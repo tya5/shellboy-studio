@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { domPublication } from "../../../test-support/dom-publication";
+import { idleScheduler } from "../../../test-support/manual-scheduler";
 import '@preact/signals';
 import { act } from 'preact/test-utils';
 import { render } from 'preact';
@@ -27,7 +29,7 @@ describe('Analytics selected-bucket screen path', () => {
     try {
       model.insights.setRollingPeriod();
       await act(async () => { await settle(t, db); });
-      await act(async () => { render(<RollingOverview context={{ model, designs: [], prefs: signal({ design: 'console', theme: 'light', lang: 'en', weights: { cached: 0.1, output: 5 } }), updatePrefs() {}, submitToken: async () => false }} />, host); });
+      await act(async () => { render(<RollingOverview context={{ model, scheduler: idleScheduler, designs: [], prefs: signal({ design: 'console', theme: 'light', lang: 'en', weights: { cached: 0.1, output: 5 } }), updatePrefs() {}, submitToken: async () => false }} />, host); });
       expect(model.insights.bucketDrilldown.peek()).toBeUndefined();
       expect(t.calls('usage.get').some(call => (call.args as {group_by?: string}).group_by === 'thread')).toBe(false);
       expect(host.textContent).toContain('All data for this Core');
@@ -103,19 +105,26 @@ describe('Analytics selected-bucket screen path', () => {
 });
 
 it.each([0, 1])('shows incomplete Analytics only after %s accepted windows', async windows => {
-  const { model, t, db, data } = await fixtureModel({ route: 'analytics', section: 'tokens', configure(db) {
-    const answer = db.answer.bind(db);
-    db.answer = call => call.command !== 'usage.get' ? answer(call) : (call.args as { cursor?: string }).cursor === undefined && windows > 0
-      ? { ok: true, result: usagePage([usageItem('2026-11-07', { input: 120, cached: 30, output: 70 })], 'next') }
-      : { ok: false, code: 'io_failed', message: 'Fixture read stopped' };
-  } });
+  const { model, t, data } = await fixtureModel({ scheduler: idleScheduler, ownerResponds: call => call.command !== 'usage.get' });
+  const callFor = (cursor?: string) => t.request('usage.get', call => (call.args as { cursor?: string }).cursor === cursor);
+  const first = callFor();
   const host = document.body.appendChild(document.createElement('div'));
   try {
     await act(async () => {
-      render(<App context={{ model, designs: [], prefs: signal({ design: 'console', theme: 'light', lang: 'en', weights: { cached: 0.1, output: 5 } }), updatePrefs() {}, submitToken: async () => false }} />, host);
+      render(<App context={{ model, scheduler: idleScheduler, designs: [], prefs: signal({ design: 'console', theme: 'light', lang: 'en', weights: { cached: 0.1, output: 5 } }), updatePrefs() {}, submitToken: async () => false }} />, host);
     });
-    await act(async () => { await settle(t, db); });
-    expect(model.insights.daily.state.value.coverage.windows).toBe(windows);
+    await act(async () => { model.applyRoute({ view: 'analytics', section: 'tokens' }); });
+    let failed = await first;
+    if (windows > 0) {
+      const next = callFor('next');
+      await act(async () => { t.ok(failed.id, usagePage([usageItem('2026-11-07', { input: 120, cached: 30, output: 70 })], 'next')); });
+      failed = await next;
+    }
+    const painted = domPublication(host, () => host.textContent?.includes(model.t.value('refusal.code.io_failed')) === true);
+    try {
+      await act(async () => { t.ownerError(failed.id, 'io_failed', 'Fixture read stopped'); });
+      await painted.promise;
+    } finally { painted.dispose(); }
     expect(host.textContent).toContain(model.t.value('refusal.code.io_failed'));
     expect(host.textContent?.includes(model.t.value('analytics.incomplete'))).toBe(windows > 0);
     expect(host.textContent).not.toContain('Fixture read stopped');

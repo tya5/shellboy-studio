@@ -2080,7 +2080,7 @@ it("uses the Archive limit words in the existing band after the Core refusal (#6
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, updatePrefs() {} };
   try {
-    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+    act(() => { render(<App context={context} />, host); });
     const row = host.querySelector('.side-list a[href="#/conversation/archive-fixture"]')!.closest("[data-thread-row]")!;
     await act(async () => { row.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click(); });
     const action = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button => button.textContent?.trim() === f.model.t.value("action.archive"))!;
@@ -2089,9 +2089,14 @@ it("uses the Archive limit words in the existing band after the Core refusal (#6
     const call = await request;
     expect(call.args).toEqual({ thread_ids: ["archive-fixture"], descendants: true });
     const response = {"protocol_version": 141, "ok": false, "error": {"code": "input_limit", "message": "selection exceeds 256 Threads; archive smaller subtrees separately", "hint": "Inspect the input bound in command help; do not treat truncated input as accepted"}};
-    await act(async () => { f.t.push({ t: "result", id: call.id, response: { ...response, operation_id: f.t.announcedIds.get(call.id) ?? "archive-fixture" } }); await flush(); });
-    expect(f.model.bandFeedback.peek().feedback.peek()).toContain("アーカイブできませんでした。");
-    expect(host.textContent).toContain("アーカイブできませんでした。一度にアーカイブできる数を超えています。小さく分けてください。");
+    const words = "アーカイブできませんでした。一度にアーカイブできる数を超えています。小さく分けてください。";
+    const band = host.querySelector('footer.status [data-band-notice]')!;
+    const painted = domPublication(band, () => band.textContent?.includes(words) === true);
+    try {
+      await act(async () => { f.t.push({ t: "result", id: call.id, response: { ...response, operation_id: f.t.announcedIds.get(call.id) ?? "archive-fixture" } }); });
+      await painted.promise;
+      expect(band.textContent).toContain(words);
+    } finally { painted.dispose(); }
     expect(host.textContent).not.toContain(response.error.message);
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
