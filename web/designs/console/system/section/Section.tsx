@@ -340,7 +340,7 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
   // A row blocked by the lost connection names the status bar's connection status (Studio issue 603).
   const rowBlocker = (row: PropertyRowSpec) => row.sharedBlocker ? connectionStatus : undefined;
   const status = state === "ready" ? (more?.pending && !more.owner ? t(stateLabel.loading) : undefined)
-    : state === "empty" || state === "disconnected" ? undefined : t(stateLabel[state]);
+    : state === "empty" ? undefined : t(stateLabel[state]);
   const statusLine = <p class="section-status" role="status" data-section-slot="status">{status}</p>;
   const failed = state === "stale" || state === "failed";
   const failureSummary = failed && spec.failureSubject

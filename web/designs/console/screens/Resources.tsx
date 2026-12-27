@@ -43,15 +43,15 @@ function resourceFailure(model: AppModel, kind: ResourceRead, read: ReadState<un
  * A section over one Analytics resource read. The pane starts the read when it opens, so no cut and no failure is the
  * first read; a failure without a cut is failed, and with a cut it is stale.
  */
-export function resourceState(loaded: boolean, failure: unknown, emptyAllowed = false, disconnected = false): SubjectState {
-  return subjectState({ loaded, firstLoading: failure === undefined, error: failure, emptyAllowed, readiness: disconnected ? "disconnected" : "ready" });
+export function resourceState(loaded: boolean, failure: unknown, emptyAllowed = false): SubjectState {
+  return subjectState({ loaded, firstLoading: failure === undefined, error: failure, emptyAllowed, readiness: "ready" });
 }
 
 /** The receipts read is empty only once a read has answered (it has a read time) without a cut. */
-export function receiptsState(receipts: { readonly value?: unknown; readonly error?: unknown; readonly readAt?: string }, disconnected: boolean): SubjectState {
+export function receiptsState(receipts: { readonly value?: unknown; readonly error?: unknown; readonly readAt?: string }): SubjectState {
   const loaded = receipts.value !== undefined;
   return subjectState({ loaded, firstLoading: receipts.error === undefined && !receipts.readAt, error: receipts.error,
-    emptyAllowed: !loaded, readiness: disconnected ? "disconnected" : "ready" });
+    emptyAllowed: !loaded, readiness: "ready" });
 }
 
 const storageReference = "https://github.com/tya5/shellboy/blob/c8d015c87c386e3cf4df1dc77e91a198d7dd0c63/docs/guides/cli-reference.md#storage-2-operations-plus-standalone-check-vacuum-and-clear";
@@ -64,8 +64,7 @@ export function StoragePane({ model, onLargeThreads }: { model: AppModel; onLarg
   const s = storage.value;
   const operation = model.data.launcher.value?.maintenance;
   const storageHref = formatRoute({ view: "settings", section: "storage" });
-  const disconnected = model.connection.value !== "connected";
-  const storageState = resourceState(s !== undefined, storage.error, false, disconnected);
+  const storageState = resourceState(s !== undefined, storage.error);
   const total = s?.dbBytes, logical = s?.liveBytes;
   const categories = s?.categories ?? [];
   const coherent = total !== undefined && logical !== undefined && total >= logical
@@ -89,7 +88,7 @@ export function StoragePane({ model, onLargeThreads }: { model: AppModel; onLarg
   });
   const positive = (value?: number) => value !== undefined && value > 0;
   return <>
-    <Head model={model} title={t("res.storage")} sub={t("ana.sub.storage")} loading={storageState === "loading"} readAt={storage.readAt} />
+    <Head model={model} title={t("res.storage")} sub={t("ana.sub.storage")} loading={!s && !storage.error} readAt={storage.readAt} />
     <Section t={t} subject="resource-breakdown" spec={{ completeFacts: true, title: t("res.cat"), state: !s && operation?.action === "vacuum" && !storage.error ? SUBJECT_READY : storageState,
       ...resourceFailure(model, "storage", storage, t("res.storage")),
       rows: s ? [row("db", t("res.db"), total), row("logical", t("res.logicalSubtotal"), logical, { depth: 1 }),
@@ -127,7 +126,7 @@ export function StoragePane({ model, onLargeThreads }: { model: AppModel; onLarg
       row("free", t("res.free"), s.freeBytes, { fact: s.freeBytes === undefined ? t("res.freeMissing") : undefined }), row("minimum", t("res.minimumFree"), s.diskMinimumBytes),
     ] }} />}
     {model.data.desktop.value && model.data.coreManagement.value && model.data.rescue.value !== null && <StudioStorage model={model} />}
-    <Section t={t} subject="resource-receipts" spec={{ completeFacts: true, title: t("res.receipts"), state: receiptsState(receipts, disconnected), ...resourceFailure(model, "receipts", receipts, t("res.receipts")), rows: receipts.value ? [
+    <Section t={t} subject="resource-receipts" spec={{ completeFacts: true, title: t("res.receipts"), state: receiptsState(receipts), ...resourceFailure(model, "receipts", receipts, t("res.receipts")), rows: receipts.value ? [
       row("receipts", t("res.live"), receipts.value.accounted, { atLimit: receipts.value.atLimit }), row("receipt-limit", t("res.thresholdLimit"), receipts.value.limit),
     ] : [] }} />
     <StorageCollectionReviewView port={raw} category="raw" publication={storage} locale={model.lang.value} opening={opened("raw-reclaim")} />
@@ -148,20 +147,18 @@ export function MemoryPane({ model }: { model: AppModel }) {
   const memory = i.memory.value;
   const caches = memory.value?.caches.filter(c => c.retained !== undefined || c.reason !== "UI cache owner is not available");
   const bridge = i.bridge.value;
-  const disconnected = model.connection.value !== "connected";
-  const memoryState = resourceState(memory.value !== undefined, memory.error, false, disconnected);
   const observedAt = useClockText(model.localDate, date => formatClock(memory.value?.observedAt, true, date, model.lang.value), [memory.value?.observedAt, model.lang.value]);
   return (
     <>
-      <Head model={model} title={t("ana.section.memory")} sub={t("ana.sub.memory")} loading={memoryState === "loading"} readAt={memory.readAt} />
+      <Head model={model} title={t("ana.section.memory")} sub={t("ana.sub.memory")} loading={!memory.value && !memory.error} readAt={memory.readAt} />
       <Section t={t} subject="resource-memory" spec={{ title: t("res.memory"),
-        state: memoryState,
+        state: resourceState(memory.value !== undefined, memory.error),
         ...resourceFailure(model, "memory", memory, t("res.memory")),
         rows: (memory.value?.metrics ?? []).map(m => ({ family: "property", id: m.name, label: metricName(t, m.name), value: resourceBytes(m.bytes, m.reason) })),
       }} />
       {memory.value?.observedAt && <p class="muted caption">{t("res.memorySub", { at: observedAt ?? "" })}</p>}
       <Section t={t} subject="resource-memory" spec={{ title: t("res.bridge"),
-        state: resourceState(bridge.value !== undefined, bridge.error, false, disconnected),
+        state: resourceState(bridge.value !== undefined, bridge.error),
         ...resourceFailure(model, "bridge", bridge, t("res.bridge")),
         rows: bridge.value ? [{ family: "property", id: "bridge-rss", label: t("res.bridgeRss"), value: resourceBytes(bridge.value.rssBytes, bridge.value.reason) }] : [],
       }} />
