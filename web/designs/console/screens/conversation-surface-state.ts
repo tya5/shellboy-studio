@@ -1,7 +1,8 @@
+import type { FeedbackClaim } from "../../../ui-core/src/band-feedback";
 import type { RightPanelTab } from "../../../ui-core/src/model";
 import type { SettingsDestination } from "./ThreadSettingsPanel";
 
-export type ShellStopTarget = { executionId: string; command: string };
+export type ShellStopTarget = { executionId: string; command: string; report?: FeedbackClaim };
 export type ConversationSurfaceState = {
   destination?: SettingsDestination;
   sheetLabel?: string;

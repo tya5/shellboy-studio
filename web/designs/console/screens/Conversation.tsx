@@ -24,6 +24,8 @@ import { InstructionOverlay, useThreadInstructions } from "./Instructions";
 import { CompactValue } from "../system/components/CompactValue";
 import { acceptedHistoryItems, assistantTextMembership } from "./accepted-history-items";
 import { SavedMessageView, ConversationHistoryView, ConversationSurfaceView, type ConversationPanel } from "./ConversationSurfaceView";
+import type { FeedbackClaim } from "../../../ui-core/src/band-feedback";
+import type { ClaimPanelFailure } from "./ConversationSurfaceView";
 import { transitionConversationSurface, type ShellStopTarget } from "./conversation-surface-state";
 import type { WidthBounds } from "../system/layout";
 import { renderSpeakerFacts } from "../system/section/speaker";
@@ -496,7 +498,7 @@ function ConversationHeld({ model, openWork }: { model: AppModel; openWork: () =
     unconfirmedActions={record?.state === "unconfirmed" ? unconfirmedSendActions(model, record) : undefined} />;
 }
 
-type RunStopTarget = { runId: string; opener: HTMLElement | null };
+type RunStopTarget = { runId: string; opener: HTMLElement | null; report?: FeedbackClaim };
 
 function RunStopConfirmation({ model, target, close, confirm }: { model: AppModel; target: RunStopTarget; close: () => void; confirm: (runId: string) => void }) {
   const t = model.t.value;
@@ -655,7 +657,8 @@ export function OutputLines({ lines, boxed }: { lines: readonly OutputLine[]; bo
 }
 
 const OpenPhonePanelIfHidden = createContext<(() => void) | undefined>(undefined);
-const RequestShellStop = createContext<(target: { executionId: string; command: string }) => void>(() => {});
+const RequestShellStop = createContext<(target: ShellStopTarget) => void>(() => {});
+const PanelFailure = createContext<ClaimPanelFailure | undefined>(undefined);
 
 export function StepView({ model, step, display, readOnly = false, openPolicy = CANONICAL_CASES.toolCall.openPolicy }: { model: AppModel; step: Step; display: WorkElementDisplay; readOnly?: boolean; openPolicy?: CanonicalCase["openPolicy"] }) {
   const openPhonePanelIfHidden = useContext(OpenPhonePanelIfHidden);
@@ -1092,18 +1095,19 @@ export function UsageSummarySection({ t, summary, language, refreshFailed }: {
     state: summary ? refreshFailed ? "stale" : "ready" : refreshFailed ? "failed" : "unavailable" }} />;
 }
 
-function shellActionEntries(model: AppModel, executionId: string, command: string, requestStop: (target: { executionId: string; command: string }) => void) {
+function shellActionEntries(model: AppModel, executionId: string, command: string, requestStop: (target: ShellStopTarget) => void, claim?: ClaimPanelFailure) {
   const t=model.t.value;
   // Entries inside an open menu keep their words while blocked (Menu README, #603).
   const block=menuEntryBlock(model.canActOnShell(executionId)?undefined:LOST_CONNECTION,t);
   return [
-    {key:"background",label:t("action.shellBackground"),icon:"action.shellBackground" as const,...block,run:()=>void model.backgroundShell(executionId)},
-    {key:"stop",label:t("action.shellStop"),icon:"action.stop" as const,destructive:true,...block,run:()=>requestStop({executionId,command})},
+    {key:"background",label:t("action.shellBackground"),icon:"action.shellBackground" as const,...block,run:()=>void model.backgroundShell(executionId, claim?.("shell.background", executionId))},
+    {key:"stop",label:t("action.shellStop"),icon:"action.stop" as const,destructive:true,...block,run:()=>requestStop({executionId,command,report: claim?.("shell.stop", executionId)})},
   ];
 }
 function ShellActionMenu({ model, executionId, command }: { model: AppModel; executionId: string; command: string }) {
   const requestStop=useContext(RequestShellStop);
-  const menu=useRowMenu({label:model.t.value("action.shellMenu"),entries:shellActionEntries(model,executionId,command,requestStop).map(({run,...entry})=>({...entry,onSelect:run}))});
+  const claim = useContext(PanelFailure);
+  const menu=useRowMenu({label:model.t.value("action.shellMenu"),entries:shellActionEntries(model,executionId,command,requestStop,claim).map(({run,...entry})=>({...entry,onSelect:run}))});
   return <span class="shell-action-menu"><RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></span>;
 }
 
@@ -1327,6 +1331,7 @@ export function ConversationInspectorParts({ context, sections, runtime }: {
 function PublishedInspectorParts({ context, sections, runtime }: {
   context: ThreadContext; sections: readonly InspectorPart[]; runtime: InspectorRuntimeValue;
 }) {
+  const claim = useContext(PanelFailure);
   const [confirmation, setConfirmation] = useState<{ context: ThreadContext; target: RunStopTarget }>();
   const sameOwner = runtime.model.data.ownerContext === context.owner;
   const removal = useAttachmentRemoval(runtime.model, sameOwner && runtime.actions === context && sections.includes("outputs"));
@@ -1351,7 +1356,7 @@ function PublishedInspectorParts({ context, sections, runtime }: {
   if (runtime.model.data.ownerContext !== context.owner) return null;
   const confirmationTarget = confirmation?.context === context && runtime.actions === context && sections.includes("work") ? confirmation.target : undefined;
   const bound = { ...runtime, definitions, removal: removal.controls, attachmentHeading: removal.attachmentHeading,
-    requestRunStop: (target: RunStopTarget) => setConfirmation({ context, target }),
+    requestRunStop: (target: RunStopTarget) => setConfirmation({ context, target: { ...target, report: claim?.("run.stop", target.runId) } }),
   };
   const settings = runtime.publication?.thread.settings;
   const owner = ownerScope(model.data);
@@ -1365,7 +1370,7 @@ function PublishedInspectorParts({ context, sections, runtime }: {
     <AttachmentRemovalOverlay {...removal.overlay} />
     <DefinitionListOverlay notices={service.overlay} /><DefinitionListOverlay notices={schedule.overlay} />
     {confirmationTarget && <RunStopConfirmation model={runtime.model} target={confirmationTarget}
-      close={() => setConfirmation(undefined)} confirm={id => void runtime.model.stopRun(id)} />}
+      close={() => setConfirmation(undefined)} confirm={id => void runtime.model.stopRun(id, confirmationTarget.report)} />}
   </>;
 }
 
@@ -1570,6 +1575,7 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
   const readers = handle?.panelReads;
   useEffect(() => readers?.observeShells(context), [readers, context]);
   const requestStop = useContext(RequestShellStop);
+  const claim = useContext(PanelFailure);
   if (!runtime || !handle) return null;
   const { model, jumpQueued } = runtime;
   const t = model.t.value;
@@ -1587,7 +1593,7 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
   for (const row of card?.work.running ?? []) {
     const foreground = card?.shells.get(row.id)?.foreground;
     // Placed by the running shell, as on its detail page; blocked by the lost connection (#603).
-    const menu = live && model.shellRunning(row.id) ? { label: t("action.shellMenu"), items: shellActionEntries(model, row.id, row.command ?? row.label, requestStop).map(({ key, ...entry }) => ({ id: key, ...entry })) } : undefined;
+    const menu = live && model.shellRunning(row.id) ? { label: t("action.shellMenu"), items: shellActionEntries(model, row.id, row.command ?? row.label, requestStop, claim).map(({ key, ...entry }) => ({ id: key, ...entry })) } : undefined;
     rows.push({ family: "list", id: row.id, title: row.label, menu,
       mark: { kind: "execution", icon: "work.terminal", status: "running", command: row.command?.trim() !== row.label ? row.command : undefined,
         time: row.startedAt ? { kind: "elapsed", start: row.startedAt } : undefined,
@@ -1837,12 +1843,12 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
         start={handle?.savedSettings.value ? <ModelPicker model={model} details={handle.savedSettings.value} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
         context={<>{ownerLabel && <span class="caption muted" data-composer-owner="">{ownerLabel}</span>}{context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={context.state === "agent" ? undefined : t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}</>}
       />}
-      panel={handle && <RightPanel key={handle.threadId} model={model} context={handle.context} layout={inspectorLayout} layoutContext={layoutContext} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
-        jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} />}
+      panel={handle && <PanelFailure.Provider value={panelView.kind === "sheet-open" ? panelView.claimFailure : undefined}><RightPanel key={handle.threadId} model={model} context={handle.context} layout={inspectorLayout} layoutContext={layoutContext} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
+        jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} /></PanelFailure.Provider>}
       panelCollapsed={panelCollapsed} panelBounds={rightPanel} resizePanel={onPanelWidth}
       panelView={panelView} sheetLabel={sheetLabel} focusSheetClose={!!(handle && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
       shellStop={shellStop} closeShellStop={closeShellStop} returnShellFocus={() => shellStopReturnFocus.current}
-      confirmShellStop={executionId => { closeShellStop(); void model.stopShell(executionId); }} />
+      confirmShellStop={executionId => { closeShellStop(); void model.stopShell(executionId, shellStop?.report); }} />
     </OpenPhonePanelIfHidden.Provider>
   </RequestShellStop.Provider>;
 }

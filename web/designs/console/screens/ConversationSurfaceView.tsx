@@ -1,10 +1,12 @@
 import { ConversationHistory, type HistorySource } from "./Conversation";
 import { useShellExtent } from "../system/shell-extent";
 import type { WidthBounds } from "../system/layout";
-import { useRef } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { ComponentChildren, ComponentProps, Ref, RefObject } from "preact";
 import { formatRoute, type AppModel } from "../../../ui-core/src";
 import { visibleFocusTarget } from "../system/focus";
+import { signal } from "@preact/signals-core";
+import type { BandFeedback, FeedbackClaim } from "../../../ui-core/src/band-feedback";
 import { Button } from "../system/components/Button";
 import { Icon } from "../system/components/Icon";
 import { Tooltip } from "../system/components/Tooltip";
@@ -14,30 +16,60 @@ import { EmptyState } from "../system/components/EmptyState";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { ShellToggle } from "../system/components/ShellToggle";
 import { Message } from "../system/components/Message";
-import { SheetParts, WorkSheet } from "../system/components/WorkSheet";
+import { SheetParts, WorkSheet, type SheetOutcome } from "../system/components/WorkSheet";
 import type { ShellStopTarget } from "./conversation-surface-state";
 
 import type { PanelPlacement } from "./app-frame-state";
 
 /** Data for the sheet toggle; `PanelToggle` renders it in the phone header or in the bottom band's `ShellToggleSlot`. */
 export type PanelOpener = { slot: "header" | "band"; expanded: boolean; ref: RefObject<HTMLButtonElement>; toggle(): void };
+export type ClaimPanelFailure = (action: string, target: string) => FeedbackClaim;
 export type ConversationPanel =
   | { kind: "absent" }
   | { kind: "docked" }
   | { kind: "sheet-closed"; opener: PanelOpener; open(): void }
-  | { kind: "sheet-open"; opener: PanelOpener; close(): void; returnFocus(): HTMLElement | null };
+  | { kind: "sheet-open"; opener: PanelOpener; close(): void; returnFocus(): HTMLElement | null; claimFailure?: ClaimPanelFailure; outcome?: SheetOutcome };
 
-export function useConversationPanel({ placement, admittedThread, requestedThread, open, close }: {
+export function useConversationPanel({ placement, admittedThread, requestedThread, open, close, band, owner }: {
   placement: PanelPlacement; admittedThread: string | undefined; requestedThread: string | undefined;
-  open(): void; close(): void;
+  open(): void; close(): void; band?: BandFeedback; owner?: string;
 }): ConversationPanel {
   const ref = useRef<HTMLButtonElement>(null);
+  const expanded = !!admittedThread && admittedThread === requestedThread && placement !== "dock";
+  const entry = useMemo(() => {
+    if (!expanded || !band) return;
+    let active = true;
+    const failure = signal<{ action: string; target: string; text: string; band: FeedbackClaim }>();
+    const claimFailure: ClaimPanelFailure = (action, target) => {
+      const destination = band.claimPanel(action, target);
+      return { settle: text => {
+        if (!destination.isCurrent()) return;
+        if (!active) { destination.settle(text); return; }
+        if (text) failure.value = { action, target, text, band: destination };
+        else if (text === undefined) {
+          const current = failure.peek();
+          if (current?.action === action && current.target === target) failure.value = undefined;
+          destination.settle(undefined);
+        }
+      } };
+    };
+    return { failure, claimFailure, retire() {
+      active = false;
+      const current = failure.peek();
+      current?.band.settle(current.text);
+      failure.value = undefined;
+    } };
+  }, [expanded, admittedThread, owner, band]);
+  useLayoutEffect(() => () => entry?.retire(), [entry]);
   if (!admittedThread) return { kind: "absent" };
   if (placement === "dock") return { kind: "docked" };
-  const expanded = admittedThread === requestedThread;
-  const opener: PanelOpener = { slot: placement, expanded, ref, toggle: expanded ? close : open };
-  return expanded ? { kind: "sheet-open", opener, close, returnFocus: () => visibleFocusTarget(ref.current) }
-    : { kind: "sheet-closed", opener, open };
+  const closeSheet = () => { entry?.retire(); close(); };
+  const opener: PanelOpener = { slot: placement, expanded, ref, toggle: expanded ? closeSheet : open };
+  if (!expanded) return { kind: "sheet-closed", opener, open };
+  const shown = entry?.failure.value;
+  return { kind: "sheet-open", opener, close: closeSheet, returnFocus: () => visibleFocusTarget(ref.current),
+    ...(entry && { claimFailure: entry.claimFailure }),
+    ...(shown && entry && { outcome: { kind: "refused", message: shown.text, dismiss: () => { entry.failure.value = undefined; } } }) };
 }
 
 export function PanelToggle({ t, opener }: { t: AppModel["t"]["value"]; opener: PanelOpener }) {
@@ -83,7 +115,7 @@ export function ConversationSurfaceView({ t, language, root, admitted: handleAdm
       disabled={panelCollapsed} onWidth={resizePanel} /> : null}
     {panelView.kind === "docked" || panelView.kind === "sheet-closed" ? panel : null}
     {panelView.kind === "sheet-open" ? <WorkSheet t={t} open title={sheetLabel ? `${t("panel.title")}: ${sheetLabel}` : t("panel.title")}
-      close={{ focus: focusSheetClose ? "initial" : undefined }} onClose={panelView.close}
+      close={{ focus: focusSheetClose ? "initial" : undefined }} onClose={panelView.close} outcome={panelView.outcome}
       getReturnFocusTarget={panelView.returnFocus}>{panel}</WorkSheet> : null}
     {shellStop && closeShellStop && returnShellFocus && confirmShellStop ? <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} title={t("sheet.title.stopShell")}
       close={{ placement: "compact-footer", focus: "initial", cancel: { label: t("core.cancel") } }} describedBy="shell-stop-description" onClose={closeShellStop} getReturnFocusTarget={returnShellFocus}

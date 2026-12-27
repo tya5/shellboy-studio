@@ -163,8 +163,8 @@ function AppSurface({ context }: { context: DesignContext }) {
     if (thread) setPhonePanel(thread);
   }, [model]);
   const closePanelSheet = useCallback(() => setPhonePanel(undefined), []);
-  const panelView = useConversationPanel({ placement: panelPlacement, admittedThread: openThread, requestedThread: phonePanel,
-    open: openPanelSheet, close: closePanelSheet });
+  const panelView = useConversationPanel({ placement: panelPlacement, admittedThread: openThread, requestedThread: route.view === "conversation" ? phonePanel : undefined,
+    band: model.bandFeedback.peek(), owner: model.data.ownerDataDir.value, open: openPanelSheet, close: closePanelSheet });
   const panelKind = panelView.kind;
   const dialog = useWorkSheetDialog({ open: drawerOpen, onClose: closeDrawer,
     getReturnFocusTarget: () => drawerOpener.current,
@@ -287,12 +287,12 @@ function AppSurface({ context }: { context: DesignContext }) {
       return { [field]: add ? [...keys, id].slice(-1000) : keys };
     });
   };
-  const editThreadTags = (id: string, opener: HTMLElement | null) => {
-    actions.openTagsFor(id, opener);
+  const editThreadTags = (id: string, opener: HTMLElement | null, place: "band" | "list" = "band") => {
+    actions.openTagsFor(id, opener, place);
     setDrawer(false);
   };
-  const moveThread = (id: string, title: string | undefined, parentId: string | undefined, opener: HTMLElement | null) => {
-    actions.pickParent(id, title, parentId, opener);
+  const moveThread = (id: string, title: string | undefined, parentId: string | undefined, opener: HTMLElement | null, place: "band" | "list" = "band") => {
+    actions.pickParent(id, title, parentId, opener, place);
     setDrawer(false);
   };
   const canTag = model.data.capabilities.value.includes(CAPABILITY_TAGS);
@@ -379,7 +379,7 @@ type AppSidebarFacts = {
   sidebarListRef: RefObject<HTMLDivElement>; groups: ReturnType<typeof sidebarTree>["groups"]; archive: AppModel["data"]["archiveMembership"]["value"];
   list: AppModel["data"]["listMembership"]["value"]; firstSidebarRow?: string; sidebarSelected?: string;
   setFold(field: "sidebarClosedBands" | "sidebarOpenParents", id: string, add: boolean): void; actions: AppModel["threadActions"]["value"];
-  editThreadTags(id: string, opener: HTMLElement | null): void; moveThread(id: string, title: string | undefined, parentId: string | undefined, opener: HTMLElement | null): void;
+  editThreadTags(id: string, opener: HTMLElement | null, place?: "band" | "list"): void; moveThread(id: string, title: string | undefined, parentId: string | undefined, opener: HTMLElement | null, place?: "band" | "list"): void;
   instance: AppModel["data"]["sidebarOwner"]["value"];
 };
 
@@ -417,7 +417,7 @@ function AppThreadList({ sidebar }: { sidebar: AppSidebarFacts }) {
     navigation: { kind: "route", after: () => setDrawer(false) },
     selection: threadSelection, unread: row => model.sidebarUnread(row),
     menu: (live, occurrence, unread) => [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => actions.scope.admit(() => model.markSidebarUnread(live, !unread)) }, ...threadMenuEntries(model, live,
-      (target, opener) => { actions.deletion.value = { threadId: target.thread_id, title: target.title, rowKey: occurrence, opener }; }, actions, { ...(canTag ? { onEditTags: opener => editThreadTags(live.thread_id, opener) } : {}), ...(data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => moveThread(live.thread_id, live.title, live.parent_thread_id, opener) } : {}) })],
+      (target, opener) => { actions.deletion.value = { threadId: target.thread_id, title: target.title, rowKey: occurrence, opener }; }, actions, { listFeedback: actions.deleteOutcome, ...(canTag ? { onEditTags: opener => editThreadTags(live.thread_id, opener, "list") } : {}), ...(data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => moveThread(live.thread_id, live.title, live.parent_thread_id, opener, "list") } : {}) })],
     tree: { scope: data, instance, requestPage: ({ parent, archiveMode }, action) => data.loadMoreParentChildren(data.threadContext(parent), archiveMode, action),
       fold: (occurrence, open) => setFold("sidebarOpenParents", occurrence, open) },
     focus: { pane: setSidebarPane, remember: rememberSidebarPosition, last: lastSidebarFocus, list: sidebarListRef },

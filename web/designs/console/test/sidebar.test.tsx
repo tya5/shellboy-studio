@@ -2070,7 +2070,7 @@ it("re-renders only the row node whose own row changed (Studio issue 593)", () =
 });
 
 // Captured from Core 2b222563: a parent with 256 descendants exceeds the Archive limit.
-it("uses the Archive limit words in the existing band after the Core refusal (#666)", async () => {
+it("uses the Archive limit words at the list foot after the Core refusal (#666, #685)", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "archive-fixture", lang: "ja", configure(db) {
     db.threads["archive-fixture"] = summary("archive-fixture");
     db.details["archive-fixture"] = details("archive-fixture");
@@ -2091,11 +2091,13 @@ it("uses the Archive limit words in the existing band after the Core refusal (#6
     const t = f.model.t.value;
     const words = t("refusal.joinSentences", { left: t("refusal.action.thread.archive"), right: t("refusal.row.thread.archive.input_limit") });
     const band = host.querySelector('footer.status [data-band-notice]')!;
-    const painted = domPublication(band, () => band.textContent?.includes(words) === true);
+    const list = host.querySelector("#thread-sidebar")!;
+    const painted = domPublication(list, () => list.textContent?.includes(words) === true);
     try {
       await act(async () => { f.t.push({ t: "result", id: call.id, response: { ...response, operation_id: f.t.announcedIds.get(call.id) ?? "archive-fixture" } }); });
       await painted.promise;
-      expect(band.textContent).toContain(words);
+      expect(list.querySelector(".side-feedback")?.textContent).toContain(words);
+      expect(band.textContent).not.toContain(words);
     } finally { painted.dispose(); }
     expect(host.textContent).not.toContain(response.error.message);
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }

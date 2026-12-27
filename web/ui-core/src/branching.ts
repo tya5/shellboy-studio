@@ -928,18 +928,20 @@ export class Branches {
     if (this.visible(token)) this.actionError.value = { operation: followUp ? "draft.submit" : attempt.kind === "fork" ? "thread.fork" : "thread.rewind", error };
   }
 }
-export type MoveState =
-  | { kind: "idle" }
+export type EditorPlace = "band" | "list";
+
+export type MoveState = ({ kind: "idle" } | (
   | { kind: "picking"; threadId: string; title?: string; parentId?: string }
   | { kind: "preview"; threadId: string; parent: string }
   | { kind: "moving"; threadId: string; parent: string }
   | { kind: "moved"; threadId: string; parent: string }
-  | { kind: "refused"; threadId: string; parent: string; error: OpError };
+  | { kind: "refused"; threadId: string; parent: string; error: OpError }) & { place: EditorPlace });
 
 export type TagAction = { kind: "idle" } | { kind: "running" } | { kind: "missing"; targets: readonly string[] } | { kind: "failed"; error: OpError };
 
 export interface TagDraft {
   id: number;
+  place?: EditorPlace;
   action: TagAction;
   open: boolean;
   target: string | undefined;
@@ -948,7 +950,7 @@ export interface TagDraft {
 }
 
 type SelectedThread = { title: string; archived: boolean };
-type SelectionArchive = { kind: "pending" } | { kind: "error"; error: OpError; verb: "archive" | "unarchive" } | { kind: "result"; verb: "archive" | "unarchive"; result: { archived?: string[]; unarchived?: string[]; already?: string[]; not_found?: string[] } };
+type SelectionArchive = { kind: "pending" } | { kind: "result"; verb: "archive" | "unarchive"; result: { archived?: string[]; unarchived?: string[]; already?: string[]; not_found?: string[] } };
 type SelectionState = {
   session?: object;
   /** The open review's identity; closing and reopening the review makes a new one (Studio 640). */
@@ -1126,30 +1128,32 @@ export class ThreadActions {
     this.deleteOutcome.deleted(gone);
   }
 
-  archive(verb: "archive" | "unarchive", ids: string[], session: object | undefined): Promise<void> {
+  archive(verb: "archive" | "unarchive", ids: string[], session: object | undefined, words: (error: OpError) => string): Promise<void> {
     const start = this.selectionFor(session);
     if (!start || !ids.length || ids.some(id => !start.selected.has(id)) || start.archive?.kind === "pending") return Promise.resolve();
     const attempt = { kind: "pending" } as const;
+    const report = this.deleteOutcome.claimAction(`thread.${verb}`, ids);
     return this.run(ops => {
       this.selectionState.value = { ...start, archive: attempt };
       return verb === "archive" ? ops.threadArchive(ids, { descendants: start.descendants }) : ops.threadUnarchive(ids, { descendants: start.descendants });
     }, out => {
       const state = this.selection.peek();
+      report.settle(out.ok ? out.value.not_found?.length ? "" : undefined : words(out.error));
       if (state.archive !== attempt) return;
-      if (!out.ok) { this.selectionState.value = { ...state, archive: { kind: "error", error: out.error, verb } }; return; }
+      if (!out.ok) { this.selectionState.value = { ...state, archive: undefined }; return; }
       const confirmed = (verb === "archive" ? out.value.archived : out.value.unarchived) ?? [];
       const selected = subtractSubmitted(state.selected, start.selected, confirmed.filter(id => ids.includes(id)));
       this.selectionState.value = { ...state, selected, archive: { kind: "result", verb, result: out.value } };
     });
   }
 
-  pickParent(threadId: string, title?: string, parentId?: string, opener: HTMLElement | null = null): void {
+  pickParent(threadId: string, title?: string, parentId?: string, opener: HTMLElement | null = null, place: EditorPlace = "band"): void {
     this.moveOpener = opener;
-    this.move.value = { kind: "picking", threadId, title, parentId };
+    this.move.value = { kind: "picking", threadId, title, parentId, place };
   }
 
   previewMove(expected: Extract<MoveState, {kind: "picking"}>, parent: string): void {
-    this.scope.admit(() => { if (this.move.peek() === expected) this.move.value = { kind: "preview", threadId: expected.threadId, parent }; });
+    this.scope.admit(() => { if (this.move.peek() === expected) this.move.value = { kind: "preview", threadId: expected.threadId, parent, place: expected.place }; });
   }
 
   cancelMove(expected: MoveState): void {
@@ -1157,20 +1161,21 @@ export class ThreadActions {
   }
 
   /** `closed` receives a failure that arrives after the picker closed: closing hid the move, not stopped it (Studio 635). */
-  async confirmMove(expected: MoveState, closed: (error: OpError) => void): Promise<void> {
+  async confirmMove(expected: MoveState, closed: (error: OpError) => void, accepted?: () => void): Promise<void> {
     const m = this.move.peek();
     if (m !== expected || m.kind !== "preview") return;
-    const attempt: MoveState = { kind: "moving", threadId: m.threadId, parent: m.parent };
+    const attempt: MoveState = { ...m, kind: "moving" };
     await this.run(ops => { this.move.value = attempt; return ops.threadSetParent(m.threadId, m.parent); }, out => {
+      if (out.ok) accepted?.();
       if (this.move.peek() !== attempt) {
         if (!out.ok) closed(out.error);
         return;
       }
       if (!out.ok) {
-        this.move.value = { kind: "refused", threadId: m.threadId, parent: m.parent, error: out.error };
+        this.move.value = { ...m, kind: "refused", error: out.error };
         return;
       }
-      this.move.value = { kind: "moved", threadId: m.threadId, parent: m.parent };
+      this.move.value = { ...m, kind: "moved" };
     });
   }
 
@@ -1178,14 +1183,14 @@ export class ThreadActions {
     this.scope.admit(() => { const draft = this.tagDraft.peek(); if (draft.id === draftId) { if (!on) this.tagOpener = null; this.tagDraft.value = { ...draft, open: on }; } });
   }
 
-  openTagsFor(threadId: string, opener: HTMLElement | null = null): void {
+  openTagsFor(threadId: string, opener: HTMLElement | null = null, place: EditorPlace = "band"): void {
     this.tagOpener = opener;
     const draft = this.tagDraft.peek();
     if (draft.target === threadId) {
-      this.tagDraft.value = { ...draft, open: true };
+      this.tagDraft.value = { ...draft, open: true, place };
       return;
     }
-    this.tagDraft.value = { id: draft.id + 1, action: { kind: "idle" }, open: true, target: threadId, add: [], remove: new Set() };
+    this.tagDraft.value = { id: draft.id + 1, action: { kind: "idle" }, open: true, place, target: threadId, add: [], remove: new Set() };
   }
 
   private editableTags(draftId: number): TagDraft | undefined {
@@ -1223,7 +1228,7 @@ export class ThreadActions {
 
   /** A result belongs to the draft that sent it. `closed` receives its failure when that draft is no longer the open one
    *  (another Thread's draft, or closed); the same draft still keeps it for a reopen (Studio 635). */
-  async applyTags(draftId: number, closed: (error: OpError) => void): Promise<void> {
+  async applyTags(draftId: number, closed: (error: OpError) => void, accepted?: () => void, missingAfterClose?: (ids: readonly string[]) => void): Promise<void> {
     const draft = this.editableTags(draftId);
     const id = draft?.target;
     if (!draft || !id || (draft.add.length === 0 && draft.remove.size === 0)) return;
@@ -1233,7 +1238,12 @@ export class ThreadActions {
       return ops.threadTag({ thread_ids: [id], ...(draft.add.length > 0 && { add: draft.add }), ...(remove.length > 0 && { remove }) });
     }, out => {
       const current = this.tagDraft.peek();
-      if (!out.ok && !(current.id === draft.id && current.open)) closed(out.error);
+      const shown = current.id === draft.id && current.open && current.place === draft.place;
+      if (!out.ok && !shown) closed(out.error);
+      if (out.ok) {
+        if (!out.value.not_found.length) accepted?.();
+        else if (!shown) missingAfterClose?.(out.value.not_found);
+      }
       if (current.id !== draft.id) return;
       if (!out.ok) {
         this.tagDraft.value = { ...current, action: { kind: "failed", error: out.error } };

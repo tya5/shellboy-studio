@@ -33,8 +33,10 @@ export function ThreadTagEditor({ model, actions: org, threadId, opener, fallbac
   };
   const pending = applying ? running(t("activity.actionPending")) : undefined;
   const apply = () => {
-    const claim = model.bandFeedback.peek().claim();
-    void org.applyTags(draft.id, error => claim.settle(refusalWords(model.t.peek(), "thread.tag", error, "band")));
+    const list = draft.place === "list";
+    const claim = list ? org.deleteOutcome.claimAction("thread.tag", [threadId]) : model.bandFeedback.peek().claim();
+    void org.applyTags(draft.id, error => claim.settle(refusalWords(model.t.peek(), "thread.tag", error, "band")), () => claim.settle(undefined),
+      list ? ids => claim.settle(t("org.tag.missing", { targets: ids.join(", ") })) : undefined);
   };
   const refusal = action.kind === "failed" ? refusalWords(t, "thread.tag", action.error)
     : action.kind === "missing" ? t("org.tag.missing", { targets: action.targets.join(", ") }) : undefined;

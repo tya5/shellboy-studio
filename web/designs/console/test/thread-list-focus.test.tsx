@@ -394,7 +394,7 @@ describe("sidebar exact-set delete", () => {
     } finally { await unmount(rig); }
   });
 
-  it("shows an earlier Stop failure that arrives after a newer bulk Delete starts", async () => {
+  it("keeps a late list Stop failure at the list foot even while a bulk Delete is open", async () => {
     const { rig, open, button, click } = await setup(true);
     try {
       rig.model.ops.threadGet = vi.fn(async () => ({ ok: true, value: { thread_id: "lead", run_id: "held-run" } })) as never;
@@ -412,7 +412,9 @@ describe("sidebar exact-set delete", () => {
       const slot = rig.host.querySelector("footer.status [data-band-notice]")!;
       expect(slot.textContent).toBe("");
       await act(async () => finishStop());
-      expect(slot.textContent).toContain("Stop the model didn't go through.");
+      const message = "Stop the model didn't go through.";
+      expect(rig.host.querySelector("#thread-sidebar .side-feedback")?.textContent).toContain(message);
+      expect(slot.textContent).not.toContain(message);
     } finally { await unmount(rig); }
   });
 
