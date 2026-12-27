@@ -32,7 +32,7 @@ async function open(lang: Lang = "en", phone = false, modelStep = false, configu
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], lang, configure(db) {
     db.details.lead = details("lead", { run_id: "run-1", turn_id: "turn-1", model: modelStep ? runModel : null });
     if (modelStep) db.threads.lead = { ...db.threads.lead!, activity: "awaiting_model" };
-    db.work.lead = [{kind:"turn",id:"turn-1",thread_id:"lead",run_id:"run-1",state:"running"}, { ...work("exec-fg"), command_excerpt: foregroundCommand }, work("exec-bg"), work("exec-unknown")];
+    db.work.lead = [{kind:"turn",id:"turn-1",thread_id:"lead",run_id:"run-1",state:"running"}, { ...work("exec-fg"), command_excerpt: foregroundCommand }, { ...work("exec-bg"), command_excerpt: "python -m http.server" }, work("exec-unknown")];
     db.history.lead = [{ node_id: "shell-node", kind: "assistant_response", items: [{ kind: "tool_call", item_identity: "shell-call", execution_ids: ["exec-fg"] }], executions: [{ execution_id: "exec-fg", kind: "shell", state: "running" }] }];
     db.shells.lead = [
       { execution_id: "exec-fg", thread_id: "lead", run_id: "run-1", turn_id: "turn-1", state: "running", started_at: started, command_excerpt: foregroundCommand, foreground: true },
@@ -153,6 +153,45 @@ it("coalesces placement hints and keeps accepted exact facts when an older list 
   } finally { f.model.dispose(); f.data.stop(); }
 });
 
+const shellDetail = () => host!.querySelector<HTMLElement>('section[aria-label="Execution details"]')!;
+const shellMenu = () => shellDetail()?.querySelector<HTMLButtonElement>('button[aria-label="Shell actions"]');
+const detailFact = (label: string) => [...shellDetail().querySelectorAll('dt')]
+  .find(term => term.textContent === label)?.nextElementSibling?.textContent;
+
+it("shows the full shell facts and returns menu focus to the detail heading when the shell ends", async () => {
+  const command = "python3 tools/weekly_report.py --input reports/weekly --output reports/draft --period december --format markdown";
+  const description = "Prepare the weekly report draft and list everything that still needs a response";
+  const id = "exec-fg";
+  const history = (state: "running" | "exited") => [{ node_id: "shell-node", kind: "assistant_response",
+    items: [{ kind: "tool_call", item_identity: "shell-call", execution_ids: [id] }],
+    executions: [{ execution_id: id, kind: "shell", state, command_excerpt: command, description }] }];
+  const f = await open("en", false, false, db => {
+    db.history.lead = history("running");
+    db.work.lead = db.work.lead!.map(item => item.execution_id === id ? { ...item, command_excerpt: command, description } : item);
+  });
+  try {
+    const opener = [...row(id).querySelectorAll('button')].find(button => button.textContent?.includes(description))!;
+    await act(async () => { opener.click(); await settle(f.t, f.db); });
+    expect(detailFact("Description")).toBe(description);
+    expect(detailFact("Command")).toBe(command);
+    await act(async () => { shellMenu()!.click(); await flush(); });
+    const menu = document.body.querySelector('[role="menu"][aria-labelledby]')!;
+    const item = menu.querySelector<HTMLElement>('[role="menuitem"]')!;
+    item.focus();
+    expect(document.activeElement).toBe(item);
+    f.db.work.lead = f.db.work.lead!.filter(entry => entry.execution_id !== id);
+    f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === id ? { ...shell, state: "exited", exit_code: 0 } : shell);
+    f.db.history.lead = history("exited");
+    f.db.historyRevisions.lead = 2;
+    await act(async () => { f.t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); await settle(f.t, f.db); });
+    expect(shellMenu()).toBeNull();
+    expect(menu.isConnected).toBe(false);
+    expect(document.activeElement).toBe(shellDetail().querySelector("h2,h3"));
+    expect(detailFact("Command")).toBe(command);
+    expect(detailFact("Exit code")).toBe("0");
+  } finally { f.model.dispose(); f.data.stop(); }
+});
+
 it("removes a stopped shell from Activity and its saved detail actions without waiting for shell metadata", async () => {
   const f = await open();
   const detailActions = () => host!.querySelector('[data-panel-detail] button[aria-label="Shell actions"]');
@@ -184,7 +223,8 @@ it("removes a stopped shell from Activity and its saved detail actions without w
     await act(async () => { confirm.click(); await settle(f.t, f.db); });
     expect(row("exec-fg")).toBeNull();
     expect(row("exec-bg")).not.toBeNull();
-    expect(host!.querySelector('[data-panel-detail] .cmd')).not.toBeNull();
+    expect(detailFact("Command")).toBe(foregroundCommand);
+    expect(detailFact("Description")).toBeUndefined();
     expect(detailActions()).toBeNull();
   } finally { f.model.dispose(); f.data.stop(); }
 });
@@ -210,9 +250,10 @@ it("keeps selected output across Work departure before a saved step is available
     };
     const answerOutput = (callId: number, text: string, output_complete: boolean) =>
       f.t.ok(callId, { execution_id: id, text, output_complete });
-    await act(async () => { f.model.openInPanel({ kind: "step", id }); await settle(f.t, f.db); });
+    await act(async () => { [...row(id).querySelectorAll("button")].find(button => button.textContent?.includes("python -m http.server"))!.click(); await settle(f.t, f.db); });
     await act(async () => { answerOutput(reads().at(-1)!.id, "Initial output", false); await settle(f.t, f.db); });
     expect(actions()).not.toBeNull();
+    expect(detailFact("Command")).toBe("python -m http.server");
     expect(panel().textContent).toContain("Initial output");
 
     holdWork = true;
