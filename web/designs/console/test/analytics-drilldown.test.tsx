@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { domPublication } from "../../../test-support/dom-publication";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
+import { App } from '../screens/App';
 import '@preact/signals';
 import { act } from 'preact/test-utils';
 import { render } from 'preact';
@@ -8,108 +9,96 @@ import { signal } from '@preact/signals';
 import { describe, expect, it } from 'vitest';
 import { flush } from '../../../data/test/harness';
 import { fixtureModel, NOW, settle, usageItem, usagePage } from '../../../ui-core/test/fixture';
-import { expectSectionAnatomy } from './fixtures/section-invariant';
-import { App } from '../screens/App';
 import { buttonAccessibleName } from "./fixtures/accessible-name";
-import { RollingOverview } from '../screens/RollingOverview';
+import { SectionLayoutContext } from "../system/components/SectionNav";
+import { Analytics } from '../screens/Analytics';
 
 describe('Analytics selected-bucket screen path', () => {
   it.each([false, true])('retires rows from the old selection before replacing them (first page refused: %s)', async rejectFirstPage => {
-    let now = NOW;
-    const { model, t, db } = await fixtureModel({ route: 'analytics', section: 'overview', settle: false, nowMs: () => now });
+    const { model, t, db } = await fixtureModel({ route: 'analytics', section: 'overview', settle: false, nowMs: () => NOW });
+    // With the fixture clock at 19:20 in UTC+09:00, Previous selects the partial hour,
+    // then Previous again selects the full hour immediately before it.
+    const firstHour = { since: '2026-11-07T19:00:00.000+09:00', until: '2026-11-07T19:20:00.000+09:00' };
+    const secondHour = { since: '2026-11-07T18:00:00.000+09:00', until: firstHour.since };
+    const lastThread = 'Last Thread of the Hour';
+    const lastModel = 'model-25';
+    const replacement = 'Replacement Hour Thread';
+    type Query = { group_by?: string; thread_id?: string; since?: string; until?: string };
+    const matches = (args: Query, bounds: typeof firstHour) => args.since === bounds.since && args.until === bounds.until;
+    const threadReads = (bounds: typeof firstHour) => t.calls('usage.get').filter(call => {
+      const args = call.args as Query;
+      return args.group_by === 'thread' && matches(args, bounds);
+    });
     const answer = db.answer.bind(db);
     db.answer = call => {
-      const { group_by, thread_id } = call.args as { group_by?: string; thread_id?: string };
-      if (call.command !== 'usage.get' || (group_by !== 'thread' && group_by !== 'model')) return answer(call);
-      const keys = group_by === 'thread' ? ['lead', ...Array.from({ length: 25 }, (_, i) => `thread-${i}`)]
-        : Array.from({ length: 26 }, (_, i) => `model-${i}`);
-      return { ok: true, result: { ...usagePage(keys.map((key, i) => usageItem(key, { count: 26 - i + (now === NOW ? 0 : 100), input: null, cached: null, output: null }))), group_by, thread_id } };
+      const args = call.args as Query;
+      if (call.command !== 'usage.get') return answer(call);
+      const keys = args.group_by === 'thread' && matches(args, firstHour)
+        ? ['lead', ...Array.from({ length: 24 }, (_, i) => `thread-${i}`), lastThread]
+        : args.group_by === 'thread' && matches(args, secondHour) ? ['lead', replacement]
+        : args.group_by === 'model' && args.thread_id === 'lead' && matches(args, secondHour)
+          ? [...Array.from({ length: 25 }, (_, i) => `model-${i}`), lastModel] : undefined;
+      if (!keys) return answer(call);
+      return { ok: true, result: { ...usagePage(keys.map((key, i) => usageItem(key, { count: keys.length - i, input: null, cached: null, output: null }))), group_by: args.group_by, thread_id: args.thread_id } };
     };
-    const host = document.createElement('div');
-    document.body.append(host);
+    const host = document.body.appendChild(document.createElement('div'));
+    const button = (root: ParentNode, name: string) => [...root.querySelectorAll('button')].find(node => buttonAccessibleName(node) === name)!;
+    const region = (name: string) => host.querySelector(`[role="region"][aria-label="${name}"]`)!;
+    const cell = (root: ParentNode, name: string) => [...root.querySelectorAll('tbody td')].some(node => node.textContent?.trim() === name);
+    const disclose = async (scope: 'Threads' | 'Models', name: string) => {
+      const ranking = region(`${scope} in this hour`);
+      expect(cell(ranking, name)).toBe(false);
+      const more = button(ranking, 'Show 1 more');
+      expect(more).toBeDefined();
+      await act(async () => { more.click(); });
+      expect(cell(ranking, name)).toBe(true);
+      expect(button(ranking, 'Show 1 more')).toBeUndefined();
+    };
     try {
-      model.insights.setRollingPeriod();
-      await act(async () => { await settle(t, db); });
-      await act(async () => { render(<RollingOverview context={{ model, scheduler: idleScheduler, designs: [], prefs: signal({ design: 'console', theme: 'light', lang: 'en', weights: { cached: 0.1, output: 5 } }), updatePrefs() {}, submitToken: async () => false }} />, host); });
-      expect(model.insights.bucketDrilldown.peek()).toBeUndefined();
-      expect(t.calls('usage.get').some(call => (call.args as {group_by?: string}).group_by === 'thread')).toBe(false);
-      expect(host.textContent).toContain('All data for this Core');
-      const next = host.querySelector<HTMLButtonElement>('button[aria-label="Previous bucket"]');
-      expect(next).not.toBeNull();
-      await act(async () => { next!.click(); await settle(t, db); });
-      const selected = model.insights.bucketDrilldown.peek();
-      expect(selected).toBeDefined();
-      expect(selected?.key.bucket).toBe(model.insights.rolling.displayed.peek()?.selection?.key);
-      expect(host.textContent).toContain('Threads in this hour');
-      const discloseRanks = async (scope: "Threads" | "Models") => {
-        const region = host.querySelector(`section[aria-label="${scope} in this hour"]`)!;
-        const table = region.querySelector('tbody')!;
-        expect(table.querySelectorAll("tr")).toHaveLength(25);
-        const more = [...region.querySelectorAll('button')].find(button => buttonAccessibleName(button) === 'Show 1 more');
-        const bounds = model.insights.bucketDrilldown.peek()!.displayed!.bounds;
-        const threadReads = () => t.calls('usage.get').filter(call => {
-          const { group_by, since, until } = call.args as { group_by?: string; since?: string; until?: string };
-          return group_by === 'thread' && since === bounds.since && until === bounds.until;
-        });
-        const reads = threadReads().length;
-        expect(more).toBeDefined();
-        await act(async () => { more!.click(); });
-        expect(table.querySelectorAll("tr")).toHaveLength(26);
-        expect(table.querySelector('tr:last-child')?.textContent).toContain(scope === 'Threads' ? 'thread-24' : 'model-25');
-        if (scope === 'Threads') {
-          expect(reads).toBeGreaterThan(0);
-          expect(threadReads()).toHaveLength(reads);
-        }
-      };
-      await discloseRanks("Threads");
-      const lastLink = [...host.querySelectorAll<HTMLAnchorElement>('tbody a')].at(-1)!;
-      const section = lastLink.closest('[role=region]')!;
-      lastLink.focus();
-      expect(document.activeElement).toBe(lastLink);
-      expect(lastLink.previousElementSibling?.textContent).toBe('1');
-      expectSectionAnatomy(section, 1);
-      const oldBounds = model.insights.bucketDrilldown.peek()!.displayed!.bounds.until;
-      now += 60_000;
-      await act(async () => { const key = model.insights.rolling.selectedKey.peek()!; model.insights.setPeriod(14); model.insights.setRollingPeriod(); model.insights.selectBucketThreads(key); await flush(); });
-      expect(section.textContent).toContain('Waiting for this hour');
-      expect(section.querySelectorAll('tbody tr')).toHaveLength(0);
-      expect(model.insights.bucketDrilldown.peek()?.displayed).toBeUndefined();
-      expect(document.activeElement).not.toBe(lastLink);
-      expect(section.querySelectorAll('tbody tr')).toHaveLength(0);
-      const hourly = t.calls('usage.get').filter(call => (call.args as { group_by?: string }).group_by === 'hour').at(-1)!;
-      await act(async () => { db.answered.add(hourly.id); t.ok(hourly.id, usagePage([])); await flush(); });
-      expect(model.insights.bucketDrilldown.peek()?.displayed).toBeUndefined();
+      await act(async () => {
+        const context = { model, scheduler: idleScheduler, designs: [], prefs: signal({ design: 'console', theme: 'light', lang: 'en' as const, weights: { cached: 0.1, output: 5 } }), updatePrefs() {}, submitToken: async () => false };
+        render(<SectionLayoutContext.Provider value={{ ...context, t: model.t.value, narrow: false }}><Analytics context={context} /></SectionLayoutContext.Provider>, host);
+        await settle(t, db);
+      });
+      await act(async () => { button(host, '24 hours').click(); await settle(t, db); });
+      expect(threadReads(firstHour)).toHaveLength(0);
+      await act(async () => { button(host, 'Previous bucket').click(); await settle(t, db); });
+      const reads = threadReads(firstHour).length;
+      expect(reads).toBeGreaterThan(0);
+      await disclose('Threads', lastThread);
+      expect(threadReads(firstHour)).toHaveLength(reads);
+
+      const second = t.request('usage.get', call => {
+        const args = call.args as Query;
+        return args.group_by === 'thread' && matches(args, secondHour);
+      });
+      await act(async () => { button(host, 'Previous bucket').click(); await flush(); });
+      const pending = await second;
+      const threadRanking = () => region('Threads in this hour');
+      expect(threadRanking().textContent).toContain("Reading this hour's usage.");
+      expect(cell(threadRanking(), lastThread)).toBe(false);
       if (rejectFirstPage) {
-        const refused = t.calls('usage.get').filter(call => (call.args as { group_by?: string }).group_by === 'thread').at(-1)!;
-        await act(async () => { db.answered.add(refused.id); t.ownerError(refused.id, 'busy', 'owner refused'); await flush(); });
-        expect(section.textContent).toContain("Couldn't read this.");
-        expect(section.querySelectorAll('tbody tr')).toHaveLength(0);
-        const retry = [...section.querySelectorAll('button')].find(button => button.textContent === 'Retry')!;
-        await act(async () => { retry.click(); });
+        await act(async () => { db.answered.add(pending.id); t.ownerError(pending.id, 'busy', 'owner refused'); await flush(); });
+        expect(threadRanking().textContent).toContain("Couldn't read this.");
+        expect(cell(threadRanking(), lastThread)).toBe(false);
+        await act(async () => { button(threadRanking(), 'Retry').click(); });
       }
       await act(async () => { await settle(t, db); });
-      const replacementLastLink = [...host.querySelectorAll<HTMLAnchorElement>('tbody a')].at(-1)!;
-      expect(section.textContent).not.toContain('Showing the previous ranking');
-      expect(section.querySelectorAll('tbody tr')).toHaveLength(26);
-      expect(model.insights.bucketDrilldown.peek()).toMatchObject({ displayed: { stale: false } });
-      expect(replacementLastLink.previousElementSibling?.textContent).toBe('101');
-      expect(Date.parse(model.insights.bucketDrilldown.peek()!.displayed!.bounds.until)).toBe(Date.parse(oldBounds) + 60_000);
-      const scope = host.querySelector<HTMLSelectElement>('select');
-      expect(scope).not.toBeNull();
+      expect(cell(threadRanking(), replacement)).toBe(true);
+      expect(cell(threadRanking(), lastThread)).toBe(false);
+      expect(threadRanking().textContent).not.toContain('Showing the previous ranking');
+      const scope = threadRanking().querySelector<HTMLSelectElement>('select')!;
       await act(async () => {
-        scope!.value = 'lead';
-        scope!.dispatchEvent(new Event('change', { bubbles: true }));
+        scope.value = 'lead';
+        scope.dispatchEvent(new Event('change', { bubbles: true }));
         await settle(t, db);
       });
       expect(t.calls('usage.get').some(call => {
-        const args = call.args as {group_by?: string; thread_id?: string};
-        return args.group_by === 'model' && args.thread_id === 'lead';
+        const args = call.args as Query;
+        return args.group_by === 'model' && args.thread_id === 'lead' && matches(args, secondHour);
       })).toBe(true);
-      expect(host.textContent).toContain('Models in this hour');
-      expect(host.textContent).toContain('Scope: Improve history search');
-      expect(host.textContent).toContain('Scope: Improve history search');
-      expect([...host.querySelector('select')!.options].map(option => option.value)).toEqual(['', 'lead']);
-      await discloseRanks("Models");
+      expect(region('Models in this hour').textContent).toContain('Scope: Improve history search');
+      await disclose('Models', lastModel);
     } finally {
       render(null, host);
       host.remove();

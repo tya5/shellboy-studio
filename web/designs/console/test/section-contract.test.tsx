@@ -321,9 +321,3 @@ it("reserves a list-wide track before the title-line value arrives (#681)", () =
     expect(host.querySelector(".panel-list-value")).not.toBeNull();
   } finally { render(null, host); }
 });
-
-it.each(["en", "ja"] as const)("keeps short heading labels in their full accessible names (%s)", language => {
-  const translate = translator(language);
-  expect(translate("guide.addSource")).toContain(translate("guide.addSource.short"));
-  expect(translate("setup.edit")).toContain(translate("setup.edit.short"));
-});

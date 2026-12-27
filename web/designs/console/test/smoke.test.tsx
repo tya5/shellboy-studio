@@ -1395,16 +1395,17 @@ describe("Recorded usage (#118)", () => {
     } finally { dispose(r); }
   });
   it("can reveal the 26th Thread using the already-read groups", async () => {
-    const r = await byThread(Array.from({ length: 26 }, (_, i) => group(`thread-${String(i).padStart(2, "0")}`, 200 - i)));
+    const lastThread = "Last row";
+    const r = await byThread([...Array.from({ length: 25 }, (_, i) => group(`thread-${i}`, 10000 - i)), group(lastThread, 200)]);
     try {
-      const ranking = r.el.querySelector(`section[aria-label="${r.model.t.value("threads.heading")}"]`)!;
-      expect(ranking.querySelectorAll("tbody tr")).toHaveLength(25);
-      const visible = new Set([...ranking.querySelectorAll("tbody tr")].map(row => row.textContent));
-      const more = [...ranking.querySelectorAll("button")].find(button => buttonAccessibleName(button) === "Show 1 more");
-      expect(more).toBeDefined();
-      act(() => more!.click());
-      expect(ranking.querySelectorAll("tbody tr")).toHaveLength(26);
-      expect([...ranking.querySelectorAll("tbody tr")].filter(row => !visible.has(row.textContent))).toEqual([ranking.querySelector("tbody tr:last-child")]);
+      const ranking = r.el.querySelector('section[aria-label="Usage by Thread"]')!;
+      const showsThread = () => [...ranking.querySelectorAll("tbody td")].some(cell => cell.textContent?.trim() === lastThread);
+      expect(showsThread()).toBe(false);
+      const more = () => [...ranking.querySelectorAll("button")].find(button => buttonAccessibleName(button) === "Show 1 more");
+      expect(more()).toBeDefined();
+      act(() => more()!.click());
+      expect(showsThread()).toBe(true);
+      expect(more()).toBeUndefined();
     } finally { dispose(r); }
   });
   it("offers one current Retry and keeps the selected rolling cut", async () => {

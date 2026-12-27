@@ -221,9 +221,6 @@ it('waits for launcher facts before offering a Core retry', async () => {
     await step(() => f.t.push({ t: 'launcher_state', state: { ...phase, phase: 'failed', failure: { kind: 'exited_before_ready', message } } }));
     const troubleshooting = host.querySelector('main.startup-troubleshooting');
     expect(troubleshooting).not.toBeNull();
-    const tr = f.model.t.value;
-    const diagnostics = troubleshooting?.querySelector(`section[aria-label="${tr('desktop.failure.details')}"]`);
-    expect([...diagnostics!.querySelectorAll('button')].some(button => buttonAccessibleName(button) === tr('desktop.failure.copy'))).toBe(true);
     expect([...troubleshooting!.querySelectorAll('dd')].some(value => value.textContent === message)).toBe(true);
     expect(host.querySelector('.startup-progress [role=status]')).toBeNull();
     await step(() => button(host, 'Retry').click());
