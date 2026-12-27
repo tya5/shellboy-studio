@@ -134,12 +134,12 @@ it.each([0, 1])('shows incomplete Analytics only after %s accepted windows', asy
       await act(async () => { t.ok(failed.id, usagePage([usageItem('2026-11-07', { input: 120, cached: 30, output: 70 })], 'next')); });
       failed = await next;
     }
-    const painted = domPublication(host, () => host.textContent?.includes(model.t.value('refusal.code.io_failed')) === true);
+    const painted = domPublication(host, () => host.textContent?.includes(model.t.value('refusal.read')) === true);
     try {
       await act(async () => { t.ownerError(failed.id, 'io_failed', 'Fixture read stopped'); });
       await painted.promise;
     } finally { painted.dispose(); }
-    expect(host.textContent).toContain(model.t.value('refusal.code.io_failed'));
+    expect(host.textContent).toContain(model.t.value('refusal.read'));
     expect(host.textContent?.includes(model.t.value('analytics.incomplete'))).toBe(windows > 0);
     expect(host.textContent).not.toContain('Fixture read stopped');
   } finally { render(null, host); host.remove(); model.dispose(); data.stop(); }

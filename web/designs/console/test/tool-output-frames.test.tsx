@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { respondAsOwner, settle } from "../../../data/test/harness";
-import { loadPrefs, type DesignContext } from "../../../ui-core/src";
+import { loadPrefs, translator, type DesignContext } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
 import { Conversation } from "../screens/Conversation";
@@ -103,7 +103,7 @@ it('keeps the last readable log alongside a refresh failure', async () => {
   r.db.answer = call => call.command === 'shell.read' ? { ok: false, code: 'io_failed', message: 'Fixture read failed' } : answer(call);
   r.db.shells.lead = [{ execution_id: 'exec-1', state: 'exited', exit_code: 0 }];
   await act(async () => { r.t.push({ t: 'changed', thread_ids: ['lead'], config_changed: false, list: false }); await settle(r.t, r.db); });
-  expect(row.textContent).toContain("Something went wrong while doing this.");
+  expect(row.textContent).toContain(translator("en")("refusal.read"));
   expect(row.textContent).toContain('Retained fixture log');
 });
 

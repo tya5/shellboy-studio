@@ -162,7 +162,7 @@ it("distinguishes an unavailable first page from a successful empty list", async
   threadList.mockResolvedValueOnce({ ok: false, source: fixtureSource, error: { kind: "owner", code: "io_failed", diagnosticText: "List refused" } }).mockResolvedValueOnce(page([]));
   const f = await open({ threadList });
   try {
-    expect(f.review.listError.value).toBe(refusalTranslator("en")("refusal.code.io_failed"));
+    expect(f.review.listError.value).toBe(refusalTranslator("en")("refusal.read"));
     expect(f.review.complete.value).toBe(false);
     await f.review.refresh();
     expect(f.review.listError.value).toBeUndefined();
@@ -223,7 +223,7 @@ it("does not let a held read undo an exact Archive or removal", async () => {
     expect(review.sizes.value.has("deleted")).toBe(true);
     const refresh = review.refresh();
     review.settleArchive("deleted", { ok: false, error: { kind: "owner", code: "io_failed", diagnosticText: "refused" } });
-    expect(review.snapshot).toMatchObject({ error: refusalTranslator("en")("refusal.code.io_failed") });
+    expect(review.snapshot).toMatchObject({ error: refusalTranslator("en")("refusal.read") });
     expect(review.rows.value.has("deleted")).toBe(true);
     expect(review.selected.value.has("deleted")).toBe(true);
     expect(review.sizes.value.has("deleted")).toBe(true);
