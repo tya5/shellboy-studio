@@ -36,12 +36,14 @@ function rect(root: Element, selector: string) {
   if (!node) throw Error(`Missing ${selector}`);
   return node.getBoundingClientRect();
 }
-function textBottom(root: Element, selector: string, firstLine = false) {
+function textRect(root: Element, selector: string, firstLine = false) {
   const element = root.querySelector(selector);
   if (!element) throw Error(`Missing ${selector}`);
   const range = document.createRange();
   range.selectNodeContents(element);
-  return (firstLine ? range.getClientRects()[0] : range.getBoundingClientRect())?.bottom ?? 0;
+  const box = firstLine ? range.getClientRects()[0] : range.getBoundingClientRect();
+  if (!box || box.width <= 0 || box.height <= 0) throw Error(`No rendered text in ${selector}`);
+  return box;
 }
 function near(a: number, b: number, fact: string) {
   if (Math.abs(a - b) > 1) throw Error(`${fact}: ${a} versus ${b}`);
@@ -88,15 +90,26 @@ export const NarrowTracks: StoryObj = {
         const menu = rect(row('execution'), menuSelector);
         near(menu.width, menuReference.width, 'execution menu retains its hit width');
         near(menu.height, menuReference.height, 'execution menu retains its hit height');
-        near(rect(row('value-a'), '[data-section-slot=value]').width, rect(row('value-b'), '[data-section-slot=value]').width, 'comparable value widths');
+        const valueSelector = '[data-section-slot=value]';
+        for (const [id, label] of [['value-a', t('schedule.on')], ['value-b', t('schedule.off')]] as const) {
+          const value = row(id).querySelector(valueSelector);
+          if (value?.textContent !== label) throw Error(`Missing visible state ${label}`);
+          const box = rect(row(id), valueSelector);
+          const text = textRect(row(id), valueSelector);
+          near(text.left, box.left, `${label} uses its intrinsic width`);
+          near(text.right, box.right, `${label} fits its slot`);
+          near(box.right, main(id).right, `${label} aligns to the trailing edge`);
+          near(title(id).left, title('plain').left, `${label} keeps the title start`);
+          near(title(id).right, box.left - gap, `${label} leaves the remaining space to the title`);
+        }
         const control = (id: string) => rect(row(id), '[role=switch]');
         near(control('instructions').x, control('instructions-peer').x, 'comparable switch column');
         near(control('instructions').height, switchReference.height, 'switch retains its hit height');
         near(control('instructions').width, switchReference.width, 'switch retains its hit width');
         near(control('instructions').top, row('instructions').getBoundingClientRect().top, 'switch aligns with the title edge');
         const slot = (id: string, selector: string) => rect(row(id), selector);
-        near(textBottom(row('instructions'), '.panel-list-fact-left'), textBottom(row('instructions'), '[data-section-slot=value]'), 'path and status baseline');
-        near(textBottom(row('schedule-no-time'), '.panel-list-fact-left'), textBottom(row('schedule-no-time'), '[data-section-slot=value]'), 'absent timestamp consumes no line');
+        near(textRect(row('instructions'), '.panel-list-fact-left').bottom, textRect(row('instructions'), '[data-section-slot=value]').bottom, 'path and status baseline');
+        near(textRect(row('schedule-no-time'), '.panel-list-fact-left').bottom, textRect(row('schedule-no-time'), '[data-section-slot=value]').bottom, 'absent timestamp consumes no line');
         const time = row('schedule').querySelector('time');
         if (!time || time.clientWidth <= 0 || time.clientHeight <= 0 ||
           time.scrollWidth > time.clientWidth + 1 || time.scrollHeight > time.clientHeight + 1) throw Error('Full date is absent or clipped');
@@ -104,10 +117,10 @@ export const NarrowTracks: StoryObj = {
         const facts = slot('schedule', '.panel-list-facts');
         const datedStatus = slot('schedule', '[data-section-slot=value]');
         const undatedStatus = slot('schedule-no-time', '[data-section-slot=value]');
-        near(textBottom(row('schedule'), 'time', true), textBottom(row('schedule'), '[data-section-slot=value]'), 'date and status share a text line');
+        near(textRect(row('schedule'), 'time', true).bottom, textRect(row('schedule'), '[data-section-slot=value]').bottom, 'date and status share a text line');
         near(datedStatus.right, undatedStatus.right, 'dated and undated status share an end edge');
         if (timeBox.right > datedStatus.left) throw Error('Timestamp overlaps status');
-        if (textBottom(row('schedule'), 'time') <= textBottom(row('schedule'), '.panel-list-fact-left') ||
+        if (textRect(row('schedule'), 'time').bottom <= textRect(row('schedule'), '.panel-list-fact-left').bottom ||
           timeBox.left < facts.left - 1 || timeBox.right > facts.right + 1 ||
           timeBox.top < facts.top - 1 || timeBox.bottom > facts.bottom + 1) throw Error('Timestamp escapes its facts line');
       }

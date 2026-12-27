@@ -45,6 +45,10 @@ Chromium, DPR 1, reduced motion, hidden caret and overlay scrollbars, en-US
 locale, and UTC. Use the same host fonts/OS for comparisons; the report records
 browser and host facts. Off-origin requests and service workers are blocked.
 
+The SectionListRow narrow-tracks story measures each status against its rendered text,
+not another label's glyph advances. It checks that both statuses align to the trailing
+edge and leave the remaining width to the title.
+
 The output directory must be new and outside the checkout. It contains both sets
 of full-page screenshot PNGs, per-side `geometry.json`, and `comparison.json`.
 Open visible dialogs and popovers must fit in the viewport. Geometry records the
