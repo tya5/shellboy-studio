@@ -36,13 +36,13 @@ export function ThreadTagEditor({ model, actions: org, threadId, opener, fallbac
     const list = draft.place === "list";
     const claim = list ? org.deleteOutcome.claimAction("thread.tag", [threadId]) : model.bandFeedback.peek().claim();
     void org.applyTags(draft.id, error => claim.settle(refusalWords(model.t.peek(), "thread.tag", error, "band")), () => claim.settle(undefined),
-      list ? ids => claim.settle(t("org.tag.missing", { targets: ids.join(", ") })) : undefined);
+      ids => claim.settle(t("org.tag.missing", { targets: ids.join(", ") })));
   };
   const refusal = action.kind === "failed" ? refusalWords(t, "thread.tag", action.error)
     : action.kind === "missing" ? t("org.tag.missing", { targets: action.targets.join(", ") }) : undefined;
   // The Thread first; the entry and the toggles stay in the body, Apply stands in the footer after Cancel (Studio 660).
   return <WorkSheet t={t} open committedReturn title={t("sheet.title.tags")} close={{ placement: "compact-footer", cancel: { label: t("core.cancel"), state: pending } }}
-    onClose={() => org.openTags(false, draft.id)} getReturnFocusTarget={() => opener() ?? fallback()} outcome={refusal ? { kind: "refused", message: refusal } : undefined}
+    onClose={() => org.closeTags(draft.id)} getReturnFocusTarget={() => opener() ?? fallback()} outcome={refusal ? { kind: "refused", message: refusal } : undefined}
     confirmation={{ label: t("sheet.apply"), visible: true, variant: "primary", state: pending, reason: !draft.add.length && !draft.remove.size ? t("org.noTagChanges") : undefined, activate: apply }}>
     <SheetParts t={t} language={model.lang.value} title={t("sheet.title.tags")} facts={[threadFact(row.title, threadId)]} />
     <p class="muted caption">{t("org.tag.sub")}</p>

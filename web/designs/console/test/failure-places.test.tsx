@@ -109,16 +109,19 @@ it("keeps a refused shell Stop in Work, clears on success, and hands undismissed
   expect(alert(sheet()!, lateWords)).toBeUndefined();
 });
 
-it("does not repeat a list-origin tag refusal in a same-Thread editor reopened from the header", async () => {
+it.each(["header refusal", "list refusal", "list missing"] as const)("reports late Edit tags outside a replacement editor: %s", async scenario => {
   const { host, t } = await mount();
   const list = () => listDialog(host);
   const editor = () => namedDialog(host, tr("sheet.title.tags"));
   const rowMenu = tr("thread.rowMenu");
   const editTags = tr("sidebar.editTags");
-  click(await observe(() => button(host, tr("threads.open"))));
-  const row = await observe(() => [...list()?.querySelectorAll('[role="treeitem"]') ?? []].find(item => item.textContent?.includes(leadTitle)));
-  click(button(row, rowMenu));
-  click(await observe(() => menu(editTags)));
+  const editFromList = async () => {
+    click(await observe(() => button(host, tr("threads.open"))));
+    const row = await observe(() => [...list()?.querySelectorAll('[role="treeitem"]') ?? []].find(item => item.textContent?.includes(leadTitle)));
+    click(button(row, rowMenu));
+    click(await observe(() => menu(editTags)));
+  };
+  await editFromList();
   const input = await observe(() => editor()?.querySelector<HTMLInputElement>(`input[aria-label="${tr("org.tag.add")}"]`) ?? undefined);
   act(() => { input.value = "urgent"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   click(button(editor()!, tr("org.tag.addButton")));
@@ -126,14 +129,17 @@ it("does not repeat a list-origin tag refusal in a same-Thread editor reopened f
   click(button(editor()!, tr("sheet.apply")));
   const call = await request;
   click(button(editor()!, tr("common.close")));
-  const header = await observe(() => [...host.querySelectorAll("header")].find(el => !el.closest("dialog") && button(el, rowMenu)));
-  click(button(header, rowMenu));
-  click(await observe(() => menu(editTags)));
+  if (scenario === "header refusal") {
+    const header = await observe(() => [...host.querySelectorAll("header")].find(el => !el.closest("dialog") && button(el, rowMenu)));
+    click(button(header, rowMenu));
+    click(await observe(() => menu(editTags)));
+  } else await editFromList();
   await observe(editor);
-  const refusal = tr("refusal.action.thread.tag");
+  const missing = scenario === "list missing";
+  const refusal = missing ? tr("org.tag.missing", { targets: "lead" }) : tr("refusal.action.thread.tag");
   await observe(() => button(host, label => label.startsWith(tr("threads.open")) && label.includes(refusal)),
-    () => act(() => t.ownerError(call.id, "invalid_state")));
-  expect(alert(editor()!, tr("refusal.code.invalid_state"))).toBeUndefined();
+    () => act(() => missing ? t.ok(call.id, { changed: [], unchanged: [], not_found: ["lead"], add: ["urgent"], remove: [] }) : t.ownerError(call.id, "invalid_state")));
+  expect(alert(editor()!, missing ? refusal : tr("refusal.code.invalid_state"))).toBeUndefined();
   expect(bandAlert(host, refusal)).toBeUndefined();
 });
 
