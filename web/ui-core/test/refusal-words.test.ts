@@ -37,14 +37,14 @@ describe("refusalWords (Studio 653, Studio 666 operation rows)", () => {
     ].join(separator));
   });
 
-  it("reports only the exact number of schedules and services turned off by a refused delete", () => {
-    const en = translator("en");
+  it.each(["en", "ja"] as const)("reports only the exact number of schedules and services turned off by a refused delete (%s)", lang => {
+    const words = translator(lang);
     const error = { kind: "owner", code: "preview_stale", diagnosticText: "diagnostic only" } as const;
     const many = { ...error, details: { disabled_schedules: { total: 148, items: [] } } };
-    expect(refusalWords(en, "thread.delete", many)).toMatch(/148 schedules and services were turned off\. Turn on the ones you still need\.$/);
-    expect(refusalWords(t, "thread.delete", many)).toContain("148 件オフ");
-    expect(refusalWords(en, "thread.archive", many)).not.toContain("turned off");
-    expect(refusalWords(en, "thread.delete", { ...many, details: { disabled_schedules: { total: 1 } } })).toContain("1 schedule or service was turned off");
-    expect(refusalWords(en, "thread.delete", error)).not.toContain("turned off");
+    const one = { ...error, details: { disabled_schedules: { total: 1 } } };
+    expect(refusalWords(words, "thread.delete", many).endsWith(words("refusal.disabledMany", { n: 148 }))).toBe(true);
+    expect(refusalWords(words, "thread.delete", one).endsWith(words("refusal.disabledOne", { n: 1 }))).toBe(true);
+    expect(refusalWords(words, "thread.archive", many)).toBe(refusalWords(words, "thread.archive", error));
+    expect(refusalWords(words, "thread.delete", error)).toBe(words("refusal.threadDelete.previewStale"));
   });
 });
