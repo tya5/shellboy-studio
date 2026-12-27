@@ -106,7 +106,10 @@ describe('Analytics selected-bucket screen path', () => {
 
 it.each([0, 1])('shows incomplete Analytics only after %s accepted windows', async windows => {
   const { model, t, data } = await fixtureModel({ scheduler: idleScheduler, ownerResponds: call => call.command !== 'usage.get' });
-  const callFor = (cursor?: string) => t.request('usage.get', call => (call.args as { cursor?: string }).cursor === cursor);
+  const callFor = (cursor?: string) => t.request('usage.get', call => {
+    const args = call.args as { group_by?: string; thread_id?: string; cursor?: string };
+    return args.group_by === 'day' && args.thread_id === undefined && args.cursor === cursor;
+  });
   const first = callFor();
   const host = document.body.appendChild(document.createElement('div'));
   try {
