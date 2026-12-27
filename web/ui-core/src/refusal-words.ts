@@ -1,5 +1,5 @@
 import type { ProtocolRefusal } from "../../data/src/protocol";
-import { memoryReadIssue, type OpError } from "../../data/src";
+import type { OpError } from "../../data/src";
 import type { MessageKey, Translate } from "./i18n";
 
 const GENERAL = {
@@ -94,6 +94,7 @@ const STUDIO: Partial<Record<OpError["kind"], MessageKey>> = {
   "invalid_response": "refusal.kind.invalid_response",
 };
 const OPERATION: Partial<Record<RefusalOperation, Partial<Record<string, MessageKey>>>> = {
+  "read": { io_failed: "refusal.read" },
   "thread.delete": { preview_stale: "refusal.threadDelete.previewStale", invalid_state: "refusal.row.thread.delete.invalid_state", unconfirmed: "refusal.threadDelete.unconfirmed" },
   "thread.delete.preview": { input_limit: "refusal.row.thread.delete.preview.input_limit" },
   "thread.archive": { input_limit: "refusal.row.thread.archive.input_limit" },
@@ -122,6 +123,10 @@ function detailKey(operation: RefusalOperation, code: string, details: unknown):
   const reason = field(details, "reason");
   const notApplied = field(details, "request_may_have_been_applied") === false;
   if (code === "invalid_state" && reason === "owner_shutting_down") return "refusal.coreStopping";
+  if (operation === "read") {
+    if (code === "invalid_state" && field(details, "phase") === "admission" && notApplied) return "refusal.readOwnerBusy";
+    if (code === "invalid_argument" && reason === "unknown_field" && field(details, "name") === "memory" && field(details, "command") === "status") return "refusal.readUnsupported";
+  }
   if ((code === "invalid_state" || code === "operation_conflict") && reason === "expected_turn_changed" && notApplied) return "refusal.turnChanged";
   if (code === "operation_expired" && reason === "operation_epoch_rolled" && notApplied) return "refusal.notDoneRetry";
   if (operation === "owner.shutdown" && code === "invalid_state" && reason === "not_a_serve_owner") return "refusal.notServeOwner";
@@ -183,28 +188,24 @@ export function refusalDiagnostic(error: OpError, operationId?: string) {
   };
 }
 
+/** The specific localized reason, if it adds anything to the operation's general sentence. */
+export function refusalReason(t: Translate, operation: RefusalOperation, error: OpError): string | undefined {
+  const code = error.kind === "owner" ? error.code : error.kind;
+  const details = error.kind === "owner" ? error.details : undefined;
+  const client = field(details, "client_protocol_version"), owner = field(details, "owner_protocol_version");
+  if (code === "protocol_mismatch" && typeof client === "number" && typeof owner === "number")
+    return `${t("conn.clientProtocol")}: ${client}; ${t("conn.ownerProtocol")}: ${owner}`;
+  const key = error.kind === "owner" ? ownerRefusalKey(operation, error) : ownKey(OPERATION[operation], code) ?? STUDIO[error.kind];
+  return key && key !== GENERAL[operation] ? t(key) : undefined;
+}
+
 /** Refusal summaries are localized from typed evidence. Raw owner text stays with the diagnostic. */
 export function refusalWords(t: Translate, operation: RefusalOperation, error: OpError, place?: "band"): string {
   if (error.kind === "cancelled") return "";
-  const general = refusalGeneral(t, operation);
-  const code = error.kind === "owner" ? error.code : error.kind;
-  const details = error.kind === "owner" ? error.details : undefined;
-  const key = error.kind === "owner" ? ownerRefusalKey(operation, error) : ownKey(OPERATION[operation], code) ?? STUDIO[error.kind];
-  const client = field(details, "client_protocol_version"), owner = field(details, "owner_protocol_version");
-  const words = code === "protocol_mismatch" && typeof client === "number" && typeof owner === "number"
-    ? `${t("conn.clientProtocol")}: ${client}; ${t("conn.ownerProtocol")}: ${owner}` : key && t(key);
-  const total = operation === "thread.delete" ? field(field(details, "disabled_schedules"), "total") : undefined;
+  const words = refusalReason(t, operation, error);
+  const total = operation === "thread.delete" && error.kind === "owner" ? field(field(error.details, "disabled_schedules"), "total") : undefined;
   const extra = typeof total === "number" && Number.isSafeInteger(total) && total >= 1
     ? t(total === 1 ? "refusal.disabledOne" : "refusal.disabledMany", { n: total }) : undefined;
-  return [place === "band" || !words ? general : undefined, words, extra]
+  return [place === "band" || !words ? refusalGeneral(t, operation) : undefined, words, extra]
     .reduce<string>((left, right) => !right ? left : left ? t("refusal.joinSentences", { left, right }) : right, "");
-}
-
-/** A named Section read failure, optionally followed by the localized reason. */
-export function readFailureWords(t: Translate, subject: string, stale: boolean, error: OpError): string {
-  const issue = memoryReadIssue(error);
-  const reason = issue === "owner_busy" ? "refusal.code.invalid_state" : issue === "unsupported" ? "refusal.readUnsupported"
-    : error.kind === "owner" ? (error.code === "app_not_running" ? "refusal.kind.connection_lost" : undefined) : STUDIO[error.kind];
-  const summary = t(stale ? "section.namedStale" : "section.namedFailure", { subject });
-  return reason ? t("refusal.joinSentences", { left: summary, right: t(reason) }) : summary;
 }

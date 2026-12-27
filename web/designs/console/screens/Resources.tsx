@@ -3,7 +3,6 @@ import { useMemo, useState } from "preact/hooks";
 import { countFact } from "../system/components/StableValue";
 import { ManagedMaintenanceSheet, useManagedMaintenance } from "./ManagedMaintenance";
 import { scratchGroups } from "../../../ui-core/src/resources";
-import { readFailureWords } from "../../../ui-core/src/refusal-words";
 import type { ReadState, ResourceRead } from "../../../ui-core/src/insights";
 import { sectionRetry } from "./panel-read";
 import { formatBytes, formatClock, formatRoute, type AppModel, type Translate } from "../../../ui-core/src";
@@ -34,10 +33,9 @@ function Head({ model, title, sub, loading, readAt, retry }: { model: AppModel; 
 
 function resourceFailure(model: AppModel, kind: ResourceRead, read: ReadState<unknown>, subject: string) {
   return {
-    failureMessage: read.error && readFailureWords(model.t.value, subject, read.value !== undefined, read.error),
-    retry: sectionRetry(read.error && (() => {
-      if (!model.insights[kind].peek().loading) model.insights.refreshRead(kind);
-    }), model.connection.value !== "connected"),
+    failureSubject: subject,
+    failureEvidence: read.error && { operation: "read" as const, error: read.error },
+    retry: sectionRetry(read.error && (() => model.insights.refreshRead(kind)), model.connection.value !== "connected", read.loading),
   };
 }
 

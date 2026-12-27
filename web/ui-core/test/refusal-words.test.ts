@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { translator } from "../src/i18n";
-import { coreRefusalCodes, refusalGeneral, refusalWords } from "../src/refusal-words";
+import { coreRefusalCodes, refusalGeneral, refusalReason, refusalWords } from "../src/refusal-words";
 
 import coreErrorCodes from "./core-error-codes.json";
 
@@ -47,4 +47,24 @@ describe("refusalWords (Studio 653, Studio 666 operation rows)", () => {
     expect(refusalWords(words, "thread.archive", many)).toBe(refusalWords(words, "thread.archive", error));
     expect(refusalWords(words, "thread.delete", error)).toBe(words("refusal.threadDelete.previewStale"));
   });
+});
+
+it.each(["en", "ja"] as const)("uses one general read sentence for io_failed (%s)", lang => {
+  const t = translator(lang);
+  const error = { kind: "owner", code: "io_failed", diagnosticText: "private owner prose" } as const;
+  expect(refusalReason(t, "read", error)).toBeUndefined();
+  expect(refusalWords(t, "read", error)).toBe(t("refusal.read"));
+  expect(refusalWords(t, "read", error, "band")).toBe(t("refusal.read"));
+  expect(refusalReason(t, "storage.vacuum", error)).toBe(t("refusal.code.io_failed"));
+});
+
+it.each(["en", "ja"] as const)("selects typed read reasons (%s)", lang => {
+  const t = translator(lang);
+  const owner = { kind: "owner", diagnosticText: "private owner prose" } as const;
+  const admission = { ...owner, code: "invalid_state", details: { phase: "admission", request_may_have_been_applied: false } };
+  expect(refusalReason(t, "read", admission)).toBe(t("refusal.readOwnerBusy"));
+  expect(refusalReason(t, "read", { ...admission, details: { phase: "admission" } })).toBe(t("refusal.code.invalid_state"));
+  expect(refusalReason(t, "read", { ...owner, code: "invalid_argument", details: { reason: "unknown_field", name: "memory", command: "status" } })).toBe(t("refusal.readUnsupported"));
+  expect(refusalReason(t, "read", { ...owner, code: "invalid_argument", details: { reason: "unknown_field", name: "other", command: "status" } })).toBeUndefined();
+  expect(refusalReason(t, "read", { kind: "invalid_response", diagnosticText: owner.diagnosticText })).toBe(t("refusal.kind.invalid_response"));
 });

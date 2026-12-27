@@ -3,12 +3,12 @@ import { OverlayHost } from "../system/components/OverlayHost";
 import { render } from "preact";
 import { ShellboyData, WebSocketTransport, type CacheFact, type Operations, type OwnerView } from "../../../data/src";
 import { RetainedBudget } from "../../../data/src/retained-budget";
-import { AppModel, noPending, translator } from "../../../ui-core/src";
+import { AppModel, formatBytes, noPending, translator } from "../../../ui-core/src";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
 import { expect, it, vi } from "vitest";
 import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import { IndexPane, MemoryPane, StoragePane } from "../screens/Resources";
-import { fixtureModel } from "../../../ui-core/test/fixture";
+import { fixtureModel, fixtureMemory, fixtureStorage } from "../../../ui-core/test/fixture";
 import { act } from "preact/test-utils";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { domPublication } from "../../../test-support/dom-publication";
@@ -92,30 +92,59 @@ it.each([
  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
-const memoryCall = (call: CallFrame) => (call.args as { memory?: boolean }).memory === true;
-const receiptCall = (call: CallFrame) => (call.args as { limit?: number }).limit === 1;
+const memoryCall = (call: CallFrame) => call.command === "status" && (call.args as { memory?: boolean }).memory === true;
+const receiptCall = (call: CallFrame) => call.command === "status" && (call.args as { limit?: number }).limit === 1;
+const bridgeCall = (call: CallFrame) => call.command === "bridge.memory";
+const storageCall = (call: CallFrame) => call.command === "storage.status";
+const indexCall = (call: CallFrame) => call.command === "index.status";
+const privateDetail = "PRIVATE TRANSPORT DETAIL";
+type Decline = (transport: Awaited<ReturnType<typeof fixtureModel>>["t"], call: CallFrame) => void;
+const ioFailed: Decline = (t, call) => t.ownerError(call.id, "io_failed", privateDetail);
+const ownerBusy: Decline = (t, call) => t.ownerError(call.id, "invalid_state", privateDetail, { phase: "admission", request_may_have_been_applied: false });
+const unsupported: Decline = (t, call) => t.ownerError(call.id, "invalid_argument", privateDetail, { reason: "unknown_field", name: "memory", command: "status", request_may_have_been_applied: false });
+const invalid: Decline = (t, call) => t.ok(call.id, { process: privateDetail });
+const memoryCase = { kind: "memory", command: "status", owns: memoryCall, companions: [bridgeCall], Pane: MemoryPane, title: "res.memory", bytes: fixtureMemory.process.metrics.rss.bytes } as const;
 
 it.each([
- ["memory", "status", memoryCall, MemoryPane, "res.memory", '[data-row-family="property"]', "res.caches"],
- ["bridge", "bridge.memory", undefined, MemoryPane, "res.bridge", '[data-row-family="property"]', undefined],
- ["storage", "storage.status", undefined, StoragePane, "res.cat", '[data-storage-row]', "res.thresholds"],
- ["receipts", "status", receiptCall, StoragePane, "res.receipts", '[data-storage-row]', undefined],
-] as const)("keeps a single local failure and retries only the %s read", async (kind, command, match, Pane, title, factSelector, companion) => {
- const f = await fixtureModel({ ownerResponds: call => !(call.command === command && (!match || match(call))) });
+ { ...memoryCase, label: "memory", decline: ioFailed },
+ { ...memoryCase, label: "owner-busy memory", decline: ownerBusy, reason: "refusal.readOwnerBusy" },
+ { ...memoryCase, label: "unsupported memory", decline: unsupported, reason: "refusal.readUnsupported" },
+ { ...memoryCase, label: "invalid memory answer", decline: invalid, reason: "refusal.kind.invalid_response" },
+ { label: "bridge", kind: "bridge", command: "bridge.memory", owns: bridgeCall, companions: [memoryCall], Pane: MemoryPane, title: "res.bridge", bytes: 41943040, decline: ioFailed },
+ { label: "storage", kind: "storage", command: "storage.status", owns: storageCall, companions: [receiptCall, indexCall], Pane: StoragePane, title: "res.cat", bytes: fixtureStorage.db_bytes, decline: ioFailed },
+ { label: "receipts", kind: "receipts", command: "status", owns: receiptCall, companions: [storageCall, indexCall], Pane: StoragePane, title: "res.receipts", bytes: 1024, decline: ioFailed },
+] as const)("keeps a single local failure and retries only the $label read", async ({ kind, command, owns, companions, Pane, title, bytes, decline, ...testCase }) => {
+ const f = await fixtureModel({ ownerResponds: call => !owns(call) });
  const host = document.body.appendChild(document.createElement("div"));
  const t = translator("en");
- const sectionFor = (label: string) => host.querySelector(`section[aria-label="${label}"]`);
- const section = () => sectionFor(t(title))!;
- const status = () => section()?.querySelector('.notice[role="alert"] [data-section-slot="status"]')?.textContent;
- const retry = () => section()?.querySelector<HTMLButtonElement>('.notice[role="alert"] [data-section-slot="retry"]');
- const words = (stale: boolean) => t(stale ? "section.namedStale" : "section.namedFailure", { subject: t(kind === "storage" ? "res.storage" : title) });
- const request = () => f.t.request(command, call => !match || match(call));
- const readAgain = async () => {
+ const sectionFor = (label: string) => host.querySelector<HTMLElement>(`section[aria-label="${label}"]`);
+ const section = () => sectionFor(t(title));
+ const retry = () => [...(section()?.querySelectorAll("button") ?? [])].find(button => {
+  const label = button.getAttribute("aria-label");
+  if (label !== null) return label === t("action.retry");
+  const copy = button.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll('[hidden], [aria-hidden="true"]').forEach(node => node.remove());
+  return copy.textContent === t("action.retry");
+ });
+ const words = (stale: boolean) => {
+  const summary = t(stale ? "section.namedStale" : "section.namedFailure", { subject: t(kind === "storage" ? "res.storage" : title) });
+  return "reason" in testCase ? t("refusal.joinSentences", { left: summary, right: t(testCase.reason) }) : summary;
+ };
+ const hasRefusal = (stale: boolean) => [...(section()?.querySelectorAll('[role="alert"]') ?? [])].some(alert => alert.textContent?.includes(words(stale)));
+ const hasFact = () => section()?.textContent?.includes(formatBytes(bytes)) === true;
+ const request = () => f.t.request(command, owns);
+ const readAgain = async (stale: boolean) => {
   const next = request();
   const sent = f.t.sent.length;
   act(() => retry()!.click());
   const call = await next;
-  expect(f.t.sent.slice(sent).filter(frame => frame.t === "call").map(frame => frame.command)).toEqual([command]);
+  expect(retry()?.getAttribute("aria-busy")).toBe("true");
+  expect(retry()?.getAttribute("aria-disabled")).toBe("true");
+  expect(hasRefusal(stale)).toBe(true);
+  act(() => retry()!.click());
+  const reads = f.t.sent.slice(sent).filter((frame): frame is CallFrame => frame.t === "call");
+  expect(reads.filter(owns).map(({ id }) => id)).toEqual([call.id]);
+  expect(reads.filter(frame => companions.some(matches => matches(frame)))).toHaveLength(0);
   return call;
  };
  const reply = async (call: CallFrame, ok: boolean, visible: () => boolean) => {
@@ -126,36 +155,35 @@ it.each([
      const response = f.db.answer(call);
      if (!response.ok) throw new Error("Expected fixture success");
      f.t.ok(call.id, kind === "receipts" ? { items: [], receipt_budget: { accounted_bytes: 1024, limit_bytes: 2048, at_limit: false } } : response.result);
-    } else f.t.ownerError(call.id, "io_failed", "PRIVATE TRANSPORT DETAIL");
+    } else decline(f.t, call);
    });
    await painted.promise;
   } finally { painted.dispose(); }
  };
- const failure = () => {
-  expect(retry()?.textContent).toBe(t("action.retry"));
-  expect(host.querySelectorAll('[data-section-slot="retry"]')).toHaveLength(1);
-  expect(host.querySelectorAll('.notice[role="alert"]')).toHaveLength(1);
-  expect(host.textContent).not.toContain("PRIVATE TRANSPORT DETAIL");
+ const failure = (stale: boolean) => {
+  expect(retry()).toBeDefined();
+  expect(retry()?.getAttribute("aria-disabled")).toBeNull();
+  expect([...host.querySelectorAll('[role="alert"]')].filter(alert => alert.textContent?.includes(words(stale)))).toHaveLength(1);
+  expect(host.textContent).not.toContain(privateDetail);
  };
  try {
   act(() => render(<Pane model={f.model} />, host));
   const first = request();
   const route = kind === "bridge" ? "memory" : kind === "receipts" ? "storage" : kind;
   await act(async () => { f.model.applyRoute({ view: "analytics", section: route }); });
-  await reply(await first, false, () => status() === words(false));
-  failure();
-  if (companion) expect(sectionFor(t(companion))).toBeNull();
-  await reply(await readAgain(), true, () => !status() && !!section()?.querySelector(factSelector));
-  const retained = section().querySelector(factSelector)?.querySelector('dd, td, [data-stable-value="size"]')?.textContent;
-  expect(retained).toBeTruthy();
+  await reply(await first, false, () => hasRefusal(false));
+  failure(false);
+  if (kind === "memory") expect(sectionFor(t("res.caches"))).toBeNull();
+  await reply(await readAgain(false), true, () => !hasRefusal(false) && hasFact());
   const next = request();
-  // Simulate the upstream re-read while the displayed cut is still accepted.
+  // Simulate an upstream reread after the first accepted cut.
   act(() => f.model.insights.refreshRead(kind));
-  await reply(await next, false, () => status() === words(true));
-  failure();
-  expect(section().querySelector(factSelector)?.querySelector('dd, td, [data-stable-value="size"]')?.textContent).toBe(retained);
-  if (companion) expect(sectionFor(t(companion))?.querySelector('[role="alert"]')).toBeNull();
-  await reply(await readAgain(), true, () => !status());
+  await reply(await next, false, () => hasRefusal(true));
+  failure(true);
+  expect(hasFact()).toBe(true);
+  if (kind === "memory") expect(sectionFor(t("res.caches"))?.textContent).toContain(t("res.cache.replay"));
+  if (kind === "storage") expect(sectionFor(t("res.thresholds"))?.textContent).toContain(formatBytes(fixtureStorage.logical_live_bytes));
+  await reply(await readAgain(true), true, () => !hasRefusal(true) && hasFact());
  } finally { act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
