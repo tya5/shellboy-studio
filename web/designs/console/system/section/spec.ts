@@ -1,3 +1,4 @@
+import type { InlineText } from "../InlineText";
 import type { CountFact, ExactCountFact } from "../components/StableValue";
 import type { ControlState } from "../connection-status";
 import type { AnalyticsCell } from "./analytics-table";
@@ -80,7 +81,7 @@ export type ListRowSpec = {
   readonly waiting?: boolean;
   readonly endCount?: { readonly count: CountFact; readonly label: string };
   readonly artifactReveal?: { readonly status?: ArtifactRevealError | "busy_request" | "revealed" };
-  readonly feedback?: Feedback;
+  readonly feedback?: Feedback<string>;
 } & (
   | { readonly control?: SwitchSpec | IconActionSpec; readonly action?: never }
   | { readonly action: RowActionSpec; readonly control?: never }
@@ -118,7 +119,7 @@ export type PropertyValue = NumberValue | Path | Code | Scope | { readonly kind:
   | { readonly kind: "unknown-until-run" }
   | { readonly kind: "expiry"; readonly ms: number }
   | { readonly kind: "unreported-resource"; readonly reason?: string }
-  | { readonly kind: "agent-reply"; readonly outcome: "received" | "failed" | "uncertain" }
+  | { readonly kind: "connection-check"; readonly outcome: "idle" | "running" | "ready" | "received" | "failed"; readonly reply: boolean }
   | { readonly kind: "config-transition"; readonly before: ConfigPreviewValue; readonly after: ConfigPreviewValue }
   | { readonly kind: "delivery"; readonly state: string }
   | { readonly kind: "index-content"; readonly selected: readonly string[] }
@@ -202,7 +203,7 @@ type PropertyEditorSpec = SwitchSpec | PropertyUpdate | { readonly kind: "copy";
   readonly commit: (draft: string) => void;
   readonly discard: () => void;
 } | { readonly kind: "decimal"; readonly draft: string; readonly min: number; readonly step: number; readonly input: (draft: string) => void } | { readonly kind: "choose"; readonly choices: readonly { readonly id: string; readonly label: string }[]; readonly select: (id: string) => void } | { readonly kind: "text-entry"; readonly initial: string; readonly apply: (value: string) => void };
-type Feedback = { readonly id?: string; readonly kind: "error" | "status"; readonly message: string; readonly undo?: { readonly run: () => void; readonly control: Control } };
+type Feedback<Message = string | InlineText> = { readonly id?: string; readonly kind: "error" | "status"; readonly message: Message; readonly undo?: { readonly run: () => void; readonly control: Control } };
 export type PropertyRowSpec = { readonly family: "property"; readonly sharedBlocker?: { readonly edit?: boolean; readonly undo?: boolean; readonly by: "connection" }; readonly id: string; readonly label: string; readonly compositionKey?: CompositionPart | "overhead"; readonly value: PropertyValue; readonly settingId?: string; readonly highlighted?: boolean; readonly help?: { readonly id: string; readonly text: string; readonly link?: { readonly href: string; readonly label: string } }; readonly editor?: PropertyEditorSpec; readonly feedback?: Feedback };
 /** The model an observed attempt reported, with the agent's own name for it as the value's note (Studio issue 637). */
 export type ReportedModel = { readonly kind: "reported-model"; readonly model: string; readonly name?: string };
