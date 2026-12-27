@@ -175,7 +175,7 @@ function shared(own: Control, by: string | undefined): Control {
 
 function PropertyEditor({ editor, feedback, label, value, t, blockedBy }: { feedback?: PropertyRowSpec["feedback"]; blockedBy?: string; label: string; value: ComponentChildren; editor: NonNullable<PropertyRowSpec["editor"]>; t: Translate }) {
   const connectionStatus = useContext(ConnectionStatus);
-  if (editor.kind === "copy") return <span class="section-property-copy"><span>{value}</span><CopyButton text={editor.text} label={editor.label} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></span>;
+  if (editor.kind === "copy") return <span class="section-property-copy">{value}<CopyButton text={editor.text} label={editor.label} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></span>;
   if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} browse={editor.browse} t={t} label={editor.chooserLabel} control={shared(editor.control, blockedBy)} readChoice={editor.readChoice} onSave={editor.change} />;
   if (editor.kind === "config-effort") {
     // While its own save runs the segments are running, and no line comes and goes under them (Studio issue 629).

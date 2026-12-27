@@ -402,16 +402,18 @@ it('keeps startup Retry refusal independent of the latest clipboard outcome', as
   const t = translator('en');
   const host = document.createElement('div');
   const writes: { resolve: () => void; reject: () => void }[] = [];
-  const writeText = vi.fn(() => new Promise<void>((resolve, reject) => writes.push({ resolve, reject })));
+  const diagnostic = "Could not read the fixture settings file";
+  const writeText = vi.fn((_text: string) => new Promise<void>((resolve, reject) => writes.push({ resolve, reject })));
   const old = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   const onRetry = vi.fn(() => false);
   try {
-    act(() => render(<StartupTroubleshooting t={t} onRetry={onRetry} state={{ phase: 'failed', instance_id: null, ready_at_ms: null, restarted_after: null, automatic_restart_available: false, failure: { kind: 'configuration', message: 'Unreadable settings' } }} />, host));
+    act(() => render(<StartupTroubleshooting t={t} onRetry={onRetry} state={{ phase: 'failed', instance_id: null, ready_at_ms: null, restarted_after: null, automatic_restart_available: false, failure: { kind: 'configuration', message: 'Unreadable settings' }, startup_diagnostic: diagnostic }} />, host));
     const details = host.querySelector(`section[aria-label="${t('desktop.failure.details')}"]`)!;
     const copy = [...details.querySelectorAll('button')].find(node => buttonAccessibleName(node) === t('desktop.failure.copy'))!;
     const status = () => [...host.querySelectorAll('[role="status"]')].map(node => node.textContent);
     act(() => copy.click());
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining(diagnostic));
     act(() => button(host, t('desktop.failure.retry')).click());
     await act(async () => writes[0]!.resolve());
     expect(status()).toContain(t('core.notSent'));
