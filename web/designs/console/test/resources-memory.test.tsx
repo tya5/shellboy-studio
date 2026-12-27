@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { buttonAccessibleName } from "./fixtures/accessible-name";
+import { ConnectionStatus } from "../system/connection-status";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { render } from "preact";
 import { ShellboyData, WebSocketTransport, type CacheFact, type Operations, type OwnerView } from "../../../data/src";
@@ -119,13 +121,7 @@ it.each([
  const t = translator("en");
  const sectionFor = (label: string) => host.querySelector<HTMLElement>(`section[aria-label="${label}"]`);
  const section = () => sectionFor(t(title));
- const retry = () => [...(section()?.querySelectorAll("button") ?? [])].find(button => {
-  const label = button.getAttribute("aria-label");
-  if (label !== null) return label === t("action.retry");
-  const copy = button.cloneNode(true) as HTMLElement;
-  copy.querySelectorAll('[hidden], [aria-hidden="true"]').forEach(node => node.remove());
-  return copy.textContent === t("action.retry");
- });
+ const retry = () => [...(section()?.querySelectorAll("button") ?? [])].find(button => buttonAccessibleName(button) === t("action.retry"));
  const words = (stale: boolean) => {
   const summary = t(stale ? "section.namedStale" : "section.namedFailure", { subject: t(kind === "storage" ? "res.storage" : title) });
   return "reason" in testCase ? t("refusal.joinSentences", { left: summary, right: t(testCase.reason) }) : summary;
@@ -142,10 +138,7 @@ it.each([
   expect(retry()?.getAttribute("aria-disabled")).toBe("true");
   expect(hasRefusal(stale)).toBe(true);
   act(() => retry()!.click());
-  const reads = f.t.sent.slice(sent).filter((frame): frame is CallFrame => frame.t === "call");
-  expect(reads.filter(owns).map(({ id }) => id)).toEqual([call.id]);
-  expect(reads.filter(frame => companions.some(matches => matches(frame)))).toHaveLength(0);
-  return call;
+  return { call, sent };
  };
  const reply = async (call: CallFrame, ok: boolean, visible: () => boolean) => {
   const painted = domPublication(host, visible);
@@ -159,6 +152,13 @@ it.each([
    });
    await painted.promise;
   } finally { painted.dispose(); }
+ };
+ const retryAndRecover = async (stale: boolean) => {
+  const { call, sent } = await readAgain(stale);
+  await reply(call, true, () => !hasRefusal(stale) && hasFact());
+  const reads = f.t.sent.slice(sent).filter((frame): frame is CallFrame => frame.t === "call");
+  expect(reads.filter(owns).map(({ id }) => id)).toEqual([call.id]);
+  expect(reads.filter(frame => companions.some(matches => matches(frame)))).toHaveLength(0);
  };
  const failure = (stale: boolean) => {
   expect(retry()).toBeDefined();
@@ -174,7 +174,7 @@ it.each([
   await reply(await first, false, () => hasRefusal(false));
   failure(false);
   if (kind === "memory") expect(sectionFor(t("res.caches"))).toBeNull();
-  await reply(await readAgain(false), true, () => !hasRefusal(false) && hasFact());
+  await retryAndRecover(false);
   const next = request();
   // Simulate an upstream reread after the first accepted cut.
   act(() => f.model.insights.refreshRead(kind));
@@ -183,7 +183,40 @@ it.each([
   expect(hasFact()).toBe(true);
   if (kind === "memory") expect(sectionFor(t("res.caches"))?.textContent).toContain(t("res.cache.replay"));
   if (kind === "storage") expect(sectionFor(t("res.thresholds"))?.textContent).toContain(formatBytes(fixtureStorage.logical_live_bytes));
-  await reply(await readAgain(true), true, () => !hasRefusal(true) && hasFact());
+  await retryAndRecover(true);
+ } finally { act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+it.each([false, true])("keeps first Memory read connection loss at the connection status (already refused: %s)", async refused => {
+ const f = await fixtureModel({ ownerResponds: call => !memoryCall(call) });
+ const host = document.body.appendChild(document.createElement("div"));
+ const t = translator("en");
+ const memory = () => host.querySelector(`section[aria-label="${t("res.memory")}"]`)!;
+ const retry = () => [...memory().querySelectorAll("button")].find(button => buttonAccessibleName(button) === t("action.retry"));
+ const words = t("section.namedFailure", { subject: t("res.memory") });
+ try {
+  act(() => render(<ConnectionStatus.Provider value="fixture-connection"><MemoryPane model={f.model} /></ConnectionStatus.Provider>, host));
+  const next = f.t.request("status", memoryCall);
+  await act(async () => { f.model.applyRoute({ view: "analytics", section: "memory" }); });
+  const call = await next;
+  if (refused) {
+   const shown = domPublication(host, () => memory().textContent?.includes(words) === true);
+   try {
+    await act(async () => { ioFailed(f.t, call); });
+    await shown.promise;
+   } finally { shown.dispose(); }
+  }
+  await act(async () => { f.t.drop(); });
+  expect(memory().textContent).not.toContain(t("common.notReadable"));
+  expect(memory().textContent).not.toContain(t("common.loading"));
+  if (refused) {
+   expect(memory().textContent).toContain(words);
+   expect(retry()?.getAttribute("aria-disabled")).toBe("true");
+   expect(retry()?.getAttribute("aria-describedby")).toContain("fixture-connection");
+  } else {
+   expect(memory().querySelector('[role="alert"], [role="status"]')).toBeNull();
+   expect(retry()).toBeUndefined();
+  }
  } finally { act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 

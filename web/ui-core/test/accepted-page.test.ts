@@ -44,9 +44,11 @@ describe("subjectState", () => {
     ["a read not sent for no connection, rows retained", read({ error: { kind: "not_connected", message: "closed" } }), "ready"],
     ["a retired read (Studio issue 651), rows retained", read({ error: { kind: "cancelled", message: "Read session retired" } }), "ready"],
     ["failed while connected, then disconnected", read({ error: { kind: "x" }, readiness: "unavailable" }), "stale"],
-    ["disconnected with no cut", read({ loaded: false, firstLoading: true, readiness: "unavailable" }), "unavailable"],
+    ["known connection loss before a cut without a read reply", read({ loaded: false, firstLoading: true, readiness: "disconnected" }), "disconnected"],
+    ["unavailable access with no cut", read({ loaded: false, firstLoading: true, readiness: "unavailable" }), "unavailable"],
     ["failed before a cut while connected, then disconnected: still failed, with its Retry", read({ loaded: false, error: { kind: "x" }, readiness: "unavailable" }), "failed"],
-    ["a read the lost connection ended before a cut", read({ loaded: false, error: { kind: "connection_lost", message: "lost" } }), "unavailable"],
+    ["a read the lost connection ended before a cut", read({ loaded: false, error: { kind: "connection_lost" } }), "disconnected"],
+    ["a read that could not start before a cut", read({ loaded: false, error: { kind: "not_connected" } }), "disconnected"],
     ["sign-in needed", read({ readiness: "denied" }), "sign-in-needed"],
   ] as const)("%s", (_, input, expected) => expect(subjectState(input)).toBe(expected));
 
