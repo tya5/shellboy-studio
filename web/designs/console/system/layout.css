@@ -306,7 +306,6 @@ html:has(dialog:modal){overflow:hidden}
 .details .sect{container-type:inline-size}
 
 .settings-checks{display:flex;flex-wrap:wrap;gap:var(--space-8);min-width:0;margin:0;padding:0;border:0}
-.settings-checks legend{padding:0;margin-bottom:var(--space-4);font:var(--type-label)}
 .card-subheading{margin:var(--space-12) 0 var(--space-4);font:var(--type-label);font-weight:600}
 
 /* The shell minimum is the existing row extent plus the viewport padding. */

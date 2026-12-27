@@ -175,7 +175,7 @@ function shared(own: Control, by: string | undefined): Control {
   return by === undefined || own.state.kind === "running" ? own : { state: { kind: "unavailable", by } };
 }
 
-function PropertyEditor({ editor, feedback, label, value, t, blockedBy, choiceReasonId }: { choiceReasonId?: string; feedback?: PropertyRowSpec["feedback"]; blockedBy?: string; label: string; value: ComponentChildren; editor: NonNullable<PropertyRowSpec["editor"]>; t: Translate }) {
+function PropertyEditor({ editor, feedback, label, labelId, value, t, blockedBy, choiceReasonId }: { choiceReasonId?: string; labelId?: string; feedback?: PropertyRowSpec["feedback"]; blockedBy?: string; label: string; value: ComponentChildren; editor: NonNullable<PropertyRowSpec["editor"]>; t: Translate }) {
   const connectionStatus = useContext(ConnectionStatus);
   if (editor.kind === "copy") return <span class="section-property-copy">{value}<CopyButton text={editor.text} label={editor.label} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></span>;
   if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} browse={editor.browse} t={t} label={editor.chooserLabel} control={shared(editor.control, blockedBy)} readChoice={editor.readChoice} onSave={editor.change} />;
@@ -204,7 +204,7 @@ function PropertyEditor({ editor, feedback, label, value, t, blockedBy, choiceRe
       {editor.inherit && <Button variant="outline" {...inherit} reasonSlot aria-pressed={editor.current === undefined} onClick={editor.inherit}>{t("config.inherit")}</Button>}
     </ButtonGroup>;
   }
-  if (editor.kind === "config-index-content") return <fieldset class="settings-checks" disabled={shared(editor.control, blockedBy).state.kind !== "ready"}><legend>{label}</legend>
+  if (editor.kind === "config-index-content") return <fieldset class="settings-checks" aria-labelledby={labelId} disabled={shared(editor.control, blockedBy).state.kind !== "ready"}>
     {INDEX_CONTENT.map(kind => <Check key={kind} checked={editor.selected.includes(kind)} onChange={on => editor.change(on ? [...editor.selected, kind] : editor.selected.filter(value => value !== kind))}>{t(`set.kind.${kind}`)}</Check>)}
   </fieldset>;
   if (editor.kind === "update") return <PropertyUpdate blockedBy={blockedBy} editor={editor} label={label} value={value} t={t} />;
@@ -404,9 +404,10 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
         const editor = row.family === "property" ? row.editor : undefined;
         const blockedBy = row.family === "property" && row.sharedBlocker?.edit ? rowBlocker(row) : undefined;
         const choiceReason = editor?.kind === "config-choice" ? shared(editor.control, blockedBy).reason : undefined;
+        const labelId = editor?.kind === "config-index-content" ? `${feedbackPrefix}-label-${row.id}` : undefined;
         const choiceReasonId = choiceReason ? `${feedbackPrefix}-choice-${row.id}` : undefined;
         return <dl key={row.id} class="section-value-row" data-row-family={row.family} data-value-text={row.value.kind === "reported-model" || undefined} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>
-          <dt>{row.family === "property" && row.compositionKey ? <CompositionKey part={row.compositionKey} label={row.label} /> : row.label}</dt><dd data-tone={row.value.kind === "connection-check" && row.value.outcome === "failed" ? "bad" : undefined}>{row.family === "property" && row.editor ? <PropertyEditor blockedBy={blockedBy} choiceReasonId={choiceReasonId} editor={row.editor} feedback={row.feedback} label={row.label} value={formatProperty(row.value, t, language, clock)} t={t} /> : formatProperty(row.value, t, language, clock)}</dd>
+          <dt id={labelId}>{row.family === "property" && row.compositionKey ? <CompositionKey part={row.compositionKey} label={row.label} /> : row.label}</dt><dd data-tone={row.value.kind === "connection-check" && row.value.outcome === "failed" ? "bad" : undefined}>{row.family === "property" && row.editor ? <PropertyEditor blockedBy={blockedBy} choiceReasonId={choiceReasonId} editor={row.editor} feedback={row.feedback} label={row.label} labelId={labelId} value={formatProperty(row.value, t, language, clock)} t={t} /> : formatProperty(row.value, t, language, clock)}</dd>
           {valueNote(row.value, t) && <dd class="section-value-note">{valueNote(row.value, t)}</dd>}
           {/* A message has its own row right under its setting, before the help; the field and label never move (Studio issue 676). */}
           {choiceReason && <dd role="status" id={choiceReasonId}>{choiceReason}</dd>}

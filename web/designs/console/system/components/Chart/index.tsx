@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { niceMax } from "../../../../../ui-core/src";
 import { CompactValue } from "../CompactValue";
+import { Disclosure } from "../Disclosure";
 import { DataTable } from "../DataTable";
 
 export interface ChartSeries {
@@ -268,7 +269,7 @@ export function Chart({
         ) : null}
       </div>
       {extra}
-      <details class="chart-table">
+      <Disclosure class="chart-table" touchTarget>
         <summary>{tableLabel}</summary>
         <DataTable
           flat
@@ -295,7 +296,7 @@ export function Chart({
             ],
           }))}
         />
-      </details>
+      </Disclosure>
       {source ? <div class="sect-source">{source}</div> : null}
     </figure>
   );

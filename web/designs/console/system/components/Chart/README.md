@@ -20,3 +20,5 @@ Y-axis labels are measured in the rendered SVG font, including after web fonts f
 Styles are colocated in `system/components/Chart/style.css`.
 
 Styles: style.css in this directory
+
+The values table opens in the existing Disclosure, closed initially. The start-aligned summary keeps its native marker and the existing row and phone touch heights.

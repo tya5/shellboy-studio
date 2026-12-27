@@ -53,7 +53,7 @@ it("names and links a quiet child in Analytics by Thread, in the ranking and in 
   const f = await mounted({ view: "analytics", section: "threads" }, context => <Analytics context={context} />, usageBy("thread", quietUsage));
   try {
     expect(f.host.querySelector("table[data-compact] tbody")?.textContent).toContain(TITLE);
-    await act(async () => { f.button(f.model.t.value("ranking.detailed"))!.click(); });
+    await act(async () => { f.button(f.model.t.value("ranking.viewTable"))!.click(); });
     await f.idle(); await f.idle();
     expect(f.host.querySelector('tbody a[href="#/conversation/quiet"]')?.textContent).toContain(TITLE);
     // A new Core has the same Thread; the open screen reads its name again.
