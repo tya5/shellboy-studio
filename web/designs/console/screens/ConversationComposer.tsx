@@ -43,7 +43,7 @@ export function ConversationComposer({ model, start, context, allowStop = false,
 export function sendFailureDetails(t: AppModel["t"]["value"], failure: SendFailure, includeOwnerText = false) {
   const d = failure.diagnostic;
   return [includeOwnerText ? d?.diagnosticText : undefined, d?.code ? `${t("diagnostic.code")} ${d.code}` : undefined,
-    d?.hint ? `${t("diagnostic.hint")} ${d.hint}` : undefined, d?.operationId ? `${t("diagnostic.operation")} ${d.operationId}` : undefined].filter(Boolean).join("\n");
+    includeOwnerText && d?.hint ? `${t("diagnostic.hint")} ${d.hint}` : undefined, d?.operationId ? `${t("diagnostic.operation")} ${d.operationId}` : undefined].filter(Boolean).join("\n");
 }
 
 /** A refused or lost draft image's reason, for its thumbnail Tooltip. */
