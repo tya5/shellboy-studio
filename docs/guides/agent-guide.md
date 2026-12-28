@@ -32,14 +32,19 @@ Write `$SHELLBOY_DATA_DIR/studio/themes/<name>.json` (lowercase letters, digits
 or hyphens, starting with a letter or digit, at most 32 characters). Example:
 
 ```json
-{"version":1,"tokens":{"accent":"#50cdfa","font-sans":"mono","size-title":25,"type-title":{"weight":650,"lineHeight":1.3},"space-8":9,"size-control":34,"radius":5}}
+{"version":1,"base":"light","tokens":{"size-control":34}}
 ```
 
 Each file is limited to 16 KiB. An Appearance catalogue read scans at most 64
 directory entries, including unrelated files and directories. Exceeding that
 work budget fails the whole catalogue read; it is not a supported theme count.
 
-Use token names without `--`. Omitted tokens use Console values. Use `#RRGGBB`
+The optional `base` is `console`, `light`, or `terminal`. Omitting it means
+`console`. The example keeps Light and changes only the control size. Omitted
+tokens take their base values, including for validation. `auto`, `null`, and
+other theme files are not bases.
+
+Use token names without `--`. Use `#RRGGBB`
 for colors (`#RRGGBBAA` for `scrim`), `sans`, `mono`, or `system` for local font
 stacks, and numbers without units for sizes, spacing, radii and other numeric
 tokens. A type role takes `weight` and `lineHeight`; `size-<role>` sets its pixel

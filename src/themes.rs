@@ -26,15 +26,37 @@ const MAX_ENTRIES: usize = 64;
 const TOKEN_SOURCE: &str = include_str!("../web/designs/console/system/theme-schema.json");
 static TOKENS: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(TOKEN_SOURCE).expect("shipped token schema"));
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum ThemeBase {
+    #[default]
+    Console,
+    Light,
+    Terminal,
+}
+
+impl ThemeBase {
+    fn defaults(self) -> &'static Value {
+        &TOKENS["bases"][match self {
+            Self::Console => "console",
+            Self::Light => "light",
+            Self::Terminal => "terminal",
+        }]
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ThemeFile {
     version: u64,
+    #[serde(default)]
+    base: ThemeBase,
     tokens: BTreeMap<String, Value>,
 }
 
 struct ValidatedTheme {
     revision: String,
+    base: ThemeBase,
     tokens: BTreeMap<String, String>,
 }
 
@@ -94,19 +116,18 @@ fn bounded(value: &Value, min: f64, max: f64) -> Option<f64> {
     value.as_f64().filter(|number| (min..=max).contains(number))
 }
 
-fn theme_pixels(tokens: &BTreeMap<String, Value>, role: &str) -> f64 {
-    tokens.get(role).and_then(Value::as_f64).unwrap_or_else(|| {
-        TOKENS["tokens"][role]["default"]
-            .as_f64()
-            .expect("generated length default")
-    })
+fn theme_pixels(tokens: &BTreeMap<String, Value>, defaults: &Value, role: &str) -> f64 {
+    tokens
+        .get(role)
+        .and_then(Value::as_f64)
+        .unwrap_or_else(|| defaults[role].as_f64().expect("generated length default"))
 }
 
 /// The header is drawn by layout.css as `max(size-header, tallest control + divider)` for each width
 /// class (`--header-fit-*`, generated from the same schema `header.classes`), for built-in themes and
 /// files alike. A file that omits `size-header` therefore gets exactly the height its controls need.
 /// A file that sets it must not set it below what any class needs.
-fn fit_custom_header(tokens: &BTreeMap<String, Value>) -> Result<(), String> {
+fn fit_custom_header(tokens: &BTreeMap<String, Value>, defaults: &Value) -> Result<(), String> {
     let header = &TOKENS["header"];
     let height = header["height"].as_str().expect("generated header role");
     let Some(actual) = tokens.get(height).and_then(Value::as_f64) else {
@@ -124,7 +145,7 @@ fn fit_custom_header(tokens: &BTreeMap<String, Value>) -> Result<(), String> {
                 .as_array()
                 .expect("generated content roles")
                 .iter()
-                .map(|role| theme_pixels(tokens, role.as_str().unwrap()))
+                .map(|role| theme_pixels(tokens, defaults, role.as_str().unwrap()))
                 .fold(0.0, f64::max);
             content + divider <= actual
         });
@@ -134,16 +155,22 @@ fn fit_custom_header(tokens: &BTreeMap<String, Value>) -> Result<(), String> {
     Ok(())
 }
 
-fn check_custom_rail(tokens: &BTreeMap<String, Value>) -> Result<(), String> {
+fn check_custom_rail(tokens: &BTreeMap<String, Value>, defaults: &Value) -> Result<(), String> {
     let rail = &TOKENS["rail"];
-    let width = theme_pixels(tokens, rail["width"].as_str().expect("generated rail role"));
+    let width = theme_pixels(
+        tokens,
+        defaults,
+        rail["width"].as_str().expect("generated rail role"),
+    );
     let column = theme_pixels(
         tokens,
+        defaults,
         rail["column"].as_str().expect("generated column role"),
     );
     let divider = rail["divider"].as_f64().expect("generated rail divider");
     let coarse_control = theme_pixels(
         tokens,
+        defaults,
         rail["coarseControl"]
             .as_str()
             .expect("generated coarse control role"),
@@ -158,15 +185,18 @@ fn accepts(rule: &Value, number: f64) -> bool {
     (rule["min"].as_f64().unwrap()..=rule["max"].as_f64().unwrap()).contains(&number)
 }
 
-fn validate(bytes: &[u8]) -> Result<BTreeMap<String, String>, String> {
+fn validate(bytes: &[u8]) -> Result<(ThemeBase, BTreeMap<String, String>), String> {
     let file: ThemeFile = serde_json::from_slice(bytes).map_err(|_| "format".to_owned())?;
     if file.version != 1 {
         return Err("version".into());
     }
     let rules = TOKENS["tokens"].as_object().expect("generated token rules");
-    let mut palette: BTreeMap<&str, &str> = rules
+    let defaults = file.base.defaults();
+    let mut palette: BTreeMap<&str, &str> = defaults
+        .as_object()
+        .expect("generated theme defaults")
         .iter()
-        .filter_map(|(key, rule)| Some((key.as_str(), rule["value"].as_str()?)))
+        .filter_map(|(key, value)| Some((key.as_str(), value.as_str()?)))
         .collect();
     let mut values = BTreeMap::new();
     for (key, value) in &file.tokens {
@@ -251,7 +281,7 @@ fn validate(bytes: &[u8]) -> Result<BTreeMap<String, String>, String> {
         let size = values
             .get(size_key)
             .cloned()
-            .unwrap_or_else(|| format!("{}{unit}", rules[size_key]["default"].as_f64().unwrap()));
+            .unwrap_or_else(|| format!("{}{unit}", defaults[size_key].as_f64().unwrap()));
         let (weight, height) = match scale {
             Some(scale) => {
                 if !accepts(&rule["customWeight"], scale.weight as f64)
@@ -278,8 +308,8 @@ fn validate(bytes: &[u8]) -> Result<BTreeMap<String, String>, String> {
             ),
         );
     }
-    fit_custom_header(&file.tokens)?;
-    check_custom_rail(&file.tokens)?;
+    fit_custom_header(&file.tokens, defaults)?;
+    check_custom_rail(&file.tokens, defaults)?;
     let contrast = &TOKENS["contrast"];
     let minimum = contrast["minimum"]
         .as_f64()
@@ -297,7 +327,7 @@ fn validate(bytes: &[u8]) -> Result<BTreeMap<String, String>, String> {
             }
         }
     }
-    Ok(values)
+    Ok((file.base, values))
 }
 
 async fn theme_directory(data_dir: &Path) -> std::io::Result<Option<PathBuf>> {
@@ -327,7 +357,7 @@ async fn read_theme(dir: &Path, id: &str) -> Result<Option<ValidatedTheme>, Stri
     }
     let file = open_regular(&path, Some(dir)).await.map_err(|_| "read")?;
     let bytes = file.read_bounded(MAX_FILE).await.map_err(|_| "read")?;
-    let tokens = validate(&bytes)?;
+    let (base, tokens) = validate(&bytes)?;
     let revision =
         Sha256::digest(&bytes)
             .iter()
@@ -336,7 +366,11 @@ async fn read_theme(dir: &Path, id: &str) -> Result<Option<ValidatedTheme>, Stri
                 write!(hex, "{byte:02x}").expect("string write");
                 hex
             });
-    Ok(Some(ValidatedTheme { revision, tokens }))
+    Ok(Some(ValidatedTheme {
+        revision,
+        base,
+        tokens,
+    }))
 }
 
 async fn load(data_dir: &Path) -> std::io::Result<BTreeMap<String, CatalogueEntry>> {
@@ -380,6 +414,7 @@ pub(crate) struct Selection {
 enum Receipt {
     Confirmed {
         revision: String,
+        base: ThemeBase,
         tokens: BTreeMap<String, String>,
     },
     Rejected {
@@ -393,13 +428,20 @@ async fn verify_selection(data_dir: &Path, selection: Selection) -> std::io::Res
         None => Ok(None),
     };
     Ok(match current {
-        Ok(Some(ValidatedTheme { revision, tokens }))
-            if selection
-                .revision
-                .as_ref()
-                .is_none_or(|expected| expected == &revision) =>
+        Ok(Some(ValidatedTheme {
+            revision,
+            base,
+            tokens,
+        })) if selection
+            .revision
+            .as_ref()
+            .is_none_or(|expected| expected == &revision) =>
         {
-            Receipt::Confirmed { revision, tokens }
+            Receipt::Confirmed {
+                revision,
+                base,
+                tokens,
+            }
         }
         Ok(Some(_)) => Receipt::Rejected {
             reason: "changed".into(),
@@ -479,7 +521,7 @@ mod tests {
             )
         };
         assert!(
-            matches!(select().await.unwrap(), Receipt::Confirmed { tokens, .. } if tokens["radius"] == "5px")
+            matches!(select().await.unwrap(), Receipt::Confirmed { base: ThemeBase::Console, tokens, .. } if tokens["radius"] == "5px")
         );
         for number in 1..MAX_ENTRIES {
             std::fs::create_dir(dir.join(format!("unrelated-{number}"))).unwrap();
@@ -522,7 +564,7 @@ mod tests {
 
     #[test]
     fn compiles_palette_typography_and_geometry_from_generated_roles() {
-        let tokens = validate(br##"{"version":1,"tokens":{"accent":"#50cdfa","font-sans":"mono","size-title":25,"type-title":{"weight":650,"lineHeight":1.3},"space-8":9,"size-control":34,"radius":5}}"##).unwrap();
+        let (_, tokens) = validate(br##"{"version":1,"tokens":{"accent":"#50cdfa","font-sans":"mono","size-title":25,"type-title":{"weight":650,"lineHeight":1.3},"space-8":9,"size-control":34,"radius":5}}"##).unwrap();
         assert_eq!(tokens["accent"], "#50cdfa");
         assert_eq!(
             tokens["font-sans"],
@@ -532,6 +574,44 @@ mod tests {
         assert_eq!(tokens["size-control"], "34px");
         assert_eq!(tokens["space-8"], "9px");
         assert_eq!(tokens["radius"], "5px");
+    }
+
+    #[test]
+    fn a_size_only_file_inherits_each_named_base() {
+        for (name, expected) in [
+            ("console", ThemeBase::Console),
+            ("light", ThemeBase::Light),
+            ("terminal", ThemeBase::Terminal),
+        ] {
+            let file = format!(r#"{{"version":1,"base":"{name}","tokens":{{"size-control":34}}}}"#);
+            let (base, tokens) = validate(file.as_bytes()).unwrap();
+            assert_eq!(base, expected);
+            assert_eq!(
+                tokens,
+                BTreeMap::from([("size-control".into(), "34px".into())])
+            );
+        }
+        assert_eq!(
+            validate(br#"{"version":1,"tokens":{"size-control":34}}"#),
+            validate(br#"{"version":1,"base":"console","tokens":{"size-control":34}}"#)
+        );
+    }
+
+    #[test]
+    fn checks_contrast_against_the_files_base() {
+        assert!(validate(br##"{"version":1,"base":"light","tokens":{"fg":"#0a1220"}}"##).is_ok());
+        assert_eq!(
+            validate(br##"{"version":1,"base":"console","tokens":{"fg":"#0a1220"}}"##),
+            Err("contrast:fg/bg".into())
+        );
+    }
+
+    #[test]
+    fn refuses_null_unknown_and_auto_bases() {
+        for base in ["null", r#""auto""#, r#""another-file""#] {
+            let file = format!(r#"{{"version":1,"base":{base},"tokens":{{}}}}"#);
+            assert_eq!(validate(file.as_bytes()), Err("format".into()));
+        }
     }
 
     #[test]
@@ -602,13 +682,15 @@ mod tests {
         let compiled =
             |tokens: &str| validate(format!(r#"{{"version":1,"tokens":{tokens}}}"#).as_bytes());
         // The layout draws every header from --header-fit-*, so no header value is compiled for a file.
-        assert!(compiled("{}").unwrap().is_empty());
+        assert!(compiled("{}").unwrap().1.is_empty());
         for tokens in [
             r##"{"accent":"#50cdfa","radius":5}"##,
             r#"{"size-touch":55,"size-shell-column":55,"size-shell-rail":56,"space-12":15}"#,
             r#"{"size-control":30,"space-8":6}"#,
         ] {
-            let values = compiled(tokens).unwrap_or_else(|reason| panic!("{tokens}: {reason}"));
+            let values = compiled(tokens)
+                .unwrap_or_else(|reason| panic!("{tokens}: {reason}"))
+                .1;
             assert!(
                 values
                     .keys()
@@ -617,7 +699,7 @@ mod tests {
             );
         }
         assert_eq!(
-            compiled(r#"{"size-header":48}"#).unwrap()["size-header"],
+            compiled(r#"{"size-header":48}"#).unwrap().1["size-header"],
             "48px"
         );
     }

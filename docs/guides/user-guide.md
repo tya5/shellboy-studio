@@ -211,6 +211,13 @@ current theme and shows the reason under the file. Reload themes after correctin
 the file, or choose a built-in theme such as **Console**, **Light**, **Terminal**
 or **Auto**.
 
+A file can use `"base":"console"`, `"base":"light"`, or `"base":"terminal"`.
+Without `base`, it starts from Console. This keeps Light and changes one size:
+
+```json
+{"version":1,"base":"light","tokens":{"size-control":34}}
+```
+
 ### Use a layout file
 
 A Thread can write a version 1 JSON layout to `studio/layouts/<name>.json` inside
@@ -524,6 +531,12 @@ Studio は公開済みの起動失敗レポートだけを集計・削除しま�
 #### テーマファイルを使う
 
 スレッドは Core のデータディレクトリ内の `studio/themes/<name>.json` にバージョン 1 のテーマを書けます。パス、トークン、上限は[テーマ作成ガイド](agent-guide.md#write-a-studio-theme)を参照してください。全体の **設定 > 外観** の **テーマファイル** からファイル名を選びます。使用中のテーマにはチェックが付きます。新規作成や変更後は **テーマを再読み込み** を使います。選べる行の代わりに理由が表示されたら、ファイルを直して再読み込みします。選択時の検証に失敗しても現在のテーマは変わらず、理由がそのファイルの下に表示されます。**Console**、**Light**、**Terminal**、**自動** などの同梱テーマにも切り替えられます。
+
+`base` には `console`、`light`、`terminal` を指定できます。省略すると Console がベースになります。次の例は Light のままコントロールのサイズだけを変更します。
+
+```json
+{"version":1,"base":"light","tokens":{"size-control":34}}
+```
 
 #### レイアウトファイルを使う
 

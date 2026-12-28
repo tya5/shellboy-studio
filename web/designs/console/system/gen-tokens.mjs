@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const numberCss = (token, value = token.value) => token.alias ? `var(--${token.alias})` : `${value}${token.custom.unit}`;
 
 function declarations(tokens, themeId, add, comment) {
-  for (const c of tokens.color.tokens) add(c.name, c.value[themeId], { kind: "color", value: c.value.console, digits: c.alpha ? 8 : 6 });
+  for (const c of tokens.color.tokens) add(c.name, c.value[themeId], { kind: "color", value: c.value[themeId], digits: c.alpha ? 8 : 6 });
   const families = tokens.type.families;
   add("font-mono", families.mono, { kind: "font" });
   add("font-sans", themeId === "terminal" ? "var(--font-mono)" : families.sans, { kind: "font" });
@@ -27,7 +27,8 @@ function declarations(tokens, themeId, add, comment) {
   for (const group of ["spacing", "letter", "radius", "motion", "layout"])
     for (const token of tokens[group].tokens) {
       if (group === "layout") comment(token.usage);
-      add(token.name, numberCss(token, tokens[group][themeId]?.[token.name]), { ...token.custom, default: token.value, alias: token.alias });
+      const value = tokens[group][themeId]?.[token.name] ?? token.value;
+      add(token.name, numberCss(token, value), { ...token.custom, default: value, alias: token.alias });
     }
   for (const e of tokens.elevation.tokens) add(e.name, e.value[themeId] ?? e.value, e.custom);
 }
@@ -62,12 +63,19 @@ export function allTokenFiles(tokens) {
 // Generate the runtime data contract from the same declarations as built-in CSS.
 export function themeSchema(tokens) {
   const rules = {};
-  declarations(tokens, "console", (name, _css, rule) => { rules[name] = rule; }, () => {});
+  const bases = Object.fromEntries(tokens.color.themes.map(({ id }) => {
+    const defaults = {};
+    declarations(tokens, id, (name, _css, { value, default: number, ...rule }) => {
+      if (id === "console") rules[name] = rule;
+      if (value !== undefined || number !== undefined) defaults[name] = value ?? number;
+    }, () => {});
+    return [id, defaults];
+  }));
   const header = tokens.layout.customHeader;
   rules[header.height].max = header.maximum;
   const fonts = { ...tokens.type.families, ...tokens.type.additionalLocalStacks };
   const rows = Object.entries(rules).map(([name, rule]) => `    ${JSON.stringify(name)}: ${JSON.stringify(rule)}`);
-  return `{\n  "fonts": ${JSON.stringify(fonts)},\n  "header": ${JSON.stringify(header)},\n  "rail": ${JSON.stringify(tokens.layout.customRail)},\n  "contrast": ${JSON.stringify(tokens.color.contrast)},\n  "tokens": {\n${rows.join(",\n")}\n  }\n}\n`;
+  return `{\n  "fonts": ${JSON.stringify(fonts)},\n  "bases": {\n${Object.entries(bases).map(([id, values]) => `    ${JSON.stringify(id)}: ${JSON.stringify(values)}`).join(",\n")}\n  },\n  "header": ${JSON.stringify(header)},\n  "rail": ${JSON.stringify(tokens.layout.customRail)},\n  "contrast": ${JSON.stringify(tokens.color.contrast)},\n  "tokens": {\n${rows.join(",\n")}\n  }\n}\n`;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

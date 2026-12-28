@@ -255,3 +255,5 @@ but do not render empty metadata tracks.
 The production path adapter uses the shared Picker; Set parent and Model remain reference placements. Places labels wrap rather than truncate.
 
 Component wrappers and classes follow declared visual props (for example Button's `variant`, `icon`, `reasonSlot`, and `tooltipSlot`). Semantic props such as reason text, labels, and pressed state fill content and accessibility state; their presence alone does not choose a layout. An actual visible state, such as a blocked action showing an inline caption, may add its content and wrapper.
+
+Theme files can override tokens on Console, Light, or Terminal without changing component placement. The generated theme schema takes base values from the same declarations as built-in CSS; files that omit the base use Console. Auto is a built-in preference, not a file base.
