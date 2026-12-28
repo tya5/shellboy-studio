@@ -42,9 +42,9 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core main 3b1ec28c (IPC 142) adds automatic retry charge advice; move Services when the CLI contract changes and at release.
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "3b1ec28c9f93c5341d5b25c9179e6b054377a143" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "3b1ec28c9f93c5341d5b25c9179e6b054377a143" }
+# Core v0.32.0 (IPC 142), paired with Services v0.14.0 for Studio v0.19.0.
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "86deb0f65c2f7e28a9edbe65dccd87e562f99d62" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "86deb0f65c2f7e28a9edbe65dccd87e562f99d62" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }
