@@ -1,0 +1,22 @@
+.document-tabs{--document-row:var(--size-document-tab);--document-top:var(--space-4);--document-face:calc(var(--document-row) - var(--document-top));display:flex;flex:none;position:relative;isolation:isolate;min-inline-size:0;block-size:var(--document-row);background:var(--stage)}
+.document-tabs::after{content:"";position:absolute;inset:auto 0 0;block-size:1px;background:var(--line-strong);z-index:2;pointer-events:none}
+.document-tab-lane{display:flex;flex:1;min-inline-size:0;overflow-x:auto;scrollbar-width:none}
+.document-tab{--document-left:var(--space-2);--document-text-inset:var(--space-12);display:grid;grid-template-columns:auto var(--size-control);position:relative;isolation:isolate;align-items:stretch;flex:0 1 auto;min-inline-size:calc(4 * var(--space-24) + var(--space-16));max-inline-size:calc(8 * var(--space-24) + var(--space-8));padding-block-start:var(--document-top)}
+.document-tab:first-child{--document-left:var(--space-8);--document-text-inset:var(--space-24)}
+.document-tab::before{content:"";position:absolute;inset:var(--document-top) var(--space-2) 0 var(--document-left);z-index:-1;pointer-events:none;border:1px solid var(--line-strong);border-block-end:0;border-radius:var(--radius-m) var(--radius-m) 0 0;background:var(--inset)}
+:root[data-ds=console] .document-tab::before{background:var(--stage)}
+.document-tab[data-selected=true]{z-index:3}
+.document-tab[data-selected=true]::before{background:var(--bg)}
+.document-tab > [role=tab]{grid-area:1/1;display:flex;align-items:center;min-inline-size:0;border:0;background:none;color:var(--muted);padding:0 0 0 var(--document-text-inset);text-align:start;font:var(--type-label);cursor:pointer}
+.document-tab [role=tab][aria-disabled=true]{cursor:default}
+.document-tab [role=tab] > span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.document-tab-weight{grid-area:1/1;visibility:hidden;pointer-events:none;white-space:nowrap;padding-inline-start:var(--document-text-inset);font:var(--type-label);font-weight:600;overflow:hidden}
+.document-tab [aria-selected=true]{color:var(--fg);font-weight:600}
+.document-tab [role=tab]:focus-visible{outline:var(--space-2) solid var(--accent);outline-offset:calc(-1 * var(--space-2))}
+.document-tab-end{display:grid;grid-area:1/2;place-items:center}
+.document-tab-end > *{grid-area:1/1}
+@media (hover:hover){
+  .document-tab[data-selected=false]:hover::before{background:var(--raised)}
+  :root[data-ds=console] .document-tab[data-selected=false]:hover::before{background:color-mix(in srgb,var(--stage),var(--bg))}
+}
+@media (any-pointer:coarse){.document-tabs{--document-row:max(var(--size-document-tab),var(--size-touch))}}

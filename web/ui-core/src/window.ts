@@ -509,7 +509,7 @@ export class ConversationWindow {
   /** Retire the reader and its borrowers before any late callback can use the old view. */
   dispose(remember = true): void {
     if (this.disposed) return;
-    if (remember && this.lastAnchor && !this.following.peek()) {
+    if (remember && this.revision !== undefined && this.lastAnchor && !this.following.peek()) {
       const range = this.renderRange();
       if (range) {
         const place = { anchor: this.lastAnchor, range, revision: this.revision, total: this.total };
