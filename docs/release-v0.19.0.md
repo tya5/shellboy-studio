@@ -1,7 +1,5 @@
 # Studio v0.19.0
 
-**Held draft:** Do not use these notes to upgrade yet. The Core and Services releases still need to be pinned and verified.
-
 [日本語](#日本語)
 
 ## English
@@ -39,11 +37,9 @@ Changes since Studio v0.18.0.
 
 - Reloading the same tab can restore unsent conversation text, draft Inbox answers, and the status of plain-text sends if the browser can keep them. Images, files and selected paths are not restored, and a separately opened tab does not share those drafts.
 
-CLI archives and desktop bundles include [third-party notices](development/third-party-notices.md). Verify downloads against `SHA256SUMS` before opening them.
+CLI archives and desktop bundles include [third-party notices](https://github.com/tya5/shellboy-studio/blob/v0.19.0/docs/development/third-party-notices.md). Verify downloads against `SHA256SUMS` before opening them.
 
 ## 日本語
-
-**公開保留中の下書き:** このノートに従って更新するのは、組み合わせる Core と Services のリリースを確定し、検証してからにしてください。
 
 Studio v0.18.0 からの変更点です。
 
@@ -78,4 +74,4 @@ Studio v0.18.0 からの変更点です。
 
 - ブラウザーがデータを保持できる場合は、同じタブを読み込み直しても、未送信の会話本文、受信箱の書きかけの回答、テキストだけを送ったときの状態を復元できます。画像、ファイル、選んだパスは復元せず、別に開いたタブには書きかけの内容を共有しません。
 
-CLI アーカイブとデスクトップ版には[サードパーティーの通知](development/third-party-notices.md)を同梱します。ダウンロードしたファイルを開く前に `SHA256SUMS` で確認してください。
+CLI アーカイブとデスクトップ版には[サードパーティーの通知](https://github.com/tya5/shellboy-studio/blob/v0.19.0/docs/development/third-party-notices.md)を同梱します。ダウンロードしたファイルを開く前に `SHA256SUMS` で確認してください。
