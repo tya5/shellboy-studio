@@ -80,6 +80,7 @@
 @import "./shared/screen-layout.css";
 
 @import "./components/PanelTabs/style.css";
+@import "./components/DocumentTabs/style.css";
 @import "./components/ListRow/style.css";
 @import "./shared/sidebar-thread-list.css";
 

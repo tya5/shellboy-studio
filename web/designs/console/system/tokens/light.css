@@ -156,6 +156,8 @@
   --size-header: 48px;
   /* Button and field height on desktop. */
   --size-control: 32px;
+  /* Document tab strip height before the touch minimum. */
+  --size-document-tab: 32px;
   /* Minimum control height at phone width, including the right-panel toggle in the Conversation header. */
   --size-touch: 44px;
   /* Icon footprint for actions inside row menus. */
@@ -372,6 +374,8 @@
   --size-header: 48px;
   /* Button and field height on desktop. */
   --size-control: 32px;
+  /* Document tab strip height before the touch minimum. */
+  --size-document-tab: 32px;
   /* Minimum control height at phone width, including the right-panel toggle in the Conversation header. */
   --size-touch: 44px;
   /* Icon footprint for actions inside row menus. */
