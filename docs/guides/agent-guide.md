@@ -56,8 +56,8 @@ fit the controls; a `size-header` below that height rejects the file. Padding
 does not change it. Set
 `size-shell-rail` to exactly `size-shell-column` plus the 1px divider. The
 column must be at least `size-touch` so the coarse-pointer footer toggle fits.
-The [shipped Console token schema](https://github.com/tya5/shellboy-studio/blob/01a250839e79b4a81c156c9b93e2b29431204b7b/web/designs/console/system/theme-schema.json)
-lists allowed names, types, defaults, numeric bounds, and required 4.5:1
+The [generated Studio theme schema](https://github.com/tya5/shellboy-studio/blob/main/web/designs/console/system/theme-schema.json)
+lists allowed names, types, defaults by base, numeric bounds, and required 4.5:1
 contrast pairs. Use integers where the schema marks a token as an integer.
 Studio rejects the whole file for unknown keys, insufficient contrast, invalid
 values, or header or rail controls that do not fit. Do not put CSS, assets,
@@ -67,8 +67,8 @@ Choose `bg` as the base and `panel`, `raised`, `inset`, and `stage` as
 related surfaces. Choose `fg` and `muted` for text, and `accent`, `accent-bg`,
 and `on-accent` for the accent and its two uses. Every pair in the schema's
 contrast table must meet 4.5:1, including pairs that mix supplied tokens with
-Console defaults. For example, `accent` must contrast with `accent-bg`, and
-`on-accent` must contrast with `accent`.
+the defaults of the file's selected base. For example, `accent` must contrast
+with `accent-bg`, and `on-accent` must contrast with `accent`.
 
 Ask the person to open **Settings > Appearance > Theme files**, choose **Reload
 themes** if the file was just written or changed, and select the filename
