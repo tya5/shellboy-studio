@@ -507,13 +507,13 @@ export class ConversationWindow {
   }
 
   /** Retire the reader and its borrowers before any late callback can use the old view. */
-  dispose(remember = true): void {
+  dispose(remember = true, places = this.readingPlaces): void {
     if (this.disposed) return;
     if (remember && this.revision !== undefined && this.lastAnchor && !this.following.peek()) {
       const range = this.renderRange();
       if (range) {
         const place = { anchor: this.lastAnchor, range, revision: this.revision, total: this.total };
-        if (this.readingPlaces) this.readingPlaces.save(this.scope, place);
+        if (places) places.save(this.scope, place);
         else this.cache.store(this.scope, "history.viewport", place, 0).release();
       }
     }

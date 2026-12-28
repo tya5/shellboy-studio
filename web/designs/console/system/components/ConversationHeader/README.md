@@ -22,3 +22,6 @@ menus or edits; those still need a current row and live action scope.
 Alignment ([Studio #570](https://github.com/tya5/shellboy-studio/issues/570)): the title group is a `data-cap-lane` ([Icon alignment](../Icon/README.md)). The status word sits on the title baseline and the status mark is centred on the title's capital height, for idle, running and awaiting, on desktop and phone (the phone lane shows the mark only). The title's own position does not change.
 
 On phones, Settings alone stays a direct gear in the overflow slot. If there is any Thread action, the shared overflow includes Settings. The desktop gear stays separate from Thread actions.
+
+Closing the Conversation document strip to one tab can focus this heading
+programmatically. It is not an added Tab stop (#696).

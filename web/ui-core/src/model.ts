@@ -273,6 +273,17 @@ export class AppModel {
   private readonly tabs = signal<ConversationTabs>();
   private readonly deletedTabIds = signal<ReadonlySet<string>>(new Set());
   readonly conversationTabs = computed(() => this.tabs.value);
+  readonly conversationTabRows: ReadonlySignal<ReadonlyMap<string, ThreadPresentation>> = (() => {
+    // Construct lazily: the data source is assigned by the constructor.
+    let rows: ReturnType<typeof rowsOf> | undefined;
+    return computed(() => (rows ??= rowsOf(this.source, () => this.tabs.value?.ids ?? [])).value);
+  })();
+  tabDeleted(id: string): boolean { return this.deletedTabIds.value.has(id); }
+  canPlaceConversationTab(id: string): boolean {
+    const current = this.selectedId.value;
+    return this.route.value.view === "conversation" && !!current && !!this.source.ownerDataDir.value &&
+      !this.rescueConversation && current !== id && !this.tabDeleted(id);
+  }
   readonly selectedTabDeleted = computed(() => this.route.value.view === "conversation" && this.tabs.value !== undefined && this.deletedTabIds.value.has(this.tabs.value.selected));
   readonly route = computed(() => this.selection.value.route);
   /** Analytics, Resources and Settings reads. Nothing runs until one of those views opens. */
@@ -1092,7 +1103,8 @@ export class AppModel {
   }
 
   conversationTabAct(act: TabAct): void {
-    if (this.route.peek().view !== "conversation" || (act.kind !== "close" && this.deletedTabIds.peek().has(act.id))) return;
+    if (this.route.peek().view !== "conversation" || (act.kind === "place" && !this.canPlaceConversationTab(act.id)) ||
+      (act.kind === "reveal" && this.deletedTabIds.peek().has(act.id))) return;
     const before = this.tabs.peek(), id = this.selectedId.peek();
     const after = reduceConversationTabs(before, id, act);
     if (!after || before === after) return;
@@ -1128,7 +1140,7 @@ export class AppModel {
       }
       this.pending.keepHandoff?.(route.view === "inbox" ? route.messageId : undefined);
       this.selection.value = next.state;
-      if (tabTarget && id) this.retireActiveConversation();
+      if (this.tabs.peek() && (id || route.view !== "conversation")) this.retireActiveConversation();
       return true;
     });
   }
@@ -1212,7 +1224,7 @@ export class AppModel {
       this.readerThread = undefined;
       this.shellScan = undefined;
       this.longReader.value = undefined;
-      reader?.dispose(remember);
+      reader?.dispose(remember, this.tabs.peek() ? this.tabReadingPlaces : undefined);
     });
   }
 
@@ -1247,7 +1259,7 @@ export class AppModel {
       } }, {
         ownerPlacement: () => this.source.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT),
         historyImages: () => this.source.capabilities.peek().includes(HISTORY_IMAGE_CAPABILITY),
-        bodyStore: this.retainedBodies, budget: this.source.retainedBudget, cache: h.readCache, scope: h.threadId, readingPlaces: this.tabReadingPlaces,
+        bodyStore: this.retainedBodies, budget: this.source.retainedBudget, cache: h.readCache, scope: h.threadId, readingPlaces: this.tabs.peek() ? this.tabReadingPlaces : undefined,
         setTimer: (callback, ms) => scheduler.timeout(callback, ms),
       });
       reader.bindCurrentThread(h);

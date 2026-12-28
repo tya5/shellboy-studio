@@ -38,3 +38,6 @@ only new demand it cannot prove needs another read. A newer complete offer
 can settle queued loss, and a proved ID settles its send. Partial cuts keep
 uncovered displayed IDs unchanged. A covered offer is applied without a read.
 Do not poll `message.get` or infer holds from running shells.
+
+At desktop width the optional DocumentTabs strip sits above History inside
+the Conversation column; the inspector is outside the one tab panel.

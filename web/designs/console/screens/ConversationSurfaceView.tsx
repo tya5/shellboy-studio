@@ -80,10 +80,10 @@ export function PanelToggle({ t, opener }: { t: AppModel["t"]["value"]; opener: 
 
 type Reader = NonNullable<AppModel["longReader"]["value"]>;
 
-export function ConversationSurfaceView({ t, language, root, admitted: handleAdmitted, openError, retryOpen, deleted, pending, diagnostic, createThread, history, historyFallback, status, held, composer,
+export function ConversationSurfaceView({ t, language, root, tabStrip, tabPanel, admitted: handleAdmitted, openError, retryOpen, deleted, pending, diagnostic, createThread, history, historyFallback, status, held, composer,
   panel, panelView, panelCollapsed, panelBounds, resizePanel, sheetLabel, focusSheetClose,
   shellStop, closeShellStop, returnShellFocus, confirmShellStop }: {
-  t: AppModel["t"]["value"]; language: string; root?: Ref<HTMLDivElement>; admitted: boolean; openError?: string | undefined; retryOpen?(): void; deleted?: boolean;
+  t: AppModel["t"]["value"]; language: string; root?: Ref<HTMLDivElement>; tabStrip?: ComponentChildren; tabPanel?: { id: string; label: string }; admitted: boolean; openError?: string | undefined; retryOpen?(): void; deleted?: boolean;
   /** No Thread is chosen and the sidebar cannot answer its first one yet: the History's loading blocks, not the empty state (Studio issue 587). */
   pending?: boolean | undefined;
   diagnostic?: Reader["diagnostic"]["value"];
@@ -97,6 +97,8 @@ export function ConversationSurfaceView({ t, language, root, admitted: handleAdm
   const admitted = handleAdmitted && !openError;
   return <>
     <div ref={root} class="convo" data-conversation-panel={panelView.kind}>
+      {tabStrip}
+      <div class="conversation-tab-content" id={tabPanel?.id} role={tabPanel ? "tabpanel" : undefined} aria-labelledby={tabPanel?.label}>
       {diagnostic ? <output hidden data-window-diagnostic="true"
         data-reason={diagnostic.reason} data-generation={diagnostic.generation} data-revision={diagnostic.revision ?? ""} data-owner-epoch={diagnostic.ownerEpoch} /> : null}
       {/* A History fallback (loading rows, unsupported owner) is a History state: it fills the History viewport, so the chrome keeps its idle place (#547). */}
@@ -108,6 +110,7 @@ export function ConversationSurfaceView({ t, language, root, admitted: handleAdm
             {createThread && <Button variant="primary" onClick={createThread}>{t("action.new")}</Button>}
           </EmptyState>}
         {admitted ? <>{status}{held}{composer && <div class="dock">{composer}</div>}</> : null}
+      </div>
       </div>
     </div>
     {panelView.kind === "docked" && resizePanel && panelBounds ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
