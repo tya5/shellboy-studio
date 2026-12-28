@@ -1,7 +1,8 @@
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals-core";
 import { catalogueFiles, isCustomThemeId, type CustomThemes, type PrefChange, type Prefs, type ThemeCatalogue, type ThemeFile } from "../ui-core/src";
 
-type Applied = { id: string; tokens: Readonly<Record<string, string>> };
+type ThemeBase = "console" | "light" | "terminal";
+type Applied = { id: string; base: ThemeBase; tokens: Readonly<Record<string, string>> };
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 function catalog(value: unknown): ThemeFile[] {
@@ -39,18 +40,21 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, up
     const selected = applied.value;
     return settings.design === "console" && selected?.id === settings.customTheme ? selected : undefined;
   });
-  const frameTheme = computed(() => active.value ? { theme: "console", tokens: active.value.tokens } : { theme: prefs.value.theme });
+  const frameTheme = computed(() => {
+    const theme = active.value;
+    return theme ? { theme: theme.base, tokens: theme.tokens } : { theme: prefs.value.theme };
+  });
   const appliedId = computed(() => active.value?.id);
   let restoreId = prefs.peek().customTheme;
   let scan: AbortController | undefined;
   let properties: string[] = [];
 
   effect(() => {
-    const theme = active.value;
+    const { theme, tokens } = frameTheme.value;
     for (const key of properties) root.style.removeProperty(`--${key}`);
-    root.dataset.ds = theme ? "console" : prefs.value.theme;
-    properties = Object.keys(theme?.tokens ?? {});
-    for (const [key, value] of Object.entries(theme?.tokens ?? {})) root.style.setProperty(`--${key}`, value);
+    root.dataset.ds = theme;
+    properties = Object.keys(tokens ?? {});
+    for (const [key, value] of Object.entries(tokens ?? {})) root.style.setProperty(`--${key}`, value);
   });
 
   function closeCatalogue() {
@@ -68,7 +72,9 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, up
     if (record(answer) && answer.status === "rejected" && typeof answer.reason === "string") return { reason: answer.reason };
     if (!record(answer) || answer.status !== "confirmed" || !validRevision(answer.revision)
       || (revision !== undefined && revision !== answer.revision)) throw new Error("invalid receipt");
-    return { row: { id, tokens: compiledTokens(answer.tokens) } };
+    const { base } = answer;
+    if (base !== "console" && base !== "light" && base !== "terminal") throw new Error("invalid theme base");
+    return { row: { id, base, tokens: compiledTokens(answer.tokens) } satisfies Applied };
   }
 
   async function apply(id: string, revision?: string) {
