@@ -353,7 +353,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   if (ended) return <div class="app" ref={appRef}>{layoutNotice}{startup}</div>;
 
   const firstSidebarRow = groups.find(group => group.open && group.roots.length > 0)?.roots[0]?.occurrence;
-  const sidebar: AppSidebarFacts = { model, t, route, query, frameIntent, filterEntries, activeFilters, canTag, canCwd, setDrawer, threadSelection,
+  const sidebar: AppSidebarFacts = { model, t, route, narrow, query, frameIntent, filterEntries, activeFilters, canTag, canCwd, setDrawer, threadSelection,
     setSidebarPane, rememberSidebarPosition, lastSidebarFocus, sidebarListRef, groups, archive, list, firstSidebarRow, sidebarSelected,
     setFold, actions, editThreadTags, moveThread, instance };
   const shell: AppShellFacts = { context, model, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, moreItems,
@@ -374,7 +374,7 @@ function AppSurface({ context }: { context: DesignContext }) {
 type AppSidebarFacts = {
   model: AppModel; t: AppModel["t"]["value"]; route: AppModel["route"]["value"]; query: string; frameIntent: (intent: Parameters<typeof transitionFrame>[1]) => void;
   filterEntries: ComponentProps<typeof FilterMenu>["entries"]; activeFilters: { key: string; label: string; icon?: IconRole; remove(): void }[];
-  canTag: boolean; canCwd: boolean; setDrawer(open: boolean): void; threadSelection: SidebarThreadSelectionState;
+  narrow: boolean; canTag: boolean; canCwd: boolean; setDrawer(open: boolean): void; threadSelection: SidebarThreadSelectionState;
   setSidebarPane(node: HTMLDivElement | null): void; rememberSidebarPosition(id: string): void; lastSidebarFocus: MutableRef<string | undefined>;
   sidebarListRef: RefObject<HTMLDivElement>; groups: ReturnType<typeof sidebarTree>["groups"]; archive: AppModel["data"]["archiveMembership"]["value"];
   list: AppModel["data"]["listMembership"]["value"]; firstSidebarRow?: string; sidebarSelected?: string;
@@ -416,7 +416,10 @@ function AppThreadList({ sidebar }: { sidebar: AppSidebarFacts }) {
         state: model.connection.value !== "connected" ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : data.pinnedRetryPending.value ? running(t("common.loading")) : undefined } : undefined },
     navigation: { kind: "route", after: () => setDrawer(false) },
     selection: threadSelection, unread: row => model.sidebarUnread(row),
-    menu: (live, occurrence, unread) => [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => actions.scope.admit(() => model.markSidebarUnread(live, !unread)) }, ...threadMenuEntries(model, live,
+    menu: (live, occurrence, unread) => [...(!sidebar.narrow && model.canPlaceConversationTab(live.thread_id) ? [{
+      key: "open-in-tab", icon: "document.openInTab" as const, label: t("convo.openInTab"),
+      onSelect: () => actions.scope.admit(() => model.conversationTabAct({ kind: "place", id: live.thread_id })),
+    }] : []), { key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => actions.scope.admit(() => model.markSidebarUnread(live, !unread)) }, ...threadMenuEntries(model, live,
       (target, opener) => { actions.deletion.value = { threadId: target.thread_id, title: target.title, rowKey: occurrence, opener }; }, actions, { listFeedback: actions.deleteOutcome, ...(canTag ? { onEditTags: opener => editThreadTags(live.thread_id, opener, "list") } : {}), ...(data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => moveThread(live.thread_id, live.title, live.parent_thread_id, opener, "list") } : {}) })],
     tree: { scope: data, instance, requestPage: ({ parent, archiveMode }, action) => data.loadMoreParentChildren(data.threadContext(parent), archiveMode, action),
       fold: (occurrence, open) => setFold("sidebarOpenParents", occurrence, open) },

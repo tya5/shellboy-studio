@@ -14,3 +14,10 @@ leave it blank. Width uses the heavier label in both states, shrinks to the
 minimum, then scrolls the selected tab into view. Show a Tooltip only for a
 truncated name. Theme `size-document-tab` defaults to 32 px and admits 28–40 px;
 coarse pointers use at least `size-touch`.
+
+The visible-focus or hovered end-slot close is a sibling of the tab button.
+Left/Right/Home/End select and focus, skipping deleted tabs; Delete closes the
+focused tab. While composing text no tab shortcut is handled. The list button
+opens every tab, including overflow; each row has the shared row menu for
+Close tab, including on touch. After close, focus the selected tab or the
+Conversation heading when the strip goes away.

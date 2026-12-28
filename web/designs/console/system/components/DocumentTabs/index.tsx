@@ -23,8 +23,8 @@ function Face({ tab, current, panel, identify, select, end }: { tab: DocumentTab
   </div>;
 }
 
-export function DocumentTabs({ tabs, selected, label, panel, identify, select, trailing, end }: { tabs: readonly DocumentTab[]; selected: string;
-  label: string; panel: string; identify(id: string): string; select(id: string): void; trailing?: ComponentChildren; end?(tab: DocumentTab): ComponentChildren }) {
+export function DocumentTabs({ tabs, selected, label, panel, identify, select, trailing, end, close, focus }: { tabs: readonly DocumentTab[]; selected: string;
+  label: string; panel: string; identify(id: string): string; select(id: string): void; trailing?: ComponentChildren; end?(tab: DocumentTab): ComponentChildren; close?(id: string): void; focus?(id: string): void }) {
   const lane = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const list = lane.current;
@@ -43,7 +43,24 @@ export function DocumentTabs({ tabs, selected, label, panel, identify, select, t
     return () => observer.disconnect();
   }, [selected, tabs]);
   return <div class="document-tabs">
-    <div class="document-tab-lane" ref={lane} role="tablist" aria-label={label}>
+    <div class="document-tab-lane" ref={lane} role="tablist" aria-label={label} onKeyDown={event => {
+      if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey ||
+          !(event.target instanceof HTMLElement) || event.target.getAttribute("role") !== "tab") return;
+      if (event.key === "Delete") { event.preventDefault(); close?.(selected); return; }
+      const available = tabs.filter(tab => !tab.deleted);
+      if (!available.length) return;
+      const current = tabs.findIndex(tab => tab.id === selected);
+      const step = event.key === "ArrowLeft" ? -1 : 1;
+      const target = event.key === "Home" ? available[0]
+        : event.key === "End" ? available.at(-1)
+        : event.key === "ArrowLeft" || event.key === "ArrowRight"
+          ? tabs.map((_, n) => tabs[(current + step * (n+1) + tabs.length) % tabs.length]!).find(tab => !tab.deleted)
+          : undefined;
+      if (!target) return;
+      event.preventDefault();
+      select(target.id);
+      focus?.(target.id);
+    }}>
       {tabs.map(tab => <Face key={tab.id} tab={tab} current={tab.id === selected} panel={panel} identify={identify} select={select} end={end?.(tab)} />)}
     </div>
     {trailing}

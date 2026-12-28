@@ -1,3 +1,5 @@
+import { ConversationTabStrip } from "./ConversationTabStrip";
+import { SectionLayoutContext } from "../system/components/SectionNav";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { EnrolledRoute } from "../../../ui-core/src/route";
 import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
@@ -1792,6 +1794,17 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
   const root = useRef<HTMLDivElement>(null);
   const revealHistory = useRef<(node: HTMLElement) => void>();
   const hasComposer = !!handle;
+  const layout = useContext(SectionLayoutContext);
+  const arrangement = model.conversationTabs.value;
+  const tabs = !layout?.narrow && arrangement && arrangement.ids.length > 1 ? arrangement : undefined;
+  const panelId = useId();
+  const identify = (id: string) => `${panelId}-${encodeURIComponent(id)}`;
+  const focusTab = (id: string) => requestAnimationFrame(() => {
+    if (model.selectedId.peek() !== id) return;
+    const heading = root.current?.closest(".main")?.querySelector<HTMLElement>(".conversation-header-name");
+    const target = document.getElementById(identify(id)) ?? heading;
+    target?.focus({ preventScroll: true });
+  });
   const shellStopReturnFocus = useRef<HTMLElement | null>(null);
   const requestShellStop = (target: ShellStopTarget) => {
     shellStopReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -1830,7 +1843,8 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
   const closeShellStop = () => dispatch({ type: "shell-stop", target: undefined });
   return <RequestShellStop.Provider value={requestShellStop}>
     <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
-    <ConversationSurfaceView t={t} language={model.lang.value} root={root} admitted={!!handle} openError={model.threadOpenError.value} retryOpen={model.conversationTabs.value ? () => model.retryConversationOpen() : undefined} deleted={model.selectedTabDeleted.value} pending={model.firstThreadPending.value} diagnostic={diagnostic}
+    <ConversationSurfaceView t={t} language={model.lang.value} root={root} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} panel={panelId} identify={identify} focus={focusTab} />}
+      tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={model.threadOpenError.value} retryOpen={model.conversationTabs.value ? () => model.retryConversationOpen() : undefined} deleted={model.selectedTabDeleted.value} pending={model.firstThreadPending.value} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
       history={handle && !historyFallback ? {kind:"window", window:{model, handle, win, t, openThreadSettings:openSettings, reveal:revealHistory}} : undefined}
       historyFallback={historyFallback}
