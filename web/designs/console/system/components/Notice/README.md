@@ -54,3 +54,6 @@ Use `NoticeActions` to keep related compact Retry and Text actions together when
 An expired Agent command draft offers Reopen in the Notice action slot, not as a separate page action (#636).
 
 Use `NoticeBetweenBlocks` only between adjacent page blocks whose parent does not already provide block spacing. It preserves one page gap on either side without changing the Notice itself (#636).
+
+A Conversation tab whose admission failed gives this body Notice one Retry
+for the same Thread (#696). A confirmed deleted Thread offers no Retry.

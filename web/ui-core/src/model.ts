@@ -1,3 +1,4 @@
+import { reduceConversationTabs, revealConversationAddress, type ConversationTabRecord, type ConversationTabs, type TabAct } from "./conversation-tabs";
 import { refusalDiagnostic, refusalWords, type RefusalOperation } from "./refusal-words";
 import type { PendingHoldCut } from "../../data/src/pending-hold";
 import { HISTORY_IMAGE_CAPABILITY } from "../../data/src/history-image";
@@ -43,7 +44,7 @@ import { batch, computed, effect, signal, untracked, type ReadonlySignal, type S
 import { Cancel, messageCancelFailure, type Handle, type ArchiveResult, type MessageAccepted, type Operations, type OpError, type Outcome, type ShellboyData, type ThreadContext, type ThreadDetails, type ThreadSummary, type ThreadHandle } from "../../data/src";
 import { ThreadPanelReads, CAPABILITY_HISTORY_WINDOW, CAPABILITY_HISTORY_WINDOW_PLACEMENT, type ReplySide } from "../../data/src";
 import { threadWork, type ThreadWork } from "./work";
-import { ConversationWindow, type WindowAcceptedSnapshot } from "./window";
+import { ConversationReadingPlaces, ConversationWindow, type WindowAcceptedSnapshot } from "./window";
 import { collectExecutionSteps, materializeHistoryPresentation, type ConversationRow, type StepRow } from "./conversation";
 import { translator, type Lang, type MessageKey, type Translate } from "./i18n";
 import { pressFailureKey } from "./reply-failure";
@@ -169,7 +170,8 @@ export interface AppModelOptions {
   /** Minutes east of UTC, for calendar days in Analytics. */
   offsetMinutes?: () => number;
   /** Writes the route to wherever the location lives (the fragment in a browser). */
-  onNavigate?: (hash: string, route: Route) => void;
+  onNavigate?: (hash: string, route: Route, mode: "push" | "replace") => void;
+  conversationTabRecord?: ConversationTabRecord;
 }
 
 const assistantsByRows = new WeakMap<readonly import("../../data/src").HistoryItem[], import("../../data/src").HistoryItem | undefined>();
@@ -268,6 +270,10 @@ export class AppModel {
   private readonly emptyPanelReads: ThreadPanelReads;
   get replyPages() { return (this.handle.value?.panelReads ?? this.emptyPanelReads).replies; }
   private readonly selection = signal(initialSelection());
+  private readonly tabs = signal<ConversationTabs>();
+  private readonly deletedTabIds = signal<ReadonlySet<string>>(new Set());
+  readonly conversationTabs = computed(() => this.tabs.value);
+  readonly selectedTabDeleted = computed(() => this.route.value.view === "conversation" && this.tabs.value !== undefined && this.deletedTabIds.value.has(this.tabs.value.selected));
   readonly route = computed(() => this.selection.value.route);
   /** Analytics, Resources and Settings reads. Nothing runs until one of those views opens. */
   readonly insights: Insights;
@@ -399,7 +405,10 @@ export class AppModel {
       ? projection.facts.get(messageId) ?? undefined : undefined;
   }
   private readonly nowMs: () => number;
-  private readonly onNavigate: ((hash: string, route: Route) => void) | undefined;
+  private readonly onNavigate: AppModelOptions["onNavigate"];
+  private readonly conversationTabRecord: AppModelOptions["conversationTabRecord"];
+  private tabDirectory?: string;
+  private readonly tabReadingPlaces: ConversationReadingPlaces;
   private listHandle: Handle | undefined;
   private readerThread: string | undefined;
   private readerTick = 0;
@@ -467,6 +476,7 @@ export class AppModel {
     this.scheduler = options.scheduler;
     this.unreadPreferences = options.unreadPreferences;
     this.source = options.data;
+    this.tabReadingPlaces = new ConversationReadingPlaces(this.source.retainedBudget);
     this.data = options.data;
     this.enrolledAnswers = options.enrolledAnswers;
     this.sessionCopy = options.copy;
@@ -502,6 +512,7 @@ export class AppModel {
     this.localDate = computed(() => localDateKey(this.now.value));
     this.coarseNow = signal(this.now.peek());
     this.onNavigate = options.onNavigate;
+    this.conversationTabRecord = options.conversationTabRecord;
     this.insights = new Insights(this.ops, {
       observeUsageTransport: notify => this.data.observePageTransport(notify),
       nowMs: this.nowMs,
@@ -637,7 +648,26 @@ export class AppModel {
 
   start(): void {
     this.listHandle = this.source.trackThreadList();
+    this.disposers.push(effect(() => {
+      const directory = this.source.ownerDataDir.value;
+      if (directory === undefined || directory === this.tabDirectory) return;
+      untracked(() => batch(() => {
+        this.tabDirectory = directory;
+        this.tabReadingPlaces.clear();
+        this.deletedTabIds.value = new Set();
+        const saved = this.conversationTabRecord?.read(directory);
+        this.tabs.value = saved;
+        if (saved) this.changeRoute(this.route.peek());
+      }));
+    }));
     this.disposers.push(effect(() => this.syncOpenThread()));
+    this.disposers.push(effect(() => {
+      if (!this.tabs.value || this.route.value.view !== "conversation") return;
+      const handle = this.handle.value;
+      const error = handle?.detail.value.error;
+      if (handle && error?.kind === "owner" && error.code === "thread_not_found")
+        untracked(() => this.onThreadSetDeleted([handle.threadId]));
+    }));
     this.disposers.push(effect(() => {
       const id = this.route.value.view === "conversation" ? this.selectedId.value : undefined;
       const owner = this.source.owner.value;
@@ -1019,7 +1049,8 @@ export class AppModel {
     // Stop model effects before reader retirement invalidates their accepted-view dependencies.
     for (const d of this.disposers) d();
     this.disposers = [];
-    this.releaseConversationReader();
+    this.releaseConversationReader(false);
+    this.tabReadingPlaces.clear();
     this.cancelThreadReads();
     this.apps.leaveCatalogue();
     this.listHandle?.close();
@@ -1039,14 +1070,57 @@ export class AppModel {
   // ---- navigation ----
 
   /** The location changed from outside (a link, the back button). */
-  applyRoute(route: Route): void { this.tryRoute(route); }
+  applyRoute(route: Route): void {
+    // Both popstate and hashchange may report the same replay.
+    this.changeRoute(route);
+  }
+
+  private setTabs(tabs: ConversationTabs | undefined): void {
+    const before = this.tabs.peek();
+    if (before === tabs) return;
+    this.tabs.value = tabs;
+    for (const id of before?.ids ?? []) if (!tabs?.ids.includes(id)) this.tabReadingPlaces.forget(id);
+    if (this.tabDirectory !== undefined) this.conversationTabRecord?.write(this.tabDirectory, tabs);
+  }
+
+  private changeRoute(route: Route): boolean {
+    return batch(() => {
+      const next = revealConversationAddress(this.tabs.peek(), route);
+      this.setTabs(next.tabs);
+      return this.tryRoute(next.route);
+    });
+  }
+
+  conversationTabAct(act: TabAct): void {
+    if (this.route.peek().view !== "conversation" || (act.kind !== "close" && this.deletedTabIds.peek().has(act.id))) return;
+    const before = this.tabs.peek(), id = this.selectedId.peek();
+    const after = reduceConversationTabs(before, id, act);
+    if (!after || before === after) return;
+    batch(() => {
+      this.setTabs(after);
+      if (after.selected === id) return;
+      const route: Route = { view: "conversation", threadId: after.selected };
+      this.tryRoute(route);
+      this.onNavigate?.(formatRoute(route), route, act.kind === "close" ? "replace" : "push");
+    });
+  }
+
+  retryConversationOpen(): void {
+    const route = this.route.peek();
+    if (route.view !== "conversation" || !this.selection.peek().error || this.selectedTabDeleted.peek()) return;
+    const id = this.selectedId.peek();
+    if (id) this.activateThread(id);
+  }
 
   private tryRoute(route: Route): boolean {
     return batch(() => {
       const current = this.selection.peek().route;
       if (route.view === "enrolled" && current.view === "enrolled" && route.threadId === current.threadId && route.endpoint === current.endpoint) return true;
       const id = requestedOpen(this.selection.peek(), route);
-      if (id && !this.activateThread(id)) return false;
+      const tabTarget = this.tabs.peek() && route.view === "conversation";
+      if (tabTarget) {
+        if (current.view === "conversation" && current.threadId === route.threadId) return true;
+      } else if (id && !this.activateThread(id)) return false;
       const next = applySelectionRoute(this.selection.peek(), route);
       if (next.clearFocus) {
         this.pendingSettingFocus.value = undefined;
@@ -1054,6 +1128,7 @@ export class AppModel {
       }
       this.pending.keepHandoff?.(route.view === "inbox" ? route.messageId : undefined);
       this.selection.value = next.state;
+      if (tabTarget && id) this.retireActiveConversation();
       return true;
     });
   }
@@ -1071,6 +1146,12 @@ export class AppModel {
       }
       for (const thread of deleted) this.pageDrafts.clear({ thread });
     });
+    const tabs = this.tabs.peek();
+    if (tabs) {
+      this.deletedTabIds.value = new Set([...this.deletedTabIds.peek(), ...tabs.ids.filter(id => deleted.has(id))]);
+      if (tabs.selected === active && active && deleted.has(active) && this.route.peek().view === "conversation") this.retireActiveConversation();
+      if (active && active === tabs.selected) return;
+    }
     if (!active || !deleted.has(active)) return;
     const fallback = untracked(() => firstSidebarThread(this.data, deleted) ?? undefined);
     const next = deleteSelection(this.selection.peek(), active, deleted, fallback)!;
@@ -1079,7 +1160,10 @@ export class AppModel {
   }
 
   navigate(route: Route): void {
-    if (this.tryRoute(route)) this.onNavigate?.(formatRoute(route), route);
+    if (this.changeRoute(route)) {
+      const chosen = this.route.peek();
+      this.onNavigate?.(formatRoute(chosen), chosen, "push");
+    }
   }
 
   openInboxQuestion(id: string): void {
@@ -1105,7 +1189,7 @@ export class AppModel {
       this.pending.keepHandoff?.(undefined);
       this.pendingSettingFocus.value = settingId;
       this.selection.value = { ...this.selection.peek(), route };
-      this.onNavigate?.(formatRoute(route), route);
+      this.onNavigate?.(formatRoute(route), route, "push");
     });
   }
 
@@ -1122,13 +1206,13 @@ export class AppModel {
       && this.source.capabilities.peek().includes("events.thread_execution")) this.source.selectExecution(threadId, true);
   }
 
-  private releaseConversationReader(): void {
+  private releaseConversationReader(remember = true): void {
     const reader = this.longReader.peek();
     batch(() => {
       this.readerThread = undefined;
       this.shellScan = undefined;
       this.longReader.value = undefined;
-      reader?.dispose();
+      reader?.dispose(remember);
     });
   }
 
@@ -1163,7 +1247,7 @@ export class AppModel {
       } }, {
         ownerPlacement: () => this.source.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT),
         historyImages: () => this.source.capabilities.peek().includes(HISTORY_IMAGE_CAPABILITY),
-        bodyStore: this.retainedBodies, budget: this.source.retainedBudget, cache: h.readCache, scope: h.threadId,
+        bodyStore: this.retainedBodies, budget: this.source.retainedBudget, cache: h.readCache, scope: h.threadId, readingPlaces: this.tabReadingPlaces,
         setTimer: (callback, ms) => scheduler.timeout(callback, ms),
       });
       reader.bindCurrentThread(h);
@@ -1259,6 +1343,7 @@ export class AppModel {
   private syncOpenThread(): void {
     const id = this.selectedId.value;
     this.route.value;
+    if (this.selectedTabDeleted.value || (this.tabs.peek() && this.selection.peek().error)) return;
     const next = syncSelection(this.selection.peek(), id);
     switch (next.kind) {
       case "pause":
@@ -1274,6 +1359,24 @@ export class AppModel {
       case "open": this.activateThread(next.id); break;
       case "remember": this.selection.value = next.state; break;
     }
+  }
+
+  private retireActiveConversation(): void {
+    const selected = this.selection.peek();
+    const handle = selected.active?.handle;
+    if (!handle) return;
+    this.cancelThreadReads();
+    const keepPlace = this.tabs.peek()?.ids.includes(handle.threadId) === true && !this.deletedTabIds.peek().has(handle.threadId);
+    this.releaseConversationReader(keepPlace);
+    handle.close();
+    handle.readCache.invalidate(handle.threadId);
+    this.shellActivity.resetFacts();
+    this.panel.reset();
+    this.panelOperations.value = new Map();
+    this.shellActivity.releaseOutputWatches();
+    this.openToolGroups.value = new Set();
+    this.toolStepChoices.value = new Map();
+    this.selection.value = { ...selected, active: undefined };
   }
 
   private activateThread(id: string): boolean {

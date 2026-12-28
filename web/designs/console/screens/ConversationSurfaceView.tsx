@@ -80,10 +80,10 @@ export function PanelToggle({ t, opener }: { t: AppModel["t"]["value"]; opener: 
 
 type Reader = NonNullable<AppModel["longReader"]["value"]>;
 
-export function ConversationSurfaceView({ t, language, root, admitted: handleAdmitted, openError, pending, diagnostic, createThread, history, historyFallback, status, held, composer,
+export function ConversationSurfaceView({ t, language, root, admitted: handleAdmitted, openError, retryOpen, deleted, pending, diagnostic, createThread, history, historyFallback, status, held, composer,
   panel, panelView, panelCollapsed, panelBounds, resizePanel, sheetLabel, focusSheetClose,
   shellStop, closeShellStop, returnShellFocus, confirmShellStop }: {
-  t: AppModel["t"]["value"]; language: string; root?: Ref<HTMLDivElement>; admitted: boolean; openError?: string | undefined;
+  t: AppModel["t"]["value"]; language: string; root?: Ref<HTMLDivElement>; admitted: boolean; openError?: string | undefined; retryOpen?(): void; deleted?: boolean;
   /** No Thread is chosen and the sidebar cannot answer its first one yet: the History's loading blocks, not the empty state (Studio issue 587). */
   pending?: boolean | undefined;
   diagnostic?: Reader["diagnostic"]["value"];
@@ -103,7 +103,7 @@ export function ConversationSurfaceView({ t, language, root, admitted: handleAdm
       {admitted ? historyFallback ? <div class="conversation-history-fallback"><ConversationHistoryView t={t} history={{kind: historyFallback}} /></div> : history && <ConversationHistory source={history} />
         : !openError && pending ? <div class="conversation-history-fallback"><ConversationHistoryView t={t} history={{ kind: "loading" }} /></div> : null}
       <div class="conversation-column-chrome" ref={chromeExtent}>
-        {admitted ? null : openError ? <EmptyState role="empty.noThread" title={t("convo.openFailed")} body={openError} />
+        {admitted ? null : deleted ? <Notice tone="bad" title={t("convo.deletedTab")} /> : openError ? <Notice tone="bad" title={t("convo.openFailed")} actions={retryOpen && <Button variant="retry" onClick={retryOpen}>{t("action.retry")}</Button>}>{openError}</Notice>
           : pending ? null : <EmptyState role="empty.noThread" title={t("convo.noThread")} body={t("convo.noThreadBody")}>
             {createThread && <Button variant="primary" onClick={createThread}>{t("action.new")}</Button>}
           </EmptyState>}
