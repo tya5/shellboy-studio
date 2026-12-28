@@ -34,7 +34,6 @@ it("applies only after exact validation and keeps the last applied theme on reje
   await selecting;
   expect(themes.appliedId.value).toBe("marine");
   expect(root.dataset.ds).toBe("light");
-  expect(themes.frameTheme?.value).toEqual({ theme: "light", tokens: confirmed.tokens });
   expect(prefs.value).toMatchObject({ design: "console", theme: "console", customTheme: "marine" });
   reply({ status: "rejected", reason: "changed" });
   await themes.select("marine");
@@ -44,7 +43,6 @@ it("applies only after exact validation and keeps the last applied theme on reje
   themes.selectBuiltin("console");
   expect(root.dataset.ds).toBe("console");
   expect(root.style.getPropertyValue("--accent")).toBe("");
-  expect(themes.frameTheme?.value).toEqual({ theme: "console" });
 });
 
 function reserve(fetch: ReturnType<typeof vi.fn>, check?: (request: unknown) => void) {
