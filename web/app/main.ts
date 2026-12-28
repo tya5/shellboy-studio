@@ -1,3 +1,4 @@
+import { ConversationTabRecord } from "../ui-core/src/conversation-tabs";
 import { routeEntryState } from "../ui-core/src/route";
 import { EnrolledAnswers } from "../data/src/enrolled-answers";
 import { ENROLLED_TREE, ENROLLED_TREE_HEADER, enrolledTreeHeader } from "../data/src/enrolled-tree-wire";
@@ -120,9 +121,10 @@ async function main(): Promise<void> {
     copy,
     lang: prefs.value.lang,
     unreadPreferences: preferences.unreadMarks(() => document.visibilityState === "visible"),
-    onNavigate: (hash, route) => {
+    conversationTabRecord: new ConversationTabRecord(() => sessionStorage),
+    onNavigate: (hash, route, mode) => {
       const current = parseRoute(location.hash, history.state);
-      if (location.hash !== hash || current.endpoint !== route.endpoint) history.pushState(routeEntryState(route), "", hash);
+      if (location.hash !== hash || current.endpoint !== route.endpoint) history[mode === "replace" ? "replaceState" : "pushState"](routeEntryState(route), "", hash);
     },
   });
   effect(() => model.insights.rolling.setComparison(prefs.value.analyticsCompare === true));

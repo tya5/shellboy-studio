@@ -1,0 +1,51 @@
+import { expect, test } from "vitest";
+import { MAX_WATCHED_THREADS } from "../../data/src/store";
+import { signalArrival } from "../../test-support/signal-arrival";
+import { fixtureModel } from "./fixture";
+
+const matchesThread = (thread_id: string) => (call: { args: unknown }) => (call.args as { thread_id?: string }).thread_id === thread_id;
+
+test("a refused target keeps its address; Retry admits that target without navigating", async () => {
+  const writes: [string, string][] = [];
+  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true,
+    onNavigate: (hash, _route, mode) => writes.push([hash, mode]) });
+  try {
+    const lease = (id: string) => {
+      const out = data.observeThread(data.threadContext(id));
+      if (!out.ok) throw new Error(`Unexpected refusal opening ${id}`);
+      return out.value;
+    };
+    const holds = [lease("lead"), ...Array.from({ length: MAX_WATCHED_THREADS-1 }, (_, i) => lease(`hold-${i}`))];
+    model.conversationTabAct({ kind: "place", id: "broken" });
+    expect(writes).toEqual([["#/conversation/broken", "push"]]);
+    expect(model.selectedId.value).toBe("broken");
+    expect(model.threadOpenError.value).toBeTruthy();
+    expect(model.handle.value).toBeUndefined();
+    holds.pop()!.close();
+    const detail = t.request("thread.get", matchesThread("broken"));
+    const admitted = signalArrival(() => model.details.value?.thread_id === "broken" ? true : undefined);
+    try {
+      model.retryConversationOpen();
+      t.ok((await detail).id, db.details.broken);
+      await admitted.promise;
+    } finally { admitted.dispose(); }
+    expect(model.threadOpenError.value).toBeUndefined();
+    expect(writes).toEqual([["#/conversation/broken", "push"]]);
+    for (const hold of holds) hold.close();
+  } finally { model.dispose(); }
+});
+
+test("route replay and hidden close write nothing; close of selected replaces", async () => {
+  const writes: [string, string][] = [];
+  const { model } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true,
+    onNavigate: (hash, _route, mode) => writes.push([hash, mode]) });
+  try {
+    model.conversationTabAct({ kind: "place", id: "child" });
+    model.conversationTabAct({ kind: "place", id: "broken" });
+    model.applyRoute({ view: "conversation", threadId: "child" });
+    model.conversationTabAct({ kind: "close", id: "lead" });
+    model.conversationTabAct({ kind: "close", id: "child" });
+    expect(model.selectedId.value).toBe("broken");
+    expect(writes).toEqual([["#/conversation/child", "push"], ["#/conversation/broken", "push"], ["#/conversation/broken", "replace"]]);
+  } finally { model.dispose(); }
+});

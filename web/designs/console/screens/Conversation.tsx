@@ -1830,7 +1830,7 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
   const closeShellStop = () => dispatch({ type: "shell-stop", target: undefined });
   return <RequestShellStop.Provider value={requestShellStop}>
     <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
-    <ConversationSurfaceView t={t} language={model.lang.value} root={root} admitted={!!handle} openError={model.threadOpenError.value} pending={model.firstThreadPending.value} diagnostic={diagnostic}
+    <ConversationSurfaceView t={t} language={model.lang.value} root={root} admitted={!!handle} openError={model.threadOpenError.value} retryOpen={model.conversationTabs.value ? () => model.retryConversationOpen() : undefined} deleted={model.selectedTabDeleted.value} pending={model.firstThreadPending.value} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
       history={handle && !historyFallback ? {kind:"window", window:{model, handle, win, t, openThreadSettings:openSettings, reveal:revealHistory}} : undefined}
       historyFallback={historyFallback}
