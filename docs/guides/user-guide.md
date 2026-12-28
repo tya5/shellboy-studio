@@ -117,6 +117,20 @@ Child Threads are not listed in **All** on their own: expand a parent in the Thr
 
 Use **Copy message** when it appears on a saved message to copy its complete body. If **Show the full message** is offered, open it first, even if the visible parts are not abbreviated. If Studio cannot obtain the complete body, **Copy message** is not available. Use the code block’s own Copy control for just the code, or Copy on an expanded tool step for that output. Line wrapping does not change the copied text.
 
+### Open several conversations
+
+At desktop width, open a different Thread's row menu and choose **Open in a tab**.
+A Thread that already has a tab is selected, not duplicated. Ordinary links,
+sidebar selections, Back and Forward select the Thread's tab if it exists;
+otherwise they replace the selected tab's Thread. The same selections work at
+phone width, where the strip is hidden.
+
+Use Left, Right, Home or End when a tab has focus. Hover or focus a tab to reveal
+its close button; Delete closes a focused tab. On touch, open **Open Conversation
+tabs**, then the relevant row's menu and choose **Close tab**. Closing leaves drafts
+and running work alone. When one tab remains the strip disappears. If a Thread
+fails to open, **Retry** in its Conversation attempts that same Thread again.
+
 ### Conversation side panel
 
 With a Thread open in **Conversation**, use **Expand right panel** when the panel is collapsed, or press the number row `9` key with `Alt` (Option on Mac). On a phone, open the **Thread panel** sheet and use its tabs to switch sections. When only icons fit, the sheet title names the selected tab. Details open full-screen. Use the button named after the section (for example, **Work**) to go back. When formatted output is available in an expanded shell step, turn **Formatted** off to see raw text. When Core supplies stream information, the expanded step counts lines containing standard error. It marks those lines with a `stderr` label and an edge line where the display preserves the original line boundaries. Output without stream information is not labeled. Raw view and Copy keep the original text without labels. **Wrap lines** does not change what is copied. Use **Load earlier messages** when earlier history is available. The composer adjusts to the on-screen keyboard, and the sidebar row menu has its own touch target.
@@ -447,6 +461,15 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 #### メッセージ、コード、出力をコピーする
 
 保存済みメッセージに **メッセージをコピー** が表示されていれば、本文全体をコピーできます。**メッセージ全体を表示** がある場合は、見えている部分が省略されていなくても先に開きます。本文全体を取得できない場合は **メッセージをコピー** は使えません。コードだけをコピーするにはコードブロックのコピー、出力だけをコピーするには展開したツールステップのコピーを使います。行の折り返しを変えてもコピー内容は変わりません。
+
+#### 複数の会話を開く
+
+デスクトップ幅では、別のスレッドの行メニューから **タブで開く** を選びます。
+既にタブがあるスレッドは、そのタブを選びます。通常のリンクや一覧からの移動、ブラウザーの戻る・進むでは、既存のタブを選ぶか、選択中のタブを置き換えます。スマートフォン幅ではタブ列だけが非表示になります。
+
+タブにフォーカスして左右矢印、Home、End で移動し、Delete で閉じます。
+タッチ操作では **開いている会話の一覧** の各行メニューから **タブを閉じる** を選びます。
+閉じても下書きや実行中の作業は残ります。会話を開けなかった場合は、その会話の **再試行** を選びます。
 
 #### 右パネル
 

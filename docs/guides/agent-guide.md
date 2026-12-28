@@ -73,6 +73,11 @@ with `accent-bg`, and `on-accent` must contrast with `accent`.
 Ask the person to open **Settings > Appearance > Theme files**, choose **Reload
 themes** if the file was just written or changed, and select the filename
 without `.json`. Invalid entries show a reason instead of being selectable.
+
+`size-document-tab` sets the height of the desktop Conversation tab strip in a
+Console theme file (default `32px`, allowed `28px`–`40px`). A coarse pointer uses
+at least `size-touch`. It does not change inspector tabs or add a Settings control.
+
 Studio checks the selected revision again before applying it; if the file changed
 or verification fails, the current theme stays in place. Reload the list after
 fixing the file. Writing a file does not select it.
