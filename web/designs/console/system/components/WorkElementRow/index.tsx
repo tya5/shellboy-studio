@@ -22,13 +22,13 @@ export interface FormattedWorkElementDisplay {
 }
 
 /** Formatting only: retain issued facts and provenance without joins or classification. */
-export function formatWorkElementDisplay(source: WorkElementDisplay): FormattedWorkElementDisplay {
+export function formatWorkElementDisplay(source: WorkElementDisplay, t: Translate): FormattedWorkElementDisplay {
   const iconRole: IconRole = source.iconRole;
   return {
     source, context: source.contentLabel.context, iconRole,
     visibleContext: source.contentLabel.context.filter(entry => entry.name === "description" || entry.name === "time").map(entry => entry.value),
     typeAccessibleLabel: source.typeAccessibleLabel,
-    contentLabel: source.contentLabel.text,
+    contentLabel: source.agentBackgroundEnded ? t("work.settingsChangedBackgroundEnded") : source.contentLabel.text,
     state: source.state === null ? null : source.state.value,
     executionStatus: source.state?.executionStatus,
     stateSourceLabel: source.state?.source === "client" ? "CLIENT" : null,

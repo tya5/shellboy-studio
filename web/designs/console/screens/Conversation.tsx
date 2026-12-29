@@ -282,8 +282,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
   const workRow = (item: ConversationItem) => {
     const bundle=capturedWorkElementDisplay(item, planByKey.get(item.key)?.entry.work);
     if(!bundle)return <div data-work-display-unavailable="">{t("work.textUnavailable")}</div>;
-    const formatted=formatWorkElementDisplay(bundle);
-    const display = bundle.agentBackgroundEnded ? { ...formatted, contentLabel: t("work.settingsChangedBackgroundEnded") } : formatted;
+    const display = formatWorkElementDisplay(bundle, t);
     if(bundle.detailPolicy!=="none"&&bundle.detailPolicy!=="unavailable")return null;
     return <HistoryWork display={display} anchorKey={item.key} detailPolicy={bundle.detailPolicy}/>;
   };
@@ -723,7 +722,7 @@ export function StepView({ model, binding, step, display, readOnly = false, open
   }, [model, binding, open, readable, needCommand, settled, step.executionId, callNode, callId, threadContext]);
   // History links carry no exit code; the shell.list fact merged into the step does.
   const merged:WorkElementDisplay=display.state&&display.state.source==="wire"&&step.exitCode!==undefined&&step.status!==undefined?{...display,state:{...display.state,executionStatus:step.status,exitCode:step.exitCode}}:display;
-  const formatted=formatWorkElementDisplay(merged);
+  const formatted=formatWorkElementDisplay(merged, t);
   const shell = readOnly ? undefined : binding?.shellActivity.shells.value.get(step.executionId);
   const shellDisplay = shell ? { ...formatted, iconRole: "work.terminal" as const } : formatted;
   const execution = (title: string) => ({ t, clock: open ? model.now : undefined, facts: {
