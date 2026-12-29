@@ -156,9 +156,24 @@ it("rechecks the captured direction and keeps an anchor that only moved", async 
     const move = model.captureConversationPlacement("lead", "place");
     expect(move?.()).toBe(true);
     expect(captured()).toBe(true);
-    expect(model.visibleThreadIds.peek()).toEqual(["lead", "agenda"]);
+    expect(model.visibleThreadIds.peek()).toEqual(["agenda"]);
+    expect(model.conversationProjection.peek()?.panes.map(pane => pane.tabs)).toEqual([["child", "lead", "agenda"]]);
     expect(writes).toEqual(["push #/conversation/child", "push #/conversation/lead", "push #/conversation/agenda"]);
     expect(model.conversationTabAct({ kind: "close", id: "lead" })).toBe(true);
     expect(writes.at(-1)).toBe("push #/conversation/agenda");
+  } finally { model.dispose(); }
+});
+
+
+it("keeps the one-row picture when a tall slot narrows from three columns to two", async () => {
+  const { model } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true });
+  try {
+    model.setConversationSize({ width: 1262, height: 1080 });
+    expect(model.conversationTabAct({ kind: "right", id: "child" })).toBe(true);
+    expect(model.conversationTabAct({ kind: "right", id: "agenda" })).toBe(true);
+    expect(model.visibleThreadIds.peek()).toEqual(["lead", "child", "agenda"]);
+    model.setConversationSize({ width: 1050, height: 900 });
+    expect(model.visibleThreadIds.peek()).toEqual(["lead", "agenda"]);
+    expect(model.conversationProjection.peek()?.panes.map(pane => pane.tabs)).toEqual([["lead"], ["child", "agenda"]]);
   } finally { model.dispose(); }
 });
