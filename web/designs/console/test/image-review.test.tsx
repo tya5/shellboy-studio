@@ -58,7 +58,7 @@ it("reports note bounds as whole percentages of the full image", () => {
 function viewerModel(editable = true) {
   const pageDrafts = new PageDrafts();
   const target = { thread: "lead" };
-  return { model: { t: signal(t), selectedId: signal<string | undefined>("lead"), composerTarget: () => editable ? target : undefined, pageDrafts, data: { localAttachments: signal(true) } }, target };
+  return { model: { t: signal(t), connection: signal("connected" as const), selectedId: signal<string | undefined>("lead"), composerTarget: () => editable ? target : undefined, pageDrafts, data: { canAttach: signal(true) } }, target };
 }
 
 it("opens the viewer at the clicked thumbnail, moves through the message's images, and returns focus on Escape", async () => {
@@ -179,6 +179,43 @@ it("adds area notes with percentage bounds in note order, using Pointer Events a
     ].join("\n\n"));
     expect(draftMessageText({ text: "Plain", images: [] })).toBe("Plain");
   } finally { decode.mockRestore(); canvas.mockRestore(); blob.mockRestore(); act(() => render(null, host)); host.remove(); }
+});
+
+it.each(["connects after Hello", "is replaced"] as const)("enables attachments and both image note actions when the owner %s, without another Hello", async transition => {
+  const delayed = transition === "connects after Hello";
+  const { model, t: transport, data } = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true,
+    ownerResponds: () => true, ...(delayed ? { initialOwner: { state: "unreachable" as const } } : {}) });
+  const host = document.body.appendChild(document.createElement("div"));
+  const enabled = (action?: HTMLButtonElement) => !!action && !action.disabled && action.getAttribute("aria-disabled") !== "true";
+  const attach = () => button(host, t("composer.images.attach"));
+  const note = (name: "viewer.markArea" | "viewer.noteWhole") => { const dialog = sheet(); return dialog ? button(dialog, t(name)) : undefined; };
+  try {
+    act(() => render(<ConversationImageViewer model={model}>
+      <Opener images={[{ src: "/diagram.png", alt: "Local diagram", path: "diagram.png" }]} />
+      <ConversationComposer model={model} allowImages />
+    </ConversationImageViewer>, host));
+    act(() => host.querySelector<HTMLButtonElement>("#open-viewer")!.click());
+    await vi.waitFor(() => expect(sheet()?.open).toBe(true));
+    const expectActions = (allowed: boolean) => {
+      expect(attach()).toBeDefined();
+      expect(enabled(attach())).toBe(allowed);
+      for (const name of ["viewer.markArea", "viewer.noteWhole"] as const) {
+        expect(note(name)).toBeDefined();
+        expect(enabled(note(name))).toBe(allowed);
+      }
+    };
+    await vi.waitFor(() => expectActions(!delayed));
+    const instance = delayed ? "i1" : "i2";
+    act(() => transport.push({ t: "owner", event: delayed ? "connected" : "restarted", owner: { state: "connected", info: {
+      protocol_version: 5, instance_id: instance, operation_epoch: `${instance}.0`, capabilities: ["history.window", "events.named_request_fence"],
+    } } }));
+    await vi.waitFor(() => expect(enabled(attach())).toBe(true));
+    if (!sheet()) act(() => host.querySelector<HTMLButtonElement>("#open-viewer")!.click());
+    await vi.waitFor(() => expectActions(true));
+    // Exercise the action, not just the fact that it is enabled.
+    act(() => note("viewer.noteWhole")!.click());
+    await vi.waitFor(() => expect(sheet()?.querySelector("textarea")).toBeTruthy());
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
 it("explains why a web image cannot take a note", async () => {

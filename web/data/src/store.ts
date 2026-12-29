@@ -379,6 +379,10 @@ export class ShellboyData {
   readonly connectionGeneration = computed(() => this.session.value.connectionGeneration);
   readonly desktop = computed(() => this.session.value.desktop);
   readonly localAttachments = computed(() => this.session.value.localAttachments);
+  readonly canAttach = computed(() => {
+    const { localAttachments, owner } = this.session.value;
+    return localAttachments && owner.state === "connected" && !!owner.info.instance_id;
+  });
   readonly desktopDiagnostic = computed(() => this.session.value.desktopDiagnostic);
   readonly rescue = computed(() => this.session.value.rescue);
   readonly releaseNotice = computed(() => this.session.value.releaseNotice);

@@ -457,7 +457,7 @@ it.each([
   const stopModel = vi.fn();
   const sendModel = vi.fn(async () => true);
   let typed = "";
-  const draw = () => render(<ConversationComposerView t={t} turn={turn} allowStop canStop={canStop} stopModel={stopModel}
+  const draw = () => render(<ConversationComposerView attachmentOwner t={t} turn={turn} allowStop canStop={canStop} stopModel={stopModel}
     draft={{ text: typed, images: [] }} hasTarget connected ownSendBlocked={false}
     corePicker={noFocus} pick={noop} remove={noop} removePath={noop} read={() => typed} update={text => { typed = text; draw(); }}
     admission={() => "ready"} onSend={sendModel} />, host);

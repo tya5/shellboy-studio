@@ -1921,6 +1921,7 @@ async fn attachment_transfer_requires_local_ipc_and_the_current_instance_not_a_l
         let hello = next_t(&mut socket, "hello").await;
         assert_eq!(hello["local_attachments"], local);
         assert!(hello.get("desktop").is_none());
+        assert_eq!(hello["owner"]["state"], "unreachable");
         events_tx
             .send(events("inst1", "baseline", 1, &[], false))
             .unwrap();
@@ -1942,6 +1943,20 @@ async fn attachment_transfer_requires_local_ipc_and_the_current_instance_not_a_l
             } else {
                 assert_eq!(result["error"]["code"], "not_allowed", "{result}");
             }
+        }
+        if local {
+            events_tx
+                .send(events("inst2", "baseline", 1, &[], false))
+                .unwrap();
+            let replacement = next_t(&mut socket, "owner").await;
+            assert_eq!(replacement["event"], "restarted");
+            assert_eq!(replacement["owner"]["info"]["instance_id"], "inst2");
+            put(&mut socket, json!({"t":"call","id":3,"command":"draft.image","args":{
+                "instance_id":"inst1","draft_id":uuid::Uuid::new_v4().to_string(),"action":{"type":"begin","encoded_bytes":70}
+            }})).await;
+            let result = next_t(&mut socket, "result").await;
+            assert_eq!(result["id"], 3);
+            assert_eq!(result["error"]["code"], "not_allowed", "{result}");
         }
         socket.close(None).await.unwrap();
         cancel.cancel();
