@@ -48,6 +48,6 @@ The status word and elapsed use reserved lanes in History, and the Inspector lin
 
 At narrow History widths (#665), the title gets the full content line before the optional command and execution facts. The Inspector leading-status form is unchanged.
 
-A saved settings notification (#710) describes ended agent background work
-in its existing text when the issued fact is present. Do not infer it from
+The Work display formatter localizes the existing settings notification (#710)
+when the issued fact says the change ended agent background work. Do not infer it from
 the changed fields or add a second row.

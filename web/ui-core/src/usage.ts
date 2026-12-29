@@ -124,8 +124,8 @@ function agentStartFailure(reason: unknown): StartFailure | undefined {
   if (cause !== "os_error" && cause !== "agent_error" && cause !== "exited") return;
   const detail = obj(obj(failure?.cause)?.[cause]);
   if (!detail || Object.keys(detail).length > 1) return;
-  if (typeof detail.code === "number" && Number.isInteger(detail.code)) return { step, cause, code: detail.code };
-  if (cause === "exited" && typeof detail.signal === "number" && Number.isInteger(detail.signal)) return { step, cause, signal: detail.signal };
+  if (typeof detail.code === "number" && Number.isSafeInteger(detail.code)) return { step, cause, code: detail.code };
+  if (cause === "exited" && typeof detail.signal === "number" && Number.isSafeInteger(detail.signal)) return { step, cause, signal: detail.signal };
   if (cause !== "agent_error" && Object.keys(detail).length === 0) return { step, cause };
 }
 
