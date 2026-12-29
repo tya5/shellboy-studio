@@ -1,3 +1,4 @@
+import { liveFrameBatch } from "../ui-core/src/live-frame-batch";
 import { ArrangementRecord } from "../ui-core/src/arrangement-record";
 import { routeEntryState } from "../ui-core/src/route";
 import { EnrolledAnswers } from "../data/src/enrolled-answers";
@@ -88,7 +89,7 @@ async function main(): Promise<void> {
     },
     retainedBudget: new RetainedBudget(),
     connect: endpoint => new WebSocketTransport({ url: endpoint }),
-    schedule: callback => void scheduler.frame(callback),
+    schedule: liveFrameBatch(scheduler.frame),
   });
   effect(() => data.retainedBudget.setLimit(prefs.value.retainedDataBudgetBytes ?? DEFAULT_RETAINED_BYTES));
   const denials = new Set<(endpoint: string) => void>();
