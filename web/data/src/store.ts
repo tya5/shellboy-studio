@@ -1406,6 +1406,7 @@ export class ShellboyData {
     if (entry.paused || entry.closed) return;
     batch(() => {
       entry.transition("pause");
+      entry.live.cancelPublications();
       entry.workState.value = markThreadWork(entry.workState.peek(), "pause");
       entry.live.advanceEpoch();
       entry.cancel.cancel();

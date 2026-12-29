@@ -1,3 +1,5 @@
+import { MIN_COLUMN } from "../../../ui-core/src/arrangement";
+import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { focusConversationTab } from "./conversation-arrangement-menu";
 import { contextFacts } from "../../../ui-core/src/usage";
 import { MountedConversation, ConversationComposerFocus } from "./conversation-host";
@@ -1830,6 +1832,7 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
   const { model, surface, panelView } = props;
   const layout = useContext(SectionLayoutContext);
   const slot = useRef<HTMLDivElement>(null);
+  const [preview, setPreview] = useState<{ index: number; width: number }>();
   const [inspector, setInspector] = useState<HTMLDivElement | null>(null);
   const directory = model.data.ownerDataDir.value;
   useLayoutEffect(() => {
@@ -1849,18 +1852,32 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
   const current = arrangement?.current;
   const singleHost = useRef<string>();
   if (!arrangement?.split) singleHost.current = model.selectedId.value;
-  const host = (group?: ConversationColumn) => {
+  const width = (group: ConversationColumn, index: number) => {
+    if (preview?.index === index) return preview.width;
+    if (preview?.index === index - 1) return group.width + columns![index - 1]!.width - preview.width;
+    return group.width;
+  };
+  const host = (group?: ConversationColumn, index = 0) => {
     const thread = group?.selected.selected ?? model.selectedId.value;
     const active = !group || group.selected.key === current;
     const paneSurface = group ? model.conversationSurface(thread) : surface;
     const binding = paneSurface.kind === "admitted" ? paneSurface.binding : undefined;
     return <ConversationHost key={JSON.stringify([directory, thread === singleHost.current ? null : thread])} model={model} binding={binding}>
-      <ConversationContent {...props} surface={paneSurface} hostThread={thread} group={group} inspector={inspector}
+      <ConversationContent {...props} surface={paneSurface} hostThread={thread} group={group} shownWidth={group && width(group, index)} inspector={inspector}
         panelView={active ? panelView : { kind: "absent" }} />
     </ConversationHost>;
   };
-  return <><div class="conversation-columns" ref={slot} data-multiple={(columns?.length ?? 0) > 1 || undefined}>
-    {columns ? columns.map(group => host(group)) : host()}
+  const separator = (left: ConversationColumn, right: ConversationColumn, index: number) => {
+    const total = left.width + right.width;
+    const size = columns!.reduce((sum, column) => sum + column.width, columns!.length - 1);
+    return <LayoutSeparator key={`line-${left.panes[0]!.key}`} side="column" label={model.t.value("convo.resizeColumns")}
+      controls={`conversation-pane-${left.selected.key}`} width={left.width} min={MIN_COLUMN} max={Math.max(MIN_COLUMN, total - MIN_COLUMN)}
+      cut={columns} onPreview={value => setPreview(value === undefined ? undefined : { index, width: value })}
+      onWidth={value => model.conversationTabAct({ kind: "resize", size, leftWidth: value, rightWidth: total - value,
+        left: left.panes.map(pane => pane.key), right: right.panes.map(pane => pane.key) })} />;
+  };
+  return <><div class="conversation-columns" ref={slot}>
+    {columns ? columns.flatMap((group, i) => columns[i + 1] ? [host(group, i), separator(group, columns[i + 1]!, i)] : [host(group, i)]) : host()}
   </div><div class="conversation-inspector-place" ref={setInspector} /></>;
 }
 
@@ -1909,7 +1926,7 @@ function EnrolledConversationBinding({ model, route, owners }: { model: AppModel
     history={{ kind: "slice", model, scope, nodes, state, total: publication?.total, failure }} />;
 }
 
-function ConversationContent({ model, surface, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false, rightPanel, onPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel, hostThread, group, inspector }: { hostThread?: string; group?: ConversationColumn; inspector?: HTMLElement | null; surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; onExpandDockedPanel?: () => void; model: AppModel; panelCollapsed?: boolean; rightPanel?: WidthBounds; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
+function ConversationContent({ model, surface, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false, rightPanel, onPanelWidth, previewPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel, hostThread, group, shownWidth, inspector }: { shownWidth?: number; previewPanelWidth?: (width: number | undefined) => void; hostThread?: string; group?: ConversationColumn; inspector?: HTMLElement | null; surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; onExpandDockedPanel?: () => void; model: AppModel; panelCollapsed?: boolean; rightPanel?: WidthBounds; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
   const binding = surface.kind === "admitted" ? surface.binding : undefined;
@@ -1967,7 +1984,7 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
   const closeShellStop = () => dispatch({ type: "shell-stop", target: undefined });
   return <ConversationComposerFocus.Provider value={focusComposer}><RequestShellStop.Provider value={requestShellStop}>
     <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
-    <ConversationSurfaceView t={t} language={model.lang.value} root={root} thread={hostThread} width={group?.width} inspector={inspector}
+    <ConversationSurfaceView t={t} language={model.lang.value} root={root} thread={hostThread} paneId={group && `conversation-pane-${group.selected.key}`} width={shownWidth} inspector={inspector}
       activate={group && (() => model.conversationTabAct({ kind: "focus", pane: group.selected.key }))} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} panel={panelId} identify={identify} focus={focusConversationTab} />}
       tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? surface.retry : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
@@ -1982,7 +1999,7 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
       />}
       panel={binding && <PanelFailure.Provider value={panelView.kind === "sheet-open" ? panelView.claimFailure : undefined}><RightPanel key={binding.threadId} model={model} binding={binding} context={binding.context} layout={inspectorLayout} layoutContext={layoutContext} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
         jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} /></PanelFailure.Provider>}
-      panelCollapsed={panelCollapsed} panelBounds={rightPanel} resizePanel={onPanelWidth}
+      panelCollapsed={panelCollapsed} panelBounds={rightPanel} resizePanel={onPanelWidth} previewPanel={previewPanelWidth}
       panelView={panelView} sheetLabel={sheetLabel} focusSheetClose={!!(handle && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
       shellStop={shellStop} closeShellStop={closeShellStop} returnShellFocus={() => shellStopReturnFocus.current}
       confirmShellStop={() => { closeShellStop(); shellStop?.confirm?.(); }} />

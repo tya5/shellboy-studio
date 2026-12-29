@@ -459,18 +459,22 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
     shellRef, chrome, managedDesktop, sidebar, appWidth } = shell;
   const facts: ShellFacts = { appWidth, sidebarCollapsed: !!context.prefs.value.navCollapsed,
     rightPanel: route.view !== "conversation" || remote || panelView.kind !== "docked" ? "absent" : context.prefs.value.panelCollapsed ? "collapsed" : "expanded" };
+  const [sidebarPreview, setSidebarPreview] = useState<number>();
+  const [rightPreview, setRightPreview] = useState<number>();
   const widths = shellWidths(context.prefs.value, facts);
+  const preview = { sidebarWidth: sidebarPreview ?? context.prefs.value.sidebarWidth,
+    rightPanelWidth: rightPreview ?? context.prefs.value.rightPanelWidth };
   const listFailure = model.threadDelete.failure.value;
   // The connection status is this Studio's, regardless of the Conversation owner.
   return <ConnectionStatus.Provider value={CONNECTION_STATUS_ID}>
-    <AppFrame collapsed={context.prefs.value.navCollapsed} style={layoutWidthStyle(context.prefs.value, facts)} shellRef={shellRef}>
+    <AppFrame collapsed={context.prefs.value.navCollapsed} style={layoutWidthStyle(preview, facts)} shellRef={shellRef}>
       <InboxBadgeDemand model={model} />
       <AppSidebar narrow={narrow} showDestinations={showDestinations} dialog={dialog} t={t} closeRef={drawerClose} onClose={closeDrawer}
         destinations={[conversationNav, inboxNav, ...moreItems]}
         appsHidden={!narrow && !!context.prefs.value.navCollapsed}
         separator={<LayoutSeparator side="left" label={t("threads.resizeSidebar")} controls="thread-sidebar"
         width={widths.sidebar.width} min={widths.sidebar.min} max={widths.sidebar.max}
-        disabled={context.prefs.value.navCollapsed} onWidth={sidebarWidth => context.updatePrefs(() => ({ sidebarWidth }))} />}
+        disabled={context.prefs.value.navCollapsed} onPreview={setSidebarPreview} onWidth={sidebarWidth => context.updatePrefs(() => ({ sidebarWidth }))} />}
         apps={sidebarAppSlots(layout, context)}
         feedback={listFailure ? <Notice tone="bad" actions={<IconButton glyph="settings.close" label={t("conn.noticeDismiss")} onClick={() => model.threadDelete.dismiss()} />}>{listFailure}</Notice> : undefined}
         footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} errorLabel={context.prefs.value.navCollapsed ? listFailure : undefined} label={context.prefs.value.navCollapsed ? listFailure ? `${t("nav.expand")}: ${listFailure}` : t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => { const navCollapsed = !context.prefs.value.navCollapsed; context.updatePrefs(() => ({ navCollapsed })); }} /></ShellFooter>}>
@@ -498,7 +502,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
           {route.view === "apps" ? null : (route.view === "conversation" || route.view === "enrolled") ? <Conversation surface={surface} enrolled={remote} owners={context.owners} ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.updatePrefs(() => ({ panelCollapsed: false }))} onRenameThread={() => {
             const handle = model.binding.peek()?.handle;
             renameThread.current?.(() => handle === model.binding.peek()?.handle ? handle?.captureSavedSettings() : undefined);
-          }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanel={widths.right} onPanelWidth={rightPanelWidth => context.updatePrefs(() => ({ rightPanelWidth }))} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} owners={context.owners} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
+          }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanel={widths.right} previewPanelWidth={setRightPreview} onPanelWidth={rightPanelWidth => context.updatePrefs(() => ({ rightPanelWidth }))} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} owners={context.owners} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
           </SectionLayoutContext.Provider>}
         </section>
         </ConsoleRegion>
