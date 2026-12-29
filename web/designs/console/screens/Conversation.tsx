@@ -1,3 +1,4 @@
+import { currentPane } from "../../../ui-core/src/arrangement";
 import { MountedConversation, ConversationComposerFocus } from "./conversation-host";
 import { questionActable, type PendingItem } from "../../../data/src/human-inbox";
 import { answerErrorPointer } from "../../../data/src/typed-answer";
@@ -1886,8 +1887,9 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
   const revealHistory = useRef<(node: HTMLElement) => void>();
   const hasComposer = !!handle;
   const layout = useContext(SectionLayoutContext);
-  const arrangement = model.conversationTabs.value;
-  const tabs = !layout?.narrow && arrangement && arrangement.ids.length > 1 ? arrangement : undefined;
+  const arrangement = model.arrangement.value;
+  const pane = arrangement && currentPane(arrangement);
+  const tabs = !layout?.narrow && pane && pane.tabs.length > 1 ? pane : undefined;
   const panelId = useId();
   const identify = (id: string) => `${panelId}-${encodeURIComponent(id)}`;
   const focusTab = (id: string) => requestAnimationFrame(() => {

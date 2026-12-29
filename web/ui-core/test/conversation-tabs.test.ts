@@ -1,32 +1,36 @@
 import { expect, test } from "vitest";
-import { ConversationTabRecord, projectConversationTab, reduceConversationTabs as apply, revealConversationAddress } from "../src/conversation-tabs";
+import { ArrangementRecord } from "../src/arrangement-record";
+import { currentPane, oneColumn, reduceArrangement as apply, revealArrangementAddress } from "../src/arrangement";
+import { projectConversationTab } from "../src/conversation-tab-presentation";
 
 import { translator } from "../src/i18n";
 
+const strip = (state: ReturnType<typeof apply>) => state && { ids: currentPane(state).tabs, selected: currentPane(state).selected };
+const scope = { owner: "owner-a", directory: "/one" };
 const open = () => apply(apply(undefined, "a", { kind: "place", id: "b" }), "b", { kind: "place", id: "c" })!;
 
 test("only explicit placement starts tabs, and it appends or selects without duplicating", () => {
   expect(apply(undefined, "a", { kind: "reveal", id: "b" })).toBeUndefined();
   expect(apply(undefined, undefined, { kind: "place", id: "b" })).toBeUndefined();
   expect(apply(undefined, "a", { kind: "place", id: "a" })).toBeUndefined();
-  expect(open()).toEqual({ ids: ["a", "b", "c"], selected: "c" });
-  expect(apply(open(), "c", { kind: "place", id: "a" })).toEqual({ ids: ["a", "b", "c"], selected: "a" });
+  expect(strip(open())).toEqual({ ids: ["a", "b", "c"], selected: "c" });
+  expect(strip(apply(open(), "c", { kind: "place", id: "a" }))).toEqual({ ids: ["a", "b", "c"], selected: "a" });
 });
 
 test("address replay selects or replaces, bare keeps selected, other routes park", () => {
   const tabs = open();
-  expect(revealConversationAddress(tabs, { view: "conversation" })).toEqual({ tabs, route: { view: "conversation", threadId: "c" } });
-  expect(revealConversationAddress(tabs, { view: "settings" })).toEqual({ tabs, route: { view: "settings" } });
-  expect(revealConversationAddress(tabs, { view: "enrolled", threadId: "a" }).tabs).toBe(tabs);
-  expect(revealConversationAddress(tabs, { view: "conversation", threadId: "other" }).tabs).toEqual({ ids: ["a", "b", "other"], selected: "other" });
-  expect(revealConversationAddress(tabs, { view: "conversation", threadId: "a" }).tabs).toEqual({ ids: ["a", "b", "c"], selected: "a" });
+  expect(revealArrangementAddress(tabs, { view: "conversation" })).toEqual({ state: tabs, route: { view: "conversation", threadId: "c" } });
+  expect(revealArrangementAddress(tabs, { view: "settings" })).toEqual({ state: tabs, route: { view: "settings" } });
+  expect(revealArrangementAddress(tabs, { view: "enrolled", threadId: "a" }).state).toBe(tabs);
+  expect(strip(revealArrangementAddress(tabs, { view: "conversation", threadId: "other" }).state)).toEqual({ ids: ["a", "b", "other"], selected: "other" });
+  expect(strip(revealArrangementAddress(tabs, { view: "conversation", threadId: "a" }).state)).toEqual({ ids: ["a", "b", "c"], selected: "a" });
 });
 
 test("close leaves other selection alone, then chooses next else previous", () => {
   const tabs = open();
-  expect(apply(tabs, "c", { kind: "close", id: "a" })).toEqual({ ids: ["b", "c"], selected: "c" });
-  expect(apply(tabs, "c", { kind: "close", id: "c" })).toEqual({ ids: ["a", "b"], selected: "b" });
-  expect(apply({ ...tabs, selected: "b" }, "b", { kind: "close", id: "b" })).toEqual({ ids: ["a", "c"], selected: "c" });
+  expect(strip(apply(tabs, "c", { kind: "close", id: "a" }))).toEqual({ ids: ["b", "c"], selected: "c" });
+  expect(strip(apply(tabs, "c", { kind: "close", id: "c" }))).toEqual({ ids: ["a", "b"], selected: "b" });
+  expect(strip(apply(oneColumn(["a", "b", "c"], "b"), "b", { kind: "close", id: "b" }))).toEqual({ ids: ["a", "c"], selected: "c" });
 });
 
 const storage = () => {
@@ -35,11 +39,12 @@ const storage = () => {
 };
 
 test("only a matching confirmed directory restores a multi-tab record; closing to one removes it", () => {
-  const disk = storage(), record = new ConversationTabRecord(() => disk);
-  record.write("/one", open());
-  expect(record.read("/two")).toBeUndefined();
-  expect(record.read("/one")).toEqual(open());
-  record.write("/one", { ids: ["b"], selected: "b" });
+  const disk = storage(), record = new ArrangementRecord(() => disk);
+  record.write(scope, open());
+  expect(record.read({ ...scope, directory: "/two" })).toBeUndefined();
+  expect(record.read({ ...scope, owner: "owner-b" })).toBeUndefined();
+  expect(record.read(scope)).toEqual(open());
+  record.write(scope, oneColumn(["b"], "b"));
   expect(disk.getItem()).toBeNull();
 });
 
@@ -48,15 +53,15 @@ test.each(["{", "null", "[]", '{}', ...[
   { ids: ["a", " "] }, { ids: ["a", "\ud800"] }, { ids: ["a", "\udc00"] }, { selected: "missing" }, { selected: null },
 ].map(bad => JSON.stringify({ version: 1, directory: "/one", ids: ["a", "b"], selected: "a", ...bad }))])("rejects invalid record %s", raw => {
   const disk = storage(); disk.setItem("", raw);
-  expect(new ConversationTabRecord(() => disk).read("/one")).toBeUndefined();
+  expect(new ArrangementRecord(() => disk).read(scope)).toBeUndefined();
 });
 
 test("denied storage does not block address replay or the in-memory arrangement", () => {
-  const inaccessible = new ConversationTabRecord(() => { throw new Error("denied"); });
-  expect(inaccessible.read("/one")).toBeUndefined();
+  const inaccessible = new ArrangementRecord(() => { throw new Error("denied"); });
+  expect(inaccessible.read(scope)).toBeUndefined();
   const tabs = open();
-  expect(() => inaccessible.write("/one", tabs)).not.toThrow();
-  expect(revealConversationAddress(tabs, { view: "conversation" }).route.threadId).toBe("c");
+  expect(() => inaccessible.write(scope, tabs)).not.toThrow();
+  expect(revealArrangementAddress(tabs, { view: "conversation" }).route.threadId).toBe("c");
 });
 
 
@@ -64,4 +69,12 @@ test("a missing row is not deleted; a confirmed deletion is in the displayed nam
   const t = translator("en");
   expect(projectConversationTab("missing", undefined, false, t, "en")).toMatchObject({ name: "missing", deleted: false, mark: undefined });
   expect(projectConversationTab("missing", undefined, true, t, "en")).toMatchObject({ name: "Deleted: missing", deleted: true, mark: undefined });
+});
+
+test("version 1 uses the existing directory and restores one column before applying the address", () => {
+  const disk = storage();
+  disk.setItem("", JSON.stringify({ version: 1, directory: scope.directory, ids: ["a", "b"], selected: "b" }));
+  const state = new ArrangementRecord(() => disk).read(scope);
+  expect(state).toEqual(oneColumn(["a", "b"], "b"));
+  expect(revealArrangementAddress(state, { view: "conversation" }).route.threadId).toBe("b");
 });

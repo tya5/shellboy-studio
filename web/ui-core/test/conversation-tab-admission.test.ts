@@ -1,3 +1,4 @@
+import { arrangementIds } from "../src/arrangement";
 import { expect, test } from "vitest";
 import { MAX_WATCHED_THREADS } from "../../data/src/store";
 import { signalArrival } from "../../test-support/signal-arrival";
@@ -57,7 +58,7 @@ test("a refused destination before opening a tab leaves the existing route and r
     expect(openError(model)).toBeTruthy();
     expect(model.selectedId.value).toBe("lead");
     expect(model.binding.value?.handle?.threadId).toBe("lead");
-    expect(model.conversationTabs.value).toBeUndefined();
+    expect(model.arrangement.value).toBeUndefined();
     expect(writes).toEqual([]);
     retryOpen(model);
     expect(openError(model)).toBeTruthy();
@@ -141,10 +142,10 @@ test.each(["delete then close", "close then delete"])("uses today's fallback whe
       close();
     } else {
       close();
-      expect(model.conversationTabs.value?.ids).toEqual(["broken"]);
+      expect(arrangementIds(model.arrangement.value)).toEqual(["broken"]);
       remove();
     }
-    expect(model.conversationTabs.value).toBeUndefined();
+    expect(model.arrangement.value).toBeUndefined();
     expect(model.tabDeleted("broken")).toBe(false);
     expect(model.selectedId.value).toBe("lead");
     expect(writes).toEqual([["#/conversation/broken", "push"], ["#/conversation/lead", "push"]]);
@@ -165,7 +166,7 @@ test("the last deleted tab returns to the empty Conversation when no Thread rema
     model.onThreadSetDeleted(["lead", "broken"]);
     model.conversationTabAct({ kind: "close", id: "lead" });
     expect(model.route.value).toEqual({ view: "conversation" });
-    expect(model.conversationTabs.value).toBeUndefined();
+    expect(model.arrangement.value).toBeUndefined();
     expect(model.binding.value?.handle).toBeUndefined();
     expect(model.selectedId.value).toBeUndefined();
     expect((model.surface.value.kind === "pending")).toBe(false);
@@ -188,4 +189,26 @@ test('confirmed deletion retires a paused selected watch without leaving Setting
     expect((model.surface.value.kind === "deleted")).toBe(true);
     expect(model.binding.value?.handle).toBeUndefined();
   } finally { model.dispose(); }
+});
+
+test("reload reads the saved arrangement before replaying the address; another owner cannot use it", async () => {
+  const { ArrangementRecord } = await import("../src/arrangement-record");
+  const { oneColumn } = await import("../src/arrangement");
+  let stored: string | null = null;
+  const record = new ArrangementRecord(() => ({ getItem: () => stored, setItem: (_, text) => { stored = text; }, removeItem: () => { stored = null; } }));
+  record.write({ owner: "i1", directory: "/temp/owner-a" }, oneColumn(["lead", "child"], "child"));
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", arrangementRecord: record, ownerResponds: () => true });
+  const admitted = (thread: string) => signalArrival(() => admittedBinding(f.model)?.threadId === thread ? true : undefined);
+  try {
+    await admitted("lead").promise;
+    expect(arrangementIds(f.model.arrangement.value)).toEqual(["lead", "child"]);
+    const saved = stored;
+    const switchOwner = (instance_id: string) => f.t.push({ t: "owner", event: "connected", owner: { state: "connected", info: { instance_id, protocol_version: 5, capabilities: ["history.window"] } } });
+    switchOwner("other");
+    expect(f.model.arrangement.value).toBeUndefined();
+    expect(stored).toBe(saved);
+    switchOwner("i1");
+    await admitted("lead").promise;
+    expect(arrangementIds(f.model.arrangement.value)).toEqual(["lead", "child"]);
+  } finally { f.model.dispose(); }
 });
