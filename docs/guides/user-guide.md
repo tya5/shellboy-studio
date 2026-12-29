@@ -127,7 +127,8 @@ phone width, where the strip is hidden.
 
 When there is enough room, choose **Open to the right** or **Open below** in a
 Thread's row menu. Use the divider or its Left/Right keys to resize columns and
-Up/Down keys to resize panes in a column. Narrowing stacks the rightmost panes;
+Up/Down keys to resize panes in a column. Lines between panes in a stacked
+column are visual only: they cannot be dragged or focused. Narrowing stacks the rightmost panes;
 reducing height folds lower panes into the last visible strip. They return when
 there is room. Choose **Return to one column** in the header menu to keep all
 tabs in one strip.
@@ -476,7 +477,7 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 
 デスクトップ幅では、別のスレッドの行メニューから **タブで開く** を選びます。
 既にタブがあるスレッドは、そのタブを選びます。通常のリンクや一覧からの移動、ブラウザーの戻る・進むでは、既存のタブを選ぶか、選択中のタブを置き換えます。スマートフォン幅ではタブ列だけが非表示になります。
-スペースに余裕があれば、行メニューの **右に並べて開く** または **下に並べて開く** を選べます。境界線をドラッグするか、フォーカスして、左右矢印キーで列の幅、上下矢印キーでペインの高さを変えます。幅が狭くなると右側のペインは最後の列の下に並び、高さが足りないと下側のペインは最後に表示されるタブ帯にまとまります。スペースを広げると元に戻ります。ヘッダーのメニューの **1 つに戻す** ですべてのタブを 1 つのタブ帯にまとめます。
+スペースに余裕があれば、行メニューの **右に並べて開く** または **下に並べて開く** を選べます。境界線をドラッグするか、フォーカスして、左右矢印キーで列の幅、上下矢印キーでペインの高さを変えます。複数の列が重なった列では、ペイン間の境界線は目印のみで、ドラッグやフォーカスはできません。幅が狭くなると右側のペインは最後の列の下に並び、高さが足りないと下側のペインは最後に表示されるタブ帯にまとまります。スペースを広げると元に戻ります。ヘッダーのメニューの **1 つに戻す** ですべてのタブを 1 つのタブ帯にまとめます。
 タブの有無にかかわらず、会話に戻ると前に読んでいた位置が表示されます。その位置のメッセージが残っていない場合は、最も近い位置に残っているメッセージが表示されます。どちらも見つからない場合は、最新のメッセージが表示されます。
 
 タブにフォーカスして左右矢印、Home、End で移動し、Delete で閉じます。

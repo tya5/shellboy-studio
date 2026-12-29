@@ -3,7 +3,6 @@ import { LoadingRows } from "../system/components/LoadingRows";
 
 import { hasMultiplePanes, MIN_COLUMN, MIN_ROW, project, reduceArrangement, type ArrangementLine, type ProjectedPane } from "../../../ui-core/src/arrangement";
 import type { JSX } from "preact";
-import { preservePaneFocus } from "./conversation-pane-order";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { focusConversationTab } from "./conversation-arrangement-menu";
 import { contextFacts } from "../../../ui-core/src/usage";
@@ -1865,7 +1864,6 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
     if (dock) observer.observe(dock);
     return () => observer.disconnect();
   }, [model, layout?.narrow, dock]);
-  useLayoutEffect(() => slot.current ? preservePaneFocus(slot.current) : undefined, []);
   const projected = layout?.narrow ? undefined : model.conversationProjection.value;
   const arrangement = model.arrangement.value;
   const current = arrangement?.current;
@@ -1973,22 +1971,20 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
   const revealHistory = useRef<(node: HTMLElement) => void>();
   const hasComposer = !!handle;
   const focusRequested = hostThread !== undefined && model.conversationComposerFocus.value === hostThread;
+  const openingTab = useRef<HTMLElement>();
   useLayoutEffect(() => {
-    if (!focusRequested) return;
+    if (!focusRequested) { openingTab.current = undefined; return; }
     const tab = root.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-    const cancel = () => {
-      if (model.conversationComposerFocus.peek() === hostThread) model.conversationComposerFocus.value = undefined;
-    };
     const field = focusComposer();
     if (field && !field.matches(":disabled")) {
-      cancel();
-      field.focus({ preventScroll: true });
-      return;
+      model.conversationComposerFocus.value = undefined;
+      if (!openingTab.current || (openingTab.current === tab && document.activeElement === tab)) {
+        field.focus({ preventScroll: true });
+      }
+    } else if (tab && !openingTab.current) {
+      openingTab.current = tab;
+      tab.focus({ preventScroll: true });
     }
-    tab?.focus({ preventScroll: true });
-    const moved = (event: FocusEvent) => { if (event.target !== tab) cancel(); };
-    document.addEventListener("focusin", moved);
-    return () => document.removeEventListener("focusin", moved);
   }, [hasComposer, focusRequested, hostThread, model]);
   const several = (model.conversationProjection.value?.panes.length ?? 0) > 1;
   const tabs = group && (group.tabs.length > 1 || several)
@@ -2035,7 +2031,7 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
     <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
     <ConversationSurfaceView t={t} language={model.lang.value} root={root} thread={hostThread} paneId={group && `conversation-pane-${group.selected.key}`} geometry={geometry} inspector={inspector}
       activate={group && (() => model.conversationTabAct({ kind: "focus", pane: group.selected.key }))} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} currentStrip={several ? group?.selected.key === model.arrangement.value?.current : undefined} panel={panelId} identify={identify} focus={focusConversationTab} />}
-      tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? () => { model.conversationComposerFocus.value = undefined; surface.retry?.(); } : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
+      tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? surface.retry : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
       history={binding && !historyFallback ? {kind:"window", window:{model, binding, win, t, openThreadSettings:openSettings, reveal:revealHistory}} : undefined}
       historyFallback={historyFallback}

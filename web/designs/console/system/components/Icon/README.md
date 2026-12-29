@@ -276,6 +276,7 @@ For a small status beside a larger title (Conversation header: mark and status w
 `document.openInTab` places a Conversation in its own tab. `document.openTabs` opens the list of all Conversation tabs.
 
 `document.openRight` places a Conversation in a new column to the right.
+`document.openBelow` places a Conversation in a new pane below.
 `document.mergeColumns` returns the open Conversations to one column.
 The open-right icon is an outlined square divided down the middle; return to one
 column uses the same outline without the divider. Neither uses a chevron.
