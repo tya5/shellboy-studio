@@ -166,7 +166,7 @@ it("keeps both sidebar levels, their rows and continuation mounted across Conver
     const localText = "Refused in this Studio only";
     const request = s.f.t.request("message.send", () => true);
     await act(async () => {
-      const send = s.f.model.send(localText);
+      const send = s.f.model.send(s.f.model.binding.peek(), localText);
       s.f.t.ownerError((await request).id, "temporary_failure");
       expect(await send).toBe(false);
     });

@@ -105,7 +105,7 @@ it("auto-loads one authoritative body for ordered prose leaves", async () => {
   const reader = model.longReader.peek()!;
   expect(handle.threadId).toBe('t');
   expect(reader.isCurrentThread(handle)).toBe(true);
-  const loadBody = vi.spyOn(model, 'loadBody');
+  const loadBody = vi.spyOn(model.binding.peek()!, 'loadBody');
   const matchesNode = (call: HistoryReadCall) => requestedHistoryNode(call) === 'two-prose';
   const requestedBody = t.request('history.read', matchesNode);
   await act(async () => { render(<OrderedHistory model={model} handle={handle} win={reader} t={model.t.value} />, host); });
@@ -147,7 +147,7 @@ it('asks one receipt question per send and connection; an inconclusive answer ke
  const f = await fixtureModel({ route:'conversation', threadId:'lead', ownerResponds: call => call.command !== 'message.send' && call.command !== 'operation.get' });
  try {
   const sending = f.t.request('message.send', frame => (frame.args as { text?: string }).text === 'Lost reply');
-  const send = f.model.send('Lost reply'), call = await sending;
+  const send = f.model.send(f.model.binding.peek(), 'Lost reply'), call = await sending;
   const id = sentId(call)!;
   f.t.ownerError(call.id, 'lost_reply', 'lost reply', { request_may_have_been_applied: true });
   expect(await send).toBe(false);
@@ -181,7 +181,7 @@ it('publishes typed receipt acceptance while canonical History is still held', a
   db.answer = call => call.command === 'message.get' ? { ok: true, result: { thread_id: 'lead', message_id: 'not-in-history-yet', delivery_status: 'held' } } : answer(call);
  } });
  try {
-  const send = f.model.send('Held until canonical History'), call = f.t.calls('message.send').at(-1)!;
+  const send = f.model.send(f.model.binding.peek(), 'Held until canonical History'), call = f.t.calls('message.send').at(-1)!;
   const id = sentId(call)!;
   expect(pendingOf(f.model)!.operationId).toBe(id);
   f.t.ownerError(call.id, 'lost_reply', 'lost reply', { request_may_have_been_applied: true });
@@ -206,7 +206,7 @@ it('publishes typed receipt acceptance while canonical History is still held', a
 it('keeps a send whose reply was lost Unconfirmed over a reconnect, and sends it again only on explicit action with its own ID', async () => {
  const f = await fixtureModel({ route:'conversation', threadId:'lead', capabilities:['history.window'] });
  try {
-  const initial = f.model.send('Draft retained across a lost reply');
+  const initial = f.model.send(f.model.binding.peek(), 'Draft retained across a lost reply');
   const first = f.t.calls('message.send').at(-1)!;
   f.db.answered.add(first.id);
   const owner = f.data.owner.peek();
@@ -241,7 +241,7 @@ it.each(["unsent", "Core admission"] as const)("a %s replay failure leaves Check
  try {
   act(() => render(<Conversation model={model} panelCollapsed />, host));
   const original = t.request("message.send", call => (call.args as { text: string }).text === text);
-  const sent = model.send(text);
+  const sent = model.send(model.binding.peek(), text);
   const first = await original;
   const row = () => host.querySelector(`[data-pending-own-message="${first.operation_id}"]`);
   const replayReady = () => { const current = row(); return !!current && current.textContent?.includes(text) && !!action(current, "composer.replayUnconfirmed"); };
@@ -399,7 +399,7 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
   expect(host.querySelector('[data-node="old-200"]')).toBeNull();
   const windowReads = f.t.calls('history.window').length;
   let sent!:Promise<boolean>;
-  await act(async () => { sent=f.model.send('sent off-screen'); await flush(); });
+  await act(async () => { sent=f.model.send(f.model.binding.peek(), 'sent off-screen'); await flush(); });
   const call=f.t.calls('message.send').at(-1)!; f.db.answered.add(call.id);
   expect(pendingOf(f.model)?.operationId).toBe(sentId(call)!);
   expect(host.querySelector('.conversation-pending-region [data-pending-own-message]')?.textContent).toContain('sent off-screen');
@@ -466,14 +466,14 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
 it('a refused send keeps its own row while the next send uses the composer',async()=>{
  const f=await fixtureModel();
  try{
-  const sent=f.model.send('Original failed message');await flush(8);
+  const sent=f.model.send(f.model.binding.peek(), 'Original failed message');await flush(8);
   const first=f.t.calls('message.send').at(-1)!;
   f.t.ownerError(first.id,'temporary_failure');expect(await sent).toBe(false);
   expect(f.model.pageDrafts.get({thread:'lead'}).text).toBe('');
   const refused = pendingOf(f.model)!;
   expect(refused).toMatchObject({state:'refused',failure:{diagnostic:{code:'temporary_failure'}}});
   expect(f.model.ownSendBlocked()).toBe(false);
-  const next=f.model.send('Next message');await flush(8);
+  const next=f.model.send(f.model.binding.peek(), 'Next message');await flush(8);
   expect(f.model.ownSends.peek().map(row=>row.state==='returned'?row.state:row.text)).toEqual(['Original failed message','Next message']);
   expect(await f.model.resend(refused)).toBe(false);
   expect(f.t.calls('message.send')).toHaveLength(2);
@@ -487,14 +487,14 @@ it('counts retained refusals against capacity but retries by replacing its reser
  try {
   for (let i = 0; i < OWN_SEND_CAPACITY; ++i) {
    const request = f.t.request('message.send', frame => (frame.args as { text?: string }).text === `Retained ${i}`);
-   const sent = f.model.send(`Retained ${i}`);
+   const sent = f.model.send(f.model.binding.peek(), `Retained ${i}`);
    f.t.ownerError((await request).id, 'temporary_failure');
    expect(await sent).toBe(false);
   }
   const before = f.model.ownSends.peek();
   expect(before).toHaveLength(OWN_SEND_CAPACITY);
   expect(f.model.localSendAdmission('Extra')).toBe('slotsfull');
-  expect(await f.model.send('Extra')).toBe(false);
+  expect(await f.model.send(f.model.binding.peek(), 'Extra')).toBe(false);
   const first = before[0]!;
   if (first.state !== 'refused') throw new Error('Expected a retained refusal');
   const request = f.t.request('message.send', frame => frame.operation_id !== first.operationId);
@@ -530,18 +530,18 @@ it('reserves eight entries and UTF-8 bytes before dispatch without evicting ackn
  const f=await fixtureModel();
  try{
   for(let i=0;i<8;i++){
-   const sending=f.model.send(`Accepted ${i}`);await flush(4);const call=f.t.calls('message.send').at(-1)!;
+   const sending=f.model.send(f.model.binding.peek(), `Accepted ${i}`);await flush(4);const call=f.t.calls('message.send').at(-1)!;
    f.t.ok(call.id,{message_id:`saved-${i}`,thread_id:f.model.handle.peek()!.threadId});expect(await sending).toBe(true);
    expect(pendingOf(f.model)).toBeUndefined();expect(f.model.acceptedSends.peek()).toHaveLength(i+1);
   }
-  expect(await f.model.send('Ninth draft')).toBe(false);expect(f.t.calls('message.send')).toHaveLength(8);
+  expect(await f.model.send(f.model.binding.peek(), 'Ninth draft')).toBe(false);expect(f.t.calls('message.send')).toHaveLength(8);
   expect(f.model.ownSendBlocked()).toBe(true);expect(f.model.acceptedSends.peek()[0]!.text).toBe('Accepted 0');
   f.model.navigate({view:'conversation',threadId:'child'});await flush(4);expect(f.model.acceptedSends.peek()).toHaveLength(0);
  }finally{f.model.dispose();f.data.stop();}
  const g=await fixtureModel();
  try{
   const large='界'.repeat(Math.floor(4*1024*1024/3)+1);
-  expect(await g.model.send(large)).toBe(false);
+  expect(await g.model.send(g.model.binding.peek(), large)).toBe(false);
   expect(g.t.calls('message.send')).toHaveLength(0);expect(g.model.localSendAdmission(large)).toBe('bytesfull');
  }finally{g.model.dispose();g.data.stop();}
 });
@@ -598,7 +598,7 @@ for (const renderMode of ['app','ordered'] as const) it(`actual own cohort diffe
  const f=await fixtureModel({capabilities:['history.window'],configure(db){db.threads={t:summary('t')};db.details.t=details('t');db.history.t=[];const base=db.answer.bind(db);db.answer=call=>call.command==='history.window'?{ok:true,result:{thread_id:'t',revision:2,total:db.history.t?.length??0,items:db.history.t??[]}}:base(call);}});
  const host=document.createElement('div');document.body.append(host);const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  const node=(id:string,text?:string,complete?:boolean):HistoryItem=>({node_id:id,kind:'user',selection:{ordinal:id==='a'?0:1},items:text===undefined?[]:[{kind:'text',item_identity:id,text,text_complete:complete??false}],provenance:{sender:{kind:'human'},client_operation_id:sentId(f.t.calls('message.send')[id==='a'?0:1]!)}});
- const sendAndAck=async(text:string,id:string)=>{const area=host.querySelector<HTMLTextAreaElement>('textarea');if(renderMode==='app'){area!.value=text;area!.dispatchEvent(new Event('input',{bubbles:true}));area!.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));await flush();}else{const sent=f.model.send(text);await flush();expect(pendingOf(f.model)?.text).toBe(text);void sent;}const call=f.t.calls('message.send').at(-1)!;f.db.answered.add(call.id);await act(async()=>{f.t.ok(call.id,{message_id:id,thread_id:'t'});await flush(8);});};
+ const sendAndAck=async(text:string,id:string)=>{const area=host.querySelector<HTMLTextAreaElement>('textarea');if(renderMode==='app'){area!.value=text;area!.dispatchEvent(new Event('input',{bubbles:true}));area!.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));await flush();}else{const sent=f.model.send(f.model.binding.peek(), text);await flush();expect(pendingOf(f.model)?.text).toBe(text);void sent;}const call=f.t.calls('message.send').at(-1)!;f.db.answered.add(call.id);await act(async()=>{f.t.ok(call.id,{message_id:id,thread_id:'t'});await flush(8);});};
  const paint=async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['t'],list:false});await settle(f.t,f.db);await flush(12);};
  try{
   await act(async()=>{if(renderMode==='app')render(<App context={context}/>,host);else {await settle(f.t,f.db);const handle=f.model.handle.peek()!,win=f.model.longReader.peek()!;render(<OrderedHistory model={f.model} handle={handle} win={win} t={f.model.t.peek()}/>,host);}await settle(f.t,f.db);});
@@ -611,7 +611,7 @@ for (const renderMode of ['app','ordered'] as const) it(`actual own cohort diffe
 it('actual committed local region rejects stale cohort retirement and retires once after the echo',async()=>{
  const f=await fixtureModel({route:'conversation',threadId:'lead',configure(db){db.history.lead=[];db.work.lead=[];}});
  try{
-  const accept=async(text:string,id:string)=>{const sent=f.model.send(text);await flush();const call=f.t.calls('message.send').at(-1)!;f.db.answered.add(call.id);f.t.ok(call.id,{message_id:id,thread_id:'lead'});expect(await sent).toBe(true);};
+  const accept=async(text:string,id:string)=>{const sent=f.model.send(f.model.binding.peek(), text);await flush();const call=f.t.calls('message.send').at(-1)!;f.db.answered.add(call.id);f.t.ok(call.id,{message_id:id,thread_id:'lead'});expect(await sent).toBe(true);};
   await accept('A','a');
   const win=f.model.longReader.value!,old=win.acceptedView.peek();
   const node=(id:string,ordinal:number):HistoryItem=>({node_id:id,kind:'user',selection:{ordinal},items:[{kind:'text',item_identity:id,text:id,text_complete:true}],provenance:{sender:{kind:'human'},client_operation_id:sentId(f.t.calls('message.send')[id==='a'?0:1]!)}});
@@ -619,7 +619,7 @@ it('actual committed local region rejects stale cohort retirement and retires on
   const stop=win.acceptedView.subscribe(ref=>{
    expect(win.acceptedView.isCurrent(ref)).toBe(true);
    if(!reentered&&ref.displayPlan!.localRegion.retire.length){
-    reentered=true;newer=f.model.send('B');
+    reentered=true;newer=f.model.send(f.model.binding.peek(), 'B');
   }});
   win.changed();await flush();
   const read=f.t.calls('history.window').find(call=>!f.db.answered.has(call.id))!;expect(read).toBeDefined();
@@ -661,7 +661,7 @@ for(const withPrefix of [false,true])for(const ids of [['2'],['2','3','4','5']])
 it('recomputes local byte hint from the edited draft without reservation or clearing text',async()=>{
  const f=await fixtureModel(),host=document.createElement('div');document.body.append(host);
  f.model.ownSends.value=[{thread:'lead',instance:'i1',operationId:'epoch-1:retained',place: "tail", text:'x'.repeat(4194301),kind:'plain',state:'accepted'}];
- const show=()=>render(<Drafted stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Draft" placeholder="" sendLabel="Send" send={{ state: READY }} draftStatus={text=>{const reason=f.model.localSendAdmission(text);return {blocked:reason!=='ready',feedback:reason};}} onSend={text=>f.model.send(text)}/>,host);
+ const show=()=>render(<Drafted stop={{ label: "Stop", disabledReason: "Nothing is running." }} label="Draft" placeholder="" sendLabel="Send" send={{ state: READY }} draftStatus={text=>{const reason=f.model.localSendAdmission(text);return {blocked:reason!=='ready',feedback:reason};}} onSend={text=>f.model.send(f.model.binding.peek(), text)}/>,host);
  try{
   await act(async()=>show());const input=host.querySelector('textarea')!;
   for(const [text,reason,blocked] of [['あx','bytesfull',true],['あ','ready',false],['xx','ready',false]] as const){
@@ -674,10 +674,10 @@ it('recomputes local byte hint from the edited draft without reservation or clea
 it('a locally denied draft sends nothing; a refused send kept in its record goes again only by Send again, with a new ID and its arguments',async()=>{
  const f=await fixtureModel();
  try{
-  expect(await f.model.send('あ'.repeat(1398102))).toBe(false);
+  expect(await f.model.send(f.model.binding.peek(), 'あ'.repeat(1398102))).toBe(false);
   expect(f.t.calls('message.send')).toHaveLength(0);expect(f.model.localSendAdmission('small edited draft')).toBe('ready');
   f.model.pageDrafts.text({thread:'lead'},'Words typed meanwhile');
-  const sent=f.model.send('Original retry text');await flush(8);const first=f.t.calls('message.send').at(-1)!;
+  const sent=f.model.send(f.model.binding.peek(), 'Original retry text');await flush(8);const first=f.t.calls('message.send').at(-1)!;
   f.t.ownerError(first.id,'temporary_failure');expect(await sent).toBe(false);
   // Its Thread's composer holds other words: the record keeps the text and blocks Send (#618).
   const original=pendingOf(f.model)!;expect(original).toMatchObject({state:'refused',text:'Original retry text'});
@@ -705,7 +705,7 @@ it('a blocked Send says the state of its Thread\'s open send; the bound has its 
   return send?.getAttribute('aria-disabled')==='true'?send.getAttribute('aria-describedby')?.split(/\s+/).map(id=>document.getElementById(id)?.textContent).join(' '):undefined;};
  // Each step waits on what it observes: the request leaving, then the words of the blocked Send.
  const says=async(words:string)=>{const shown=domPublication(host,()=>reason()===words);try{await act(async()=>{await shown.promise;});}finally{shown.dispose();}};
- const dispatch=async(text:string)=>{const call=f.t.request('message.send',frame=>(frame.args as {text?:string}).text===text);const sent=f.model.send(text);return {call:await call,sent};};
+ const dispatch=async(text:string)=>{const call=f.t.request('message.send',frame=>(frame.args as {text?:string}).text===text);const sent=f.model.send(f.model.binding.peek(), text);return {call:await call,sent};};
  const discard=async()=>{await act(async()=>{f.model.discardSend(pendingOf(f.model));});};
  try{
   await act(async()=>{render(<Conversation model={f.model} panelCollapsed/>,host);await settle(f.t,f.db);});
@@ -737,7 +737,7 @@ it('keeps the held summary and its count after a running refusal; B is drawn the
  const start = async (text: string) => {
   const request = f.t.request('message.send', frame => (frame.args as { text?: string }).text === text);
   let sent!: Promise<boolean>;
-  await act(async () => { sent = f.model.send(text); });
+  await act(async () => { sent = f.model.send(f.model.binding.peek(), text); });
   return { call: await request, sent };
  };
  try {
@@ -770,7 +770,7 @@ it('keeps Unconfirmed in its pending row across reconnect without replaying', as
   await act(async () => { render(<Conversation model={f.model} panelCollapsed/>, host); await settle(f.t, f.db); });
   const requested = f.t.request('message.send', () => true);
   let sent!: Promise<boolean>;
-  await act(async () => { sent = f.model.send('Continue'); });
+  await act(async () => { sent = f.model.send(f.model.binding.peek(), 'Continue'); });
   const call = await requested;
   const region = row()?.closest("[data-pending-region]"); expect(region).toBeTruthy();
   await act(async () => { f.db.answered.add(call.id); f.t.ok(call.id, {}); expect(await sent).toBe(false); });
@@ -794,7 +794,7 @@ it('an open send blocks Send only in its own Thread; what it retains bounds the 
  try{
   // More than half of what the page retains of text: two of them do not fit, one does.
   const large='x'.repeat(3*1024*1024);
-  const refuse=async(text:string)=>{const call=f.t.request('message.send',frame=>(frame.args as {text?:string}).text===text);const sent=f.model.send(text);f.t.ownerError((await call).id,'temporary_failure');expect(await sent).toBe(false);};
+  const refuse=async(text:string)=>{const call=f.t.request('message.send',frame=>(frame.args as {text?:string}).text===text);const sent=f.model.send(f.model.binding.peek(), text);f.t.ownerError((await call).id,'temporary_failure');expect(await sent).toBe(false);};
   const visit=async(threadId:string)=>{f.model.navigate({view:'conversation',threadId});await settle(f.t,f.db);};
   f.model.pageDrafts.text({thread:'lead'},'Words typed meanwhile');
   await refuse(large);
@@ -803,7 +803,7 @@ it('an open send blocks Send only in its own Thread; what it retains bounds the 
   expect(f.model.ownSendBlocked()).toBe(false);expect(f.model.localSendAdmission('In child')).toBe('ready');
   // The refused text of lead stays in its record: a child send that does not fit beside it is refused locally.
   expect(f.model.localSendAdmission(large)).toBe('bytesfull');
-  expect(await f.model.send(large)).toBe(false);expect(f.t.calls('message.send').filter(call=>(call.args as {thread_id?:string}).thread_id==='child')).toHaveLength(0);
+  expect(await f.model.send(f.model.binding.peek(), large)).toBe(false);expect(f.t.calls('message.send').filter(call=>(call.args as {thread_id?:string}).thread_id==='child')).toHaveLength(0);
   await visit('lead');
   expect(f.model.ownSendBlocked()).toBe(false);expect(pendingOf(f.model)?.text).toBe(large);
   // Discard releases its charge: the same child send fits again.
@@ -893,7 +893,7 @@ it("retires an ACKed pending row on a four-message Thread and saves the streamed
  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: "console", themes: [{ name: "light" }] }])), updatePrefs: () => {}, designs: [], submitToken: async () => false };
  try {
   await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
-  await act(async () => { void f.model.send("Third message"); await flush(8); });
+  await act(async () => { void f.model.send(f.model.binding.peek(), "Third message"); await flush(8); });
   const send = f.t.calls("message.send").at(-1)!; f.db.answered.add(send.id);
   await act(async () => { f.t.ok(send.id, { message_id: "u3", thread_id: "t", delivery_status: "accepted" }); await flush(8); });
   expect(host.querySelector('[data-pending-own-message]')?.textContent).toContain("Third message");
@@ -1092,7 +1092,7 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
  const pendingRow = (id: string) => rows().find(row => row.querySelector('[data-pending-own-message]') && row.querySelector('.message-markdown')?.textContent?.trim() === id);
  const send = async (id: string, held = false) => {
   let promise!: Promise<boolean>;
-  await act(async () => { promise = f.model.send(id); await flush(6); });
+  await act(async () => { promise = f.model.send(f.model.binding.peek(), id); await flush(6); });
   const provisional = pendingRow(id);
   expect(provisional?.textContent).toContain(f.model.t.peek()('composer.pending.sending'));
   const call = f.t.calls('message.send').at(-1)!;
@@ -1443,7 +1443,7 @@ it.each(['cancelled', 'target_unavailable', 'cancel here'] as const)('#642 requi
  try {
   await ready.promise;
   const send = f.t.request('message.send', () => true);
-  const sending = f.model.send('The complete own text while held');
+  const sending = f.model.send(f.model.binding.peek(), 'The complete own text while held');
   const beforeAck = readWork(); hint(); f.t.ok((await beforeAck).id, {items:rows});
   expect(f.model.ownSendPendingRows('lead').at(-1)?.text).toBe('The complete own text while held');
   f.t.ok((await send).id, message);
@@ -1484,7 +1484,7 @@ it.each(['ack during Work read', 'ack after Work', 'ack after recovery Work', 'o
   try {
    await watch(() => f.model.selectedRow.value?.status === 'running' && f.model.handle.value?.work.value.value ? true : undefined);
    const requested = f.t.request('message.send', () => true);
-   const sending = f.model.send(text), original = await requested;
+   const sending = f.model.send(f.model.binding.peek(), text), original = await requested;
    const message = {message_id:id,thread_id:thread,delivery_status:'held'};
    const ack = async () => { f.t.ok(original.id,message); expect(await sending).toBe(true); expect(pending()).toBe(text); };
    const previous = f.model.handle.peek()!.work.peek().value;
@@ -1505,7 +1505,7 @@ it.each(['ack during Work read', 'ack after Work', 'ack after recovery Work', 'o
    const result = () => probes.mock.results[probes.mock.calls.findIndex(call => call[1] === id)]!.value;
    if (order === 'another own send while checking') {
     const next = f.t.request('message.send', () => true);
-    const nextSending = f.model.send('Another own send');
+    const nextSending = f.model.send(f.model.binding.peek(), 'Another own send');
     const secondId = 'other-held-send';
     const secondExact = f.t.request('message.get', call => (call.args as {message_id?:string}).message_id === secondId);
     f.t.ok((await next).id,{...message,message_id:secondId});
@@ -1651,7 +1651,7 @@ it.each(['Turn ended', 'held restart', 'two running sends', 'applied before Hist
   const hint = (list = false) => t.push({t:'changed',thread_ids:[thread],config_changed:false,list});
   const press = (text:string, composer=false) => {
    const call = t.request('message.send', next => (next.args as {text?:string}).text === text);
-   const outcome = composer ? model.sendComposer({thread},text) : model.send(text);
+   const outcome = composer ? model.sendComposer(model.binding.peek(), {thread},text) : model.send(model.binding.peek(), text);
    return {call,outcome};
   };
   try {

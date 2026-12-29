@@ -21,7 +21,8 @@ export function ConversationComposer({ model, start, context, allowStop = false,
   allowStop?: boolean; configurationRecovery?: ComponentChildren;
 }) {
   const enabled = allowImages && model.data.localAttachments.value;
-  const target = model.composerTarget();
+  const binding = model.binding.value;
+  const target = binding && { thread: binding.threadId };
   const owner = ownerInfo(model.data);
   const connected = model.connection.value === "connected";
   const local = owner?.operation_epoch && model.data.coreManagement.value ? pathBrowseOwner(model.data) : undefined;
@@ -36,7 +37,7 @@ export function ConversationComposer({ model, start, context, allowStop = false,
     pick={files => { if (target) model.pageDrafts.pick(target, files); }}
     remove={id => { if (target) model.pageDrafts.remove(target, id); }} removePath={() => { if (target) model.pageDrafts.removePath(target); }}
     read={() => model.pageDrafts.get(target).text} update={text => { if (target) model.pageDrafts.text(target, text); }}
-    admission={text => model.localSendAdmission(text)} onSend={text => target ? model.sendComposer(target, text) : Promise.resolve(false)}
+    admission={text => model.localSendAdmission(text)} onSend={text => target ? model.sendComposer(binding, target, text) : Promise.resolve(false)}
     start={start} context={context} configurationRecovery={configurationRecovery} />;
 }
 

@@ -200,12 +200,11 @@ export class AppModel {
     const thread = this.handle.value?.threadId;
     return thread ? { thread } : undefined;
   }
-  sendComposer(target: DraftTarget, text: string): Promise<boolean> {
-    const current = this.composerTarget();
+  sendComposer(binding: ConversationBinding | undefined, target: DraftTarget, text: string): Promise<boolean> {
     const draft = this.pageDrafts.get(target);
     const message = draftMessageText(draft);
-    if (current?.thread !== target.thread || draft.text !== text || !draftHasContent(draft)) return Promise.resolve(false);
-    return this.deliver(target.thread, message, undefined, target);
+    if (binding?.threadId !== target.thread || draft.text !== text || !draftHasContent(draft)) return Promise.resolve(false);
+    return this.deliver(binding, message, undefined, target);
   }
 
   private readonly pairingTool: Pairing;
@@ -1346,10 +1345,9 @@ export class AppModel {
   // ---- actions (state changes arrive through hints and re-reads) ----
 
   /** A text that is not the composer's draft (Continue). */
-  async send(text: string): Promise<boolean> {
-    const threadId = this.selectedId.value;
-    if (threadId === undefined || text.trim() === "") return false;
-    return this.deliver(threadId, text);
+  async send(binding: ConversationBinding | undefined, text: string): Promise<boolean> {
+    if (!binding || text.trim() === "") return false;
+    return this.deliver(binding, text);
   }
 
   /** The open send of a Thread, by default the shown one; an open send blocks Send only in its own Thread (#618). */
@@ -1496,13 +1494,15 @@ export class AppModel {
 
   replayPathSend(record = this.openSend()): Promise<boolean> {
     if (!record || !this.canReplayPathSend(record)) return Promise.resolve(false);
-    return this.deliver(record.thread, record.text, record, this.composerTarget());
+    const binding = this.binding.peek();
+    return binding?.threadId === record.thread ? this.deliver(binding, record.text, record, { thread: record.thread }) : Promise.resolve(false);
   }
 
   /** A plain send again: unconfirmed with its own ID, refused with a new one, both with its exact arguments (#618). */
   async resend(record = this.openSend()): Promise<boolean> {
     if (!record || !this.canResend(record)) return false;
-    return this.deliver(record.thread, record.text, record);
+    const binding = this.binding.peek();
+    return binding?.threadId === record.thread ? this.deliver(binding, record.text, record) : false;
   }
 
   /** Discard is the person's word and always ends the record (#618): plain text is dropped, never put back. */
@@ -1619,9 +1619,9 @@ export class AppModel {
     });
   }
 
-  private async deliver(threadId: string, text: string, retry?: OwnSend, draftTarget?: DraftTarget): Promise<boolean> {
-    const handle = this.handle.peek();
-    if (!handle || handle.threadId !== threadId) return false;
+  private async deliver(binding: ConversationBinding, text: string, retry?: OwnSend, draftTarget?: DraftTarget): Promise<boolean> {
+    if (!binding.capture(() => binding.context.owner === this.source.ownerContext)()) return false;
+    const { threadId, handle } = binding;
     const open = this.openSend(threadId);
     if (open && open !== retry) return false;
     if (retry && (retry.state === "sending" || retry.state === "accepted" || retry.text !== text || !this.ownSends.peek().includes(retry))) return false;
@@ -1650,9 +1650,12 @@ export class AppModel {
       }
     }
     const kind: OwnSend["kind"] = withImages ? "files" : pathAttachment ? "path" : "plain";
-    const resumeRecovery = retry ? retry.resumeRecovery : this.route.peek().view === "conversation" && this.recovery.peek() ? true : undefined;
+    const summary = this.source.threadRows.peek().get(threadId);
+    const recovery = threadControls({ threadId, summary, execution: this.executionFor(threadId),
+      detail: handle.detail.peek().value ?? "reading", ownerId: instance }).recovery;
+    const resumeRecovery = retry ? retry.resumeRecovery : recovery ? true : undefined;
     const args: MessageSendArgs = retry?.args ?? { thread_id: threadId, text, deliver: "next", ...(resumeRecovery ? { resume_recovery: true } : {}) };
-    let record: OwnSend = { thread: threadId, place: retry?.place ?? (!this.rescueConversation && this.selectedRow.peek()?.status === "running" ? "pending" : "tail"),
+    let record: OwnSend = { thread: threadId, place: retry?.place ?? (!this.rescueConversation && summary && projectThread(summary).status === "running" ? "pending" : "tail"),
       ...(kind === "plain" && { slotKey: chargeKey }),
       ...((withImages || pathAttachment && pathAttachment.attachment.kind !== "confirmed") && { preparing: true as const }), instance: sameId ? retry.instance : instance, operationId, text, kind, state: "sending",
       ...(kind === "plain" && { args }), ...(pathAttachment && { draftKey: pathAttachment.key }), ...(resumeRecovery && { resumeRecovery }) };

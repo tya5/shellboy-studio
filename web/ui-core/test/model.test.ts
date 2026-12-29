@@ -508,11 +508,11 @@ describe("AppModel over the fake transport", () => {
       expect(model.outputs.value.get("exec-1")?.text).toContain("12 passed");
       budget.setLimit(budget.usage.peek().pinned);
       expect(model.outputs.value.has("exec-1")).toBe(false);
-      expect(await model.send("held by the send owner")).toBe(false);
+      expect(await model.send(model.binding.peek(), "held by the send owner")).toBe(false);
       expect(t.calls("message.send")).toHaveLength(0);
       const before = budget.usage.peek().pinned;
       budget.setLimit(64 * 1024 * 1024);
-      const pending = model.send("held by the send owner");
+      const pending = model.send(model.binding.peek(), "held by the send owner");
       const charged = budget.usage.peek().pinned;
       expect(charged).toBeGreaterThan(before);
       await flush();
@@ -526,7 +526,7 @@ describe("AppModel over the fake transport", () => {
 
   it("send: nothing optimistic, state clears on acceptance", async () => {
     const { model, t } = await fixtureModel();
-    const sent = model.send("hello");
+    const sent = model.send(model.binding.peek(), "hello");
     expect(model.ownSendIn("lead")?.state).toBe("sending");
     await flush();
     const call = t.calls("message.send")[0]!;
@@ -542,7 +542,7 @@ describe("AppModel over the fake transport", () => {
 
   it("a lost reply is unconfirmed; resending reuses the operation id", async () => {
     const { model, t, db } = await fixtureModel();
-    const sent = model.send("hello");
+    const sent = model.send(model.binding.peek(), "hello");
     await flush();
     const first = t.calls("message.send")[0]!;
     db.answered.add(first.id);
@@ -553,13 +553,13 @@ describe("AppModel over the fake transport", () => {
     t.push({t:"hello",enrolled_owner:null,bridge_version:"0.0.1",data_dir:"/temp/owner-a",owner:connected});
     await settle(t,db);
     expect(model.ownSendIn("lead")?.state).toBe("unconfirmed");
-    expect(await model.send("must not replace uncertain text")).toBe(false);
+    expect(await model.send(model.binding.peek(), "must not replace uncertain text")).toBe(false);
 
   });
 
   it("an owner error on send is reported and the text is not considered sent", async () => {
     const { model, t } = await fixtureModel();
-    const sent = model.send("hello");
+    const sent = model.send(model.binding.peek(), "hello");
     await flush();
     t.ownerError(t.calls("message.send")[0]!.id, "busy_thread", "the thread is busy");
     expect(await sent).toBe(false);
@@ -1081,7 +1081,7 @@ it('publishes acceptance in one frame on the send\'s one record, under the ID th
  const f=await fixtureModel();const frames:string[][]=[];
  const stop=f.model.ownSends.subscribe(rows=>frames.push(rows.map(row=>`${row.operationId}:${row.state}:${row.state==='returned'?'':row.messageId??''}`)));
  try{
-  const sent=f.model.send('Original owned draft');await flush();const call=f.t.calls('message.send').at(-1)!;
+  const sent=f.model.send(f.model.binding.peek(), 'Original owned draft');await flush();const call=f.t.calls('message.send').at(-1)!;
   f.t.ok(call.id,{thread_id:'lead',message_id:'exact-saved-node'});expect(await sent).toBe(true);
   expect(frames).toEqual([[],[`${call.operation_id}:sending:`],[`${call.operation_id}:accepted:exact-saved-node`]]);
   expect(f.model.acceptedSends.peek()[0]).toMatchObject({operationId:call.operation_id,messageId:'exact-saved-node',text:'Original owned draft'});
@@ -1092,12 +1092,12 @@ it.each(['reserve-next','invalidate-route','invalidate-owner'] as const)('ACK su
  const stop=f.model.acceptedSends.subscribe(rows=>{
   if(!rows.length||entered)return;entered=true;
   observed=f.model.ownSendIn('lead');
-  if(mode==='reserve-next')next=f.model.send('Next original operation');
+  if(mode==='reserve-next')next=f.model.send(f.model.binding.peek(), 'Next original operation');
   else if(mode==='invalidate-route')f.model.navigate({view:'conversation'});
   else {const owner=f.data.owner.peek();if(owner.state==='connected')f.t.push({t:'owner',event:'connected',owner:{...owner,info:{...owner.info,instance_id:'replacement-owner'}}});}
  });
  try{
-  const sent=f.model.send('First original operation');await flush();const first=f.t.calls('message.send').at(-1)!;
+  const sent=f.model.send(f.model.binding.peek(), 'First original operation');await flush();const first=f.t.calls('message.send').at(-1)!;
   f.t.ok(first.id,{thread_id:'lead',message_id:'first-exact-node'});await sent;await flush();
   expect(observed).toBeUndefined();
   if(mode==='reserve-next'){
