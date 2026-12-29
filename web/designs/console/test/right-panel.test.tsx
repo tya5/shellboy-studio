@@ -283,7 +283,7 @@ it.each(['replied', 'cancelled', 'deleted'] as const)('keeps the scoped answer o
     // Keep the exact question pending: only the accepted children cut may block it.
     f.t.push({ t: 'changed', list: true, config_changed: false, thread_ids: ['lead', 'child'] });
    } else {
-    const page = f.t.calls('message.list').findLast(call => (call.args as { include_change_cursor?: boolean }).include_change_cursor)!;
+    const page = f.t.calls('message.list').filter(call => (call.args as { include_change_cursor?: boolean }).include_change_cursor).at(-1)!;
     const unit = 'question-terminal';
     f.db.replies = f.db.replies.filter(reply => reply.message_id !== question.message_id);
     f.t.push({ t: 'named_requests', offer: { reset: false, unit_cursor: unit, changes: { gap: false, facts: [{ recipient: 'human', message_id: question.message_id, disposition }] } } });
