@@ -215,6 +215,7 @@ export class RetainedMap<K, V> {
   get(key: K): V | undefined { this.version.value; return this.peek(key); }
   peek(key: K): V | undefined { return this.entries.get(key)?.value; }
   keys(): IterableIterator<K> { return this.entries.keys(); }
+  observedKeys(): IterableIterator<K> { this.version.value; return this.keys(); }
   touch(key: K): void { this.entries.get(key)?.hold.touch(); }
 
   private evict(key: K): void {

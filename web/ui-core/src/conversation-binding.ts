@@ -1,4 +1,4 @@
-import { batch, effect, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
+import { batch, computed, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
 import { Cancel, CAPABILITY_HISTORY_WINDOW_PLACEMENT, type MessageHeldBy, type ShellboyData, type ThreadHandle } from "../../data/src";
 import { HISTORY_IMAGE_CAPABILITY } from "../../data/src/history-image";
 import { captureConversationInput, createConversationIdentity } from "./conversation-input";
@@ -8,8 +8,8 @@ import type { Translate } from "./i18n";
 import type { ConnectionView, OwnSend } from "./model";
 import { ownSendPresentation, projectDeferredOwnInputs } from "./own-send-presentation";
 import { refusalWords } from "./refusal-words";
-import { ShellActivity } from "./shell-activity";
-import type { WorkRegions } from "./work";
+import { ShellActivity, type RetainedShellOutputs } from "./shell-activity";
+import { threadWork } from "./work";
 import { bodyHydrates } from "./viewport-planner";
 import { ConversationWindow, type WindowAcceptedSnapshot } from "./window";
 
@@ -33,7 +33,8 @@ type Ports = {
   historySupported(): boolean;
   sends(): readonly OwnSend[];
   connection: ReadonlySignal<ConnectionView>;
-  running(): WorkRegions["running"];
+  retainedShellOutputs: RetainedShellOutputs;
+  shellSummary(): string;
   commit(snapshot: WindowAcceptedSnapshot, current: () => boolean): void;
 };
 
@@ -49,21 +50,26 @@ export class ConversationBinding {
   private readonly stops: (() => void)[] = [];
   readonly shellActivity: ShellActivity;
 
+  readonly savedMessageIds = computed(() => new Set((this.longReader.value?.acceptedView.current.displayPlan?.entries ?? [])
+    .flatMap(entry => entry.item.source.nodeId ? [entry.item.source.nodeId] : [])));
+  readonly work = computed(() => {
+    const { handle, ports } = this;
+    const modelStep = ports.data.threadRows.value.get(handle.threadId)?.activity === "awaiting_model"
+      ? { model: handle.detail.value.value?.model ?? undefined } : undefined;
+    return threadWork({ read: handle.work.value, shells: handle.panelReads.shellRows.value, shellSummary: ports.shellSummary(),
+      savedMessageIds: this.savedMessageIds.value, messageBodies: handle.workBodies.value,
+      connected: ports.data.owner.value.state === "connected" && ports.connection.value === "connected", modelStep });
+  });
+
   constructor(readonly handle: ThreadHandle, private readonly ports: Ports) {
     this.shellActivity = new ShellActivity({ data: ports.data, handle: signal(handle), shown: this.mounted,
       connection: () => ports.connection, accepted: () => this.longReader.value?.acceptedView.current.rows ?? [],
-      running: ports.running, holds: () => [...(this.holdFacts.value?.values() ?? [])].flatMap(hold => hold?.kind === "foreground_shell" ? [hold.execution_id] : []), threadCancel: () => this.threadReads });
+      running: () => this.work.value.running, retained: ports.retainedShellOutputs,
+      revision: () => this.longReader.peek()?.acceptedView.peek().revision, holds: () => [...(this.holdFacts.value?.values() ?? [])].flatMap(hold => hold?.kind === "foreground_shell" ? [hold.execution_id] : []), threadCancel: () => this.threadReads });
   }
 
   start(): void {
     this.shellActivity.bind(this.stops);
-    let previous: string | undefined;
-    this.stops.push(effect(() => {
-      const owner = this.ports.data.owner.value;
-      const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
-      if (previous !== instance) untracked(() => this.shellActivity.clearOutputs(true));
-      previous = instance;
-    }));
   }
   get context() { return this.handle.context; }
   get threadId() { return this.handle.threadId; }
@@ -85,7 +91,6 @@ export class ConversationBinding {
     this.disposed = true;
     for (const stop of this.stops.splice(0)) stop();
     this.unmount(remember);
-    this.shellActivity.clearOutputs();
     this.handle.close();
   }
 

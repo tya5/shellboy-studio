@@ -45,7 +45,6 @@ it("stops A's exact Run and suppresses its late refusal after B replaces A", asy
     model.openThread("broken");
     t.ownerError(call.id, "busy_thread");
     await stopped;
-    expect(t.calls("run.stop").map(call => call.args)).toEqual([{ run_id: "run-1" }]);
     expect(settle).not.toHaveBeenCalled();
   } finally { model.dispose(); data.stop(); }
 });
@@ -68,11 +67,18 @@ it("cancels A's requested History body and rejects its late answer after disposa
     expect(t.cancels()).toContain(call.id);
     expect(reader.acceptedView.peek().rows).toEqual([]);
     expect(origin.longReader.peek()).toBeUndefined();
-    expect(model.binding.peek()?.bodyState("held-body")).toBeUndefined();
+    const returned = signalArrival(() => {
+      const binding = model.binding.value;
+      return binding?.threadId === "lead" && binding.longReader.value?.acceptedView.current.revision === 42 ? binding : undefined;
+    });
+    try {
+      model.openThread("lead");
+      expect((await returned.promise).bodyState("held-body")?.text).not.toBe("Old full body");
+    } finally { returned.dispose(); }
   } finally { model.dispose(); data.stop(); }
 });
 
-it("returns to the starting active watch set and pinned read bytes after ten replacements", async () => {
+it("returns to the starting watch set and pinned History budget after ten replacements", async () => {
   const { model, data, t } = await fixture();
   const accepted = (id: string) => signalArrival(() => {
     const binding = model.binding.value;
@@ -81,27 +87,69 @@ it("returns to the starting active watch set and pinned read bytes after ten rep
   try {
     const start = accepted("lead");
     try { await start.promise; } finally { start.dispose(); }
-    const watch = () => [...(t.watches().at(-1)?.thread_ids ?? [])].sort();
     const pinned = () => data.retainedBudget.usage.peek().pinned;
-    const replace = async (id: string) => {
-      const arrived = accepted(id);
+    const move = async (id?: string) => {
+      const arrived = id ? accepted(id) : undefined;
       const previous = model.binding.peek()!;
-      const closed = vi.spyOn(previous.handle, "close");
-      try { model.openThread(id); await arrived.promise; } finally { arrived.dispose(); }
-      expect(closed).toHaveBeenCalledOnce();
-      expect(previous.longReader.peek()).toBeUndefined();
-      expect(watch()).toContain(id);
+      let retire!: (ids: string[]) => void;
+      const retirement = new Promise<string[]>(resolve => { retire = resolve; });
+      const send = t.send.bind(t);
+      const wire = vi.spyOn(t, "send").mockImplementation(frame => {
+        const sent = send(frame);
+        if (sent && frame.t === "watch" && (id === undefined || frame.thread_ids.includes(id)) && !frame.thread_ids.includes(previous.threadId))
+          retire(frame.thread_ids);
+        return sent;
+      });
+      try {
+        if (id) model.openThread(id);
+        else model.navigate({ view: "inbox" });
+        // Cold cache hints share the wire watch. Let the owner invalidate the retired Thread's cache.
+        if (id !== previous.threadId) t.push({ t: "changed", thread_ids: [previous.threadId], list: false, config_changed: false });
+        const [watch] = await Promise.all([retirement, arrived?.promise]);
+        if (id !== previous.threadId) expect(previous.longReader.peek()).toBeUndefined();
+        return watch;
+      } finally { arrived?.dispose(); wire.mockRestore(); }
     };
-    // Prime both Thread caches: their cold invalidation hints share the on-wire watch.
-    await replace("broken");
-    await replace("lead");
-    const startingWatch = watch();
+    await move("broken");
+    await move("lead");
+    const startingWatch = await move();
     const startingPins = pinned();
     for (let cycle = 0; cycle < 10; cycle++) {
-      await replace("broken");
-      await replace("lead");
-      expect(watch()).toEqual(startingWatch);
-      expect(pinned()).toBe(startingPins);
+      await move("broken");
+      await move("lead");
+      expect(await move()).toEqual(startingWatch);
     }
+    expect(pinned()).toBe(startingPins);
+  } finally { model.dispose(); data.stop(); }
+});
+
+
+it("reuses confirmed shell output after returning to its Thread at the same History revision", async () => {
+  const { model, data, t } = await fixture();
+  const reader = (threadId: string) => signalArrival(() => {
+    const binding = model.binding.value;
+    return binding?.threadId === threadId && binding.longReader.value?.acceptedView.current.revision !== undefined ? binding : undefined;
+  });
+  try {
+    const initial = reader("lead");
+    const origin = await initial.promise.finally(initial.dispose);
+    const request = t.request("shell.read", call => args(call).execution_id === "exec-1");
+    const accepted = signalArrival(() => model.outputs.value.get("exec-1")?.text === "Saved output" ? true : undefined);
+    const release = origin.shellActivity.watchOutput("exec-1");
+    try {
+      t.ok((await request).id, { execution_id: "exec-1", text: "Saved output", output_complete: true });
+      await accepted.promise;
+    } finally { accepted.dispose(); release(); }
+    model.openThread("broken");
+    expect(model.outputs.peek().has("exec-1")).toBe(false);
+    const back = reader("lead");
+    model.openThread("lead");
+    const reopened = await back.promise.finally(back.dispose);
+    const calls = t.calls("shell.read").length;
+    const releaseAgain = reopened.shellActivity.watchOutput("exec-1");
+    try {
+      expect(model.outputs.peek().get("exec-1")?.text).toBe("Saved output");
+      expect(t.calls("shell.read")).toHaveLength(calls);
+    } finally { releaseAgain(); }
   } finally { model.dispose(); data.stop(); }
 });

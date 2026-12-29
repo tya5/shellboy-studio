@@ -4,7 +4,7 @@ import type { PendingHoldCut } from "../../data/src/pending-hold";
 import { ConversationBinding } from "./conversation-binding";
 import type { EnrolledAnswers } from "../../data/src/enrolled-answers";
 import type { TrimAskSettlement } from "./thread-trim";
-import type { OutputState } from "./shell-activity";
+import type { OutputState, RetainedShellOutputs } from "./shell-activity";
 export type { OutputState } from "./shell-activity";
 import { applySelectionRoute, deleteSelection, initialSelection, observeSelectionRead, requestedOpen, selectedThread, settleOpen, syncSelection } from "./selection";
 import { RightPanel, type PanelPreference, type RightPanelTab, type RightPanelTarget } from "./right-panel";
@@ -245,6 +245,7 @@ export class AppModel {
   /** The Inbox's named-request reader over this owner. */
   createNamedInbox(): NamedInbox { return new NamedInbox(this.source); }
   readonly retainedBodies: RetainedBodies;
+  readonly retainedShellOutputs: RetainedShellOutputs;
   readonly ops: Operations;
   /** A Thread delete's failure in the Thread list and its unconfirmed delete; same-directory Core replacement keeps them (#653). */
   readonly threadDelete = new ThreadDeleteOutcome(ids => this.onThreadSetDeleted(ids));
@@ -488,12 +489,18 @@ export class AppModel {
     this.sessionCopy = options.copy;
     this.reloadCopy = options.copy && new CopyMirror(options.copy);
     this.retainedBodies = new RetainedBodies(this.source.retainedBudget);
-    this.disposers.push(() => this.retainedBodies.clear());
+    this.retainedShellOutputs = new RetainedMap(this.source.retainedBudget, undefined, true);
+    this.disposers.push(() => { this.retainedBodies.clear(); this.retainedShellOutputs.clear(); });
     let bodyOwner: string | undefined;
     this.disposers.push(effect(() => {
       const owner = this.source.owner.value;
       const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
-      if (instance !== bodyOwner) { bodyOwner = instance; this.retainedBodies.clear(); }
+      if (instance !== bodyOwner) untracked(() => {
+        bodyOwner = instance;
+        this.retainedBodies.clear();
+        this.retainedShellOutputs.clear();
+        this.binding.peek()?.shellActivity.resetOutputWatches();
+      });
     }));
     this.emptyPanelReads = new ThreadPanelReads(this.source);
     this.ops = options.data.operations;
@@ -602,15 +609,9 @@ export class AppModel {
       const id = this.selectedId.value;
       return id === undefined ? undefined : selectedRows.value.get(id);
     });
-    this.work = computed(() => {
-      const handle = this.handle.value;
-      const connected = this.source.owner.value.state === "connected" && this.connection.value === "connected";
-      // The model step is placed by the Thread's row; the connection blocks actions, not rows (#603).
-      const modelStep = this.selectedRow.value?.summary.activity === "awaiting_model"
-        ? { model: handle?.detail.value.value?.model ?? undefined } : undefined;
-      return threadWork({ read: handle?.work.value, shells: handle?.panelReads.shellRows.value ?? new Map(), shellSummary: this.t.value("output.shellSummary"),
-        savedMessageIds: handle && this.acceptedSavedMessageIds(handle.context), messageBodies: handle?.workBodies.value, connected, modelStep });
-    });
+    const noWork = (connected: boolean) => threadWork({ read: undefined, connected, shells: new Map(), shellSummary: "" });
+    const idleWork = noWork(true), unavailableWork = noWork(false);
+    this.work = computed(() => this.binding.value?.work.value ?? (this.connection.value === "connected" ? idleWork : unavailableWork));
     this.selectedTitle = computed(() => this.selectedRow.value?.summary.title ?? this.details.value?.title);
     this.conversation = computed(() => {
       const historyWindow = this.longReader.value;
@@ -1312,7 +1313,7 @@ export class AppModel {
       translate: () => this.t.peek(), historySupported: () => this.historySupport === "supported",
       sends: () => this.shownSends.value.filter(row => row.thread === id),
       connection: this.connection,
-      running: () => this.work.value.running,
+      retainedShellOutputs: this.retainedShellOutputs, shellSummary: () => this.t.value("output.shellSummary"),
       commit: (snapshot, current) => this.applyCommittedOwnRegion(id, snapshot, current),
     }) });
     if (settled.kind === "refused") {
@@ -1718,9 +1719,8 @@ export class AppModel {
 
   /** The mounted history publication can retire only its own Thread's queued identities. */
   acceptedSavedMessageIds(context: import("../../data/src").ThreadContext): ReadonlySet<string> {
-    const selected = this.handle.value?.context;
-    const publication = selected?.owner === context.owner && selected.threadId === context.threadId ? this.longReader.value?.acceptedView.current : undefined;
-    return new Set((publication?.displayPlan?.entries ?? []).flatMap(entry => entry.item.source.nodeId ? [entry.item.source.nodeId] : []));
+    const binding = this.binding.value;
+    return binding?.context.owner === context.owner && binding.threadId === context.threadId ? binding.savedMessageIds.value : new Set();
   }
 
   observeThreadAnalytics(context: import("../../data/src").ThreadContext) { return observeThreadAnalytics(this.source, context); }

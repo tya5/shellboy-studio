@@ -480,7 +480,7 @@ export function ConversationStatus({ model, openWork }: { model: AppModel; openW
   // A confirmation belongs to one recovery Stop: when that Stop leaves or another takes its place, it goes, and a Run
   // that comes back does not bring it back.
   const stopKey = stop ? JSON.stringify([stop.ownerId, stop.runId]) : undefined;
-  const [stopTarget, setStopTarget] = useState<RunStopTarget>();
+  const [stopTarget, setStopTarget] = useState<RecoveryStopConfirmation>();
   const [stopFor, setStopFor] = useState(stopKey);
   if (stopFor !== stopKey) { setStopFor(stopKey); setStopTarget(undefined); }
   return <>
@@ -488,8 +488,8 @@ export function ConversationStatus({ model, openWork }: { model: AppModel; openW
       interruptedByShutdown={row?.summary.latest_run_stop_reason === "app_shutdown"} work={model.work.value} clock={model.now}
       recovery={recovery && binding ? { reason: recovery.agentFailureReason ? t(`recovery.agentFailure.${recovery.agentFailureReason}`) : recovery.message ?? "",
         actions: recoveryActions(model, binding, recovery, setStopTarget), open: openWork } : undefined} openWork={openWork} />
-    {binding && stopTarget && stop && stopFor === stopKey
-      ? <RunStopConfirmation model={model} target={stopTarget} close={() => setStopTarget(undefined)} confirm={() => void model.stopRecovery(binding, stop)} /> : null}
+    {stopTarget && stop && stopFor === stopKey
+      ? <RunStopConfirmation model={model} target={stopTarget} close={() => setStopTarget(undefined)} confirm={() => void model.stopRecovery(stopTarget.binding, stopTarget.stop)} /> : null}
   </>;
 }
 
@@ -507,6 +507,7 @@ function ConversationHeld({ model, openWork }: { model: AppModel; openWork: () =
     unconfirmedActions={record?.state === "unconfirmed" ? unconfirmedSendActions(model, record) : undefined} />;
 }
 
+type RecoveryStopConfirmation = RunStopTarget & { binding: ConversationBinding; stop: RecoveryRunTarget };
 type RunStopTarget = { runId: string; opener: HTMLElement | null; report?: FeedbackClaim; binding?: ConversationBinding };
 
 function RunStopConfirmation({ model, target, close, confirm }: { model: AppModel; target: RunStopTarget; close: () => void; confirm: (runId: string) => void }) {
@@ -525,13 +526,13 @@ function RunStopConfirmation({ model, target, close, confirm }: { model: AppMode
  * The recovery wait's actions in the status row (#631): Retry (a blocked one keeps its reason in the shared Tooltip),
  * Stop, which opens its confirmation from the control the person used, and Change model.
  */
-function recoveryActions(model: AppModel, binding: ConversationBinding, recovery: NonNullable<AppModel["recovery"]["value"]>, requestStop: (target: RunStopTarget) => void): RowActions {
+function recoveryActions(model: AppModel, binding: ConversationBinding, recovery: NonNullable<AppModel["recovery"]["value"]>, requestStop: (target: RecoveryStopConfirmation) => void): RowActions {
   const t = model.t.value;
   const { retry, stop, changeModel } = recovery;
   const list: RowAction[] = [
     "target" in retry ? { key: "retry", label: t("action.retry"), icon: "action.retry", variant: "retry", run: () => void model.retryRecovery(binding, retry.target) }
       : { key: "retry", label: t("action.retry"), icon: "action.retry", variant: "retry", run: () => {}, state: { kind: "unavailable" }, reason: t(retry.reason) },
-    ...(stop ? [{ key: "stop", label: t("action.stop"), icon: "action.stop" as const, variant: "stop" as const, run: (opener: HTMLElement | null) => requestStop({ runId: stop.runId, opener }) }] : []),
+    ...(stop ? [{ key: "stop", label: t("action.stop"), icon: "action.stop" as const, variant: "stop" as const, run: (opener: HTMLElement | null) => requestStop({ runId: stop.runId, opener, binding, stop }) }] : []),
     ...(changeModel ? [{ key: "changeModel", label: t("recovery.changeModel"), icon: "panel.threadSettings" as const, variant: "ghost" as const, run: () => model.changeRecoveryModel(changeModel) }] : []),
   ];
   return { list, menuLabel: t("nav.more"), focusAfterMenu: () => document.getElementById("composer") };
