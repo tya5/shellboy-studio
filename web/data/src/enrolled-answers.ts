@@ -143,8 +143,7 @@ export class EnrolledAnswers {
     // The copy follows the drafts; it writes only under the grant whose copy was read when its first page confirmed it.
     effect(() => {
       const scope = this.scope.value, drafts = this.drafts.value;
-      const values = new Map([...drafts].map(([id, text]) => [copyTarget(id), { text }]));
-      untracked(() => mirror.sync(scope && copyScope(scope), values));
+      untracked(() => this.syncCopy(scope, drafts));
     });
     // The store goes with a refusal of the person, from whichever enrolled read saw it, or with another enrolled Studio.
     // Only a definite refusal ends the endpoint's copies; leaving or losing the owner merely suspends the mirror.
@@ -156,6 +155,11 @@ export class EnrolledAnswers {
         else mirror.suspend();
       });
     });
+  }
+
+  private syncCopy(scope: Scope | undefined, drafts: ReadonlyMap<string, string>): void {
+    const values = new Map([...drafts].map(([id, text]) => [copyTarget(id), { text }]));
+    this.reloadCopy?.sync(scope && copyScope(scope), values);
   }
 
   /**
@@ -204,14 +208,15 @@ export class EnrolledAnswers {
           if (!header) return;
           const owner = data.ownerContext.endpoint, scope = this.scope.peek();
           batch(() => {
-            if (read.firstPage) this.reload?.copy.retireGrants(owner, header.grant);
             if (!scope || scope.data !== data || !sameScope(scope, header)) {
               // A restarted remote Core under the same grant only re-binds the scope; its sends and waits go on.
               const sameGrant = !!scope && scope.data === data && scope.grant === header.grant;
               if (scope && !sameGrant) this.retireScope();
               this.scope.value = { owner, data, grant: header.grant, instance: header.instance };
-              if (!sameGrant) this.restoreCopy({ owner, grant: header.grant });
             }
+            const accepted = { owner, grant: header.grant };
+            const restore = read.firstPage && this.reloadCopy && !this.reloadCopy.isActive(copyScope(accepted));
+            if (restore) this.restoreCopy(accepted);
             this.access.value = undefined;
             const listed = new Set(cut.items.map(key));
             const brought = new Set(cut.items.filter(row => read.brought.has(row.message_id)).map(key));
@@ -220,6 +225,8 @@ export class EnrolledAnswers {
             // if it is open. A partial page without it proves nothing: the question keeps waiting, its draft off screen.
             this.free(id => brought.has(id));
             if (read.firstPage && cut.coverage === "complete") this.forget(id => !listed.has(id) && !this.isSending(id));
+            // Reconfirming the old grant after a failed replacement need not change either signal.
+            if (restore) this.syncCopy(this.scope.peek(), this.drafts.peek());
           });
           if (read.firstPage) startJoin?.(header);
         }, undefined, {});
@@ -281,6 +288,12 @@ export class EnrolledAnswers {
             }
             const loaded = reply.state === "ready" ? decode(reply.result, next) : undefined;
             if (!loaded) return unavailable();
+            if (!next && this.reload && this.reloadCopy) {
+              const owner = data.ownerContext.endpoint, grant = loaded.header.grant;
+              // A first page proves the grant even if a later continuation fails to publish any rows.
+              if (!this.reloadCopy.isActive(copyScope({ owner, grant }))) this.reloadCopy.suspend();
+              this.reload.copy.retireGrants(owner, grant);
+            }
             return { ok: true, value: loaded };
           } finally { off(); }
         });
