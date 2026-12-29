@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { CopyMirror, SessionCopy } from "../src/session-copy";
+import { CopyMirror, enrolledCopyScope, SessionCopy } from "../src/session-copy";
 import { MemoryStorage } from "../../test-support/memory-storage";
 
 // Studio #650: the reload copy is best effort. Storage that refuses never refuses the person; a refused write removes the
@@ -56,4 +56,23 @@ it("a storage the page cannot reach reads nothing and writes nothing", () => {
   expect(mirror.activate("scope")).toEqual(new Map());
   expect(() => mirror.sync("scope", new Map([["a", { text: "typed" }]]))).not.toThrow();
   expect(() => copy.end()).not.toThrow();
+});
+
+
+it("retires only the enrolled copies for the named endpoint and retains its confirmed grant", () => {
+  const storage = new MemoryStorage(), copy = new SessionCopy(() => storage);
+  const endpoint = "https://remote.example";
+  const old = enrolledCopyScope(endpoint, "a"), older = enrolledCopyScope(endpoint, "b");
+  const active = enrolledCopyScope(endpoint, "c"), other = enrolledCopyScope(`${endpoint}/other`, "a");
+  for (const scope of [old, older, active, other, endpoint]) copy.write(scope, "q", { text: scope });
+  storage.setItem("unrelated", "keep");
+  copy.retireGrants(endpoint, "c");
+  expect(copy.read(old).size).toBe(0);
+  expect(copy.read(older).size).toBe(0);
+  expect(copy.read(active).get("q")).toEqual({ text: active });
+  copy.retireGrants(endpoint);
+  expect(copy.read(active).size).toBe(0);
+  expect(copy.read(other).get("q")).toEqual({ text: other });
+  expect(copy.read(endpoint).get("q")).toEqual({ text: endpoint });
+  expect(storage.getItem("unrelated")).toBe("keep");
 });
