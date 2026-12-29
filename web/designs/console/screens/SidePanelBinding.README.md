@@ -12,5 +12,6 @@ not owner observations, commands, or data. Do not use it to load data or to
 replace the sheet, tab controls, or the detail's content.
 
 A multi-column Conversation can keep this dock or rail in place while the
-current slot has no admitted Thread. Supply loading rows and make the shell
-inert; do not retain the previous Thread's actions, details or reads.
+current slot has no admitted Thread. Show loading rows only while opening;
+for a deleted or refused Thread, leave the body empty. Keep tabs usable and
+do not retain the previous Thread's actions, details or reads.

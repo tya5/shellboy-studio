@@ -1148,7 +1148,7 @@ export class AppModel {
       }
       this.pending.keepHandoff?.(route.view === "inbox" ? route.messageId : undefined);
       this.selection.value = next.state;
-      if (next.clearFocus && current.threadId !== route.threadId && route.view === "conversation") this.resetConversationPanel();
+      if (next.clearFocus && current.threadId !== route.threadId && route.view === "conversation") this.resetConversationPanel(Boolean(tabbed && tabbed.columns.length > 1));
       return true;
     });
   }
@@ -1177,7 +1177,7 @@ export class AppModel {
         const known = new Set([...this.deletedTabIds.peek(), ...matched]);
         this.deletedTabIds.value = known;
         if (!tabs.split && idsInArrangement.length === 1) this.leaveDeletedArrangement(selected, new Set([...known, ...deleted]));
-        else if (known.has(selected)) this.resetConversationPanel();
+        else if (known.has(selected)) this.resetConversationPanel(tabs.columns.length > 1);
         return;
       }
       if (active && deleted.has(active)) this.applyDeletionFallback(active, deleted);
@@ -1277,8 +1277,8 @@ export class AppModel {
     }
   }
 
-  private resetConversationPanel(): void {
-    this.panel.reset();
+  private resetConversationPanel(keepTab = false): void {
+    this.panel.reset(keepTab);
     this.panelOperations.value = new Map();
   }
 

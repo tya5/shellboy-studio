@@ -26,10 +26,10 @@ export function SidePanelBack({ t, tabLabel, onBack }: { t: Translate; tabLabel:
 }
 
 export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, panelCollapsed, phone, onSheetActiveLabel,
-  onSelect, onCloseDetail, forYouHeading, unavailable, renderList, renderDetail, layout, layoutTab, onLayoutTab, renderApp, appsAvailable }: {
+  onSelect, onCloseDetail, forYouHeading, loading, renderList, renderDetail, layout, layoutTab, onLayoutTab, renderApp, appsAvailable }: {
   root: RefObject<HTMLElement>; t: Translate; tabs: readonly PanelTabItem[]; selected: RightPanelTab;
   tab: ReadonlySignal<RightPanelTab>; detailInput: ReadonlySignal<RightPanelDetail | undefined>;
-  unavailable?: boolean; panelCollapsed: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void;
+  loading?: boolean; panelCollapsed: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void;
   forYouHeading?: RefObject<HTMLHeadingElement>;
   onSelect: (tab: RightPanelTab) => void; onCloseDetail: () => void;
   layout?: ConsoleLayout["rightSidebar"];
@@ -97,7 +97,7 @@ export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, pa
       return <InspectorLeaf visible={visible} drilledIn={drilledIn}
         list={exposed => <SectionPages tabLabel={item.label}>{renderList(item.id, exposed)}</SectionPages>} detail={drilledIn && detail ? renderDetail(item, detail, closeDetail) : null} />;
     }} />;
-  return <aside id="conversation-right-panel" ref={root} class={`details${panelCollapsed ? " details-collapsed" : ""}`} aria-label={t("panel.title")} data-panel-root="" inert={unavailable || undefined} aria-busy={unavailable || undefined} data-phone-panel={phone || undefined} data-panel-rail={panelCollapsed ? "" : undefined}>
+  return <aside id="conversation-right-panel" ref={root} class={`details${panelCollapsed ? " details-collapsed" : ""}`} aria-label={t("panel.title")} data-panel-root="" aria-busy={loading || undefined} data-phone-panel={phone || undefined} data-panel-rail={panelCollapsed ? "" : undefined}>
     {panelCollapsed && <PanelTabs label={t("panel.title")} items={tabs} selected={selected} rail onSelect={select} />}
     <HeadingLevel.Provider value={2}><div class="inspector-region" data-stock={stock || undefined} hidden={panelCollapsed}>{body}</div></HeadingLevel.Provider>
   </aside>;

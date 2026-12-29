@@ -1350,12 +1350,13 @@ function inspectorTabs(layout: ConsoleLayout["rightSidebar"], t: AppModel["t"]["
 }
 
 const emptyInspectorDetail = signal<undefined>(undefined);
-function LoadingInspector({ model, layout, collapsed }: { model: AppModel; layout: ConsoleLayout["rightSidebar"]; collapsed: boolean }) {
+function UnboundInspector({ model, layout, collapsed, opening }: { model: AppModel; layout: ConsoleLayout["rightSidebar"]; collapsed: boolean; opening: boolean }) {
   const t = model.t.value;
   return <SidePanelBinding root={useRef<HTMLElement>(null)} t={t} tabs={inspectorTabs(layout, t)} selected={model.panelTab.value}
-    tab={model.panelTab} detailInput={emptyInspectorDetail} layout={layout} panelCollapsed={collapsed} unavailable
-    onSelect={() => {}} onCloseDetail={() => {}} renderDetail={() => null}
-    renderList={() => <LoadingRows label={t("convo.loading")} rows={5} />} />;
+    tab={model.panelTab} detailInput={emptyInspectorDetail} layout={layout} panelCollapsed={collapsed} loading={opening}
+    onSelect={tab => model.setPanelTab(tab)} layoutTab={model.panelLayoutTab.value} onLayoutTab={id => model.setPanelLayoutTab(id)}
+    onCloseDetail={() => {}} renderDetail={() => null}
+    renderList={() => opening ? <LoadingRows label={t("convo.loading")} rows={5} /> : null} />;
 }
 
 function RightPanel({ model, binding, context, layout, layoutContext, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { binding: ConversationBinding; context: ThreadContext; layout: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; jumpQueued(id: string): boolean; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
@@ -2021,7 +2022,7 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
         context={<>{ownerLabel && <span class="caption muted" data-composer-owner="">{ownerLabel}</span>}{context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={context.state === "agent" ? undefined : t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}</>}
       />}
       panel={panelView.kind === "absent" ? null : binding ? <PanelFailure.Provider value={panelView.kind === "sheet-open" ? panelView.claimFailure : undefined}><RightPanel key={binding.threadId} model={model} binding={binding} context={binding.context} layout={inspectorLayout} layoutContext={layoutContext} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
-        jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} /></PanelFailure.Provider> : panelView.kind === "docked" && (model.arrangement.value?.columns.length ?? 0) > 1 ? <LoadingInspector model={model} layout={inspectorLayout} collapsed={panelCollapsed} /> : null}
+        jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} /></PanelFailure.Provider> : panelView.kind === "docked" && (model.arrangement.value?.columns.length ?? 0) > 1 ? <UnboundInspector model={model} layout={inspectorLayout} collapsed={panelCollapsed} opening={surface.kind === "pending"} /> : null}
       panelCollapsed={panelCollapsed} panelBounds={rightPanel} resizePanel={onPanelWidth} previewPanel={previewPanelWidth}
       panelView={panelView} sheetLabel={sheetLabel} focusSheetClose={!!(handle && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
       shellStop={shellStop} closeShellStop={closeShellStop} returnShellFocus={() => shellStopReturnFocus.current}
