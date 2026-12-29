@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { MAX_WATCHED_THREADS } from "../../data/src/store";
 import { signalArrival } from "../../test-support/signal-arrival";
+import { firstSidebarThread } from "../src/sidebar";
 import { fixtureModel } from "./fixture";
 
 const matchesThread = (thread_id: string) => (call: { args?: unknown }) => (call.args as { thread_id?: string } | undefined)?.thread_id === thread_id;
@@ -101,7 +102,7 @@ test("a first-detail refusal owns the tab until Retry admits that Thread", async
   } finally { model.dispose(); }
 });
 
-test("confirmed deletion remains a fact of its tab only until that tab is closed or replaced", async () => {
+test("confirmed deletion stays visible only while the deleted tab is open with others", async () => {
   const { model } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true });
   try {
     model.conversationTabAct({ kind: "place", id: "broken" });
@@ -110,12 +111,73 @@ test("confirmed deletion remains a fact of its tab only until that tab is closed
     expect(model.selectedTabDeleted.value).toBe(false);
     model.conversationTabAct({ kind: "close", id: "lead" });
     expect(model.tabDeleted("lead")).toBe(false);
-    model.onThreadSetDeleted(["broken"]);
+    expect(model.selectedId.value).toBe("broken");
+  } finally { model.dispose(); }
+});
+
+test.each(["delete then close", "close then delete"])("uses today's fallback when the last tab is deleted: %s", async order => {
+  const writes: [string, string][] = [];
+  const { model, data } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true,
+    onNavigate: (hash, _route, mode) => writes.push([hash, mode]) });
+  try {
+    const sidebar = signalArrival(() => firstSidebarThread(data) ?? undefined);
+    try { await sidebar.promise; } finally { sidebar.dispose(); }
+    model.conversationTabAct({ kind: "place", id: "broken" });
+    const close = () => model.conversationTabAct({ kind: "close", id: "lead" });
+    const remove = () => model.onThreadSetDeleted(["broken"]);
+    if (order === "delete then close") {
+      remove();
+      expect(model.selectedTabDeleted.value).toBe(true);
+      expect(model.handle.value).toBeUndefined();
+      expect(writes).toEqual([["#/conversation/broken", "push"]]);
+      close();
+    } else {
+      close();
+      expect(model.conversationTabs.value?.ids).toEqual(["broken"]);
+      remove();
+    }
+    expect(model.conversationTabs.value).toBeUndefined();
+    expect(model.tabDeleted("broken")).toBe(false);
+    expect(model.selectedId.value).toBe("lead");
+    expect(writes).toEqual([["#/conversation/broken", "push"], ["#/conversation/lead", "push"]]);
+  } finally { model.dispose(); }
+});
+
+test("the last deleted tab returns to the empty Conversation when no Thread remains", async () => {
+  const writes: [string, string][] = [];
+  const { model, data } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true,
+    configure(db) { db.threads = { lead: db.threads.lead!, broken: db.threads.broken! }; },
+    onNavigate: (hash, _route, mode) => writes.push([hash, mode]) });
+  try {
+    const sidebar = signalArrival(() => firstSidebarThread(data) ?? undefined);
+    try { await sidebar.promise; } finally { sidebar.dispose(); }
+    model.conversationTabAct({ kind: "place", id: "broken" });
+    const noOtherThread = signalArrival(() => firstSidebarThread(data, new Set(["lead", "broken"])) === null ? true : undefined);
+    try { await noOtherThread.promise; } finally { noOtherThread.dispose(); }
+    model.onThreadSetDeleted(["lead", "broken"]);
+    model.conversationTabAct({ kind: "close", id: "lead" });
+    expect(model.route.value).toEqual({ view: "conversation" });
+    expect(model.conversationTabs.value).toBeUndefined();
+    expect(model.handle.value).toBeUndefined();
+    expect(model.selectedId.value).toBeUndefined();
+    expect(model.firstThreadPending.value).toBe(false);
+    expect(writes).toEqual([["#/conversation/broken", "push"], ["#/conversation", "push"]]);
+  } finally { model.dispose(); }
+});
+
+test('confirmed deletion retires a paused selected watch without leaving Settings', async () => {
+  const { model } = await fixtureModel({ route: 'conversation', threadId: 'lead', ownerResponds: () => true });
+  try {
+    model.conversationTabAct({ kind: 'place', id: 'broken' });
+    const admitted = signalArrival(() => model.admittedConversation.value?.threadId === 'broken' ? true : undefined);
+    try { await admitted.promise; } finally { admitted.dispose(); }
+    const settings = { view: 'settings', section: 'connections' } as const;
+    model.navigateToSettingFocus(settings, 'connections.mock.max_tokens');
+    model.onThreadSetDeleted(['broken']);
+    expect(model.route.value).toEqual(settings);
+    expect(model.handle.value).toBeUndefined();
+    model.applyRoute({ view: 'conversation', threadId: 'broken' });
     expect(model.selectedTabDeleted.value).toBe(true);
     expect(model.handle.value).toBeUndefined();
-    model.applyRoute({ view: "conversation", threadId: "done" });
-    expect(model.tabDeleted("broken")).toBe(false);
-    expect(model.selectedTabDeleted.value).toBe(false);
-    expect(model.selectedId.value).toBe("done");
   } finally { model.dispose(); }
 });

@@ -1,7 +1,7 @@
 import type { OpError, Outcome, ThreadHandle, ThreadSummary } from "../../data/src";
 import { formatRoute, START_ROUTE, type Route } from "./route";
 
-export type Selection<H extends Pick<ThreadHandle, "threadId"> = ThreadHandle> = { route: Route; last?: string; active?: { handle: H; paused: boolean }; error?: OpError };
+export type Selection<H extends Pick<ThreadHandle, "threadId"> = ThreadHandle> = { route: Route; last?: string; deletedFallback?: ReadonlySet<string>; active?: { handle: H; paused: boolean }; error?: OpError };
 export const initialSelection = (): Selection => ({ route: START_ROUTE });
 export const selectedThread = (s: Selection<Pick<ThreadHandle, "threadId">>, newest?: string) => (s.route.view === "enrolled" ? undefined : s.route.threadId) ?? s.last ?? newest;
 
@@ -16,7 +16,7 @@ export function settleOpen<H extends Pick<ThreadHandle, "threadId">>(s: Selectio
 }
 
 export function applySelectionRoute<H extends Pick<ThreadHandle, "threadId">>(s: Selection<H>, route: Route) {
-  return { state: { ...s, route, error: undefined }, clearFocus: formatRoute(s.route) !== formatRoute(route) };
+  return { state: { ...s, route, error: undefined, deletedFallback: route.threadId ? undefined : s.deletedFallback }, clearFocus: formatRoute(s.route) !== formatRoute(route) };
 }
 
 export function syncSelection<H extends Pick<ThreadHandle, "threadId">>(s: Selection<H>, id?: string) {
@@ -34,7 +34,8 @@ export function deleteSelection<H extends Pick<ThreadHandle, "threadId">>(s: Sel
   if (!selected || !deleted.has(selected)) return undefined;
   const route: Route | undefined = s.route.view === "conversation" || (s.route.view === "branches" && s.route.threadId === selected)
     ? fallback ? { view: "conversation", threadId: fallback } : { view: "conversation" } : undefined;
-  return { state: { ...s, last: fallback }, route };
+  // An unqualified address must not immediately select the deleted row from the last accepted list cut.
+  return { state: { ...s, last: fallback, deletedFallback: fallback ? undefined : deleted }, route };
 }
 
 type ReadCursor = { thread?: string; node?: string | null };
