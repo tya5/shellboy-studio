@@ -16,7 +16,7 @@ import { CONNECTION_STATUS_ID } from '../screens/AppConnection';
 
 const definition = { enabled: true, cwd: '/fixture', description: null, latest: null };
 const capabilities = ['history.window', 'thread.settings', 'config.edit', 'attachment.list.page'];
-const bridgeFacts = { desktop: true, core_management: true };
+const bridgeFacts = { local_attachments: true, desktop: true, core_management: true };
 const attachment = { attachment_id: 'managed', source_node_id: 'source', thread_id: 'lead', path: '/fixture/photo.png', kind: 'image', delivery_status: 'applied', selected: true, managed: true };
 
 const usageOf = (input: number) => ({ ok: true as const, result: { thread_id: 'lead', coverage: { scope_complete: true }, model_attempts: { completed: { count: input / 1000,
@@ -33,7 +33,7 @@ async function mountPanel({ tabs, failCommands = { value: false }, shellState = 
     constructor(private readonly callback: ResizeObserverCallback) { super(callback); }
     override observe(node: Element) { if (node.matches('[data-panel-root]')) this.callback([], this); }
   });
-  const f = await fixtureModel({ route: 'conversation', threadId: 'lead', capabilities, desktop: true,
+  const f = await fixtureModel({ route: 'conversation', threadId: 'lead', capabilities, desktop: true, localAttachments: true,
     configure(db) {
       db.history.lead = [];
       // A running Run with a running shell, so the shell's menu and "Stop everything" are holders too.

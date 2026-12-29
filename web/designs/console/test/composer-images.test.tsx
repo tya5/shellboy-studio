@@ -72,7 +72,7 @@ function transfers({ t, db }: Fixture, options?: { failure: "refused" | "lost" }
 }
 
 it.each(["refused", "lost"] as const)("keeps the page draft scoped during a held Commit that is %s", async failure => {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true });
   const { model, data, t } = f;
   const core = transfers(f, { failure });
   const host = document.createElement("div");
@@ -126,7 +126,7 @@ it.each(["refused", "lost"] as const)("keeps the page draft scoped during a held
 });
 
 it("sends an image with no text through one draft submission (#525)", async () => {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true });
   const { model, data, t } = f;
   transfers(f);
   const host = document.body.appendChild(document.createElement("div"));
@@ -147,7 +147,7 @@ it("sends an image with no text through one draft submission (#525)", async () =
 });
 
 it("#642 retires an actual files-only send only when its attachment is in accepted History", async () => {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, configure(db) {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true, configure(db) {
     db.threads.lead = summary("lead");
     db.history.lead = [];
   } });
@@ -191,7 +191,7 @@ it.each([
   ["invalid_argument", "Managed attachment is not known to this Core"],
   ["target_unavailable", "Managed attachment was removed"],
 ] as const)("shows Core's %s refusal of a managed attachment ID in place (#533)", async (code, reason) => {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true });
   const { model, data, t } = f;
   transfers(f);
   const host = document.body.appendChild(document.createElement("div"));
@@ -213,7 +213,7 @@ it.each([
 });
 
 it("settles a lost submit from its receipt and leaves the opaque saved row unscanned", async () => {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, capabilities: ["history.window", "attachment.list.page"], configure(db) { db.history.lead = []; } });
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true, capabilities: ["history.window", "attachment.list.page"], configure(db) { db.history.lead = []; } });
   const { model, data, t, db } = f;
   transfers(f);
   const host = document.createElement("div");
@@ -291,7 +291,7 @@ function anyInstanceUploads({ db }: Fixture) {
     return { ok: true, result: { type: "committed", attachment: { id: `managed-${action.upload_id}`, ...(files.has(action.upload_id!) ? { kind: "file" } : {}) } } };
   };
 }
-const ownerHello = (instance: string, data_dir: string) => ({ t: "hello" as const, enrolled_owner: null, bridge_version: "0.0.1", desktop: true, data_dir,
+const ownerHello = (instance: string, data_dir: string) => ({ t: "hello" as const, enrolled_owner: null, bridge_version: "0.0.1", local_attachments: true, data_dir,
   owner: { state: "connected" as const, info: { protocol_version: 5, instance_id: instance, operation_epoch: `${instance}.0`, capabilities: ["history.window"] } } });
 const textFile = () => new File(["plain notes"], "notes.txt", { type: "text/plain" });
 
@@ -301,7 +301,7 @@ it.each([
   ["a new Core instance of the same directory", "i2", "/temp/owner-a", true],
   ["another data directory", "i2", "/temp/owner-b", false],
 ] as const)("keeps the typed text, a staged image and a chosen file over %s", async (_, instance, directory, kept) => {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true });
   const { model, data, t, db } = f;
   anyInstanceUploads(f);
   respondAsOwner(t, db, () => true);
@@ -344,7 +344,7 @@ it.each([
 
 // A submit in flight over a restart: draft-send-restart.test.tsx.
 it("keeps the draft in the composer when its upload is in flight over a Core restart", async () => {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, configure(db) { db.history.lead = []; } });
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true, configure(db) { db.history.lead = []; } });
   const { model, data, t, db } = f;
   anyInstanceUploads(f);
   respondAsOwner(t, db, () => true);
@@ -369,8 +369,8 @@ it("keeps the draft in the composer when its upload is in flight over a Core res
 });
 
 // One store for composer text on every screen (#618): a text-only draft is its Thread's, also over a remount.
-it.each([{ desktop: true, allowImages: false }, { desktop: false, allowImages: true }])("keeps a text-only draft in its Thread's store (%o)", async ({ desktop, allowImages }) => {
-  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop });
+it.each([{ localAttachments: true, allowImages: false }, { localAttachments: false, allowImages: true }])("keeps a text-only draft in its Thread's store (%o)", async ({ localAttachments, allowImages }) => {
+  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments });
   const host = document.createElement("div");
   document.body.append(host);
   const mount = () => render(<ConversationComposer model={model} allowImages={allowImages} />, host);
@@ -431,7 +431,7 @@ function reserveDeviceFile(t: Fixture["t"], file: File, binary: string, kind: "i
 }
 
 it("transfers all four device image formats and a named file through one draft", async () => {
-  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
+  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true });
   const host = document.body.appendChild(document.createElement("div"));
   const files = [png("pasted-image"), new File(["jpeg"], "b.jpg", { type: "image/jpeg" }), new File(["gif"], "c.gif", { type: "image/gif" }),
     new File(["webp!"], "d.webp", { type: "image/webp" }), new File(["notes"], "notes.txt", { type: "text/plain" })];
@@ -476,7 +476,7 @@ it("transfers all four device image formats and a named file through one draft",
 });
 
 it.each(["attachment refusal and replay", "off-Thread acceptance", "message refusal", "not-applied receipt", "message replay"] as const)("stages a visible Picker choice and handles %s", async (scenario) => {
-  const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, pathBrowse: "available", operationEpoch: "test.0", ownerResponds: () => true, configure(db) { db.details.child = details("child"); } });
+  const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, localAttachments: true, pathBrowse: "available", operationEpoch: "test.0", ownerResponds: () => true, configure(db) { db.details.child = details("child"); } });
   const host = document.createElement("div"); document.body.append(host);
   const path = "/fixture/readme.md";
   const label = model.t.value;
@@ -726,7 +726,7 @@ it("settles a held mixed device and Core-machine draft after switching Threads",
   const leadMessage = "Original Thread history";
   const childMessage = "Child Thread history";
   let leadNode!: string;
-  const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, pathBrowse: "available", operationEpoch: "test.0", ownerResponds: () => true, configure(db) {
+  const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, localAttachments: true, pathBrowse: "available", operationEpoch: "test.0", ownerResponds: () => true, configure(db) {
     const first = db.history.lead?.[0];
     if (!first) throw new Error("Missing lead History fixture");
     if (typeof first.node_id !== "string") throw new Error("Missing lead History node ID");

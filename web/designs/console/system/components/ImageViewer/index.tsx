@@ -61,7 +61,7 @@ export function ImageViewerOpener({ label, fill, onOpen, children }: { label: st
 
 export type ImageViewerLabels = {
   title: (n: number, total: number) => string; image: string; previous: string; next: string;
-  zoomIn: string; zoomOut: string; fit: (zoom: number) => string; markArea: string; noteWhole: string; noteLabel: string; addNote: string; cancelNote: string;
+  zoomIn: string; zoomOut: string; fit: (zoom: number) => string; markArea: string; noteWhole: string; noLocalFile: string; noteLabel: string; addNote: string; cancelNote: string;
   /** The pending words while the note is added (Studio issue 624). */ pending: string;
 };
 
@@ -91,6 +91,7 @@ export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocus
   const markButton = useRef<HTMLButtonElement>(null);
   const drag = useRef<Drag>();
   const markable = !!image?.path && !!addNote;
+  const noteReason = image && !image.path ? labels.noLocalFile : undefined;
   const showNote = !!box && !drawing && hasArea(box);
   const reset = () => { setZoom(1); setMarking(false); setBox(undefined); setDrawing(false); setNote(""); drag.current = undefined; };
   useLayoutEffect(() => { if (!open) reset(); }, [open]);
@@ -182,10 +183,10 @@ export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocus
           <IconButton glyph="viewer.zoomIn" label={labels.zoomIn} state={zoom >= ZOOM_MAX || marking ? UNAVAILABLE : undefined} onClick={() => setZoom(Math.min(ZOOM_MAX, zoom + ZOOM_STEP))} />
         </div>
         <div class="image-viewer-group">
-          <Button variant="plain" buttonRef={markButton} aria-pressed={marking} state={!markable ? UNAVAILABLE : undefined} onClick={() => {
+          <Button variant="plain" buttonRef={markButton} aria-pressed={marking} tooltipSlot reason={noteReason} state={!markable && !noteReason ? UNAVAILABLE : undefined} onClick={() => {
             setMarking(!marking); setBox(undefined); setNote(""); setZoom(1);
           }}>{labels.markArea}</Button>
-          <Button variant="ghost" state={!markable ? UNAVAILABLE : undefined} onClick={() => { setMarking(false); setZoom(1); setNote(""); setBox(WHOLE_IMAGE); }}>{labels.noteWhole}</Button>
+          <Button variant="ghost" tooltipSlot reason={noteReason} state={!markable && !noteReason ? UNAVAILABLE : undefined} onClick={() => { setMarking(false); setZoom(1); setNote(""); setBox(WHOLE_IMAGE); }}>{labels.noteWhole}</Button>
         </div>
       </div>
     </div> : null}

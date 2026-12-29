@@ -20,8 +20,7 @@ export function ConversationComposer({ model, start, context, allowStop = false,
   model: AppModel; allowImages?: boolean; start?: ComponentChildren; context?: ComponentChildren;
   allowStop?: boolean; configurationRecovery?: ComponentChildren;
 }) {
-  // Only adding files depends on the desktop launcher; the text and any attachments are the Thread's draft (#618).
-  const enabled = allowImages && model.data.desktop.value;
+  const enabled = allowImages && model.data.localAttachments.value;
   const target = model.composerTarget();
   const local = ownerInfo(model.data)?.operation_epoch && model.data.coreManagement.value ? pathBrowseOwner(model.data) : undefined;
   const interrupt = model.controls.value?.interruptTurn;

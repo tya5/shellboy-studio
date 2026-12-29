@@ -378,6 +378,7 @@ export class ShellboyData {
   private get readQualificationEpoch() { return this.session.peek().readEpoch; }
   readonly connectionGeneration = computed(() => this.session.value.connectionGeneration);
   readonly desktop = computed(() => this.session.value.desktop);
+  readonly localAttachments = computed(() => this.session.value.localAttachments);
   readonly desktopDiagnostic = computed(() => this.session.value.desktopDiagnostic);
   readonly rescue = computed(() => this.session.value.rescue);
   readonly releaseNotice = computed(() => this.session.value.releaseNotice);
