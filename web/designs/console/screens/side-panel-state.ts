@@ -6,7 +6,7 @@ export type SidePanelIntent = { type: "select"; tab: RightPanelTab } | { type: "
 
 export function transitionSidePanel(intent: SidePanelIntent, tab: RightPanelTab, detail: Detail | undefined, phone: boolean) {
   if (intent.type === "select") return { kind: "select", tab: intent.tab } as const;
-  const rowId = phone && detail?.activityRowOnPhone ? detail.id : undefined;
+  const rowId = detail?.kind === "human-question" || phone && detail?.activityRowOnPhone ? detail.id : undefined;
   return { kind: "close", focus: { tab, rowId } satisfies PanelFocusTarget } as const;
 }
 

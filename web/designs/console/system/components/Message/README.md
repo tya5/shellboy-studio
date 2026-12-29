@@ -44,3 +44,5 @@ A retained own send puts its failure Notice in the `notice` slot, at the message
 
 Plain-send Notices stay at the attempt’s dispatch-time History or Pending slot. Retrying a proved refusal replaces the operation without changing that visual slot. The Pending region may contain more than one local attempt; attachment draft feedback remains in the composer region.
 A plain send restored from the reload copy always starts at the History tail, keyed by its operation ID; the copy does not preserve its previous slot.
+
+Message actions stand below the body because a person uses them after reading a long message to its end.

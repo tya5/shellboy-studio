@@ -1,8 +1,9 @@
 import { batch, computed, signal } from "@preact/signals-core";
+import type { PendingItem } from "./pending";
 import type { ReplySide } from "../../data/src";
 
 export type RightPanelTab = "work" | "decisions" | "outputs" | "thread";
-export type RightPanelTarget = Readonly<{ kind: "step" | "message" | "reply" | "attachment" | "artifact" | "schedule" | "service" | "context-command"; id: string; replySide?: ReplySide }>;
+export type RightPanelTarget = Readonly<{ kind: "step" | "message" | "reply" | "attachment" | "artifact" | "schedule" | "service" | "context-command"; id: string; replySide?: ReplySide }> | Readonly<{ kind: "human-question"; id: string; question: PendingItem }>;
 export type RightPanelDetail = RightPanelTarget & Readonly<{ opener?: () => boolean; activityRowOnPhone?: boolean }>;
 export type PanelPreference = Readonly<{ visible: () => boolean; collapsed: () => boolean; write: (collapsed: boolean) => void }>;
 
@@ -17,7 +18,7 @@ export function transitionPanel(state: PanelState, event: Event): PanelState {
   if (event.type !== "open") return { tab: state.tab, openers: state.openers, ...(state.layoutTab ? { layoutTab: state.layoutTab } : {}) };
   if (!event.allowed) return state;
   const { target } = event;
-  const tab = target.kind === "reply" ? "decisions" : target.kind === "step" || target.kind === "message" ? "work" : target.kind === "artifact" || target.kind === "attachment" ? "outputs" : "thread";
+  const tab = target.kind === "reply" || target.kind === "human-question" ? "decisions" : target.kind === "step" || target.kind === "message" ? "work" : target.kind === "artifact" || target.kind === "attachment" ? "outputs" : "thread";
   return { tab, openers: { ...state.openers, [tab]: target }, detail: target, phone: event.phone };
 }
 

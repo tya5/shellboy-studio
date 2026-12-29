@@ -136,7 +136,8 @@ list; Studio never derives that state. The sender is shown from the saved
 identity. Answer a duty with `message.reply` and its exact message ID. A count
 marked with `+` is a lower bound. A recovery wait does not clear a duty.
 For a question addressed to the person, **Decisions > For you** opens its exact
-request in **Inbox**. A sent request to `human` also offers **Open in Inbox**
+request in the right panel without leaving the conversation. It uses the same
+draft and answer state as Inbox. A sent request to `human` also offers **Open in Inbox**
 in its details. If the request cannot be read there, Studio reports that it is
 unavailable; do not substitute another request.
 

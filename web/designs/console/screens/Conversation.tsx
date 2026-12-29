@@ -1,3 +1,7 @@
+import { questionActable, type PendingItem } from "../../../data/src/human-inbox";
+import { answerErrorPointer } from "../../../data/src/typed-answer";
+import { openFailureKey } from "../../../ui-core/src/reply-failure";
+import { CONNECTION_STATUS_ID } from "./AppConnection";
 import { ConversationTabStrip } from "./ConversationTabStrip";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
@@ -45,7 +49,7 @@ import type { ContinuationSpec, ListRowSpec, MetricRowSpec, PropertyRowSpec, Pro
 import { panelPageState, panelReadStatus, sectionRetry, subjectState, usageSectionRead } from "./panel-read";
 import { DefinitionListOverlay, SchedulePanel, useDefinitionList } from "./SchedulePanel";
 import { OwnerDiagnostic, ReadDiagnostic } from "./OwnerDiagnostic";
-import { ACTION_PENDING, blocked, ConnectionStatus, control, LOST_CONNECTION, menuEntryBlock, running } from "../system/connection-status";
+import { ACTION_PENDING, HELD, READY, blocked, ConnectionStatus, control, LOST_CONNECTION, menuEntryBlock, running } from "../system/connection-status";
 import { ReplyAnnouncement } from "./ReplyAnnouncement";
 import { External, FIRST_SETUP_GUIDE } from "./SetupParts";
 import { ArtifactDetail, artifactListSection, useArtifactListRows, useArtifactReveal } from "./ArtifactPanel";
@@ -1148,6 +1152,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
     .filter((id): id is string => typeof id === "string") : [], false);
   const back = <SidePanelBack t={t} tabLabel={tabLabel} onBack={onBack} />;
   if (!detail) return null;
+  if (detail.kind === "human-question") return <PanelHumanQuestion model={model} question={detail.question} back={back} />;
   if (detail.kind === "context-command") {
     const state = model.contextCommands.state.value;
     const disconnected = model.connection.value !== "connected";
@@ -1255,6 +1260,49 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   </div>;
 }
 
+function PanelHumanQuestion({ model, question, back }: { model: AppModel; question: PendingItem; back: ComponentChildren }) {
+  const { id, threadId } = question;
+  const pending = model.pending;
+  const t = model.t.value;
+  const failureId = useId();
+  const exact = pending.exact?.value;
+  const current = exact?.id === id ? exact : undefined;
+  const item = current && "item" in current ? current.item : undefined;
+  const asking = useThreadRows(model.data, [threadId]).get(threadId)?.summary;
+  const selected = model.selectedId.value;
+  const outside = threadId !== selected && !!asking && asking.parent_thread_id !== selected;
+  const unavailable = current && "status" in current && current.status === "unavailable" ? current : undefined;
+  const closed = outside || !!unavailable;
+  const closure = unavailable?.disposition === "replied" ? "convo.relation.replied"
+    : unavailable?.disposition === "cancelled" ? "convo.relation.cancelled" : "refusal.questionClosed";
+  const connected = model.connection.value === "connected";
+  const action = pending.actions?.value.get(id);
+  const running = !!action?.sending || !!action?.waiting && (!!pending.loading?.value || !!current?.reading);
+  const readError = current?.error ?? pending.error?.value;
+  const state = running ? { kind: "running" as const, words: t(ACTION_PENDING) }
+    : !connected ? { kind: "unavailable" as const, by: CONNECTION_STATUS_ID }
+    : readError ? { kind: "unavailable" as const, by: failureId }
+    : !item || action?.waiting || !questionActable(pending.canAct.value, exact, id) ? HELD : READY;
+  const failed = action?.waiting ? undefined : action?.failure;
+  const field = failed && answerErrorPointer(failed.error);
+  const error = failed && (field ? refusalWords(t, "message.reply", failed.error) : t(openFailureKey("answer", failed.error)));
+  const schema = (item ?? question).answerSchema;
+  return <div class="panel-detail" data-panel-detail="" role="region" aria-label={t("panel.requestDetail")}>
+    <div class="panel-detail-head">{back}</div>
+    <QuestionCard id={`panel-human-${id}`} question={(item ?? question).question}
+      heading={<RequestParties t={t} from={{ kind: "thread", id: threadId, title: asking?.title }} to={{ kind: "name", name: "human" }} />}
+      waitingWord={closed ? undefined : t("status.awaiting")} readOnlyNote={closed ? t(closure) : undefined}
+      typed={schema ? { schema, t, field } : undefined} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")}
+      draft={pending.editDraft ? { value: pending.drafts?.value.get(id), edit: next => pending.editDraft!(id, next), refused: t("inbox.draftCapacity") } : undefined}
+      state={state} error={error} reasonSlot emptyReason={t("inbox.answerEmpty")} aria-busy={current?.reading}
+      onAnswer={input => { if (!closed && state === READY) void pending.answer(id, input); }} />
+    {!closed && readError ? <Notice tone="bad" actions={<Button variant="retry" state={!connected ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : undefined}
+      onClick={() => { if (current?.error) pending.retryHandoff?.(); else pending.retry?.(); }}>{t("action.retry")}</Button>}>
+      <span id={failureId}>{t("inbox.questionsFailed")}</span>
+    </Notice> : null}
+  </div>;
+}
+
 function RightPanel({ model, context, layout, layoutContext, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { context: ThreadContext; layout: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; jumpQueued(id: string): boolean; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
   const t = model.t.value;
   const selected = model.panelTab.value;
@@ -1278,6 +1326,7 @@ function RightPanel({ model, context, layout, layoutContext, panelCollapsed = fa
   const splitInspector = composed && !containsStandardTabs(layout);
   const select = (tab: RightPanelTab) => { clearDestination(); model.setPanelTab(tab); };
   const root = useRef<HTMLElement>(null);
+  const forYouHeading = useRef<HTMLHeadingElement>(null);
   const [panelVisible, setPanelVisible] = useState(false);
   useEffect(() => {
     const panel = root.current;
@@ -1296,10 +1345,10 @@ function RightPanel({ model, context, layout, layoutContext, panelCollapsed = fa
     panelCollapsed={panelCollapsed} phone={phone} onSheetActiveLabel={onSheetActiveLabel}
     layout={layout} layoutTab={model.panelLayoutTab.value} onLayoutTab={id => { clearDestination(); model.setPanelLayoutTab(id); }}
     appsAvailable={!!layoutContext} renderApp={spec => layoutContext && layoutApp(layoutContext, spec)}
-    onSelect={select} onCloseDetail={() => model.closePanelDetail()}
+    onSelect={select} onCloseDetail={() => model.closePanelDetail()} forYouHeading={forYouHeading}
     renderList={(id, visible) => Object.hasOwn(conversationInspectorLayout, id) ?
       <PublishedInspectorParts context={context} sections={conversationInspectorLayout[id as keyof typeof conversationInspectorLayout]}
-        runtime={{ model, shown: panelExposed, visible: shown && visible, disclosure, destination, onChangeOwner, jumpQueued, artifactPlatform, actions: context, publication, panelHandle }} /> : null}
+        runtime={{ model, shown: panelExposed, visible: shown && visible, disclosure, destination, onChangeOwner, jumpQueued, artifactPlatform, actions: context, publication, panelHandle, forYouHeading }} /> : null}
     renderDetail={(tab, detail, close) => <PanelDetail key={`${detail.kind}:${detail.id}`} visible={shown} model={model} tabLabel={tab.label} onBack={close} artifactPlatform={artifactPlatform} />} />;
 }
 
@@ -1312,6 +1361,7 @@ type InspectorRuntimeValue = {
   requestRunStop?(target: RunStopTarget): void;
   definitions?: readonly InspectorSection[];
   settings?: readonly InspectorSection[];
+  forYouHeading?: Ref<HTMLHeadingElement>;
   removal?: AttachmentListControls;
   attachmentHeading?: Ref<HTMLHeadingElement>;
   jumpQueued(id: string): boolean; artifactPlatform: ReturnType<typeof useArtifactReveal>;
@@ -1538,13 +1588,14 @@ function useInspectorForYou(context: ThreadContext) {
   const decisions = runtime.publication?.decisions;
   if (!decisions) return null;
   const card = decisions.cards.forYou;
+  const live = runtime.actions === context;
   const rows = card.rows.map((question): ListRowSpec => ({
     family: "list", id: question.id, title: question.question, mark: { kind: "thread-status", state: "awaiting" },
     line2: question.threadId === context.threadId ? undefined : { left: { kind: "party", name: decisions.direct.get(question.threadId)?.title ?? question.threadId, relation: "sender" } },
-    target: { kind: "link", href: formatRoute({ view: "inbox", messageId: question.id }), navigate: () => model.openInboxQuestion(question.id) },
+    target: live ? { kind: "open", open: opener => model.openInPanel({ kind: "human-question", id: question.id, question }, panelFocusReturn(opener), true) } : { kind: "none" },
   }));
   return { t, subject: "for-you",
-    spec: { title: t("panel.forYou"), rows, state: card.state, count: card.count } } as const;
+    spec: { title: t("panel.forYou"), rows, state: card.state, count: card.count, headingRef: runtime.forYouHeading } } as const;
 }
 
 function useInspectorThreadRequests(context: ThreadContext) {

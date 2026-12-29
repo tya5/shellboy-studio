@@ -158,7 +158,7 @@ The sidebar also gains screen-reader tree navigation, focused conversation rows 
 | **Thread** | **Usage** shows token and model-request metrics. **Settings** is specific to this Thread. **Automation** contains saved schedules, services, and context commands. |
 
 A count marked with `+` is a lower bound. The Decisions badge counts only questions for you; the Work badge counts only running work. **Show all** opens a complete list; **Show list** opens a list whose total is not yet known. In that list, **Show more** continues reading and **Back** returns to the tab. In request details, select a Thread title to open its conversation. Named parties are plain text; a title that cannot be read is shown as unavailable. Use Back to return to the list.
-Select a question in **Decisions > For you** to open it in **Inbox**. For a sent request to you, use **Open in Inbox** in its details. Studio opens the exact request even when it is not in the current Inbox page, or reports it unavailable if it cannot read it.
+Select a question in **Decisions > For you** to answer it in the right panel without leaving the conversation. Choose **Back** to return to the list; on a phone the detail fills the screen. The draft is shared with Inbox. For a sent request to you, use **Open in Inbox** in its details. Studio opens the exact request even when it is not in the current Inbox page, or reports it unavailable if it cannot read it.
 
 For a local file in **Outputs > Artifacts**, use **Show in Finder**, **Show in Explorer**, or **Show in File Manager** on the row or in its details. It reveals the folder without opening or running the file. This requires an authenticated, direct connection on the same computer as Studio and Core. On a phone or remote session, open the artifact details to see its location and use **Copy path**. Missing files or paths that resolve somewhere else cannot be revealed.
 
@@ -499,7 +499,7 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 `+` 付きの件数は下限です。続きを表示する操作は、その名前が付いた一覧に適用されます。依頼を開くと詳細に **送信元 → 宛先** が表示されます。スレッド名のリンクから会話を開けます。名前で指定された送信元や宛先にはリンクがありません。
 
-**判断 > あなたへの依頼** の質問を選ぶと **受信箱** が開きます。あなた宛てに出した依頼の詳細では **受信箱で開く** を使えます。現在の一覧にない場合も該当する依頼を開き、読み取れない場合はその旨を表示します。
+**判断 > あなたへの依頼** の質問を選ぶと、会話を離れずに右パネルで回答できます。**戻る** で一覧に戻ります。スマートフォンでは詳細が全画面に開きます。下書きは受信箱と共通です。あなた宛てに出した依頼の詳細では **受信箱で開く** を使えます。現在の一覧にない場合も該当する依頼を開き、読み取れない場合はその旨を表示します。
 
 **スレッド > 出力と添付 > 成果物** のローカルファイルは、行または詳細の **Finderで表示**、**エクスプローラーで表示**、または **ファイルマネージャーで表示** で親フォルダーを表示できます。ファイル自体は開かず、実行もしません。Studio と Core が動作する同じコンピューターから、認証済みの直接接続が必要です。スマホやリモート接続では、詳細の場所を確認し、**パスをコピー** を使ってください。存在しないファイルや、解決先が異なるパスは表示できません。
 
