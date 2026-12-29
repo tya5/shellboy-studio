@@ -7,7 +7,8 @@ The surface mounts the status row under the same admission as the held row and
 Composer; a switch to another open Thread keeps the same row in place.
 The status and held rows ([ConversationRow](../system/components/ConversationRow/README.md)) are the only rows
 between History and the composer, in that order. Without admission, the
-surface renders the no-selection action or the open failure with its in-place Retry.
+surface renders the no-selection action or the open failure. With Conversation tabs, that failure has an in-place
+Retry; without tabs, keep the existing failure and address.
 A confirmed deleted tab shows a deleted message, not Retry or an inspector.
 
 Use `ConversationHistoryView` for the loading, unsupported, or bound window
