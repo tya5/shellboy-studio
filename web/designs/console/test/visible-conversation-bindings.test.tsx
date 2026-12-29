@@ -206,10 +206,10 @@ it("publishes a step, branch and received Ask with its sender in the noncurrent 
     await visible(rendered, () => {
       db.history.broken!.push({ node_id: "new-ask", kind: "user", excerpt: "Please review this independently", provenance: {
         sender: { kind: "model", thread_id: "named-peer" }, message: { expect_reply: true },
-      } }, ...db.history.lead!.filter(row => row.executions?.length).map((row, index) => ({
+      } }, ...db.history.lead!.flatMap((row, index) => Array.isArray(row.executions) && row.executions.length ? [{
         ...row, node_id: `new-tool-${index}`,
-        executions: row.executions!.map(step => ({ ...step, execution_id: "b-tool", command_excerpt: "inspect B" })),
-      })));
+        executions: row.executions.map(step => ({ ...step, execution_id: "b-tool", command_excerpt: "inspect B" })),
+      }] : []));
       db.historyRevisions.broken = 2;
       t.push({ t: "changed", thread_ids: ["broken"], list: false, config_changed: false });
     });
