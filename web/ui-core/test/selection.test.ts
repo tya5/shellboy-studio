@@ -1,34 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { applySelectionRoute, deleteSelection, initialSelection, observeSelectionRead, requestedOpen, selectedThread, settleOpen, syncSelection } from "../src/selection";
-
-const lead = { threadId: "lead" };
-const active = settleOpen({ route: { view: "conversation" } }, { ok: true, value: lead }).state;
-const next = { view: "conversation", threadId: "next" } as const;
+import { applySelectionRoute, deleteSelection, initialSelection, observeSelectionRead, selectedThread } from "../src/selection";
 
 describe("Workspace selection", () => {
-  it("keeps the old route and handle when an explicit Thread admission is refused", () => {
-    const old = applySelectionRoute(active, { view: "conversation", threadId: "lead" }).state;
-    expect(requestedOpen(old, next)).toBe("next");
-    const refusal = settleOpen(old, { ok: false, error: { kind: "busy", diagnosticText: "unavailable" } });
-    expect(refusal).toMatchObject({ kind: "refused", state: { route: old.route, active: { handle: lead }, error: { kind: "busy", diagnosticText: "unavailable" } } });
-    const admitted = settleOpen(refusal.state, { ok: true, value: { threadId: "next" } });
-    expect(admitted).toMatchObject({ kind: "admitted", previous: lead });
-    const published = applySelectionRoute(admitted.state, next);
-    expect(published.clearFocus).toBe(true);
-    expect(published.state.active?.handle.threadId).toBe("next");
-    expect(selectedThread(published.state, "newest")).toBe("next");
-  });
-
-  it("pauses away from Conversation, resumes the same handle, and only opens for a new target", () => {
-    const away = syncSelection(applySelectionRoute(active, { view: "analytics" }).state, "lead");
-    if (away.kind !== "pause") throw new Error("missing pause");
-    expect(away.handle.threadId).toBe("lead");
-    expect(syncSelection(away.state, "lead")).toEqual({ kind: "unchanged" });
-    const back = applySelectionRoute(away.state, { view: "conversation" }).state;
-    expect(syncSelection(back, "lead")).toMatchObject({ kind: "resume", handle: lead });
-    expect(syncSelection(back, "next")).toEqual({ kind: "open", id: "next" });
+  it("remembers the Thread away from Conversation and excludes a deleted fallback", () => {
+    const active = { route: { view: "conversation" as const, threadId: "lead" }, last: "lead" };
+    const away = applySelectionRoute(active, { view: "analytics" }).state;
+    expect(selectedThread(away)).toBe("lead");
     expect(selectedThread(initialSelection(), "newest")).toBe("newest");
-    expect(deleteSelection(back, "lead", new Set(["lead"]), "next")?.route).toEqual(next);
+    expect(deleteSelection(active, "lead", new Set(["lead"]), "next")?.route).toEqual({ view: "conversation", threadId: "next" });
+    expect(deleteSelection(active, "lead", new Set(["lead"]))?.state.deletedFallback).toEqual(new Set(["lead"]));
   });
 
   it("ignores detail for another Thread and only requires visibility after the first observation", () => {

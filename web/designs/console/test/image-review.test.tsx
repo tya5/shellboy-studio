@@ -239,8 +239,7 @@ it.each(["connects after Hello", "is replaced"] as const)("enables attachments a
 it("keeps the viewer, crop and note on the same binding across a transport disconnect", async () => {
   const { model, data, t: transport } = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true,
     operationEpoch: "i1.0", ownerResponds: () => true });
-  const origin = model.binding.peek()!;
-  const target = { thread: origin.threadId };
+  const target = { thread: "lead" };
   const host = document.body.appendChild(document.createElement("div"));
   const shown = domPublication(document.body, () => sheet()?.open === true);
   const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage() {} } as unknown as CanvasRenderingContext2D);
@@ -256,24 +255,22 @@ it("keeps the viewer, crop and note on the same binding across a transport disco
     act(() => render(<Hosts />, host));
     act(() => host.querySelector<HTMLButtonElement>("#open-viewer")!.click());
     await shown.promise;
-    const dialog = sheet()!;
-    act(() => button(dialog, t("viewer.noteWhole"))!.click());
-    const text = dialog.querySelector("textarea")!;
+    const dialog = () => { const open = sheet(); expect(open?.open).toBe(true); return open!; };
+    act(() => button(dialog(), t("viewer.noteWhole"))!.click());
+    const text = dialog().querySelector("textarea")!;
     const expectNote = () => {
-      expect(sheet()).toBe(dialog);
-      expect(dialog.querySelector("textarea")?.value).toBe("Keep this note.");
-      const style = dialog.querySelector<HTMLElement>(".image-viewer-box")?.style;
+      expect(dialog().querySelector("textarea")?.value).toBe("Keep this note.");
+      const style = dialog().querySelector<HTMLElement>(".image-viewer-box")?.style;
       expect(style && [style.left, style.top, style.width, style.height]).toEqual(["0%", "0%", "100%", "100%"]);
     };
     act(() => { text.value = "Keep this note."; text.dispatchEvent(new Event("input", { bubbles: true })); });
-    const add = button(dialog, t("viewer.addNote"))!;
-    act(() => add.click());
+    const add = () => button(dialog(), t("viewer.addNote"));
+    act(() => add()!.click());
     await cropStarted;
     act(() => transport.drop());
-    expect(model.binding.peek()).toBe(origin);
     expectNote();
     const pngBlob = new Blob(["png"], { type: "image/png" });
-    expect(add.disabled || add.getAttribute("aria-disabled") === "true").toBe(true);
+    expect(add()).toBeUndefined();
 
     const reconnect = signalArrival(() => model.connection.value === "connected" && data.canAttach.value ? true : undefined);
     try {
@@ -285,8 +282,7 @@ it("keeps the viewer, crop and note on the same binding across a transport disco
         await reconnect.promise;
       });
     } finally { reconnect.dispose(); }
-    expect(model.binding.peek()).toBe(origin);
-    const ready = domPublication(dialog, () => !add.disabled && !add.hasAttribute("aria-disabled"));
+    const ready = domPublication(document.body, () => { const control = add(); return !!control && !control.disabled && !control.hasAttribute("aria-disabled"); });
     try { await act(async () => cropped(pngBlob)); await ready.promise; }
     finally { ready.dispose(); }
     expect(model.pageDrafts.get(target).images).toHaveLength(0);
@@ -294,7 +290,7 @@ it("keeps the viewer, crop and note on the same binding across a transport disco
     blob.mockImplementation(callback => callback(pngBlob));
     const saved = signalArrival(() => model.pageDrafts.get(target).images[0]);
     try {
-      act(() => add.click());
+      act(() => add()!.click());
       expect(await saved.promise).toMatchObject({ note: expect.stringContaining("Keep this note.") });
     } finally { saved.dispose(); }
   } finally {

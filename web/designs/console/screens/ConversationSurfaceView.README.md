@@ -31,8 +31,8 @@ it. Out-of-flow announcements, diagnostics and inspector sheets are not part
 of the composite extent.
 
 The existing pending-input holder label uses Core's committed hold decision
-for the exact pending message ID. The Conversation adds no hold caption. The screen reads one
-`history.pending_cohort` baseline on entering the selected scope, then one
+for the exact pending message ID. The Conversation adds no hold caption. Each visible Thread binding reads one
+`history.pending_cohort` baseline when it mounts, then one
 pending-only read for a newly accepted send not already covered by a committed
 cut, or for lost offer coverage. Overlapping demand keeps the active read;
 only new demand it cannot prove needs another read. A newer complete offer

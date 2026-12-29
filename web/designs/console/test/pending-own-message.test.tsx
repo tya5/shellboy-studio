@@ -219,7 +219,7 @@ it('keeps a send whose reply was lost Unconfirmed over a reconnect, and sends it
   await settle(f.t,f.db);
   expect(pendingOf(f.model)).toMatchObject({state:'unconfirmed',text:'Draft retained across a lost reply',operationId:first.operation_id});
   expect(f.t.calls('message.send')).toHaveLength(1);
-  const explicit = f.model.resend();
+  const explicit = f.model.resend(pendingOf(f.model), f.model.binding.peek());
   const next = f.t.calls('message.send').at(-1)!;
   expect(next.id).not.toBe(first.id);
   expect(next.operation_id).toBe(first.operation_id);
@@ -476,7 +476,7 @@ it('a refused send keeps its own row while the next send uses the composer',asyn
   expect(f.model.ownSendBlocked()).toBe(false);
   const next=f.model.send(f.model.binding.peek(), 'Next message');await flush(8);
   expect(f.model.ownSends.peek().map(row=>row.state==='returned'?row.state:row.text)).toEqual(['Original failed message','Next message']);
-  expect(await f.model.resend(refused)).toBe(false);
+  expect(await f.model.resend(refused, f.model.binding.peek())).toBe(false);
   expect(f.t.calls('message.send')).toHaveLength(2);
   f.t.ok(f.t.calls('message.send').at(-1)!.id,{message_id:'next',thread_id:'lead'});expect(await next).toBe(true);
   expect(f.model.editSend(refused)).toBe(true);
@@ -499,7 +499,7 @@ it('counts retained refusals against capacity but retries by replacing its reser
   const first = before[0]!;
   if (first.state !== 'refused') throw new Error('Expected a retained refusal');
   const request = f.t.request('message.send', frame => frame.operation_id !== first.operationId);
-  const retry = f.model.resend(first);
+  const retry = f.model.resend(first, f.model.binding.peek());
   const call = await request;
   expect(f.model.ownSends.peek().slice(1)).toEqual(before.slice(1));
   expect(f.model.ownSends.peek()[0]).toMatchObject({ slotKey: first.slotKey, state: 'sending', operationId: call.operation_id });
@@ -684,14 +684,14 @@ it('a locally denied draft sends nothing; a refused send kept in its record goes
   const original=pendingOf(f.model)!;expect(original).toMatchObject({state:'refused',text:'Original retry text'});
   expect(f.model.pageDrafts.get({thread:'lead'}).text).toBe('Words typed meanwhile');expect(f.model.ownSendBlocked()).toBe(false);
   const before=f.t.calls('message.send').length;
-  for(let n=0;n<3;n++)expect(f.model.canResend(original)).toBe(true);expect(f.t.calls('message.send')).toHaveLength(before);expect(pendingOf(f.model)).toBe(original);
+  for(let n=0;n<3;n++)expect(f.model.canResend(original, f.model.binding.peek())).toBe(true);expect(f.t.calls('message.send')).toHaveLength(before);expect(pendingOf(f.model)).toBe(original);
   // Core replays the saved refusal of a refused ID, so Send again takes a new one.
-  const retried=f.model.resend(original);await flush(8);const second=f.t.calls('message.send').at(-1)!;
+  const retried=f.model.resend(original, f.model.binding.peek());await flush(8);const second=f.t.calls('message.send').at(-1)!;
   expect(second.operation_id).not.toBe(first.operation_id);expect(second.args).toEqual(first.args);
   f.t.ownerError(second.id,'temporary_failure');await retried;
   expect(pendingOf(f.model)).toMatchObject({state:'refused',operationId:second.operation_id});
-  f.model.navigate({view:'conversation',threadId:'child'});await flush(8);expect(f.model.canResend()).toBe(false);
-  expect(await f.model.resend()).toBe(false);expect(f.t.calls('message.send')).toHaveLength(before+1);
+  f.model.navigate({view:'conversation',threadId:'child'});await flush(8);expect(f.model.canResend(pendingOf(f.model), f.model.binding.peek())).toBe(false);
+  expect(await f.model.resend(pendingOf(f.model), f.model.binding.peek())).toBe(false);expect(f.t.calls('message.send')).toHaveLength(before+1);
   f.model.navigate({view:'conversation',threadId:'lead'});await flush(8);
   // Discard is the person's word: the record ends, its text is dropped, the composer keeps its words.
   expect(f.model.discardSend(pendingOf(f.model))).toBe(true);
