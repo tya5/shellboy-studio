@@ -1,6 +1,6 @@
 import { arrangementIds, oneColumn, type Arrangement, type Column } from "./arrangement";
 
-export type ArrangementScope = Readonly<{ owner: string; directory: string }>;
+// The confirmed directory identifies the store across Core process restarts.
 const recordKey = "shellboy.conversation-tabs";
 const id = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0 && !/[\uD800-\uDFFF]/u.test(value);
 const key = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -17,18 +17,18 @@ function parseColumn(value: unknown): Column | undefined {
 export class ArrangementRecord {
   constructor(private readonly storage: () => Pick<Storage, "getItem" | "setItem" | "removeItem">) {}
 
-  read(scope: ArrangementScope): Arrangement | undefined {
+  read(directory: string): Arrangement | undefined {
     try {
       const raw = this.storage().getItem(recordKey);
       if (!raw) return;
       const value = JSON.parse(raw);
-      if (value?.directory !== scope.directory) return;
+      if (value?.directory !== directory) return;
       if (value.version === 1) {
         if (!Array.isArray(value.ids) || value.ids.length < 2 || !value.ids.every(id) ||
             new Set(value.ids).size !== value.ids.length || !value.ids.includes(value.selected)) return;
         return oneColumn(value.ids, value.selected);
       }
-      if (value.version !== 2 || value.owner !== scope.owner || !Array.isArray(value.columns) ||
+      if (value.version !== 2 || !Array.isArray(value.columns) ||
           !Array.isArray(value.activation) || !key(value.nextKey) || !key(value.current)) return;
       const columns = value.columns.map(parseColumn).filter((column: Column | undefined): column is Column => !!column) as Column[];
       if (columns.length !== value.columns.length || !Number.isFinite(columns.reduce((sum, column) => sum + column.share, 0))) return;
@@ -42,10 +42,10 @@ export class ArrangementRecord {
     } catch { /* The address stands on its own if this browser cannot read the record. */ }
   }
 
-  write(scope: ArrangementScope, state: Arrangement | undefined): void {
+  write(directory: string, state: Arrangement | undefined): void {
     try {
       if (!state || arrangementIds(state).length < 2) this.storage().removeItem(recordKey);
-      else this.storage().setItem(recordKey, JSON.stringify({ version: 2, ...scope, ...state }));
+      else this.storage().setItem(recordKey, JSON.stringify({ version: 2, directory, ...state }));
     } catch { /* Page state remains authoritative. */ }
   }
 }

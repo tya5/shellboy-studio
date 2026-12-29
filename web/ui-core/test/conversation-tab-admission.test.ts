@@ -1,4 +1,5 @@
-import { arrangementIds } from "../src/arrangement";
+import { arrangementIds, oneColumn } from "../src/arrangement";
+import { ArrangementRecord } from "../src/arrangement-record";
 import { expect, test } from "vitest";
 import { MAX_WATCHED_THREADS } from "../../data/src/store";
 import { signalArrival } from "../../test-support/signal-arrival";
@@ -191,24 +192,36 @@ test('confirmed deletion retires a paused selected watch without leaving Setting
   } finally { model.dispose(); }
 });
 
-test("reload reads the saved arrangement before replaying the address; another owner cannot use it", async () => {
-  const { ArrangementRecord } = await import("../src/arrangement-record");
-  const { oneColumn } = await import("../src/arrangement");
+test("tabs survive a Core restart and reload, but another store does not restore them", async () => {
+  const directory = "/temp/owner-a";
   let stored: string | null = null;
   const record = new ArrangementRecord(() => ({ getItem: () => stored, setItem: (_, text) => { stored = text; }, removeItem: () => { stored = null; } }));
-  record.write({ owner: "i1", directory: "/temp/owner-a" }, oneColumn(["lead", "child"], "child"));
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", arrangementRecord: record, ownerResponds: () => true });
-  const admitted = (thread: string) => signalArrival(() => admittedBinding(f.model)?.threadId === thread ? true : undefined);
+  record.write(directory, oneColumn(["lead", "child"], "child"));
+  const options = { route: "conversation", threadId: "lead", arrangementRecord: record, ownerResponds: () => true } as const;
+  const owner = (instance_id: string) => ({ state: "connected" as const, info: { instance_id, protocol_version: 5, capabilities: ["history.window"] } });
+  const f = await fixtureModel(options);
+  const admitted = (model: Model) => signalArrival(() => admittedBinding(model)?.threadId === "lead" ? true : undefined);
   try {
-    await admitted("lead").promise;
+    await admitted(f.model).promise;
     expect(arrangementIds(f.model.arrangement.value)).toEqual(["lead", "child"]);
+    const announce = (data_dir: string, instance_id: string) => f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir,
+      owner: owner(instance_id) });
     const saved = stored;
-    const switchOwner = (instance_id: string) => f.t.push({ t: "owner", event: "connected", owner: { state: "connected", info: { instance_id, protocol_version: 5, capabilities: ["history.window"] } } });
-    switchOwner("other");
+    announce(directory, "restarted");
+    await admitted(f.model).promise;
+    expect(arrangementIds(f.model.arrangement.value)).toEqual(["lead", "child"]);
+    expect(stored).toBe(saved);
+    announce("/temp/owner-b", "other");
     expect(f.model.arrangement.value).toBeUndefined();
     expect(stored).toBe(saved);
-    switchOwner("i1");
-    await admitted("lead").promise;
+    announce(directory, "restarted");
+    await admitted(f.model).promise;
     expect(arrangementIds(f.model.arrangement.value)).toEqual(["lead", "child"]);
   } finally { f.model.dispose(); }
+
+  const reload = await fixtureModel({ ...options, initialOwner: owner("restarted") });
+  try {
+    await admitted(reload.model).promise;
+    expect(arrangementIds(reload.model.arrangement.value)).toEqual(["lead", "child"]);
+  } finally { reload.model.dispose(); }
 });
