@@ -25,3 +25,7 @@ On phones, Settings alone stays a direct gear in the overflow slot. If there is 
 
 Closing the Conversation document strip to one tab can focus this heading
 programmatically. It is not an added Tab stop (#696).
+
+The local Conversation places its page-wide return-to-one-column command first
+in the header menu while multiple columns exist, including when folded. Thread
+row menus only carry actions on their own Thread.

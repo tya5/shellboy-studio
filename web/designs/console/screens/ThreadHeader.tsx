@@ -1,3 +1,4 @@
+import { conversationMergeEntry } from "./conversation-arrangement-menu";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { SavedSettingsAction } from "../../../data/src";
 import { useThreadSettingsEntry } from "./thread-settings-destination";
@@ -65,12 +66,13 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
   };
   useImperativeHandle(renameRef ?? null, () => admit => open("title", undefined, admit));
   const settingsEntry = useThreadSettingsEntry(t, id);
-  const entries: MenuEntry[] = id ? [
+  const merge = trimModel && conversationMergeEntry(trimModel);
+  const entries: MenuEntry[] = [...(merge ? [merge] : []), ...(id ? [
     ...(settingsEntry ? [settingsEntry] : []),
     ...(row && trimInstance ? [{ key: "trim", modalHandoff: true, icon: "analytics.compaction" as const, label: t("thread.trim"),
       onSelect: (opener: HTMLElement | null) => setTrim({ threadId: row.thread_id, instance: trimInstance, scope: actions.scope.key, opener }) }] : []),
     ...(row ? threadMenuEntries(model, row, (target, opener) => onDelete(target.thread_id, target.title, opener), actions, { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: opener => onEditTags(row.thread_id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => onMove(row.thread_id, row.title, row.parent_thread_id, opener) } : {}) }) : []),
-  ] : [];
+  ] : [])];
   return <>
     <ConversationHeader folder={display?.folder} label={t("thread.rowMenu")} entries={entries} phone={phone}
       title={<b>{display?.title ?? ""}</b>}

@@ -33,5 +33,9 @@ Styles: style.css in this directory.
 
 A tab panel can remain mounted without tab semantics when the strip is absent.
 
-In local Conversation, the existing row menu can offer placement in a tab,
-opening to the right, or returning to one column without changing the strip.
+In local Conversation, the existing row menu can offer placement in a tab
+or opening to the right without changing the strip. Return to one column belongs to the page header.
+
+When several strips are visible, mark the current tab list with `aria-current`.
+The selected title in every other strip stays bold but uses `muted`. This does
+not change the selected face or the strip in a one-column view.

@@ -1,3 +1,6 @@
+import { signal } from "@preact/signals-core";
+import { LoadingRows } from "../system/components/LoadingRows";
+
 import { MIN_COLUMN } from "../../../ui-core/src/arrangement";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { focusConversationTab } from "./conversation-arrangement-menu";
@@ -1336,23 +1339,34 @@ function PanelHumanQuestion({ model, binding, question, inScope, back }: { model
   </div>;
 }
 
+function inspectorTabs(layout: ConsoleLayout["rightSidebar"], t: AppModel["t"]["value"], publication?: ReturnType<typeof useInspectorPublication>): import("../system/components/PanelTabs").PanelTabItem[] {
+  const parts = {
+    decisions: { id: "decisions", label: t("panel.tab.decisions"), icon: "panel.reply_needed" as const, count: publication?.decisions.count },
+    activity: { id: "work", label: t("panel.tab.work"), icon: "panel.work" as const, count: publication?.activity.work.count },
+    outputs: { id: "outputs", label: t("panel.tab.outputs"), icon: "panel.outputs" as const },
+    thread: { id: "thread", label: t("panel.tab.thread"), icon: "panel.information" as const },
+  };
+  return layout.flatMap(node => typeof node === "string" ? [parts[node]] : "container" in node ? inspectorTabs(node.children, t, publication) : []);
+}
+
+const emptyInspectorDetail = signal<undefined>(undefined);
+function LoadingInspector({ model, layout, collapsed }: { model: AppModel; layout: ConsoleLayout["rightSidebar"]; collapsed: boolean }) {
+  const t = model.t.value;
+  return <SidePanelBinding root={useRef<HTMLElement>(null)} t={t} tabs={inspectorTabs(layout, t)} selected={model.panelTab.value}
+    tab={model.panelTab} detailInput={emptyInspectorDetail} layout={layout} panelCollapsed={collapsed} unavailable
+    onSelect={() => {}} onCloseDetail={() => {}} renderDetail={() => null}
+    renderList={() => <LoadingRows label={t("convo.loading")} rows={5} />} />;
+}
+
 function RightPanel({ model, binding, context, layout, layoutContext, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { binding: ConversationBinding; context: ThreadContext; layout: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; jumpQueued(id: string): boolean; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
   const t = model.t.value;
   const selected = model.panelTab.value;
   const owner = ownerScope(model.data);
   const panelHandle = useInspectorThread(model, context);
   const publication = useInspectorPublication(model, context, panelHandle);
-  const tabParts = {
-    decisions: { id: "decisions", label: t("panel.tab.decisions"), icon: "panel.reply_needed" as const, count: publication?.decisions.count },
-    activity: { id: "work", label: t("panel.tab.work"), icon: "panel.work" as const, count: publication?.activity.work.count },
-    outputs: { id: "outputs", label: t("panel.tab.outputs"), icon: "panel.outputs" as const },
-    thread: { id: "thread", label: t("panel.tab.thread"), icon: "panel.information" as const },
-  } as const;
-  const ordered = (nodes: ConsoleLayout["rightSidebar"]): InspectorTabPart[] => nodes.flatMap(node =>
-    typeof node === "string" ? [node] : "container" in node ? ordered(node.children) : []);
   const allTabs = (node: ConsoleLayout["rightSidebar"][number]) => typeof node !== "string" && "container" in node
     && node.container === "tabs" && node.children.filter(child => typeof child === "string").length === 4;
-  const tabs = ordered(layout).map(part => tabParts[part]);
+  const tabs = inspectorTabs(layout, t, publication);
   const composed = layout.length !== 1 || !allTabs(layout[0]!);
   const containsStandardTabs = (nodes: ConsoleLayout["rightSidebar"]): boolean => nodes.some(node => allTabs(node)
     || typeof node !== "string" && "container" in node && containsStandardTabs(node.children));
@@ -1950,7 +1964,8 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
     model.conversationComposerFocus.value = undefined;
     field.focus({ preventScroll: true });
   }, [hasComposer, focusRequested]);
-  const tabs = group && (group.tabs.length > 1 || (model.conversationColumns.value?.length ?? 0) > 1)
+  const several = (model.conversationColumns.value?.length ?? 0) > 1;
+  const tabs = group && (group.tabs.length > 1 || several)
     ? { tabs: group.tabs, selected: group.selected.selected } : undefined;
   const panelId = useId();
   const identify = (id: string) => `${panelId}-${encodeURIComponent(id)}`;
@@ -1993,7 +2008,7 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
   return <ConversationComposerFocus.Provider value={focusComposer}><RequestShellStop.Provider value={requestShellStop}>
     <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
     <ConversationSurfaceView t={t} language={model.lang.value} root={root} thread={hostThread} paneId={group && `conversation-pane-${group.selected.key}`} width={shownWidth} inspector={inspector}
-      activate={group && (() => model.conversationTabAct({ kind: "focus", pane: group.selected.key }))} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} panel={panelId} identify={identify} focus={focusConversationTab} />}
+      activate={group && (() => model.conversationTabAct({ kind: "focus", pane: group.selected.key }))} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} currentStrip={several ? group?.selected.key === model.arrangement.value?.current : undefined} panel={panelId} identify={identify} focus={focusConversationTab} />}
       tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? surface.retry : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
       history={binding && !historyFallback ? {kind:"window", window:{model, binding, win, t, openThreadSettings:openSettings, reveal:revealHistory}} : undefined}
@@ -2005,8 +2020,8 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
         start={handle?.savedSettings.value ? <ModelPicker model={model} details={handle.savedSettings.value} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
         context={<>{ownerLabel && <span class="caption muted" data-composer-owner="">{ownerLabel}</span>}{context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={context.state === "agent" ? undefined : t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}</>}
       />}
-      panel={binding && <PanelFailure.Provider value={panelView.kind === "sheet-open" ? panelView.claimFailure : undefined}><RightPanel key={binding.threadId} model={model} binding={binding} context={binding.context} layout={inspectorLayout} layoutContext={layoutContext} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
-        jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} /></PanelFailure.Provider>}
+      panel={panelView.kind === "absent" ? null : binding ? <PanelFailure.Provider value={panelView.kind === "sheet-open" ? panelView.claimFailure : undefined}><RightPanel key={binding.threadId} model={model} binding={binding} context={binding.context} layout={inspectorLayout} layoutContext={layoutContext} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
+        jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} /></PanelFailure.Provider> : panelView.kind === "docked" && (model.arrangement.value?.columns.length ?? 0) > 1 ? <LoadingInspector model={model} layout={inspectorLayout} collapsed={panelCollapsed} /> : null}
       panelCollapsed={panelCollapsed} panelBounds={rightPanel} resizePanel={onPanelWidth} previewPanel={previewPanelWidth}
       panelView={panelView} sheetLabel={sheetLabel} focusSheetClose={!!(handle && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
       shellStop={shellStop} closeShellStop={closeShellStop} returnShellFocus={() => shellStopReturnFocus.current}

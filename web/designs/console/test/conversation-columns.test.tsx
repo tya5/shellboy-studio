@@ -92,7 +92,8 @@ it("opens right from a Thread menu, resizes, folds and restores, then merges wit
     await when(() => !item("Open to the right"), () => { click(item("Open to the right")!); });
     expect(writes).toEqual(["push #/conversation/child"]);
     await when(() => !!line(), () => f.model.setConversationWidth(1001));
-    await when(() => !!item("Return to one column"), () => { click(trigger()!); });
+    await when(() => !!item("Return to one column"), () => { click(root.querySelector<HTMLElement>('[data-conversation-header] button[aria-haspopup=menu]')!); });
+    expect(root.querySelector('[role=menuitem]')?.textContent?.trim()).toBe("Return to one column");
     await when(() => !line() && !composer("lead") && !!root.querySelector('[data-conversation-tab="lead"]'), () => { click(item("Return to one column")!); });
     expect(composer("child")).toBeTruthy();
     expect(writes).toEqual(["push #/conversation/child"]);

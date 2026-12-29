@@ -277,3 +277,5 @@ For a small status beside a larger title (Conversation header: mark and status w
 
 `document.openRight` places a Conversation in a new column to the right.
 `document.mergeColumns` returns the open Conversations to one column.
+The open-right icon is an outlined square divided down the middle; return to one
+column uses the same outline without the divider. Neither uses a chevron.
