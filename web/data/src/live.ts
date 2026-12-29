@@ -56,7 +56,7 @@ export interface LiveFrame {
 
 export const NO_PREVIEW: Preview = { kind: "none" };
 
-export type Schedule = (callback: () => void) => void;
+export type Schedule = (callback: () => void, lifetime?: AbortSignal) => void;
 
 /** Default tick: end of the current task burst. The app replaces it with an animation frame. */
 export const microtaskSchedule: Schedule = (callback) => {
@@ -80,7 +80,7 @@ export class LiveText {
   private started = false;
   private incomplete = false;
   private ending = false;
-  private queued = false;
+  private queued?: AbortController;
 
   constructor(private readonly schedule: Schedule) {}
 
@@ -129,6 +129,7 @@ export class LiveText {
   }
 
   discard(reason: PreviewDiscardReason): void {
+    this.cancelPublication();
     this.attempt = undefined;
     this.text = "";
     this.end = 0;
@@ -137,6 +138,8 @@ export class LiveText {
     this.ending = false;
     this.sig.value = { kind: "none", discarded: reason };
   }
+
+  cancelPublication(): void { this.queued?.abort(); this.queued = undefined; }
 
   flush(): void { if (this.queued) this.publishNow(); }
 
@@ -153,10 +156,11 @@ export class LiveText {
 
   private publishLater(): void {
     if (this.queued) return;
-    this.queued = true;
+    const lifetime = this.queued = new AbortController();
     this.schedule(() => {
-      this.queued = false;
+      if (lifetime.signal.aborted) return;
+      this.queued = undefined;
       this.publishNow();
-    });
+    }, lifetime.signal);
   }
 }

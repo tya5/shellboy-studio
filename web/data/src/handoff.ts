@@ -137,7 +137,8 @@ export class Handoff {
   releaseAccepted(key: string): void {
     const h = this.held.find(h => h.record.key === key);
     if (!h) return;
-    h.stop(); this.held = this.held.filter(x => x !== h);
+    h.stop(); h.source.cancelPublication();
+    this.held = this.held.filter(x => x !== h);
     this.publish(); this.dropPayload(h);
   }
 
