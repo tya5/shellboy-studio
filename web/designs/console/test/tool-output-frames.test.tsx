@@ -242,7 +242,7 @@ it('keeps execution facts and details when Core reports reclaimed output', async
 it('counts the retained lines without tagging unknown streams', async () => {
   const r = await toolFixture('running');
   const row = await r.expand();
-  await act(async () => { r.model.outputs.value = new Map(r.model.outputs.peek()).set('exec-1', { text: 'one\n\ntwo\n', loading: false, error: undefined }); });
+  await act(async () => { r.model.binding.value!.shellActivity.outputs.value = new Map(r.model.binding.value!.shellActivity.outputs.peek()).set('exec-1', { text: 'one\n\ntwo\n', loading: false, error: undefined }); });
   expect(row.querySelector('.output-heading')?.textContent).toBe('Output · 3 lines');
   expect(row.querySelector('.output-log')?.textContent).toBe('one\n\ntwo\n');
   expect(row.querySelector('[data-stream]')).toBeNull();
