@@ -1285,7 +1285,7 @@ function PanelDetail({ model, binding, tabLabel, onBack, artifactPlatform, visib
   const answerBlock = answer && "reason" in answer ? answer.reason : undefined;
   const answerControl = control(blocked(answerBlock, t), connectionStatus);
   return <div class="panel-detail" data-panel-detail="" role="region" aria-label={t("panel.requestDetail")}><div class="panel-detail-head">{back}</div>
-    {reply && answer && answer.kind !== "absent" ? <QuestionCard key={reply.message_id} id={`panel-${reply.message_id}`} typed={reply.answer_schema ? { schema: reply.answer_schema, t, field: operation && operation.disposition !== "pending" ? operation.field?.pointer : undefined } : undefined} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} state={answerControl.state} reason={answerControl.reason} reasonSlot emptyReason={t("inbox.answerEmpty")} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
+    {reply && answer && answer.kind !== "absent" ? <QuestionCard key={reply.message_id} id={`panel-${reply.message_id}`} typed={reply.answer_schema ? { schema: reply.answer_schema, t, field: operation && operation.disposition !== "pending" ? operation.field?.pointer : undefined } : undefined} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body?.text ?? reply.excerpt} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} state={answerControl.state} reason={answerControl.reason} emptyReason={t("inbox.answerEmpty")} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
       : reply ? <QuestionCard id={`panel-${reply.message_id}`} heading={parties} readOnly question={body?.text ?? reply.excerpt}
         answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} onAnswer={() => {}}
         extra={replyCancel ? <PanelActionButton action={replyCancel} /> : undefined} /> : <>{parties}<p>{body?.text ?? t("work.textUnavailable")}</p>{error ? <Notice tone="bad">{error}</Notice> : null}</>}
@@ -1331,7 +1331,7 @@ function PanelHumanQuestion({ model, binding, question, inScope, back }: { model
       waitingWord={closed ? undefined : t("status.awaiting")} readOnlyNote={closed ? t(closure) : undefined}
       typed={schema ? { schema, t, field } : undefined} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")}
       draft={pending.editDraft ? { value: pending.drafts?.value.get(id), edit: next => stillOpen() && pending.editDraft!(id, next), refused: t("inbox.draftCapacity") } : undefined}
-      state={state} error={error} reasonSlot emptyReason={t("inbox.answerEmpty")} aria-busy={current?.reading}
+      state={state} error={error} emptyReason={t("inbox.answerEmpty")} aria-busy={current?.reading}
       onAnswer={input => { if (!closed && state === READY && stillOpen()) void pending.answer(id, input); }} />
     {!closed && readError ? <Notice tone="bad" actions={<Button variant="retry" state={!connected ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : undefined}
       onClick={() => { if (stillOpen()) { if (current?.error) pending.retryHandoff?.(); else pending.retry?.(); } }}>{t("action.retry")}</Button>}>

@@ -8,7 +8,7 @@ import { Button } from "../Button";
 import { UNAVAILABLE, type ControlState } from "../../connection-status";
 
 
-export function QuestionCard(props: { id: string; label?: string | undefined; waitingWord?: string | undefined; question: string; heading?: preact.ComponentChildren; readOnly?: boolean; readOnlyNote?: string | undefined; answerLabel: string; submitLabel: string; draft?: { value: QuestionDraft | undefined; edit: (next: QuestionDraft | undefined) => boolean; refused: string }; error?: string | undefined; /** The state of Answer, Decline and the caller's Cancel together: an action of the card runs, or it is unavailable (Studio issue 624). */ state?: ControlState; /** A standing reason from the caller, shown at Answer. */ reason?: string | undefined; emptyReason?: string; reasonSlot?: boolean; onAnswer: (input: ReplyInput) => void; typed?: { schema: AnswerSchema; t: Translate; field?: string | undefined } | undefined; extra?: preact.ComponentChildren; "aria-busy"?: boolean | undefined }) {
+export function QuestionCard(props: { id: string; label?: string | undefined; waitingWord?: string | undefined; question: string; heading?: preact.ComponentChildren; readOnly?: boolean; readOnlyNote?: string | undefined; answerLabel: string; submitLabel: string; draft?: { value: QuestionDraft | undefined; edit: (next: QuestionDraft | undefined) => boolean; refused: string }; error?: string | undefined; /** The state of Answer, Decline and the caller's Cancel together: an action of the card runs, or it is unavailable (Studio issue 624). */ state?: ControlState; /** A standing reason from the caller, shown at Answer. */ reason?: string | undefined; emptyReason?: string; onAnswer: (input: ReplyInput) => void; typed?: { schema: AnswerSchema; t: Translate; field?: string | undefined } | undefined; extra?: preact.ComponentChildren; "aria-busy"?: boolean | undefined }) {
   const [text, setText] = useState("");
   // A refused edit (no room for another draft) leaves the editor as it was before it, and its line stays until an edit
   // is accepted. Each refusal is a new value, so the editor renders again from the held draft (Studio issue 602).
@@ -23,7 +23,7 @@ export function QuestionCard(props: { id: string; label?: string | undefined; wa
   };
   const edit = (value: string) => { if (props.draft) keep(value === "" ? undefined : { text: value }); else setText(value); };
   const refusal = refused && props.draft ? <p role="status">{props.draft.refused}</p> : null;
-  // Missing text is the person's own state and keeps its caption at Answer; any other blocker is the caller's.
+  // Missing text is the person's own state and explains it at Answer; any other blocker is the caller's.
   const empty = answer.trim() === "";
   const readOnly = props.readOnly || !!props.readOnlyNote;
   return (
@@ -52,7 +52,7 @@ export function QuestionCard(props: { id: string; label?: string | undefined; wa
       {props.error ? <div role="alert">{props.error}</div> : null}
       <div class="acts">
         {props.extra}
-        <Button variant="primary" state={props.state && props.state.kind !== "ready" ? props.state : empty && !props.emptyReason ? UNAVAILABLE : props.state} reasonSlot={props.reasonSlot} reason={props.reason ?? (empty ? props.emptyReason : undefined)} onClick={() => props.onAnswer(answer)}>
+        <Button variant="primary" state={props.state && props.state.kind !== "ready" ? props.state : empty && !props.emptyReason ? UNAVAILABLE : props.state} tooltipSlot reason={props.reason ?? (empty ? props.emptyReason : undefined)} onClick={() => props.onAnswer(answer)}>
           {props.submitLabel}
         </Button>
       </div>
