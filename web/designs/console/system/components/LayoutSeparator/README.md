@@ -17,3 +17,10 @@ Both idle rails use the same strong boundary token so they are visible before
 focus; do not replace the existing focus treatment or change the hit width.
 The rails end at the top of the shared bottom band, and the right rail starts
 below the header row (Shell panels, #544).
+
+Between adjacent Conversation columns, the same splitter occupies the one-pixel
+line and changes only its neighbours. Drag previews without writing; release
+commits once, while Escape, lost capture, or a changed layout cancels. Arrow
+keys commit directly. IME and overlay keys belong to the input or overlay.
+Sidebar and inspector callers preview in the shell and commit their width
+preferences only on release or a handled key.

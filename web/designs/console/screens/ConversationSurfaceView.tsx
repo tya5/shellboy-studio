@@ -82,15 +82,15 @@ export function PanelToggle({ t, opener }: { t: AppModel["t"]["value"]; opener: 
 
 type Reader = NonNullable<NonNullable<AppModel["binding"]["value"]>["longReader"]["value"]>;
 
-export function ConversationSurfaceView({ t, language, root, thread, width, activate, inspector, tabStrip, tabPanel, admitted: handleAdmitted, openError, retryOpen, deleted, pending, diagnostic, createThread, history, historyFallback, status, held, composer,
-  panel, panelView, panelCollapsed, panelBounds, resizePanel, sheetLabel, focusSheetClose,
+export function ConversationSurfaceView({ t, language, root, thread, paneId, width, activate, inspector, tabStrip, tabPanel, admitted: handleAdmitted, openError, retryOpen, deleted, pending, diagnostic, createThread, history, historyFallback, status, held, composer,
+  panel, panelView, panelCollapsed, panelBounds, resizePanel, previewPanel, sheetLabel, focusSheetClose,
   shellStop, closeShellStop, returnShellFocus, confirmShellStop }: {
-  t: AppModel["t"]["value"]; language: string; root?: Ref<HTMLDivElement>; thread?: string; width?: number; activate?(): void; inspector?: HTMLElement | null; tabStrip?: ComponentChildren; tabPanel?: { id: string; label: string }; admitted: boolean; openError?: string | undefined; retryOpen?(): void; deleted?: boolean;
+  t: AppModel["t"]["value"]; language: string; root?: Ref<HTMLDivElement>; thread?: string; paneId?: string; width?: number; activate?(): void; inspector?: HTMLElement | null; tabStrip?: ComponentChildren; tabPanel?: { id: string; label: string }; admitted: boolean; openError?: string | undefined; retryOpen?(): void; deleted?: boolean;
   /** No Thread is chosen and the sidebar cannot answer its first one yet: the History's loading blocks, not the empty state (Studio issue 587). */
   pending?: boolean | undefined;
   diagnostic?: Reader["diagnostic"]["value"];
   createThread?(): void; history?: HistorySource; historyFallback?: "loading" | "unsupported"; status?: ComponentChildren; held?: ComponentChildren; composer?: ComponentChildren;
-  panel?: ComponentChildren; panelView: ConversationPanel; panelCollapsed?: boolean; panelBounds?: WidthBounds | undefined; resizePanel?: ((width: number) => void) | undefined;
+  panel?: ComponentChildren; panelView: ConversationPanel; panelCollapsed?: boolean; panelBounds?: WidthBounds | undefined; resizePanel?: ((width: number) => void) | undefined; previewPanel?: (width: number | undefined) => void;
   sheetLabel?: string | undefined; focusSheetClose?: boolean;
   shellStop?: ShellStopTarget | undefined; closeShellStop?(): void; returnShellFocus?(): HTMLElement | null; confirmShellStop?(executionId: string): void;
 }) {
@@ -115,14 +115,14 @@ export function ConversationSurfaceView({ t, language, root, thread, width, acti
   const side = <div class="conversation-inspector" data-conversation-panel={panelView.kind}>
     {panelView.kind === "docked" && resizePanel && panelBounds ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
       width={panelBounds.width} min={panelBounds.min} max={panelBounds.max}
-      disabled={panelCollapsed} onWidth={resizePanel} /> : null}
+      disabled={panelCollapsed} onPreview={previewPanel ?? (() => {})} onWidth={resizePanel} /> : null}
     {panelView.kind === "docked" || panelView.kind === "sheet-closed" ? panel : null}
     {panelView.kind === "sheet-open" ? <WorkSheet t={t} open title={sheetLabel ? `${t("panel.title")}: ${sheetLabel}` : t("panel.title")}
       close={{ focus: focusSheetClose ? "initial" : undefined }} onClose={panelView.close} outcome={panelView.outcome}
       getReturnFocusTarget={panelView.returnFocus}>{panel}</WorkSheet> : null}
     </div>;
   return <>
-    <div ref={root} class="convo" data-conversation-thread={thread} data-conversation-panel={panelView.kind} style={width === undefined ? undefined : { flexGrow: width }}
+    <div ref={root} id={paneId} class="convo" data-conversation-thread={thread} data-conversation-panel={panelView.kind} style={width === undefined ? undefined : { flexGrow: width }}
       onFocusCapture={activate} onPointerDownCapture={activate}>
       {tabStrip}
       {thread || tabPanel ? <DocumentTabPanel {...tabPanel}>{body}</DocumentTabPanel> : body}

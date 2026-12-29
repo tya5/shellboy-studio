@@ -167,6 +167,8 @@ export class Handoff {
       this.overflowSig.value = false; this.publish();
     });
   }
+  cancelPublications(): void { for (const h of this.held) h.source.cancelPublication(); }
+
   /** The last consumer released this ledger; no view remains to show any record. */
   close(): void {
     batch(() => {
