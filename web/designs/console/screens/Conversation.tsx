@@ -193,6 +193,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
 } & ({ snapshot: WindowAcceptedSnapshot; displayPlan: ConversationDisplayPlan; reserveActionLane?: never } | { snapshot?: never; displayPlan: ConversationDisplayPlan<undefined>; reserveActionLane?: boolean })) {
   // Compare supplies an accepted saved plan, not a live Conversation snapshot.
   const readOnly = snapshot === undefined;
+  const binding = readOnly ? undefined : model.binding.value;
   const { entries, workGroups, sequence } = displayPlan;
   const { planByKey, planItems } = useMemo(() => acceptedHistoryItems(entries), [entries]);
   const savedById = useMemo(() => new Map(nodes.flatMap(row => row.node_id ? [[row.node_id, row] as const] : [])), [nodes]);
@@ -277,7 +278,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
   const markOwner = (item: ConversationItem, node = savedById.get(item.source.nodeId ?? "")) => {
     if (readOnly || !node || item.placedReply?.user || planByKey.get(item.key)?.membership === "content-unavailable"
       || !["text", "user", "summary"].includes(item.source.kind)) return false;
-    return !allProseNode(node) || model.bodyState(node.node_id!)?.text === undefined
+    return !allProseNode(node) || binding?.bodyState(node.node_id!)?.text === undefined
       || item.source.itemIdentity === node.items?.find(part => part.kind === "text")?.item_identity;
   };
   return <ConversationItems items={planItems} savedById={savedById} groupOpen={groupOpen} sequence={sequence} workGroups={workGroups} paintsBranchMark={markOwner}
@@ -320,7 +321,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
         const wholeMessage = primaryProse
           ? node.items?.length === 1 && displayEntry?.body.kind === "typed-canonical" ? "inline" : "read"
           : undefined;
-        const body = !readOnly && nodeAuthoritative ? model.bodyState(node.node_id!) : undefined;
+        const body = !readOnly && nodeAuthoritative ? binding?.bodyState(node.node_id!) : undefined;
         if (!readOnly && !markOwner(item, node)) return null;
         const speaker = speakerOf(node);
         const savedLimit = !readOnly && item.source.kind === "text" ? outputLimitNoticeFacts(undefined, workDisplayMetadata(item)?.outputLimit) : undefined;
@@ -538,9 +539,10 @@ function recoveryActions(model: AppModel, binding: ConversationBinding, recovery
 
 /** A saved `tool_result` node's text as output: the existing on-request body read, no new RPC. */
 function useSavedResultOutput(model: AppModel, nodeId: string | undefined): OutputState | undefined {
-  const bodies = model.longReader.value?.bodies;
+  const binding = model.binding.value;
+  const bodies = binding?.longReader.value?.bodies;
   useLayoutEffect(() => nodeId ? bodies?.pin(HistoryBodies.key(nodeId)) : undefined, [bodies, nodeId]);
-  useEffect(() => { if (nodeId) void model.loadBody(nodeId); }, [model, nodeId]);
+  useEffect(() => { if (nodeId) void binding?.loadBody(nodeId); }, [binding, nodeId]);
   const body = nodeId ? bodies?.get(nodeId) : undefined;
   if (!nodeId) return undefined;
   return { text: body?.text ?? "", loading: !body || body.loading, error: body?.error };
@@ -767,9 +769,10 @@ function BodyReadMessage({model,node,displayText}:{model:AppModel;node:HistoryIt
 }
 
 function BodyReadButton({model,nodeId,itemIdentity,typedNode,unavailable}:{model:AppModel;nodeId:string;itemIdentity?:string;typedNode?:boolean;unavailable?:boolean}) {
-  const body=model.bodyState(nodeId,itemIdentity);
+  const binding = model.binding.value;
+  const body=binding?.bodyState(nodeId,itemIdentity);
   if (unavailable) return <span class="muted caption" data-body-unavailable="">{model.t.value("work.textUnavailable")}</span>;
-  return <Button variant="ghost" state={body?.loading && body.asked ? running(model.t.value("convo.loadingBody")) : undefined} onClick={() => void model.loadBody(nodeId, typedNode ? { kind: "typed", identity: undefined } : itemIdentity === undefined ? undefined : { kind: "typed", identity: itemIdentity })}>{model.t.value("convo.fullMessage")}</Button>;
+  return <Button variant="ghost" state={body?.loading && body.asked ? running(model.t.value("convo.loadingBody")) : undefined} onClick={() => void binding?.loadBody(nodeId, typedNode ? { kind: "typed", identity: undefined } : itemIdentity === undefined ? undefined : { kind: "typed", identity: itemIdentity })}>{model.t.value("convo.fullMessage")}</Button>;
 }
 
 function speakerDisplay(speaker: Speaker, model: AppModel) {
@@ -792,7 +795,8 @@ function MessageRelation({ model, id, provenance }: { model: AppModel; id: strin
 }
 
 function useExactBody(model: AppModel, id: string | undefined) {
-  const handle = model.handle.value;
+  const binding = model.binding.value;
+  const handle = binding?.handle;
   const epoch = handle?.liveEpochSignal.value;
   const reader = model.longReader.value;
   const route = model.route.value;
@@ -800,9 +804,9 @@ function useExactBody(model: AppModel, id: string | undefined) {
   useEffect(() => {
     if (!id || !handle) return;
     const unpin = bodies.pin(HistoryBodies.key(id));
-    void model.loadBody(id, undefined, bodies);
+    void binding?.loadBody(id, undefined, bodies);
     return () => { bodies.dispose(); unpin(); };
-  }, [model, id, bodies, handle]);
+  }, [binding, id, bodies, handle]);
   return id === undefined ? undefined : bodies.get(id);
 }
 
@@ -821,7 +825,8 @@ function ReplyBody({ model, id }: { model: AppModel; id: string }) {
 function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowKey, node, row, authorizedText, wholeMessage, provenance, bodyPartial, bodyUnavailable, nodeAuthoritative }: { readOnly?: boolean; reserveActionLane?: boolean; markRowKey: string; node: HistoryItem; provenance?: CaptionProvenance; model: AppModel; row: Extract<ConversationRow, {type:"message"}>; authorizedText: string; wholeMessage?: "inline" | "read"; bodyPartial?: boolean; bodyUnavailable?: boolean; nodeAuthoritative?: boolean }) {
   const t = model.t.value;
   const at = useClockText(model.localDate, date => formatClock(row.at, false, date, model.lang.value), [row.at, model.lang.value]);
-  const threadId = readOnly ? undefined : model.handle.value?.threadId;
+  const binding = readOnly ? undefined : model.binding.value;
+  const threadId = binding?.threadId;
   const found = readOnly ? undefined : model.rowMarks.value.get(markRowKey);
   const mark = found && threadId !== undefined ? <BranchMark href={formatRoute({ view: "branches", threadId, nodeId: found.nodeId })} label={found.branches === 1 ? t("branches.markOne") : t("branches.mark", { n: found.branches })} /> : null;
   const senderDisplay = readOnly ? renderSpeakerFacts(row.speaker, undefined, t) : speakerDisplay(row.speaker, model);
@@ -840,7 +845,7 @@ function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowK
       </div> : senderDisplay.claim ? <div class="caption">{senderDisplay.claim}</div> : null}
       {(needsFullRead || !nodeAuthoritative && (row.truncated || bodyPartial) && body?.text === undefined) ? (
         <span class="more">
-          {bodyUnavailable ? <span class="muted caption" data-body-unavailable="">{t("work.textUnavailable")}</span> : <Button variant="ghost" state={body?.loading && body.asked ? running(t("convo.loadingBody")) : undefined} onClick={() => void model.loadBody(row.id, nodeAuthoritative ? { kind: "typed", identity: undefined } : row.itemIdentity === undefined ? undefined : { kind: "typed", identity: row.itemIdentity })}>
+          {bodyUnavailable ? <span class="muted caption" data-body-unavailable="">{t("work.textUnavailable")}</span> : <Button variant="ghost" state={body?.loading && body.asked ? running(t("convo.loadingBody")) : undefined} onClick={() => void binding?.loadBody(row.id, nodeAuthoritative ? { kind: "typed", identity: undefined } : row.itemIdentity === undefined ? undefined : { kind: "typed", identity: row.itemIdentity })}>
             {t("convo.fullMessage")}
           </Button>}
           {body?.error ? <span class="muted caption">{body.error}</span> : null}

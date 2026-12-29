@@ -67,8 +67,8 @@ describe("AppModel over the fake transport", () => {
     const reply = (call: { id: number }, node_id: string, text: string) =>
       t.ok(call.id, { node_id, kind: "assistant_response", text });
     const first = fetch("first");
-    const firstBody = signalArrival(() => model.bodyState("first")?.text === "First full" ? true : undefined);
-    const secondBody = signalArrival(() => model.bodyState("second")?.text === "Second full" ? true : undefined);
+    const firstBody = signalArrival(() => model.binding.value?.bodyState("first")?.text === "First full" ? true : undefined);
+    const secondBody = signalArrival(() => model.binding.value?.bodyState("second")?.text === "Second full" ? true : undefined);
     try {
       db.history.lead = [candidate("first")];
       model.openThread("lead");
@@ -82,7 +82,7 @@ describe("AppModel over the fake transport", () => {
         reader.jumpToEnd();
         await observed.promise;
       } finally { observed.dispose(); }
-      expect(model.bodyState("first")?.text).toBe("First full");
+      expect(model.binding.value?.bodyState("first")?.text).toBe("First full");
       expect(t.calls("history.read").some(call => matches(call.args, "first") && call.id !== initial.id)).toBe(false);
 
       const second = fetch("second");
@@ -124,16 +124,16 @@ describe("AppModel over the fake transport", () => {
     }});
     try {
       const reader = model.longReader.peek()!;
-      const first = model.loadBody("row-1999");
+      const first = model.binding.peek()!.loadBody("row-1999");
       await flush();
       const complete = t.calls("history.read").at(-1)!;
       db.answered.add(complete.id);
       t.ok(complete.id, { node_id: "row-1999", kind: "user_message", text: "expanded body" });
       await first;
-      expect(model.bodyState("row-1999")?.text).toBe("expanded body");
+      expect(model.binding.value?.bodyState("row-1999")?.text).toBe("expanded body");
       const release = reader.bodies.pin(HistoryBodies.key("row-1999"));
       const budget = model.data.retainedBudget;
-      const pending = model.loadBody("row-1998");
+      const pending = model.binding.peek()!.loadBody("row-1998");
       await flush();
       const held = t.calls("history.read").at(-1)!;
       db.answered.add(held.id);
@@ -146,7 +146,7 @@ describe("AppModel over the fake transport", () => {
       budget.setLimit(budget.usage.peek().pinned);
       budget.setLimit(DEFAULT_RETAINED_BYTES);
       expect(reader.isLoaded(1999)).toBe(false);
-      expect(model.bodyState("row-1999")?.text).toBe("expanded body");
+      expect(model.binding.value?.bodyState("row-1999")?.text).toBe("expanded body");
       expect(t.cancels()).toContain(held.id);
       await pending;
       release();
@@ -156,20 +156,20 @@ describe("AppModel over the fake transport", () => {
   it("reuses a resident body after leaving and revisiting its conversation", async () => {
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"] });
     try {
-      const pending = model.loadBody("savedassistant");
+      const pending = model.binding.peek()!.loadBody("savedassistant");
       await flush();
       const first = t.calls("history.read").at(-1)!;
       db.answered.add(first.id);
       t.ok(first.id, { node_id: "savedassistant", kind: "assistant_response", text: "expanded body" });
       await pending;
-      expect(model.bodyState("savedassistant")?.text).toBe("expanded body");
+      expect(model.binding.value?.bodyState("savedassistant")?.text).toBe("expanded body");
       model.navigate({ view: "analytics" });
       model.openThread("lead");
       await settle(t, db);
       const before = t.calls("history.read").length;
-      await model.loadBody("savedassistant");
+      await model.binding.peek()!.loadBody("savedassistant");
       expect(t.calls("history.read")).toHaveLength(before);
-      expect(model.bodyState("savedassistant")?.text).toBe("expanded body");
+      expect(model.binding.value?.bodyState("savedassistant")?.text).toBe("expanded body");
     } finally { model.dispose(); }
   });
 
@@ -181,7 +181,7 @@ describe("AppModel over the fake transport", () => {
       const budget = model.data.retainedBudget;
       const read = async (nodeId: string) => {
         const before = t.calls("history.read").length;
-        const pending = model.loadBody(nodeId);
+        const pending = model.binding.peek()!.loadBody(nodeId);
         await flush();
         expect(t.calls("history.read")).toHaveLength(before + 1);
         const call = t.calls("history.read").at(-1)!;
@@ -196,14 +196,14 @@ describe("AppModel over the fake transport", () => {
         await read("cold");
         budget.setLimit(budget.usage.peek().used + 64);
         await read("incoming");
-        expect(model.bodyState("detail")?.text).toHaveLength(256);
-        expect(model.bodyState("cold")).toBeUndefined();
+        expect(model.binding.value?.bodyState("detail")?.text).toHaveLength(256);
+        expect(model.binding.value?.bodyState("cold")).toBeUndefined();
         const before = t.calls("history.read").length;
-        await model.loadBody("detail");
+        await model.binding.peek()!.loadBody("detail");
         expect(t.calls("history.read")).toHaveLength(before);
         await read("cold");
-        expect(model.bodyState("incoming")).toBeUndefined();
-        expect(model.bodyState("detail")?.text).toHaveLength(256);
+        expect(model.binding.value?.bodyState("incoming")).toBeUndefined();
+        expect(model.binding.value?.bodyState("detail")?.text).toHaveLength(256);
       } finally { unpin(); }
     } finally { model.dispose(); }
   });
@@ -215,7 +215,7 @@ describe("AppModel over the fake transport", () => {
     }});
     try {
       expect(t.calls("history.read")).toHaveLength(0);
-      const pending = model.loadBody("manual-user");
+      const pending = model.binding.peek()!.loadBody("manual-user");
       const reader = model.longReader.peek()!;
       await flush();
       const call = t.calls("history.read").at(-1);
@@ -233,7 +233,7 @@ describe("AppModel over the fake transport", () => {
     const { model, t } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"] });
     try {
       const beforeRoute = model.route.peek();
-      const pending = model.loadBody("savedassistant");
+      const pending = model.binding.peek()!.loadBody("savedassistant");
       await flush();
       const call = t.calls("history.read").at(-1);
       expect(call).toBeDefined();
@@ -259,7 +259,7 @@ describe("AppModel over the fake transport", () => {
       await flush(8);
       expect(model.longReader.peek()!.acceptedView.peek().rows.find(row => row.node_id === "deferred-opaque")?.items).toBeNull();
       expect(t.calls("history.read")).toHaveLength(0);
-      expect(model.bodyState("deferred-opaque")).toBeUndefined();
+      expect(model.binding.value?.bodyState("deferred-opaque")).toBeUndefined();
     } finally { model.dispose(); }
   });
 
@@ -276,9 +276,9 @@ describe("AppModel over the fake transport", () => {
       const mixedRows = model.longReader.peek()!.acceptedView.peek().rows;
       expect(mixedRows.find(row => row.node_id === "mixed-node")?.items?.map(item => item.kind)).toEqual(["text", "reasoning_unavailable"]);
       expect(t.calls("history.read")).toHaveLength(0);
-      await model.loadBody("mixed-node", { kind: "typed", identity: "prose" });
+      await model.binding.peek()!.loadBody("mixed-node", { kind: "typed", identity: "prose" });
       expect(t.calls("history.read")).toHaveLength(0);
-      expect(model.bodyState("mixed-node", "prose")).toBeUndefined();
+      expect(model.binding.value?.bodyState("mixed-node", "prose")).toBeUndefined();
     } finally { model.dispose(); }
   });
 
@@ -289,13 +289,13 @@ describe("AppModel over the fake transport", () => {
     }});
     try {
       const handle = model.handle.peek();
-      const pending = model.loadBody("body-node");
+      const pending = model.binding.peek()!.loadBody("body-node");
       await flush();
       const call = t.calls("history.read").at(-1);
       expect(call).toBeDefined();
       t.ok(call!.id, { node_id: "body-node", kind: "assistant_response", text: "saved body" });
       await pending;
-      const visible = computed(() => model.bodyState("body-node")?.text);
+      const visible = computed(() => model.binding.value?.bodyState("body-node")?.text);
       const notifications: (string | undefined)[] = [];
       const stop = visible.subscribe(value => notifications.push(value));
       expect(visible.value).toBe("saved body");
@@ -315,12 +315,12 @@ describe("AppModel over the fake transport", () => {
       owner.historyRevisions.lead = 2;
     }});
     try {
-      const firstRead = model.loadBody("body-node", { kind: "typed", identity: "answer" });
+      const firstRead = model.binding.peek()!.loadBody("body-node", { kind: "typed", identity: "answer" });
       await flush();
       const first = t.calls("history.read").at(-1);
       expect(first).toBeDefined();
       const reader = model.longReader.peek()!;
-      const duplicate = model.loadBody("body-node", { kind: "typed", identity: "answer" });
+      const duplicate = model.binding.peek()!.loadBody("body-node", { kind: "typed", identity: "answer" });
       await flush();
       expect(t.calls("history.read")).toHaveLength(1);
       t.ok(first!.id, { node_id: "body-node", kind: "assistant_response", text: "first", next_cursor: "next" });
@@ -337,12 +337,12 @@ describe("AppModel over the fake transport", () => {
       owner.historyRevisions.lead = 2;
     }});
     try {
-      const firstRead = model.loadBody("body-node", { kind: "typed", identity: "answer" });
+      const firstRead = model.binding.peek()!.loadBody("body-node", { kind: "typed", identity: "answer" });
       await flush();
       const first = t.calls("history.read").at(-1);
       expect(first).toBeDefined();
       const reader = model.longReader.peek()!;
-      const duplicate = model.loadBody("body-node", { kind: "typed", identity: "answer" });
+      const duplicate = model.binding.peek()!.loadBody("body-node", { kind: "typed", identity: "answer" });
       await flush();
       expect(t.calls("history.read")).toHaveLength(1);
       t.ok(first!.id, { node_id: "body-node", kind: "assistant_response", text: "first", next_cursor: "next" });
@@ -352,7 +352,7 @@ describe("AppModel over the fake transport", () => {
       expect(second!.args).toMatchObject({ node_id: "body-node", cursor: "next" });
       t.ok(second!.id, { node_id: "body-node", kind: "assistant_response", text: "second" });
       await firstRead; await duplicate;
-      expect(model.bodyState("body-node", "answer")?.text).toBe("firstsecond");
+      expect(model.binding.value?.bodyState("body-node", "answer")?.text).toBe("firstsecond");
     } finally { model.dispose(); }
   });
 

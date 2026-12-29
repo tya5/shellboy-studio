@@ -202,6 +202,10 @@ export class ConversationBinding {
     }
   }
 
+  bodyState(nodeId: string, identity?: string): BodyState | undefined {
+    return this.longReader.value?.bodies.get(nodeId, identity);
+  }
+
   async loadBody(nodeId: string, expected?: { handle?: ThreadHandle; reader?: ConversationWindow; kind: "deferred" | "typed"; identity?: string }, panel?: HistoryBodies): Promise<void> {
     const handle = this.handle;
     const reader = expected !== undefined && Object.prototype.hasOwnProperty.call(expected, "reader") ? expected.reader : this.longReader.peek();

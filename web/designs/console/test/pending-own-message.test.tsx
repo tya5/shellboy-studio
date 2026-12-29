@@ -944,8 +944,8 @@ it("mounted stale auto body refuses an old cursor after rev2/rev3 windows", asyn
   await act(async () => { reader.jumpToEnd(); await revisionThree; });
   expect(f.model.longReader.peek()!.acceptedView.peek().revision).toBe(3);
   expect(f.model.longReader.peek()!.acceptedView.peek().rows.map(row=>row.node_id)).toEqual(['old-tail','new-tail']);expect(host.querySelector('[data-node="new-tail"]')?.textContent).toContain('new complete');
-  expect(f.model.bodyState('old-tail')?.loading).toBe(true);
-  const settled = signalArrival(() => !f.model.bodyState('old-tail')?.loading ? true : undefined);
+  expect(f.model.binding.value?.bodyState('old-tail')?.loading).toBe(true);
+  const settled = signalArrival(() => !f.model.binding.value?.bodyState('old-tail')?.loading ? true : undefined);
   try {
     await act(async () => {
       f.t.ok(oldCall.id, { node_id: 'old-tail', kind: 'assistant_response', text: 'OLD_FULL_SHOULD_NOT_RENDER', next_cursor: 'stale-next' });
@@ -997,7 +997,7 @@ it("retries the same newest body on the next accepted tail after abandonment", a
         await accepted.promise;
       });
     } finally { accepted.dispose(); }
-    const abandoned = signalArrival(() => f.model.bodyState(node.node_id) === undefined ? true : undefined);
+    const abandoned = signalArrival(() => f.model.binding.value?.bodyState(node.node_id) === undefined ? true : undefined);
     try {
       const call = await initial;
       await act(async () => {
@@ -1015,7 +1015,7 @@ it("retries the same newest body on the next accepted tail after abandonment", a
       await again;
     });
     const full = "Partial excerpt\nRecovered full answer";
-    const shown = signalArrival(() => f.model.bodyState(node.node_id)?.text === full ? true : undefined);
+    const shown = signalArrival(() => f.model.binding.value?.bodyState(node.node_id)?.text === full ? true : undefined);
     try {
       const call = await again;
       await act(async () => {
@@ -1059,7 +1059,7 @@ it("mounted click joins the held old cursor read", async () => {
   act(() => f.t.ok(oldCall.id,{node_id:'old-tail',kind:'assistant_response',text:'OLD_PREFIX\nOLD_FULL',next_cursor:'stale-next'}));
   const cursorCall = await cursor;
   const settled = signalArrival(() => {
-    const body = f.model.bodyState('old-tail');
+    const body = f.model.binding.value?.bodyState('old-tail');
     return body?.text === 'OLD_PREFIX\nOLD_FULL\nOLD_REST' && !body.loading ? true : undefined;
   });
   try {
