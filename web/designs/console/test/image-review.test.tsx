@@ -243,19 +243,23 @@ it("keeps the open note and its selection while Add note is unavailable during d
     const dialog = sheet()!;
     act(() => button(dialog, t("viewer.noteWhole"))!.click());
     const text = dialog.querySelector("textarea")!;
-    const box = dialog.querySelector(".image-viewer-box");
-    expect(box).not.toBeNull();
+    const crop = () => {
+      const style = dialog.querySelector<HTMLElement>(".image-viewer-box")?.style;
+      return style && [style.left, style.top, style.width, style.height];
+    };
+    const wholeImage = ["0%", "0%", "100%", "100%"];
+    expect(crop()).toEqual(wholeImage);
     act(() => { text.value = "Keep this note."; text.dispatchEvent(new Event("input", { bubbles: true })); });
     const add = button(dialog, t("viewer.addNote"))!;
     expect(add.disabled).toBe(false);
     act(() => { model.connection.value = "ownerDown"; });
     expect(add.disabled).toBe(true);
     expect(dialog.querySelector("textarea")?.value).toBe("Keep this note.");
-    expect(dialog.querySelector(".image-viewer-box")).toBe(box);
+    expect(crop()).toEqual(wholeImage);
     act(() => { model.connection.value = "connected"; });
     expect(add.disabled).toBe(false);
     expect(dialog.querySelector("textarea")?.value).toBe("Keep this note.");
-    expect(dialog.querySelector(".image-viewer-box")).toBe(box);
+    expect(crop()).toEqual(wholeImage);
   } finally { shown.dispose(); act(() => render(null, host)); host.remove(); }
 });
 
