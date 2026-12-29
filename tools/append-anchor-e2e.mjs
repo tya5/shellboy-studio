@@ -1,10 +1,11 @@
 // Run with `node tools/append-anchor-e2e.mjs /path/to/Chrome` after `npm --prefix web ci`.
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from '../web/node_modules/vite/dist/node/index.js';
+import { removeBrowserScratch } from '../web/test-support/remove-browser-scratch.mjs';
 import { launchChrome } from './chrome-pipe.mjs';
 import { watchReadingAnchor, checkReadingAnchor } from './reading-anchor-witness.mjs';
 
@@ -149,5 +150,5 @@ try {
   console.log('APPEND_ANCHOR_OK');
 } finally {
   begin('closing', 15_000);
-  try { await browser?.close(); } finally { clearTimeout(stage.timer); await server.close(); await rm(profile, { recursive: true }); }
+  try { await browser?.close(); } finally { clearTimeout(stage.timer); await server.close(); await removeBrowserScratch(profile); }
 }
