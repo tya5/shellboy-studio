@@ -144,21 +144,21 @@ it('returns from the output-limit Settings link without opening a new Conversati
  const r = await fixtureModel({route:'conversation',threadId:'lead', connectionKind:'http', ownerResponds:()=>true, configure(db){
   db.history.lead=[{node_id:'saved-output-limit',kind:'assistant_response',selection:{ordinal:0},provenance:{attempt_id:'00000000-0000-4000-8000-000000000741',kind:'assistant_response',created_at:'2026-11-23T00:00:00Z',source_revision:1,output_limit:{stop:true,sent_max_tokens:4096,source:'connection',connection:'c'}},items:[]}];
  }});
- const openWatch = vi.spyOn(r.data, 'openThread');
  const host = document.body.appendChild(document.createElement('div'));
  const unmount = mount(host,{model:r.model,designs:DESIGNS,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},submitToken:async()=>true});
- dispose=()=>{unmount();r.model.dispose();r.data.stop();openWatch.mockRestore();};
+ dispose=()=>{unmount();r.model.dispose();r.data.stop();};
  await act(() => {
   r.model.conversationTabAct({kind:'place',id:'broken'});
   r.model.applyRoute({view:'conversation',threadId:'lead'});
  });
  const outputLimitLink = () => [...host.querySelectorAll<HTMLButtonElement>('.convo button')].find(b => b.textContent === 'Open output limit setting');
  await vi.waitFor(() => expect(outputLimitLink(), 'output-limit link in the selected Conversation').toBeDefined());
- openWatch.mockClear();
+ const binding = r.model.handle.value;
+ expect(binding?.threadId).toBe('lead');
  await act(() => { outputLimitLink()!.click(); });
  await vi.waitFor(() => expect(host.querySelector('[data-setting-id="connections.c.max_tokens"]'), 'connection output-limit field').not.toBeNull());
  expect(r.model.longReader.value).toBeUndefined();
  await act(() => r.model.applyRoute({view:'conversation',threadId:'lead'}));
  await vi.waitFor(() => expect(outputLimitLink(), 'output-limit link returned in the same Conversation').toBeDefined());
- expect(openWatch).not.toHaveBeenCalled();
+ expect(r.model.handle.value).toBe(binding);
 });
