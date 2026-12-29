@@ -116,7 +116,6 @@ type Ports = {
   connection: () => ReadonlySignal<ConnectionView>;
   accepted: () => readonly HistoryItem[];
   running: () => WorkRegions["running"];
-  revision: () => number | undefined;
   retained: RetainedShellOutputs;
   holds: () => Iterable<string | null>;
   threadCancel: () => Cancel;
@@ -364,7 +363,7 @@ export class ShellActivity {
       watch = { count: 1, demand: { scope: this.outputScope(), state: observation?.outputState, inWork: observation?.workState !== undefined }, unpin: this.retainedOutputs.pin(key) };
       this.watchedOutputs.set(executionId, watch);
       const retained = this.retainedOutputs.peek(key);
-      if (retained?.completeAt === undefined || retained.completeAt !== this.ports.revision()) void this.readOutput(executionId);
+      if (retained?.completeAt === undefined || retained.completeAt !== this.handle.peek()?.historyTick.peek()) void this.readOutput(executionId);
     }
     let released = false;
     return () => {
@@ -406,7 +405,7 @@ export class ShellActivity {
     const context = read.scope.handle?.context;
     if (!watch || !context || cancel.cancelled) return;
     const cur = this.outputs.peek().get(id);
-    const stamp = this.ports.revision();
+    const stamp = this.handle.peek()?.historyTick.peek();
     const key = this.outputKey(id);
     const clearLoading = () => {
       if (this.outputReads.get(id) === read && this.loadingOutputs.peek().has(id)) this.writeOutput(id);

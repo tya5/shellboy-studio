@@ -66,7 +66,7 @@ export class ConversationBinding {
     this.shellActivity = new ShellActivity({ data: ports.data, handle: signal(handle), shown: this.mounted,
       connection: () => ports.connection, accepted: () => this.longReader.value?.acceptedView.current.rows ?? [],
       running: () => this.work.value.running, retained: ports.retainedShellOutputs,
-      revision: () => this.longReader.peek()?.acceptedView.peek().revision, holds: () => [...(this.holdFacts.value?.values() ?? [])].flatMap(hold => hold?.kind === "foreground_shell" ? [hold.execution_id] : []), threadCancel: () => this.threadReads });
+      holds: () => [...(this.holdFacts.value?.values() ?? [])].flatMap(hold => hold?.kind === "foreground_shell" ? [hold.execution_id] : []), threadCancel: () => this.threadReads });
   }
 
   start(): void {

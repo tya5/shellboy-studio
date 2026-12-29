@@ -2017,6 +2017,29 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();}
  });
 
+ it('reopens completed Work output without accepting a History window or requesting the execution again', async () => {
+  const f = await setup(undefined, { ownerResponds: call => call.command !== 'history.window', configure(db) {
+   db.shells.lead = [{execution_id:'finished',state:'exited',command_excerpt:'printf saved'}];
+  }});
+  try {
+   const isOutput = (call: CallFrame) => (call.args as {execution_id?:string}).execution_id === 'finished';
+   const requested = f.t.request('shell.read', isOutput);
+   const open = () => interact(() => f.model.openInPanel({kind:'step',id:'finished'}));
+   const text = () => f.host.querySelector('[data-panel-detail] .output-log')?.textContent?.includes('Saved Work output');
+   await open();
+   const {id} = await requested;
+   await interact(() => f.t.ok(id, {execution_id:'finished',text:'Saved Work output',output_complete:true}));
+   await observePublication(f.host, () => !!text());
+   await interact(() => f.host.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
+   expect(f.host.querySelector('[data-panel-detail]')).toBeNull();
+   let duplicate = false;
+   void f.t.request('shell.read', call => { if (!isOutput(call)) return false; duplicate = true; return true; });
+   await open();
+   await observePublication(f.host, () => !!text());
+   expect(duplicate).toBe(false);
+  } finally { f.model.dispose(); f.data.stop(); }
+ });
+
  it('opens a collapsed panel via the model action and keeps one target operation across Back', async () => {
   const f=await setup();
   try {
