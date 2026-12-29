@@ -1353,7 +1353,7 @@ const emptyInspectorDetail = signal<undefined>(undefined);
 function UnboundInspector({ model, layout, collapsed, opening }: { model: AppModel; layout: ConsoleLayout["rightSidebar"]; collapsed: boolean; opening: boolean }) {
   const t = model.t.value;
   return <SidePanelBinding root={useRef<HTMLElement>(null)} t={t} tabs={inspectorTabs(layout, t)} selected={model.panelTab.value}
-    tab={model.panelTab} detailInput={emptyInspectorDetail} layout={layout} panelCollapsed={collapsed} loading={opening}
+    tab={model.panelTab} detailInput={emptyInspectorDetail} layout={layout} panelCollapsed={collapsed} opening={opening}
     onSelect={tab => model.setPanelTab(tab)} layoutTab={model.panelLayoutTab.value} onLayoutTab={id => model.setPanelLayoutTab(id)}
     onCloseDetail={() => {}} renderDetail={() => null}
     renderList={() => opening ? <LoadingRows label={t("convo.loading")} rows={5} /> : null} />;
