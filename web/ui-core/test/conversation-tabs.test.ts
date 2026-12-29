@@ -6,7 +6,7 @@ import { projectConversationTab } from "../src/conversation-tab-presentation";
 import { translator } from "../src/i18n";
 
 const strip = (state: ReturnType<typeof apply>) => state && { ids: currentPane(state).tabs, selected: currentPane(state).selected };
-const scope = { owner: "owner-a", directory: "/one" };
+const directory = "/one";
 const open = () => apply(apply(undefined, "a", { kind: "place", id: "b" }), "b", { kind: "place", id: "c" })!;
 
 test("only explicit placement starts tabs, and it appends or selects without duplicating", () => {
@@ -40,11 +40,10 @@ const storage = () => {
 
 test("only a matching confirmed directory restores a multi-tab record; closing to one removes it", () => {
   const disk = storage(), record = new ArrangementRecord(() => disk);
-  record.write(scope, open());
-  expect(record.read({ ...scope, directory: "/two" })).toBeUndefined();
-  expect(record.read({ ...scope, owner: "owner-b" })).toBeUndefined();
-  expect(record.read(scope)).toEqual(open());
-  record.write(scope, oneColumn(["b"], "b"));
+  record.write(directory, open());
+  expect(record.read("/two")).toBeUndefined();
+  expect(record.read(directory)).toEqual(open());
+  record.write(directory, oneColumn(["b"], "b"));
   expect(disk.getItem()).toBeNull();
 });
 
@@ -53,14 +52,14 @@ test.each(["{", "null", "[]", '{}', ...[
   { ids: ["a", " "] }, { ids: ["a", "\ud800"] }, { ids: ["a", "\udc00"] }, { selected: "missing" }, { selected: null },
 ].map(bad => JSON.stringify({ version: 1, directory: "/one", ids: ["a", "b"], selected: "a", ...bad }))])("rejects invalid record %s", raw => {
   const disk = storage(); disk.setItem("", raw);
-  expect(new ArrangementRecord(() => disk).read(scope)).toBeUndefined();
+  expect(new ArrangementRecord(() => disk).read(directory)).toBeUndefined();
 });
 
 test("denied storage does not block address replay or the in-memory arrangement", () => {
   const inaccessible = new ArrangementRecord(() => { throw new Error("denied"); });
-  expect(inaccessible.read(scope)).toBeUndefined();
+  expect(inaccessible.read(directory)).toBeUndefined();
   const tabs = open();
-  expect(() => inaccessible.write(scope, tabs)).not.toThrow();
+  expect(() => inaccessible.write(directory, tabs)).not.toThrow();
   expect(revealArrangementAddress(tabs, { view: "conversation" }).route.threadId).toBe("c");
 });
 
@@ -73,8 +72,8 @@ test("a missing row is not deleted; a confirmed deletion is in the displayed nam
 
 test("version 1 uses the existing directory and restores one column before applying the address", () => {
   const disk = storage();
-  disk.setItem("", JSON.stringify({ version: 1, directory: scope.directory, ids: ["a", "b"], selected: "b" }));
-  const state = new ArrangementRecord(() => disk).read(scope);
+  disk.setItem("", JSON.stringify({ version: 1, directory: directory, ids: ["a", "b"], selected: "b" }));
+  const state = new ArrangementRecord(() => disk).read(directory);
   expect(state).toEqual(oneColumn(["a", "b"], "b"));
   expect(revealArrangementAddress(state, { view: "conversation" }).route.threadId).toBe("b");
 });

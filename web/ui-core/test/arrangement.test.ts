@@ -58,9 +58,19 @@ test.each<[number[], number, number[]]>([
   [[480, 919, 699.5], 1398, [420, 555, 423]],
 ])("fits shares %j in %i usable pixels", (shares, size, expected) => expect(fit(shares, size).map(Math.round)).toEqual(expected));
 
+test("committing a line move preserves the untouched width when a neighbour was clamped", () => {
+  const state = { ...split, columns: split.columns.map((column, i) => ({ ...column, share: [1, 5, 5.8][i]! })) };
+  const widths = (arrangement: Arrangement) => project(arrangement, 1502).map(column => column.width);
+  widths(state).forEach((width, i) => expect(width).toBeCloseTo([420, 500, 580][i]!));
+  const move = { kind: "resize", size: 1502, left: [0], right: [1], leftWidth: 450, rightWidth: 470 } as const;
+  widths(apply(state, move)).forEach((width, i) => expect(width).toBeCloseTo([450, 470, 580][i]!));
+  expect(apply(state, { ...move, leftWidth: 419, rightWidth: 501 })).toBe(state);
+  expect(apply(state, { ...move, size: 1001 })).toBe(state);
+});
+
 test("committing a line move shares the folded group's allocation by its old proportions", () => {
-  const changed = apply(split, { kind: "resize", left: [0], right: [1, 2], leftWidth: 500, rightWidth: 500 });
-  expect(changed.columns.map(column => column.share)).toEqual([1.5, 0.75, 0.75]);
-  expect(project(changed, 1001).map(column => column.width)).toEqual([500, 500]);
-  expect(apply(split, { kind: "resize", left: [0], right: [1, 2], leftWidth: 419, rightWidth: 581 })).toBe(split);
+  const state = { ...split, columns: split.columns.map((column, i) => ({ ...column, share: [1, 1, 3][i]! })) };
+  const changed = apply(state, { kind: "resize", size: 1121, left: [0], right: [1, 2], leftWidth: 500, rightWidth: 620 });
+  expect(changed.columns.map(column => column.share)).toEqual([500, 155, 465]);
+  expect(project(changed, 1121).map(column => column.width)).toEqual([500, 620]);
 });

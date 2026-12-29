@@ -1,5 +1,5 @@
 import { arrangementIds, currentPane, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct } from "./arrangement";
-import type { ArrangementRecord, ArrangementScope } from "./arrangement-record";
+import type { ArrangementRecord } from "./arrangement-record";
 import { refusalDiagnostic, refusalWords, type RefusalOperation } from "./refusal-words";
 import type { PendingHoldCut } from "../../data/src/pending-hold";
 import { ConversationBinding } from "./conversation-binding";
@@ -411,7 +411,7 @@ export class AppModel {
   private readonly nowMs: () => number;
   private readonly onNavigate: AppModelOptions["onNavigate"];
   private readonly arrangementRecord: AppModelOptions["arrangementRecord"];
-  private arrangementScope?: ArrangementScope;
+  private arrangementDirectory?: string;
   private listHandle: Handle | undefined;
   private disposers: (() => void)[] = [];
 
@@ -632,14 +632,12 @@ export class AppModel {
     this.listHandle = this.source.trackThreadList();
     this.disposers.push(effect(() => {
       const directory = this.source.ownerDataDir.value;
-      const owner = this.source.sidebarOwner.value;
-      if (directory === undefined || owner == null || (directory === this.arrangementScope?.directory && owner === this.arrangementScope.owner)) return;
+      if (directory === undefined || directory === this.arrangementDirectory) return;
       untracked(() => batch(() => {
-        const scope = { owner, directory };
-        this.arrangementScope = scope;
+        this.arrangementDirectory = directory;
         if (this.selection.peek().deletedFallback) this.selection.value = { ...this.selection.peek(), deletedFallback: undefined };
         this.deletedTabIds.value = new Set();
-        const saved = this.arrangementRecord?.read(scope);
+        const saved = this.arrangementRecord?.read(directory);
         this.arrangementState.value = saved;
         if (saved) this.changeRoute(this.route.peek());
       }));
@@ -1080,7 +1078,7 @@ export class AppModel {
     const deleted = this.deletedTabIds.peek();
     const retained = new Set([...deleted].filter(id => ids.includes(id)));
     if (retained.size !== deleted.size) this.deletedTabIds.value = retained;
-    if (this.arrangementScope) this.arrangementRecord?.write(this.arrangementScope, state);
+    if (this.arrangementDirectory !== undefined) this.arrangementRecord?.write(this.arrangementDirectory, state);
   }
 
   private changeRoute(route: Route): boolean {

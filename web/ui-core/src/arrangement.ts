@@ -15,7 +15,7 @@ export type ArrangementAct =
   | { kind: "reveal" | "select" | "close"; id: string }
   | { kind: "focus"; pane: number }
   | { kind: "merge" }
-  | { kind: "resize"; left: readonly number[]; right: readonly number[]; leftWidth: number; rightWidth: number };
+  | { kind: "resize"; size: number; left: readonly number[]; right: readonly number[]; leftWidth: number; rightWidth: number };
 
 const paneOf = (column: Column) => column.panes[0];
 const columnFor = (state: Arrangement, key: number) => state.columns.find(column => paneOf(column).key === key);
@@ -51,20 +51,23 @@ function close(state: Arrangement, pane: Pane, id: string): Arrangement {
 }
 
 function resize(state: Arrangement, act: Extract<ArrangementAct, { kind: "resize" }>): Arrangement {
-  const { left, right, leftWidth, rightWidth } = act;
-  const keys = [...left, ...right];
-  const at = state.columns.findIndex(column => paneOf(column).key === keys[0]);
-  if (!left.length || !right.length || at < 0 || keys.some((key, i) => state.columns[at + i]?.panes[0].key !== key)
-    || !Number.isFinite(leftWidth + rightWidth) || leftWidth < MIN_COLUMN || rightWidth < MIN_COLUMN) return state;
-  const sum = (group: readonly number[]) => state.columns.reduce((n, column) => group.includes(paneOf(column).key) ? n + column.share : n, 0);
-  const oldLeft = sum(left), oldRight = sum(right);
-  const newLeft = (oldLeft + oldRight) * leftWidth / (leftWidth + rightWidth);
-  const columns = state.columns.map(column => {
-    const key = paneOf(column).key;
-    const ratio = left.includes(key) ? newLeft / oldLeft : right.includes(key) ? (oldLeft + oldRight - newLeft) / oldRight : 1;
-    return ratio === 1 ? column : { ...column, share: column.share * ratio };
-  });
-  return columns.every((column, i) => column === state.columns[i]) ? state : { ...state, columns };
+  const { size, left, right, leftWidth, rightWidth } = act;
+  if (!Number.isFinite(size) || !Number.isFinite(leftWidth + rightWidth) || leftWidth < MIN_COLUMN || rightWidth < MIN_COLUMN) return state;
+  const displayed = project(state, size);
+  const matches = (panes: readonly Pane[], keys: readonly number[]) => panes.length === keys.length && panes.every((pane, i) => pane.key === keys[i]);
+  const at = displayed.findIndex(group => matches(group.panes, left));
+  const neighbour = displayed[at + 1];
+  if (at < 0 || !neighbour || !matches(neighbour.panes, right)) return state;
+  const before = displayed[at]!;
+  if (Math.abs(leftWidth + rightWidth - before.width - neighbour.width) > 1e-6 || (leftWidth === before.width && rightWidth === neighbour.width)) return state;
+  const shares = new Map<number, number>();
+  for (const [i, group] of displayed.entries()) {
+    const width = i === at ? leftWidth : i === at + 1 ? rightWidth : group.width;
+    const columns = group.panes.map(pane => columnFor(state, pane.key)!);
+    const total = columns.reduce((sum, column) => sum + column.share, 0);
+    for (const column of columns) shares.set(paneOf(column).key, width * (column.share / total));
+  }
+  return { ...state, columns: state.columns.map(column => ({ ...column, share: shares.get(paneOf(column).key)! })) };
 }
 
 /** No arrangement is stored until explicit placement; the last slot stays in memory. */
