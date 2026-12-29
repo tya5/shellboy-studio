@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { ArrangementRecord } from "../src/arrangement-record";
-import { currentPane, oneColumn, reduceArrangement as apply, revealArrangementAddress } from "../src/arrangement";
+import { currentPane, oneColumn, project, reduceArrangement as apply, revealArrangementAddress } from "../src/arrangement";
 import { projectConversationTab } from "../src/conversation-tab-presentation";
 
 import { translator } from "../src/i18n";
@@ -81,13 +81,20 @@ test("version 1 uses the existing directory and restores one column before apply
 test("version 3 restores both directions; version 2 leaves the address in charge", () => {
   const disk = storage(), record = new ArrangementRecord(() => disk);
   const state = apply(apply(open(), "c", { kind: "below", id: "d" }), "d", { kind: "right", id: "e" })!;
-  record.write(directory, state);
+  const size = { width: 1101, height: 1001 };
+  const line = project(state, size).lines.find(line => line.dimension === "row")!;
+  const resized = apply(state, "e", { kind: "resize", size, line, beforeSize: 440 })!;
+  const geometry = (arrangement: typeof state) => project(arrangement, size).panes
+    .map(({ tabs, x, y, width, height }) => [tabs, x, y, width, height]);
+  expect(geometry(resized)).not.toEqual(geometry(state));
+  record.write(directory, resized);
   const raw = JSON.parse(disk.getItem()!);
   expect(raw.version).toBe(3);
   for (const [version, expected] of [[3, "d"], [2, undefined]] as const) {
     disk.setItem("", JSON.stringify({ ...raw, version }));
     const restored = record.read(directory);
     expect(restored && currentPane(apply(restored, "e", { kind: "close", id: "e" })!).selected).toBe(expected);
+    if (restored) expect(geometry(restored)).toEqual(geometry(resized));
     if (version === 2) expect(revealArrangementAddress(restored, { view: "conversation", threadId: "from-address" }).route.threadId).toBe("from-address");
   }
 });
