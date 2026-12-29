@@ -1109,27 +1109,21 @@ Only explicit human provenance is You. A self-asserted label is separate text,
 never automatically populated or treated as a verified name/title. Title/label
 rendering is escaped text. No owner DTO, persisted field, wire or bridge change.
 
-The Conversation's view-owned SenderTitles resolves current titles via existing
-thread.get. Existing nonstale owner-list rows are preferred without a lookup.
-Do not expand that shared cache; the resolver retains at most 16 distinct candidate
-entries and performs at most 16 total RPC attempts per budget, one in flight.
-Later IDs keep their full-ID fallback. A same-title pair stays distinct by ID;
-renames may update from current valid cached rows without a new RPC. A cached
-rename observed during an in-flight request wins over that older response.
+The page's SenderTitles retains one title per Thread ID in the shared retained
+budget. Titles survive navigation, hiding and a same-store Core restart; changing
+stores or ending the page discards them. Existing nonstale owner-list rows are
+preferred without a lookup, including renames while a read is in flight.
 
-Budget scope is owner observation generation + conversation route/selected Thread
-+ explicit page selection. Closing/leaving discards resolver entries, candidate
-membership and queued work, cancelling its sole flight; the flight slot is not
-reused before its promise settles. Owner/route/page changes reject late replies.
-Candidate removal cancels obsolete work but consumes its original candidate and
-attempt allowance; hints, automatic history revisions, rendering and membership
-churn do not refill or evict the lifetime candidate set. Errors/deleted IDs,
-unsupported requests and response-ID mismatch remain ID fallback, not automatic
-retry. Current-page selection is explicit earlier-page completion or the existing
-jump-to-newest control. Automatic virtual-window movement does not refill.
+Each mounted Conversation and the current inspector have separate permission to
+ask: at most 16 History candidates per place, with explicit inspector details
+qualified separately. A place loses its allowance when it leaves, on another
+Core instance, or on an explicit History page act in that binding. Merely changing
+which visible pane is current resets the inspector, not those bindings. Hints and
+virtual-window movement do not refill the allowance. One page-wide read serves
+all interested places. Failure is recorded for those places, not for ones that
+arrive later. When the last interested place leaves, cancel the read and reject
+late answers; the single flight slot is held until settlement.
 
-Ownership/cancellation is reserved before invoking transport; reply adoption
-rechecks that exact flight, lifetime, scope, current membership and requested ID.
 An owner switch also bars stale old-owner history and list rows from starting
 lookups in the new owner's scope. Existing transport handles request timeout and
 cancellation. There is no persistent/global cache, new subscription, queue worker,

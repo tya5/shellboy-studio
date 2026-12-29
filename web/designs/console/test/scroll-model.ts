@@ -4,5 +4,5 @@ import type {WindowScrollModel} from '../screens/WindowedScroll';
 
 /** Exact scroll consumer port, including the actual readable handle; no partial-AppModel cast. */
 export function scrollModel(_handle:ThreadHandle):WindowScrollModel{
- return{t:signal((key:string)=>key),senderPageSelected:()=>{}};
+ return{t:signal((key:string)=>key)};
 }

@@ -77,7 +77,7 @@ function useMountedViewport(inputs: Omit<import("./conversationViewport").Conver
   return useMemo(() => ({ ...inputs, mount, commit }), [inputs.planner, inputs.scope, inputs.measurementContext, inputs.publication, inputs.fallback, inputs.focusedKey, inputs.anchor]);
 }
 
-export type WindowScrollModel = Pick<AppModel,'t'|'senderPageSelected'>;
+export type WindowScrollModel = Pick<AppModel,'t'>;
 
 /** The shared History scrollport; only a measured window supplies viewport handlers. */
 export function HistoryViewport({ scrollRef, bindings, footer, children }: {
@@ -95,7 +95,7 @@ export function EmptyHistory({ t, send }: { t: AppModel["t"]["value"]; send?: bo
   return <EmptyState role="empty.conversation" title={t("convo.empty")} body={send ? t("convo.emptyBody") : undefined} />;
 }
 
-export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onVisibleNodes, onVisibleHistoryRange, onViewportCommitted, reveal }: { model: WindowScrollModel; win: ConversationWindow; hasOwnSend?: boolean; renderAcceptedView: (ref: WindowAcceptedSnapshot) => ComponentChildren; reveal?: ScrollReveal | undefined; onViewportCommitted?: (snapshot: WindowAcceptedSnapshot) => void; onVisibleNodes?: (snapshot: WindowAcceptedSnapshot, ids: readonly string[]) => void; onVisibleHistoryRange?: (snapshot: WindowAcceptedSnapshot, demand: HistoryViewportRange | undefined) => void }) {
+export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onVisibleNodes, onVisibleHistoryRange, onViewportCommitted, reveal, onSenderPage }: { onSenderPage?: () => void; model: WindowScrollModel; win: ConversationWindow; hasOwnSend?: boolean; renderAcceptedView: (ref: WindowAcceptedSnapshot) => ComponentChildren; reveal?: ScrollReveal | undefined; onViewportCommitted?: (snapshot: WindowAcceptedSnapshot) => void; onVisibleNodes?: (snapshot: WindowAcceptedSnapshot, ids: readonly string[]) => void; onVisibleHistoryRange?: (snapshot: WindowAcceptedSnapshot, demand: HistoryViewportRange | undefined) => void }) {
   const scheduler = useContext(SchedulerContext);
   const port: ScrollViewPort<object> = win;
   const t = model.t.value;
@@ -442,7 +442,7 @@ export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onV
         tellWindow(b, start, planner.following, previous);
       }),
     }} footer={!win.following.value ? <div class="jump-newest">
-      <IconButton floating glyph="conversation.newest" label={t("convo.newer")} onClick={() => { model.senderPageSelected(); win.jumpToEnd(); }} />
+      <IconButton floating glyph="conversation.newest" label={t("convo.newer")} onClick={() => { onSenderPage?.(); win.jumpToEnd(); }} />
     </div> : null}>
       {win.pathChanged.value ? <Notice tone="wait" actions={<IconButton glyph="settings.close" label={t("common.close")} onClick={() => { win.pathChanged.value = false; }} />}>{t("convo.pathChanged")}</Notice> : null}
       {error !== undefined ? (

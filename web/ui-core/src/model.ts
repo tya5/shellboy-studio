@@ -426,14 +426,14 @@ export class AppModel {
 
 
   readonly senderTitles: SenderTitles;
-  private readonly senderPage = signal(0);
-  senderPageSelected(): void { this.senderPage.value++; }
-  senderPageAfter(read: () => Promise<void>): void {
+  senderPageSelected(binding: ConversationBinding): void {
+    if (binding.mounted.peek() && this.bindingFor(binding.threadId) === binding) binding.senderPage.value = {};
+  }
+  senderPageAfter(binding: ConversationBinding, read: () => Promise<void>): void {
     const owner = this.source.owner.peek();
-    const route = this.route.peek();
-    const handle = this.binding.peek()?.handle;
+    const reader = binding.longReader.peek();
     void read().then(() => {
-      if (this.source.owner.peek() === owner && this.route.peek() === route && this.binding.peek()?.handle === handle && route.view === "conversation") this.senderPageSelected();
+      if (reader && this.source.owner.peek() === owner && binding.longReader.peek() === reader) this.senderPageSelected(binding);
     });
   }
 
@@ -731,45 +731,36 @@ export class AppModel {
         this.ownSends.value = this.ownSends.peek().filter(row => !gone.includes(row));
       });
     }));
-    // Capture each existing window at the owner boundary so an old cut cannot start a new read.
-    const senderOwner = computed(() => {
-      const owner = this.source.owner.value;
-      const versions = new Map([...this.slots.peek().values()].flatMap(slot => {
-        const win = slot.ok && slot.value.longReader.peek();
-        return win ? [[win, win.version.peek()] as const] : [];
-      }));
-      return { owner, versions };
-    });
+    const inspectorSenderPlace = computed(() => ({ thread: this.selectedId.value }));
     const senderNames = computed(() => {
-      const { owner, versions } = senderOwner.value;
-      const route = this.route.value;
+      const owner = this.source.owner.value;
       const directory = this.source.ownerDataDir.value;
-      const connected = this.source.connection.value === "open" && owner.state === "connected";
-      const page = this.senderPage.value;
-      const reply = this.selectedReply.value;
-      const detailIds = reply ? [reply.sender.thread_id, reply.recipient.kind === "thread" ? reply.recipient.thread_id : undefined]
-        .filter((id): id is string => typeof id === "string") : [];
-      const ids: string[] = [];
+      const instance = this.source.sidebarOwner.value ?? undefined;
+      const available = owner.state === "connected" && this.source.connection.value === "open";
+      const places: import("./sender-titles").SenderPlace[] = [];
       for (const thread of this.visibleThreadIds.value) {
         const binding = this.bindingFor(thread);
         const win = binding?.longReader.value;
         if (!win) continue;
-        if (win.version.value !== versions.get(win)) ids.push(...binding.senderIds.value);
-        else if (!connected || this.historySupport === "supported") {
-          const titles = this.senderTitles.values.peek();
-          ids.push(...binding.senderIds.value.filter(id => titles.get(id)?.state === "ready"));
-        }
+        binding.handle.liveEpochSignal.value;
+        const ids = binding.senderIds.value;
+        places.push({ key: binding.senderPage.value, details: [],
+          ids: win.ownerReadReady && win.isCurrentThread(binding.handle) ? ids : ids.filter(id => this.senderTitles.values.peek().get(id)?.state === "ready") });
       }
-      for (const row of this.replyPages.owed_by.value.items) if (row.sender.kind === "model" && row.sender.thread_id) ids.push(row.sender.thread_id);
-      const scope = route.view === "conversation" && directory !== undefined ? JSON.stringify([directory, page]) : undefined;
-      return { scope, ids, detailIds };
+      if (this.route.value.view === "conversation") {
+        const reply = this.selectedReply.value;
+        const details = reply ? [reply.sender.thread_id, reply.recipient.kind === "thread" ? reply.recipient.thread_id : undefined]
+          .filter((id): id is string => typeof id === "string") : [];
+        const ids = this.replyPages.owed_by.value.items.flatMap(row => row.sender.kind === "model" && row.sender.thread_id ? [row.sender.thread_id] : []);
+        places.push({ key: inspectorSenderPlace.value, ids, details });
+      }
+      return { directory, instance, places, available };
     });
-    // Titles come from the named rows only (Studio issues 587, 612); another data directory clears them, the same one keeps its rows.
-    const senderRows = rowsOf(this.source, () => { const { ids, detailIds } = senderNames.value; return [...ids, ...detailIds]; });
+    const senderRows = rowsOf(this.source, () => senderNames.value.places.flatMap(place => [...place.ids, ...place.details]));
     this.disposers.push(effect(() => {
-      const { scope, ids, detailIds } = senderNames.value;
+      const { directory, instance, places, available } = senderNames.value;
       const rows = senderRows.value;
-      untracked(() => this.senderTitles.update(scope, ids, [...rows.values()].map(row => row.summary), detailIds));
+      untracked(() => this.senderTitles.update(directory, instance, places, [...rows.values()].map(row => row.summary), available));
     }));
     this.disposers.push(bindRouteTools({
       route: this.route, connection: this.connection, data: this.source, selectedThreadContext: this.selectedThreadContext,
