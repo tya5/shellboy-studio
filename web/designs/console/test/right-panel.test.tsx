@@ -2032,11 +2032,9 @@ describe('right panel purpose',()=>{
    await observePublication(f.host, () => !!text());
    await interact(() => f.host.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    expect(f.host.querySelector('[data-panel-detail]')).toBeNull();
-   let duplicate = false;
-   void f.t.request('shell.read', call => { if (!isOutput(call)) return false; duplicate = true; return true; });
    await open();
    await observePublication(f.host, () => !!text());
-   expect(duplicate).toBe(false);
+   expect(f.t.calls('shell.read').find(call => call.id !== id && isOutput(call))).toBeUndefined();
   } finally { f.model.dispose(); f.data.stop(); }
  });
 
