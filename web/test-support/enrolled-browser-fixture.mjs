@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 import { launchChrome } from "../../tools/chrome-pipe.mjs";
+import { removeBrowserScratch } from "./remove-browser-scratch.mjs";
 
 const exec = promisify(execFile);
 
@@ -82,6 +83,6 @@ export async function withEnrolledPairs({ coreConfig, seed }, scenario) {
         clearTimeout(watchdog);
       }
     }
-    await rm(root, { recursive: true, force: true });
+    await removeBrowserScratch(root);
   }
 }
