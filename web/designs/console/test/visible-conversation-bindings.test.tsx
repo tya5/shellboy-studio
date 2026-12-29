@@ -33,8 +33,9 @@ it("admits each visible selection, retries just the busy slot, and retires hidde
       }
     },
   });
+  model.setConversationWidth(1000);
   const host = document.body.appendChild(document.createElement("div"));
-  const section = (id: string) => host.querySelector(`[data-test-host="${id}"]`);
+  const section = (id: string) => host.querySelector(`[data-conversation-thread="${id}"]`);
   const composer = (id: string) => section(id)?.querySelector("[data-conversation-composer]");
   const retry = () => [...(section("broken")?.querySelectorAll("button") ?? [])].find(button => button.textContent === model.t.peek()("action.retry"));
   const visible = async (published: () => boolean, action?: () => void) => {
@@ -43,9 +44,7 @@ it("admits each visible selection, retries just the busy slot, and retires hidde
     finally { outcome.dispose(); }
   };
   const args = (call: { args?: unknown }) => (call.args as { thread_id?: string } | undefined)?.thread_id;
-  const Slots = () => <>{model.visibleThreadIds.value.map(id => <section key={id} data-test-host={id}>
-    <Conversation model={model} surface={model.conversationSurface(id)} panelView={{ kind: "absent" }} />
-  </section>)}</>;
+  const Slots = () => <Conversation model={model} surface={model.surface.value} panelView={{ kind: "absent" }} />;
   try {
     await visible(() => !!composer("lead") && !!retry(), () => render(<Slots />, host));
     expect(composer("broken")).toBeFalsy();

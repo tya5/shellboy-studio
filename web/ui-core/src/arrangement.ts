@@ -8,6 +8,7 @@ export type Arrangement = Readonly<{
   current: number;
   activation: readonly number[]; // Most recently activated first.
   nextKey: number;
+  split?: true;
 }>;
 
 export type ArrangementAct =
@@ -106,7 +107,7 @@ export function reduceArrangement(state: Arrangement | undefined, current: strin
   const share = moved.columns.reduce((sum, item) => sum + item.share, 0) / moved.columns.length;
   const at = moved.columns.findIndex(item => paneOf(item).key === anchor) + 1;
   const inserted: Column = { panes: [{ key, tabs: [act.id], selected: act.id }], share };
-  return activate({ ...moved, nextKey: key + 1, columns: [...moved.columns.slice(0, at), inserted, ...moved.columns.slice(at)] }, key);
+  return activate({ ...moved, split: true, nextKey: key + 1, columns: [...moved.columns.slice(0, at), inserted, ...moved.columns.slice(at)] }, key);
 }
 
 export const MIN_COLUMN = 420;

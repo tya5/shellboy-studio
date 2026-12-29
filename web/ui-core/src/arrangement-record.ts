@@ -36,7 +36,8 @@ export class ArrangementRecord {
       if (keys.size !== columns.length || [...keys].some(id => id >= value.nextKey) || !keys.has(value.current) ||
           value.activation[0] !== value.current || value.activation.length !== keys.size ||
           new Set(value.activation).size !== keys.size || !value.activation.every((id: unknown) => key(id) && keys.has(id))) return;
-      const arrangement = { columns, current: value.current, activation: value.activation, nextKey: value.nextKey };
+      const arrangement: Arrangement = { columns, current: value.current, activation: value.activation, nextKey: value.nextKey,
+        ...(value.split === true || columns.length > 1 ? { split: true } : {}) };
       const ids = arrangementIds(arrangement);
       if (ids.length >= 2 && new Set(ids).size === ids.length) return arrangement;
     } catch { /* The address stands on its own if this browser cannot read the record. */ }

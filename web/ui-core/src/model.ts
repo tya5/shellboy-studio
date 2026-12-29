@@ -1,4 +1,4 @@
-import { arrangementIds, currentPane, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct } from "./arrangement";
+import { arrangementIds, currentPane, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct } from "./arrangement";
 import type { ArrangementRecord } from "./arrangement-record";
 import { refusalDiagnostic, refusalWords, type RefusalOperation } from "./refusal-words";
 import type { PendingHoldCut } from "../../data/src/pending-hold";
@@ -325,11 +325,17 @@ export class AppModel {
 
 
   private readonly slots = signal<ReadonlyMap<string, Outcome<ConversationBinding>>>(new Map());
+  private readonly conversationWidth = signal(0);
+  setConversationWidth(width: number): void { this.conversationWidth.value = width; }
+  readonly conversationColumns = computed(() => {
+    const state = this.arrangement.value;
+    return state && project(state, this.conversationWidth.value);
+  });
   readonly visibleThreadIds = computed(() => {
     if (this.route.value.view !== "conversation") return [];
-    const arrangement = this.arrangementState.value;
+    const projected = this.conversationColumns.value;
     const current = this.selectedId.value;
-    return arrangement ? arrangement.columns.map(column => column.panes[0].selected) : current ? [current] : [];
+    return projected ? projected.map(group => group.selected.selected) : current ? [current] : [];
   });
   bindingFor(thread: string | undefined): ConversationBinding | undefined {
     const slot = thread === undefined ? undefined : this.slots.value.get(thread);
@@ -1070,7 +1076,7 @@ export class AppModel {
     });
   }
 
-  conversationTabAct(act: Extract<ArrangementAct, { id: string }>): void {
+  conversationTabAct(act: ArrangementAct): void {
     if (this.route.peek().view !== "conversation" || (act.kind === "place" && !this.canPlaceConversationTab(act.id)) ||
       ((act.kind === "reveal" || act.kind === "select") && this.deletedTabIds.peek().has(act.id))) return;
     if (act.kind === "right") return;
@@ -1087,7 +1093,7 @@ export class AppModel {
       if (selected === id) return;
       const route: Route = { view: "conversation", threadId: selected };
       this.tryRoute(route);
-      this.onNavigate?.(formatRoute(route), route, act.kind === "close" ? "replace" : "push");
+      this.onNavigate?.(formatRoute(route), route, (act.kind === "close" || act.kind === "focus") ? "replace" : "push");
     });
   }
 

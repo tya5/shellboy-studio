@@ -45,3 +45,7 @@ the Conversation column; the inspector is outside the one tab panel.
 
 A tab waits for the first accepted Thread detail before publishing History,
 Composer, or inspector. An initial detail refusal retries just that detail.
+
+When the local Conversation fits multiple columns, its measured content slot supplies
+one keyed surface per visible Thread. Only the current surface supplies the shared
+inspector. Do not mount a second surface for tabs folded into the last column.

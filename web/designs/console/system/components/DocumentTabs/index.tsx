@@ -84,6 +84,6 @@ export function DocumentTabs({ tabs, selected, label, panel, identify, select, c
   </div>;
 }
 
-export function DocumentTabPanel({ id, label, children }: { id: string; label: string; children: ComponentChildren }) {
-  return <div class="conversation-tab-content" id={id} role="tabpanel" aria-labelledby={label}>{children}</div>;
+export function DocumentTabPanel({ id, label, children }: { id?: string; label?: string; children: ComponentChildren }) {
+  return <div class="conversation-tab-content" id={id} role={label ? "tabpanel" : undefined} aria-labelledby={label}>{children}</div>;
 }
