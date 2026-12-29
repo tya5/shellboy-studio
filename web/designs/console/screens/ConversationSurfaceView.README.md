@@ -58,5 +58,6 @@ Keep the shared dock in the Conversation render tree: its descriptions and
 controls share the page's ID namespace. Measure the flex row minus the dock
 to pass only the space available to the Conversation columns to the reducer.
 
-A pointer press starting on a tab defers pane entry to tab selection. If the
-press is canceled, focus left within the pane enters it without selecting.
+A pointer press starting on a tab does not enter the pane. Only the tab
+click selects it; a press without a click leaves the current pane and address
+unchanged. Keyboard focus and presses on other controls still enter the pane.
