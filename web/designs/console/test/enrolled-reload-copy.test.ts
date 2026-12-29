@@ -15,11 +15,11 @@ const endpoint = "https://remote.example";
 const question = { thread_id: "remote-thread", message_id: "q", excerpt: "Question from remote", text_answer: true };
 
 /** One page of the tab with the enrolled Inbox; `reply` is what the remote answers to the questions read. */
-function page(storage: MemoryStorage, reply: { current: unknown }) {
+function page(storage: MemoryStorage, reply: { current: unknown; continuation?: unknown }) {
   /** The open long-poll of the changes feed, after its baseline. */
   const feed = signal<(reply: unknown) => void>();
-  const request: EnrolledRequest = async (path, _body, abort) => {
-    if (path === "questions") return reply.current;
+  const request: EnrolledRequest = async (path, body, abort) => {
+    if (path === "questions") return (body as { cursor?: string }).cursor ? reply.continuation : reply.current;
     return new Promise(resolve => {
       if (path === "changes") feed.value = resolve;
       abort?.addEventListener("abort", () => resolve(undefined), { once: true });
@@ -38,10 +38,13 @@ function page(storage: MemoryStorage, reply: { current: unknown }) {
   const close = () => { stop(); owners.session.peek()?.data.retireReadOwner(); };
   /** The remote refuses the person on the changes feed, the read that is always open. */
   const denyOnFeed = async () => (await signalArrival(() => feed.value).promise)({ owner: endpoint, state: "sign_in_needed" });
-  return { answers, owners, confirmed, denyOnFeed, close };
+  const hint = async () => (await signalArrival(() => feed.value).promise)({ owner: endpoint, state: "ready", page: {
+    cursor: "hint", reset: false, reconcile: false, thread_ids: [question.thread_id],
+  } });
+  return { answers, owners, confirmed, denyOnFeed, hint, close };
 }
-const ready = (grant: string, items: unknown[]) => ({ owner: endpoint, state: "ready", result: {
-  grant, instance: "one", epoch: "one.1", items, next_cursor: null } });
+const ready = (grant: string, items: unknown[], next_cursor: string | null = null) => ({ owner: endpoint, state: "ready", result: {
+  grant, instance: "one", epoch: "one.1", items, next_cursor } });
 
 it("brings back an enrolled half-written answer once the remote confirms the same grant, and not under another grant", async () => {
   const storage = new MemoryStorage(), reply = { current: ready("a".repeat(64), [question]) as unknown };
@@ -163,4 +166,32 @@ it("keeps the live draft on grant replacement but does not restore the old grant
     restored.answers.pick("q");
     expect(restored.answers.draft.value).toBe("");
   } finally { restored.close(); }
+});
+
+
+it("retires a superseded grant's copy even when the hint reread cannot publish its continuation", async () => {
+  const storage = new MemoryStorage(), grant = "a".repeat(64);
+  const older = { ...question, message_id: "older", excerpt: "Question on the next page" };
+  const reply = { current: ready(grant, [question], "next") as unknown, continuation: ready(grant, [older]) as unknown };
+  const first = page(storage, reply);
+  try {
+    await first.confirmed();
+    first.answers.more();
+    await first.confirmed(older.excerpt);
+    first.answers.pick("q");
+    expect(first.answers.edit("draft from A")).toBe(true);
+    reply.current = ready("b".repeat(64), [question], "replacement-next");
+    reply.continuation = undefined;
+    const unavailable = signalArrival(() => first.answers.state.value?.unavailable ? true : undefined);
+    try { await first.hint(); await unavailable.promise; } finally { unavailable.dispose(); }
+    expect(first.answers.draft.value).toBe("draft from A");
+    expect(first.answers.edit("later edit in this page")).toBe(true);
+  } finally { first.close(); }
+  reply.current = ready(grant, [question]);
+  const reloaded = page(storage, reply);
+  try {
+    await reloaded.confirmed();
+    reloaded.answers.pick("q");
+    expect(reloaded.answers.draft.value).toBe("");
+  } finally { reloaded.close(); }
 });

@@ -107,6 +107,8 @@ export class CopyMirror {
     return entries;
   }
 
+  isActive(scope: string): boolean { return this.scope === scope; }
+
   /** Page memory of `scope` is now `values`; nothing is written unless `scope` is the activated one. */
   sync(scope: string | undefined, values: ReadonlyMap<string, unknown>): void {
     const active = this.scope;
