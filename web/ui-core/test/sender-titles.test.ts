@@ -60,8 +60,12 @@ it('cancels only the last demand and rejects its late answer before reusing the 
   const done = r.shown('fresh', 'Fresh title');
   fresh.resolve(good('fresh', 'Fresh title'));
   await done;
-  r.titles.update('store', 1, want('pending'), [{ thread_id: 'pending', title: 'New title' } as ThreadSummary]);
-  expect(r.titles.values.peek().get('pending')?.title).toBe('New title');
+  const retry = r.next('pending');
+  const named = r.shown('pending', 'New title');
+  r.titles.update('store', 1, want('pending'));
+  expect(r.titles.values.peek().get('pending')?.title).toBeUndefined();
+  (await retry).resolve(good('pending', 'New title'));
+  await named;
 });
 
 it('retains a named title across absence and instance replacement, not across directories', async () => {
