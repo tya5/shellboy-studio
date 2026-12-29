@@ -33,8 +33,8 @@ it('directional pages preserve human and Thread duties while preserving shells a
     r.model.lang.value='en';
     expect(r.model.replyPages.owed_by.value.items[0]?.sender).toEqual({kind:'model', thread_id:'child'});
     expect(r.model.replyPages.asked_by.value.items).toHaveLength(1);
-    expect(r.model.handle.value!.detail.value.value!.shells_count).toBe(1);
-    expect(r.model.handle.value!.detail.value.value!.parent_thread_id).toBe('organization');
+    expect(r.model.binding.value?.handle!.detail.value.value!.shells_count).toBe(1);
+    expect(r.model.binding.value?.handle!.detail.value.value!.parent_thread_id).toBe('organization');
     await r.model.runPanelOperation('peer',{kind:'answer',text:'not a human answer'});
     expect(r.t.calls('message.reply')).toHaveLength(0);
     const answer = r.model.runPanelOperation('human',{kind:'answer',text:'confirmed'});

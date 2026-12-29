@@ -52,7 +52,7 @@ await withEnrolledPairs({
   await evalPage(`[...document.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === ${JSON.stringify(`Expand ${new URL(b.origin).host}`)}).click()`);
   await waitFor(`document.querySelector(${JSON.stringify(`section[data-level="1"][aria-label="${new URL(b.origin).host}"]`)})?.innerText.includes('Owner B sample')`);
   await evalPage(`[...document.querySelectorAll('a.tree-link')].find(link => link.innerText.includes('Owner B sample')).click()`);
-  await waitFor(`document.querySelector('.convo .scroll-frame .scroll').innerText.includes('Owner B saved message') && !document.querySelector('#composer')`);
+  await waitFor(`document.querySelector('.convo .scroll-frame .scroll').innerText.includes('Owner B saved message') && !document.querySelector('[data-conversation-composer]')`);
   assert(await evalPage(`window.heldA.includes('Owner A saved message')`));
   const node = await evalPage(`JSON.parse(window.heldA).response.result.items.find(row => row.excerpt === 'Owner A saved message')?.node_id`);
   assert(typeof node === 'string' && node.length > 0);
@@ -60,10 +60,10 @@ await withEnrolledPairs({
   await evalPage("window.releaseA()");
   await waitFor(`window.acceptedLocalNode === ${JSON.stringify(node)}`);
   assert(await evalPage(`document.querySelector('.convo .scroll-frame .scroll').innerText.includes('Owner B saved message') && !document.body.innerText.includes('Owner A saved message')`));
-  assert.equal(await evalPage(`document.querySelector('#composer') === null`), true);
+  assert.equal(await evalPage(`document.querySelector('[data-conversation-composer]') === null`), true);
   await snap("studio-442-sections-remote.png");
   await evalPage(`document.querySelector('a[href="#/conversation/${a.id}"]').click()`);
-  await waitFor(`!!document.querySelector('#composer') && document.body.innerText.includes('Owner A saved message') && !document.body.innerText.includes('Owner B saved message')`);
+  await waitFor(`!!document.querySelector('[data-conversation-composer]') && document.body.innerText.includes('Owner A saved message') && !document.body.innerText.includes('Owner B saved message')`);
   await waitFor(`document.querySelector(${JSON.stringify(`section[data-level="1"][aria-label="${new URL(b.origin).host}"]`)})?.innerText.includes('Owner B sample')`);
   await evalPage(`[...document.querySelectorAll('a.tree-link')].find(link => link.innerText.includes('Owner B sample')).click()`);
   await waitFor(`document.querySelector('.convo .scroll-frame .scroll').innerText.includes('Owner B saved message')`);

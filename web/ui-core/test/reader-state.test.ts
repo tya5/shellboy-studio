@@ -22,7 +22,7 @@ async function open(thread: string) {
     },
   });
   await settle(r.t, r.db);
-  const w = r.model.longReader.value!;
+  const w = r.model.binding.value?.longReader.value!;
   const goTo = async (ordinal: number, evictCold = false) => {
     while (ordinal < (w.renderRange()?.first ?? 0)) {
       const first = w.renderRange()!.first;

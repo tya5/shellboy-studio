@@ -150,10 +150,10 @@ it('browses once per folder gesture, stages Choose locally, and writes only on s
   }));
   const setThreadSetting = vi.fn(async (_thread: string, _field: string, value: string): Promise<Outcome<ThreadDetails>> => ({ ok: true, value: { ...details, cwd: value } }));
   const cwdWrites = () => setThreadSetting.mock.calls.filter(([thread, field]) => thread === 'lead' && field === 'cwd');
-  const handle = { threadId: details.thread_id };
+  const scope = { threadId: details.thread_id, capture: (current: () => boolean) => current };
   const pathBrowse = signal<import('../../../data/src/protocol').PathBrowse>('available');
   const model: Parameters<typeof ThreadSettingsPanel>[0]['model'] = {
-    t: signal(t), lang: signal<'en' | 'ja'>('en'), details: signal(details), handle: { peek: () => handle }, connection: signal('connected'), config: { connectionKind: () => 'http' },
+    t: signal(t), lang: signal<'en' | 'ja'>('en'), details: signal(details), connection: signal('connected'), config: { connectionKind: () => 'http' },
     data: screenData({
       owner: signal({ state: 'connected', info: { instance_id: owner, protocol_version: 85, capabilities: ['thread.settings'] } }),
       capabilities: signal(['thread.settings']), pathBrowse, availability: signal('connected'), connection: signal('open'), threadRows: signal(new Map()),
@@ -170,7 +170,7 @@ it('browses once per folder gesture, stages Choose locally, and writes only on s
     await act(async () => { request.deliver({ ok: true, value }); });
   };
   try {
-    act(() => render(<OverlayHost><ThreadSettingsPanel model={model} details={details} saved={{...details, detail_revision: 0}} action={{threadId: details.thread_id, isCurrent: () => true, commit: () => {}}} /></OverlayHost>, host));
+    act(() => render(<OverlayHost><ThreadSettingsPanel model={model} scope={scope} details={details} saved={{...details, detail_revision: 0}} action={{threadId: details.thread_id, isCurrent: () => true, commit: () => {}}} /></OverlayHost>, host));
     const row = host.querySelector('[data-setting-id="thread.cwd"]')!;
     const draft = () => row.querySelector('input')?.value;
     act(() => row.querySelector<HTMLButtonElement>(`button[aria-label="${t('threadSettings.changeNamed', { field: t('threadSettings.cwd') })}"]`)!.click());

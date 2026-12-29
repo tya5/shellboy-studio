@@ -1,3 +1,4 @@
+import { MountedConversation } from "./conversation-host";
 import { Notice } from "../system/components/Notice";
 import { countFact } from "../system/components/StableValue";
 import type { ComponentProps } from "preact";
@@ -27,9 +28,7 @@ const shellStatus = (row: ShellDefinition) => {
   }
 };
 
-type DefinitionPanelModel = Pick<AppModel, "t" | "connection" | "lang" | "definitionActionReason" | "runDefinitionAction"> & {
-  handle: { readonly value: Pick<NonNullable<AppModel["handle"]["value"]>, "threadId" | "definitions" | "retryRead"> | undefined };
-};
+type DefinitionPanelModel = Pick<AppModel, "t" | "connection" | "lang" | "definitionActionReason" | "runDefinitionAction">;
 
 type DefinitionPanelProps = {
   model: DefinitionPanelModel; kind: DefinitionKind; open?: (id: string, opener: HTMLButtonElement) => void; detailId?: string; observation?: Pick<ThreadHandle, "threadId" | "definitions" | "retryRead">; readOnly?: boolean; publication?: ThreadHandle["definitions"][DefinitionKind]["value"];
@@ -37,7 +36,8 @@ type DefinitionPanelProps = {
 
 function useDefinitionPanel({ model, kind, open, observation, readOnly, publication, listEnabled = true }: DefinitionPanelProps & { listEnabled?: boolean }) {
   const t = model.t.value;
-  const handle = observation ?? model.handle.value;
+  const binding = useContext(MountedConversation);
+  const handle = observation ?? binding?.handle;
   const resource = publication ?? handle?.definitions[kind].value;
   const disconnected = model.connection.value !== "connected";
   const [confirm, setConfirm] = useState<{ threadId: string; id: string; opener: HTMLElement | null }>();

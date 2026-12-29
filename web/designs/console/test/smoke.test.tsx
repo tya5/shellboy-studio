@@ -709,7 +709,7 @@ describe("Conversation live text", () => {
       db.answer = call => call.command === "history.window" ? owner.answer(call) : base(call);
     } });
     const el = draw(model, {}, undefined, clock.scheduler);
-    expect(model.longReader.value).toBeTruthy();
+    expect(model.binding.value?.longReader.value).toBeTruthy();
     const box = el.querySelector<HTMLElement>(".scroll")!;
     let height = 100;
     Object.defineProperty(box, "scrollHeight", { configurable: true, get: () => height });

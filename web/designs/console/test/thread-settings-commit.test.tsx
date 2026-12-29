@@ -118,7 +118,7 @@ it("shows a renamed title in the Settings row from the summary after-image, with
   const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs() {}, submitToken: async () => true };
   host = document.body.appendChild(document.createElement("div"));
   const titleRow = () => host!.querySelector<HTMLElement>('[data-setting-id="thread.title"]')!;
-  const ready = signalArrival(() => f.data.threadRows.value.get("lead")?.title === before.title && f.model.handle.value?.captureSavedSettings() ? true : undefined);
+  const ready = signalArrival(() => f.data.threadRows.value.get("lead")?.title === before.title && f.model.binding.value?.handle?.captureSavedSettings() ? true : undefined);
   await act(async () => { render(<App context={context} />, host!); f.model.setPanelTab("thread"); await ready.promise; });
   expect(titleRow().textContent).toContain(before.title);
   act(() => titleRow().querySelector("button")!.click());
@@ -162,7 +162,7 @@ it.each([
   const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs() {}, submitToken: async () => true };
   host = document.body.appendChild(document.createElement("div"));
   const titleRow = () => host!.querySelector<HTMLElement>('[data-setting-id="thread.title"]')!;
-  const ready = signalArrival(() => f.data.threadRows.value.get("lead") && f.model.handle.value?.captureSavedSettings() ? true : undefined);
+  const ready = signalArrival(() => f.data.threadRows.value.get("lead") && f.model.binding.value?.handle?.captureSavedSettings() ? true : undefined);
   await act(async () => { render(<App context={context} />, host!); f.model.setPanelTab("thread"); await ready.promise; });
   const exact = f.t.request("thread.list", ({ args }) => (args as { thread_ids?: string[] }).thread_ids?.includes("lead") === true);
   await act(async () => { f.t.push({ t: "changed", thread_ids: [], list: true, config_changed: false, ...marks }); await flush(); });

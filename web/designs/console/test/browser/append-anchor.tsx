@@ -36,7 +36,7 @@ const f = await fixtureModel({ route: 'conversation', threadId: 'lead', capabili
     } } : reply;
   };
 } });
-const win = f.model.longReader.peek()!;
+const win = f.model.binding.peek()?.longReader.peek()!;
 respondAsOwner(f.t, f.db);
 let waiting: { id: string; revision: number; committed: () => void } | undefined;
 function viewportCommitted(snapshot: WindowAcceptedSnapshot) {
@@ -59,7 +59,7 @@ const countingScheduler = { ...browserScheduler, frame: (callback: (timestamp: n
 } };
 render(<main class="convo" style="height:100dvh"><SchedulerContext.Provider value={countingScheduler}>
   <WindowedScroll model={f.model} win={win} onViewportCommitted={viewportCommitted}
-    renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot} />} />
+    renderAcceptedView={snapshot => <SavedWindowContent model={f.model} binding={f.model.binding.value} snapshot={snapshot} />} />
 </SchedulerContext.Provider></main>, document.body);
 Object.assign(window, { scrollerFrames });
 Object.assign(window, { appendAnchorFixture: async (index: number) => {

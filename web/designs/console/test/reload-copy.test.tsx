@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { FixtureConversation } from "./mounted-conversation-fixture";
 // Studio #650 (decision 8070732316): typed text survives a reload of its tab, best effort; only a plain-text send is
 // restored as a send. A reload here is what the browser does: the page's memory is gone, a new page starts on the same
 // tab storage and connects to the same owner.
@@ -35,8 +36,8 @@ async function page(storage: MemoryStorage, options: { dataDir?: string; realPen
   let open = true;
   const close = () => { if (!open) return; open = false; act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); };
   closers.push(close);
-  await act(async () => { render(<Conversation model={f.model} panelCollapsed />, host); await settle(f.t, f.db); });
-  const box = () => host.querySelector<HTMLTextAreaElement>("#composer")!;
+  await act(async () => { render(<FixtureConversation model={f.model} panelCollapsed />, host); await settle(f.t, f.db); });
+  const box = () => host.querySelector<HTMLTextAreaElement>("[data-conversation-composer]")!;
   const type = (text: string) => act(() => { box().value = text; box().dispatchEvent(new Event("input", { bubbles: true })); });
   /** Enter in the composer; done when the owner receives the request it starts. */
   const enter = async (command = "message.send") => {

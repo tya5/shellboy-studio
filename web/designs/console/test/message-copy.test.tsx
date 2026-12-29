@@ -31,7 +31,7 @@ it("copies exact saved Markdown and fence contents, and uses the full read for m
   const context: DesignContext = { model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => true };
   const host = document.body.appendChild(document.createElement("div"));
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-  const published = signalArrival(() => model.longReader.value?.acceptedView.current.rows.some(row => row.node_id === 'multipart') ? true : undefined);
+  const published = signalArrival(() => model.binding.value?.longReader.value?.acceptedView.current.rows.some(row => row.node_id === 'multipart') ? true : undefined);
   try {
     act(() => render(<App context={context} />, host));
     await act(async () => { await published.promise; });

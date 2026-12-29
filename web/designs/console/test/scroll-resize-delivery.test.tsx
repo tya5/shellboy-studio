@@ -11,7 +11,7 @@ it('keeps the detached reading position across repeated and retired resize deliv
   const f = await publicConversationFixture({ nodes: Array.from({ length: 10 }, (_, i) => ({
     node_id: `row-${i}`, kind: 'user' as const, excerpt: `Saved row ${i}`,
   })) });
-  const clock = animationClock(), win = f.model.longReader.peek()!;
+  const clock = animationClock(), win = f.model.binding.peek()?.longReader.peek()!;
   const callbacks: ResizeObserverCallback[] = [];
   vi.stubGlobal('ResizeObserver', class {
     constructor(callback: ResizeObserverCallback) { callbacks.push(callback); }
@@ -23,7 +23,7 @@ it('keeps the detached reading position across repeated and retired resize deliv
   document.body.append(host);
   try {
     await act(async () => render(<WindowedScroll model={f.model} win={win}
-      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host, clock.scheduler));
+      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} binding={f.model.binding.value} snapshot={snapshot}/>}/>, host, clock.scheduler));
     const box = host.querySelector<HTMLElement>('.scroll')!;
     await act(async () => {
       box.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));

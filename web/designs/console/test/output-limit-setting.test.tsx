@@ -155,7 +155,7 @@ it('pauses the selected watch in output-limit Settings and resumes it on Back', 
  const outputLimitLink = () => [...host.querySelectorAll<HTMLButtonElement>('.convo button')].find(b => b.textContent === 'Open output limit setting');
  const initial = domPublication(host, () => !!outputLimitLink());
  try { await initial.promise; } finally { initial.dispose(); }
- const watch = r.model.handle.value;
+ const watch = r.model.binding.value?.handle;
  if (watch?.threadId !== 'lead') throw new Error('The selected Thread did not acquire its watch');
  const pause = vi.spyOn(watch, 'pause');
  const resume = vi.spyOn(watch, 'resume');
@@ -167,7 +167,7 @@ it('pauses the selected watch in output-limit Settings and resumes it on Back', 
   } finally { settings.dispose(); }
   expect(pause).toHaveBeenCalledOnce();
   expect(resume).not.toHaveBeenCalled();
-  expect(r.model.longReader.value).toBeUndefined();
+  expect(r.model.binding.value?.longReader.value).toBeUndefined();
 
   const returned = domPublication(host, () => !!outputLimitLink());
   try {

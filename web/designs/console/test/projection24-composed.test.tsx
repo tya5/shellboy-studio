@@ -94,28 +94,28 @@ it.each([390, 1280])('#13 real FakeTransport Output wraps by default only at pho
   try { await detail.promise; } finally { detail.dispose(); }
   const emptyRead = readNext();
   const empty = signalArrival(() => {
-   const out = r.model.outputs.value.get('transport-empty');
+   const out = r.model.binding.value?.shellActivity.outputs.value.get('transport-empty');
    return out?.text === '' && !out.loading ? out : undefined;
   });
-  stop=r.model.watchOutput('transport-empty');
+  stop=r.model.binding.peek()!.shellActivity.watchOutput('transport-empty');
   vi.stubGlobal('matchMedia', (query:string) => ({ matches: width <= 899, addEventListener: vi.fn(), removeEventListener: vi.fn(), media: query }));
   const initial = await emptyRead;
   try {
    await act(async () => {
-    render(<Output model={r.model} id="transport-empty" command="synthetic" complete={false}/>, host);
+    render(<Output model={r.model} binding={r.model.binding.value} id="transport-empty" command="synthetic" complete={false}/>, host);
     readReply(initial.id, '');
     await empty.promise;
    });
   } finally { empty.dispose(); }
   expect(host.querySelector('.log')?.textContent).toBe(r.model.t.value('details.outputEmpty'));
-  const first=r.model.outputs.value.get('transport-empty');const original=host.querySelector('.log');
+  const first=r.model.binding.value?.shellActivity.outputs.value.get('transport-empty');const original=host.querySelector('.log');
   const next = readNext();
   act(() => r.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false}));
   const held = await next;
-  expect(r.model.outputs.value.get('transport-empty')).toBe(first);expect(host.querySelector('.log')).toBe(original);
+  expect(r.model.binding.value?.shellActivity.outputs.value.get('transport-empty')).toBe(first);expect(host.querySelector('.log')).toBe(original);
   await act(async () => { readReply(held.id, ''); });
-  expect(r.model.outputs.value.get('transport-empty')).toBe(first);expect(host.querySelector('.log')).toBe(original);
-  const updated = signalArrival(() => r.model.outputs.value.get('transport-empty')?.text === 'SYNTHETIC_CHANGED_OUTPUT' ? true : undefined);
+  expect(r.model.binding.value?.shellActivity.outputs.value.get('transport-empty')).toBe(first);expect(host.querySelector('.log')).toBe(original);
+  const updated = signalArrival(() => r.model.binding.value?.shellActivity.outputs.value.get('transport-empty')?.text === 'SYNTHETIC_CHANGED_OUTPUT' ? true : undefined);
   try {
    await act(async () => {
     r.db.outputs['transport-empty']='SYNTHETIC_CHANGED_OUTPUT';
@@ -173,13 +173,13 @@ it('SavedConversationItems preserves the same beginning cohort with empty accept
 it('SavedWindowContent preserves accepted beginning cohort through empty saved projection',async()=>{
  const f=await beginningCohort();
  try{await act(async()=>render(<CurrentSavedView fixture={f}/>,host));expect(host.querySelectorAll('.msg')).toHaveLength(2);
-  expect(f.model.longReader.peek()!.acceptedView.peek().displayPlan?.localRegion.localRows.map(row=>row.text)).toEqual(['A','B']);
+  expect(f.model.binding.peek()?.longReader.peek()!.acceptedView.peek().displayPlan?.localRegion.localRows.map(row=>row.text)).toEqual(['A','B']);
   expect([...host.querySelectorAll('.msg')].every(node=>node.isConnected&&host.contains(node))).toBe(true);
  }finally{render(null,host);f.model.dispose();f.data.stop();}
 });
 it('WindowedScroll preserves accepted cohort across real revision publication',async()=>{
- const f=await beginningCohort(),reader=f.model.longReader.peek()!;const generations:number[]=[];
- const view=(snapshot:import('../../../ui-core/src/window').WindowAcceptedSnapshot)=>{generations.push(snapshot.generation);return <SavedWindowContent model={f.model} snapshot={snapshot}/>;};
+ const f=await beginningCohort(),reader=f.model.binding.peek()?.longReader.peek()!;const generations:number[]=[];
+ const view=(snapshot:import('../../../ui-core/src/window').WindowAcceptedSnapshot)=>{generations.push(snapshot.generation);return <SavedWindowContent model={f.model} binding={f.model.binding.value} snapshot={snapshot}/>;};
  try{await act(async()=>render(<WindowedScroll model={f.model} win={reader} renderAcceptedView={view}/>,host));
   expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(2);
   await act(async()=>{await f.publish({nodes:[{node_id:'note-1',kind:'event'},{node_id:'note-2',kind:'event'}]});});
@@ -187,8 +187,8 @@ it('WindowedScroll preserves accepted cohort across real revision publication',a
  }finally{render(null,host);f.model.dispose();f.data.stop();}
 });
 it('OrderedHistory real owner path preserves A/B without parent rerender',async()=>{
- const f=await beginningCohort(),reader=f.model.longReader.peek()!,handle=f.model.handle.peek()!;
- try{await act(async()=>render(<OrderedHistory model={f.model} handle={handle} win={reader} t={key=>key}/>,host));expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(2);
+ const f=await beginningCohort(),reader=f.model.binding.peek()?.longReader.peek()!,handle=f.model.binding.peek()?.handle!;
+ try{await act(async()=>render(<OrderedHistory model={f.model} binding={f.model.binding.value!} win={reader} t={key=>key}/>,host));expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(2);
   await act(async()=>{await f.publish({nodes:[{node_id:'note-1',kind:'event'},{node_id:'note-2',kind:'event'}]});});
   expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(2);
  }finally{render(null,host);f.model.dispose();f.data.stop();}

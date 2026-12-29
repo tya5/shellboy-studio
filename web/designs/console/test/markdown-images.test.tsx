@@ -28,7 +28,7 @@ function imageInputs(locality: "available" | "remote_owner") {
   const selected = signal<OwnerState>(owner), generation = signal(1);
   const model = {
     t: signal(translator("en")), selectedId: signal(thread.thread_id), details: signal<ThreadDetails | undefined>(thread),
-    connection: signal("connected" as const), longReader: signal(undefined), handle: signal({ threadId: thread.thread_id }),
+    connection: signal("connected" as const),
     data: screenData({ sidebarOwner: signal("i1"), connectionGeneration: generation, owner: selected, pathBrowse: signal(locality) }),
   } satisfies ComponentProps<typeof ConversationFileLinks>["model"];
   return { model, owner, selected, generation };
@@ -44,7 +44,7 @@ it.each([
   const perform = vi.fn<FileLinkPort["perform"]>(() => settlement.promise);
   try {
     await act(async () => render(<ConversationFileFeedback model={model} port={{ perform, save() {} }}>
-      <ConversationFileLinks model={model} node={node}>
+      <ConversationFileLinks model={model} scope={{ threadId: thread.thread_id, longReader: signal(undefined) }} node={node}>
         <Markdown text={source} renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" live={live} />
       </ConversationFileLinks>
     </ConversationFileFeedback>, host));
@@ -107,7 +107,7 @@ it("keeps remote local images inert and HTTPS images native or link-only by pref
   const { model } = imageInputs("remote_owner");
   const host = document.body.appendChild(document.createElement("div"));
   const draw = (external: boolean) => act(() => render(<MessageExternalImages.Provider value={external}>
-    <ConversationFileLinks model={model} node={{ cwd: "/recorded" }}>{body}</ConversationFileLinks>
+    <ConversationFileLinks model={model} scope={{ threadId: thread.thread_id, longReader: signal(undefined) }} node={{ cwd: "/recorded" }}>{body}</ConversationFileLinks>
   </MessageExternalImages.Provider>, host));
   try {
     draw(true);

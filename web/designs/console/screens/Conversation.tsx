@@ -1,3 +1,4 @@
+import { MountedConversation, ConversationComposerFocus } from "./conversation-host";
 import { questionActable, type PendingItem } from "../../../data/src/human-inbox";
 import { answerErrorPointer } from "../../../data/src/typed-answer";
 import { openFailureKey } from "../../../ui-core/src/reply-failure";
@@ -159,8 +160,9 @@ export function AcceptedWindowConversation({ reader, project, renderItem, render
 
 function SavedAttachmentImage({ model, snapshot, attachment, siblings = [attachment] }: { model: AppModel; snapshot?: WindowAcceptedSnapshot; attachment: string; siblings?: readonly string[] }) {
   const owner = ownerScope(model.data);
-  const handle = model.handle.value;
-  const reader = model.longReader.value;
+  const binding = useContext(MountedConversation);
+  const handle = binding?.handle;
+  const reader = binding?.longReader.value;
   const thread = handle && reader && snapshot && reader.isCurrentThread(handle) && reader.acceptedView.isCurrent(snapshot) ? handle.threadId : undefined;
   const info = scopeInfo(owner);
   const instance = info?.instance_id;
@@ -193,7 +195,8 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
 } & ({ snapshot: WindowAcceptedSnapshot; displayPlan: ConversationDisplayPlan; reserveActionLane?: never } | { snapshot?: never; displayPlan: ConversationDisplayPlan<undefined>; reserveActionLane?: boolean })) {
   // Compare supplies an accepted saved plan, not a live Conversation snapshot.
   const readOnly = snapshot === undefined;
-  const binding = readOnly ? undefined : model.binding.value;
+  const mounted = useContext(MountedConversation);
+  const binding = readOnly ? undefined : mounted;
   const { entries, workGroups, sequence } = displayPlan;
   const { planByKey, planItems } = useMemo(() => acceptedHistoryItems(entries), [entries]);
   const savedById = useMemo(() => new Map(nodes.flatMap(row => row.node_id ? [[row.node_id, row] as const] : [])), [nodes]);
@@ -302,7 +305,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
         if (readOnly && !node) return null;
         if (!node && "domain" in item.source) {
           const source = item.source;
-          const handle = model.handle.value;
+          const handle = binding?.handle;
           const record = source.namespace === "handoff" ? handle?.handoff.value.find(record => record.key === source.recordId) : undefined;
           if (item.placedReply) {
             return <div data-reply-id={item.placedReply.nodeId} data-live-overlay={item.placedReply.writing ? "" : undefined}><ConversationFileLinks model={model}><Message bot who={t("convo.shellboy")} at={item.placedReply.writing ? t("convo.live") : undefined} text={displayText || (item.placedReply.writing ? "" : t("work.textUnavailable"))} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} live={item.placedReply.writing} /></ConversationFileLinks></div>;
@@ -347,7 +350,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
       if (item.source.kind === "record") return <div data-internal-records="">{workRow(item)}</div>;
       if (item.source.kind === "unavailable" && sharedNode && (sharedNode.kind === "assistant_response" || sharedNode.kind === "user")) return <div data-items-unavailable-reason={item.source.reason}>{readOnly ? <DeferredHistoryNode model={model} row={sharedNode} /> : <BodyReadMessage model={model} node={sharedNode} displayText={displayText} />}</div>;
       if (item.source.kind === "unknown" || item.source.kind === "unavailable") {
-        const source=item.source,handle=readOnly ? undefined : model.handle.value;
+        const source=item.source,handle=binding?.handle;
         const record="domain" in source&&source.namespace==="handoff"?handle?.handoff.value.find(record=>record.key===source.recordId):undefined;
         return <><div data-item-unavailable="" data-items-unavailable-reason={source.kind==="unavailable"?source.reason:undefined}>{workRow(item)}</div>{record?<LiveRecordChrome model={model} record={record}/>:null}</>;
       }
@@ -372,7 +375,7 @@ export function LiveRecordChrome({ model, record }: { model: AppModel; record: H
 
 export function OutputLimitNotice({ model, fact, openThreadSettings }: { model: AppModel; fact: { stop: true; sent_max_tokens?: number | null; source?: string; connection?: string }; openThreadSettings?: OpenThreadSettings }) {
   const t = model.t.value;
-  const binding = model.binding.value;
+  const binding = useContext(MountedConversation);
   const connection = fact.connection;
   const target = fact.source === "thread_override" && model.data.capabilities.value.includes("thread.settings") && openThreadSettings
     ? () => openThreadSettings("max_tokens")
@@ -411,6 +414,7 @@ function OwnSendNotice({ model, record }: { model: AppModel; record: import("../
   const t = model.t.value;
   const refused = record.state === "refused";
   const detailId = useId();
+  const composer = useContext(ConversationComposerFocus);
   const details = refused && record.failure ? sendFailureDetails(t, record.failure, true) : undefined;
   const retry = model.canResend(record);
   const unavailable = { kind: "unavailable" } as const;
@@ -420,7 +424,7 @@ function OwnSendNotice({ model, record }: { model: AppModel; record: import("../
       ? <Button variant="retry" state={retry ? undefined : unavailable} onClick={() => void model.resend(record)}>{t("composer.retry")}</Button>
       : retry && <Button variant="warn" onClick={() => void model.resend(record)}>{t("composer.replayUnconfirmed")}</Button>}
     {refused && record.kind === "plain" && <Button variant="ghost" state={model.canEditSend(record) ? undefined : unavailable} onClick={() => {
-      if (model.editSend(record)) document.getElementById("composer")?.focus();
+      if (model.editSend(record)) composer()?.focus();
     }}>{t("composer.editSend")}</Button>}
     <Button variant="ghost" onClick={() => model.discardSend(record)}>{t("composer.discard")}</Button>
   </NoticeActions>}>
@@ -430,13 +434,13 @@ function OwnSendNotice({ model, record }: { model: AppModel; record: import("../
   </Notice>;
 }
 
-export function SavedWindowContent({ model, snapshot, openThreadSettings }: { model: AppModel; snapshot: WindowAcceptedSnapshot; openThreadSettings?: OpenThreadSettings }) {
-  const handle = model.handle.value;
+export function SavedWindowContent({ binding, model, snapshot, openThreadSettings }: { binding?: ConversationBinding; model: AppModel; snapshot: WindowAcceptedSnapshot; openThreadSettings?: OpenThreadSettings }) {
+  const handle = binding?.handle;
   const rows = model.ownSendTail(handle?.threadId);
   const acceptedPlan = snapshot.displayPlan;
-  const capability = model.longReader.value?.acceptedView.currentCapability;
+  const capability = binding?.longReader.value?.acceptedView.currentCapability;
   if (!acceptedPlan || acceptedPlan.acceptedGeneration !== snapshot.generation || acceptedPlan.revision !== snapshot.revision
-    || acceptedPlan.capability !== capability || !(model.longReader.value?.acceptedView.isCurrent(snapshot) ?? false))
+    || acceptedPlan.capability !== capability || !(binding?.longReader.value?.acceptedView.isCurrent(snapshot) ?? false))
     return <>{rows.map(row => renderOwnSend(model, row, openThreadSettings))}</>;
   const overflow = handle?.handoffOverflow.value
     ? <div class="caption muted" data-live-overflow="">{model.t.value("convo.handoffLimit")}</div> : null;
@@ -451,9 +455,9 @@ export function SavedWindowContent({ model, snapshot, openThreadSettings }: { mo
   }
   for (const entry of acceptedPlan.entries) if (entry.own) remaining.delete(entry.own.operationId);
   for (const row of remaining.values()) tailRows.push({ kind: "own", row, afterSequenceIndex: acceptedPlan.sequence.length - 1 });
-  return <SavedConversationItems model={model} snapshot={snapshot} nodes={snapshot.rows} displayPlan={acceptedPlan}
+  return <MountedConversation.Provider value={binding}><SavedConversationItems model={model} snapshot={snapshot} nodes={snapshot.rows} displayPlan={acceptedPlan}
     localRegion={tailRows.length ? { kind: "unqualified", tailRows, renderRow: row => renderOwnSend(model, row, openThreadSettings) } : undefined}
-    openThreadSettings={openThreadSettings} trailing={overflow} />;
+    openThreadSettings={openThreadSettings} trailing={overflow} /></MountedConversation.Provider>;
 }
 
 function useStepDuration(model: AppModel, step: Step | undefined, visible: boolean) {
@@ -472,7 +476,8 @@ function ConnectionRecovery({ model }: { model: AppModel }) {
 }
 
 export function ConversationStatus({ model, openWork }: { model: AppModel; openWork?: () => void }) {
-  const binding = model.binding.value;
+  const composer = useContext(ConversationComposerFocus);
+  const binding = useContext(MountedConversation);
   const row = model.selectedRow.value;
   const recovery = model.recovery.value;
   const t = model.t.value;
@@ -487,13 +492,14 @@ export function ConversationStatus({ model, openWork }: { model: AppModel; openW
     <ConversationStatusView t={t} lang={model.lang.value} activity={row?.summary.activity} status={row?.status}
       interruptedByShutdown={row?.summary.latest_run_stop_reason === "app_shutdown"} work={model.work.value} clock={model.now}
       recovery={recovery && binding ? { reason: recovery.agentFailureReason ? t(`recovery.agentFailure.${recovery.agentFailureReason}`) : recovery.message ?? "",
-        actions: recoveryActions(model, binding, recovery, setStopTarget), open: openWork } : undefined} openWork={openWork} />
+        actions: recoveryActions(model, binding, recovery, composer, setStopTarget), open: openWork } : undefined} openWork={openWork} />
     {stopTarget && stop && stopFor === stopKey
       ? <RunStopConfirmation model={model} target={stopTarget} close={() => setStopTarget(undefined)} confirm={() => void model.stopRecovery(stopTarget.binding, stopTarget.stop)} /> : null}
   </>;
 }
 
 function ConversationHeld({ model, openWork }: { model: AppModel; openWork: () => void }) {
+  const composer = useContext(ConversationComposerFocus);
   const thread = model.selectedId.value;
   const rows = model.ownSendPendingRows(thread);
   const record = model.attachmentFooterSend(thread);
@@ -504,7 +510,7 @@ function ConversationHeld({ model, openWork }: { model: AppModel; openWork: () =
     }] : [])}
     send={ownSendRow(record, thread)} active={active}
     ownText={active?.text ?? (record?.state !== "unconfirmed" ? record?.text : undefined)}
-    unconfirmedActions={record?.state === "unconfirmed" ? unconfirmedSendActions(model, record) : undefined} />;
+    unconfirmedActions={record?.state === "unconfirmed" ? unconfirmedSendActions(model, record, composer) : undefined} />;
 }
 
 type RecoveryStopConfirmation = RunStopTarget & { binding: ConversationBinding; stop: RecoveryRunTarget };
@@ -526,7 +532,7 @@ function RunStopConfirmation({ model, target, close, confirm }: { model: AppMode
  * The recovery wait's actions in the status row (#631): Retry (a blocked one keeps its reason in the shared Tooltip),
  * Stop, which opens its confirmation from the control the person used, and Change model.
  */
-function recoveryActions(model: AppModel, binding: ConversationBinding, recovery: NonNullable<AppModel["recovery"]["value"]>, requestStop: (target: RecoveryStopConfirmation) => void): RowActions {
+function recoveryActions(model: AppModel, binding: ConversationBinding, recovery: NonNullable<AppModel["recovery"]["value"]>, composer: () => HTMLElement | null, requestStop: (target: RecoveryStopConfirmation) => void): RowActions {
   const t = model.t.value;
   const { retry, stop, changeModel } = recovery;
   const list: RowAction[] = [
@@ -535,12 +541,12 @@ function recoveryActions(model: AppModel, binding: ConversationBinding, recovery
     ...(stop ? [{ key: "stop", label: t("action.stop"), icon: "action.stop" as const, variant: "stop" as const, run: (opener: HTMLElement | null) => requestStop({ runId: stop.runId, opener, binding, stop }) }] : []),
     ...(changeModel ? [{ key: "changeModel", label: t("recovery.changeModel"), icon: "panel.threadSettings" as const, variant: "ghost" as const, run: () => model.changeRecoveryModel(changeModel) }] : []),
   ];
-  return { list, menuLabel: t("nav.more"), focusAfterMenu: () => document.getElementById("composer") };
+  return { list, menuLabel: t("nav.more"), focusAfterMenu: composer };
 }
 
 /** A saved `tool_result` node's text as output: the existing on-request body read, no new RPC. */
 function useSavedResultOutput(model: AppModel, nodeId: string | undefined): OutputState | undefined {
-  const binding = model.binding.value;
+  const binding = useContext(MountedConversation);
   const bodies = binding?.longReader.value?.bodies;
   useLayoutEffect(() => nodeId ? bodies?.pin(HistoryBodies.key(nodeId)) : undefined, [bodies, nodeId]);
   useEffect(() => { if (nodeId) void binding?.loadBody(nodeId); }, [binding, nodeId]);
@@ -744,8 +750,9 @@ function allProseNode(node: HistoryItem): boolean {
   return node.items !== null && node.items !== undefined && node.items.length > 0 && node.items.every(item => item.kind === "text");
 }
 
-function useDisplayedBody(model: AppModel | undefined, nodeId: string, identity?: string) {
-  const bodies = model?.longReader.value?.bodies;
+function useDisplayedBody(enabled: boolean, nodeId: string, identity?: string) {
+  const binding = useContext(MountedConversation);
+  const bodies = enabled ? binding?.longReader.value?.bodies : undefined;
   useLayoutEffect(() => bodies?.pin(HistoryBodies.key(nodeId, identity)), [bodies, nodeId, identity]);
   return bodies?.get(nodeId, identity);
 }
@@ -757,7 +764,7 @@ function completeBody(body: ReturnType<typeof useDisplayedBody>): boolean {
 function BodyReadMessage({model,node,displayText}:{model:AppModel;node:HistoryItem;displayText:string|undefined}) {
   const nodeAuthoritative = allProseNode(node);
   const itemIdentity = nodeAuthoritative ? undefined : node.items?.find(item => item.kind === "text")?.item_identity;
-  const body = useDisplayedBody(model, node.node_id!, itemIdentity);
+  const body = useDisplayedBody(true, node.node_id!, itemIdentity);
   const t = model.t.value;
   const at = useClockText(model.localDate, date => formatClock(node.provenance?.created_at, false, date, model.lang.value), [node.provenance?.created_at, model.lang.value]);
   const speaker = speakerOf(node);
@@ -770,7 +777,7 @@ function BodyReadMessage({model,node,displayText}:{model:AppModel;node:HistoryIt
 }
 
 function BodyReadButton({model,nodeId,itemIdentity,typedNode,unavailable}:{model:AppModel;nodeId:string;itemIdentity?:string;typedNode?:boolean;unavailable?:boolean}) {
-  const binding = model.binding.value;
+  const binding = useContext(MountedConversation);
   const body=binding?.bodyState(nodeId,itemIdentity);
   if (unavailable) return <span class="muted caption" data-body-unavailable="">{model.t.value("work.textUnavailable")}</span>;
   return <Button variant="ghost" state={body?.loading && body.asked ? running(model.t.value("convo.loadingBody")) : undefined} onClick={() => void binding?.loadBody(nodeId, typedNode ? { kind: "typed", identity: undefined } : itemIdentity === undefined ? undefined : { kind: "typed", identity: itemIdentity })}>{model.t.value("convo.fullMessage")}</Button>;
@@ -796,10 +803,10 @@ function MessageRelation({ model, id, provenance }: { model: AppModel; id: strin
 }
 
 function useExactBody(model: AppModel, id: string | undefined) {
-  const binding = model.binding.value;
+  const binding = useContext(MountedConversation);
   const handle = binding?.handle;
   const epoch = handle?.liveEpochSignal.value;
-  const reader = model.longReader.value;
+  const reader = binding?.longReader.value;
   const route = model.route.value;
   const bodies = useMemo(() => new HistoryBodies(model.retainedBodies), [model, id, handle, epoch, reader, route]);
   useEffect(() => {
@@ -826,13 +833,14 @@ function ReplyBody({ model, id }: { model: AppModel; id: string }) {
 function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowKey, node, row, authorizedText, wholeMessage, provenance, bodyPartial, bodyUnavailable, nodeAuthoritative }: { readOnly?: boolean; reserveActionLane?: boolean; markRowKey: string; node: HistoryItem; provenance?: CaptionProvenance; model: AppModel; row: Extract<ConversationRow, {type:"message"}>; authorizedText: string; wholeMessage?: "inline" | "read"; bodyPartial?: boolean; bodyUnavailable?: boolean; nodeAuthoritative?: boolean }) {
   const t = model.t.value;
   const at = useClockText(model.localDate, date => formatClock(row.at, false, date, model.lang.value), [row.at, model.lang.value]);
-  const binding = readOnly ? undefined : model.binding.value;
+  const mounted = useContext(MountedConversation);
+  const binding = readOnly ? undefined : mounted;
   const threadId = binding?.threadId;
   const found = readOnly ? undefined : model.rowMarks.value.get(markRowKey);
   const mark = found && threadId !== undefined ? <BranchMark href={formatRoute({ view: "branches", threadId, nodeId: found.nodeId })} label={found.branches === 1 ? t("branches.markOne") : t("branches.mark", { n: found.branches })} /> : null;
   const senderDisplay = readOnly ? renderSpeakerFacts(row.speaker, undefined, t) : speakerDisplay(row.speaker, model);
   const header = senderDisplay.header ? {...senderDisplay.header,role:t("convo.modelSender")} : senderDisplay.label;
-  const body = useDisplayedBody(readOnly ? undefined : model, row.id, row.itemIdentity);
+  const body = useDisplayedBody(!readOnly, row.id, row.itemIdentity);
   if (readOnly) return <SavedMessageView reserveActionLane={reserveActionLane} t={t} threadId={undefined} nodeId={row.id} bot={row.speaker.kind === "shellboy"} who={header} at={at} text={authorizedText} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} />;
   const renderedText = body?.text ?? authorizedText;
   const hasCompleteRead = completeBody(body);
@@ -863,7 +871,8 @@ function useAttachmentRemoval(model: AppModel, live: boolean) {
   const committedRemoval = useRef<string>();
   const owner = ownerScope(model.data);
   const instance = scopeInfo(owner)?.instance_id;
-  const thread = model.handle.value?.threadId;
+  const binding = useContext(MountedConversation);
+  const thread = binding?.threadId;
   // Removal is placed by its row: over a lost connection it stays, blocked by the status bar's status (#603).
   const managed = live && !!thread && model.data.coreManagement.value;
   const lost = model.connection.value !== "connected" || !instance;
@@ -872,13 +881,12 @@ function useAttachmentRemoval(model: AppModel, live: boolean) {
   const [pending, setPending] = useState(false);
   const [refusal, setRefusal] = useState<{ instance: string; thread: string; error: import("../../../data/src").OpError }>();
   const description = useId();
-  const { data, ops, handle } = model;
+  const { data, ops } = model;
   const target = selection && selection.thread === thread && selection.instance === instance && allowed ? selection : undefined;
   async function remove() {
     if (!target || pending) return;
-    const current = () => {
-      return peekOwnerInfo(data)?.instance_id === target.instance && handle.peek()?.threadId === target.thread;
-    };
+    const current = binding?.capture(() => peekOwnerInfo(data)?.instance_id === target.instance && binding.threadId === target.thread);
+    if (!current?.()) return;
     committedRemoval.current = target.id;
     setPending(true); setRefusal(undefined);
     const out = await ops.attachmentRemove(target.thread, target.id, { selectedInstance: target.instance, canSend: current, onSent() {} });
@@ -1109,13 +1117,17 @@ export function UsageSummarySection({ t, summary, language, refreshFailed }: {
     state: summary ? refreshFailed ? "stale" : "ready" : refreshFailed ? "failed" : "unavailable" }} />;
 }
 
-function shellActionEntries(model: AppModel, executionId: string, command: string, requestStop: (target: ShellStopTarget) => void, claim?: ClaimPanelFailure) {
+function shellActionEntries(model: AppModel, binding: ConversationBinding, executionId: string, command: string, requestStop: (target: ShellStopTarget) => void, claim?: ClaimPanelFailure) {
   const t=model.t.value;
   // Entries inside an open menu keep their words while blocked (Menu README, #603).
-  const block=menuEntryBlock(model.canActOnShell(executionId)?undefined:LOST_CONNECTION,t);
+  const block=menuEntryBlock(model.connection.value === "connected" && binding.shellActivity.isRunning(executionId)?undefined:LOST_CONNECTION,t);
   return [
-    {key:"background",label:t("action.shellBackground"),icon:"action.shellBackground" as const,...block,run:()=>void model.backgroundShell(executionId, claim?.("shell.background", executionId))},
-    {key:"stop",label:t("action.shellStop"),icon:"action.stop" as const,destructive:true,...block,run:()=>requestStop({executionId,command,report: claim?.("shell.stop", executionId)})},
+    {key:"background",label:t("action.shellBackground"),icon:"action.shellBackground" as const,...block,run:()=>void model.actOnShell(binding, executionId, "background", claim?.("shell.background", executionId))},
+    {key:"stop",label:t("action.shellStop"),icon:"action.stop" as const,destructive:true,...block,run:()=>requestStop({executionId,command,confirm: (() => {
+      const current = binding.capture(() => true);
+      const report = claim?.("shell.stop", executionId);
+      return () => { if (current()) void model.actOnShell(binding, executionId, "stop", report); };
+    })()})},
   ];
 }
 function property(id: string, label: string, value: PropertyValue): PropertyRowSpec {
@@ -1189,8 +1201,8 @@ function PanelDetail({ model, binding, tabLabel, onBack, artifactPlatform, visib
     return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}{!step && !running && <Heading>{t("details.title")}</Heading>}</div>
       {step || running ? <TypedSection t={t} language={model.lang.value} clock={visible ? model.now : undefined} subject="inspector-detail" spec={{
         title: t("details.title"), state: "ready", headingRef: shellHeading,
-        headingAction: model.shellRunning(detail.id) ? { kind: "menu", label: t("action.shellMenu"),
-          items: shellActionEntries(model, detail.id, shellCommand, requestStop, claim).map(({ key, ...entry }) => ({ id: key, ...entry })) } : undefined,
+        headingAction: binding.shellActivity.isRunning(detail.id) ? { kind: "menu", label: t("action.shellMenu"),
+          items: shellActionEntries(model, binding, detail.id, shellCommand, requestStop, claim).map(({ key, ...entry }) => ({ id: key, ...entry })) } : undefined,
         rows: [
           ...(description ? [property("description", t("details.description"), { kind: "scope", name: description })] : []),
           property("command", t("schedule.command"), { kind: "command", command: command || running?.command || t("work.textUnavailable") }),
@@ -1394,7 +1406,7 @@ function PublishedInspectorParts({ context, sections, runtime }: {
 }) {
   const claim = useContext(PanelFailure);
   const [confirmation, setConfirmation] = useState<{ context: ThreadContext; target: RunStopTarget }>();
-  const binding = runtime.model.binding.value;
+  const binding = useContext(MountedConversation);
   const sameOwner = runtime.model.data.ownerContext === context.owner;
   const removal = useAttachmentRemoval(runtime.model, sameOwner && runtime.actions === context && sections.includes("outputs"));
   const showAutomation = sameOwner && sections.includes("automation");
@@ -1600,7 +1612,7 @@ function useInspectorForYou(context: ThreadContext) {
   const decisions = runtime.publication?.decisions;
   if (!decisions) return null;
   const card = decisions.cards.forYou;
-  const binding = model.binding.value;
+  const binding = useContext(MountedConversation);
   const live = runtime.actions === context && binding?.context === context;
   const rows = card.rows.map((question): ListRowSpec => ({
     family: "list", id: question.id, title: question.question, mark: { kind: "thread-status", state: "awaiting" },
@@ -1629,6 +1641,7 @@ function useInspectorThreadRequests(context: ThreadContext) {
 }
 
 function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
+  const binding = useContext(MountedConversation);
   const runtime = useContext(InspectorRuntime);
   const handle = runtime?.panelHandle;
   useEffect(() => {
@@ -1657,7 +1670,7 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
   for (const row of card?.work.running ?? []) {
     const foreground = card?.shells.get(row.id)?.foreground;
     // Placed by the running shell, as on its detail page; blocked by the lost connection (#603).
-    const menu = live && model.shellRunning(row.id) ? { label: t("action.shellMenu"), items: shellActionEntries(model, row.id, row.command ?? row.label, requestStop, claim).map(({ key, ...entry }) => ({ id: key, ...entry })) } : undefined;
+    const menu = live && binding?.context === context && binding.shellActivity.isRunning(row.id) ? { label: t("action.shellMenu"), items: shellActionEntries(model, binding, row.id, row.command ?? row.label, requestStop, claim).map(({ key, ...entry }) => ({ id: key, ...entry })) } : undefined;
     rows.push({ family: "list", id: row.id, title: row.label, menu,
       mark: { kind: "execution", icon: "work.terminal", status: "running", command: row.command?.trim() !== row.label ? row.command : undefined,
         time: row.startedAt ? { kind: "elapsed", start: row.startedAt } : undefined,
@@ -1790,10 +1803,10 @@ function useInspectorAutomation(context: ThreadContext) {
   return [...runtime?.definitions ?? [], contextCommandsSection({ model, pages: commands, live, context, publication: card.commands })];
 }
 
-export function OrderedHistory({ model, handle, win, t, openThreadSettings, reveal }: { model: AppModel; handle: NonNullable<AppModel["handle"]["value"]>; win: AppModel["longReader"]["value"]; t: AppModel["t"]["value"]; openThreadSettings?: OpenThreadSettings; reveal?: { current: ((node: HTMLElement) => void) | undefined } }) {
-  return <>{!win && model.ownSendTail(handle.threadId).map(row => renderOwnSend(model, row, openThreadSettings))}<ConversationHistoryView t={t} history={!win ? { kind: model.historySupport === "unsupported" ? "unsupported" : "loading" } : {
-    kind: "window", content: <><ReplyAnnouncement win={win} t={t} /><WindowedScroll model={model} win={win} reveal={reveal} hasOwnSend={model.conversationHasOwnSend(handle.threadId)}
-      renderAcceptedView={snapshot => <SavedWindowContent model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
+export function OrderedHistory({ model, binding, win, t, openThreadSettings, reveal }: { model: AppModel; binding: ConversationBinding; win: ConversationBinding["longReader"]["value"]; t: AppModel["t"]["value"]; openThreadSettings?: OpenThreadSettings; reveal?: { current: ((node: HTMLElement) => void) | undefined } }) {
+  return <>{!win && model.ownSendTail(binding.threadId).map(row => renderOwnSend(model, row, openThreadSettings))}<ConversationHistoryView t={t} history={!win ? { kind: model.historySupport === "unsupported" ? "unsupported" : "loading" } : {
+    kind: "window", content: <><ReplyAnnouncement win={win} t={t} /><WindowedScroll model={model} win={win} reveal={reveal} hasOwnSend={model.conversationHasOwnSend(binding.threadId)}
+      renderAcceptedView={snapshot => <SavedWindowContent binding={binding} model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
       onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)}
       onVisibleHistoryRange={(snapshot, demand) => win.setVisibleBranchRange(snapshot, demand)} /></>,
   }} /></>;
@@ -1801,7 +1814,8 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings, reve
 
 export function Conversation({ enrolled, owners, ...props }: Parameters<typeof ConversationContent>[0] & { enrolled?: EnrolledRoute; owners?: OwnerSwitch }) {
   if (enrolled) return <EnrolledConversationBinding model={props.model} route={enrolled} owners={owners} />;
-  return <ConversationAppLinks model={props.model}><ConversationFileFeedback model={props.model}><ConversationImageViewer model={props.model}><ConversationContent {...props} /></ConversationImageViewer></ConversationFileFeedback></ConversationAppLinks>;
+  const binding = props.surface.kind === "admitted" ? props.surface.binding : undefined;
+  return <MountedConversation.Provider value={binding}><ConversationAppLinks model={props.model}><ConversationFileFeedback model={props.model}><ConversationImageViewer model={props.model}><ConversationContent {...props} /></ConversationImageViewer></ConversationFileFeedback></ConversationAppLinks></MountedConversation.Provider>;
 }
 
 type SliceState = "pending" | "accepted" | "empty" | "unavailable" | "sign_in_needed";
@@ -1845,10 +1859,9 @@ function EnrolledConversationBinding({ model, route, owners }: { model: AppModel
     history={{ kind: "slice", model, scope, nodes, state, total: publication?.total, failure }} />;
 }
 
-function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false, rightPanel, onPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel }: { ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; onExpandDockedPanel?: () => void; model: AppModel; panelCollapsed?: boolean; rightPanel?: WidthBounds; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
+function ConversationContent({ model, surface, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false, rightPanel, onPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel }: { surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; onExpandDockedPanel?: () => void; model: AppModel; panelCollapsed?: boolean; rightPanel?: WidthBounds; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
-  const surface = model.surface.value;
   const binding = surface.kind === "admitted" ? surface.binding : undefined;
   const handle = binding?.handle;
   const win = binding?.longReader.value;
@@ -1859,6 +1872,7 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
   const details = model.details.value;
   const context = model.context.value;
   const root = useRef<HTMLDivElement>(null);
+  const focusComposer = () => root.current?.querySelector<HTMLElement>("[data-conversation-composer]") ?? null;
   const revealHistory = useRef<(node: HTMLElement) => void>();
   const hasComposer = !!handle;
   const layout = useContext(SectionLayoutContext);
@@ -1869,7 +1883,7 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
   const focusTab = (id: string) => requestAnimationFrame(() => {
     if (model.selectedId.peek() !== id) return;
     const heading = root.current?.closest(".main")?.querySelector<HTMLElement>("[data-conversation-header] h1");
-    const target = document.getElementById(identify(id)) ?? heading;
+    const target = root.current?.querySelector<HTMLElement>(`#${CSS.escape(identify(id))}`) ?? heading;
     target?.focus({ preventScroll: true });
   });
   const shellStopReturnFocus = useRef<HTMLElement | null>(null);
@@ -1908,16 +1922,16 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
     return true;
   };
   const closeShellStop = () => dispatch({ type: "shell-stop", target: undefined });
-  return <RequestShellStop.Provider value={requestShellStop}>
+  return <ConversationComposerFocus.Provider value={focusComposer}><RequestShellStop.Provider value={requestShellStop}>
     <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
     <ConversationSurfaceView t={t} language={model.lang.value} root={root} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} panel={panelId} identify={identify} focus={focusTab} />}
       tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? surface.retry : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
-      history={handle && !historyFallback ? {kind:"window", window:{model, handle, win, t, openThreadSettings:openSettings, reveal:revealHistory}} : undefined}
+      history={binding && !historyFallback ? {kind:"window", window:{model, binding, win, t, openThreadSettings:openSettings, reveal:revealHistory}} : undefined}
       historyFallback={historyFallback}
       status={<ConversationStatus key="permanent-conversation-status" model={model} openWork={openWorkPanel} />}
       held={handle && <ConversationHeld model={model} openWork={openWorkPanel} />}
-      composer={handle && <ConversationComposer model={model} allowImages allowStop
+      composer={handle && <ConversationComposer model={model} binding={binding} composerId={`${panelId}-composer`} allowImages allowStop
         configurationRecovery={<ConnectionRecovery model={model} />}
         start={handle?.savedSettings.value ? <ModelPicker model={model} details={handle.savedSettings.value} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
         context={<>{ownerLabel && <span class="caption muted" data-composer-owner="">{ownerLabel}</span>}{context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={context.state === "agent" ? undefined : t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}</>}
@@ -1927,7 +1941,7 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
       panelCollapsed={panelCollapsed} panelBounds={rightPanel} resizePanel={onPanelWidth}
       panelView={panelView} sheetLabel={sheetLabel} focusSheetClose={!!(handle && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
       shellStop={shellStop} closeShellStop={closeShellStop} returnShellFocus={() => shellStopReturnFocus.current}
-      confirmShellStop={executionId => { closeShellStop(); void model.stopShell(executionId, shellStop?.report); }} />
+      confirmShellStop={() => { closeShellStop(); shellStop?.confirm?.(); }} />
     </OpenPhonePanelIfHidden.Provider>
-  </RequestShellStop.Provider>;
+  </RequestShellStop.Provider></ConversationComposerFocus.Provider>;
 }

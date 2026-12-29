@@ -30,14 +30,15 @@ function mountLinks(perform: FileLinkPort["perform"], save: FileLinkPort["save"]
   const host = document.body.appendChild(document.createElement("div"));
   const model = {
     t: signal(translator("en")), selectedId: signal("lead"), details: signal<ThreadDetails | undefined>(details),
-    connection: signal("connected" as const), longReader: signal(undefined), handle: signal(undefined),
+    connection: signal("connected" as const),
     data: screenData({ sidebarOwner: signal("owner"), connectionGeneration: signal(1), pathBrowse: signal(undefined), owner: signal<OwnerState>({ state: "connected", info: { instance_id: "owner", protocol_version: 95, capabilities: [] } }) }),
   };
   const port = { perform, save };
+  const scope = { threadId: "lead", longReader: signal(undefined) };
   const show = (plan: boolean) => act(() => render(<ConversationFileFeedback model={model} port={port}>
     <button type="button">Other action</button>
     <aside aria-label="Side panel"><button type="button">Panel action</button></aside>
-    <ConversationFileLinks model={model} node={{ cwd: "/saved" }}>
+    <ConversationFileLinks model={model} scope={scope} node={{ cwd: "/saved" }}>
       <Markdown text={plan ? "[Plan](plan.md) [Other](other.md)" : "[Other](other.md)"} copyLabel="Copy" copiedLabel="Copied" renderer={createRenderer} />
     </ConversationFileLinks>
   </ConversationFileFeedback>, host));

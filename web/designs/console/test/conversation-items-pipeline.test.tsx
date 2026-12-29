@@ -57,7 +57,7 @@ describe('actual normalized P -> materialized S -> D (not a Core wire adapter)',
     const controller=new AcceptedView<Snapshot>({projection:projectSavedItems([{...tool('A','0'),revision:'r3'}]),revision:'r1',readiness:'pending'});
     const host=document.createElement('div');document.body.append(host);
     try{
-      await act(async()=>render(<SnapshotConversation reader={controller} renderItem={()=><Output model={fixture.model} id="exec-A-0" command="" complete/>}/>,host));
+      await act(async()=>render(<SnapshotConversation reader={controller} renderItem={()=><Output model={fixture.model} binding={fixture.model.binding.value} id="exec-A-0" command="" complete/>}/>,host));
       const output=host.querySelector('.log')!,row=host.querySelector('[data-item-key]')!;
       const rejected=controller.stage({projection:projectSavedItems([text('B','0')]),revision:'r2',readiness:'ready'});
       expect(host.querySelector('[data-readiness]')?.getAttribute('data-readiness')).toBe('pending');
@@ -67,7 +67,7 @@ describe('actual normalized P -> materialized S -> D (not a Core wire adapter)',
       await act(async()=>{expect(controller.commit(next)).toBe(true);});
       expect(host.querySelector('[data-readiness]')?.getAttribute('data-readiness')).toBe('ready');
       expect(host.querySelector('[data-item-key]')).toBe(row);expect(host.querySelector('.log')).toBe(output);
-      expect(output.textContent).toBe(fixture.model.t.value('details.outputEmpty'));expect(fixture.model.outputs.value.get('exec-A-0')).toBe(cached);
+      expect(output.textContent).toBe(fixture.model.t.value('details.outputEmpty'));expect(fixture.model.binding.value?.shellActivity.outputs.value.get('exec-A-0')).toBe(cached);
     }finally{controller.dispose();render(null,host);host.remove();fixture.model.dispose();fixture.data.stop();}
   });
 

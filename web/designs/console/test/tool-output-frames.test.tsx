@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { FixtureConversation } from "./mounted-conversation-fixture";
 import { retainShellOutput, shellOutputKey } from "../../../ui-core/src/shell-activity";
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
@@ -17,7 +18,7 @@ for (const saved of ["", "Synthetic saved body"]) it(`keeps validated ${saved ==
   model.binding.peek()!.openToolGroups.value = new Set(["step:exec-1"]);
   model.binding.peek()!.toolStepChoices.value = new Map([["exec-1", true]]);
   const host = document.createElement("div"); document.body.append(host);
-  act(() => render(<Conversation model={model} />, host)); await act(async () => { await settle(t, db); });
+  act(() => render(<FixtureConversation model={model} />, host)); await act(async () => { await settle(t, db); });
   await act(async()=>{const work=host.querySelector<HTMLDetailsElement>("[data-work-group]")!;expect(work.open).toBe(false);work.open=true;work.dispatchEvent(new Event("toggle"));await settle(t,db);});
   expect(host.querySelector('[data-execution-id="exec-1"]')?.closest('[data-work-group]')).not.toBeNull();
   await act(async()=>{await settle(t,db);});
@@ -62,7 +63,7 @@ async function toolFixture(state?: string, abbreviated = false, phone = false, c
     const release = cleanup;
     cleanup = () => { release?.(); frame.remove(); };
   }
-  await act(async () => { render(phone ? <App context={context} /> : <Conversation model={r.model} />, host); await settle(r.t, r.db); });
+  await act(async () => { render(phone ? <App context={context} /> : <FixtureConversation model={r.model} />, host); await settle(r.t, r.db); });
 
   const group = host.querySelector<HTMLDetailsElement>('[data-work-group]')!;
   const expand = async () => {
@@ -222,7 +223,7 @@ it('keeps execution facts and details when Core reports reclaimed output', async
   expect(row.querySelector('[role="note"]')?.textContent).toContain('no longer retained');
   expect(row.textContent).not.toContain('Retained fixture log');
   expect(row.querySelector('[data-stream]')).toBeNull();
-  expect(r.model.outputs.peek().get('exec-1')?.stderr).toBeUndefined();
+  expect(r.model.binding.peek()?.shellActivity.outputs.peek().get('exec-1')?.stderr).toBeUndefined();
   expect(row.querySelector('.shell-step-facts [data-status="running"]')).not.toBeNull();
   const duration = row.querySelector('.shell-step-facts [aria-label^="Duration:"]');
   expect(duration?.textContent).toMatch(/ so far$/);
@@ -315,8 +316,8 @@ it('does not reread saved shell facts for live frames or a History hint with unc
   const host = document.createElement('div');
   document.body.append(host);
   try {
-    await act(async () => { render(<Conversation model={model} />, host); await settle(t, db); });
-    const reader = model.longReader.peek()!;
+    await act(async () => { render(<FixtureConversation model={model} />, host); await settle(t, db); });
+    const reader = model.binding.peek()?.longReader.peek()!;
     expect(reader.total).toBe(3);
     const reads = t.calls('shell.list').length;
     expect(reads).toBeGreaterThan(0);
@@ -327,7 +328,7 @@ it('does not reread saved shell facts for live frames or a History hint with unc
         await settle(t, db);
       });
     }
-    expect(model.handle.peek()!.handoff.peek()[0]?.text).toBe('x'.repeat(20));
+    expect(model.binding.peek()?.handle!.handoff.peek()[0]?.text).toBe('x'.repeat(20));
     expect(t.calls('shell.list')).toHaveLength(reads);
     await act(async () => { t.push({ t: 'changed', thread_ids: ['lead'], list: false, config_changed: false }); await settle(t, db); });
     expect(t.calls('shell.list')).toHaveLength(reads);

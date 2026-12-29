@@ -234,7 +234,7 @@ it('retains the accepted Settings values without a support notice while the refr
   expect(rename?.querySelector('input')?.value).toBe('Accepted title');
   expect(writes(resetTitle)).toHaveLength(0);
   // The held detail read settles; the title row keeps the summary's title, which this detail cannot change.
-  const replaced = signalArrival(() => r.model.handle.value?.captureSavedSettings()?.isCurrent() ? true : undefined);
+  const replaced = signalArrival(() => r.model.binding.value?.handle?.captureSavedSettings()?.isCurrent() ? true : undefined);
   r.db.details.lead = { ...r.db.details.lead!, title:'Replacement title' };
   await act(async () => { r.t.ok(held.id,r.db.details.lead!); await replaced.promise; });
   expect(title()).toContain('Accepted title');

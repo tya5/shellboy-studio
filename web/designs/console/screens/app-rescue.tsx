@@ -1,3 +1,4 @@
+import { ConversationComposerFocus, MountedConversation } from "./conversation-host";
 import { SchedulerContext } from "../system/scheduler-context";
 import type { ComponentChildren } from "preact";
 import { effect, useSignal } from "@preact/signals";
@@ -49,11 +50,12 @@ export function AppRescue({ t, state, mainReady, readRescue, send, scope, childr
 
 /** Rescue's one footer row: always mounted, it changes in place between idle and an unconfirmed own send (no Work panel, so no open control or count). */
 export function RescueHeldRow({ model }: { model: AppModel }) {
+  const focusComposer = useContext(ConversationComposerFocus);
   const t = model.t.value;
   const record = model.attachmentFooterSend(model.selectedId.value);
   const send = ownSendRow(record, model.selectedId.value);
   return send.kind === "unconfirmed" && record?.state === "unconfirmed"
-    ? <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")} text={send.text} rowActions={unconfirmedSendActions(model, record)} />
+    ? <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")} text={send.text} rowActions={unconfirmedSendActions(model, record, focusComposer)} />
     : <ConversationRow kind="held" character={rowCharacter(undefined)} word={t("rescue.pendingNone")} muted />;
 }
 
@@ -78,10 +80,10 @@ export function AppRescueConversation({ main, session, thread, transport }: { ma
     return () => { followLanguage(); model.dispose(); data.stop(); };
   }, [main, session, thread, transport, scheduler]);
   if (!conversation) return null;
-  const handle = conversation.handle.value;
-  return <>
-    {handle && <OrderedHistory model={conversation} handle={handle} win={conversation.longReader.value} t={main.t.value} />}
+  const binding = conversation.binding.value;
+  return <MountedConversation.Provider value={binding}>
+    {binding && <OrderedHistory model={conversation} binding={binding} win={binding.longReader.value} t={main.t.value} />}
     <RescueHeldRow model={conversation} />
-    <ConversationComposer model={conversation} />
-  </>;
+    <ConversationComposer model={conversation} binding={binding} />
+  </MountedConversation.Provider>;
 }

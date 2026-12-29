@@ -395,7 +395,7 @@ it('shares the edited answer with Inbox and does not carry the detail to another
   await open();
   expect(field()?.value).toBe('My choice');
   await act(() => f.model.navigate({ view: 'conversation', threadId: 'far' }));
-  await observePublication(f.host, () => f.model.handle.value?.threadId === 'far' && !f.host.querySelector('[data-panel-detail]'));
+  await observePublication(f.host, () => f.model.binding.value?.handle?.threadId === 'far' && !f.host.querySelector('[data-panel-detail]'));
   expect(f.host.textContent).not.toContain(question.excerpt);
   expect(f.t.calls('message.reply')).toHaveLength(0);
  } finally { f.model.dispose(); f.data.stop(); }
@@ -1325,7 +1325,7 @@ describe('right panel purpose',()=>{
    await observePublication(f.host, () => f.host.querySelector('.scroll')?.textContent?.includes('Saved History') === true);
    const send = f.t.request('message.send', call => (call.args as {text?: string}).text === message);
    await act(async () => {
-    const composer = f.host.querySelector<HTMLTextAreaElement>('#composer')!;
+    const composer = f.host.querySelector<HTMLTextAreaElement>('[data-conversation-composer]')!;
     composer.value = message;
     composer.dispatchEvent(new Event('input', { bubbles: true }));
     composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
@@ -2169,7 +2169,7 @@ describe('right panel purpose',()=>{
    await observePublication(f.host, () => !!f.host.querySelector('[data-panel-row-id=owed-human]'));
 
    const id=source==='pending'?'queued':'owed-human';
-   const page = () => source === 'pending' ? f.model.handle.value?.work.value.value : f.model.replyPages.presentation('owed_by').page;
+   const page = () => source === 'pending' ? f.model.binding.value?.handle?.work.value.value : f.model.replyPages.presentation('owed_by').page;
    const update = async () => {
     const previous = page();
     const admitted = signalArrival(() => page() !== previous ? true : undefined);
@@ -2180,7 +2180,7 @@ describe('right panel purpose',()=>{
    };
    if (source==='pending') {
     f.db.work.lead!.push({kind:'message',id,thread_id:'lead',message_id:id,state:'accepted',excerpt:'Queued'});
-    const admitted = signalArrival(() => f.model.handle.value?.work.value.value?.items.some(item => item.id === id) ? true : undefined);
+    const admitted = signalArrival(() => f.model.binding.value?.handle?.work.value.value?.items.some(item => item.id === id) ? true : undefined);
     try { await act(update); await admitted.promise; } finally { admitted.dispose(); }
    }
    const cancellation = f.t.request('message.cancel', call => (call.args as {message_ids:string[]}).message_ids[0] === id);
@@ -2197,7 +2197,7 @@ describe('right panel purpose',()=>{
     const target=f.db.work.lead!.find(row=>row.message_id===id)!;
     f.db.work.lead=[...others,target];
     await act(update);
-    expect(f.model.handle.peek()?.work.peek().value?.next_cursor).toBeDefined();
+    expect(f.model.binding.peek()?.handle?.work.peek().value?.next_cursor).toBeDefined();
     expect(f.model.panelOperations.peek().get(id)?.disposition).toBe("pending");
     f.db.work.lead=[target,...others];
     await act(update);
@@ -2218,7 +2218,7 @@ describe('right panel purpose',()=>{
    try { act(() => replyFromFixture(f, evidenceRead)); await done.promise; }
    finally { done.dispose(); }
    expect(f.model.panelOperations.peek().has(id)).toBe(false);
-   if (evidence==='changed') expect(f.model.handle.peek()?.work.peek().value?.next_cursor).toBeDefined();
+   if (evidence==='changed') expect(f.model.binding.peek()?.handle?.work.peek().value?.next_cursor).toBeDefined();
   } finally {f.model.dispose();f.data.stop();}
  });
 
@@ -2293,7 +2293,7 @@ it('does not route global shortcuts from Japanese IME, editors, or handled event
  try {
   expect(key(window, { isComposing: true }).defaultPrevented).toBe(false);
   expect(f.model.route.peek().view).toBe('conversation');
-  const editor = f.host.querySelector<HTMLTextAreaElement>('#composer')!;
+  const editor = f.host.querySelector<HTMLTextAreaElement>('[data-conversation-composer]')!;
   editor.focus();
   expect(key(editor).defaultPrevented).toBe(false);
   expect(f.model.route.peek().view).toBe('conversation');

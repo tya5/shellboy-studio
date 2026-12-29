@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { FixtureConversation } from "./mounted-conversation-fixture";
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { type ComponentChildren } from "preact";
@@ -207,7 +208,7 @@ it.each(["connects after Hello", "is replaced"] as const)("enables attachments a
   try {
     act(() => render(<ConversationImageViewer model={model}>
       <Opener images={[{ src: "/diagram.png", alt: "Local diagram", path: "diagram.png" }]} />
-      <ConversationComposer model={model} allowImages />
+      <ConversationComposer model={model} binding={model.binding.value} allowImages />
     </ConversationImageViewer>, host));
     act(() => host.querySelector<HTMLButtonElement>("#open-viewer")!.click());
     await shown.promise;
@@ -330,7 +331,7 @@ it("opens saved History image attachments in the viewer and moves through the im
   const host = document.body.appendChild(document.createElement("div"));
   const url = (id: string) => `/attachment-image/i1/e1/lead/${id}`;
   try {
-    await act(async () => { render(<Conversation model={model} panelCollapsed />, host); });
+    await act(async () => { render(<FixtureConversation model={model} panelCollapsed />, host); });
     await act(() => vi.dynamicImportSettled());
     const opener = host.querySelector<HTMLImageElement>(`img[src="${url(ids[0]!)}"]`)!.closest<HTMLButtonElement>("button.image-viewer-open")!;
     opener.focus();
@@ -367,7 +368,7 @@ it.each(["typed text", "notes only"] as const)("sends area notes with %s as text
   const lines = ["review/deck-v2/slide-02.png, area x 42-85% y 40-63%: Move the pilot milestone one week earlier.",
     "review/deck-v2/slide-03.png, area x 10-43% y 41-65%: Add the baseline beneath the pilot adoption rate."];
   try {
-    act(() => render(<ConversationComposer model={model} allowImages />, host));
+    act(() => render(<ConversationComposer model={model} binding={model.binding.value} allowImages />, host));
     const target = model.composerTarget()!;
     act(() => { model.pageDrafts.addNote(target, png("slide-02-x42-85-y40-63.png"), lines[0]!); model.pageDrafts.addNote(target, png("slide-03-x10-43-y41-65.png"), lines[1]!); });
     const region = host.querySelector<HTMLElement>(".area-notes")!;

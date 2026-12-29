@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { FixtureConversation } from "./mounted-conversation-fixture";
 // Studio #571: a delegated agent's tool (Core #729 `display`, no Shellboy execution) renders in the shared
 // step view: one row per call, the call's own text, completed with no exit code once its result is saved,
 // and the saved result read through history.read into the same output box a shell uses.
@@ -30,7 +31,7 @@ it("shows a delegated tool as one shared step with its saved output and no exit 
   model.binding.peek()!.toolStepChoices.value = new Map([["call:c1", true]]);
   const host = document.createElement("div"); document.body.append(host);
   try {
-    act(() => render(<Conversation model={model} />, host)); await act(async () => { await settle(t, db); });
+    act(() => render(<FixtureConversation model={model} />, host)); await act(async () => { await settle(t, db); });
     await act(async () => { const work = host.querySelector<HTMLDetailsElement>("[data-work-group]")!; work.open = true; work.dispatchEvent(new Event("toggle")); await settle(t, db); });
     await act(async () => { await settle(t, db); });
     // One row per call: the saved result joined its call instead of adding a second row.
@@ -79,7 +80,7 @@ async function openCall(display?: ReturnType<typeof outline>, hold = false) {
     .then(call => { db.answered.add(call.id); return call; }) : undefined;
   model.binding.peek()!.toolStepChoices.value = new Map([["call:c1", true]]);
   const host = document.createElement("div"); document.body.append(host);
-  act(() => render(<Conversation model={model} />, host)); await act(async () => { await settle(t, db); });
+  act(() => render(<FixtureConversation model={model} />, host)); await act(async () => { await settle(t, db); });
   await act(async () => { const work = host.querySelector<HTMLDetailsElement>("[data-work-group]")!; work.open = true; work.dispatchEvent(new Event("toggle")); await settle(t, db); });
   await act(async () => { await settle(t, db); });
   const row = host.querySelector('[data-tool-call-id="c1"]')!;

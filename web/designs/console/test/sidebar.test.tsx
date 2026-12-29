@@ -185,7 +185,7 @@ it("updates joined header images and keeps the saved value fixed during effectiv
         });
         expect(mainTitle(after.title)).toBe(true);
         expect(f.model.threadSettings.value?.maxTokens).toBe(100);
-        expect(f.model.handle.value?.savedSettings.value?.model).toBe("Updated Model");
+        expect(f.model.binding.value?.handle?.savedSettings.value?.model).toBe("Updated Model");
       } finally { effective.dispose(); }
     } finally { changed.dispose(); }
   } finally {

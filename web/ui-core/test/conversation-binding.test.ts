@@ -131,17 +131,17 @@ it("retains confirmed shell output across Thread replacement", async () => {
     const initial = reader("lead");
     const origin = await initial.promise.finally(initial.dispose);
     const request = t.request("shell.read", call => args(call).execution_id === "exec-1");
-    const accepted = signalArrival(() => model.outputs.value.get("exec-1")?.text === "Saved output" ? true : undefined);
+    const accepted = signalArrival(() => model.binding.value?.shellActivity.outputs.value.get("exec-1")?.text === "Saved output" ? true : undefined);
     const release = origin.shellActivity.watchOutput("exec-1");
     try {
       t.ok((await request).id, { execution_id: "exec-1", text: "Saved output", output_complete: true });
       await accepted.promise;
     } finally { accepted.dispose(); release(); }
     model.openThread("broken");
-    expect(model.outputs.peek().has("exec-1")).toBe(false);
+    expect(model.binding.peek()?.shellActivity.outputs.peek().has("exec-1")).toBe(false);
     const back = reader("lead");
     model.openThread("lead");
     await back.promise.finally(back.dispose);
-    expect(model.outputs.peek().get("exec-1")?.text).toBe("Saved output");
+    expect(model.binding.peek()?.shellActivity.outputs.peek().get("exec-1")?.text).toBe("Saved output");
   } finally { model.dispose(); data.stop(); }
 });

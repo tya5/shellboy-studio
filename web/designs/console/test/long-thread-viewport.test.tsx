@@ -16,7 +16,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 it.each([20, 4_000])('mounts and observes only the viewport plus overscan for %i messages', async count => {
   const nodes = Array.from({length: count}, (_, i) => ({ node_id: `node-${i}`, kind: 'user' as const, excerpt: `Message ${i}` }));
   const f = await publicConversationFixture({ nodes });
-  const win = f.model.longReader.peek()!;
+  const win = f.model.binding.peek()?.longReader.peek()!;
   const observed = new Set<Element>();
   vi.stubGlobal('ResizeObserver', class {
     observe(node: Element) { observed.add(node); }
@@ -36,7 +36,7 @@ it.each([20, 4_000])('mounts and observes only the viewport plus overscan for %i
   document.body.append(host);
   try {
     await act(async () => render(<WindowedScroll model={f.model} win={win}
-      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
+      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} binding={f.model.binding.value} snapshot={snapshot}/>}/>, host));
     const rows = () => Array.from(host.querySelectorAll('[data-viewport-key]'));
     expect(win.acceptedView.peek().rows).toHaveLength(Math.min(count, 100));
     expect(rows().length).toBeGreaterThanOrEqual(4);
@@ -80,7 +80,7 @@ it('keeps the mounted reading row and its position when Load Earlier prepends ro
   const row = (id: string) => ({node_id: id, kind: 'user' as const, excerpt: id});
   const original = Array.from({length: 120}, (_, i) => row(`kept-${i}`));
   const f = await publicConversationFixture({nodes: original});
-  const win = f.model.longReader.peek()!;
+  const win = f.model.binding.peek()?.longReader.peek()!;
   const host = document.createElement('div');
   document.body.append(host);
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -103,7 +103,7 @@ it('keeps the mounted reading row and its position when Load Earlier prepends ro
   });
   try {
     await act(async () => render(<WindowedScroll model={f.model} win={win}
-      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
+      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} binding={f.model.binding.value} snapshot={snapshot}/>}/>, host));
     const box = host.querySelector<HTMLElement>('.scroll')!;
     await act(async () => {
       box.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -160 }));
@@ -138,7 +138,7 @@ it('keeps the mounted reading row and its position when Load Earlier prepends ro
 it('restores the mounted reading row after a passive resize temporarily makes the whole cut fit', async () => {
   const nodes = Array.from({length: 12}, (_, i) => ({node_id: `reading-${i}`, kind: 'user' as const, excerpt: `Message ${i}`}));
   const f = await publicConversationFixture({nodes});
-  const win = f.model.longReader.peek()!;
+  const win = f.model.binding.peek()?.longReader.peek()!;
   const clock = animationClock();
   let resize: ResizeObserverCallback;
   vi.stubGlobal('ResizeObserver', class {
@@ -169,7 +169,7 @@ it('restores the mounted reading row after a passive resize temporarily makes th
   try {
     await act(async () => render(<SchedulerContext.Provider value={clock.scheduler}>
       <WindowedScroll model={f.model} win={win}
-        renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>
+        renderAcceptedView={snapshot => <SavedWindowContent model={f.model} binding={f.model.binding.value} snapshot={snapshot}/>}/>
     </SchedulerContext.Provider>, host));
     const box = host.querySelector<HTMLElement>('.scroll')!;
     const readingOffset = () => {
@@ -216,7 +216,7 @@ it('mounts only a slice of a single expanded Work group', async () => {
   const nodes = Array.from({length: 80}, (_, i) => ({ node_id: `work-${i}`, kind: 'assistant_response' as const,
     items: [{kind: 'reasoning_unavailable' as const, item_identity: `marker-${i}`}] }));
   const f = await publicConversationFixture({ nodes });
-  const win = f.model.longReader.peek()!;
+  const win = f.model.binding.peek()?.longReader.peek()!;
   const observed = new Set<Element>();
   vi.stubGlobal('ResizeObserver', class {
     observe(node: Element) { observed.add(node); }
@@ -235,7 +235,7 @@ it('mounts only a slice of a single expanded Work group', async () => {
   try {
     expect(win.acceptedView.peek().displayPlan?.workGroups.map(group => group.memberKeys.length)).toEqual([80]);
     await act(async () => render(<WindowedScroll model={f.model} win={win}
-      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
+      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} binding={f.model.binding.value} snapshot={snapshot}/>}/>, host));
     const details = host.querySelector<HTMLDetailsElement>('details[data-work-group]')!;
     expect(details.open).toBe(false);
     expect(host.querySelectorAll('[data-work-item-key]')).toHaveLength(0);
@@ -263,7 +263,7 @@ it.each(['model', 'tool', 'both'] as const)('keeps the measured conversation ste
     f.db.shells.lead = [{execution_id: exec, state: 'running'}];
     f.model.binding.peek()!.toolStepChoices.value = new Map([[exec, true]]);
   }
-  const win = f.model.longReader.peek()!;
+  const win = f.model.binding.peek()?.longReader.peek()!;
   const observed = new Set<Element>();
   vi.stubGlobal('ResizeObserver', class {
     observe(node: Element) { observed.add(node); }
@@ -288,7 +288,7 @@ it.each(['model', 'tool', 'both'] as const)('keeps the measured conversation ste
   document.body.append(host);
   try {
     await act(async () => render(<WindowedScroll model={f.model} win={win}
-      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
+      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} binding={f.model.binding.value} snapshot={snapshot}/>}/>, host));
     const stream = (offset: number, text: string) => f.t.push({t: 'live', thread_id: 'lead', attempt_id: 'fixture', gap: false,
       deltas: [{offset, reasoning: false, text}]});
     if (tool) await act(async () => {
@@ -365,7 +365,7 @@ it.each(['following', 'anchored'] as const)('keeps an open Work group when new r
     items: [{kind: 'tool_call' as const, item_identity: `extra-${i}`, execution_ids: [`exec-${i}`]}],
     executions: [{execution_id: `exec-${i}`, kind: 'shell', state: 'completed'}]}));
   const f = await publicConversationFixture({nodes: [...messages, call]});
-  const win = f.model.longReader.peek()!;
+  const win = f.model.binding.peek()?.longReader.peek()!;
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(160);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -377,7 +377,7 @@ it.each(['following', 'anchored'] as const)('keeps an open Work group when new r
   document.body.append(host);
   try {
     await act(async () => render(<WindowedScroll model={f.model} win={win}
-      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
+      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} binding={f.model.binding.value} snapshot={snapshot}/>}/>, host));
     const box = host.querySelector<HTMLElement>('.scroll')!;
     const extent = () => [...host.querySelectorAll<HTMLElement>('.vspace [aria-hidden="true"][style]')]
       .reduce((sum, node) => sum + (parseFloat(node.style.height) || 0), 0) + host.querySelectorAll('.vspace [data-viewport-key]').length * 40;
@@ -432,7 +432,7 @@ it('updates the mounted suffix after a measured compaction cut at the same scrol
   const user = (id: string) => ({node_id: id, kind: 'user' as const, excerpt: id});
   const suffix = Array.from({length: 12}, (_, i) => user(i === 4 ? 'shell-start' : `saved-${i}`));
   const f = await publicConversationFixture({nodes: [user('trimmed'), ...suffix]});
-  const win = f.model.longReader.peek()!;
+  const win = f.model.binding.peek()?.longReader.peek()!;
   let notifyResize!: ResizeObserverCallback;
   let tall = true;
   const changesHeight = (row: HTMLElement) => ['saved-10', 'saved-11'].includes(row.dataset.node ?? '');
@@ -452,7 +452,7 @@ it('updates the mounted suffix after a measured compaction cut at the same scrol
   document.body.append(host);
   try {
     await act(async () => render(<WindowedScroll model={f.model} win={win}
-      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host, clock.scheduler));
+      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} binding={f.model.binding.value} snapshot={snapshot}/>}/>, host, clock.scheduler));
     const summary = {node_id: 'summary', kind: 'summary' as const, items: [{kind: 'text' as const, item_identity: 'summary', text: 'Trimmed prefix', text_complete: true}]};
     await act(async () => f.publish({nodes: [summary, ...suffix]}));
     const box = host.querySelector<HTMLElement>('.scroll')!;

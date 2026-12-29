@@ -28,7 +28,7 @@ it('actual shared classifier consumer: classifies internal node kinds before tex
  const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  try{
   await act(async()=>{render(<App context={context}/>,host);await settle(f.t,f.db);});
-  expect(f.model.longReader.peek()!.acceptedView.peek().rows).toEqual(nodes);
+  expect(f.model.binding.peek()?.longReader.peek()!.acceptedView.peek().rows).toEqual(nodes);
   expect(f.t.calls('history.window').every(call=>(call.args as {items?:boolean}).items===true)).toBe(true);
   expect(host.querySelector("[data-work-heading]")).toBeNull();
   for(const node of nodes.slice(0,2)){
