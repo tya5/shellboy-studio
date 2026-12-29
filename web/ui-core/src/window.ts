@@ -869,15 +869,6 @@ export class ConversationWindow {
         let out = anchor?.nodeId && !(follow && this.ownerNeedsCut) ? await read({ node_id: anchor.nodeId }) : await read({});
         if (!out) return;
         if (!out.ok && anchor?.nodeId && !(follow && this.ownerNeedsCut) && out.error.kind === "owner" && out.error.code === "cursor_expired") {
-          if (restore) {
-            forgetReadingPlace(this.cache, this.scope);
-            this.restoringViewport = undefined;
-            this.lastAnchor = undefined;
-            this.tailCancel = undefined;
-            this.tailAgain = false;
-            this.jumpToEnd();
-            return;
-          }
           anchorLost = true;
           const details = out.error.details as { total?: unknown; revision?: unknown } | undefined;
           const count = details?.total;

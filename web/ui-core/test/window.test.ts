@@ -223,6 +223,44 @@ describe("keeping position", () => {
       expect(current.anchor(current.scrollTop)).toEqual(anchor);
     } finally { interrupted?.dispose(); restored?.dispose(); close(r); }
   });
+  it("shows the changed path at the nearest surviving ordinal when a saved node is gone", async () => {
+    const r = await rig(500);
+    let restored: Rig["w"] | undefined;
+    const reply = (call: Awaited<ReturnType<typeof r.t.request>>) => {
+      const out = r.owner.answer(call);
+      if (out.ok) r.t.ok(call.id, out.result);
+      else r.t.ownerError(call.id, out.code, out.code, out.details);
+    };
+    try {
+      const loaded = signalArrival(() => r.w.acceptedView.current.rows.length ? true : undefined);
+      try {
+        reply(r.calls()[0] ?? await r.t.request("history.window", call => args(call).ordinal === undefined));
+        await loaded.promise;
+      } finally { loaded.dispose(); }
+      paint(r);
+      r.w.view(205, VIEW, false);
+      const anchor = r.w.anchor(205);
+      expect(anchor.ordinal).toBeLessThan(450);
+      r.w.dispose();
+      r.data.reads.invalidate(r.handle.threadId);
+      r.owner.rewrite(490);
+
+      const oldOrdinal = r.t.request("history.window", call => args(call).expect_node_id === anchor.nodeId);
+      const oldNode = r.t.request("history.window", call => args(call).node_id === anchor.nodeId);
+      const replacement = r.t.request("history.window", call => args(call).ordinal === anchor.ordinal && args(call).expect_node_id === undefined);
+      const current = restored = r.reopen();
+      const changed = signalArrival(() => current.pathChanged.value && current.acceptedView.current.rows.some(row => row.node_id === r.owner.nodeId(anchor.ordinal)) ? true : undefined);
+      try {
+        reply(await oldOrdinal);
+        reply(await oldNode);
+        reply(await replacement);
+        await changed.promise;
+      } finally { changed.dispose(); }
+      paint({ ...r, w: current });
+      expect(current.following.value).toBe(false);
+      expect(current.anchor(current.scrollTop)).toMatchObject({ ordinal: anchor.ordinal, nodeId: r.owner.nodeId(anchor.ordinal) });
+    } finally { restored?.dispose(); close(r); }
+  });
   it.each(["ordinal restore", "anchor recovery"])("restores an evicted parked viewport after a hint during %s", async (phase) => {
     const r = await open(500);
     await older(r);
