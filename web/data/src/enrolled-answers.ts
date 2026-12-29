@@ -142,8 +142,12 @@ export class EnrolledAnswers {
     if (!reload || !mirror) return;
     // The copy follows the drafts; it writes only under the grant whose copy was read when its first page confirmed it.
     effect(() => {
-      const scope = this.scope.value, drafts = this.drafts.value;
-      untracked(() => this.syncCopy(scope, drafts));
+      const scope = this.scope.value;
+      if (!scope) return;
+      const key = copyScope(scope);
+      if (!mirror.isActive(key)) return;
+      const values = new Map([...this.drafts.value].map(([id, text]) => [copyTarget(id), { text }]));
+      untracked(() => mirror.sync(key, values));
     });
     // The store goes with a refusal of the person, from whichever enrolled read saw it, or with another enrolled Studio.
     // Only a definite refusal ends the endpoint's copies; leaving or losing the owner merely suspends the mirror.
@@ -155,11 +159,6 @@ export class EnrolledAnswers {
         else mirror.suspend();
       });
     });
-  }
-
-  private syncCopy(scope: Scope | undefined, drafts: ReadonlyMap<string, string>): void {
-    const values = new Map([...drafts].map(([id, text]) => [copyTarget(id), { text }]));
-    this.reloadCopy?.sync(scope && copyScope(scope), values);
   }
 
   /**
@@ -225,8 +224,6 @@ export class EnrolledAnswers {
             // if it is open. A partial page without it proves nothing: the question keeps waiting, its draft off screen.
             this.free(id => brought.has(id));
             if (read.firstPage && cut.coverage === "complete") this.forget(id => !listed.has(id) && !this.isSending(id));
-            // Reconfirming the old grant after a failed replacement need not change either signal.
-            if (restore) this.syncCopy(this.scope.peek(), this.drafts.peek());
           });
           if (read.firstPage) startJoin?.(header);
         }, undefined, {});
