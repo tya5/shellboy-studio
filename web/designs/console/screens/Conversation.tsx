@@ -1801,7 +1801,7 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
   const identify = (id: string) => `${panelId}-${encodeURIComponent(id)}`;
   const focusTab = (id: string) => requestAnimationFrame(() => {
     if (model.selectedId.peek() !== id) return;
-    const heading = root.current?.closest(".main")?.querySelector<HTMLElement>(".conversation-header-name");
+    const heading = root.current?.closest(".main")?.querySelector<HTMLElement>("[data-conversation-header] h1");
     const target = document.getElementById(identify(id)) ?? heading;
     target?.focus({ preventScroll: true });
   });
