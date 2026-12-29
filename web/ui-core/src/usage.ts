@@ -134,9 +134,11 @@ export function recoveryMessage(t: Translate, facts: RecoveryFacts): string | un
   if (start) {
     const code = "code" in start ? start.code : undefined;
     const signal = "signal" in start ? start.signal : undefined;
-    const cause = code !== undefined ? t(`recovery.startCause.${start.cause}`)
-      + t("recovery.startCode", { code }) : signal !== undefined ? t("recovery.startSignal", { signal })
-      : t(`recovery.startCause.${start.cause}`);
+    const cause = code !== undefined
+      ? start.cause === "exited" ? t("recovery.startExitCode", { code })
+        : start.cause === "agent_error" ? t("recovery.startCause.agent_error", { code })
+        : t("recovery.startCause.os_error") + t("recovery.startCode", { code })
+      : signal !== undefined ? t("recovery.startSignal", { signal }) : t(`recovery.startCause.${start.cause}`);
     return t("recovery.startFailed", { step: t(`recovery.startStep.${start.step}`), cause });
   }
   return facts.agentFailureReason ? t(`recovery.agentFailure.${facts.agentFailureReason}`) : facts.message;

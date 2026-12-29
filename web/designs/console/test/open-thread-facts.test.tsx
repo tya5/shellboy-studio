@@ -163,18 +163,25 @@ describe("Open Thread facts (#103)", () => {
     } finally { model.dispose(); }
   });
 
-  it.each(["program", "future_step"])("shows the saved startup failure in the existing recovery places (%s)", async step => {
+  it.each([
+    ["program", { os_error: { code: 2 } }],
+    ["program", { exited: { code: 1 } }],
+    ["program", { agent_error: { code: -32603 } }],
+    ["future_step", { os_error: { code: 2 } }],
+  ] as const)("shows the saved startup failure in the existing recovery places (%s: %j)", async (step, cause) => {
     const coreMessage = "The agent program could not be started (OS error 2).";
     const f = await fixtureModel({ route: "conversation", threadId: "broken", lang: "ja", ownerResponds: () => true, configure(db) {
       db.details.broken!.recovery_reason = JSON.stringify({ message: coreMessage,
-        details: { agent_failure_reason: { start_failed: { step, cause: { os_error: { code: 2 } } } } },
+        details: { agent_failure_reason: { start_failed: { step, cause } } },
       });
     } });
     const el = draw(f.model);
     const tr = f.model.t.value;
+    const causeText = "exited" in cause ? tr("recovery.startExitCode", { code: cause.exited.code })
+      : "agent_error" in cause ? tr("recovery.startCause.agent_error", { code: cause.agent_error.code })
+      : tr("recovery.startCause.os_error") + tr("recovery.startCode", { code: cause.os_error.code });
     const matches = (text: string) => step === "program"
-      ? text.includes(tr("recovery.startStep.program")) && text.includes(tr("recovery.startCause.os_error"))
-        && text.includes(tr("recovery.startCode", { code: 2 })) && !text.includes(coreMessage)
+      ? text.includes(tr("recovery.startStep.program")) && text.includes(causeText) && !text.includes(coreMessage)
       : text.includes(coreMessage);
     const shown = domPublication(el, () => matches(statusText(el)));
     try {
@@ -183,7 +190,7 @@ describe("Open Thread facts (#103)", () => {
         .find(button => button.textContent?.trim() === tr("action.retry"))!;
       expect(retry.getAttribute("aria-disabled")).toBeNull();
       expect(matches(recoveryDetail(el, tr("status.recovery")).querySelector("[data-owner-diagnostic]")?.textContent ?? "")).toBe(true);
-      if (step === "program") {
+      if (step === "program" && "os_error" in cause) {
         const request = f.t.request("run.retry", call => (call.args as { run_id?: string }).run_id === "run-2");
         act(() => retry.click());
         expect((await request).args).toMatchObject({ run_id: "run-2" });
