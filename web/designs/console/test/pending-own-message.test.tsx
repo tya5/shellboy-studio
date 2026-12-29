@@ -1,3 +1,4 @@
+import type { CallReply } from "../../../data/src/link";
 import { domPublication } from "../../../test-support/dom-publication";
 import { signalArrival } from "../../../test-support/signal-arrival";
 // @vitest-environment happy-dom
@@ -249,15 +250,26 @@ it.each(["unsent", "Core admission"] as const)("a %s replay failure leaves Check
    await act(async () => { t.push({ t: "result", id: first.id, error: { code: "call_lost", message: "Reply lost after dispatch" } }); await sent; });
    await ready.promise;
   } finally { ready.dispose(); }
+  const checkingAction = () => { const current = row(); return current && action(current, "composer.checkReceipt"); };
   if (failure === "unsent") {
-   spy.mockImplementation((command, args, options) => command === "message.send" && options?.operationId === first.operation_id
-    ? { promise: Promise.resolve({ ok: false, error: { kind: "not_connected", diagnosticText: "connection closed before sending" } }), cancel() {} }
-    : callLink(command, args, options));
-   await act(async () => action(row()!, "composer.replayUnconfirmed")!.click());
+   let capture!: (args: unknown) => void;
+   const replayCall = new Promise<unknown>(resolve => { capture = resolve; });
+   let respond!: (reply: CallReply) => void;
+   const promise = new Promise<CallReply>(resolve => { respond = resolve; });
+   spy.mockImplementation((command, args, options) => {
+    if (command !== "message.send" || options?.operationId !== first.operation_id) return callLink(command, args, options);
+    capture(args);
+    return { promise, cancel() {} };
+   });
+   act(() => action(row()!, "composer.replayUnconfirmed")!.click());
+   expect(await replayCall).toEqual(first.args);
+   expect(checkingAction()).toBeUndefined();
+   await act(async () => respond({ ok: false, error: { kind: "not_connected", diagnosticText: "connection closed before sending" } }));
   } else {
    const repeat = t.request("message.send", call => call.operation_id === first.operation_id);
    act(() => action(row()!, "composer.replayUnconfirmed")!.click());
    const retry = await repeat;
+   expect(checkingAction()).toBeUndefined();
    await act(async () => t.ownerError(retry.id, "invalid_state", "IPC work capacity is busy", { phase: "admission", request_may_have_been_applied: false, retry_after_ms: 250 }));
   }
   const check = domPublication(host, () => { const current = row(); return !!current && current.textContent?.includes(text) && !!action(current, "composer.checkReceipt"); });
@@ -265,7 +277,7 @@ it.each(["unsent", "Core admission"] as const)("a %s replay failure leaves Check
   const receipt = t.request("operation.get", call => (call.args as { operation_id: string }).operation_id === first.operation_id);
   act(() => action(row()!, "composer.checkReceipt")!.click());
   const question = await receipt;
-  const accepted = domPublication(host, () => row()?.getAttribute("data-send-state") === "accepted");
+  const accepted = domPublication(host, () => row()?.querySelector(".message-sender small")?.textContent === model.t.value("composer.pending.waiting") && !checkingAction());
   try {
    await act(async () => t.okRaw(question.id, { operation_id: first.operation_id, instance_id: "i1", created_at: "date", current_instance: true, state: "completed", replay_policy: "return_saved_outcome", targets: {}, result_uncertain: false, result_expired: false, outcome: { result: { thread_id: "lead", message_id: "accepted-on-check" } } }));
    await accepted.promise;
