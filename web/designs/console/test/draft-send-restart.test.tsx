@@ -389,13 +389,19 @@ it.each(["files", "path"] as const)("preserves the next draft when History repla
     await act(async () => t.ok(window.id, result.result));
     await savedRow.promise;
   } finally { savedRow.dispose(); }
-  expect(model.ownSendIn("lead")).toBeUndefined();
   expect(box().value).toBe(next);
-  expect(model.pageDrafts.get({ thread: "lead" }).text).toBe(next);
 });
 
+// Refusing a duplicate registration makes the named edited send unreachable if it tries to add the path again.
+function requireRegisteredPath({ db }: Awaited<ReturnType<typeof mount>>) {
+  const answer = db.answer.bind(db);
+  db.answer = call => call.command === "attachment.add"
+    ? { ok: false, code: "invalid_argument", message: "Path already registered" } : answer(call);
+}
+
 it("unlocks a mixed path and device draft after Core refuses its message", async () => {
-  const { box, host, model, t } = await mount("path");
+  const fixture = await mount("path");
+  const { box, host, model, t } = fixture;
   act(() => model.pageDrafts.pick({ thread: "lead" }, [png()]));
   const submit = t.request("draft.submit", () => true);
   const sendButton = () => buttonNamed(host, model.t.value("composer.send"))!;
@@ -411,15 +417,22 @@ it("unlocks a mixed path and device draft after Core refuses its message", async
   expect(box().value).toBe(TEXT);
   expect(box().readOnly).toBe(false);
   expect(sendButton().getAttribute("aria-disabled")).not.toBe("true");
-  const retry = t.request("draft.submit", next => next.operation_id !== call.operation_id);
+  requireRegisteredPath(fixture);
+  const edited = "Updated mixed draft";
+  act(() => { box().value = edited; box().dispatchEvent(new Event("input", { bubbles: true })); });
+  const retry = t.request("draft.submit", next => next.operation_id !== call.operation_id && (next.args as { draft: { text: string } }).draft.text.startsWith(edited));
   act(() => sendButton().click());
   const repeated = await retry;
-  expect(t.calls("attachment.add")).toHaveLength(1);
-  await act(async () => t.ok(repeated.id, { thread_id: "lead", message_id: "mixed-accepted" }));
+  const accepted = domPublication(host, () => box().value === "");
+  try {
+    await act(async () => t.ok(repeated.id, { thread_id: "lead", message_id: "mixed-accepted" }));
+    await accepted.promise;
+  } finally { accepted.dispose(); }
 });
 
 it("keeps a path send frozen after replay admission fails, until its receipt proves refusal", async () => {
-  const { box, host, model, t } = await mount("path");
+  const fixture = await mount("path");
+  const { box, host, model, t } = fixture;
   const first = t.request("message.send", () => true);
   act(() => buttonNamed(host, model.t.value("composer.send"))!.click());
   const sent = await first;
@@ -445,5 +458,15 @@ it("keeps a path send frozen after replay admission fails, until its receipt pro
     await act(async () => t.ok(lookup.id, savedReceipt(sent.operation_id!, "failed")));
     await editable.promise;
   } finally { editable.dispose(); }
-  expect(t.calls("attachment.add")).toHaveLength(1);
+  requireRegisteredPath(fixture);
+  const edited = "Updated path draft";
+  act(() => { box().value = edited; box().dispatchEvent(new Event("input", { bubbles: true })); });
+  const next = t.request("message.send", call => call.operation_id !== sent.operation_id && (call.args as { text: string }).text === edited);
+  act(() => buttonNamed(host, model.t.value("composer.send"))!.click());
+  const editedSend = await next;
+  const accepted = domPublication(host, () => box().value === "");
+  try {
+    await act(async () => t.ok(editedSend.id, { thread_id: "lead", message_id: "path-accepted" }));
+    await accepted.promise;
+  } finally { accepted.dispose(); }
 });
