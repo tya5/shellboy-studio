@@ -1,7 +1,7 @@
-import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
+import { batch, computed, effect, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
 import { Cancel, type OpError, type Outcome, type ShellboyData, type ShellEntry, type StderrRange, type ThreadHandle } from "../../data/src";
 import type { HistoryItem, ShellOutput } from "../../data/src/protocol";
-import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
+import { type RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import { statusOfShell } from "./status";
 import type { ConnectionView } from "./model";
 import type { WorkRegions } from "./work";
@@ -20,6 +20,9 @@ export interface OutputState {
   expired?: boolean;
   error: string | OpError | undefined;
 }
+
+export type RetainedShellOutputs = RetainedMap<string, { state: OutputState; completeAt?: number }>;
+export const shellOutputKey = (threadId: string, id: string) => `${JSON.stringify(threadId)}:${id}`;
 
 /** `shell.list` page for one Thread; steps beyond it fall back to the state in history. */
 const SHELL_LIST_LIMIT = 200;
@@ -113,6 +116,8 @@ type Ports = {
   connection: () => ReadonlySignal<ConnectionView>;
   accepted: () => readonly HistoryItem[];
   running: () => WorkRegions["running"];
+  revision: () => number | undefined;
+  retained: RetainedShellOutputs;
   holds: () => Iterable<string | null>;
   threadCancel: () => Cancel;
 };
@@ -122,9 +127,16 @@ export class ShellActivity {
   readonly shells = computed<ReadonlyMap<string, ShellEntry>>(() => new Map([...this.shellFacts.value.rows].map(([id, fact]) => [id,
     fact.exact ? { ...fact.listed, ...fact.exact.fields } : fact.listed,
   ])));
-  readonly outputs: Signal<ReadonlyMap<string, OutputState>> = signal(new Map());
+  private readonly loadingOutputs = signal<ReadonlyMap<string, OutputState>>(new Map());
+  readonly outputs = computed(() => {
+    const outputs = new Map(this.loadingOutputs.value);
+    const prefix = this.outputKey("");
+    for (const key of this.ports.retained.observedKeys()) {
+      if (key.startsWith(prefix)) outputs.set(key.slice(prefix.length), this.ports.retained.peek(key)!.state);
+    }
+    return outputs;
+  });
   private readonly watchedOutputs = new Map<string, { count: number; demand: OutputDemand; unpin: () => void }>();
-  private readonly retainedOutputs: RetainedMap<string, { completeAt?: string }>;
   private shellRead?: { scope: ShellReadScope; close(): void };
   private placementReads?: { handle: ThreadHandle; epoch: number; cancel: Cancel; dirty: Set<string>; attempted: Set<string>; reading: boolean };
   /** A step's output read, cancelled when its row closes. */
@@ -134,9 +146,9 @@ export class ShellActivity {
   private get handle() { return this.ports.handle; }
   private get shown() { return this.ports.shown; }
   private get connection() { return this.ports.connection(); }
-  constructor(private readonly ports: Ports) {
-    this.retainedOutputs = new RetainedMap(this.data.retainedBudget, id => this.writeOutput(id), true);
-  }
+  constructor(private readonly ports: Ports) {}
+  private outputKey(id: string) { return shellOutputKey(this.handle.peek()!.threadId, id); }
+  private get retainedOutputs() { return this.ports.retained; }
 
   bind(disposers: (() => void)[]): void {
     // Only accepted shell demand changes renew metadata; History notifications alone do not.
@@ -171,7 +183,7 @@ export class ShellActivity {
           const observation = observations.get(id);
           const state = observation?.outputState;
           const inWork = observation?.workState !== undefined;
-          const step = observeOutput(watch.demand, { scope, state, inWork }, changed, this.retainedOutputs.peek(id)?.completeAt !== undefined);
+          const step = observeOutput(watch.demand, { scope, state, inWork }, changed, this.retainedOutputs.peek(this.outputKey(id))?.completeAt !== undefined);
           watch.demand = step.demand;
           if (step.read) void this.readOutput(id, scope);
         }
@@ -193,6 +205,10 @@ export class ShellActivity {
     listing?.close();
     listing?.scope.handle.panelReads.publishPlacement(new Map());
     this.clearPlacementReads();
+    const prefix = this.outputKey("");
+    for (const key of this.retainedOutputs.keys()) {
+      if (key.startsWith(prefix) && this.retainedOutputs.peek(key)?.completeAt === undefined) this.retainedOutputs.delete(key);
+    }
   }
 
   resetFacts(): void { this.shellFacts.value = { ...this.shellFacts.peek(), rows: new Map(), stamp: undefined }; }
@@ -311,9 +327,9 @@ export class ShellActivity {
   }
 
   private writeOutput(id: string, next?: OutputState): void {
-    const outputs = new Map(this.outputs.peek());
+    const outputs = new Map(this.loadingOutputs.peek());
     if (next) outputs.set(id, next); else outputs.delete(id);
-    this.outputs.value = outputs;
+    this.loadingOutputs.value = outputs;
   }
 
   releaseOutputWatches(): void {
@@ -324,24 +340,17 @@ export class ShellActivity {
   private releaseOutput(id: string): void {
     const active = this.outputReads.get(id);
     this.outputReads.delete(id);
-    if (!this.retainedOutputs.peek(id)) this.writeOutput(id);
+    if (this.loadingOutputs.peek().has(id)) this.writeOutput(id);
     active?.cancel.cancel();
     this.watchedOutputs.get(id)?.unpin();
   }
 
-  clearOutputs(keepWatches = false): void {
-    if (keepWatches) {
-      for (const id of this.watchedOutputs.keys()) this.releaseOutput(id);
-      for (const watch of this.watchedOutputs.values()) { watch.demand = { ...watch.demand, state: undefined, inWork: false }; }
-    } else this.releaseOutputWatches();
-    this.retainedOutputs.clear();
-    if (keepWatches) for (const [id, watch] of this.watchedOutputs) watch.unpin = this.retainedOutputs.pin(id);
-    this.outputs.value = new Map();
-  }
-
-  private outputStamp(): string {
-    const handle = this.handle.peek();
-    return JSON.stringify([handle?.threadId, handle?.historyTick.peek()]);
+  resetOutputWatches(): void {
+    for (const [id, watch] of this.watchedOutputs) {
+      this.releaseOutput(id);
+      watch.demand = { ...watch.demand, state: undefined, inWork: false };
+      watch.unpin = this.retainedOutputs.pin(this.outputKey(id));
+    }
   }
 
   /** A step pins its retained output. Only owner-confirmed complete results skip a read. */
@@ -349,12 +358,13 @@ export class ShellActivity {
     let watch = this.watchedOutputs.get(executionId);
     if (watch) watch.count++;
     else {
-      this.retainedOutputs.touch(executionId);
+      const key = this.outputKey(executionId);
+      this.retainedOutputs.touch(key);
       const observation = this.shellObservations.peek().get(executionId);
-      watch = { count: 1, demand: { scope: this.outputScope(), state: observation?.outputState, inWork: observation?.workState !== undefined }, unpin: this.retainedOutputs.pin(executionId) };
+      watch = { count: 1, demand: { scope: this.outputScope(), state: observation?.outputState, inWork: observation?.workState !== undefined }, unpin: this.retainedOutputs.pin(key) };
       this.watchedOutputs.set(executionId, watch);
-      const retained = this.retainedOutputs.get(executionId);
-      if (retained?.completeAt !== this.outputStamp()) void this.readOutput(executionId);
+      const retained = this.retainedOutputs.peek(key);
+      if (retained?.completeAt === undefined || retained.completeAt !== this.ports.revision()) void this.readOutput(executionId);
     }
     let released = false;
     return () => {
@@ -378,7 +388,7 @@ export class ShellActivity {
       do {
         read.changed = false;
         await this.readOutputPages(executionId, read);
-      } while (read.changed && this.retainedOutputs.peek(executionId)?.completeAt === undefined && !cancel.cancelled && this.outputReads.get(executionId) === read);
+      } while (read.changed && this.retainedOutputs.peek(this.outputKey(executionId))?.completeAt === undefined && !cancel.cancelled && this.outputReads.get(executionId) === read);
     } finally {
       forget();
       if (this.outputReads.get(executionId) === read) this.outputReads.delete(executionId);
@@ -396,9 +406,10 @@ export class ShellActivity {
     const context = read.scope.handle?.context;
     if (!watch || !context || cancel.cancelled) return;
     const cur = this.outputs.peek().get(id);
-    const stamp = this.outputStamp();
+    const stamp = this.ports.revision();
+    const key = this.outputKey(id);
     const clearLoading = () => {
-      if (this.outputReads.get(id) === read && this.outputs.peek().get(id)?.loading) this.writeOutput(id);
+      if (this.outputReads.get(id) === read && this.loadingOutputs.peek().has(id)) this.writeOutput(id);
     };
     const { reservation, releaseOnCancel } = batch(() => {
       read.walk = beginOutput(read.scope, watch, id);
@@ -433,14 +444,9 @@ export class ShellActivity {
           const { text, stderr: ranges, error } = next;
           const completeAt = step.complete ? stamp : undefined;
           reservation.release();
-          if (cur && cur.text === next.text && !cur.loading && cur.error === next.error && cur.expired === next.expired &&
-              cur.stderr?.length === ranges?.length && (!ranges || ranges.every(({ start, end }, i) => cur.stderr?.[i]?.start === start && cur.stderr?.[i]?.end === end))) {
-            const retained = this.retainedOutputs.get(id);
-            if (retained) retained.completeAt = completeAt;
-          } else {
-            const finalBytes = outputBytes(id, text, ranges ?? []) + (error ? retainedStringBytes(typeof error === "string" ? error : JSON.stringify(error)) : 0);
-            if (this.retainedOutputs.set(id, { completeAt }, finalBytes)) this.writeOutput(id, next);
-          }
+          if (this.loadingOutputs.peek().has(id)) this.writeOutput(id);
+          const finalBytes = outputBytes(id, text, ranges ?? []) + (error ? retainedStringBytes(typeof error === "string" ? error : JSON.stringify(error)) : 0);
+          this.retainedOutputs.set(key, { state: next, completeAt }, finalBytes);
           return false;
         });
         if (!more) return;

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { shellOutputKey } from "../../../ui-core/src/shell-activity";
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { describe, expect, it } from 'vitest';
@@ -52,7 +53,7 @@ describe('actual normalized P -> materialized S -> D (not a Core wire adapter)',
   });
   it('keeps rendered pending/revision and empty output until a current immutable snapshot commits',async()=>{
     const fixture=await fixtureModel();const cached={text:'',loading:false,error:undefined};
-    fixture.model.binding.value!.shellActivity.outputs.value=new Map([['exec-A-0',cached]]);
+    fixture.model.retainedShellOutputs.set(shellOutputKey('lead', 'exec-A-0'), { state: cached }, 128);
     const controller=new AcceptedView<Snapshot>({projection:projectSavedItems([{...tool('A','0'),revision:'r3'}]),revision:'r1',readiness:'pending'});
     const host=document.createElement('div');document.body.append(host);
     try{
