@@ -1495,14 +1495,11 @@ export class AppModel {
    */
   private refuseSend(record: OwnSend, failure: SendFailure): void {
     if (!this.ownSends.peek().includes(record)) return;
-    const target = { thread: record.thread }, draft = this.pageDrafts.get(target);
-    if (record.kind === "path") {
-      const path = draft.pathAttachment;
-      if (record.draftKey && path?.key === record.draftKey && path.message.kind === "uncertain" && path.message.id === record.operationId)
-        this.pageDrafts.settleMessage(target, record.draftKey, record.operationId, "refused");
-    } else if (record.kind === "files") this.pageDrafts.finishImages(target);
-    if (record.kind !== "plain") this.returnSend(record, failure);
-    else this.setSend(record, { ...record, state: "refused", failure });
+    batch(() => {
+      this.settleSendDraft(record, "refused");
+      if (record.kind !== "plain") this.returnSend(record, failure);
+      else this.setSend(record, { ...record, state: "refused", failure });
+    });
   }
 
   /** The text went back: the record becomes its diagnosis, and its charge becomes the diagnosis's (#618). */
@@ -1569,7 +1566,7 @@ export class AppModel {
       // With the instance it went to, Discard drops the draft too. Otherwise that instance may have ended without
       // taking it: Discard drops only the send, and the draft is editable again, never lost by it (#613).
       if (owner.state === "connected" && owner.info.instance_id === record.instance) this.pageDrafts.clear(target);
-      else this.pageDrafts.releaseMessage(target, record.draftKey ?? "");
+      else this.settleSendDraft(record, "refused");
     }
     this.endSend(record);
     return true;
@@ -1642,7 +1639,7 @@ export class AppModel {
     if (rows.length !== region.cohort.length || rows.some((row, index) => !sameRow(row, region.cohort[index]!)) || !current()) return;
     const retiring = new Set(region.retire.map(row => row.operationId));
     batch(() => {
-      for (const row of rows) if (retiring.has(row.operationId)) this.settleDraftOf(row);
+      for (const row of rows) if (retiring.has(row.operationId)) this.settleSendDraft(row, "applied");
       this.releaseOwnSends(rows.filter(row => retiring.has(row.operationId)).map(ownSendKey));
       const previous = this.ownSends.peek();
       const kept = previous.filter(row => !retiring.has(row.operationId));
@@ -1650,13 +1647,8 @@ export class AppModel {
     });
   }
 
-  /** A files or path send that Core took: its draft leaves the composer. */
-  private settleDraftOf(record: OwnSend): void {
-    if (record.kind === "plain") return;
-    const target = { thread: record.thread };
-    if (record.kind === "path" && record.draftKey && this.pageDrafts.get(target).pathAttachment)
-      this.pageDrafts.settleMessage(target, record.draftKey, record.operationId, "applied");
-    else this.pageDrafts.clear(target);
+  private settleSendDraft(record: OwnSend, outcome: "applied" | "refused"): void {
+    if (record.kind !== "plain") this.pageDrafts.settleSend({ thread: record.thread }, record.operationId, outcome);
   }
 
   private releaseOwnSends(ids: Iterable<string> = this.ownSendHolds.keys()): void {
@@ -1673,11 +1665,13 @@ export class AppModel {
 
   /** Core took a send. An accepted record whose Thread is not shown ends at once: History has it (#618). */
   private publishOwnSend(record: OwnSend, accepted: MessageAccepted | "completed", diagnosticId: string = record.operationId): void {
-    this.settleDraftOf(record);
-    if (!this.threadShown(record.thread)) { this.endSend(record); return; }
-    const message = accepted === "completed" ? undefined : accepted;
-    this.setSend(record, { ...record, state: "accepted", ...(message && { messageId: message.message_id }),
-      ...(message?.delivery_status === "held" && { heldAtAcceptance: { hint: typeof message.hint === "string" ? message.hint : undefined, operationId: diagnosticId } }) });
+    batch(() => {
+      this.settleSendDraft(record, "applied");
+      if (!this.threadShown(record.thread)) { this.endSend(record); return; }
+      const message = accepted === "completed" ? undefined : accepted;
+      this.setSend(record, { ...record, state: "accepted", ...(message && { messageId: message.message_id }),
+        ...(message?.delivery_status === "held" && { heldAtAcceptance: { hint: typeof message.hint === "string" ? message.hint : undefined, operationId: diagnosticId } }) });
+    });
   }
 
   private async deliver(threadId: string, text: string, retry?: OwnSend, draftTarget?: DraftTarget): Promise<boolean> {
@@ -1728,7 +1722,7 @@ export class AppModel {
     };
     const resetReservation = () => {
       if (!live()) return;
-      if (draftTarget) this.pageDrafts.finishImages(draftTarget);
+      this.settleSendDraft(record, "refused");
       this.endSend(record);
     };
     const selected = pathAttachment && draftTarget ? { selectedInstance: instance, canSend: dispatchCurrent, onSent() {} } : undefined;
@@ -1744,14 +1738,13 @@ export class AppModel {
         // An ID of an ended instance that Core holds no receipt for was not taken: Core keeps the receipt of an
         // attachment that still waits for its message, so the step is refused and the next Send takes a new ID (#613).
         if (!draftOutcomeUncertain(attached.error) || draftStepExpired(attached.error)) this.pageDrafts.settleAttachment(draftTarget, pathAttachment.key, step.id, "refused");
-        this.pageDrafts.finishImages(draftTarget);
         this.returnSend(record, { message: refusalWords(this.t.peek(), "attachment.add", attached.error) });
         return false;
       }
       this.pageDrafts.settleAttachment(draftTarget, pathAttachment.key, step.id, "confirmed");
       if (!dispatchCurrent()) { resetReservation(); return false; }
     }
-    const snapshot = !frozenMessage && withImages ? await this.pageDrafts.prepare(withImages, instance, dispatchCurrent, this.ops) : undefined;
+    const snapshot = !frozenMessage && withImages ? await this.pageDrafts.prepare(withImages, instance, operationId, dispatchCurrent, this.ops) : undefined;
     if ((!frozenMessage && withImages && !snapshot) || !dispatchCurrent()) { resetReservation(); return false; }
     if (record.preparing) {
       const { preparing: _, ...sending } = record;
@@ -1772,9 +1765,10 @@ export class AppModel {
       this.publishOwnSend(record, out.value, out.ownerOperationId);
       return true;
     }
-    // An ID of this page that the instance holds no receipt for was not taken: refused, never sent again (#618).
-    const uncertain = !draftStepExpired(out.error) && (out.error.kind === "unconfirmed" || out.error.kind === "invalid_response"
-      || (kind !== "plain" && draftOutcomeUncertain(out.error)));
+    // A repeat can fail even before Core checks the original receipt (including IPC admission).
+    // Its failure does not settle the original; a saved receipt or History can still do so.
+    const uncertain = sameId || (!draftStepExpired(out.error) && (out.error.kind === "unconfirmed" || out.error.kind === "invalid_response"
+      || (kind !== "plain" && draftOutcomeUncertain(out.error))));
     if (uncertain) {
       const unconfirmed: OwnSend = { ...record, state: "unconfirmed" };
       this.setSend(record, unconfirmed);

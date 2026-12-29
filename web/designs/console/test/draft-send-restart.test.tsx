@@ -361,3 +361,89 @@ it("a plain send whose reply was lost is asked once on the next connection, and 
   expect(f.t.calls("operation.get").map(row => (row.args as { operation_id: string }).operation_id)).toEqual([call.operation_id]);
   expect(f.model.ownSends.peek()).toMatchObject([{ state: "accepted", operationId: call.operation_id }]);
 });
+
+it.each(["files", "path"] as const)("preserves the next draft when History replaces an accepted %s send", async kind => {
+  const { t, db, host, box, model } = await mount(kind);
+  const send = t.request(kind === "files" ? "draft.submit" : "message.send", () => true);
+  act(() => buttonNamed(host, model.t.value("composer.send"))!.click());
+  const call = await send;
+  const accepted = domPublication(host, () => box().value === "" && !box().readOnly);
+  try {
+    await act(async () => t.ok(call.id, { thread_id: "lead", message_id: "saved-send" }));
+    await accepted.promise;
+  } finally { accepted.dispose(); }
+  const next = "next unsent message";
+  act(() => {
+    box().value = next;
+    box().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const read = t.request("history.window", request => (request.args as { thread_id: string }).thread_id === "lead");
+  const savedRow = domPublication(host, () => host.querySelector('[data-node="saved-send"]')?.textContent?.includes(TEXT) === true);
+  try {
+    db.history.lead = [{ kind: "user", node_id: "saved-send", items: [{ kind: "text", item_identity: "saved-send-text", text: TEXT, text_complete: true }], provenance: { sender: { kind: "human" }, client_operation_id: call.operation_id } }];
+    db.historyRevisions.lead = 2;
+    act(() => t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }));
+    const window = await read;
+    const result = db.answer(window);
+    if (!result.ok) throw new Error("Expected saved History");
+    await act(async () => t.ok(window.id, result.result));
+    await savedRow.promise;
+  } finally { savedRow.dispose(); }
+  expect(model.ownSendIn("lead")).toBeUndefined();
+  expect(box().value).toBe(next);
+  expect(model.pageDrafts.get({ thread: "lead" }).text).toBe(next);
+});
+
+it("unlocks a mixed path and device draft after Core refuses its message", async () => {
+  const { box, host, model, t } = await mount("path");
+  act(() => model.pageDrafts.pick({ thread: "lead" }, [png()]));
+  const submit = t.request("draft.submit", () => true);
+  const sendButton = () => buttonNamed(host, model.t.value("composer.send"))!;
+  act(() => sendButton().click());
+  const call = await submit;
+  expect(box().readOnly).toBe(true);
+  const refusal = refusalWords(model.t.value, "draft.submit", { kind: "owner", code: "invalid_argument", diagnosticText: "Core refused it" });
+  const refused = domPublication(host, () => host.textContent?.includes(refusal) === true);
+  try {
+    await act(async () => t.ownerError(call.id, "invalid_argument", "Core refused it"));
+    await refused.promise;
+  } finally { refused.dispose(); }
+  expect(box().value).toBe(TEXT);
+  expect(box().readOnly).toBe(false);
+  expect(sendButton().getAttribute("aria-disabled")).not.toBe("true");
+  const retry = t.request("draft.submit", next => next.operation_id !== call.operation_id);
+  act(() => sendButton().click());
+  const repeated = await retry;
+  expect(t.calls("attachment.add")).toHaveLength(1);
+  await act(async () => t.ok(repeated.id, { thread_id: "lead", message_id: "mixed-accepted" }));
+});
+
+it("keeps a path send frozen after replay admission fails, until its receipt proves refusal", async () => {
+  const { box, host, model, t } = await mount("path");
+  const first = t.request("message.send", () => true);
+  act(() => buttonNamed(host, model.t.value("composer.send"))!.click());
+  const sent = await first;
+  const check = () => buttonNamed(host, model.t.value("composer.checkReceipt"));
+  const unconfirmed = domPublication(host, () => check() !== undefined && box().readOnly);
+  try {
+    await act(async () => t.push({ t: "result", id: sent.id, error: { code: "call_lost", message: "Reply lost after dispatch" } }));
+    await unconfirmed.promise;
+  } finally { unconfirmed.dispose(); }
+  const retry = t.request("message.send", call => call.operation_id === sent.operation_id);
+  act(() => buttonNamed(host, model.t.value("composer.retry"))!.click());
+  const repeat = await retry;
+  const stillUnknown = domPublication(host, () => check() !== undefined && box().readOnly);
+  try {
+    await act(async () => t.ownerError(repeat.id, "invalid_state", "IPC work capacity is busy", { phase: "admission", request_may_have_been_applied: false, retry_after_ms: 250 }));
+    await stillUnknown.promise;
+  } finally { stillUnknown.dispose(); }
+  const receipt = t.request("operation.get", call => (call.args as { operation_id: string }).operation_id === sent.operation_id);
+  act(() => check()!.click());
+  const lookup = await receipt;
+  const editable = domPublication(host, () => !box().readOnly && box().value === TEXT && check() === undefined);
+  try {
+    await act(async () => t.ok(lookup.id, savedReceipt(sent.operation_id!, "failed")));
+    await editable.promise;
+  } finally { editable.dispose(); }
+  expect(t.calls("attachment.add")).toHaveLength(1);
+});

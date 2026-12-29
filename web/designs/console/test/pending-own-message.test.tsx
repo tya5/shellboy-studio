@@ -1,4 +1,5 @@
 import { domPublication } from "../../../test-support/dom-publication";
+import { MAX_IN_FLIGHT } from "../../../data/src/link";
 import { signalArrival } from "../../../test-support/signal-arrival";
 // @vitest-environment happy-dom
 import '@preact/signals';
@@ -11,7 +12,7 @@ import {useRef,useState} from 'preact/hooks';
 import {act} from 'preact/test-utils';
 import {describe,expect,it,vi} from 'vitest';
 import {fixtureConversation,fixtureModel} from '../../../ui-core/test/fixture';
-import {summary,details,settle,flush, type FakeTransport} from '../../../data/test/harness';
+import {summary,details,settle,flush,respondAsOwner, type FakeTransport} from '../../../data/test/harness';
 import {OWN_SEND_CAPACITY, type HistoryItem, type HistoryWindowArgs} from '../../../data/src/protocol';
 import type {AppModel, DesignContext} from '../../../ui-core/src';
 import type {OwnSend} from '../../../ui-core/src/model';
@@ -226,6 +227,52 @@ it('keeps a send whose reply was lost Unconfirmed over a reconnect, and sends it
   expect(await explicit).toBe(true);
   expect(pendingOf(f.model)).toBeUndefined();
  } finally { f.model.dispose(); f.data.stop(); }
+});
+
+
+it.each(["unsent", "Core admission"] as const)("a %s replay failure leaves the original send checkable", async failure => {
+ const { model, t, db, data } = await fixtureModel({ route: "conversation", threadId: "lead" });
+ const owner = data.owner.peek();
+ if (owner.state !== "connected") throw new Error("Expected the connected test owner");
+ try {
+  respondAsOwner(t, db, call => call.command !== "status");
+  const original = t.request("message.send", () => true);
+  const sent = model.send("Process once");
+  const first = await original;
+  t.push({ t: "result", id: first.id, error: { code: "call_lost", message: "Reply lost after dispatch" } });
+  expect(await sent).toBe(false);
+  const sameId = (call: { operation_id?: string }) => call.operation_id === first.operation_id;
+  const receipt = t.request("operation.get", call => (call.args as { operation_id: string }).operation_id === first.operation_id);
+  if (failure === "unsent") {
+   const reads = Array.from({ length: MAX_IN_FLIGHT }, () => data.link.call("status", {}));
+   const retry = model.resend();
+   expect(t.calls("message.send")).toHaveLength(1);
+   t.drop();
+   await Promise.all(reads.map(read => read.promise));
+   expect(await retry).toBe(false);
+   expect(pendingOf(model)).toMatchObject({ state: "unconfirmed", operationId: first.operation_id });
+   t.open();
+   t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner });
+  } else {
+   const repeat = t.request("message.send", sameId);
+   const retry = model.resend();
+   t.ownerError((await repeat).id, "invalid_state", "IPC work capacity is busy", { phase: "admission", request_may_have_been_applied: false, retry_after_ms: 250 });
+   expect(await retry).toBe(false);
+   expect(pendingOf(model)).toMatchObject({ state: "unconfirmed", operationId: first.operation_id });
+   void model.checkSendReceipt();
+  }
+  const question = await receipt;
+  const observation = model.checkSendReceipt();
+  t.ownerError(question.id, "not_found", "No receipt yet");
+  expect(await observation).toBe(false);
+  expect(pendingOf(model)).toMatchObject({ state: "unconfirmed", operationId: first.operation_id });
+  const repeat = t.request("message.send", sameId);
+  const retry = model.resend();
+  const next = await repeat;
+  expect(next.args).toEqual(first.args);
+  t.ok(next.id, { thread_id: "lead", message_id: "accepted-on-replay" });
+  expect(await retry).toBe(true);
+ } finally { model.dispose(); data.stop(); }
 });
 
 for(const outcome of ['ack first','late ACK','late error','lost ACK'] as const)it(`saved operation retires the mounted send: ${outcome}`,async()=>{
