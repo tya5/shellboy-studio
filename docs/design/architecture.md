@@ -1114,19 +1114,16 @@ budget. Titles survive navigation, hiding and a same-store Core restart; changin
 stores or ending the page discards them. Existing nonstale owner-list rows are
 preferred without a lookup, including renames while a read is in flight.
 
-Each mounted Conversation and the current inspector have separate permission to
-ask: at most 16 History candidates per place, with explicit inspector details
-qualified separately. A place loses its allowance when it leaves, on another
-Core instance, or on an explicit History page act in that binding. Merely changing
-which visible pane is current resets the inspector, not those bindings. Hints and
-virtual-window movement do not refill the allowance. One page-wide read serves
-all interested places. Failure is recorded for those places, not for ones that
-arrive later. When the last interested place leaves, cancel the read and reject
-late answers; the single flight slot is held until settlement.
+Demand is the union of sender IDs in the held rows of mounted Conversations,
+the inspector's owed replies and its open reply card. The page reads one missing
+name at a time, newest wanted first within each pane, alternating panes. It
+remembers concluded attempts (including facts it could not retain) only while
+that ID is wanted, until a different Core instance or a reconnect. The last
+borrower leaving cancels the read; a late answer cannot publish. There is no
+separate allowance, refresh action, or timer. The same store's held rows may
+name Threads across a Core restart.
 
-An owner switch also bars stale old-owner history and list rows from starting
-lookups in the new owner's scope. Existing transport handles request timeout and
-cancellation. There is no persistent/global cache, new subscription, queue worker,
+There is no persistent/global cache, new subscription, queue worker,
 poller, body parsing, network adapter or new dependency. Sidebar rows display
 recorded sender ID/label and unknown states without starting a second resolver.
 

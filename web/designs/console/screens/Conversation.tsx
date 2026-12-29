@@ -1813,7 +1813,7 @@ function useInspectorAutomation(context: ThreadContext) {
 
 export function OrderedHistory({ model, binding, win, t, openThreadSettings, reveal }: { model: AppModel; binding: ConversationBinding; win: ConversationBinding["longReader"]["value"]; t: AppModel["t"]["value"]; openThreadSettings?: OpenThreadSettings; reveal?: { current: ((node: HTMLElement) => void) | undefined } }) {
   return <>{!win && model.ownSendTail(binding.threadId).map(row => renderOwnSend(model, row, openThreadSettings))}<ConversationHistoryView t={t} history={!win ? { kind: model.historySupport === "unsupported" ? "unsupported" : "loading" } : {
-    kind: "window", content: <><ReplyAnnouncement win={win} t={t} /><WindowedScroll model={model} onSenderPage={() => model.senderPageSelected(binding)} win={win} reveal={reveal} hasOwnSend={model.conversationHasOwnSend(binding.threadId)}
+    kind: "window", content: <><ReplyAnnouncement win={win} t={t} /><WindowedScroll model={model} win={win} reveal={reveal} hasOwnSend={model.conversationHasOwnSend(binding.threadId)}
       renderAcceptedView={snapshot => <SavedWindowContent binding={binding} model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
       onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)}
       onVisibleHistoryRange={(snapshot, demand) => win.setVisibleBranchRange(snapshot, demand)} /></>,

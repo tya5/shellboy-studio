@@ -426,17 +426,6 @@ export class AppModel {
 
 
   readonly senderTitles: SenderTitles;
-  senderPageSelected(binding: ConversationBinding): void {
-    if (binding.mounted.peek() && this.bindingFor(binding.threadId) === binding) binding.senderPage.value = {};
-  }
-  senderPageAfter(binding: ConversationBinding, read: () => Promise<void>): void {
-    const owner = this.source.owner.peek();
-    const reader = binding.longReader.peek();
-    void read().then(() => {
-      if (reader && this.source.owner.peek() === owner && binding.longReader.peek() === reader) this.senderPageSelected(binding);
-    });
-  }
-
   private readonly unreadPreferences: UnreadPreferences | undefined;
   private readonly unreadMarkers = computed(() => new Map(
     (this.unreadPreferences?.marks() ?? []).map(record => [record.thread, record]),
@@ -731,36 +720,28 @@ export class AppModel {
         this.ownSends.value = this.ownSends.peek().filter(row => !gone.includes(row));
       });
     }));
-    const inspectorSenderPlace = computed(() => ({ thread: this.selectedId.value }));
-    const senderNames = computed(() => {
-      const owner = this.source.owner.value;
-      const directory = this.source.ownerDataDir.value;
-      const instance = this.source.sidebarOwner.value ?? undefined;
-      const available = owner.state === "connected" && this.source.connection.value === "open";
-      const places: import("./sender-titles").SenderPlace[] = [];
-      for (const thread of this.visibleThreadIds.value) {
-        const binding = this.bindingFor(thread);
-        const win = binding?.longReader.value;
-        if (!win) continue;
-        binding.handle.liveEpochSignal.value;
-        const ids = binding.senderIds.value;
-        places.push({ key: binding.senderPage.value, details: [],
-          ids: win.ownerReadReady && win.isCurrentThread(binding.handle) ? ids : ids.filter(id => this.senderTitles.values.peek().get(id)?.state === "ready") });
+    const senderIds = computed(() => {
+      const panes = this.visibleThreadIds.value.map(id => this.bindingFor(id)?.senderIds.value ?? []);
+      const wanted = new Set<string>();
+      // The held windows are oldest-first. Alternate panes from their newest rows.
+      for (let offset = 1, length = Math.max(0, ...panes.map(ids => ids.length)); offset <= length; offset++) {
+        for (const ids of panes) { const id = ids.at(-offset); if (id) wanted.add(id); }
       }
       if (this.route.value.view === "conversation") {
         const reply = this.selectedReply.value;
-        const details = reply ? [reply.sender.thread_id, reply.recipient.kind === "thread" ? reply.recipient.thread_id : undefined]
-          .filter((id): id is string => typeof id === "string") : [];
-        const ids = this.replyPages.owed_by.value.items.flatMap(row => row.sender.kind === "model" && row.sender.thread_id ? [row.sender.thread_id] : []);
-        places.push({ key: inspectorSenderPlace.value, ids, details });
+        for (const id of [reply?.sender.thread_id, reply?.recipient.kind === "thread" ? reply.recipient.thread_id : undefined]) if (id) wanted.add(id);
+        for (const row of this.replyPages.owed_by.value.items) if (row.sender.kind === "model" && row.sender.thread_id) wanted.add(row.sender.thread_id);
       }
-      return { directory, instance, places, available };
+      return wanted;
     });
-    const senderRows = rowsOf(this.source, () => senderNames.value.places.flatMap(place => [...place.ids, ...place.details]));
+    const senderRows = rowsOf(this.source, () => [...senderIds.value]);
     this.disposers.push(effect(() => {
-      const { directory, instance, places, available } = senderNames.value;
+      const directory = this.source.ownerDataDir.value;
+      const generation = this.source.connectionGeneration.value;
+      const available = this.source.owner.value.state === "connected" && this.source.connection.value === "open";
+      const ids = senderIds.value;
       const rows = senderRows.value;
-      untracked(() => this.senderTitles.update(directory, instance, places, [...rows.values()].map(row => row.summary), available));
+      untracked(() => this.senderTitles.update(directory, generation, ids, [...rows.values()].map(row => row.summary), available));
     }));
     this.disposers.push(bindRouteTools({
       route: this.route, connection: this.connection, data: this.source, selectedThreadContext: this.selectedThreadContext,

@@ -5,7 +5,7 @@ import { fixtureSource } from '../../data/test/read-session';
 import { SenderTitles } from '../src/sender-titles';
 
 const owner = { endpoint: 'test' };
-const place = (key: object, ids: string[], details: string[] = []) => ({ key, ids, details });
+const want = (...ids: string[]) => new Set(ids);
 const good = (id: string, title: string): ThreadReadOutcome<ThreadDetails> => ({ ok: true,
   source: { ...fixtureSource, owner, thread: { owner, threadId: id } }, value: { thread_id: id, title } as ThreadDetails });
 const refused: ThreadReadOutcome<ThreadDetails> = { ok: false, error: { kind: 'owner', code: 'not_found', diagnosticText: 'test' } };
@@ -26,16 +26,18 @@ function rig() {
   return { calls, next, shown, budget, titles };
 }
 
-it('serves both places with one read; a later place may retry their shared failure', async () => {
-  const r = rig(), a = {}, b = {}, c = {};
+it('does not ask a concluded ID again until it leaves demand', async () => {
+  const r = rig();
   const shared = r.next('shared');
-  r.titles.update('store', 'instance', [place(a, ['shared']), place(b, ['shared', 'after'])]);
+  r.titles.update('store', 1, want('shared', 'after'));
   const after = r.next('after');
   (await shared).resolve(refused);
   const downstream = await after;
+  r.titles.update('store', 1, want('shared', 'after'));
   expect(r.calls.map(call => call.id)).toEqual(['shared', 'after']);
+  r.titles.update('store', 1, want('after'));
   const retry = r.next('shared');
-  r.titles.update('store', 'instance', [place(a, ['shared']), place(b, ['shared', 'after']), place(c, ['shared'])]);
+  r.titles.update('store', 1, want('shared', 'after'));
   downstream.resolve(good('after', 'After'));
   const named = r.shown('shared', 'Shared title');
   (await retry).resolve(good('shared', 'Shared title'));
@@ -43,14 +45,14 @@ it('serves both places with one read; a later place may retry their shared failu
 });
 
 it('cancels only the last demand and rejects its late answer before reusing the flight', async () => {
-  const r = rig(), a = {}, b = {};
+  const r = rig();
   const pending = r.next('pending');
-  r.titles.update('store', 'instance', [place(a, ['pending']), place(b, ['pending'])]);
+  r.titles.update('store', 1, want('pending'));
   const old = await pending;
-  r.titles.update('store', 'instance', [place(b, ['pending'])]);
+  r.titles.update('store', 1, want('pending'));
   expect(old.cancelled()).toBe(false);
   const replaced = r.next('fresh');
-  r.titles.update('store', 'instance', [place(b, ['fresh'])]);
+  r.titles.update('store', 1, want('fresh'));
   expect(old.cancelled()).toBe(true);
   expect(r.calls.map(call => call.id)).toEqual(['pending']);
   old.resolve(good('pending', 'Late title'));
@@ -58,50 +60,45 @@ it('cancels only the last demand and rejects its late answer before reusing the 
   const done = r.shown('fresh', 'Fresh title');
   fresh.resolve(good('fresh', 'Fresh title'));
   await done;
-  r.titles.update('store', 'instance', [place(a, ['pending'])], [{ thread_id: 'pending', title: 'New title' } as ThreadSummary]);
+  r.titles.update('store', 1, want('pending'), [{ thread_id: 'pending', title: 'New title' } as ThreadSummary]);
   expect(r.titles.values.peek().get('pending')?.title).toBe('New title');
 });
 
 it('retains a named title across absence and instance replacement, not across directories', async () => {
-  const r = rig(), key = {};
+  const r = rig();
   const read = r.next('one'), done = r.shown('one', 'Read title');
-  r.titles.update('store', 'first', [place(key, ['one'])]);
+  r.titles.update('store', 1, want('one'));
   (await read).resolve(good('one', 'Read title'));
   await done;
-  r.titles.update('store', 'first', []);
+  r.titles.update('store', 1, want());
   expect(r.titles.values.peek().has('one')).toBe(false);
-  r.titles.update('store', 'second', [place({}, ['one'])]);
+  r.titles.update('store', 2, want('one'));
   expect(r.titles.values.peek().get('one')?.title).toBe('Read title');
   const other = r.next('one');
-  r.titles.update('other', 'third', [place({}, ['one'])]);
+  r.titles.update('other', 3, want('one'));
   expect(r.titles.values.peek().get('one')?.title).toBeUndefined();
   (await other).resolve(refused);
 });
 
-it('ignores an answer older than the current list rename and bounds read candidates', async () => {
-  const r = rig(), key = {};
-  const ids = Array.from({ length: 16 }, (_, index) => `id${index}`);
-  const first = r.next('id0');
-  r.titles.update('store', 'instance', [place(key, ids)]);
+it('keeps a current list rename over an older answer', async () => {
+  const r = rig();
+  const first = r.next('one');
+  r.titles.update('store', 1, want('one'));
   const call = await first;
-  const newer = { thread_id: 'id0', title: 'Renamed' } as ThreadSummary;
-  const tail = r.next('party');
-  r.titles.update('store', 'instance', [place(key, ['id0', 'overflow'], ['party'])], [newer]);
-  call.resolve(good('id0', 'Old result'));
-  const party = await tail;
-  expect(r.titles.values.peek().get('id0')?.title).toBe('Renamed');
-  expect(r.titles.values.peek().has('overflow')).toBe(false);
-  expect(r.calls.map(row => row.id)).toEqual(['id0', 'party']);
-  party.resolve(refused);
+  const second = r.next('two');
+  r.titles.update('store', 1, want('one', 'two'), [{ thread_id: 'one', title: 'Renamed' } as ThreadSummary]);
+  call.resolve(good('one', 'Old result'));
+  (await second).resolve(refused);
+  expect(r.titles.values.peek().get('one')?.title).toBe('Renamed');
 });
 
 it('does not overwrite a newer update made inside a cancellation callback', async () => {
-  const r = rig(), key = {};
+  const r = rig();
   const first = r.next('old');
-  r.titles.update('store', 'instance', [place(key, ['old'])]);
+  r.titles.update('store', 1, want('old'));
   const old = await first;
-  old.onCancel(() => r.titles.update('store', 'instance', [place(key, ['winner'])], [{ thread_id: 'winner', title: 'Winner' } as ThreadSummary]));
-  r.titles.update('store', 'instance', [place(key, ['stale'])]);
+  old.onCancel(() => r.titles.update('store', 1, want('winner'), [{ thread_id: 'winner', title: 'Winner' } as ThreadSummary]));
+  r.titles.update('store', 1, want('stale'));
   expect([...r.titles.values.peek().keys()]).toEqual(['winner']);
   old.resolve(refused);
 });

@@ -18,16 +18,12 @@ wire, Core version or bridge surface is introduced.
   are display only; same titles and renames do not change sender ID/link keys.
   The removed Monitor tiles retained full sender ID and distinguished unknown from bot, but did
   not create another lookup cache or per-tile subscription.
-- Resolver: 16 lifetime candidates/entries, 16 attempts, one in flight. Dedup and
-  current owner-scoped list cache precede new RPC. Background hint/revision/render
-  churn cannot refill candidates or attempts. Explicit owner/route/page scope
-  changes can. Later IDs retain identity even if lookup was not admitted.
-- Cancel/close/owner/page/membership invalidation drops late replies. Matching
-  response ID is mandatory. A fresh cached rename cannot be overwritten by an
-  older in-flight response. Old-owner history/list does not seed new lookups.
-- Earlier-page completion and explicit jump-to-newest controls notify the resolver
-  budget; ordinary scrolling/window movement does not. This does not change
-  scroll correction, anchor handling or debounce.
+- Resolver: current store-scoped titles precede new RPCs. Held rows and inspector
+  replies supply wanted IDs. A single read serves shared demand and a concluded
+  lookup remains suppressed until demand leaves, Core changes, or reconnect.
+- Cancellation drops late replies; a fresh list rename wins over an older
+  answer. Scrolling can bring earlier sender IDs into demand without changing
+  scroll correction, anchor handling, or debounce.
 
 ## Evidence
 
@@ -40,9 +36,8 @@ and budgets, product AppModel and actual Conversation DOM. Cases include opaque
 IDs, missing/invalid/null/array/future provenance; model no-label/explicit label;
 human/CLI; same-title IDs and rename; deleted/unsupported/error and returned-ID
 mismatch; cache-hit zero RPC and duplicate one RPC; seventeenth-ID fallback;
-16-entry/16-attempt budget under repeated membership and hint churn; one flight;
-close/owner/page/removal stale result rejection; owner-history quarantine and
-reentrant transport close. All text including HTML-shaped labels/titles renders
+one flight for the current union of wanted sender IDs; shared demand, removal,
+reconnect and instance changes; and reentrant cancellation. All text including HTML-shaped labels/titles renders
 escaped, not markup. `npm run build` validates bundling separately.
 
 Browser commands: task-owned Vite using existing
@@ -53,7 +48,7 @@ Observed two same-title sender IDs remain distinct; list rename updates the
 current title, full ID/link stays; no-label sender has no fabricated label;
 unknown-model fallback is visible; HTML-shaped label is not injected; document
 horizontal overflow is false. The fixture uses cached titles, so observed
-resolver attemptCount is zero; transport lookup cases are tested separately.
+no title RPC is sent; transport lookup cases are tested separately.
 Screenshots are private local artifacts, not committed or human-reviewed evidence.
 Device emulation is not a real phone test. Vite/Chrome belong to this task and are
 stopped afterward. No external package/browser download is required.
@@ -64,9 +59,10 @@ Core #285 notification truth/order work is separately assigned to W7. Fixture
 sharing was requested directly; Studio does not claim the receiver-model notice
 implementation or batch-order result merely because its existing provenance
 projection works. Label remains sender self-assertion, title current display and
-ID the only stable sender identity. Deleted/unavailable/unsupported/unadmitted
-lookups retain ID fallback without retry/polling. An explicit page can permit a
-new limited attempt budget; automatic history updates cannot.
+ID the only stable sender identity. Unresolved lookups show the ID. A concluded lookup is not retried while its ID
+remains wanted on the same connection and Core instance. Demand comes from the
+held Conversation rows and inspector replies; there is no fixed sender allowance
+or timer. Resolved titles stay with the store within the shared retained budget.
 
 No installed runtime, auth, release, dependency, paid call, database/schema or
 new wire adoption changes are included. Real owner, native bridge end-to-end,
@@ -83,7 +79,7 @@ independent review results must be recorded separately, not added to this count.
 
 ## R1 Cancellation Reentrancy Follow-Up
 
-Independent review held the first candidate: scope-change cancellation could
+In the original capped resolver, independent review held the first candidate: scope-change cancellation could
 synchronously install a newer update and then let the outer call overwrite its
 candidates/cache. The same-scope candidate-cancel path also needed update-level
 authority, not just an owner/scope lifetime. New regressions reproduced two
