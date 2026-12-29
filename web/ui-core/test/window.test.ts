@@ -1,6 +1,7 @@
+import { signalArrival } from "../../test-support/signal-arrival";
 import { DEFAULT_RETAINED_BYTES } from "../../data/src/retained-budget";
 import { describe, expect, it } from "vitest";
-import { correctedScrollTop, READS_IN_FLIGHT, WINDOW_NODES } from "../src/window";
+import { correctedScrollTop, savedReadingPlace, READS_IN_FLIGHT, WINDOW_NODES } from "../src/window";
 import { rig, type Rig } from "./window-owner";
 import { flush } from "../../data/test/harness";
 
@@ -184,6 +185,44 @@ describe("keeping position", () => {
     expect(r.w.offsetOf(anchor.ordinal) - r.w.scrollTop).toBe(102);
     close(r);
   });
+  it("returns to the same node and offset when a previous return was closed before its reply", async () => {
+    const r = await rig(500);
+    let interrupted: Rig["w"] | undefined, restored: Rig["w"] | undefined;
+    const answer = (call: Awaited<ReturnType<typeof r.t.request>>) => {
+      const out = r.owner.answer(call);
+      if (!out.ok) throw new Error(`Unable to answer the anchor request: ${out.code}`);
+      r.t.ok(call.id, out.result);
+    };
+    try {
+      const initial = signalArrival(() => r.w.acceptedView.current.rows.length ? true : undefined);
+      try {
+        answer(r.calls()[0] ?? await r.t.request("history.window", call => args(call).ordinal === undefined));
+        await initial.promise;
+      } finally { initial.dispose(); }
+      paint(r);
+      r.w.view(205, VIEW, false);
+      const anchor = r.w.anchor(205);
+      r.w.dispose();
+      r.data.reads.invalidate(r.handle.threadId);
+      const anchorRead = () => r.t.request("history.window", call => args(call).expect_node_id === anchor.nodeId);
+      const first = anchorRead();
+      interrupted = r.reopen();
+      const held = await first;
+      interrupted.dispose();
+      const next = anchorRead();
+      restored = r.reopen();
+      const current = restored;
+      const published = signalArrival(() => current.acceptedView.current.rows.some(row => row.node_id === anchor.nodeId) ? true : undefined);
+      try {
+        const resumed = await next;
+        answer(held);
+        answer(resumed);
+        await published.promise;
+      } finally { published.dispose(); }
+      paint({ ...r, w: current });
+      expect(current.anchor(current.scrollTop)).toEqual(anchor);
+    } finally { interrupted?.dispose(); restored?.dispose(); close(r); }
+  });
   it.each(["ordinal restore", "anchor recovery"])("restores an evicted parked viewport after a hint during %s", async (phase) => {
     const r = await open(500);
     await older(r);
@@ -193,7 +232,7 @@ describe("keeping position", () => {
     const budget = r.data.retainedBudget;
     r.w.dispose();
     // Keep the small locator resident while evicting the unpinned payload.
-    const release = r.handle.readCache.find(r.handle.threadId, "history.viewport")!.pin();
+    const release = savedReadingPlace(r.handle.readCache, r.handle.threadId)!.pin();
     budget.setLimit(budget.usage.peek().pinned);
     budget.setLimit(DEFAULT_RETAINED_BYTES);
     release();

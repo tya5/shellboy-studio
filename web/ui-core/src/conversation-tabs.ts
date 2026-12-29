@@ -28,7 +28,7 @@ export function revealConversationAddress(tabs: ConversationTabs | undefined, ro
 }
 
 const recordKey = "shellboy.conversation-tabs";
-const id = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+const id = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0 && !/[\uD800-\uDFFF]/u.test(value);
 
 export class ConversationTabRecord {
   constructor(private readonly storage: () => Pick<Storage, "getItem" | "setItem" | "removeItem">) {}
@@ -58,6 +58,7 @@ export function projectConversationTab(id: string, row: ThreadPresentation | und
   const mark = status === "running" || status === "error" || status === "awaiting" ? status : undefined;
   const archivedAt = row?.summary.archived_at;
   const word = status === "awaiting" ? t("status.awaiting") : status ? threadStatusLabel(t, lang, status, row?.summary.activity) : undefined;
-  const description = deleted ? t("convo.deletedTab") : [word, archivedAt !== undefined ? t("convo.tabArchived") : undefined].filter(Boolean).join(", ");
-  return { id, name: row?.summary.title || id, mark, description, archivedAt, deleted };
+  const name = row?.summary.title || id;
+  const description = deleted ? undefined : [word, archivedAt !== undefined ? t("convo.tabArchived") : undefined].filter(Boolean).join(", ");
+  return { id, name: deleted ? t("convo.deletedTabName", { name }) : name, mark, description, archivedAt, deleted };
 }

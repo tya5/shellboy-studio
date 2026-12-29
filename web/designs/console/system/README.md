@@ -263,5 +263,6 @@ Theme files can override tokens on Console, Light, or Terminal without changing 
 [DocumentTabs](components/DocumentTabs/README.md) uses joined C2 faces, not
 outlined buttons: `stage` strip, quiet idle faces with `line-strong` edges, and
 `bg` for the selected face and Conversation. `size-document-tab` is a 32 px theme
-token (28–40 px); `size-touch` is the minimum with coarse input. `PanelTabs` is
+token (28–40 px); `size-touch` is the minimum with coarse input. The fixed
+112–200 px tab width bounds do not follow spacing overrides. `PanelTabs` is
 unchanged and remains the inspector switcher.
