@@ -4,7 +4,7 @@ import type { AppModel } from "../../../ui-core/src";
 import { draftControls } from "../../../ui-core/src/page-drafts";
 import { ImageViewer, ImageViewerHost, type ViewerImage } from "../system/components/ImageViewer";
 
-type ViewerModel = Pick<AppModel, "t" | "selectedId" | "composerTarget" | "pageDrafts"> & { data: Pick<AppModel["data"], "localAttachments"> };
+type ViewerModel = Pick<AppModel, "t" | "connection" | "selectedId" | "composerTarget" | "pageDrafts"> & { data: Pick<AppModel["data"], "canAttach"> };
 
 /** The Conversation's one image viewer, mounted only while open. Area notes go to this Thread's Composer draft. */
 export function ConversationImageViewer({ model, children }: { model: ViewerModel; children: ComponentChildren }) {
@@ -17,7 +17,7 @@ export function ConversationImageViewer({ model, children }: { model: ViewerMode
   // Choosing another Thread ends the viewer; coming back never reopens it.
   useEffect(() => model.selectedId.subscribe(() => setView(undefined)), [model]);
   const t = model.t.value;
-  const target = model.data.localAttachments.value ? model.composerTarget() : undefined;
+  const target = model.data.canAttach.value && model.connection.value === "connected" ? model.composerTarget() : undefined;
   const addNote = target && draftControls(model.pageDrafts.get(target)).editable
     ? ({ crop, line }: { crop: File; line: string }) => model.pageDrafts.addNote(target, crop, line) : undefined;
   return <ImageViewerHost.Provider value={open}>

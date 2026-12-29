@@ -142,7 +142,7 @@ it("keeps the ordinary Composer refusal prose in its focusable status Tooltip", 
   const hint = "Owner hint: inspect the configured limit.";
   const noop = () => {};
   try {
-    act(() => render(<ConversationComposerView t={t} turn={undefined} allowStop={false} canStop={false} stopModel={noop}
+    act(() => render(<ConversationComposerView attachmentOwner t={t} turn={undefined} allowStop={false} canStop={false} stopModel={noop}
       record={{ kind: "plain", state: "returned", thread: "lead", operationId: "send-1", failure: { message: summary, diagnostic: { diagnosticText, hint } } }}
       draft={{ text: "Meeting notes", images: [] }} hasTarget connected ownSendBlocked={false}
       corePicker={() => null} pick={noop} remove={noop} removePath={noop} read={() => "Meeting notes"} update={noop}

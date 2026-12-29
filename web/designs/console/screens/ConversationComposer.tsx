@@ -22,12 +22,14 @@ export function ConversationComposer({ model, start, context, allowStop = false,
 }) {
   const enabled = allowImages && model.data.localAttachments.value;
   const target = model.composerTarget();
-  const local = ownerInfo(model.data)?.operation_epoch && model.data.coreManagement.value ? pathBrowseOwner(model.data) : undefined;
+  const owner = ownerInfo(model.data);
+  const connected = model.connection.value === "connected";
+  const local = owner?.operation_epoch && model.data.coreManagement.value ? pathBrowseOwner(model.data) : undefined;
   const interrupt = model.controls.value?.interruptTurn;
   const turn = interrupt && "turnId" in interrupt ? interrupt.turnId : undefined;
   return <ConversationComposerView t={model.t.value} connectionStatus={useContext(ConnectionStatus)} turn={turn} allowStop={allowStop} canStop={turn !== undefined}
     stopModel={turnId => void model.stopModel(turnId)} record={model.ownSendIn(model.handle.value?.threadId)}
-    connected={model.connection.value === "connected"} ownSendBlocked={model.connection.value === "connected" && model.ownSendBlocked()}
+    connected={connected} attachmentOwner={model.data.canAttach.value} ownSendBlocked={connected && model.ownSendBlocked()}
     enabled={enabled} hasTarget={!!target} draft={model.pageDrafts.get(target)} local={!!local} coreBrowseReason={pathBrowseUnavailable(model.data)}
     corePicker={(close, returnFocus) => <CorePathPicker model={model} kind="file" {...(model.details.value?.cwd ? { initial: model.details.value.cwd } : {})}
       onChoose={selected => { if (target && !selected.folder) model.pageDrafts.selectPath(target, selected, model.ops.localMutationKey()); }} onClose={close} returnFocus={returnFocus} />}
@@ -52,13 +54,13 @@ const imageDetail = (t: Translate, image: { state: string; reason?: string | OpE
     : undefined;
 
 export function ConversationComposerView({ t, connectionStatus, turn, allowStop, canStop, stopModel, record, enabled, hasTarget, draft, local, coreBrowseReason,
-  connected, ownSendBlocked, corePicker, pick, remove: removeImage, removePath, read, update, admission, onSend,
+  connected, attachmentOwner, ownSendBlocked, corePicker, pick, remove: removeImage, removePath, read, update, admission, onSend,
   start, context, configurationRecovery }: {
   t: AppModel["t"]["value"]; connectionStatus?: string; turn: string | null | undefined; allowStop: boolean; canStop: boolean; stopModel(turn: string): void;
   /** This Thread's send that is not accepted (#618): it alone speaks in this composer. */
   record?: OwnSendEntry | undefined;
   enabled?: boolean; hasTarget?: boolean; draft: ReturnType<AppModel["pageDrafts"]["get"]>; local?: boolean; coreBrowseReason?: ReturnType<typeof pathBrowseUnavailable>;
-  connected: boolean; ownSendBlocked: boolean;
+  connected: boolean; attachmentOwner: boolean; ownSendBlocked: boolean;
   corePicker(close: () => void, returnFocus: () => HTMLButtonElement | null): ComponentChildren;
   pick(files: readonly File[]): void; remove(id: number): void; removePath(): void; read(): string; update(text: string): void;
   admission: AppModel["localSendAdmission"]; onSend: ComponentProps<typeof Composer>["onSend"];
@@ -93,7 +95,7 @@ export function ConversationComposerView({ t, connectionStatus, turn, allowStop,
     : open ? "composer.pending.failed" : "composer.pending.capacity";
   const sendBlock = disconnected ? LOST_CONNECTION : ownSendBlocked ? ownBlock
     : lost ? "composer.images.lost" : !hasTarget ? "composer.chooseThread" : !controls.canSend ? "activity.actionPending" : undefined;
-  const pickerBlock = disconnected ? LOST_CONNECTION : !hasTarget ? "composer.chooseThread"
+  const pickerBlock = disconnected || !attachmentOwner ? LOST_CONNECTION : !hasTarget ? "composer.chooseThread"
     : !controls.editable ? "activity.actionPending" : lost ? "composer.images.lost" : undefined;
   const pickerControl = control(blocked(pickerBlock, t), connectionStatus);
   // Send's own reason or the connection first; its Thread's own send while it runs, and its own images, dim it (Studio issues 603, 618, 624).
@@ -154,14 +156,14 @@ export function ConversationComposerView({ t, connectionStatus, turn, allowStop,
             ? <ImageThumbnail name={item.name} status={t("composer.images.unavailable")} remove={remove} />
             : <DraftFileChip name={item.name} size={item.bytes === null ? undefined : formatBytes(item.bytes)} remove={remove} />;
         })()}</ImageThumbnailStrip> : null}</> : undefined}
-        onPaste={enabled && hasTarget ? event => {
+        onPaste={enabled && !pickerBlock ? event => {
           const files = Array.from(event.clipboardData?.files ?? []).filter(isComposerImage);
           if (!files.length) return;
           if (!event.clipboardData?.getData("text/plain")) event.preventDefault();
           pick(files);
         } : undefined}
-        onDragOver={enabled && hasTarget ? event => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); } : undefined}
-        onDrop={enabled && hasTarget ? event => {
+        onDragOver={enabled && !pickerBlock ? event => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); } : undefined}
+        onDrop={enabled && !pickerBlock ? event => {
           if (!event.dataTransfer?.types.includes("Files")) return;
           event.preventDefault(); pick(Array.from(event.dataTransfer.files));
         } : undefined}
