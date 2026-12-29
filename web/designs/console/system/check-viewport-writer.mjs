@@ -2,9 +2,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import ts from 'typescript';
 
 const web = new URL('../../../', import.meta.url);
-const permittedWriters = new Map([
-  ['designs/console/screens/WindowedScroll.tsx', 'writeScrollPosition'],
-  ['designs/console/system/owned-scrollport.ts', 'writeOwnedScrollPosition'],
+const permittedWriters = new Set([
+  'designs/console/screens/WindowedScroll.tsx:writeScrollPosition:scrollTop',
+  'designs/console/system/owned-scrollport.ts:writeOwnedScrollPosition:scrollTop',
+  'designs/console/system/owned-scrollport.ts:writeDocumentTabPosition:scrollLeft',
 ]);
 function* views(dir) {
   for (const item of readdirSync(new URL(`${dir}/`, web), { withFileTypes: true })) {
@@ -30,11 +31,12 @@ for (const file of [...views('designs'), ...views('ui-core/src')]) {
     const method = ts.isCallExpression(node) && ['scroll', 'scrollTo', 'scrollBy', 'scrollIntoView', 'scrollIntoViewIfNeeded'].includes(member(node.expression));
     if (assignment || step || method) {
       const { line } = source.getLineAndCharacterOfPosition(node.getStart());
-      if (assignment && owner === permittedWriters.get(file) && owner !== undefined && member(node.left) === 'scrollTop' && !writers.has(file)) writers.add(file);
+      const key = `${file}:${owner}:${member(node.left)}`;
+      if (assignment && permittedWriters.has(key) && !writers.has(key)) writers.add(key);
       else throw new Error(`${file}:${line + 1}: route native scrolling through its scrollport owner`);
     }
     ts.forEachChild(node, child => visit(child, owner));
   }
   visit(source);
 }
-if (writers.size !== permittedWriters.size) throw new Error('one History writer and one scoped independent writer are required');
+if (writers.size !== permittedWriters.size) throw new Error('each declared scrollport writer is required exactly once');

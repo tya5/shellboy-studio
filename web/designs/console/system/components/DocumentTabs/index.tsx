@@ -1,3 +1,4 @@
+import { revealDocumentTab } from "../../owned-scrollport";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { StatusMark } from "../StatusMark";
@@ -31,10 +32,7 @@ export function DocumentTabs({ tabs, selected, label, panel, identify, select, t
     if (!list) return;
     const reveal = () => {
       const active = list.querySelector<HTMLElement>("[data-selected=true]");
-      if (!active) return;
-      const row = list.getBoundingClientRect(), face = active.getBoundingClientRect();
-      if (face.left < row.left) list.scrollLeft += face.left - row.left;
-      else if (face.right > row.right) list.scrollLeft += face.right - row.right;
+      if (active) revealDocumentTab(list, active);
     };
     reveal();
     const observer = new ResizeObserver(reveal);
