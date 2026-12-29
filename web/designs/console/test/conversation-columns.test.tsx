@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { render } from "../../../test/mounted-render";
 import { domPublication } from "../../../test-support/dom-publication";
-import { details, summary } from "../../../data/test/harness";
+import { details, pendingReply, summary } from "../../../data/test/harness";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { DesignContext, Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
@@ -13,20 +13,21 @@ import { App } from "../screens/App";
 
 it("opens right from a Thread menu, resizes, folds and restores, then merges without navigating", async () => {
   const writes: string[] = [];
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true,
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], realPending: true, ownerResponds: () => true,
     onNavigate: (hash, _, mode) => writes.push(`${mode} ${hash}`), configure(db) {
       db.threads = { lead: summary("lead", { title: "Attendance" }), child: summary("child", { title: "Lunch order" }) };
+      db.replies = [pendingReply("lunch-question", "child", { kind: "name", name: "human" }, "Confirm the lunch order")];
       db.details.lead = details("lead", { title: "Attendance" });
       db.details.child = details("child", { title: "Lunch order" });
     } });
   const root = document.body.appendChild(document.createElement("div"));
-  const prefs = signal<Prefs>({ design: "console", theme: "light", lang: "en", panelCollapsed: true, weights: { cached: 0.1, output: 5 } });
+  const prefs = signal<Prefs>({ design: "console", theme: "light", lang: "en", panelCollapsed: false, weights: { cached: 0.1, output: 5 } });
   const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs: update => { prefs.value = { ...prefs.value, ...update(prefs.value) }; }, submitToken: async () => true };
   const when = async (predicate: () => boolean, action?: () => void) => {
     const outcome = domPublication(root, predicate);
     try { if (action) act(action); await outcome.promise; } finally { outcome.dispose(); }
   };
-  const composer = (id: string) => root.querySelector(`[data-conversation-thread="${id}"] [data-conversation-composer]`);
+  const composer = (id: string) => root.querySelector<HTMLTextAreaElement>(`[data-conversation-thread="${id}"] [data-conversation-composer]`);
   const line = () => root.querySelector<HTMLElement>('[role=separator][data-edge=column]');
   const trigger = (id = "child") => root.querySelector(`a[href="#/conversation/${id}"]`)?.closest('[data-thread-row]')?.querySelector<HTMLElement>('button[aria-haspopup=menu]');
   const item = (label: string) => [...root.querySelectorAll<HTMLElement>('[role=menuitem]')].find(row => row.textContent?.trim() === label);
@@ -40,6 +41,43 @@ it("opens right from a Thread menu, resizes, folds and restores, then merges wit
     expect(composer("lead")).toBe(unchanged);
     await when(() => !!composer("child")?.contains(document.activeElement));
     expect(writes).toEqual(["push #/conversation/child"]);
+    const note = "Reserve five more lunches.";
+    const request = f.t.request("message.send", () => true);
+    const lead = composer("lead")!;
+    await when(() => lead.value === note, () => {
+      lead.value = note;
+      lead.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => { lead.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    const send = await request;
+    const pane = (id: string) => root.querySelector(`[data-conversation-thread="${id}"]`);
+    await when(() => !!pane("lead")?.textContent?.includes(note), () => {
+      f.t.ok(send.id, { thread_id: "lead", message_id: "lunch-update" });
+    });
+    expect(pane("child")?.textContent).not.toContain(note);
+
+    const live = "Updating the attendance list.";
+    await when(() => pane("lead")?.textContent?.includes(live) === true, () => f.t.push({ t: "live", thread_id: "lead", attempt_id: "attendance-live", gap: false,
+      deltas: [{ offset: 0, text: live, reasoning: false }] }));
+    const question = () => root.querySelector<HTMLElement>('[data-panel-row-id="lunch-question"] [data-panel-row-trigger]');
+    await when(() => !!question(), () => { click(root.querySelector<HTMLElement>('[data-panel-tab="decisions"]')!); });
+    const field = () => root.querySelector<HTMLTextAreaElement>('[data-panel-detail] textarea');
+    await when(() => !!field(), () => { click(question()!); });
+    const answer = () => [...root.querySelectorAll<HTMLButtonElement>('[data-panel-detail] button')].find(button =>
+      (button.getAttribute("aria-label") ?? button.textContent?.trim()) === f.model.t.peek()("inbox.answerResume"));
+    await when(() => !!answer() && answer()?.getAttribute("aria-disabled") !== "true", () => {
+      field()!.value = "Please go ahead.";
+      field()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const reply = f.t.request("message.reply", () => true);
+    act(() => { click(answer()!); });
+    const call = await reply;
+    await when(() => !field() || field()?.value === "", () => {
+      f.db.replies = [];
+      f.db.messages["lunch-question"] = { message_id: "lunch-question", thread_id: "child", delivery_status: "applied", named_recipient: "human", expect_reply: true, reply: { state: "replied", node_id: "lunch-answer" } };
+      f.t.ok(call.id, { message_id: "lunch-answer", reply_to: "lunch-question" });
+    });
+    expect(pane("lead")?.textContent).toContain(live);
     const shown = Number(line()!.getAttribute("aria-valuenow"));
     await when(() => Number(line()?.getAttribute("aria-valuenow")) > shown, () => {
       line()!.focus();
