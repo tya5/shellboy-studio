@@ -1,8 +1,8 @@
 import type { Route } from "./route";
 
 
-export type Pane = Readonly<{ key: number; tabs: readonly string[]; selected: string }>;
-export type Column = Readonly<{ panes: readonly [Pane]; share: number }>;
+export type Pane = Readonly<{ key: number; tabs: readonly string[]; selected: string; share: number }>;
+export type Column = Readonly<{ panes: readonly Pane[]; share: number }>;
 export type Arrangement = Readonly<{
   columns: readonly Column[];
   current: number;
@@ -11,20 +11,36 @@ export type Arrangement = Readonly<{
   split?: true;
 }>;
 
+export type SplitDirection = "right" | "below";
+export type ArrangementSize = Readonly<{ width: number; height: number }>;
+type Axis = "column" | "row";
+type Rect = ArrangementSize & Readonly<{ x: number; y: number }>;
+export type ProjectedPane = Rect & Readonly<{ column: number; panes: readonly Pane[]; tabs: readonly string[]; selected: Pane }>;
+export type ArrangementLine = Rect & Readonly<{
+  axis: Axis; before: readonly number[]; after: readonly number[];
+  beforeSize: number; afterSize: number; adjustable: boolean;
+}>;
+
 export type ArrangementAct =
-  | { kind: "place" | "right"; id: string; anchor?: number }
+  | { kind: "place" | SplitDirection; id: string; anchor?: number }
   | { kind: "reveal" | "select" | "close"; id: string }
   | { kind: "focus"; pane: number }
   | { kind: "merge" }
-  | { kind: "resize"; size: number; left: readonly number[]; right: readonly number[]; leftWidth: number; rightWidth: number };
+  | { kind: "resize"; size: ArrangementSize; line: ArrangementLine; beforeSize: number };
 
-const paneOf = (column: Column) => column.panes[0];
-const columnFor = (state: Arrangement, key: number) => state.columns.find(column => paneOf(column).key === key);
-export const currentPane = (state: Arrangement) => paneOf(columnFor(state, state.current)!);
-export const arrangementIds = (state: Arrangement | undefined) => state?.columns.flatMap(column => paneOf(column).tabs) ?? [];
+const panesOf = (state: Arrangement) => state.columns.flatMap(column => column.panes);
+const columnFor = (state: Arrangement, key: number) => state.columns.find(column => column.panes.some(pane => pane.key === key));
+export const paneFor = (state: Arrangement | undefined, key: number) => state && columnFor(state, key)?.panes.find(pane => pane.key === key);
+export const currentPane = (state: Arrangement) => paneFor(state, state.current)!;
+export const arrangementIds = (state: Arrangement | undefined) => state ? panesOf(state).flatMap(pane => pane.tabs) : [];
+const totalShare = (items: readonly { share: number }[]) => items.reduce((sum, item) => sum + item.share, 0);
+const insertAfter = <T>(items: readonly T[], anchor: T, value: T) => {
+  const i = items.indexOf(anchor) + 1;
+  return [...items.slice(0, i), value, ...items.slice(i)];
+};
 
 export function oneColumn(tabs: readonly string[], selected: string): Arrangement {
-  return { columns: [{ panes: [{ key: 0, tabs, selected }], share: 1 }], current: 0, activation: [0], nextKey: 1 };
+  return { columns: [{ panes: [{ key: 0, tabs, selected, share: 1 }], share: 1 }], current: 0, activation: [0], nextKey: 1 };
 }
 
 function activate(state: Arrangement, key: number): Arrangement {
@@ -32,7 +48,8 @@ function activate(state: Arrangement, key: number): Arrangement {
 }
 
 function replacePane(state: Arrangement, pane: Pane): Arrangement {
-  return { ...state, columns: state.columns.map(column => paneOf(column).key === pane.key ? { ...column, panes: [pane] } : column) };
+  return { ...state, columns: state.columns.map(column => column.panes.some(old => old.key === pane.key)
+    ? { ...column, panes: column.panes.map(old => old.key === pane.key ? pane : old) } : column) };
 }
 
 function close(state: Arrangement, pane: Pane, id: string): Arrangement {
@@ -41,49 +58,64 @@ function close(state: Arrangement, pane: Pane, id: string): Arrangement {
     ...pane, tabs: pane.tabs.filter(tab => tab !== id),
     selected: pane.selected === id ? (pane.tabs[index + 1] ?? pane.tabs[index - 1])! : pane.selected,
   });
-  if (state.columns.length === 1) return state;
-  const at = state.columns.findIndex(column => paneOf(column).key === pane.key);
-  const current = state.current === pane.key
-    ? paneOf((state.columns[at + 1] ?? state.columns[at - 1])!).key : state.current;
+  const panes = panesOf(state);
+  if (panes.length === 1) return state;
+  const at = panes.indexOf(pane);
+  const current = state.current === pane.key ? (panes[at + 1] ?? panes[at - 1])!.key : state.current;
   return {
-    ...state, columns: state.columns.filter(column => paneOf(column).key !== pane.key), current,
+    ...state, current,
+    columns: state.columns.flatMap(column => {
+      if (!column.panes.includes(pane)) return [column];
+      const remaining = column.panes.filter(item => item !== pane);
+      return remaining.length ? [{ ...column, panes: remaining }] : [];
+    }),
     activation: [current, ...state.activation.filter(key => key !== current && key !== pane.key)],
   };
 }
 
 function resize(state: Arrangement, act: Extract<ArrangementAct, { kind: "resize" }>): Arrangement {
-  const { size, left, right, leftWidth, rightWidth } = act;
-  if (!Number.isFinite(size) || !Number.isFinite(leftWidth + rightWidth) || leftWidth < MIN_COLUMN || rightWidth < MIN_COLUMN) return state;
-  const displayed = project(state, size);
-  const matches = (panes: readonly Pane[], keys: readonly number[]) => panes.length === keys.length && panes.every((pane, i) => pane.key === keys[i]);
-  const at = displayed.findIndex(group => matches(group.panes, left));
-  const neighbour = displayed[at + 1];
-  if (at < 0 || !neighbour || !matches(neighbour.panes, right)) return state;
-  const before = displayed[at]!;
-  if (Math.abs(leftWidth + rightWidth - before.width - neighbour.width) > 1e-6 || (leftWidth === before.width && rightWidth === neighbour.width)) return state;
-  const shares = new Map<number, number>();
-  for (const [i, group] of displayed.entries()) {
-    const width = i === at ? leftWidth : i === at + 1 ? rightWidth : group.width;
-    const columns = group.panes.map(pane => columnFor(state, pane.key)!);
-    const total = columns.reduce((sum, column) => sum + column.share, 0);
-    for (const column of columns) shares.set(paneOf(column).key, width * (column.share / total));
+  const { axis, before, after } = act.line;
+  const { size, beforeSize } = act;
+  const view = project(state, size);
+  const matches = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((key, i) => key === b[i]);
+  const line = view.lines.find(line => line.axis === axis && matches(line.before, before) && matches(line.after, after));
+  if (!line?.adjustable || line.beforeSize !== act.line.beforeSize || line.afterSize !== act.line.afterSize) return state;
+  const min = axis === "column" ? MIN_COLUMN : MIN_ROW;
+  const afterSize = line.beforeSize + line.afterSize - beforeSize;
+  if (!Number.isFinite(beforeSize + afterSize) || beforeSize < min || afterSize < min || beforeSize === line.beforeSize) return state;
+  const allocation = (keys: readonly number[], length: number) => matches(keys, before) ? beforeSize : matches(keys, after) ? afterSize : length;
+  if (axis === "column") {
+    const shares = new Map<Column, number>();
+    for (const group of view.columns) {
+      const width = allocation(group.keys, group.width), total = totalShare(group.columns);
+      for (const column of group.columns) shares.set(column, width * (column.share / total));
+    }
+    return { ...state, columns: state.columns.map(column => ({ ...column, share: shares.get(column)! })) };
   }
-  return { ...state, columns: state.columns.map(column => ({ ...column, share: shares.get(paneOf(column).key)! })) };
+  const column = columnFor(state, before[0]!)!;
+  const at = view.columns.findIndex(group => group.columns.includes(column));
+  const shares = new Map<number, number>();
+  for (const rect of view.panes.filter(rect => rect.column === at)) {
+    const height = allocation(rect.panes.map(pane => pane.key), rect.height), total = totalShare(rect.panes);
+    for (const pane of rect.panes) shares.set(pane.key, height * (pane.share / total));
+  }
+  return { ...state, columns: state.columns.map(item => item === column
+    ? { ...item, panes: item.panes.map(pane => ({ ...pane, share: shares.get(pane.key)! })) } : item) };
 }
 
 /** No arrangement is stored until explicit placement; the last slot stays in memory. */
 export function reduceArrangement(state: Arrangement | undefined, current: string | undefined, act: ArrangementAct): Arrangement | undefined {
   if (!state) {
-    if ((act.kind !== "place" && act.kind !== "right") || !current || act.id === current) return;
+    if ((act.kind !== "place" && act.kind !== "right" && act.kind !== "below") || !current || act.id === current) return;
     state = oneColumn([current], current);
   }
   if (act.kind === "resize") return resize(state, act);
   if (act.kind === "focus") return columnFor(state, act.pane) ? activate(state, act.pane) : state;
   const currentSlot = currentPane(state);
-  if (act.kind === "merge") return state.columns.length === 1 ? state : {
-    ...state, columns: [{ panes: [{ ...currentSlot, tabs: arrangementIds(state) }], share: 1 }], activation: [state.current],
+  if (act.kind === "merge") return panesOf(state).length === 1 ? state : {
+    ...state, columns: [{ panes: [{ ...currentSlot, share: 1, tabs: arrangementIds(state) }], share: 1 }], activation: [state.current],
   };
-  const found = state.columns.map(paneOf).find(pane => pane.tabs.includes(act.id));
+  const found = panesOf(state).find(pane => pane.tabs.includes(act.id));
   if (act.kind === "close") return found ? close(state, found, act.id) : state;
   if (act.kind === "reveal" || act.kind === "select") {
     if (!found && act.kind === "select") return state;
@@ -93,24 +125,28 @@ export function reduceArrangement(state: Arrangement | undefined, current: strin
     });
     return activate(changed, target.key);
   }
-  if (act.kind !== "place" && act.kind !== "right") return state;
+  if (act.kind !== "place" && act.kind !== "right" && act.kind !== "below") return state;
   const anchor = act.anchor ?? state.current;
   const column = columnFor(state, anchor);
   if (!column) return state;
-  const target = paneOf(column);
+  const target = paneFor(state, anchor)!;
   if (found === target && (act.kind === "place" || target.tabs.length === 1)) {
     return activate(target.selected === act.id ? state : replacePane(state, { ...target, selected: act.id }), anchor);
   }
   const moved = found ? close(state, found, act.id) : state;
   if (act.kind === "place") return activate(replacePane(moved, { ...target, tabs: [...target.tabs, act.id], selected: act.id }), anchor);
   const key = moved.nextKey;
-  const share = moved.columns.reduce((sum, item) => sum + item.share, 0) / moved.columns.length;
-  const at = moved.columns.findIndex(item => paneOf(item).key === anchor) + 1;
-  const inserted: Column = { panes: [{ key, tabs: [act.id], selected: act.id }], share };
-  return activate({ ...moved, split: true, nextKey: key + 1, columns: [...moved.columns.slice(0, at), inserted, ...moved.columns.slice(at)] }, key);
+  const home = columnFor(moved, anchor)!;
+  const pane = { key, tabs: [act.id], selected: act.id, share: 1 };
+  const columns = act.kind === "right"
+    ? insertAfter(moved.columns, home, { panes: [pane], share: totalShare(moved.columns) / moved.columns.length })
+    : moved.columns.map(item => item === home ? { ...home, panes: insertAfter(home.panes, paneFor(moved, anchor)!,
+      { ...pane, share: totalShare(home.panes) / home.panes.length }) } : item);
+  return activate({ ...moved, split: true, nextKey: key + 1, columns }, key);
 }
 
 export const MIN_COLUMN = 420;
+export const MIN_ROW = 400;
 
 /** Distribute the usable size after separator widths have been removed. */
 export function fit(shares: readonly number[], size: number, min = MIN_COLUMN): readonly number[] {
@@ -131,16 +167,49 @@ export function fit(shares: readonly number[], size: number, min = MIN_COLUMN): 
   return widths;
 }
 
-export function project(state: Arrangement, size: number) {
-  const line = 1;
-  const count = Math.max(1, Math.min(state.columns.length, Math.floor((size + line) / (MIN_COLUMN + line))));
-  const groups = Array.from({ length: count }, (_, i) => state.columns.slice(i, i === count - 1 ? undefined : i + 1));
-  const widths = fit(groups.map(group => group.reduce((sum, column) => sum + column.share, 0)), size - (count - 1) * line);
-  return groups.map((group, i) => {
-    const panes = group.map(paneOf);
-    const selected = state.activation.map(key => panes.find(pane => pane.key === key)).find(Boolean) ?? panes[0]!;
-    return { panes, tabs: panes.flatMap(pane => pane.tabs), selected, width: widths[i]! };
-  });
+const fold = <T>(items: readonly T[], size: number, min: number) => {
+  const count = Math.max(1, Math.min(items.length, Math.floor((size + 1) / (min + 1))));
+  return Array.from({ length: count }, (_, i) => items.slice(i, i === count - 1 ? undefined : i + 1));
+};
+const keysOf = (panes: readonly Pane[]) => panes.map(pane => pane.key);
+
+export function project(state: Arrangement, size: ArrangementSize) {
+  const groups = fold(state.columns, size.width, MIN_COLUMN);
+  const widths = fit(groups.map(totalShare), size.width - groups.length + 1);
+  const columns = groups.map((columns, i) => ({ columns, width: widths[i]!, keys: keysOf(columns.flatMap(column => column.panes)) }));
+  const panes: ProjectedPane[] = [], lines: ArrangementLine[] = [];
+  let x = 0;
+  for (const [column, group] of columns.entries()) {
+    const { width } = group;
+    const stacked = group.columns.length > 1;
+    const shares = new Map(group.columns.flatMap(column => column.panes.map(pane => [pane.key, stacked ? pane.share / totalShare(column.panes) : pane.share] as const)));
+    const rows = fold(group.columns.flatMap(column => column.panes), size.height, MIN_ROW);
+    const heights = fit(rows.map(row => row.reduce((sum, pane) => sum + shares.get(pane.key)!, 0)), size.height - rows.length + 1, MIN_ROW);
+    let y = 0;
+    for (const [i, row] of rows.entries()) {
+      const height = heights[i]!;
+      const selected = state.activation.map(key => row.find(pane => pane.key === key)).find(Boolean) ?? row[0]!;
+      panes.push({ column, x, y, width, height, panes: row, tabs: row.flatMap(pane => pane.tabs), selected });
+      y += height;
+      const next = rows[i + 1];
+      if (next) lines.push({ axis: "row", x, y: y++, width, height: 1, adjustable: !stacked,
+        before: keysOf(row), after: keysOf(next), beforeSize: height, afterSize: heights[i + 1]! });
+    }
+    x += width;
+    const next = columns[column + 1];
+    if (next) lines.push({ axis: "column", x: x++, y: 0, width: 1, height: size.height, adjustable: true,
+      before: group.keys, after: next.keys, beforeSize: width, afterSize: next.width });
+  }
+  return { size, panes, lines, columns };
+}
+
+export function offersSplit(before: Arrangement, after: Arrangement, anchor: number, direction: SplitDirection, size: ArrangementSize): boolean {
+  if (after.current < before.nextKey) return false;
+  const separate = (view: Arrangement) => project(view, size).panes.filter(rect => rect.panes.length === 1);
+  const next = separate(after);
+  const a = next.find(rect => rect.selected.key === anchor), b = next.find(rect => rect.selected.key === after.current);
+  return !!a && !!b && (direction === "right" ? b.column > a.column : b.column === a.column && b.y > a.y) &&
+    separate(before).every(rect => !paneFor(after, rect.selected.key) || next.some(item => item.selected.key === rect.selected.key));
 }
 
 /** A bare Conversation keeps its current pane; other views leave the arrangement parked. */

@@ -34,7 +34,7 @@ it("opens right from a Thread menu, resizes, folds and restores, then merges wit
   const item = (label: string) => [...root.querySelectorAll<HTMLElement>('[role=menuitem]')].find(row => row.textContent?.trim() === label);
   const click = (node: HTMLElement) => node.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
   try {
-    f.model.setConversationWidth(1001);
+    f.model.setConversationSize({ width: 1001, height: 700 });
     await when(() => !!composer("lead") && !!trigger(), () => render(<App context={context} />, root));
     const unchanged = composer("lead");
     await when(() => !!item("Open to the right"), () => { click(trigger()!); });
@@ -84,15 +84,15 @@ it("opens right from a Thread menu, resizes, folds and restores, then merges wit
       line()!.focus();
       line()!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     });
-    await when(() => !composer("lead") && !!composer("child") && !line(), () => f.model.setConversationWidth(820));
+    await when(() => !composer("lead") && !!composer("child") && !line(), () => f.model.setConversationSize({ width: 820, height: 700 }));
     const retained = composer("child");
-    await when(() => !!composer("lead") && !!line(), () => f.model.setConversationWidth(1001));
+    await when(() => !!composer("lead") && !!line(), () => f.model.setConversationSize({ width: 1001, height: 700 }));
     expect(composer("child")).toBe(retained);
     await when(() => !!item("Open to the right"), () => { click(trigger("lead")!); });
-    await when(() => !line(), () => f.model.setConversationWidth(820));
+    await when(() => !line(), () => f.model.setConversationSize({ width: 820, height: 700 }));
     await when(() => !item("Open to the right"), () => { click(item("Open to the right")!); });
     expect(writes).toEqual(["push #/conversation/child"]);
-    await when(() => !!line(), () => f.model.setConversationWidth(1001));
+    await when(() => !!line(), () => f.model.setConversationSize({ width: 1001, height: 700 }));
     await when(() => !!item("Return to one column"), () => { click(root.querySelector<HTMLElement>('[data-conversation-header] button[aria-haspopup=menu]')!); });
     expect(root.querySelector('[role=menuitem]')?.textContent?.trim()).toBe("Return to one column");
     await when(() => !line() && !composer("lead") && !!root.querySelector('[data-conversation-tab="lead"]'), () => { click(item("Return to one column")!); });
@@ -109,7 +109,7 @@ it("shows the newest text in both visible panes after the frame when one attempt
     db.details.lead = details("lead");
     db.details.child = details("child");
   } });
-  f.model.setConversationWidth(1001);
+  f.model.setConversationSize({ width: 1001, height: 700 });
   const root = document.body.appendChild(document.createElement("div"));
   const prefs = signal<Prefs>({ design: "console", theme: "light", lang: "en", panelCollapsed: false, weights: { cached: 0.1, output: 5 } });
   const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs: () => {}, submitToken: async () => false };
@@ -135,4 +135,30 @@ it("shows the newest text in both visible panes after the frame when one attempt
     const newest = domPublication(root, () => pane("lead")?.textContent?.includes(a) === true && pane("child")?.textContent?.includes(b) === true);
     try { act(draw); await newest.promise; } finally { newest.dispose(); }
   } finally { ready.dispose(); mounted.dispose(); act(() => render(null, root)); root.remove(); f.model.dispose(); }
+});
+
+it("rechecks the captured direction and keeps an anchor that only moved", async () => {
+  const writes: string[] = [];
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true,
+    onNavigate: (hash, _, mode) => writes.push(`${mode} ${hash}`) });
+  const { model } = f;
+  try {
+    const ready = f.t.calls("thread.get").find(call => (call.args as { thread_id: string }).thread_id === "lead")
+      ?? f.t.request("thread.get", call => (call.args as { thread_id: string }).thread_id === "lead");
+    await ready;
+    model.setConversationSize({ width: 1683, height: 1202 });
+    expect(model.conversationTabAct({ kind: "right", id: "child" })).toBe(true);
+    const captured = model.captureConversationPlacement("agenda", "below")!;
+    expect(captured).toBeTypeOf("function");
+    model.setConversationSize({ width: 1683, height: 800 });
+    expect(captured()).toBe(false);
+    model.setConversationSize({ width: 1683, height: 1202 });
+    const move = model.captureConversationPlacement("lead", "place");
+    expect(move?.()).toBe(true);
+    expect(captured()).toBe(true);
+    expect(model.visibleThreadIds.peek()).toEqual(["lead", "agenda"]);
+    expect(writes).toEqual(["push #/conversation/child", "push #/conversation/lead", "push #/conversation/agenda"]);
+    expect(model.conversationTabAct({ kind: "close", id: "lead" })).toBe(true);
+    expect(writes.at(-1)).toBe("push #/conversation/agenda");
+  } finally { model.dispose(); }
 });

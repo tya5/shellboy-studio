@@ -33,7 +33,7 @@ it("admits each visible selection, retries just the busy slot, and retires hidde
       }
     },
   });
-  model.setConversationWidth(1000);
+  model.setConversationSize({ width: 1000, height: 700 });
   const host = document.body.appendChild(document.createElement("div"));
   const section = (id: string) => host.querySelector(`[data-conversation-thread="${id}"]`);
   const composer = (id: string) => section(id)?.querySelector("[data-conversation-composer]");
@@ -192,7 +192,7 @@ it("publishes a step, branch and received Ask with its sender in the noncurrent 
       db.details["named-peer"] = { ...db.details.lead!, thread_id: "named-peer", title: "The reviewing Thread" };
     },
   });
-  model.setConversationWidth(1000);
+  model.setConversationSize({ width: 1000, height: 700 });
   const host = document.body.appendChild(document.createElement("div"));
   const section = (id: string) => host.querySelector(`[data-conversation-thread="${id}"]`);
   const Slots = () => <Conversation model={model} surface={model.surface.value} panelView={{ kind: "absent" }} />;
@@ -316,7 +316,7 @@ it.each(["20 senders", "shared pane demand", "same-store restart", "same-instanc
       for (const id of [...ids, "shared", "known", "fresh", "earlier"]) db.details[id] = { ...db.details.lead!, thread_id: id, title: title(id) };
     },
   });
-  if (mode === "shared pane demand") model.setConversationWidth(1000);
+  if (mode === "shared pane demand") model.setConversationSize({ width: 1000, height: 700 });
   const host = document.body.appendChild(document.createElement("div"));
   const Slots = () => <Conversation model={model} surface={model.surface.value} panelView={{ kind: "absent" }} />;
   const has = (thread: string, text: string) => host.querySelector(`[data-conversation-thread="${thread}"]`)?.textContent?.includes(text) === true;

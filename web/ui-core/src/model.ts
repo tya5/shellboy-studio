@@ -1,4 +1,4 @@
-import { arrangementIds, currentPane, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct } from "./arrangement";
+import { arrangementIds, currentPane, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection } from "./arrangement";
 import type { ArrangementRecord } from "./arrangement-record";
 import { refusalDiagnostic, refusalWords, type RefusalOperation } from "./refusal-words";
 import type { PendingHoldCut } from "../../data/src/pending-hold";
@@ -254,6 +254,7 @@ export class AppModel {
   private readonly emptyPanelReads: ThreadPanelReads;
   get replyPages() { return (this.binding.value?.handle?.panelReads ?? this.emptyPanelReads).replies; }
   private readonly selection = signal(initialSelection());
+  private arrangementLifetime = 0;
   private readonly arrangementState = signal<Arrangement>();
   private readonly deletedTabIds = signal<ReadonlySet<string>>(new Set());
   readonly arrangement = computed(() => this.arrangementState.value);
@@ -266,7 +267,7 @@ export class AppModel {
   canPlaceConversationTab(id: string, anchor?: number): boolean {
     const current = this.selectedId.value;
     return this.route.value.view === "conversation" && !!current && !!this.source.ownerDataDir.value &&
-      !this.rescueConversation && (anchor === undefined || !!this.arrangement.value?.columns.some(column => column.panes[0].key === anchor)) && !this.tabDeleted(id);
+      !this.rescueConversation && (anchor === undefined || !!paneFor(this.arrangement.value, anchor)) && !this.tabDeleted(id);
   }
   readonly route = computed(() => this.selection.value.route);
   /** Analytics, Resources and Settings reads. Nothing runs until one of those views opens. */
@@ -326,17 +327,20 @@ export class AppModel {
 
   private readonly slots = signal<ReadonlyMap<string, Outcome<ConversationBinding>>>(new Map());
   readonly conversationComposerFocus = signal<string>();
-  private readonly conversationWidth = signal(0);
-  setConversationWidth(width: number): void { this.conversationWidth.value = width; }
-  readonly conversationColumns = computed(() => {
+  private readonly conversationSize = signal<ArrangementSize>({ width: 0, height: 0 });
+  setConversationSize(size: ArrangementSize): void {
+    const before = this.conversationSize.peek();
+    if (before.width !== size.width || before.height !== size.height) this.conversationSize.value = size;
+  }
+  readonly conversationProjection = computed(() => {
     const state = this.arrangement.value;
-    return state && project(state, this.conversationWidth.value);
+    return state && project(state, this.conversationSize.value);
   });
   readonly visibleThreadIds = computed(() => {
     if (this.route.value.view !== "conversation") return [];
-    const projected = this.conversationColumns.value;
+    const projected = this.conversationProjection.value;
     const current = this.selectedId.value;
-    return projected ? projected.map(group => group.selected.selected) : current ? [current] : [];
+    return projected ? projected.panes.map(group => group.selected.selected) : current ? [current] : [];
   });
   bindingFor(thread: string | undefined): ConversationBinding | undefined {
     const slot = thread === undefined ? undefined : this.slots.value.get(thread);
@@ -642,6 +646,7 @@ export class AppModel {
         if (moved || selection.deletedFallback) this.selection.value = { ...selection, deletedFallback: undefined, error: moved ? undefined : selection.error };
         this.deletedTabIds.value = new Set();
         const saved = this.arrangementRecord?.read(directory);
+        this.arrangementLifetime++;
         this.arrangementState.value = saved;
         if (saved) this.changeRoute(this.route.peek());
       }));
@@ -1060,6 +1065,7 @@ export class AppModel {
   private setArrangement(state: Arrangement | undefined): void {
     const before = this.arrangementState.peek();
     if (before === state) return;
+    if (!state || !before) this.arrangementLifetime++;
     this.arrangementState.value = state;
     const ids = arrangementIds(state);
     for (const id of arrangementIds(before)) if (!ids.includes(id)) this.retireBinding(id, "removed");
@@ -1078,38 +1084,37 @@ export class AppModel {
     });
   }
 
-  captureConversationPlacement(id: string, kind: "place" | "right"): (() => boolean) | undefined {
+  captureConversationPlacement(id: string, kind: "place" | SplitDirection): (() => boolean) | undefined {
     const anchor = this.arrangement.value?.current;
     const thread = this.selectedId.value;
     const directory = this.source.ownerDataDir.value;
+    const lifetime = this.arrangementLifetime;
     const act = { kind, id, anchor } as const;
-    const valid = () => this.source.ownerDataDir.value === directory &&
-      (anchor !== undefined || (!this.arrangement.peek() && this.selectedId.peek() === thread)) &&
-      this.canPlaceConversationTab(id, anchor);
-    if (!valid() || (kind === "right" && !this.canOpenRight(act))) return;
-    return () => valid() && this.conversationTabAct(act);
+    const before = this.arrangement.value;
+    if (!this.canPlaceConversationTab(id, anchor)) return;
+    if (kind !== "place" && !this.splitOffered(before, thread, act, this.conversationSize.value)) return;
+    return () => this.arrangementLifetime === lifetime && this.source.ownerDataDir.peek() === directory &&
+      (anchor !== undefined || this.selectedId.peek() === thread) && this.conversationTabAct(act);
   }
 
-  private canOpenRight(act: { id: string; anchor?: number }): boolean {
-    const before = this.arrangementState.peek();
-    const size = this.conversationWidth.peek();
-    const after = reduceArrangement(before, this.selectedId.peek(), { ...act, kind: "right" });
-    if (!after || after === before || after.current < (before?.nextKey ?? 1)) return false;
-    const anchor = act.anchor ?? before?.current ?? 0;
-    const separate = (state: Arrangement) => project(state, size).flatMap(group => group.panes.length === 1 ? [group.selected.key] : []);
-    const next = separate(after);
-    return next.includes(anchor) && next.includes(after.current) && (!before || separate(before).every(key =>
-      !after.columns.some(column => column.panes[0].key === key) || next.includes(key)));
+  private splitOffered(before: Arrangement | undefined, thread: string | undefined,
+    act: { kind: "place" | SplitDirection; id: string; anchor?: number }, size: ArrangementSize,
+    after = reduceArrangement(before, thread, act)): boolean {
+    if (!after || act.kind === "place" || !thread) return false;
+    const original = before ?? oneColumn([thread], thread);
+    return offersSplit(original, after, act.anchor ?? original.current, act.kind, size);
   }
 
   conversationTabAct(act: ArrangementAct): boolean {
+    const split = act.kind === "right" || act.kind === "below";
+    const size = this.conversationSize.peek();
     if (this.route.peek().view !== "conversation" ||
-      ((act.kind === "place" || act.kind === "right") && !this.canPlaceConversationTab(act.id, act.anchor)) ||
-      (act.kind === "right" && !this.canOpenRight(act)) ||
+      ((act.kind === "place" || split) && !this.canPlaceConversationTab(act.id, act.anchor)) ||
+      (act.kind === "resize" && (size.width !== act.size.width || size.height !== act.size.height)) ||
       ((act.kind === "reveal" || act.kind === "select") && this.tabDeleted(act.id))) return false;
     const before = this.arrangementState.peek(), id = this.selectedId.peek();
     const after = reduceArrangement(before, id, act);
-    if (!after || before === after) return false;
+    if (!after || before === after || (split && !this.splitOffered(before, id, act, size, after))) return false;
     const selected = currentPane(after).selected;
     batch(() => {
       if (!after.split && arrangementIds(after).length === 1 && this.tabDeleted(selected)) {
@@ -1117,7 +1122,7 @@ export class AppModel {
         return;
       }
       this.setArrangement(after);
-      if (act.kind === "right" || selected !== id) this.conversationComposerFocus.value = act.kind === "right" ? selected : undefined;
+      if (split || selected !== id) this.conversationComposerFocus.value = split ? selected : undefined;
       if (selected === id) return;
       const route: Route = { view: "conversation", threadId: selected };
       this.tryRoute(route);
