@@ -26,18 +26,19 @@ export function ConversationComposer({ model, binding, composerId, textareaRef, 
   const owner = ownerInfo(model.data);
   const connected = model.connection.value === "connected";
   const local = owner?.operation_epoch && model.data.coreManagement.value ? pathBrowseOwner(model.data) : undefined;
-  const interrupt = model.controls.value?.interruptTurn;
+  const cwd = binding?.handle.detail.value.value?.cwd;
+  const interrupt = binding?.controls.value?.interruptTurn;
   const turn = interrupt && "turnId" in interrupt ? interrupt.turnId : undefined;
   return <ConversationComposerView t={model.t.value} connectionStatus={useContext(ConnectionStatus)} turn={turn} allowStop={allowStop} canStop={turn !== undefined}
     stopModel={turnId => void model.stopModel(binding, turnId)} record={model.ownSendIn(binding?.threadId)} composerId={composerId} textareaRef={textareaRef}
-    connected={connected} attachmentOwner={model.data.canAttach.value} ownSendBlocked={connected && model.ownSendBlocked()}
+    connected={connected} attachmentOwner={model.data.canAttach.value} ownSendBlocked={connected && !!binding && model.ownSendBlocked(binding.threadId)}
     enabled={enabled} hasTarget={!!target} draft={model.pageDrafts.get(target)} local={!!local} coreBrowseReason={pathBrowseUnavailable(model.data)}
-    corePicker={(close, returnFocus) => <CorePathPicker model={model} kind="file" {...(model.details.value?.cwd ? { initial: model.details.value.cwd } : {})}
+    corePicker={(close, returnFocus) => <CorePathPicker model={model} kind="file" {...(cwd ? { initial: cwd } : {})}
       onChoose={selected => { if (target && !selected.folder) model.pageDrafts.selectPath(target, selected, model.ops.localMutationKey()); }} onClose={close} returnFocus={returnFocus} />}
     pick={files => { if (target) model.pageDrafts.pick(target, files); }}
     remove={id => { if (target) model.pageDrafts.remove(target, id); }} removePath={() => { if (target) model.pageDrafts.removePath(target); }}
     read={() => model.pageDrafts.get(target).text} update={text => { if (target) model.pageDrafts.text(target, text); }}
-    admission={text => model.localSendAdmission(text)} onSend={text => target ? model.sendComposer(binding, target, text) : Promise.resolve(false)}
+    admission={text => binding ? model.localSendAdmission(text, binding) : "unavailable"} onSend={text => target ? model.sendComposer(binding, target, text) : Promise.resolve(false)}
     start={start} context={context} configurationRecovery={configurationRecovery} />;
 }
 
@@ -174,11 +175,11 @@ export function ConversationComposerView({ composerId, textareaRef, t, connectio
 }
 
 /** Check outcome, Send again and Discard for an unconfirmed own send: the held row actions in Conversation and in Rescue. A files send has no Send again (#618). */
-export function unconfirmedSendActions(model: AppModel, record: OwnSend, composer: () => HTMLElement | null): { list: RowAction[]; menuLabel: string; focusAfterMenu: () => HTMLElement | null } {
+export function unconfirmedSendActions(model: AppModel, binding: ConversationBinding | undefined, record: OwnSend, composer: () => HTMLElement | null): { list: RowAction[]; menuLabel: string; focusAfterMenu: () => HTMLElement | null } {
   const t = model.t.value;
   const receipt = record.state === "unconfirmed" ? () => model.checkSendReceipt(record) : undefined;
-  const retry = model.canReplayPathSend(record) ? () => model.replayPathSend(record)
-    : model.canResend(record) ? () => model.resend(record) : undefined;
+  const retry = !binding ? undefined : model.canReplayPathSend(record, binding) ? () => model.replayPathSend(record, binding)
+    : model.canResend(record, binding) ? () => model.resend(record, binding) : undefined;
   const list: RowAction[] = [
     ...(receipt ? [{ key: "receipt", label: t("composer.checkReceipt"), icon: "action.refresh" as const, variant: "warn" as const, run: () => void receipt() }] : []),
     ...(record.kind !== "files" && (!receipt || retry) ? [{ key: "retry", label: t("composer.retry"), icon: "action.retry" as const, variant: "warn" as const,

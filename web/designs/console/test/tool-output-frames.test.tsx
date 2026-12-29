@@ -16,11 +16,10 @@ import { StepView } from "../screens/Conversation";
 import { signalArrival } from "../../../test-support/signal-arrival";
 for (const saved of ["", "Synthetic saved body"]) it(`keeps validated ${saved === "" ? "empty" : "body"} output during held refreshes and unchanged results`, async () => {
   const { model, t, db } = await fixtureModel({ configure(db) { db.outputs["exec-1"] = saved; db.history.lead=[{node_id:"actual-tool",kind:"assistant_response",items:[{kind:"tool_call",item_identity:"call",execution_ids:["exec-1"]}],executions:[{execution_id:"exec-1",kind:"shell",state:"running",started_at:"2026-01-01T00:00:00Z"}]}]; db.shells.lead = [{ execution_id: "exec-1", state: "running", started_at: "2026-01-01T00:00:00Z" }]; } });
-  model.binding.peek()!.openToolGroups.value = new Set(["step:exec-1"]);
-  model.binding.peek()!.toolStepChoices.value = new Map([["exec-1", true]]);
   const host = document.createElement("div"); document.body.append(host);
   act(() => render(<FixtureConversation model={model} />, host)); await act(async () => { await settle(t, db); });
   await act(async()=>{const work=host.querySelector<HTMLDetailsElement>("[data-work-group]")!;expect(work.open).toBe(false);work.open=true;work.dispatchEvent(new Event("toggle"));await settle(t,db);});
+  await openTool(host.querySelector<HTMLDetailsElement>('[data-execution-id="exec-1"] details')!);
   expect(host.querySelector('[data-execution-id="exec-1"]')?.closest('[data-work-group]')).not.toBeNull();
   await act(async()=>{await settle(t,db);});
   const assertOutput = () => {
@@ -42,6 +41,10 @@ for (const saved of ["", "Synthetic saved body"]) it(`keeps validated ${saved ==
     assertOutput();
   } finally { render(null, host); host.remove(); model.dispose(); }
 });
+
+function openTool(row: HTMLDetailsElement) {
+  return act(async () => { row.open = true; row.dispatchEvent(new Event("toggle")); });
+}
 
 let cleanup: (() => void) | undefined;
 afterEach(() => { cleanup?.(); cleanup = undefined; });
@@ -70,7 +73,8 @@ async function toolFixture(state?: string, abbreviated = false, phone = false, c
   const expand = async () => {
     await act(async () => { group.open = true; group.dispatchEvent(new Event('toggle')); await settle(r.t, r.db); });
     const row = group.querySelector<HTMLDetailsElement>('details.work-element-row')!;
-    await act(async () => { r.model.binding.peek()!.toolStepChoices.value = new Map([['exec-1', true]]); r.model.openInPanel({ kind: 'step', id: 'exec-1' }); });
+    await openTool(row);
+    await act(async () => { r.model.openInPanel({ kind: 'step', id: 'exec-1' }); });
     await act(async () => { await settle(r.t, r.db); });
     return row;
   };
@@ -350,7 +354,7 @@ it("acquires a new output lease when the mounted binding changes under the same 
   const host = document.body.appendChild(document.createElement("div"));
   const step = { executionId:id, command:"printf output", commandTruncated:false, state:"exited", status:"completed" as const,
     exitCode:0, startedAt:undefined, endedAt:undefined, durationMs:undefined, cwd:undefined };
-  const View = () => <StepView model={model} binding={model.binding.value} step={step}
+  const View = () => <StepView model={model} binding={model.binding.value} step={step} openPolicy="open"
     display={{ iconRole:"work.tool", typeAccessibleLabel:"Shell", contentLabel:{text:"Shell",context:[]}, state:null, detailPolicy:"existing-shell-output" }} />;
   const request = () => t.request("shell.read", call => (call.args as { execution_id?: string }).execution_id === id);
   const history = (thread: string) => signalArrival(() => {
@@ -359,13 +363,13 @@ it("acquires a new output lease when the mounted binding changes under the same 
   });
   try {
     const lead = history("lead");
-    (await lead.promise.finally(lead.dispose)).toolStepChoices.value = new Map([[id, true]]);
+    await lead.promise.finally(lead.dispose);
     const fromLead = request();
     await act(async () => render(<View />, host));
     const first = await fromLead;
     const fromBroken = request();
     const admitted = history("broken");
-    try { await act(async () => { model.openThread("broken"); (await admitted.promise).toolStepChoices.value = new Map([[id, true]]); }); }
+    try { await act(async () => { model.openThread("broken"); await admitted.promise; }); }
     finally { admitted.dispose(); }
     const second = await fromBroken;
     expect(t.sent).toContainEqual({ t:"cancel", id:first.id });

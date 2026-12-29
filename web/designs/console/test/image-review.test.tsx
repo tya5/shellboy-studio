@@ -8,6 +8,8 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { render as drawFixture } from "../../../test/mounted-render";
 import { translator } from "../../../ui-core/src";
+import { ConversationBinding } from "../../../ui-core/src/conversation-binding";
+import { RetainedBodies } from "../../../ui-core/src/history-bodies";
 import { PageDrafts, draftMessageText } from "../../../ui-core/src/page-drafts";
 import { ownerInfo } from "../../../ui-core/src/owner-connection";
 import { OverlayHost } from "../system/components/OverlayHost";
@@ -16,7 +18,7 @@ import { createRenderer } from "../system/components/Message/markdown";
 import { ImageViewerHost, areaNoteLine, boxBetween, hasArea, noteBounds, type ViewerImage } from "../system/components/ImageViewer";
 import { ConversationImageViewer } from "../screens/ConversationImageViewer";
 import { ConversationComposer } from "../screens/ConversationComposer";
-import { Conversation } from "../screens/Conversation";
+import { Conversation, ConversationHost } from "../screens/Conversation";
 import { artifactAction, ArtifactDetailView } from "../screens/ArtifactPanel";
 import { respondAsOwner } from "../../../data/test/harness";
 import { fixtureModel } from "../../../ui-core/test/fixture";
@@ -62,14 +64,14 @@ it("reports note bounds as whole percentages of the full image", () => {
 function viewerModel(editable = true) {
   const pageDrafts = new PageDrafts();
   const target = { thread: "lead" };
-  return { model: { t: signal(t), connection: signal<"connected" | "ownerDown">("connected"), selectedId: signal<string | undefined>("lead"), composerTarget: () => editable ? target : undefined, pageDrafts, data: { canAttach: signal(true) } }, target };
+  return { model: { t: signal(t), connection: signal<"connected" | "ownerDown">("connected"), pageDrafts, data: { canAttach: signal(true) } }, target, binding: editable ? { threadId: target.thread, capture: (current: () => boolean) => current } : undefined };
 }
 
 it("opens the viewer at the clicked thumbnail, moves through the message's images, and returns focus on Escape", async () => {
-  const { model } = viewerModel();
+  const { model, binding } = viewerModel();
   const host = document.body.appendChild(document.createElement("div"));
   try {
-    await act(async () => render(<ConversationImageViewer model={model}>
+    await act(async () => render(<ConversationImageViewer model={model} binding={binding}>
       <Markdown text={`Updated slides.\n\n${slides(3).join("\n")}`} renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" />
     </ConversationImageViewer>, host));
     const thumbs = [...host.querySelectorAll<HTMLAnchorElement>("a.message-image-thumb")];
@@ -128,7 +130,7 @@ function Opener({ images }: { images: readonly ViewerImage[] }) {
 }
 
 it("adds area notes with percentage bounds in note order, using Pointer Events and the whole-image action", async () => {
-  const { model, target } = viewerModel();
+  const { model, target, binding } = viewerModel();
   const host = document.body.appendChild(document.createElement("div"));
   const images = [{ src: "/markdown-image/i1/e/%2Freview%2Fdeck-v2%2Fslide-02.png", alt: "Slide 2", path: "review/deck-v2/slide-02.png" },
     { src: "/markdown-image/i1/e/%2Freview%2Fdeck-v2%2Fslide-03.png", alt: "Slide 3", path: "review/deck-v2/slide-03.png" }];
@@ -136,7 +138,7 @@ it("adds area notes with percentage bounds in note order, using Pointer Events a
   const decode = vi.spyOn(HTMLImageElement.prototype, "decode").mockResolvedValue(undefined);
   const blob = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function (callback) { callback(new Blob(["png"], { type: "image/png" })); });
   try {
-    await act(async () => render(<ConversationImageViewer model={model}><Opener images={images} /></ConversationImageViewer>, host));
+    await act(async () => render(<ConversationImageViewer model={model} binding={binding}><Opener images={images} /></ConversationImageViewer>, host));
     const openButton = host.querySelector<HTMLButtonElement>("#open-viewer")!;
     openButton.focus();
     await act(async () => { openButton.click(); });
@@ -206,10 +208,11 @@ it.each(["connects after Hello", "is replaced"] as const)("enables attachments a
   const binding = signalArrival(() => ownerInfo(data)?.instance_id === instance && model.details.value?.title === title ? true : undefined);
   const form = domPublication(document.body, () => !!sheet()?.querySelector("textarea"));
   try {
-    act(() => render(<ConversationImageViewer model={model}>
+    const Hosts = () => <ConversationImageViewer model={model} binding={model.binding.value}>
       <Opener images={[{ src: "/diagram.png", alt: "Local diagram", path: "diagram.png" }]} />
       <ConversationComposer model={model} binding={model.binding.value} allowImages />
-    </ConversationImageViewer>, host));
+    </ConversationImageViewer>;
+    act(() => render(<Hosts />, host));
     act(() => host.querySelector<HTMLButtonElement>("#open-viewer")!.click());
     await shown.promise;
     expectActions(!delayed);
@@ -234,11 +237,11 @@ it.each(["connects after Hello", "is replaced"] as const)("enables attachments a
 });
 
 it("keeps the open note and its selection while Add note is unavailable during disconnect", async () => {
-  const { model } = viewerModel();
+  const { model, binding } = viewerModel();
   const host = document.body.appendChild(document.createElement("div"));
   const shown = domPublication(document.body, () => sheet()?.open === true);
   try {
-    act(() => render(<ConversationImageViewer model={model}><Opener images={[{ src: "/diagram.png", alt: "Local diagram", path: "diagram.png" }]} /></ConversationImageViewer>, host));
+    act(() => render(<ConversationImageViewer model={model} binding={binding}><Opener images={[{ src: "/diagram.png", alt: "Local diagram", path: "diagram.png" }]} /></ConversationImageViewer>, host));
     act(() => host.querySelector<HTMLButtonElement>("#open-viewer")!.click());
     await shown.promise;
     const dialog = sheet()!;
@@ -265,11 +268,11 @@ it("keeps the open note and its selection while Add note is unavailable during d
 });
 
 it("explains why a web image cannot take a note", async () => {
-  const { model } = viewerModel();
+  const { model, binding } = viewerModel();
   const host = document.body.appendChild(document.createElement("div"));
   const shown = domPublication(document.body, () => sheet()?.open === true);
   try {
-    act(() => render(<ConversationImageViewer model={model}><Opener images={[{ src: "https://example.com/chart.png", alt: "Chart" }]} /></ConversationImageViewer>, host));
+    act(() => render(<ConversationImageViewer model={model} binding={binding}><Opener images={[{ src: "https://example.com/chart.png", alt: "Chart" }]} /></ConversationImageViewer>, host));
     act(() => host.querySelector<HTMLButtonElement>("#open-viewer")!.click());
     await shown.promise;
     const dialog = sheet()!;
@@ -282,29 +285,30 @@ it("explains why a web image cannot take a note", async () => {
 });
 
 it("ends the viewer when another Thread is chosen and does not reopen it on return", async () => {
-  const { model } = viewerModel();
+  const { model, binding } = viewerModel();
   const host = document.body.appendChild(document.createElement("div"));
   try {
-    await act(async () => render(<ConversationImageViewer model={model}><Opener images={slides(2).map((_, i) => ({ src: `https://example.com/slide-${i + 1}.png`, alt: `Slide ${i + 1}` }))} /></ConversationImageViewer>, host));
+    const show = (scope: typeof binding) => render(<ConversationImageViewer model={model} binding={scope}><Opener images={slides(2).map((_, i) => ({ src: `https://example.com/slide-${i + 1}.png`, alt: `Slide ${i + 1}` }))} /></ConversationImageViewer>, host);
+    await act(async () => show(binding));
     await act(async () => { host.querySelector<HTMLButtonElement>("#open-viewer")!.click(); });
     expect(sheet()?.open).toBe(true);
-    await act(async () => { model.selectedId.value = "other"; });
+    await act(async () => { show({ ...binding!, threadId: "other" }); });
     await closed();
-    await act(async () => { model.selectedId.value = "lead"; });
+    await act(async () => { show(binding); });
     await act(async () => { await Promise.resolve(); });
     expect(sheet()).toBeNull();
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
 it("opens Outputs image previews in the viewer and keeps the preview image a direct child of the opener", async () => {
-  const { model } = viewerModel();
+  const { model, binding } = viewerModel();
   const host = document.body.appendChild(document.createElement("div"));
   const latest = { version: 1, title: "Launch chart", uri: "/work/chart.png", mime: "image/png", created_at: "2026-12-17T00:00:00Z" };
   const view = { t, lang: "en" as const, cut: { loading: false, header: { artifact_id: "chart", thread_id: "lead", latest, created_at: latest.created_at, updated_at: latest.created_at }, items: [] },
     selection: undefined, version: latest, action: artifactAction(latest, true), platform: undefined, revealStatus: undefined,
     preview: { kind: "image" as const, value: "blob:chart" }, failed: false, openFailed: false, disconnected: false };
   try {
-    await act(async () => render(<ConversationImageViewer model={model}><ArtifactDetailView view={view} onIntent={() => {}} /></ConversationImageViewer>, host));
+    await act(async () => render(<ConversationImageViewer model={model} binding={binding}><ArtifactDetailView view={view} onIntent={() => {}} /></ConversationImageViewer>, host));
     const opener = host.querySelector<HTMLButtonElement>(".artifact-preview > .image-viewer-open")!;
     expect(opener.querySelector(":scope > img")?.getAttribute("src")).toBe("blob:chart");
     opener.focus();
@@ -393,4 +397,71 @@ it.each(["typed text", "notes only"] as const)("sends area notes with %s as text
     expect(host.querySelector(".area-notes")).toBeNull();
     expect(model.pageDrafts.get(target).images).toHaveLength(0);
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
+});
+
+
+it("sends, interrupts and crops from A's mounted host while B is selected", async () => {
+  const { model, data, t: wire } = await fixtureModel({ route: "conversation", threadId: "broken", localAttachments: true,
+    operationEpoch: "i1.0", ownerResponds: call => call.command !== "turn.interrupt" && call.command !== "message.send",
+    configure(db) {
+      db.details.lead = { ...db.details.lead!, turn_id: "a-turn" };
+      db.details.broken = { ...db.details.broken!, turn_id: "b-turn" };
+    },
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  let ordinal = 0;
+  const opened = data.openThread(data.threadContext("lead"), () => ++ordinal);
+  if (!opened.ok) throw new Error("A was not admitted");
+  const a = new ConversationBinding(opened.value, {
+    data, scheduler: model.scheduler, bodies: new RetainedBodies(data.retainedBudget), translate: () => model.t.peek(),
+    historySupported: () => false, sends: () => [], connection: model.connection, retainedShellOutputs: model.retainedShellOutputs,
+    shellSummary: () => "Shell", commit() {},
+  });
+  const b = model.binding.peek()!;
+  const targetA = { thread: a.threadId }, targetB = { thread: b.threadId };
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage() {} } as unknown as CanvasRenderingContext2D);
+  const decode = vi.spyOn(HTMLImageElement.prototype, "decode").mockResolvedValue(undefined);
+  const blob = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(callback => callback(new Blob(["png"], { type: "image/png" })));
+  const ready = signalArrival(() => "turnId" in a.controls.value.interruptTurn && "turnId" in b.controls.value.interruptTurn ? true : undefined);
+  try {
+    model.pageDrafts.text(targetA, "A's own message");
+    model.pageDrafts.text(targetB, "B's own message");
+    await ready.promise;
+    act(() => render(<>{[a, b].map(binding => <section key={binding.threadId} data-host={binding.threadId}>
+      <ConversationHost model={model} binding={binding}>
+        <Opener images={[{ src: "/diagram.png", alt: "Local diagram", path: "diagram.png" }]} />
+        <ConversationComposer model={model} binding={binding} allowImages allowStop />
+      </ConversationHost>
+    </section>)}</>, host));
+    const fromA = host.querySelector('[data-host="lead"]')!;
+    expect(model.selectedId.peek()).toBe(targetB.thread);
+    const interrupt = wire.request("turn.interrupt", () => true);
+    act(() => button(fromA, t("composer.stop"))!.click());
+    const stopped = await interrupt;
+    expect(stopped.args).toEqual({ turn_id: "a-turn" });
+    act(() => wire.ok(stopped.id, {}));
+
+    const send = wire.request("message.send", () => true);
+    act(() => button(fromA, t("composer.send"))!.click());
+    const sent = await send;
+    expect(sent.args).toMatchObject({ thread_id: targetA.thread, text: "A's own message" });
+    const accepted = signalArrival(() => model.pageDrafts.get(targetA).text === "" ? true : undefined);
+    try { act(() => wire.ok(sent.id, { message_id: "accepted-a", thread_id: targetA.thread })); await accepted.promise; }
+    finally { accepted.dispose(); }
+
+    act(() => fromA.querySelector<HTMLButtonElement>("#open-viewer")!.click());
+    act(() => button(sheet()!, t("viewer.noteWhole"))!.click());
+    const input = sheet()!.querySelector<HTMLTextAreaElement>("textarea")!;
+    act(() => { input.value = "Use this image from A"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const cropped = signalArrival(() => model.pageDrafts.get(targetA).images[0]);
+    try {
+      act(() => button(sheet()!, t("viewer.addNote"))!.click());
+      expect(await cropped.promise).toMatchObject({ name: "diagram-x0-100-y0-100.png", note: expect.stringContaining("Use this image from A") });
+    } finally { cropped.dispose(); }
+    expect(model.pageDrafts.get(targetB)).toMatchObject({ text: "B's own message", images: [] });
+    expect(model.selectedId.peek()).toBe(targetB.thread);
+  } finally {
+    ready.dispose(); act(() => render(null, host)); host.remove(); a.dispose(false); model.dispose(); data.stop();
+    canvas.mockRestore(); decode.mockRestore(); blob.mockRestore();
+  }
 });

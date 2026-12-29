@@ -34,8 +34,8 @@ function mountLinks(perform: FileLinkPort["perform"], save: FileLinkPort["save"]
     data: screenData({ sidebarOwner: signal("owner"), connectionGeneration: signal(1), pathBrowse: signal(undefined), owner: signal<OwnerState>({ state: "connected", info: { instance_id: "owner", protocol_version: 95, capabilities: [] } }) }),
   };
   const port = { perform, save };
-  const scope = { threadId: "lead", longReader: signal(undefined) };
-  const show = (plan: boolean) => act(() => render(<ConversationFileFeedback model={model} port={port}>
+  const scope = { threadId: "lead", longReader: signal(undefined), capture: (current: () => boolean) => current };
+  const show = (plan: boolean) => act(() => render(<ConversationFileFeedback model={model} scope={scope} port={port}>
     <button type="button">Other action</button>
     <aside aria-label="Side panel"><button type="button">Panel action</button></aside>
     <ConversationFileLinks model={model} scope={scope} node={{ cwd: "/saved" }}>
