@@ -2,7 +2,7 @@ import { ConversationComposerFocus, MountedConversation } from "./conversation-h
 import { SchedulerContext } from "../system/scheduler-context";
 import type { ComponentChildren } from "preact";
 import { effect, useSignal } from "@preact/signals";
-import { useContext, useEffect, useLayoutEffect, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ShellboyData, WebSocketTransport, type CallReply, type RescueRequest, type RescueState, type Transport } from "../../../data/src";
 import { AppModel } from "../../../ui-core/src";
 import { ownSendRow } from "../../../ui-core/src/own-send-presentation";
@@ -61,6 +61,7 @@ export function RescueHeldRow({ model }: { model: AppModel }) {
 
 export function AppRescueConversation({ main, session, thread, transport }: { main: AppModel; session: string; thread: string; transport?: Transport }) {
   const scheduler = useContext(SchedulerContext);
+  const composer = useRef<HTMLTextAreaElement>(null);
   const [conversation, setConversation] = useState<AppModel>();
   useEffect(() => {
     const data = new ShellboyData({
@@ -81,9 +82,9 @@ export function AppRescueConversation({ main, session, thread, transport }: { ma
   }, [main, session, thread, transport, scheduler]);
   if (!conversation) return null;
   const binding = conversation.binding.value;
-  return <MountedConversation.Provider value={binding}>
+  return <MountedConversation.Provider value={binding}><ConversationComposerFocus.Provider value={() => composer.current}>
     {binding && <OrderedHistory model={conversation} binding={binding} win={binding.longReader.value} t={main.t.value} />}
     <RescueHeldRow model={conversation} />
-    <ConversationComposer model={conversation} binding={binding} />
-  </MountedConversation.Provider>;
+    <ConversationComposer model={conversation} binding={binding} textareaRef={composer} />
+  </ConversationComposerFocus.Provider></MountedConversation.Provider>;
 }

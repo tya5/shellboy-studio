@@ -1,4 +1,4 @@
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, Ref } from "preact";
 
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { composerAction } from "../../../../../ui-core/src";
@@ -7,7 +7,7 @@ import { Button } from "../Button";
 import { TooltipBubble, useTooltip } from "../Tooltip";
 import { type Control, type ControlState, READY, UNAVAILABLE } from "../../connection-status";
 
-export function Composer(props: { id?: string; label: string; placeholder: string; feedback?: string; feedbackDetail?: string; feedbackActions?: ComponentChildren; shortcutHint?: string; sendLabel: string; /** Send as its owner decides it: running, unavailable (the connection named) or a reason (Studio issues 603, 624). */ send: Control; emptyReason?: string; hasContent?: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; disabledInput?: boolean; onSend?: (text: string) => Promise<boolean> }) {
+export function Composer(props: { id?: string; textareaRef?: Ref<HTMLTextAreaElement>; label: string; placeholder: string; feedback?: string; feedbackDetail?: string; feedbackActions?: ComponentChildren; shortcutHint?: string; sendLabel: string; /** Send as its owner decides it: running, unavailable (the connection named) or a reason (Studio issues 603, 624). */ send: Control; emptyReason?: string; hasContent?: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; disabledInput?: boolean; onSend?: (text: string) => Promise<boolean> }) {
   // The draft lives in the page's one store (`PageDrafts`); the Composer keeps no copy. Typing stays open while a send
   // is open; only a draft whose files or path are being sent is read-only (Studio issue 618).
   const text = props.controlledDraft?.text ?? "";
@@ -41,6 +41,7 @@ export function Composer(props: { id?: string; label: string; placeholder: strin
         disabled={props.disabledInput}
         readOnly={props.controlledDraft?.readonly}
         id={props.id ?? `${detailId}-composer`}
+        ref={props.textareaRef}
         data-conversation-composer
         aria-label={props.label}
         placeholder={props.placeholder}
