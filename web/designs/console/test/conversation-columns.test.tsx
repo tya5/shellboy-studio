@@ -177,3 +177,41 @@ it("stacks an overflow column into a row in a tall slot", async () => {
     expect(model.conversationProjection.peek()?.panes.map(pane => pane.tabs)).toEqual([["lead"], ["child"], ["agenda"]]);
   } finally { model.dispose(); }
 });
+
+it("opens Below from the row menu and changes height by key without navigating", async () => {
+  const writes: string[] = [];
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true,
+    onNavigate: (hash, _, mode) => writes.push(`${mode} ${hash}`), configure(db) {
+      db.threads = { lead: summary("lead", { title: "Attendance" }), child: summary("child", { title: "Lunch order" }) };
+      db.details.lead = details("lead"); db.details.child = details("child");
+    } });
+  const root = document.body.appendChild(document.createElement("div"));
+  const prefs = signal<Prefs>({ design: "console", theme: "light", lang: "en", panelCollapsed: false, weights: { cached: 0.1, output: 5 } });
+  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs: () => {}, submitToken: async () => false };
+  const when = async (predicate: () => boolean, action: () => void) => {
+    const outcome = domPublication(root, predicate);
+    try { act(action); await outcome.promise; } finally { outcome.dispose(); }
+  };
+  const find = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector);
+  const composer = (id: string) => find<HTMLTextAreaElement>(`[data-conversation-thread="${id}"] [data-conversation-composer]`);
+  const trigger = () => find('a[href="#/conversation/child"]')?.closest('[data-thread-row]')?.querySelector<HTMLElement>('button[aria-haspopup=menu]');
+  const labels = () => Array.from(root.querySelectorAll('[role=menuitem]')).map(item => item.textContent?.trim());
+  const line = () => find('[role=separator][aria-orientation=horizontal]');
+  const click = (node: HTMLElement) => node.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  try {
+    f.model.setConversationSize({ width: 900, height: 1001 });
+    await when(() => !!composer("lead") && !!trigger(), () => render(<App context={context} />, root));
+    await when(() => labels().includes("Open below"), () => { click(trigger()!); });
+    expect(labels().indexOf("Open below")).toBe(labels().indexOf("Open to the right") + 1);
+    const open = Array.from(root.querySelectorAll<HTMLElement>('[role=menuitem]'))[labels().indexOf("Open below")]!;
+    await when(() => !!composer("child") && document.activeElement === composer("child") && !!line(), () => { click(open); });
+    expect(line()?.getAttribute("aria-label")).toBe("Resize conversation panes vertically");
+    const before = Number(line()?.getAttribute("aria-valuenow"));
+    await when(() => Number(line()?.getAttribute("aria-valuenow")) === before + 32, () => {
+      line()!.focus();
+      line()!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true }));
+    });
+    expect(document.activeElement).toBe(line());
+    expect(writes).toEqual(["push #/conversation/child"]);
+  } finally { act(() => render(null, root)); root.remove(); f.model.dispose(); }
+});
