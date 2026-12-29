@@ -9,6 +9,7 @@ import { oneColumn, reduceArrangement } from "../../../ui-core/src/arrangement";
 import { ArrangementRecord } from "../../../ui-core/src/arrangement-record";
 import { MAX_WATCHED_THREADS } from "../../../data/src/store";
 import type { Handle } from "../../../data/src";
+import { animationClock } from "../../../test-support/animation-clock";
 import { Conversation } from "../screens/Conversation";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 
@@ -179,8 +180,16 @@ it("publishes a step, branch and received Ask with its sender in the noncurrent 
   let saved: string | null = null;
   const record = new ArrangementRecord(() => ({ getItem: () => saved, setItem: (_, value) => { saved = value; }, removeItem: () => { saved = null; } }));
   record.write("/temp/owner-a", split);
+  const callbacks: ResizeObserverCallback[] = [];
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: ResizeObserverCallback) { callbacks.push(callback); }
+    observe() {} unobserve() {} disconnect() {}
+  });
+  const clock = animationClock();
   const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", arrangementRecord: record,
     ownerResponds: () => true, configure(db) {
+      db.threads.broken = { ...db.threads.broken!, state: "running", activity: "running" };
+      db.details.broken = { ...db.details.lead!, thread_id: "broken" };
       db.details["named-peer"] = { ...db.details.lead!, thread_id: "named-peer", title: "The reviewing Thread" };
     },
   });
@@ -197,28 +206,32 @@ it("publishes a step, branch and received Ask with its sender in the noncurrent 
   const mark = () => section("broken")?.querySelector('a.bmark[href="#/branches/broken/new-ask"]');
   const ask = () => section("broken")?.querySelector('[data-message-relation="request"]');
   try {
-    await visible(() => includes("lead", "Improve history search") && includes("broken", "Check the embedding endpoint"), () => render(<Slots />, host));
+    await visible(() => includes("lead", "Improve history search") && includes("broken", "Check the embedding endpoint"), () => render(<Slots />, host, clock.scheduler));
     expect(model.selectedId.peek()).toBe("lead");
-    const unchanged = section("lead")!.textContent;
-    const b = model.bindingFor("broken")!;
+
     const rendered = () => includes("broken", "Please review this independently") && includes("broken", "The reviewing Thread")
-      && !!section("broken")?.querySelector("[data-work-group]");
+      && includes("broken", "Inspect B live");
     await visible(rendered, () => {
       db.history.broken!.push({ node_id: "new-ask", kind: "user", excerpt: "Please review this independently", provenance: {
         sender: { kind: "model", thread_id: "named-peer" }, message: { expect_reply: true },
-      } }, ...db.history.lead!.flatMap((row, index) => Array.isArray(row.executions) && row.executions.length ? [{
-        ...row, node_id: `new-tool-${index}`,
-        executions: row.executions.map(step => ({ ...step, execution_id: "b-tool", command_excerpt: "inspect B" })),
-      }] : []));
+      } });
+      db.work.broken = [{ kind: "shell", id: "work-b", execution_id: "b-tool", thread_id: "broken", run_id: "run-b",
+        state: "running", description: "Inspect B live", started_at: "2026-11-07T10:19:00Z" }];
       db.historyRevisions.broken = 2;
       t.push({ t: "changed", thread_ids: ["broken"], list: false, config_changed: false });
     });
-    const captured = b.longReader.peek()!.acceptedView.peek();
     const marks = t.request("thread.branches", call => (call.args as { thread_id?: string; range?: unknown }).thread_id === "broken" && !!(call.args as { range?: unknown }).range);
     const receipt = t.request("message.get", call => (call.args as { message_id?: string }).message_id === "new-ask");
     act(() => {
-      b.longReader.peek()!.setVisibleBranchRange(captured, { revision: 2, first: 1, last: 1, owners: [{ ordinal: 1, rowKey: section("broken")!.querySelector('[data-node="new-ask"]')?.closest("[data-viewport-key]")?.getAttribute("data-viewport-key") ?? "item:new-ask" }] });
-      b.longReader.peek()!.setVisibleRequestNodes(captured, ["new-ask"]);
+      const box = section("broken")!.querySelector<HTMLElement>(".scroll")!;
+      Object.defineProperty(box, "clientHeight", { configurable: true, value: 240 });
+      Object.defineProperty(box, "scrollHeight", { configurable: true, value: 240 });
+      const rows = [...box.querySelectorAll<HTMLElement>("[data-viewport-key]")];
+      rows.forEach((row, index) => vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, index * 36, 600, 36)));
+      for (const callback of callbacks) callback(rows.map(target => ({ target, contentRect: target.getBoundingClientRect(),
+        borderBoxSize: [], contentBoxSize: [], devicePixelContentBoxSize: [] })), {} as ResizeObserver);
+      box.dispatchEvent(new Event("scroll"));
+      clock.deliver();
     });
     const [branchRead, receiptRead] = await Promise.all([marks, receipt]);
     const received = model.t.peek()("convo.relation.ignored");
@@ -226,17 +239,23 @@ it("publishes a step, branch and received Ask with its sender in the noncurrent 
       t.okRaw(branchRead.id, { thread_id: "broken", revision: 2, status: "current", marks: [{ ordinal: 1, node_id: "new-ask", role: "fork", alternatives_count: 2 }] });
       t.ok(receiptRead.id, { message_id: "new-ask", thread_id: "broken", delivery_status: "applied", expect_reply: true, reply: { state: "ignored" } });
     });
-    expect(section("lead")!.textContent).toBe(unchanged);
-    const group = section("broken")!.querySelector<HTMLDetailsElement>("[data-work-group]")!;
-    await visible(() => includes("broken", "inspect B"), () => {
-      group.open = true; group.dispatchEvent(new Event("toggle"));
-    });
-    const bFacts = section("broken")!.textContent;
+    const step = () => section("broken")!.querySelector("[data-run-elapsed]");
+    const unchanged = () => {
+      expect(includes("lead", "Improve history search")).toBe(true);
+      expect(includes("lead", "Inspect B live")).toBe(false);
+      expect(includes("lead", "The reviewing Thread")).toBe(false);
+      expect(section("lead")!.querySelector("a.bmark, [data-message-relation=request]")).toBeNull();
+    };
+    unchanged();
+    expect(step()).toBeTruthy();
     act(() => model.applyRoute({ view: "conversation", threadId: "broken" }));
-    expect(section("broken")!.textContent).toBe(bFacts);
+    expect(includes("broken", "Inspect B live")).toBe(true);
+    expect(step()).toBeTruthy();
+    expect(includes("broken", "The reviewing Thread")).toBe(true);
     expect(mark()).toBeTruthy();
     expect(ask()?.textContent).toContain(received);
-  } finally { act(() => render(null, host)); host.remove(); model.dispose(); }
+    unchanged();
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); vi.unstubAllGlobals(); vi.restoreAllMocks(); }
 });
 
 it("returns to the old place after hiding but opens at the end after closing and placing a tab again", async () => {
@@ -275,5 +294,81 @@ it("returns to the old place after hiding but opens at the end after closing and
     const result = db.answer(fresh);
     if (!result.ok) throw new Error("Expected the end of History to be available");
     await visible("Reading place 259", () => t.ok(fresh.id, result.result));
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); }
+});
+
+it.each(["one visible", "two visible", "same-store restart"])("qualifies sender reads with %s", async mode => {
+  const sender = (id: string) => ({ node_id: `node-${id}`, kind: "user", excerpt: `Message from ${id}`,
+    provenance: { sender: { kind: "model", thread_id: id } } });
+  const ids = Array.from({ length: 16 }, (_, index) => `sender-a-${index}`);
+  const names = mode === "same-store restart" ? ["sender-a-1"] : mode === "two visible" ? [] : ids;
+  const shown = (id: string) => `Named ${id}`;
+  let saved: string | null = null;
+  const record = new ArrangementRecord(() => ({ getItem: () => saved, setItem: (_, value) => { saved = value; }, removeItem: () => { saved = null; } }));
+  if (mode === "two visible") record.write("/temp/owner-a", reduceArrangement(oneColumn(["lead"], "lead"), "lead", { kind: "right", id: "broken" })!);
+  const readId = (call: { args?: unknown }) => (call.args as { thread_id?: string }).thread_id;
+  let holdRestart = false;
+  const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", arrangementRecord: record,
+    ownerResponds: call => call.command !== "history.window" || !(mode === "two visible" && readId(call) === "broken" || holdRestart && readId(call) === "lead"),
+    configure(db) {
+      db.history.lead = ids.map(sender);
+      db.history.broken = [sender("sender-b")];
+      for (const id of [...names, "sender-b"]) db.details[id] = { ...db.details.lead!, thread_id: id, title: shown(id) };
+    },
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  const Slots = () => <>{model.visibleThreadIds.value.map(id => <section key={id} data-test-host={id}>
+    <Conversation model={model} surface={model.conversationSurface(id)} panelView={{ kind: "absent" }} />
+  </section>)}</>;
+  const has = (thread: string, text: string) => host.querySelector(`[data-test-host="${thread}"]`)?.textContent?.includes(text) === true;
+  const visible = async (published: () => boolean, action: () => void) => {
+    const outcome = domPublication(host, published);
+    try { act(action); await outcome.promise; } finally { outcome.dispose(); }
+  };
+  const reads = (id: string) => t.calls("thread.get").filter(call => readId(call) === id);
+  try {
+    if (mode === "same-store restart") {
+      await visible(() => has("lead", shown("sender-a-1")), () => render(<Slots />, host));
+      expect(reads("sender-a-0")).toHaveLength(1);
+      holdRestart = true;
+      const history = t.request("history.window", call => readId(call) === "lead");
+      const retry = t.request("thread.get", call => readId(call) === "sender-a-0");
+      const named = domPublication(host, () => has("lead", shown("sender-a-0")));
+      await act(async () => {
+        db.details["sender-a-0"] = { ...db.details.lead!, thread_id: "sender-a-0", title: shown("sender-a-0") };
+        t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5,
+          instance_id: "i2", operation_epoch: "epoch-2", capabilities: ["history.window"] } } });
+        expect(has("lead", shown("sender-a-1"))).toBe(true);
+      });
+      const cut = await history;
+      db.historyRevisions.lead = 2;
+      const answer = db.answer(cut);
+      if (!answer.ok) throw new Error("Expected a fresh History cut");
+      act(() => t.ok(cut.id, answer.result));
+      const retryCall = await retry;
+      act(() => t.ok(retryCall.id, db.details["sender-a-0"]));
+      await named.promise; named.dispose();
+      expect(reads("sender-a-1")).toHaveLength(1);
+    } else if (mode === "two visible") {
+      const limit = t.request("thread.get", call => readId(call) === ids[15]);
+      const waiting = t.calls("history.window").find(call => readId(call) === "broken")
+        ?? t.request("history.window", call => readId(call) === "broken");
+      act(() => render(<Slots />, host));
+      const last = await limit;
+      act(() => t.ownerError(last.id, "not_found", "No such sender"));
+      const cut = await waiting;
+      const answer = db.answer(cut);
+      if (!answer.ok) throw new Error("Expected the second pane's initial History");
+      await visible(() => has("broken", shown("sender-b")), () => t.ok(cut.id, answer.result));
+      await act(async () => model.applyRoute({ view: "conversation", threadId: "broken" }));
+      expect(has("broken", shown("sender-b"))).toBe(true);
+      for (const id of [...ids, "sender-b"]) expect(reads(id)).toHaveLength(1);
+    } else {
+      const allNamed = () => ids.every(id => has("lead", shown(id)));
+      await visible(allNamed, () => render(<Slots />, host));
+      await visible(() => has("broken", shown("sender-b")), () => model.conversationTabAct({ kind: "place", id: "broken" }));
+      await visible(allNamed, () => model.conversationTabAct({ kind: "select", id: "lead" }));
+      for (const id of ids) expect(reads(id)).toHaveLength(1);
+    }
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); }
 });

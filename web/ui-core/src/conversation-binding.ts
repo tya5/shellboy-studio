@@ -75,6 +75,7 @@ export class ConversationBinding {
     reader?.version.value;
     return reader ? materializeHistoryPresentation(reader.rangeItems(), this.shellActivity.shells.value, reader.acceptedView.peek().revision ?? 0).rows : [];
   });
+  readonly senderPage = signal<object>({});
   readonly senderIds = computed(() => {
     const reader = this.longReader.value;
     reader?.version.value;
