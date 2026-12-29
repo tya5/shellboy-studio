@@ -35,7 +35,7 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "designs/console/screens/AppFrame.tsx": [2, "props that receive first-load flags only (`!loaded && loading`)"],
   "designs/console/screens/Apps.tsx": [1, "first load (`!loaded`)"],
   "designs/console/screens/Branches.tsx": [4, "first load and settled Retry admission; a comparison stale after loss is rescheduled (#651)"],
-  "designs/console/screens/Conversation.tsx": [17, "body/output and first loads; attachment Retry is blocked while the same failure remains visible"],
+  "designs/console/screens/Conversation.tsx": [18, "body/output and first loads; attachment Retry is blocked while the same failure remains visible; the Inbox list read only explains a held answer action, never hides its detail (#703)"],
   "designs/console/screens/LargeThreads.tsx": [2, "own `stale`: the list changed since a manual cut, said by holding the measure actions; destructured `loading` is the explicit manual page read (hints only set `stale`)"],
   "designs/console/screens/OwnerSwitch.tsx": [2, "first load (`!loaded`)"],
   "designs/console/screens/OwnerThreadList.tsx": [4, "a child page's first load; `labels.loading` is the continuation label text and its running words (the footer follows the last accepted cut, #532)"],

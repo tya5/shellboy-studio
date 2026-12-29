@@ -844,9 +844,9 @@ describe("an answer is the draft of its question (Studio issue 602)", () => {
       f.inbox.handoff("far", { context: f.data.threadContext("b"), row: pendingReply("far", "b", { kind: "name", name: "human" }, "Question far") });
       const read = reads(f).at(-1)!;
       await f.fact("far", "cancelled");
-      expect(f.inbox.exact.value).toEqual({ id: "far", status: "unavailable" });
+      expect(f.inbox.exact.value).toEqual({ id: "far", status: "unavailable", disposition: "cancelled" });
       f.t.ok(read.id, ask("far", "pending")); await flush();
-      expect(f.inbox.exact.value).toEqual({ id: "far", status: "unavailable" });
+      expect(f.inbox.exact.value).toEqual({ id: "far", status: "unavailable", disposition: "cancelled" });
       expect([f.inbox.drafts.value.has("far"), f.inbox.actions.value.has("far")]).toEqual([false, false]);
     } finally { f.stop(); f.close(); }
   });
