@@ -246,7 +246,7 @@ it('keeps an emptied For you card unchanged while the human list re-reads (#530)
  } finally { f.model.dispose(); f.data.stop(); }
 });
 
-it.each(['replied', 'cancelled', 'deleted'] as const)('keeps the scoped answer open when Core closes it (%s)', async disposition => {
+it.each(['replied', 'cancelled', 'deleted'] as const)('keeps the scoped answer open on a terminal owner event (%s)', async disposition => {
  const question = pendingReply('child-question', 'child', { kind: 'name', name: 'human' }, 'Choose the lunch count');
  const f = await setupExposedPanel({ realPending: true, ownerResponds: call => call.command !== 'message.reply', configure(db) {
   db.threads.lead = summary('lead', { has_children: true });
@@ -274,35 +274,69 @@ it.each(['replied', 'cancelled', 'deleted'] as const)('keeps the scoped answer o
   expect(detail()?.textContent).toContain('Lunch orders');
   await publish(() => !detail() && document.activeElement === row(), () => back()!.click());
   await open();
-  const sent = f.t.request('message.reply', ({ args }) => (args as { message_id?: string }).message_id === question.message_id);
-  await act(() => answer()!.click());
-  const call = await sent;
-  await observePublication(f.host, () => answer()?.getAttribute('aria-disabled') === 'true');
-  await publish(() => detail()?.textContent?.includes(t('inbox.answerNotAccepted')) === true, () => f.t.ownerError(call.id, 'busy'));
-  expect(textarea()?.value).toBe('Seven');
-  const declined = () => detail()?.textContent?.includes(t('inbox.answerNotAccepted')) === true;
-  expect(declined()).toBe(true);
-  // The next send's read cannot settle this question from a partial list; it must read the exact receipt.
-  const retried = f.t.request('message.reply', ({ args }) => (args as { message_id?: string }).message_id === question.message_id);
-  await act(() => answer()!.click());
-  const next = await retried;
-  f.db.replies = Array.from({ length: 25 }, (_, n) => pendingReply(`other-${n}`, 'far', { kind: 'name', name: 'human' }, `Other question ${n}`));
-  if (disposition !== 'deleted') {
-   f.db.messages[question.message_id] = { message_id: question.message_id, thread_id: 'child', delivery_status: 'applied', named_recipient: 'human', expect_reply: true, reply: { state: disposition, ...(disposition === 'replied' && { node_id: 'answer-node' }) } };
-  }
-  const receipt = f.t.request('message.get', ({ args }) => (args as { message_id?: string }).message_id === question.message_id);
-  await act(() => f.t.ownerError(next.id, 'busy'));
-  const read = await receipt;
-  const status = t(disposition === 'replied' ? 'convo.relation.replied' : disposition === 'cancelled' ? 'convo.relation.cancelled' : 'refusal.questionClosed');
-  await publish(() => detail()?.textContent?.includes(status) === true, () => {
-   if (disposition === 'deleted') f.t.ownerError(read.id, 'target_unavailable');
-   else replyFromFixture(f, read);
+  const status = t(disposition === 'replied' ? 'convo.relation.replied' : disposition === 'cancelled' ? 'convo.relation.cancelled' : 'common.notReadable');
+  await publish(() => detail()?.textContent?.includes(status) === true && !textarea(), () => {
+   if (disposition === 'deleted') {
+    delete f.db.threads.child;
+    delete f.db.details.child;
+    f.db.threads.lead = summary('lead', { has_children: false });
+    // Keep the exact question pending: only the accepted children cut may block it.
+    f.t.push({ t: 'changed', list: true, config_changed: false, thread_ids: ['lead', 'child'] });
+   } else {
+    const page = f.t.calls('message.list').findLast(call => (call.args as { include_change_cursor?: boolean }).include_change_cursor)!;
+    const unit = 'question-terminal';
+    f.db.replies = f.db.replies.filter(reply => reply.message_id !== question.message_id);
+    f.t.push({ t: 'named_requests', offer: { reset: false, unit_cursor: unit, changes: { gap: false, facts: [{ recipient: 'human', message_id: question.message_id, disposition }] } } });
+    f.t.push({ t: 'named_requests', offer: { request: { page_cursor: `fence-${page.id}`, unit_cursor: unit }, fence: { position: 'before', coverage: 'apply_unit' }, reset: false } });
+   }
   });
+  expect(f.t.calls('message.reply')).toHaveLength(0);
   expect(textarea()).toBeNull();
   expect(detail()?.textContent).toContain(question.excerpt);
   const heading = () => namedRegion(f.host, t('panel.forYou'))?.querySelector('h2,h3');
   await publish(() => !detail() && document.activeElement === heading(), () => back()!.click());
   expect(row()).toBeNull();
+ } finally { f.model.dispose(); f.data.stop(); }
+});
+
+it.each(['busy', 'delivery_unconfirmed'] as const)('shows the Inbox send outcome in the panel (%s)', async code => {
+ const question = pendingReply('answer-outcome', 'lead', { kind: 'name', name: 'human' }, 'Confirm the order');
+ const f = await setupExposedPanel({ realPending: true, ownerResponds: call => call.command !== 'message.reply', configure(db) { db.replies = [question]; } });
+ const t = f.model.t.value;
+ const detail = () => f.host.querySelector('[data-panel-detail]');
+ const field = () => detail()?.querySelector('textarea');
+ const answer = () => [...detail()?.querySelectorAll('button') ?? []].find(button => buttonAccessibleName(button) === t('inbox.answerResume'));
+ const ready = () => !!answer() && answer()?.getAttribute('aria-disabled') !== 'true';
+ try {
+  await act(() => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
+  const row = () => f.host.querySelector<HTMLButtonElement>('[data-panel-row-id="answer-outcome"] [data-panel-row-trigger]');
+  await observePublication(f.host, () => !!row());
+  await act(() => row()!.click());
+  await observePublication(f.host, () => !!field());
+  await act(() => {
+   field()!.value = 'Seven';
+   field()!.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await observePublication(f.host, ready);
+  const sent = f.t.request('message.reply', ({ args }) => (args as { message_id?: string }).message_id === question.message_id);
+  await act(() => answer()!.click());
+  const call = await sent;
+  await observePublication(f.host, () => answer()?.getAttribute('aria-disabled') === 'true');
+  const reread = code === 'delivery_unconfirmed' ? f.t.request('message.list', ({ args }) => (args as { reply_state?: string }).reply_state === 'awaiting') : undefined;
+  await act(() => {
+   if (reread) f.t.announce(call.id, 'owner-a:reply');
+   f.t.ownerError(call.id, code, undefined, reread ? { request_may_have_been_applied: true } : undefined);
+  });
+  if (reread) {
+   const read = await reread;
+   expect(f.model.pending.actions?.value.get(question.message_id)).toMatchObject({ waiting: true, failure: { error: { kind: 'unconfirmed' } } });
+   await observePublication(f.host, () => answer()?.getAttribute('aria-disabled') === 'true');
+   expect(field()?.value).toBe('Seven');
+   await act(() => replyFromFixture(f, read));
+  }
+  await observePublication(f.host, () => ready() && detail()?.textContent?.includes(t('inbox.answerNotAccepted')) === true);
+  expect(field()?.value).toBe('Seven');
+  expect(f.t.calls('message.reply')).toHaveLength(1);
  } finally { f.model.dispose(); f.data.stop(); }
 });
 

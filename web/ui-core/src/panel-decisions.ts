@@ -6,10 +6,11 @@ import { countFromCut, readFailed, subjectState, type CountEvidence, type Reason
 import type { PendingItem } from "./pending";
 
 export function panelDecisions(context: ThreadContext, owner: ThreadContext["owner"], children: readonly ThreadSummary[], human: readonly PendingItem[]) {
-  const direct = new Map(children.filter(row => row.parent_thread_id === context.threadId).map(row => [row.thread_id, row]));
-  if (context.owner !== owner) return { direct: new Map<string, ThreadSummary>(), questions: [] as PendingItem[], represented: new Set<string>() };
-  const questions = human.filter(item => item.threadId === context.threadId || direct.has(item.threadId));
-  return { direct, questions, represented: new Set(questions.map(item => item.id)) };
+  const direct = new Map(context.owner === owner
+    ? children.filter(row => row.parent_thread_id === context.threadId).map(row => [row.thread_id, row] as const) : []);
+  const admitsQuestion = (item: PendingItem) => context.owner === owner && (item.threadId === context.threadId || direct.has(item.threadId));
+  const questions = human.filter(admitsQuestion);
+  return { direct, admitsQuestion, questions, represented: new Set(questions.map(item => item.id)) };
 }
 
 export interface ThreadChildInputs {
@@ -128,6 +129,7 @@ export interface DecisionCard<Row> {
 export interface ThreadDecisions {
   /** Direct children by ID, for naming a child's question. */
   readonly direct: ReadonlyMap<string, ThreadSummary>;
+  readonly admitsQuestion: (item: PendingItem) => boolean;
   readonly cards: {
     readonly forYou: DecisionCard<PendingItem>;
     readonly owed_by: DecisionCard<PendingReply> & { readonly page?: ReplyPage };
@@ -160,7 +162,7 @@ export function threadDecisions({ context, owner, connected, children, archivedC
       ...(coverageReason ? { coverageReason } : {}), ...(page ? { page } : {}) };
   };
   const cards = { forYou, owed_by: directional(owed), asked_by: directional(sent) };
-  return { direct: facts.direct, cards, count: decisionsCount(cards.forYou.count, cards.owed_by.count) };
+  return { direct: facts.direct, admitsQuestion: facts.admitsQuestion, cards, count: decisionsCount(cards.forYou.count, cards.owed_by.count) };
 }
 
 /** `subjectState`'s rule for one cut: a read that failed while connected stays failed over a loss (#603). */

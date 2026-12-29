@@ -38,4 +38,4 @@ false when the caller refuses the edit (no room for another draft): the editor
 stays as it was before the key press, and `draft.refused` shows on this card
 until an edit is accepted.
 
-The Decisions detail reads the Inbox-owned draft and action for the exact question ID; it does not start a second draft or send path.
+The Decisions detail reads the Inbox-owned draft and action for the exact question ID; it does not start a second draft or send path. The Decisions projection must still confirm the sender is in scope before the card offers Answer; an unconfirmed scope keeps the detail read-only.

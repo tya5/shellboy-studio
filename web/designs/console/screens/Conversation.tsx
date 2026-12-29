@@ -1132,7 +1132,7 @@ export function PendingDetail({ t, back, row, body, action, operation, heldAtAcc
     </div>;
 }
 
-function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { visible: boolean; model: AppModel; tabLabel: string; onBack: () => void; artifactPlatform: ReturnType<typeof useArtifactReveal> }) {
+function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible, admitsQuestion }: { visible: boolean; admitsQuestion?: (item: PendingItem) => boolean; model: AppModel; tabLabel: string; onBack: () => void; artifactPlatform: ReturnType<typeof useArtifactReveal> }) {
   const t = model.t.value;
   const detail = model.panelDetail.value;
   const connectionStatus = useContext(ConnectionStatus);
@@ -1152,7 +1152,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
     .filter((id): id is string => typeof id === "string") : [], false);
   const back = <SidePanelBack t={t} tabLabel={tabLabel} onBack={onBack} />;
   if (!detail) return null;
-  if (detail.kind === "human-question") return <PanelHumanQuestion model={model} question={detail.question} back={back} />;
+  if (detail.kind === "human-question") return <PanelHumanQuestion model={model} question={detail.question} inScope={admitsQuestion?.(detail.question) === true} back={back} />;
   if (detail.kind === "context-command") {
     const state = model.contextCommands.state.value;
     const disconnected = model.connection.value !== "connected";
@@ -1260,7 +1260,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   </div>;
 }
 
-function PanelHumanQuestion({ model, question, back }: { model: AppModel; question: PendingItem; back: ComponentChildren }) {
+function PanelHumanQuestion({ model, question, inScope, back }: { model: AppModel; question: PendingItem; inScope: boolean; back: ComponentChildren }) {
   const { id, threadId } = question;
   const pending = model.pending;
   const t = model.t.value;
@@ -1268,13 +1268,11 @@ function PanelHumanQuestion({ model, question, back }: { model: AppModel; questi
   const exact = pending.exact?.value;
   const current = exact?.id === id ? exact : undefined;
   const item = current && "item" in current ? current.item : undefined;
-  const asking = useThreadRows(model.data, [threadId]).get(threadId)?.summary;
-  const selected = model.selectedId.value;
-  const outside = threadId !== selected && !!asking && asking.parent_thread_id !== selected;
+  const asking = useThreadRows(model.data, [threadId], false).get(threadId)?.summary;
   const unavailable = current && "status" in current && current.status === "unavailable" ? current : undefined;
-  const closed = outside || !!unavailable;
+  const closed = !inScope || !!unavailable;
   const closure = unavailable?.disposition === "replied" ? "convo.relation.replied"
-    : unavailable?.disposition === "cancelled" ? "convo.relation.cancelled" : "refusal.questionClosed";
+    : unavailable?.disposition === "cancelled" ? "convo.relation.cancelled" : unavailable ? "refusal.questionClosed" : "common.notReadable";
   const connected = model.connection.value === "connected";
   const action = pending.actions?.value.get(id);
   const running = !!action?.sending || !!action?.waiting && (!!pending.loading?.value || !!current?.reading);
@@ -1349,7 +1347,7 @@ function RightPanel({ model, context, layout, layoutContext, panelCollapsed = fa
     renderList={(id, visible) => Object.hasOwn(conversationInspectorLayout, id) ?
       <PublishedInspectorParts context={context} sections={conversationInspectorLayout[id as keyof typeof conversationInspectorLayout]}
         runtime={{ model, shown: panelExposed, visible: shown && visible, disclosure, destination, onChangeOwner, jumpQueued, artifactPlatform, actions: context, publication, panelHandle, forYouHeading }} /> : null}
-    renderDetail={(tab, detail, close) => <PanelDetail key={`${detail.kind}:${detail.id}`} visible={shown} model={model} tabLabel={tab.label} onBack={close} artifactPlatform={artifactPlatform} />} />;
+    renderDetail={(tab, detail, close) => <PanelDetail key={`${detail.kind}:${detail.id}`} visible={shown} model={model} tabLabel={tab.label} onBack={close} artifactPlatform={artifactPlatform} admitsQuestion={publication?.decisions.admitsQuestion} />} />;
 }
 
 type InspectorRuntimeValue = {
@@ -1479,7 +1477,7 @@ function projectInspectorDecisions(model: AppModel, context: ThreadContext, conn
     owed: pages && admitsInspectorPage(pages.owed_by.value, context) ? pages.owed_by.value : undefined,
     sent: pages && admitsInspectorPage(pages.asked_by.value, context) ? pages.asked_by.value : undefined });
   const { forYou, owed_by, asked_by } = decisions.cards;
-  return { direct: decisions.direct, count: countFact(decisions.count), cards: {
+  return { direct: decisions.direct, admitsQuestion: decisions.admitsQuestion, count: countFact(decisions.count), cards: {
     forYou: { rows: forYou.rows, state: forYou.state, count: countFact(forYou.count) },
     owed_by: { page: owed_by.page, rows: owed_by.rows, state: owed_by.state, count: countFact(owed_by.count) },
     asked_by: { page: asked_by.page, rows: asked_by.rows, state: asked_by.state, count: countFact(asked_by.count) },
