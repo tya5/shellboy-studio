@@ -88,7 +88,8 @@ function AppSurface({ context }: { context: DesignContext }) {
   const appRef = useRef<HTMLDivElement>(null);
   const [phonePanel, setPhonePanel] = useState<string>();
   const activityThread = model.coreActivityThread.value;
-  const openThread = (model.conversationTabs.value ? model.admittedConversation.value : model.handle.value)?.threadId;
+  const surface = model.surface.value;
+  const openThread = surface.kind === "admitted" ? surface.binding.threadId : undefined;
   const actions = model.threadActions.value;
   const deleteThread = actions.deletion.value;
   const tagOpener = actions.tagOpener;

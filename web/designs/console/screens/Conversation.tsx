@@ -64,6 +64,7 @@ import { CANONICAL_CASES, projectHistoryExcerpts, type CanonicalCase, withPresen
 import type { HistoryItem, AttemptOutputLimit } from "../../../data/src/protocol";
 import { Markdown } from "../system/components/Message";
 import { ConversationAppLinks } from "./ConversationAppLink";
+import type { ConversationBinding } from "../../../ui-core/src/conversation-binding";
 import { ownSendKey, type RightPanelTab } from "../../../ui-core/src/model";
 import type { RecoveryRunTarget } from "../../../ui-core/src/status";
 import type { WindowAcceptedSnapshot } from "../../../ui-core/src/window";
@@ -1153,7 +1154,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible, admit
     .filter((id): id is string => typeof id === "string") : [], false);
   const back = <SidePanelBack t={t} tabLabel={tabLabel} onBack={onBack} />;
   if (!detail) return null;
-  if (detail.kind === "human-question") return <PanelHumanQuestion model={model} question={detail.question} inScope={admitsQuestion?.(detail.question) === true} back={back} />;
+  if (detail.kind === "human-question") return <PanelHumanQuestion model={model} binding={detail.binding} question={detail.question} inScope={admitsQuestion?.(detail.question) === true} back={back} />;
   if (detail.kind === "context-command") {
     const state = model.contextCommands.state.value;
     const disconnected = model.connection.value !== "connected";
@@ -1261,8 +1262,12 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible, admit
   </div>;
 }
 
-function PanelHumanQuestion({ model, question, inScope, back }: { model: AppModel; question: PendingItem; inScope: boolean; back: ComponentChildren }) {
+function PanelHumanQuestion({ model, binding, question, inScope, back }: { model: AppModel; binding: ConversationBinding; question: PendingItem; inScope: boolean; back: ComponentChildren }) {
   const { id, threadId } = question;
+  const stillOpen = binding.capture(() => {
+    const detail = model.panelDetail.peek();
+    return detail?.kind === "human-question" && detail.id === id && detail.binding === binding;
+  });
   const pending = model.pending;
   const t = model.t.value;
   const failureId = useId();
@@ -1292,11 +1297,11 @@ function PanelHumanQuestion({ model, question, inScope, back }: { model: AppMode
       heading={<RequestParties t={t} from={{ kind: "thread", id: threadId, title: asking?.title }} to={{ kind: "name", name: "human" }} />}
       waitingWord={closed ? undefined : t("status.awaiting")} readOnlyNote={closed ? t(closure) : undefined}
       typed={schema ? { schema, t, field } : undefined} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")}
-      draft={pending.editDraft ? { value: pending.drafts?.value.get(id), edit: next => pending.editDraft!(id, next), refused: t("inbox.draftCapacity") } : undefined}
+      draft={pending.editDraft ? { value: pending.drafts?.value.get(id), edit: next => stillOpen() && pending.editDraft!(id, next), refused: t("inbox.draftCapacity") } : undefined}
       state={state} error={error} reasonSlot emptyReason={t("inbox.answerEmpty")} aria-busy={current?.reading}
-      onAnswer={input => { if (!closed && state === READY) void pending.answer(id, input); }} />
+      onAnswer={input => { if (!closed && state === READY && stillOpen()) void pending.answer(id, input); }} />
     {!closed && readError ? <Notice tone="bad" actions={<Button variant="retry" state={!connected ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : undefined}
-      onClick={() => { if (current?.error) pending.retryHandoff?.(); else pending.retry?.(); }}>{t("action.retry")}</Button>}>
+      onClick={() => { if (stillOpen()) { if (current?.error) pending.retryHandoff?.(); else pending.retry?.(); } }}>{t("action.retry")}</Button>}>
       <span id={failureId}>{t("inbox.questionsFailed")}</span>
     </Notice> : null}
   </div>;
@@ -1587,11 +1592,12 @@ function useInspectorForYou(context: ThreadContext) {
   const decisions = runtime.publication?.decisions;
   if (!decisions) return null;
   const card = decisions.cards.forYou;
-  const live = runtime.actions === context;
+  const binding = model.binding.value;
+  const live = runtime.actions === context && binding?.context === context;
   const rows = card.rows.map((question): ListRowSpec => ({
     family: "list", id: question.id, title: question.question, mark: { kind: "thread-status", state: "awaiting" },
     line2: question.threadId === context.threadId ? undefined : { left: { kind: "party", name: decisions.direct.get(question.threadId)?.title ?? question.threadId, relation: "sender" } },
-    target: live ? { kind: "open", open: opener => model.openInPanel({ kind: "human-question", id: question.id, question }, panelFocusReturn(opener), true) } : { kind: "none" },
+    target: live ? { kind: "open", open: opener => model.openInPanel({ kind: "human-question", id: question.id, question, binding }, panelFocusReturn(opener), true) } : { kind: "none" },
   }));
   return { t, subject: "for-you",
     spec: { title: t("panel.forYou"), rows, state: card.state, count: card.count, headingRef: runtime.forYouHeading } } as const;
@@ -1834,8 +1840,11 @@ function EnrolledConversationBinding({ model, route, owners }: { model: AppModel
 function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false, rightPanel, onPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel }: { ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; onExpandDockedPanel?: () => void; model: AppModel; panelCollapsed?: boolean; rightPanel?: WidthBounds; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
-  const handle = model.conversationTabs.value ? model.admittedConversation.value : model.handle.value;
-  const win = model.longReader.value;
+  const surface = model.surface.value;
+  const binding = surface.kind === "admitted" ? surface.binding : undefined;
+  const handle = binding?.handle;
+  const win = binding?.longReader.value;
+  const openError = (surface.kind === "refused" || surface.kind === "admitted") && surface.error;
   const panelView: ConversationPanel = suppliedPanel ?? { kind: handle ? "docked" : "absent" };
   const phonePanel = panelView.kind === "sheet-open";
 
@@ -1894,7 +1903,7 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
   return <RequestShellStop.Provider value={requestShellStop}>
     <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
     <ConversationSurfaceView t={t} language={model.lang.value} root={root} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} panel={panelId} identify={identify} focus={focusTab} />}
-      tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={model.threadOpenError.value} retryOpen={model.conversationTabs.value ? () => model.retryConversationOpen() : undefined} deleted={model.selectedTabDeleted.value} pending={model.firstThreadPending.value || model.conversationOpen.value.kind === "pending"} diagnostic={diagnostic}
+      tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? surface.retry : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
       history={handle && !historyFallback ? {kind:"window", window:{model, handle, win, t, openThreadSettings:openSettings, reveal:revealHistory}} : undefined}
       historyFallback={historyFallback}
