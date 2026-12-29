@@ -23,11 +23,13 @@ const source = "![**Local**](./plot%20one.png) ![Web](https://example.com/image.
 const body = <Markdown text={source} renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" />;
 
 const thread = { thread_id: "lead", title: "Lead", cwd: "/current", connection: "c", model: "m", shells_count: 0 } satisfies ThreadDetails;
+const scope = { threadId: thread.thread_id, longReader: signal(undefined), capture: (current: () => boolean) => current,
+  handle: { detail: signal({ value: thread }) } };
 function imageInputs(locality: "available" | "remote_owner") {
   const owner = { state: "connected", info: { instance_id: "i1", operation_epoch: "i1.epoch", protocol_version: 97, capabilities: [] } } satisfies OwnerState;
   const selected = signal<OwnerState>(owner), generation = signal(1);
   const model = {
-    t: signal(translator("en")), selectedId: signal(thread.thread_id), details: signal<ThreadDetails | undefined>(thread),
+    t: signal(translator("en")),
     connection: signal("connected" as const),
     data: screenData({ sidebarOwner: signal("i1"), connectionGeneration: generation, owner: selected, pathBrowse: signal(locality) }),
   } satisfies ComponentProps<typeof ConversationFileLinks>["model"];
@@ -43,8 +45,8 @@ it.each([
   const settlement = completion<FileLinkResult>();
   const perform = vi.fn<FileLinkPort["perform"]>(() => settlement.promise);
   try {
-    await act(async () => render(<ConversationFileFeedback model={model} port={{ perform, save() {} }}>
-      <ConversationFileLinks model={model} scope={{ threadId: thread.thread_id, longReader: signal(undefined) }} node={node}>
+    await act(async () => render(<ConversationFileFeedback model={model} scope={scope} port={{ perform, save() {} }}>
+      <ConversationFileLinks model={model} scope={scope} node={node}>
         <Markdown text={source} renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" live={live} />
       </ConversationFileLinks>
     </ConversationFileFeedback>, host));
@@ -107,7 +109,7 @@ it("keeps remote local images inert and HTTPS images native or link-only by pref
   const { model } = imageInputs("remote_owner");
   const host = document.body.appendChild(document.createElement("div"));
   const draw = (external: boolean) => act(() => render(<MessageExternalImages.Provider value={external}>
-    <ConversationFileLinks model={model} scope={{ threadId: thread.thread_id, longReader: signal(undefined) }} node={{ cwd: "/recorded" }}>{body}</ConversationFileLinks>
+    <ConversationFileLinks model={model} scope={scope} node={{ cwd: "/recorded" }}>{body}</ConversationFileLinks>
   </MessageExternalImages.Provider>, host));
   try {
     draw(true);

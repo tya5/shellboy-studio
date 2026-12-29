@@ -26,6 +26,7 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
   const selectedOwner = signal<OwnerState>(view);
   const model = { data: screenData({ owner: selectedOwner }), t: signal(translator("en")), selectedId: signal("lead"),
     navigate: (next: Route) => { route.value = next; } };
+  const binding = { capture: (current: () => boolean) => current };
   const commands: Parameters<typeof ConversationAppLinkBinding>[0]["commands"] = {
     resolve(folder, _cancel, accept) {
       expect(activated).toBe(true);
@@ -42,7 +43,7 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
   const destination = "[Open checks](shellboy-app:repo-board?view=checks)";
   const facts = { text: mode === "escaped-bang" ? `![**Cover**](shellboy-app:repo-board?view=checks) and \\!${destination}` : destination };
   try {
-    act(() => render(<ConversationAppLinkBinding model={model} commands={commands}>
+    act(() => render(<ConversationAppLinkBinding model={model} binding={binding} commands={commands}>
       <Markdown {...facts} copyLabel="Copy" copiedLabel="Copied" renderer={createRenderer} />
     <button>Other action</button></ConversationAppLinkBinding>, host));
     const opener = [...host.querySelectorAll("button")].find(button => button.textContent?.includes("Open checks"))!;

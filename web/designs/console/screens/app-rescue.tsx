@@ -55,7 +55,7 @@ export function RescueHeldRow({ model }: { model: AppModel }) {
   const record = model.attachmentFooterSend(model.selectedId.value);
   const send = ownSendRow(record, model.selectedId.value);
   return send.kind === "unconfirmed" && record?.state === "unconfirmed"
-    ? <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")} text={send.text} rowActions={unconfirmedSendActions(model, record, focusComposer)} />
+    ? <ConversationRow kind="held" character={rowCharacter("failed")} word={t("composer.pending.unconfirmed")} text={send.text} rowActions={unconfirmedSendActions(model, model.binding.value, record, focusComposer)} />
     : <ConversationRow kind="held" character={rowCharacter(undefined)} word={t("rescue.pendingNone")} muted />;
 }
 

@@ -58,7 +58,7 @@ import { ConnectionSetup } from "./setup";
 import { type PendingAdapter } from "./pending";
 import { HumanInbox } from "../../data/src";
 import { formatRoute, type Route, type ViewName } from "./route";
-import { threadControls, type RecoveryProjection, type RecoveryRunTarget, type ThreadControls } from "./status"
+import { type RecoveryProjection, type RecoveryRunTarget, type ThreadControls } from "./status"
 import { projectThread, rowsOf, type ThreadPresentation } from "./threads"
 import { contextFacts, needsConnectionSetup, recoveryFacts, isRefusal, type ContextFacts, type RecoveryFacts } from "./usage";
 
@@ -226,7 +226,7 @@ export class AppModel {
   readonly pendingSettingFocus = signal<string | undefined>(undefined);
   private readonly picker: ModelPicker;
   readonly modelPicker: ModelPicker["view"];
-  openModelPicker(): void { this.picker.open(); }
+  openModelPicker(binding?: ConversationBinding): void { this.picker.open(binding); }
   closeModelPicker(): void { this.picker.close(); }
   readonly browseModels = (names: () => readonly string[]) => this.picker.browse(names);
   selectPickerModel(choice: { connection: string; model: string }): Promise<void> { return this.picker.write({ kind: "catalog", choice }); }
@@ -614,16 +614,7 @@ export class AppModel {
       const details = this.details.value;
       return contextFacts(details, details && this.config.connectionKind(details.connection));
     });
-    // The open Thread's own facts: its row-cache activity (read by ID, in the list or not), its execution
-    // image, and thread.get. The merged attention mark is not consulted: an open question must not hide recovery.
-    this.controls = computed(() => {
-      const threadId = this.selectedId.value;
-      if (threadId === undefined) return undefined;
-      // thread.get is evidence only where this tab reads it: the open Thread's handle. Without one, the summary alone.
-      const handle = this.binding.value?.handle;
-      const detail = handle && handle.context.threadId === threadId ? handle.detail.value.value ?? "reading" : undefined;
-      return threadControls({ threadId, summary: this.selectedRow.value?.summary, execution: this.selectedExecution.value, detail, ownerId: this.connectedOwnerId.value });
-    });
+    this.controls = computed(() => this.binding.value?.controls.value);
     this.recovery = computed(() => this.controls.value?.recovery);
     this.selectedStep = computed(() => {
       const id = this.selectedStepId.value;
@@ -1430,8 +1421,8 @@ export class AppModel {
   }
 
   /** Plain path messages can replay their frozen request; managed attachment submit stays receipt-only. */
-  canReplayPathSend(record = this.openSendShown()): boolean {
-    const target = this.composerTarget();
+  canReplayPathSend(record: OwnSend | undefined, binding: ConversationBinding | undefined): boolean {
+    const target = binding && { thread: binding.threadId };
     const path = this.pageDrafts.get(target).pathAttachment;
     // Only the instance that minted its ID can take it again; after that instance has ended Core refuses the ID (#613).
     const owner = this.source.owner.value;
@@ -1440,16 +1431,14 @@ export class AppModel {
       && !!path && path.key === record.draftKey && path.message.kind === "uncertain" && path.message.payload.command === "message.send";
   }
 
-  replayPathSend(record = this.openSend()): Promise<boolean> {
-    if (!record || !this.canReplayPathSend(record)) return Promise.resolve(false);
-    const binding = this.binding.peek();
+  replayPathSend(record: OwnSend | undefined, binding: ConversationBinding | undefined): Promise<boolean> {
+    if (!record || !this.canReplayPathSend(record, binding)) return Promise.resolve(false);
     return binding?.threadId === record.thread ? this.deliver(binding, record.text, record, { thread: record.thread }) : Promise.resolve(false);
   }
 
   /** A plain send again: unconfirmed with its own ID, refused with a new one, both with its exact arguments (#618). */
-  async resend(record = this.openSend()): Promise<boolean> {
-    if (!record || !this.canResend(record)) return false;
-    const binding = this.binding.peek();
+  async resend(record = this.openSend(), binding = this.binding.peek()): Promise<boolean> {
+    if (!record || !this.canResend(record, binding)) return false;
     return binding?.threadId === record.thread ? this.deliver(binding, record.text, record) : false;
   }
 
@@ -1467,13 +1456,13 @@ export class AppModel {
     return true;
   }
 
-  canEditSend(record: OwnSend): boolean {
-    if (record.state !== "refused" || record.kind !== "plain" || !this.ownSends.value.includes(record) || !this.threadShown(record.thread)) return false;
+  canEditSend(record: OwnSend, binding = this.binding.value): boolean {
+    if (record.state !== "refused" || record.kind !== "plain" || !this.ownSends.value.includes(record) || binding?.threadId !== record.thread || !binding.mounted.value) return false;
     const draft = this.pageDrafts.get({ thread: record.thread });
     return draft.text.length === 0 && !draftHasContent(draft) && !draft.pathAttachment && !draft.preparingImages;
   }
-  editSend(record: OwnSend): boolean {
-    if (!this.canEditSend(record)) return false;
+  editSend(record: OwnSend, binding = this.binding.value): boolean {
+    if (!binding?.capture(() => true)() || !this.canEditSend(record, binding)) return false;
     batch(() => {
       this.pageDrafts.text({ thread: record.thread }, record.text);
       this.endSend(record);
@@ -1481,20 +1470,15 @@ export class AppModel {
     return true;
   }
 
-  localSendAdmission(text:string) {
-    const handle=this.binding.value?.handle;
-    if(!handle||handle.threadId!==this.selectedId.value)return "unavailable" as const;
-    const admission=this.sendAdmission(handle.threadId,text);
-    if(admission!=="ready")return admission;
-    return this.source.owner.value.state==="connected"?admission:"unavailable" as const;
+  localSendAdmission(text: string, binding = this.binding.value) {
+    return binding?.mounted.value && this.source.owner.value.state === "connected"
+      ? this.sendAdmission(binding.threadId, text) : "unavailable" as const;
   }
-  canResend(record = this.openSendShown()): boolean {
+  canResend(record = this.openSendShown(), binding = this.binding.value): boolean {
     const owner = this.source.owner.value;
-    if (!record || !this.ownSends.value.includes(record) || record.kind !== "plain" || owner.state !== "connected") return false;
-    // Unconfirmed: its own ID, only to the instance it was first sent to. Refused with its text: a new ID (#618).
+    if (!record || !binding?.mounted.value || binding.threadId !== record.thread || !this.ownSends.value.includes(record) || record.kind !== "plain" || owner.state !== "connected") return false;
     const sendable = record.state === "unconfirmed" ? owner.info.instance_id === record.instance : record.state === "refused";
-    return sendable && this.binding.value?.handle?.threadId === record.thread && this.selectedId.value === record.thread
-      && this.sendAdmission(record.thread, record.text, record) === "ready";
+    return sendable && this.sendAdmission(record.thread, record.text, record) === "ready";
   }
   /** Send is blocked in a Thread by its own open send or by its count of unsaved accepted rows (#618). */
   ownSendBlocked(thread = this.selectedId.value): boolean {
@@ -1574,7 +1558,7 @@ export class AppModel {
     if (open && open !== retry) return false;
     if (retry && (retry.state === "sending" || retry.state === "accepted" || retry.text !== text || !this.ownSends.peek().includes(retry))) return false;
     if (untracked(() => this.sendAdmission(threadId, text, retry)) !== "ready") return false;
-    if (retry?.kind === "plain" && !untracked(() => this.canResend(retry))) return false;
+    if (retry?.kind === "plain" && !untracked(() => this.canResend(retry, binding))) return false;
     const owner = this.source.owner.peek();
     if (owner.state !== "connected") return false;
     // The page makes every operation ID, in the owner's epoch, before the first dispatch (#618).
@@ -1599,7 +1583,7 @@ export class AppModel {
     }
     const kind: OwnSend["kind"] = withImages ? "files" : pathAttachment ? "path" : "plain";
     const summary = this.source.threadRows.peek().get(threadId);
-    const recovery = this.recoveryFor(binding);
+    const recovery = binding.controls.peek().recovery;
     const resumeRecovery = retry ? retry.resumeRecovery : recovery ? true : undefined;
     const args: MessageSendArgs = retry?.args ?? { thread_id: threadId, text, deliver: "next", ...(resumeRecovery ? { resume_recovery: true } : {}) };
     let record: OwnSend = { thread: threadId, place: retry?.place ?? (!this.rescueConversation && summary && projectThread(summary).status === "running" ? "pending" : "tail"),
@@ -1809,7 +1793,8 @@ export class AppModel {
 
   async stopModel(binding: ConversationBinding | undefined, turnId: string): Promise<void> {
     const current = binding?.capture(() => true);
-    if (!current?.()) return;
+    const interrupt = binding?.controls.peek().interruptTurn;
+    if (!current?.() || !interrupt || !("turnId" in interrupt) || interrupt.turnId !== turnId) return;
     const claim = this.claimReport();
     const out = await this.ops.turnInterrupt(turnId);
     if (current()) claim.settle(this.failure("turn.interrupt", out));
@@ -1832,27 +1817,21 @@ export class AppModel {
   }
 
   async stopRecovery(binding: ConversationBinding, target: RecoveryRunTarget): Promise<void> {
-    if (sameRecoveryRun(this.recoveryFor(binding)?.stop, target)) await this.stopRun(binding, target.runId);
+    if (sameRecoveryRun(binding.controls.peek().recovery?.stop, target)) await this.stopRun(binding, target.runId);
   }
 
-  changeRecoveryModel(target: NonNullable<RecoveryProjection["changeModel"]>): void {
-    const current = this.recovery.peek()?.changeModel;
-    if (current?.ownerId === target.ownerId && current.threadId === target.threadId) this.openModelPicker();
+  changeRecoveryModel(binding: ConversationBinding, target: NonNullable<RecoveryProjection["changeModel"]>): void {
+    const current = binding.controls.peek().recovery?.changeModel;
+    if (current?.ownerId === target.ownerId && current.threadId === target.threadId) this.picker.open(binding);
   }
 
   async retryRecovery(binding: ConversationBinding, target: RecoveryRunTarget): Promise<void> {
     const current = binding.capture(() => true);
-    const retry = this.recoveryFor(binding)?.retry;
+    const retry = binding.controls.peek().recovery?.retry;
     if (!current() || !retry || !("target" in retry) || !sameRecoveryRun(retry.target, target)) return;
     const claim = this.claimReport();
     const out = await this.ops.runRetry(target.runId);
     if (current()) claim.settle(this.failure("run.retry", out));
-  }
-
-  private recoveryFor(binding: ConversationBinding) {
-    const { threadId, handle } = binding;
-    return threadControls({ threadId, summary: this.source.threadRows.peek().get(threadId), execution: this.executionFor(threadId),
-      detail: handle.detail.peek().value ?? "reading", ownerId: this.connectedOwnerId.peek() }).recovery;
   }
 
   /** Explicit Thread retry reads the named Thread's current Run. */

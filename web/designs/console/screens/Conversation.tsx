@@ -177,7 +177,7 @@ function SavedAttachmentImage({ model, snapshot, attachment, siblings = [attachm
   const viewer = useContext(ImageViewerHost);
   const t = model.t.value;
   const name = t("composer.images.saved");
-  return <RetainedImage key={JSON.stringify([scope, handle?.threadId ?? model.selectedId.value, attachment])}
+  return <RetainedImage key={JSON.stringify([scope, handle?.threadId, attachment])}
     read={src ? { url: src, generation } : undefined}
     image={props => viewer ? <ImageViewerOpener label={name} onOpen={opener => {
       // Next and previous move through the images saved with this message.
@@ -416,15 +416,16 @@ function OwnSendNotice({ model, record }: { model: AppModel; record: import("../
   const detailId = useId();
   const composer = useContext(ConversationComposerFocus);
   const details = refused && record.failure ? sendFailureDetails(t, record.failure, true) : undefined;
-  const retry = model.canResend(record);
+  const binding = useContext(MountedConversation);
+  const retry = !!binding && model.canResend(record, binding);
   const unavailable = { kind: "unavailable" } as const;
   return <Notice tone={refused ? "bad" : "wait"} actions={<NoticeActions>
     {!refused && <Button variant="warn" onClick={() => void model.checkSendReceipt(record)}>{t("composer.checkReceipt")}</Button>}
     {refused
-      ? <Button variant="retry" state={retry ? undefined : unavailable} onClick={() => void model.resend(record)}>{t("composer.retry")}</Button>
-      : retry && <Button variant="warn" onClick={() => void model.resend(record)}>{t("composer.replayUnconfirmed")}</Button>}
-    {refused && record.kind === "plain" && <Button variant="ghost" state={model.canEditSend(record) ? undefined : unavailable} onClick={() => {
-      if (model.editSend(record)) composer()?.focus();
+      ? <Button variant="retry" state={retry ? undefined : unavailable} onClick={() => { if (binding) void model.resend(record, binding); }}>{t("composer.retry")}</Button>
+      : retry && <Button variant="warn" onClick={() => { if (binding) void model.resend(record, binding); }}>{t("composer.replayUnconfirmed")}</Button>}
+    {refused && record.kind === "plain" && <Button variant="ghost" state={binding && model.canEditSend(record, binding) ? undefined : unavailable} onClick={() => {
+      if (binding && model.editSend(record, binding)) composer()?.focus();
     }}>{t("composer.editSend")}</Button>}
     <Button variant="ghost" onClick={() => model.discardSend(record)}>{t("composer.discard")}</Button>
   </NoticeActions>}>
@@ -475,11 +476,13 @@ function ConnectionRecovery({ model }: { model: AppModel }) {
   return <><a class="nav-link" href={formatRoute({ view: "setup" })}>{t("setup.openConnection")}</a><External href={FIRST_SETUP_GUIDE}>{t("setup.guide")}</External></>;
 }
 
+const emptyStatusWork = threadWork({ read: undefined, connected: false, shells: new Map(), shellSummary: "" });
+
 export function ConversationStatus({ model, openWork }: { model: AppModel; openWork?: () => void }) {
   const composer = useContext(ConversationComposerFocus);
   const binding = useContext(MountedConversation);
-  const row = model.selectedRow.value;
-  const recovery = model.recovery.value;
+  const row = binding?.row.value;
+  const recovery = binding?.controls.value.recovery;
   const t = model.t.value;
   const stop = recovery?.stop;
   // A confirmation belongs to one recovery Stop: when that Stop leaves or another takes its place, it goes, and a Run
@@ -490,7 +493,7 @@ export function ConversationStatus({ model, openWork }: { model: AppModel; openW
   if (stopFor !== stopKey) { setStopFor(stopKey); setStopTarget(undefined); }
   return <>
     <ConversationStatusView t={t} lang={model.lang.value} activity={row?.summary.activity} status={row?.status}
-      interruptedByShutdown={row?.summary.latest_run_stop_reason === "app_shutdown"} work={model.work.value} clock={model.now}
+      interruptedByShutdown={row?.summary.latest_run_stop_reason === "app_shutdown"} work={binding?.work.value ?? emptyStatusWork} clock={model.now}
       recovery={recovery && binding ? { reason: recovery.agentFailureReason ? t(`recovery.agentFailure.${recovery.agentFailureReason}`) : recovery.message ?? "",
         actions: recoveryActions(model, binding, recovery, composer, setStopTarget), open: openWork } : undefined} openWork={openWork} />
     {stopTarget && stop && stopFor === stopKey
@@ -500,17 +503,19 @@ export function ConversationStatus({ model, openWork }: { model: AppModel; openW
 
 function ConversationHeld({ model, openWork }: { model: AppModel; openWork: () => void }) {
   const composer = useContext(ConversationComposerFocus);
-  const thread = model.selectedId.value;
+  const binding = useContext(MountedConversation);
+  if (!binding) return null;
+  const thread = binding.threadId;
   const rows = model.ownSendPendingRows(thread);
   const record = model.attachmentFooterSend(thread);
   const active = [...rows].reverse().find(row => row.state === "sending" || row.state === "accepted");
-  return <ConversationHeldView t={model.t.value} lang={model.lang.value} work={model.work.value} open={openWork}
+  return <ConversationHeldView t={model.t.value} lang={model.lang.value} work={binding.work.value} open={openWork}
     retained={rows.flatMap(row => row.state === "refused" || row.state === "unconfirmed" ? [{
       key: ownSendKey(row), record: row, notice: <OwnSendNotice model={model} record={row} />,
     }] : [])}
     send={ownSendRow(record, thread)} active={active}
     ownText={active?.text ?? (record?.state !== "unconfirmed" ? record?.text : undefined)}
-    unconfirmedActions={record?.state === "unconfirmed" ? unconfirmedSendActions(model, record, composer) : undefined} />;
+    unconfirmedActions={record?.state === "unconfirmed" ? unconfirmedSendActions(model, binding, record, composer) : undefined} />;
 }
 
 type RecoveryStopConfirmation = RunStopTarget & { binding: ConversationBinding; stop: RecoveryRunTarget };
@@ -539,7 +544,7 @@ function recoveryActions(model: AppModel, binding: ConversationBinding, recovery
     "target" in retry ? { key: "retry", label: t("action.retry"), icon: "action.retry", variant: "retry", run: () => void model.retryRecovery(binding, retry.target) }
       : { key: "retry", label: t("action.retry"), icon: "action.retry", variant: "retry", run: () => {}, state: { kind: "unavailable" }, reason: t(retry.reason) },
     ...(stop ? [{ key: "stop", label: t("action.stop"), icon: "action.stop" as const, variant: "stop" as const, run: (opener: HTMLElement | null) => requestStop({ runId: stop.runId, opener, binding, stop }) }] : []),
-    ...(changeModel ? [{ key: "changeModel", label: t("recovery.changeModel"), icon: "panel.threadSettings" as const, variant: "ghost" as const, run: () => model.changeRecoveryModel(changeModel) }] : []),
+    ...(changeModel ? [{ key: "changeModel", label: t("recovery.changeModel"), icon: "panel.threadSettings" as const, variant: "ghost" as const, run: () => model.changeRecoveryModel(binding, changeModel) }] : []),
   ];
   return { list, menuLabel: t("nav.more"), focusAfterMenu: composer };
 }
@@ -677,10 +682,10 @@ const OpenPhonePanelIfHidden = createContext<(() => void) | undefined>(undefined
 const RequestShellStop = createContext<(target: ShellStopTarget) => void>(() => {});
 const PanelFailure = createContext<ClaimPanelFailure | undefined>(undefined);
 
-export function StepView({ model, binding, step, display, readOnly = false, openPolicy = CANONICAL_CASES.toolCall.openPolicy }: { model: AppModel; binding?: ConversationBinding; step: Step; display: WorkElementDisplay; readOnly?: boolean; openPolicy?: CanonicalCase["openPolicy"] }) {
+export function StepView({ model, binding, step, display, readOnly = false, openPolicy = CANONICAL_CASES.toolCall.openPolicy }: { model: AppModel; binding?: ConversationBinding; step: Step; display: WorkElementDisplay; readOnly?: boolean; openPolicy?: CanonicalCase["openPolicy"] | "open" }) {
   const openPhonePanelIfHidden = useContext(OpenPhonePanelIfHidden);
   const t = model.t.value;
-  const [full, setFull] = useState<{ id: string; command?: string }>();
+  const [full, setFull] = useState<{ binding: ConversationBinding; id: string; command?: string }>();
   const choice = binding?.toolStepChoices.value.get(step.executionId);
   const open = !readOnly && (choice ?? (openPolicy !== "closed"));
   useEffect(() => {
@@ -692,20 +697,21 @@ export function StepView({ model, binding, step, display, readOnly = false, open
   const threadContext = binding?.context;
   // A shell's full command comes from shell.get; a delegated call's from Core's display outline of its saved call.
   const needCommand = step.commandTruncated || !step.command;
-  const settled = full?.id === step.executionId;
-  const fullCommand = settled ? full.command : undefined;
+  const settled = full?.binding === binding && full?.id === step.executionId;
+  const fullCommand = settled ? full?.command : undefined;
   const callNode = step.savedCall?.nodeId, callId = step.savedCall?.callId;
   useEffect(() => {
-    if (!open || !readable || !needCommand || settled || !threadContext) return;
+    if (!binding || !open || !readable || !needCommand || settled || !threadContext) return;
     const cancel = new Cancel();
     const read = callNode && callId
       ? model.ops.savedCallCommand(threadContext, callNode, callId, { cancel })
       : model.ops.shellCommand(threadContext, step.executionId, { cancel });
+    const current = binding.capture(() => !cancel.cancelled);
     void read.then(out => {
-      if (!cancel.cancelled) setFull({ id: step.executionId, command: out.ok ? out.value : undefined });
+      if (current()) setFull({ binding, id: step.executionId, command: out.ok ? out.value : undefined });
     });
     return () => cancel.cancel();
-  }, [model, open, readable, needCommand, settled, step.executionId, callNode, callId, threadContext]);
+  }, [model, binding, open, readable, needCommand, settled, step.executionId, callNode, callId, threadContext]);
   // History links carry no exit code; the shell.list fact merged into the step does.
   const merged:WorkElementDisplay=display.state&&display.state.source==="wire"&&step.exitCode!==undefined&&step.status!==undefined?{...display,state:{...display.state,executionStatus:step.status,exitCode:step.exitCode}}:display;
   const formatted=formatWorkElementDisplay(merged);
@@ -1815,7 +1821,11 @@ export function OrderedHistory({ model, binding, win, t, openThreadSettings, rev
 export function Conversation({ enrolled, owners, ...props }: Parameters<typeof ConversationContent>[0] & { enrolled?: EnrolledRoute; owners?: OwnerSwitch }) {
   if (enrolled) return <EnrolledConversationBinding model={props.model} route={enrolled} owners={owners} />;
   const binding = props.surface.kind === "admitted" ? props.surface.binding : undefined;
-  return <MountedConversation.Provider value={binding}><ConversationAppLinks model={props.model}><ConversationFileFeedback model={props.model}><ConversationImageViewer model={props.model}><ConversationContent {...props} /></ConversationImageViewer></ConversationFileFeedback></ConversationAppLinks></MountedConversation.Provider>;
+  return <ConversationHost model={props.model} binding={binding}><ConversationContent {...props} /></ConversationHost>;
+}
+
+export function ConversationHost({ model, binding, children }: { model: AppModel; binding?: ConversationBinding; children: ComponentChildren }) {
+  return <MountedConversation.Provider value={binding}><ConversationAppLinks model={model}><ConversationFileFeedback model={model}><ConversationImageViewer model={model} binding={binding}>{children}</ConversationImageViewer></ConversationFileFeedback></ConversationAppLinks></MountedConversation.Provider>;
 }
 
 type SliceState = "pending" | "accepted" | "empty" | "unavailable" | "sign_in_needed";
@@ -1906,7 +1916,7 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
     // The composer is outside the modal phone panel. Release the modal before its search takes focus.
     if (panelView.kind === "sheet-open") flushSync(panelView.close);
     if (field === "title") onRenameThread?.();
-    else model.openModelPicker();
+    else model.openModelPicker(binding);
   };
   const diagnostic = win?.diagnostic.value;
   const historyFallback = !win ? model.historySupport === "unsupported" ? "unsupported" : "loading" : undefined;
@@ -1933,7 +1943,7 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
       held={handle && <ConversationHeld model={model} openWork={openWorkPanel} />}
       composer={handle && <ConversationComposer model={model} binding={binding} composerId={`${panelId}-composer`} allowImages allowStop
         configurationRecovery={<ConnectionRecovery model={model} />}
-        start={handle?.savedSettings.value ? <ModelPicker model={model} details={handle.savedSettings.value} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
+        start={handle?.savedSettings.value ? <ModelPicker model={model} binding={binding} details={handle.savedSettings.value} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
         context={<>{ownerLabel && <span class="caption muted" data-composer-owner="">{ownerLabel}</span>}{context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={context.state === "agent" ? undefined : t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}</>}
       />}
       panel={binding && <PanelFailure.Provider value={panelView.kind === "sheet-open" ? panelView.claimFailure : undefined}><RightPanel key={binding.threadId} model={model} binding={binding} context={binding.context} layout={inspectorLayout} layoutContext={layoutContext} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}

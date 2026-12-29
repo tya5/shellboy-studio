@@ -215,6 +215,7 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
 }
 
 type PickerHandle = Pick<ThreadHandle, "threadId" | "captureSavedSettings" | "savedSettings" | "savedSettingsPublication">;
+type PickerOrigin = Pick<import("./conversation-binding").ConversationBinding, "handle" | "mounted" | "capture">;
 type Inputs = { route: ReadonlySignal<Route>; handle: ReadonlySignal<PickerHandle | undefined>; selected: ReadonlySignal<string | undefined> };
 type Data = Pick<ShellboyData, "owner" | "connection" | "capabilities"> & { operations: Pick<Operations, "modelList" | "setThreadModel" | "agentConnectionTest"> };
 /** The Settings side of the shared model lists; the caller adds its configured pair and owns saving. */
@@ -231,6 +232,12 @@ export class ModelPicker {
     const { definitions, kinds } = readLoadedConnections(config?.loaded);
     const configStatus = config?.status ?? "unavailable";
     return { owner, qualified: configStatus === "ready", configStatus, definitions, kinds };
+  });
+  private readonly origin = signal<{ binding: PickerOrigin; current: () => boolean }>();
+  private readonly handle = computed(() => {
+    const origin = this.origin.value;
+    if (!origin) return this.inputs.handle.value;
+    return origin.binding.mounted.value && origin.current() ? origin.binding.handle : undefined;
   });
   private readonly settings = computed(() => this.currentSettings());
   private readonly submitBlocked = computed(() => !this.data.capabilities.value.includes("thread.settings") ? "thread.readOnly" as const : undefined);
@@ -259,16 +266,16 @@ export class ModelPicker {
     });
     const stopScope = effect(() => {
       this.session.value;
-      this.inputs.handle.value;
+      this.handle.value;
       this.inputs.route.value; this.inputs.selected.value; this.data.owner.value; this.data.connection.value;
       untracked(() => this.advance({ type: "scope", scope: this.scope() }));
     });
     this.stop = () => { stopConfigured(); stopList(); stopScope(); this.retireRequests(); };
   }
   private scope() {
-    const route = this.inputs.route.peek(), handle = this.inputs.handle.peek(), owner = this.data.owner.peek();
+    const route = this.inputs.route.peek(), handle = this.handle.peek(), owner = this.data.owner.peek();
     if (route.view !== "conversation" || !handle || owner.state !== "connected" || this.data.connection.peek() !== "open"
-      || this.inputs.selected.peek() !== handle.threadId) return;
+      || (!this.origin.peek() && this.inputs.selected.peek() !== handle.threadId)) return;
     return { route, handle, owner };
   }
   private advance(event: Event) {
@@ -277,13 +284,14 @@ export class ModelPicker {
     this.syncDiscovery();
     return next;
   }
-  open() {
+  open(binding?: PickerOrigin) {
+    this.origin.value = binding && { binding, current: binding.capture(() => true) };
     const scope = this.scope();
     if (!scope) { this.close(); return; }
     this.advance({ type: "open", scope });
     if (this.data.capabilities.peek().includes(CAPABILITY_CONFIG)) this.config.ensure();
   }
-  close() { this.advance({ type: "close" }); }
+  close() { this.advance({ type: "close" }); this.origin.value = undefined; }
   dispose() { this.close(); this.stop(); }
   private retireRequests(keep?: ReadonlyMap<string, Listing>) {
     for (const [receipt, cancel] of this.requests) {
@@ -396,7 +404,7 @@ export class ModelPicker {
     this.advance({ type: "discovered", discovery, outcome: next, scope: this.scope(), demand: this.demand.peek(), settings: this.settings.peek() });
   }
   private currentSettings() {
-    const handle = this.inputs.handle.value;
+    const handle = this.handle.value;
     const receipt = handle?.captureSavedSettings();
     return receipt && receipt.threadId === handle?.threadId && receipt.isCurrent() ? receipt : undefined;
   }
@@ -405,10 +413,10 @@ export class ModelPicker {
     // Without a scope the picker is closed (the scope effect retires its session), so there is no outcome slot.
     const scope = this.scope();
     const permitted = () => this.data.capabilities.peek().includes("thread.settings");
-    const shown = scope && this.inputs.handle.peek()?.savedSettings.peek();
+    const shown = scope && this.handle.peek()?.savedSettings.peek();
     const { write } = this.advance({ type: "write", scope, demand, permitted: permitted(), connection: shown ? shown.connection : undefined, choice });
     if (!write || !scope) return;
-    const handle = this.inputs.handle.peek()!;
+    const handle = this.handle.peek()!;
     const active = () => this.state.peek().write === write.receipt && sameScope(write.receipt.scope, this.scope()) === true;
     const { target } = write;
     const finish = (error?: SubmitError) => this.advance({ type: "written", receipt: write.receipt, scope: this.scope(), error });

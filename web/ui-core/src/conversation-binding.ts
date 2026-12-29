@@ -11,6 +11,8 @@ import type { ConnectionView, OwnSend } from "./model";
 import { ownSendPresentation, projectDeferredOwnInputs } from "./own-send-presentation";
 import { refusalWords } from "./refusal-words";
 import { ShellActivity, type RetainedShellOutputs } from "./shell-activity";
+import { threadControls } from "./status";
+import { projectThread } from "./threads";
 import { threadWork } from "./work";
 import { bodyHydrates } from "./viewport-planner";
 import { ConversationWindow, type WindowAcceptedSnapshot } from "./window";
@@ -57,10 +59,18 @@ export class ConversationBinding {
 
   readonly savedMessageIds = computed(() => new Set((this.longReader.value?.acceptedView.current.displayPlan?.entries ?? [])
     .flatMap(entry => entry.item.source.nodeId ? [entry.item.source.nodeId] : [])));
-  private readonly activity = computed(() => this.ports.data.threadRows.value.get(this.handle.threadId)?.activity);
+  readonly summary = computed(() => this.ports.data.threadRows.value.get(this.threadId));
+  readonly row = computed(() => { const summary = this.summary.value; return summary && projectThread(summary); });
+  readonly controls = computed(() => {
+    const { data } = this.ports, owner = data.owner.value, execution = data.execution.value;
+    return threadControls({ threadId: this.threadId, summary: this.summary.value,
+      execution: execution?.owned && execution.threadId === this.threadId ? execution : undefined,
+      detail: this.handle.detail.value.value ?? "reading",
+      ownerId: this.ports.connection.value === "connected" && owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined });
+  });
   readonly work = computed(() => {
     const { handle, ports } = this;
-    const modelStep = this.activity.value === "awaiting_model"
+    const modelStep = this.summary.value?.activity === "awaiting_model"
       ? { model: handle.detail.value.value?.model ?? undefined } : undefined;
     return threadWork({ read: handle.work.value, shells: handle.panelReads.shellRows.value, shellSummary: ports.shellSummary(),
       savedMessageIds: this.savedMessageIds.value, messageBodies: handle.workBodies.value,
