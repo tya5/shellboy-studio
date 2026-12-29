@@ -168,8 +168,10 @@ it("keeps the live draft on grant replacement but does not restore the old grant
   } finally { restored.close(); }
 });
 
-
-it("retires a superseded grant's copy even when the hint reread cannot publish its continuation", async () => {
+it.each([
+  { name: "retires the superseded copy even if the hint continuation fails", reconfirm: false, expected: "" },
+  { name: "copies the retained edit once its grant is reconfirmed on the same page", reconfirm: true, expected: "later edit in this page" },
+])("$name", async ({ reconfirm, expected }) => {
   const storage = new MemoryStorage(), grant = "a".repeat(64);
   const older = { ...question, message_id: "older", excerpt: "Question on the next page" };
   const reply = { current: ready(grant, [question], "next") as unknown, continuation: ready(grant, [older]) as unknown };
@@ -186,12 +188,18 @@ it("retires a superseded grant's copy even when the hint reread cannot publish i
     try { await first.hint(); await unavailable.promise; } finally { unavailable.dispose(); }
     expect(first.answers.draft.value).toBe("draft from A");
     expect(first.answers.edit("later edit in this page")).toBe(true);
+    if (reconfirm) {
+      const excerpt = "Question confirmed again by the original grant";
+      reply.current = ready(grant, [{ ...question, excerpt }]);
+      first.answers.refresh();
+      await first.confirmed(excerpt);
+    }
   } finally { first.close(); }
   reply.current = ready(grant, [question]);
   const reloaded = page(storage, reply);
   try {
     await reloaded.confirmed();
     reloaded.answers.pick("q");
-    expect(reloaded.answers.draft.value).toBe("");
+    expect(reloaded.answers.draft.value).toBe(expected);
   } finally { reloaded.close(); }
 });

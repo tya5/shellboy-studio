@@ -1,3 +1,5 @@
+import { signal } from "@preact/signals-core";
+
 /**
  * A copy of what the person typed, in the tab's session storage, so that it survives a reload of that tab, best effort
  * (Studio #650). Page memory stays the only owner: the copy of a scope is read once, in the step that binds page memory
@@ -95,23 +97,23 @@ export class SessionCopy {
  * writes nothing, so leaving a scope never touches its copy.
  */
 export class CopyMirror {
-  private scope: string | undefined;
+  private readonly scope = signal<string>();
   private written = new Map<string, string>();
   constructor(private readonly copy: SessionCopy) {}
 
   /** Binds the mirror to a scope and returns that scope's copy, to be restored into page memory in the same step. */
   activate(scope: string): Map<string, unknown> {
     const entries = this.copy.read(scope);
-    this.scope = scope;
     this.written = new Map([...entries].map(([target, value]) => [target, JSON.stringify(value)]));
+    this.scope.value = scope;
     return entries;
   }
 
-  isActive(scope: string): boolean { return this.scope === scope; }
+  isActive(scope: string): boolean { return this.scope.value === scope; }
 
   /** Page memory of `scope` is now `values`; nothing is written unless `scope` is the activated one. */
   sync(scope: string | undefined, values: ReadonlyMap<string, unknown>): void {
-    const active = this.scope;
+    const active = this.scope.peek();
     if (active === undefined || scope !== active) return;
     for (const [target, value] of values) {
       const text = JSON.stringify(value);
@@ -128,7 +130,7 @@ export class CopyMirror {
 
   /** Page memory ends without the person (the page is disposed): the copy stays as it is for the next page. */
   suspend(): void {
-    this.scope = undefined;
     this.written = new Map();
+    this.scope.value = undefined;
   }
 }
