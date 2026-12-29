@@ -28,10 +28,10 @@ let cleanup: (() => void) | undefined;
 afterEach(() => { cleanup?.(); cleanup = undefined; });
 
 const connected = (instance: string) => ({ state: "connected" as const, info: { protocol_version: 5, instance_id: instance, operation_epoch: `${instance}.0`, capabilities: ["history.window"] } });
-const hello = (instance: string) => ({ t: "hello" as const, enrolled_owner: null, bridge_version: "0.0.1", desktop: true, data_dir: "/temp/owner-a", owner: connected(instance) });
+const hello = (instance: string) => ({ t: "hello" as const, enrolled_owner: null, bridge_version: "0.0.1", local_attachments: true, data_dir: "/temp/owner-a", owner: connected(instance) });
 
 async function mount(kind: Kind | "plain") {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, operationEpoch: "i1.0", configure(db) {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true, operationEpoch: "i1.0", configure(db) {
     db.history.lead = [];
     if (kind === "plain") db.threads.lead = { ...db.threads.lead!, state: "completed", activity: "completed" };
   } });

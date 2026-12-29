@@ -1902,6 +1902,52 @@ async fn no_auth_hello_advertises_browsing_with_local_ipc() {
     task.await.unwrap().unwrap();
 }
 
+#[cfg(feature = "next-shellboy")]
+#[tokio::test]
+async fn attachment_transfer_requires_local_ipc_and_the_current_instance_not_a_launcher() {
+    use shellboy::protocol::Command;
+    for local in [true, false] {
+        let (owner, events_tx) = mock_transport(local, |command| match command {
+            Command::DraftImage(_) => {
+                Some(ok("inst1", json!({"type":"begun","upload_id":"fixture"})))
+            }
+            _ => list_handler(command).map(|value| ok("inst1", value)),
+        });
+        let (addr, state, cancel) = start(owner, false).await;
+        let cookie = login(addr, &state).await;
+        let mut socket = connect(addr, Some(&cookie), Some(&format!("http://{addr}")))
+            .await
+            .unwrap();
+        let hello = next_t(&mut socket, "hello").await;
+        assert_eq!(hello["local_attachments"], local);
+        assert!(hello.get("desktop").is_none());
+        events_tx
+            .send(events("inst1", "baseline", 1, &[], false))
+            .unwrap();
+        assert_eq!(
+            next_t(&mut socket, "owner").await["owner"]["info"]["instance_id"],
+            "inst1"
+        );
+        for (id, instance) in [(1, "other"), (2, "inst1")] {
+            put(&mut socket, json!({"t":"call","id":id,"command":"draft.image","args":{
+                "instance_id":instance,"draft_id":uuid::Uuid::new_v4().to_string(),"action":{"type":"begin","encoded_bytes":70}
+            }})).await;
+            let result = next_t(&mut socket, "result").await;
+            assert_eq!(result["id"], id);
+            if local && instance == "inst1" {
+                assert_eq!(
+                    result["response"]["result"]["upload_id"], "fixture",
+                    "{result}"
+                );
+            } else {
+                assert_eq!(result["error"]["code"], "not_allowed", "{result}");
+            }
+        }
+        socket.close(None).await.unwrap();
+        cancel.cancel();
+    }
+}
+
 struct SyntheticDir(std::path::PathBuf);
 impl SyntheticDir {
     fn new() -> Self {

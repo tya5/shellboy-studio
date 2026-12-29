@@ -113,6 +113,7 @@ pub async fn session<O: Owner>(
         core_management: true,
         path_browse: path_browse(&state),
         local_reveal,
+        local_attachments: crate::composer_images::local_attachments(&state),
         enrolled_owner,
     };
     if !send(&mut socket, &hello).await {
@@ -1235,26 +1236,26 @@ fn handle_frame<O: Owner>(
             match &command {
                 Command::DraftImage(args)
                     if operation_id.is_some()
-                        || !crate::composer_images::desktop_owner(state, &args.instance_id) =>
+                        || !crate::composer_images::selected_owner(state, &args.instance_id) =>
                 {
                     return Some(result_error(
                         id,
                         BridgeError::new(
                             "not_allowed",
-                            "draft attachment transfer requires the selected desktop Core",
+                            "draft attachment transfer requires the selected local Core",
                         ),
                     ));
                 }
                 Command::DraftSubmit(_)
                     if !selected_instance.as_deref().is_some_and(|instance| {
-                        crate::composer_images::desktop_owner(state, instance)
+                        crate::composer_images::selected_owner(state, instance)
                     }) =>
                 {
                     return Some(result_error(
                         id,
                         BridgeError::new(
                             "not_allowed",
-                            "draft submission requires the selected desktop Core",
+                            "draft submission requires the selected local Core",
                         ),
                     ));
                 }

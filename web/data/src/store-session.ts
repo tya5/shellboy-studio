@@ -57,6 +57,7 @@ export type SessionState = {
   /** The data directory of the last connected owner; `dataDir` is the bridge's, known before its owner connects. */
   ownerDataDir?: string;
   desktop: boolean;
+  localAttachments: boolean;
   desktopDiagnostic: string | null;
   rescue: RescueState | null;
   releaseNotice: ReleaseNoticeState | null;
@@ -82,7 +83,7 @@ export type SessionState = {
 
 export function initSession(): SessionState {
   return {
-    owner: { state: "unknown" }, desktop: false, desktopDiagnostic: null, rescue: null,
+    owner: { state: "unknown" }, desktop: false, localAttachments: false, desktopDiagnostic: null, rescue: null,
     releaseNotice: null, launcher: null, startupProgress: null, startupStage: null,
     pathBrowse: undefined, localReveal: false, coreManagement: false, invalidFrames: { count: 0, last: undefined },
     readEpoch: 0, connectionGeneration: 0, watchQueued: false,
@@ -179,7 +180,7 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
       const dataDir = frame.t === "hello" ? frame.data_dir : state.dataDir;
       const identity = ownerIdentityChange(state, owner, dataDir);
       const startup = frame.t === "hello" ? {
-        desktop: frame.desktop === true, pathBrowse: frame.path_browse, localReveal: frame.local_reveal === true,
+        desktop: frame.desktop === true, localAttachments: frame.local_attachments === true, pathBrowse: frame.path_browse, localReveal: frame.local_reveal === true,
         enrolledOwner: frame.enrolled_owner,
         coreManagement: frame.core_management === true, bridgeVersion: frame.bridge_version,
         bundledServicesVersion: frame.bundled_services_version, dataDir,

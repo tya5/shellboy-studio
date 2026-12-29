@@ -30,7 +30,7 @@ async function page(storage: MemoryStorage, options: { dataDir?: string; realPen
   // Each page makes its own operation IDs, as crypto.randomUUID does in a browser.
   const prefix = `page${++pages}`;
   let serial = 0;
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, copy: new SessionCopy(() => storage), newId: () => `${prefix}-${++serial}`, ...options });
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true, copy: new SessionCopy(() => storage), newId: () => `${prefix}-${++serial}`, ...options });
   const host = document.body.appendChild(document.createElement("div"));
   let open = true;
   const close = () => { if (!open) return; open = false; act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); };
@@ -223,7 +223,7 @@ it("does not show another directory's text, and brings it back when that directo
   f.type("Text of directory A");
   const owner = (instance: string) => ({ state: "connected" as const, info: { protocol_version: 5, instance_id: instance, operation_epoch: `${instance}.0`, capabilities: ["history.window"] } });
   const move = (dir: string, instance: string) => act(async () => {
-    f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", desktop: true, data_dir: dir, owner: owner(instance) });
+    f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", local_attachments: true, data_dir: dir, owner: owner(instance) });
     await settle(f.t, f.db);
   });
   await move("/temp/owner-b", "b1");

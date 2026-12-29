@@ -58,7 +58,7 @@ it("reports note bounds as whole percentages of the full image", () => {
 function viewerModel(editable = true) {
   const pageDrafts = new PageDrafts();
   const target = { thread: "lead" };
-  return { model: { t: signal(t), selectedId: signal<string | undefined>("lead"), composerTarget: () => editable ? target : undefined, pageDrafts, data: { desktop: signal(true) } }, target };
+  return { model: { t: signal(t), selectedId: signal<string | undefined>("lead"), composerTarget: () => editable ? target : undefined, pageDrafts, data: { localAttachments: signal(true) } }, target };
 }
 
 it("opens the viewer at the clicked thumbnail, moves through the message's images, and returns focus on Escape", async () => {
@@ -97,7 +97,7 @@ it("opens the viewer at the clicked thumbnail, moves through the message's image
     // The fit control's name includes the percentage it shows.
     expect(button(dialog, t("viewer.fit", { zoom: 125 }))!.textContent).toBe("125%");
     // Web images take no area notes.
-    expect(button(dialog, t("viewer.markArea"))!.disabled).toBe(true);
+    expect(button(dialog, t("viewer.markArea"))!.getAttribute("aria-disabled")).toBe("true");
 
     await act(async () => { dialog.dispatchEvent(new Event("cancel", { cancelable: true })); });
     expect(dialog.open).toBe(false);
@@ -181,6 +181,21 @@ it("adds area notes with percentage bounds in note order, using Pointer Events a
   } finally { decode.mockRestore(); canvas.mockRestore(); blob.mockRestore(); act(() => render(null, host)); host.remove(); }
 });
 
+it("explains why a web image cannot take a note", async () => {
+  const { model } = viewerModel();
+  const host = document.body.appendChild(document.createElement("div"));
+  try {
+    act(() => render(<ConversationImageViewer model={model}><Opener images={[{ src: "https://example.com/chart.png", alt: "Chart" }]} /></ConversationImageViewer>, host));
+    act(() => host.querySelector<HTMLButtonElement>("#open-viewer")!.click());
+    const dialog = await vi.waitFor(() => { expect(sheet()?.open).toBe(true); return sheet()!; });
+    for (const label of [t("viewer.markArea"), t("viewer.noteWhole")]) {
+      const action = button(dialog, label)!;
+      expect(action.getAttribute("aria-disabled")).toBe("true");
+      expect(document.getElementById(action.getAttribute("aria-describedby")!)?.textContent).toBe(t("viewer.noLocalFile"));
+    }
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
 it("ends the viewer when another Thread is chosen and does not reopen it on return", async () => {
   const { model } = viewerModel();
   const host = document.body.appendChild(document.createElement("div"));
@@ -243,7 +258,7 @@ it("opens saved History image attachments in the viewer and moves through the im
     expect(dialog.querySelector("h2")?.textContent).toBe("Image 2 of 2");
     expect(dialog.querySelector(".image-viewer-stage img")?.getAttribute("src")).toBe(url(ids[1]!));
     // Saved attachments have no path the Thread can read, so they take no area notes.
-    expect(button(dialog, t("viewer.markArea"))!.disabled).toBe(true);
+    expect(button(dialog, t("viewer.markArea"))!.getAttribute("aria-disabled")).toBe("true");
     await act(async () => { dialog.dispatchEvent(new Event("cancel", { cancelable: true })); });
     await closed();
     expect(document.activeElement).toBe(opener);
@@ -251,7 +266,7 @@ it("opens saved History image attachments in the viewer and moves through the im
 });
 
 it.each(["typed text", "notes only"] as const)("sends area notes with %s as text plus ordinary image attachments in note order and clears the draft", async mode => {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true });
   const { model, data, t: transport, db } = f;
   let serial = 0;
   const original = db.answer.bind(db);

@@ -1,12 +1,17 @@
 //! Browser composer admission for Core-managed attachments. Studio writes no attachment files.
-use crate::{envelope::OwnerState, owner::Owner, server::AppState};
+#[cfg(feature = "next-shellboy")]
+use crate::envelope::OwnerState;
+use crate::{owner::Owner, server::AppState};
 use shellboy::protocol::DraftSubmitArgs;
 use uuid::Uuid;
 
-pub(crate) fn desktop_owner<O: Owner>(state: &AppState<O>, instance: &str) -> bool {
-    state.launcher.is_some()
-        && state.rescue_thread.is_none()
-        && state.owner.is_local_ipc()
+pub(crate) fn local_attachments<O: Owner>(state: &AppState<O>) -> bool {
+    state.rescue_thread.is_none() && state.owner.is_local_ipc()
+}
+
+#[cfg(feature = "next-shellboy")]
+pub(crate) fn selected_owner<O: Owner>(state: &AppState<O>, instance: &str) -> bool {
+    local_attachments(state)
         && matches!(state.hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some(instance))
 }
 
