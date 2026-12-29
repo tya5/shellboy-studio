@@ -290,8 +290,6 @@ export class AppModel {
   readonly now: Signal<number>;
   /** Shared local date derived from the display clock; changes only across a local midnight. */
   readonly localDate: ReadonlySignal<string>;
-  readonly openToolGroups: Signal<ReadonlySet<string>> = signal(new Set());
-  readonly toolStepChoices: Signal<ReadonlyMap<string, boolean>> = signal(new Map());
   /** For ages in long lists: it moves every 30 s, so a list doesn't re-render all its rows per tick. */
   readonly coarseNow: Signal<number>;
   /** Use the keyed row, or the accepted occurrence if only its sidebar lease retained it. */
@@ -422,7 +420,6 @@ export class AppModel {
   private readonly conversationTabRecord: AppModelOptions["conversationTabRecord"];
   private tabDirectory?: string;
   private listHandle: Handle | undefined;
-  private shellScan?: { reader: ConversationWindow; rows: WindowAcceptedSnapshot['rows'] };
   private disposers: (() => void)[] = [];
 
 
@@ -770,7 +767,8 @@ export class AppModel {
       untracked(() => this.senderTitles.update(scope, ids, [...rows.values()].map(row => row.summary), detailIds));
     }));
     this.disposers.push(effect(() => {
-      if (!this.longReader.value) this.retainToolState(this.conversation.value);
+      const binding = this.binding.value;
+      if (binding && !binding.longReader.value) binding.retainToolState(this.conversation.value);
     }));
     this.disposers.push(bindRouteTools({
       route: this.route, connection: this.connection, data: this.source, selectedThreadContext: this.selectedThreadContext,
@@ -1241,31 +1239,6 @@ export class AppModel {
     if (surface.kind !== "admitted") return;
     const binding = surface.binding;
     binding.syncHistory();
-    const reader = binding.longReader.peek();
-    if (reader) this.retainReaderToolState(reader);
-  }
-
-  /** Keep expansion choices only for saved steps still held in the reader. */
-  private retainReaderToolState(w: ConversationWindow): void {
-    const { rows } = w.acceptedView.current;
-    const previous = this.shellScan;
-    if (previous?.reader === w && previous.rows === rows) return;
-    this.shellScan = { reader: w, rows };
-    if (this.toolStepChoices.peek().size || this.openToolGroups.peek().size)
-      this.retainToolState(materializeHistoryPresentation(w.rangeItems()).rows, new Set(w.heldSteps().flatMap(item => (item.executions ?? []).map(step => step.execution_id))));
-  }
-
-  /** Expansion choices live no longer than the history they describe. */
-  private retainToolState(rows: readonly ConversationRow[], heldSteps?: ReadonlySet<string>): void {
-    const groups = rows.filter((row) => row.type === "steps");
-    const steps = heldSteps ?? new Set(groups.flatMap((row) => row.steps.map((step) => step.executionId)));
-    const choices = this.toolStepChoices.peek();
-    const keptChoices = new Map([...choices].filter(([id]) => steps.has(id)));
-    if (keptChoices.size !== choices.size) this.toolStepChoices.value = keptChoices;
-    const allowed = new Set(groups.flatMap((row) => [row.id, ...row.steps.map((step) => `step:${step.executionId}`)]));
-    const opened = this.openToolGroups.peek();
-    const kept = new Set([...opened].filter((id) => allowed.has(id)));
-    if (kept.size !== opened.size) this.openToolGroups.value = kept;
   }
 
   private syncOpenThread(): void {
@@ -1297,11 +1270,8 @@ export class AppModel {
 
   private clearConversationBinding(binding: ConversationBinding | undefined, remember: boolean): void {
     binding?.dispose(remember);
-    this.shellScan = undefined;
     this.panel.reset();
     this.panelOperations.value = new Map();
-    this.openToolGroups.value = new Set();
-    this.toolStepChoices.value = new Map();
   }
 
   private activateThread(id: string): boolean {

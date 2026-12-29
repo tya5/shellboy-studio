@@ -198,7 +198,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
   const { planByKey, planItems } = useMemo(() => acceptedHistoryItems(entries), [entries]);
   const savedById = useMemo(() => new Map(nodes.flatMap(row => row.node_id ? [[row.node_id, row] as const] : [])), [nodes]);
   const t = model.t.value;
-  const shells = readOnly ? undefined : model.shells.value;
+  const shells = binding?.shellActivity.shells.value;
   const savedSteps = useMemo(() => collectExecutionSteps(nodes ?? [], shells), [nodes, shells]);
   const savedExecutionIds = useMemo(() => new Set(savedSteps.map(step => step.executionId)), [savedSteps]);
   const liveRows = readOnly ? undefined : model.conversation.value;
@@ -335,10 +335,10 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
         // A delegated agent's tool renders in the same step view as a shell, with its saved result as output (Studio #571).
         const delegated = ids.length ? undefined : delegatedToolStep(item);
         const delegatedDisplay = delegated ? capturedWorkElementDisplay(item, displayEntry?.work) : undefined;
-        return <div data-tool-call-id={source.callId} data-tool-detail-unavailable={source.detailUnavailable ? "true" : undefined}>{badge}{!ids.length ? delegated && delegatedDisplay ? (hidden(item) ? null : <StepView model={model} readOnly={readOnly} step={delegated} display={delegatedDisplay} openPolicy={item.classification!.openPolicy} />) : <div class="caption muted" data-execution-unavailable="">{workRow(item)}</div> : ids.map(id => {
+        return <div data-tool-call-id={source.callId} data-tool-detail-unavailable={source.detailUnavailable ? "true" : undefined}>{badge}{!ids.length ? delegated && delegatedDisplay ? (hidden(item) ? null : <StepView model={model} binding={binding} readOnly={readOnly} step={delegated} display={delegatedDisplay} openPolicy={item.classification!.openPolicy} />) : <div class="caption muted" data-execution-unavailable="">{workRow(item)}</div> : ids.map(id => {
           const step = steps.find(step => step.executionId === id);
           const display=capturedWorkExecutionDisplay(item, displayEntry?.work,id);
-          return <div key={id} data-execution-id={id}>{hidden(item) ? null : step && display ? <StepView model={model} readOnly={readOnly} step={step} display={display} openPolicy={item.classification!.openPolicy} /> : <div class="caption muted" data-execution-unresolved="">{workRow(item)}</div>}</div>;
+          return <div key={id} data-execution-id={id}>{hidden(item) ? null : step && display ? <StepView model={model} binding={binding} readOnly={readOnly} step={step} display={display} openPolicy={item.classification!.openPolicy} /> : <div class="caption muted" data-execution-unresolved="">{workRow(item)}</div>}</div>;
         })}</div>;
       }
       if (item.source.kind === "ordinaryEmpty") { const savedLimit = outputLimitNoticeFacts(undefined, workDisplayMetadata(item)?.outputLimit); return savedLimit && !readOnly ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : <div class="caption muted" data-empty-ordinary="">{t("work.textUnavailable")}</div>; }
@@ -550,9 +550,9 @@ function useSavedResultOutput(model: AppModel, nodeId: string | undefined): Outp
 }
 
 /** `savedResult`: the output is that saved `tool_result` node (a delegated agent's tool), not shell output. */
-type OutputProps = { model: AppModel; id: string; command: string; complete: boolean; boxed?: boolean; savedResult?: string };
+type OutputProps = { model: AppModel; binding?: ConversationBinding; id: string; command: string; complete: boolean; boxed?: boolean; savedResult?: string };
 
-function useOutputBody({ model, id, command, complete, savedResult }: OutputProps, inline = false) {
+function useOutputBody({ model, binding, id, command, complete, savedResult }: OutputProps, inline = false) {
   const [raw, setRaw] = useState(false);
   const [wrap, setWrap] = useState(() => typeof matchMedia === "function" ? matchMedia("(max-width: 899px)").matches : true);
   useEffect(() => {
@@ -562,7 +562,7 @@ function useOutputBody({ model, id, command, complete, savedResult }: OutputProp
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
   }, []);
-  const output = useMemo(() => computed(() => model.outputs.value.get(id)), [model, id]);
+  const output = useMemo(() => computed(() => binding?.shellActivity.outputs.value.get(id)), [binding, id]);
   const saved = useSavedResultOutput(model, savedResult);
   // The one source branch: a shell's read output, or a delegated tool's saved result.
   const out = savedResult ? saved : output.value;
@@ -671,19 +671,19 @@ const OpenPhonePanelIfHidden = createContext<(() => void) | undefined>(undefined
 const RequestShellStop = createContext<(target: ShellStopTarget) => void>(() => {});
 const PanelFailure = createContext<ClaimPanelFailure | undefined>(undefined);
 
-export function StepView({ model, step, display, readOnly = false, openPolicy = CANONICAL_CASES.toolCall.openPolicy }: { model: AppModel; step: Step; display: WorkElementDisplay; readOnly?: boolean; openPolicy?: CanonicalCase["openPolicy"] }) {
+export function StepView({ model, binding, step, display, readOnly = false, openPolicy = CANONICAL_CASES.toolCall.openPolicy }: { model: AppModel; binding?: ConversationBinding; step: Step; display: WorkElementDisplay; readOnly?: boolean; openPolicy?: CanonicalCase["openPolicy"] }) {
   const openPhonePanelIfHidden = useContext(OpenPhonePanelIfHidden);
   const t = model.t.value;
   const [full, setFull] = useState<{ id: string; command?: string }>();
-  const choice = readOnly ? undefined : model.toolStepChoices.value.get(step.executionId);
+  const choice = binding?.toolStepChoices.value.get(step.executionId);
   const open = !readOnly && (choice ?? (openPolicy !== "closed"));
   useEffect(() => {
     // A delegated tool's output is its saved result, read on open by the output view.
     if (!open || step.savedResult || (display.detailPolicy!=="actual-safe-typed"&&display.detailPolicy!=="existing-shell-output")) return;
-    return model.watchOutput(step.executionId);
-  }, [model, open, step.executionId, step.savedResult, display.detailPolicy]);
+    return binding?.shellActivity.watchOutput(step.executionId);
+  }, [binding, open, step.executionId, step.savedResult, display.detailPolicy]);
   const readable = display.detailPolicy === "actual-safe-typed" || display.detailPolicy === "existing-shell-output";
-  const threadContext = readOnly ? undefined : model.handle.value?.context;
+  const threadContext = binding?.context;
   // A shell's full command comes from shell.get; a delegated call's from Core's display outline of its saved call.
   const needCommand = step.commandTruncated || !step.command;
   const settled = full?.id === step.executionId;
@@ -703,7 +703,7 @@ export function StepView({ model, step, display, readOnly = false, openPolicy = 
   // History links carry no exit code; the shell.list fact merged into the step does.
   const merged:WorkElementDisplay=display.state&&display.state.source==="wire"&&step.exitCode!==undefined&&step.status!==undefined?{...display,state:{...display.state,executionStatus:step.status,exitCode:step.exitCode}}:display;
   const formatted=formatWorkElementDisplay(merged);
-  const shell = readOnly ? undefined : model.shells.value.get(step.executionId);
+  const shell = readOnly ? undefined : binding?.shellActivity.shells.value.get(step.executionId);
   const shellDisplay = shell ? { ...formatted, iconRole: "work.terminal" as const } : formatted;
   const execution = (title: string) => ({ t, clock: open ? model.now : undefined, facts: {
     title, command: open || title === step.command ? undefined : step.command, icon: shellDisplay.iconRole, status: step.status ?? shellDisplay.executionStatus,
@@ -720,7 +720,7 @@ export function StepView({ model, step, display, readOnly = false, openPolicy = 
   const summary = [step.description, formatted.contentLabel].find(candidate => candidate?.trim() && candidate.trim() !== step.command.trim() && candidate.trim() !== command.trim())?.trim() ?? step.toolName ?? t("output.shellSummary");
   const duration = elapsed && step.status === "running" ? t("output.durationSoFar", { duration: elapsed }) : elapsed;
   return <HistoryWork execution={execution(summary)} display={{...shellDisplay, contentLabel: summary, visibleContext: []}} anchorKey={step.executionId} detailPolicy={display.detailPolicy} open={open} onToggle={next => {
-    if(next!==open)model.toolStepChoices.value=new Map(model.toolStepChoices.peek()).set(step.executionId,next);
+    if (binding && next !== open) binding.toolStepChoices.value = new Map(binding.toolStepChoices.peek()).set(step.executionId, next);
   }}>
     {open ? <div class="shell-step-content">
       {commandPending ? <div class="shell-step-command"><ReadPending label={t("details.commandLoading")} /></div>
@@ -732,7 +732,7 @@ export function StepView({ model, step, display, readOnly = false, openPolicy = 
         {duration ? <span class="mono" aria-label={`${t("details.duration")}: ${duration}`}>{duration}</span> : null}
         {step.cwd ? <span class="mono" aria-label={`${t("details.directory")}: ${step.cwd}`}>{step.cwd}</span> : null}
       </div>
-      <InlineShellOutput model={model} id={step.executionId} savedResult={step.savedResult} command={command} complete={step.status === "completed" || step.status === "failed" || step.state === "exited" || step.savedResult !== undefined} boxed onDetails={step.savedResult ? undefined : opener => {
+      <InlineShellOutput model={model} binding={binding} id={step.executionId} savedResult={step.savedResult} command={command} complete={step.status === "completed" || step.status === "failed" || step.state === "exited" || step.savedResult !== undefined} boxed onDetails={step.savedResult ? undefined : opener => {
         model.openInPanel({ kind: "step", id: step.executionId }, panelFocusReturn(opener), true);
         openPhonePanelIfHidden?.();
       }} />
@@ -1141,7 +1141,7 @@ export function PendingDetail({ t, back, row, body, action, operation, heldAtAcc
     </div>;
 }
 
-function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible, admitsQuestion }: { visible: boolean; admitsQuestion?: (item: PendingItem) => boolean; model: AppModel; tabLabel: string; onBack: () => void; artifactPlatform: ReturnType<typeof useArtifactReveal> }) {
+function PanelDetail({ model, binding, tabLabel, onBack, artifactPlatform, visible, admitsQuestion }: { binding: ConversationBinding; visible: boolean; admitsQuestion?: (item: PendingItem) => boolean; model: AppModel; tabLabel: string; onBack: () => void; artifactPlatform: ReturnType<typeof useArtifactReveal> }) {
   const t = model.t.value;
   const detail = model.panelDetail.value;
   const connectionStatus = useContext(ConnectionStatus);
@@ -1152,7 +1152,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible, admit
   const running = detail?.kind === "step" ? model.work.value.running.find(row => row.id === detail.id) : undefined;
   const startedAt = step?.startedAt ?? running?.startedAt;
   const stepId = detail?.kind === "step" ? detail.id : undefined;
-  useEffect(() => stepId ? model.watchOutput(stepId) : undefined, [model, stepId]);
+  useEffect(() => stepId ? binding.shellActivity.watchOutput(stepId) : undefined, [binding, stepId]);
   const bodyId = detail?.kind === "message" || detail?.kind === "reply" ? detail.id : undefined;
   const detailBody = useExactBody(model, bodyId);
   const shownReply = detail?.kind === "reply" ? model.selectedReply.value : undefined;
@@ -1184,7 +1184,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible, admit
   if (detail.kind === "step") {
     const command = step?.command ?? running?.command;
     const description = step?.description?.trim() || running?.description?.trim();
-    const shellCommand = command ?? running?.command ?? model.shells.value.get(detail.id)?.command_excerpt
+    const shellCommand = command ?? running?.command ?? binding.shellActivity.shells.value.get(detail.id)?.command_excerpt
       ?? toolLabel(running?.label ?? description, command, t("work.textUnavailable"));
     return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}{!step && !running && <Heading>{t("details.title")}</Heading>}</div>
       {step || running ? <TypedSection t={t} language={model.lang.value} clock={visible ? model.now : undefined} subject="inspector-detail" spec={{
@@ -1201,7 +1201,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible, admit
           ...(startedAt ? [property("started", t("details.started"), { kind: "time", iso: startedAt })] : []),
           ...(step?.cwd ? [property("cwd", t("details.directory"), { kind: "path", path: step.cwd })] : []),
         ] }} /> : null}
-      <Output model={model} id={detail.id} command={command ?? ""} complete={step?.status === "completed" || step?.status === "failed" || step?.state === "exited"} boxed />
+      <Output model={model} binding={binding} id={detail.id} command={command ?? ""} complete={step?.status === "completed" || step?.status === "failed" || step?.state === "exited"} boxed />
     </div>;
   }
   if (detail.kind === "message") {
@@ -1314,7 +1314,7 @@ function PanelHumanQuestion({ model, binding, question, inScope, back }: { model
   </div>;
 }
 
-function RightPanel({ model, context, layout, layoutContext, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { context: ThreadContext; layout: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; jumpQueued(id: string): boolean; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
+function RightPanel({ model, binding, context, layout, layoutContext, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { binding: ConversationBinding; context: ThreadContext; layout: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; jumpQueued(id: string): boolean; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
   const t = model.t.value;
   const selected = model.panelTab.value;
   const owner = ownerScope(model.data);
@@ -1360,7 +1360,7 @@ function RightPanel({ model, context, layout, layoutContext, panelCollapsed = fa
     renderList={(id, visible) => Object.hasOwn(conversationInspectorLayout, id) ?
       <PublishedInspectorParts context={context} sections={conversationInspectorLayout[id as keyof typeof conversationInspectorLayout]}
         runtime={{ model, shown: panelExposed, visible: shown && visible, disclosure, destination, onChangeOwner, jumpQueued, artifactPlatform, actions: context, publication, panelHandle, forYouHeading }} /> : null}
-    renderDetail={(tab, detail, close) => <PanelDetail key={`${detail.kind}:${detail.id}`} visible={shown} model={model} tabLabel={tab.label} onBack={close} artifactPlatform={artifactPlatform} admitsQuestion={publication?.decisions.admitsQuestion} />} />;
+    renderDetail={(tab, detail, close) => <PanelDetail binding={binding} key={`${detail.kind}:${detail.id}`} visible={shown} model={model} tabLabel={tab.label} onBack={close} artifactPlatform={artifactPlatform} admitsQuestion={publication?.decisions.admitsQuestion} />} />;
 }
 
 type InspectorRuntimeValue = {
@@ -1922,7 +1922,7 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
         start={handle?.savedSettings.value ? <ModelPicker model={model} details={handle.savedSettings.value} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
         context={<>{ownerLabel && <span class="caption muted" data-composer-owner="">{ownerLabel}</span>}{context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={context.state === "agent" ? undefined : t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}</>}
       />}
-      panel={handle && <PanelFailure.Provider value={panelView.kind === "sheet-open" ? panelView.claimFailure : undefined}><RightPanel key={handle.threadId} model={model} context={handle.context} layout={inspectorLayout} layoutContext={layoutContext} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
+      panel={binding && <PanelFailure.Provider value={panelView.kind === "sheet-open" ? panelView.claimFailure : undefined}><RightPanel key={binding.threadId} model={model} binding={binding} context={binding.context} layout={inspectorLayout} layoutContext={layoutContext} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
         jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} /></PanelFailure.Provider>}
       panelCollapsed={panelCollapsed} panelBounds={rightPanel} resizePanel={onPanelWidth}
       panelView={panelView} sheetLabel={sheetLabel} focusSheetClose={!!(handle && phonePanel && model.panelDetail.value?.activityRowOnPhone)}

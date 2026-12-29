@@ -261,7 +261,7 @@ it.each(['model', 'tool', 'both'] as const)('keeps the measured conversation ste
   if (tool) {
     f.db.outputs[exec] = 'First output';
     f.db.shells.lead = [{execution_id: exec, state: 'running'}];
-    f.model.toolStepChoices.value = new Map([[exec, true]]);
+    f.model.binding.peek()!.toolStepChoices.value = new Map([[exec, true]]);
   }
   const win = f.model.longReader.peek()!;
   const observed = new Set<Element>();
