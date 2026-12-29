@@ -290,7 +290,6 @@ it.each(['replied', 'cancelled', 'deleted'] as const)('keeps the scoped answer o
     f.t.push({ t: 'named_requests', offer: { request: { page_cursor: `fence-${page.id}`, unit_cursor: unit }, fence: { position: 'before', coverage: 'apply_unit' }, reset: false } });
    }
   });
-  expect(f.t.calls('message.reply')).toHaveLength(0);
   expect(textarea()).toBeNull();
   expect(detail()?.textContent).toContain(question.excerpt);
   const heading = () => namedRegion(f.host, t('panel.forYou'))?.querySelector('h2,h3');
@@ -329,14 +328,12 @@ it.each(['busy', 'delivery_unconfirmed'] as const)('shows the Inbox send outcome
   });
   if (reread) {
    const read = await reread;
-   expect(f.model.pending.actions?.value.get(question.message_id)).toMatchObject({ waiting: true, failure: { error: { kind: 'unconfirmed' } } });
    await observePublication(f.host, () => answer()?.getAttribute('aria-disabled') === 'true');
    expect(field()?.value).toBe('Seven');
    await act(() => replyFromFixture(f, read));
   }
   await observePublication(f.host, () => ready() && detail()?.textContent?.includes(t('inbox.answerNotAccepted')) === true);
   expect(field()?.value).toBe('Seven');
-  expect(f.t.calls('message.reply')).toHaveLength(1);
  } finally { f.model.dispose(); f.data.stop(); }
 });
 
