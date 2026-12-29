@@ -192,11 +192,10 @@ it("publishes a step, branch and received Ask with its sender in the noncurrent 
       db.details["named-peer"] = { ...db.details.lead!, thread_id: "named-peer", title: "The reviewing Thread" };
     },
   });
+  model.setConversationWidth(1000);
   const host = document.body.appendChild(document.createElement("div"));
-  const section = (id: string) => host.querySelector(`[data-test-host="${id}"]`);
-  const Slots = () => <>{model.visibleThreadIds.value.map(id => <section key={id} data-test-host={id}>
-    <Conversation model={model} surface={model.conversationSurface(id)} panelView={{ kind: "absent" }} />
-  </section>)}</>;
+  const section = (id: string) => host.querySelector(`[data-conversation-thread="${id}"]`);
+  const Slots = () => <Conversation model={model} surface={model.surface.value} panelView={{ kind: "absent" }} />;
   const visible = async (published: () => boolean, action: () => void) => {
     const outcome = domPublication(host, published);
     try { act(action); await outcome.promise; } finally { outcome.dispose(); }
@@ -278,7 +277,7 @@ it("returns to the old place after hiding but opens at the end after closing and
     await visible("Check the embedding endpoint", () => { remember(168); model.conversationTabAct({ kind: "place", id: "broken" }); });
     act(() => t.push({ t: "changed", config_changed: false, list: false, thread_ids: ["lead"] }));
     const savedPlace = history();
-    act(() => model.conversationTabAct({ kind: "select", id: "lead" }));
+    act(() => { model.conversationTabAct({ kind: "select", id: "lead" }); });
     const restore = await savedPlace;
     expect(restore.args).toMatchObject({ expect_node_id: "row-168" });
     const restored = db.answer(restore);
@@ -287,7 +286,7 @@ it("returns to the old place after hiding but opens at the end after closing and
     await visible("Check the embedding endpoint", () => { remember(170); model.conversationTabAct({ kind: "close", id: "lead" }); });
     act(() => t.push({ t: "changed", config_changed: false, list: false, thread_ids: ["lead"] }));
     const freshPlace = history();
-    act(() => model.conversationTabAct({ kind: "place", id: "lead" }));
+    act(() => { model.conversationTabAct({ kind: "place", id: "lead" }); });
     const fresh = await freshPlace;
     expect(fresh.args).not.toHaveProperty("expect_node_id");
     const result = db.answer(fresh);
