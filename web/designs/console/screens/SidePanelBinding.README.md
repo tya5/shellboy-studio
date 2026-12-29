@@ -10,3 +10,7 @@ The binding receives the existing tab and detail signals and renders the slots
 supplied by Conversation. It owns DOM focus and visibility of mounted pages,
 not owner observations, commands, or data. Do not use it to load data or to
 replace the sheet, tab controls, or the detail's content.
+
+A multi-column Conversation can keep this dock or rail in place while the
+current slot has no admitted Thread. Supply loading rows and make the shell
+inert; do not retain the previous Thread's actions, details or reads.

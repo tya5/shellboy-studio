@@ -20,10 +20,12 @@ export function conversationArrangementMenu(model: AppModel, id: string, admit: 
       return { ...row, onSelect: () => admit(() => { select(); }) };
     } };
   };
-  const merge: MenuItem = { key: "merge-columns", icon: "document.mergeColumns", label: t("convo.mergeColumns") };
-  return [item("place"), item("right"), { ...merge, capture: () => (model.arrangement.peek()?.columns.length ?? 0) > 1 ? {
-    ...merge, onSelect: () => admit(() => {
-      if (model.conversationTabAct({ kind: "merge" })) focusConversationTab(currentPane(model.arrangement.peek()!).selected);
-    }),
-  } : undefined }];
+  return [item("place"), item("right")];
+}
+
+export function conversationMergeEntry(model: AppModel): MenuItem | undefined {
+  if ((model.arrangement.value?.columns.length ?? 0) < 2) return;
+  return { key: "merge-columns", icon: "document.mergeColumns", label: model.t.value("convo.mergeColumns"), onSelect: () => {
+    if (model.conversationTabAct({ kind: "merge" })) focusConversationTab(currentPane(model.arrangement.peek()!).selected);
+  } };
 }

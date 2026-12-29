@@ -12,6 +12,7 @@
 .document-tab [role=tab] > span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .document-tab-weight{grid-area:1/1;visibility:hidden;pointer-events:none;white-space:nowrap;padding-inline-start:var(--document-text-inset);font:var(--type-label);font-weight:600;overflow:hidden}
 .document-tab [aria-selected=true]{color:var(--fg);font-weight:600}
+.document-tabs[data-current-strip=false] .document-tab [aria-selected=true]{color:var(--muted)}
 .document-tab [role=tab]:focus-visible{outline:var(--space-2) solid var(--accent);outline-offset:calc(-1 * var(--space-2))}
 .document-tab-end{display:grid;grid-area:1/2;place-items:center}
 .document-tab-end > *{grid-area:1/1}

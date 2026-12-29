@@ -34,8 +34,8 @@ function Face({ tab, current, panel, identify, select, close, end }: { tab: Docu
   </div>;
 }
 
-export function DocumentTabs({ tabs, selected, label, panel, identify, select, close, focus, closeLabel, rowMenuLabel, closeName, rowEntries }: { tabs: readonly DocumentTab[]; selected: string;
-  label: string; panel: string; identify(id: string): string; select(id: string): void; close(id: string): void; focus(id: string): void; closeLabel: string; rowMenuLabel: string; closeName(name: string): string; rowEntries?(id: string): MenuEntry[] }) {
+export function DocumentTabs({ tabs, selected, label, panel, identify, select, close, focus, closeLabel, rowMenuLabel, closeName, rowEntries, currentStrip }: { tabs: readonly DocumentTab[]; selected: string;
+  label: string; panel: string; identify(id: string): string; select(id: string): void; close(id: string): void; focus(id: string): void; closeLabel: string; rowMenuLabel: string; closeName(name: string): string; rowEntries?(id: string): MenuEntry[]; currentStrip?: boolean }) {
   const lane = useRef<HTMLDivElement>(null);
   const anchor = useRef<HTMLButtonElement>(null);
   const [list, setList] = useState(false);
@@ -53,8 +53,8 @@ export function DocumentTabs({ tabs, selected, label, panel, identify, select, c
     for (const face of list.children) observer.observe(face);
     return () => observer.disconnect();
   }, [selected, tabs]);
-  return <div class="document-tabs">
-    <div class="document-tab-lane" ref={lane} role="tablist" data-document-tab-lane aria-label={label} onKeyDown={event => {
+  return <div class="document-tabs" data-current-strip={currentStrip}>
+    <div class="document-tab-lane" ref={lane} role="tablist" aria-current={currentStrip || undefined} data-document-tab-lane aria-label={label} onKeyDown={event => {
       if (modifiedKey(event) ||
           !(event.target instanceof HTMLElement) || event.target.getAttribute("role") !== "tab") return;
       const available = tabs.filter(tab => !tab.deleted);
