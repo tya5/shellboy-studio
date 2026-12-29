@@ -226,7 +226,7 @@ export class AppModel {
   readonly pendingSettingFocus = signal<string | undefined>(undefined);
   private readonly picker: ModelPicker;
   readonly modelPicker: ModelPicker["view"];
-  openModelPicker(binding?: ConversationBinding): void { this.picker.open(binding); }
+  openModelPicker(): void { this.picker.open(); }
   closeModelPicker(): void { this.picker.close(); }
   readonly browseModels = (names: () => readonly string[]) => this.picker.browse(names);
   selectPickerModel(choice: { connection: string; model: string }): Promise<void> { return this.picker.write({ kind: "catalog", choice }); }
@@ -1822,7 +1822,7 @@ export class AppModel {
 
   changeRecoveryModel(binding: ConversationBinding, target: NonNullable<RecoveryProjection["changeModel"]>): void {
     const current = binding.controls.peek().recovery?.changeModel;
-    if (current?.ownerId === target.ownerId && current.threadId === target.threadId) this.picker.open(binding);
+    if (this.binding.peek() === binding && current?.ownerId === target.ownerId && current.threadId === target.threadId) this.openModelPicker();
   }
 
   async retryRecovery(binding: ConversationBinding, target: RecoveryRunTarget): Promise<void> {

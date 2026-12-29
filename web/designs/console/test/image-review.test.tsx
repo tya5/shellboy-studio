@@ -236,35 +236,71 @@ it.each(["connects after Hello", "is replaced"] as const)("enables attachments a
   } finally { shown.dispose(); binding.dispose(); form.dispose(); act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
-it("keeps the open note and its selection while Add note is unavailable during disconnect", async () => {
-  const { model, binding } = viewerModel();
+it("keeps the viewer, crop and note on the same binding across a transport disconnect", async () => {
+  const { model, data, t: transport } = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true,
+    operationEpoch: "i1.0", ownerResponds: () => true });
+  const origin = model.binding.peek()!;
+  const target = { thread: origin.threadId };
   const host = document.body.appendChild(document.createElement("div"));
   const shown = domPublication(document.body, () => sheet()?.open === true);
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage() {} } as unknown as CanvasRenderingContext2D);
+  const decode = vi.spyOn(HTMLImageElement.prototype, "decode").mockResolvedValue(undefined);
+  let cropped!: BlobCallback;
+  let started!: () => void;
+  const cropStarted = new Promise<void>(resolve => { started = resolve; });
+  const blob = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(callback => { cropped = callback; started(); });
   try {
-    act(() => render(<ConversationImageViewer model={model} binding={binding}><Opener images={[{ src: "/diagram.png", alt: "Local diagram", path: "diagram.png" }]} /></ConversationImageViewer>, host));
+    const Hosts = () => <ConversationImageViewer model={model} binding={model.binding.value}>
+      <Opener images={[{ src: "/diagram.png", alt: "Local diagram", path: "diagram.png" }]} />
+    </ConversationImageViewer>;
+    act(() => render(<Hosts />, host));
     act(() => host.querySelector<HTMLButtonElement>("#open-viewer")!.click());
     await shown.promise;
     const dialog = sheet()!;
     act(() => button(dialog, t("viewer.noteWhole"))!.click());
     const text = dialog.querySelector("textarea")!;
-    const crop = () => {
+    const expectNote = () => {
+      expect(sheet()).toBe(dialog);
+      expect(dialog.querySelector("textarea")?.value).toBe("Keep this note.");
       const style = dialog.querySelector<HTMLElement>(".image-viewer-box")?.style;
-      return style && [style.left, style.top, style.width, style.height];
+      expect(style && [style.left, style.top, style.width, style.height]).toEqual(["0%", "0%", "100%", "100%"]);
     };
-    const wholeImage = ["0%", "0%", "100%", "100%"];
-    expect(crop()).toEqual(wholeImage);
     act(() => { text.value = "Keep this note."; text.dispatchEvent(new Event("input", { bubbles: true })); });
     const add = button(dialog, t("viewer.addNote"))!;
-    expect(add.disabled).toBe(false);
-    act(() => { model.connection.value = "ownerDown"; });
-    expect(add.disabled).toBe(true);
-    expect(dialog.querySelector("textarea")?.value).toBe("Keep this note.");
-    expect(crop()).toEqual(wholeImage);
-    act(() => { model.connection.value = "connected"; });
-    expect(add.disabled).toBe(false);
-    expect(dialog.querySelector("textarea")?.value).toBe("Keep this note.");
-    expect(crop()).toEqual(wholeImage);
-  } finally { shown.dispose(); act(() => render(null, host)); host.remove(); }
+    act(() => add.click());
+    await cropStarted;
+    act(() => transport.drop());
+    expect(model.binding.peek()).toBe(origin);
+    expectNote();
+    const pngBlob = new Blob(["png"], { type: "image/png" });
+    expect(add.disabled || add.getAttribute("aria-disabled") === "true").toBe(true);
+
+    const reconnect = signalArrival(() => model.connection.value === "connected" && data.canAttach.value ? true : undefined);
+    try {
+      await act(async () => {
+        transport.open();
+        transport.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", local_attachments: true, data_dir: "/temp/owner-a", owner: {
+          state: "connected", info: { protocol_version: 5, instance_id: "i1", operation_epoch: "i1.0", capabilities: ["history.window", "events.named_request_fence"] },
+        } });
+        await reconnect.promise;
+      });
+    } finally { reconnect.dispose(); }
+    expect(model.binding.peek()).toBe(origin);
+    const ready = domPublication(dialog, () => !add.disabled && !add.hasAttribute("aria-disabled"));
+    try { await act(async () => cropped(pngBlob)); await ready.promise; }
+    finally { ready.dispose(); }
+    expect(model.pageDrafts.get(target).images).toHaveLength(0);
+    expectNote();
+    blob.mockImplementation(callback => callback(pngBlob));
+    const saved = signalArrival(() => model.pageDrafts.get(target).images[0]);
+    try {
+      act(() => add.click());
+      expect(await saved.promise).toMatchObject({ note: expect.stringContaining("Keep this note.") });
+    } finally { saved.dispose(); }
+  } finally {
+    shown.dispose(); act(() => render(null, host)); host.remove(); model.dispose(); data.stop();
+    canvas.mockRestore(); decode.mockRestore(); blob.mockRestore();
+  }
 });
 
 it("explains why a web image cannot take a note", async () => {

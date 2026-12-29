@@ -10,13 +10,13 @@ import { EffortRow } from "./EffortControl";
 type Details = ConnectionModel & { effort?: string | null };
 
 /** The Conversation header's model and run-setting picker. */
-export function ModelPicker({ model, binding, details, onThreadSettings }: { model: AppModel; binding?: AppModel["binding"]["value"]; details: Details; onThreadSettings: () => void }) {
+export function ModelPicker({ model, details, onThreadSettings }: { model: AppModel; details: Details; onThreadSettings: () => void }) {
   const t = model.t.value;
   const picker = model.modelPicker.value;
   const disabled = picker.submitBlocked !== undefined;
   const disabledReason = picker.submitBlocked ? t(picker.submitBlocked) : "";
   return <ModelPickerView t={t} picker={picker} details={details} kind={model.config.connectionKind(details.connection)} disabled={disabled} disabledReason={disabledReason}
-    onToggle={() => picker.open ? model.closeModelPicker() : model.openModelPicker(binding)} onClose={() => model.closeModelPicker()}
+    onToggle={() => picker.open ? model.closeModelPicker() : model.openModelPicker()} onClose={() => model.closeModelPicker()}
     onSelect={choice => void model.selectPickerModel(choice)} onCommitId={(id, connection) => void model.commitPickerModelId(id, connection)}
     onEffort={effort => void model.selectPickerEffort(effort)} onThreadSettings={onThreadSettings} />;
 }

@@ -1916,7 +1916,7 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
     // The composer is outside the modal phone panel. Release the modal before its search takes focus.
     if (panelView.kind === "sheet-open") flushSync(panelView.close);
     if (field === "title") onRenameThread?.();
-    else model.openModelPicker(binding);
+    else model.openModelPicker();
   };
   const diagnostic = win?.diagnostic.value;
   const historyFallback = !win ? model.historySupport === "unsupported" ? "unsupported" : "loading" : undefined;
@@ -1943,7 +1943,7 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
       held={handle && <ConversationHeld model={model} openWork={openWorkPanel} />}
       composer={handle && <ConversationComposer model={model} binding={binding} composerId={`${panelId}-composer`} allowImages allowStop
         configurationRecovery={<ConnectionRecovery model={model} />}
-        start={handle?.savedSettings.value ? <ModelPicker model={model} binding={binding} details={handle.savedSettings.value} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
+        start={handle?.savedSettings.value ? <ModelPicker model={model} details={handle.savedSettings.value} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
         context={<>{ownerLabel && <span class="caption muted" data-composer-owner="">{ownerLabel}</span>}{context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={context.state === "agent" ? undefined : t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}</>}
       />}
       panel={binding && <PanelFailure.Provider value={panelView.kind === "sheet-open" ? panelView.claimFailure : undefined}><RightPanel key={binding.threadId} model={model} binding={binding} context={binding.context} layout={inspectorLayout} layoutContext={layoutContext} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
