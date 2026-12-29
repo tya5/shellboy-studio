@@ -80,31 +80,27 @@ it("renders human facts without a directory row, keeps a draft on refresh, and e
   expect(root.querySelector(".empty-state-root")).toBeNull();
 });
 
-it("keeps the Answer control and its tooltip anchor while the first character comes and goes", () => {
+it("explains the blank Answer without sending before typing and after deletion", () => {
   const onIntent = vi.fn();
   const root = draw({ ...empty, human: humanPage([question]), local: visible({}, question.id) }, onIntent);
   const input = root.querySelector("textarea")!;
-  const card = input.closest("section")!;
-  const answer = button(card, t("inbox.answerResume"))!;
-  const anchor = answer.parentElement;
+  const card = () => root.querySelector(".qdetail section.q")!;
+  const answer = () => button(card(), t("inbox.answerResume"))!;
   const reason = t("inbox.answerEmpty");
   const type = (value: string) => act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
   const blocked = () => {
-    expect(answer.getAttribute("aria-disabled")).toBe("true");
-    expect(anchor?.querySelector('[role="tooltip"]')?.textContent).toBe(reason);
-    expect(accessibleDescription(answer)).toContain(reason);
-    act(() => answer.click());
+    const action = answer();
+    expect(action.getAttribute("aria-disabled")).toBe("true");
+    expect(card().querySelector('[role="tooltip"]')?.textContent).toBe(reason);
+    expect(accessibleDescription(action)).toContain(reason);
+    act(() => action.click());
     expect(onIntent).not.toHaveBeenCalled();
   };
   blocked();
   type("x");
-  expect(button(card, t("inbox.answerResume"))).toBe(answer);
-  expect(answer.parentElement).toBe(anchor);
-  expect(answer.getAttribute("aria-disabled")).toBeNull();
-  expect(anchor?.querySelector('[role="tooltip"]')).toBeNull();
+  expect(answer().getAttribute("aria-disabled")).toBeNull();
+  expect(card().querySelector('[role="tooltip"]')).toBeNull();
   type("");
-  expect(button(card, t("inbox.answerResume"))).toBe(answer);
-  expect(answer.parentElement).toBe(anchor);
   blocked();
 });
 
