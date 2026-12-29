@@ -1864,7 +1864,7 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
     return () => observer.disconnect();
   }, [model, layout?.narrow, dock]);
   const projected = layout?.narrow ? undefined : model.conversationProjection.value;
-  const columnLines = projected?.lines.filter(line => line.axis === "column");
+  const columnLines = projected?.lines.filter(line => line.dimension === "column");
   const arrangement = model.arrangement.value;
   const current = arrangement?.current;
   const singleHost = useRef<string>();
