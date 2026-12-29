@@ -7,7 +7,7 @@ import type { EnrolledAnswers } from "../../data/src/enrolled-answers";
 import type { TrimAskSettlement } from "./thread-trim";
 import type { RetainedShellOutputs } from "./shell-activity";
 export type { OutputState } from "./shell-activity";
-import { applySelectionRoute, deleteSelection, initialSelection, observeSelectionRead, requestedOpen, selectedThread, settleOpen, syncSelection } from "./selection";
+import { applySelectionRoute, deleteSelection, initialSelection, observeSelectionRead, selectedThread } from "./selection";
 import { RightPanel, type PanelPreference, type RightPanelTab, type RightPanelTarget } from "./right-panel";
 import type { DesignScheduler } from "./design";
 import { answerErrorPointer, type ReplyInput } from "../../data/src/typed-answer";
@@ -255,7 +255,7 @@ export class AppModel {
   readonly enrolledAnswers?: EnrolledAnswers | undefined;
   private readonly emptyPanelReads: ThreadPanelReads;
   get replyPages() { return (this.binding.value?.handle?.panelReads ?? this.emptyPanelReads).replies; }
-  private readonly selection = signal(initialSelection<ConversationBinding>());
+  private readonly selection = signal(initialSelection());
   private readonly arrangementState = signal<Arrangement>();
   private readonly deletedTabIds = signal<ReadonlySet<string>>(new Set());
   readonly arrangement = computed(() => this.arrangementState.value);
@@ -328,7 +328,18 @@ export class AppModel {
   });
 
 
-  readonly binding = computed(() => this.selection.value.active?.handle);
+  private readonly slots = signal<ReadonlyMap<string, Outcome<ConversationBinding>>>(new Map());
+  readonly visibleThreadIds = computed(() => {
+    if (this.route.value.view !== "conversation") return [];
+    const arrangement = this.arrangementState.value;
+    const current = this.selectedId.value;
+    return arrangement ? arrangement.columns.map(column => column.panes[0].selected) : current ? [current] : [];
+  });
+  bindingFor(thread: string | undefined): ConversationBinding | undefined {
+    const slot = thread === undefined ? undefined : this.slots.value.get(thread);
+    return slot?.ok ? slot.value : undefined;
+  }
+  readonly binding = computed(() => this.bindingFor(this.selectedId.value));
   get historySupport(): "unknown" | "supported" | "unsupported" {
     const owner = this.source.owner.value;
     if (this.source.connection.value !== "open" || owner.state !== "connected") return "unknown";
@@ -380,31 +391,33 @@ export class AppModel {
   /** The receipt question in flight per connection and operation. */
   private readonly receiptQuestions = new Map<string, Promise<boolean>>();
   /** The first detail admits a tab; a refresh refusal does not revoke accepted content. */
-  readonly surface = computed(() => {
-    const selection = this.selection.value;
-    const binding = this.binding.value;
+  conversationSurface(thread: string | undefined) {
+    if (this.route.value.view !== "conversation") return { kind: "empty" } as const;
     const tabbed = !!this.arrangementState.value;
-    if (selection.route.view !== "conversation") return { kind: "empty" } as const;
-    if (this.selectedTabDeleted.value) return { kind: "deleted" } as const;
+    const slot = thread === undefined ? undefined : this.slots.value.get(thread);
+    const legacyError = !tabbed ? this.selection.value.error : undefined;
     const refuse = (error: OpError, retry?: () => void) => ({ kind: "refused", error, retry } as const);
-    if (selection.error && tabbed) return refuse(selection.error, () => {
-      if (this.selection.peek() === selection && selection.route.threadId) this.activateThread(selection.route.threadId);
-    });
-    if (!binding) return selection.error ? refuse(selection.error) : { kind: this.firstThreadPending.value ? "pending" : "empty" } as const;
+    if (thread && tabbed && this.tabDeleted(thread)) return { kind: "deleted" } as const;
+    if (slot && !slot.ok) return refuse(slot.error, tabbed && thread ? () => {
+      if (this.visibleThreadIds.peek().includes(thread) && this.slots.peek().get(thread) === slot) this.openBinding(thread, true);
+    } : undefined);
+    if (!slot) return legacyError ? refuse(legacyError) : { kind: thread || this.firstThreadPending.value ? "pending" : "empty" } as const;
+    const binding = slot.value;
     if (tabbed) {
       const detail = binding.handle.detail.value;
       if (!detail.value) return detail.error ? refuse(detail.error, () => {
         if (binding.handle.detail.peek() === detail && binding.capture(() => true)()) binding.handle.retryRead("thread");
       }) : { kind: "pending" } as const;
     }
-    return { kind: "admitted", binding, error: selection.error } as const;
-  });
+    return { kind: "admitted", binding, error: legacyError } as const;
+  }
+  readonly surface = computed(() => this.conversationSurface(this.selectedId.value));
   readonly storageConsult: AppRequests;
   private readonly appRequests: AppRequests;
   readonly appRequestState: AppRequests["view"];
 
   panelMessageHolder(context: ThreadContext, messageId: string): MessageHeldBy | undefined {
-    const binding = this.binding.value;
+    const binding = this.bindingFor(context.threadId);
     return binding?.context.owner === context.owner && binding.context.threadId === context.threadId
       ? binding.holdFacts.value?.get(messageId) ?? undefined : undefined;
   }
@@ -489,7 +502,7 @@ export class AppModel {
         bodyOwner = instance;
         this.retainedBodies.clear();
         this.retainedShellOutputs.clear();
-        this.binding.peek()?.shellActivity.resetOutputWatches();
+        for (const slot of this.slots.peek().values()) if (slot.ok) slot.value.shellActivity.resetOutputWatches();
       });
     }));
     this.emptyPanelReads = new ThreadPanelReads(this.source);
@@ -634,6 +647,10 @@ export class AppModel {
       const directory = this.source.ownerDataDir.value;
       if (directory === undefined || directory === this.arrangementDirectory) return;
       untracked(() => batch(() => {
+        if (this.arrangementDirectory !== undefined) {
+          for (const id of this.slots.peek().keys()) this.retireBinding(id, false);
+          this.resetConversationPanel();
+        }
         this.arrangementDirectory = directory;
         if (this.selection.peek().deletedFallback) this.selection.value = { ...this.selection.peek(), deletedFallback: undefined };
         this.deletedTabIds.value = new Set();
@@ -642,13 +659,14 @@ export class AppModel {
         if (saved) this.changeRoute(this.route.peek());
       }));
     }));
-    this.disposers.push(effect(() => this.syncOpenThread()));
     this.disposers.push(effect(() => {
-      if (!this.arrangementState.value) return;
-      const handle = this.binding.value?.handle;
-      const error = handle?.detail.value.error;
-      if (handle && error?.kind === "owner" && error.code === "thread_not_found")
-        untracked(() => this.onThreadSetDeleted([handle.threadId]));
+      const visible = this.visibleThreadIds.value;
+      const showing = this.route.value.view === "conversation";
+      const deleted = this.deletedTabIds.value;
+      const arrangement = this.arrangementState.value;
+      const legacyError = !arrangement && this.selection.value.error;
+      this.source.ownerDataDir.value;
+      untracked(() => this.syncBindings(visible, showing, deleted, !!arrangement, !!legacyError));
     }));
     this.disposers.push(effect(() => {
       const id = this.route.value.view === "conversation" ? this.selectedId.value : undefined;
@@ -679,9 +697,6 @@ export class AppModel {
       };
     }));
     this.disposers.push(effect(() => this.settlePanelOperations()));
-    this.disposers.push(effect(() => this.syncWindow()));
-    this.observeOwnHolds();
-    this.observeOwnSendCancellation();
     this.observeReceivedAsks();
     const mirror = this.reloadCopy;
     // The copy follows page memory; it writes only once this page bound a data directory and read its copy (#650).
@@ -710,7 +725,7 @@ export class AppModel {
       });
     }));
     this.disposers.push(effect(() => {
-      this.route.value; this.selectedId.value;
+      this.visibleThreadIds.value;
       // An accepted record whose Thread is not shown ends at once: History has it. Every other record stays (#618).
       untracked(() => {
         const gone = this.ownSends.peek().filter(row => row.state === "accepted" && !this.threadShown(row.thread));
@@ -752,21 +767,10 @@ export class AppModel {
       const rows = senderRows.value;
       untracked(() => this.senderTitles.update(scope, ids, [...rows.values()].map(row => row.summary), detailIds));
     }));
-    this.disposers.push(effect(() => {
-      const binding = this.binding.value;
-      if (binding && !binding.longReader.value) binding.retainToolState(this.conversation.value);
-    }));
     this.disposers.push(bindRouteTools({
       route: this.route, connection: this.connection, data: this.source, selectedThreadContext: this.selectedThreadContext,
       setup: this.setup, embedding: this.embedding, insights: this.insights, apps: this.apps, branches: this.branches,
       navigate: route => this.navigate(route),
-    }));
-    this.disposers.push(effect(() => {
-      const h = this.binding.value?.handle;
-      const active = this.route.value.view === "conversation";
-      if (!h) return;
-      untracked(() => h.setWorkActive(active));
-      return () => untracked(() => h.setWorkActive(false));
     }));
     this.source.start();
   }
@@ -915,11 +919,10 @@ export class AppModel {
     }));
   }
 
-  private observeOwnSendCancellation(): void {
-    this.disposers.push(effect(() => {
-      const binding = this.binding.value;
+  private observeOwnSendCancellation(binding: ConversationBinding): () => void {
+    return effect(() => {
       const owner = this.source.owner.value;
-      if (!binding?.mounted.value || owner.state !== "connected" || !owner.info.instance_id) return;
+      if (!binding.mounted.value || owner.state !== "connected" || !owner.info.instance_id) return;
       const handle = binding.handle;
       handle.liveEpochSignal.value;
       const instance = owner.info.instance_id;
@@ -943,15 +946,14 @@ export class AppModel {
         }
       });
       return () => { stop(); cancel.cancel(); };
-    }));
+    });
   }
 
-  private observeOwnHolds(): void {
-    this.disposers.push(effect(() => {
-      const binding = this.binding.value;
+  private observeOwnHolds(binding: ConversationBinding): () => void {
+    return effect(() => {
       const owner = this.source.owner.value;
       const connected = owner.state === "connected" && this.source.connection.value === "open";
-      if (!binding?.mounted.value || !connected) return;
+      if (!binding.mounted.value || !connected) return;
       const handle = binding.handle;
       handle.liveEpochSignal.value;
       const current = binding.capture(() => this.source.owner.peek() === owner);
@@ -974,7 +976,7 @@ export class AppModel {
         sequence = cut.sequence;
         latestIds = new Set(cut.items.keys());
         const previous = binding.holdFacts.peek();
-        const facts = new Map(cut.complete ? undefined : retainProofs(previous, acceptedIds, this.work.peek().pending));
+        const facts = new Map(cut.complete ? undefined : retainProofs(previous, acceptedIds, binding.work.peek().pending));
         for (const [id, held] of cut.items) {
           facts.set(id, held);
           uncoveredSends.delete(id);
@@ -1009,7 +1011,7 @@ export class AppModel {
         const nextIds = new Set(this.acceptedSends.value.flatMap(row =>
           row.thread === handle.threadId && row.messageId ? [row.messageId] : []));
         const facts = binding.holdFacts.peek();
-        const retained = retainProofs(facts, nextIds, this.work.value.pending);
+        const retained = retainProofs(facts, nextIds, binding.work.value.pending);
         if (retained && retained !== facts) {
           binding.holdFacts.value = retained;
         }
@@ -1024,7 +1026,7 @@ export class AppModel {
         request?.cancel();
         binding.holdFacts.value = undefined;
       };
-    }));
+    });
   }
 
   dispose(): void {
@@ -1046,11 +1048,10 @@ export class AppModel {
     // Stop model effects before reader retirement invalidates their accepted-view dependencies.
     for (const d of this.disposers) d();
     this.disposers = [];
-    this.binding.peek()?.dispose(false);
+    for (const id of this.slots.peek().keys()) this.retireBinding(id, false);
     this.apps.leaveCatalogue();
     this.listHandle?.close();
     this.listHandle = undefined;
-    this.selection.value = { ...this.selection.peek(), active: undefined };
     this.source.stop();
   }
 
@@ -1114,11 +1115,17 @@ export class AppModel {
     return batch(() => {
       const current = this.selection.peek().route;
       if (route.view === "enrolled" && current.view === "enrolled" && route.threadId === current.threadId && route.endpoint === current.endpoint) return true;
-      const id = requestedOpen(this.selection.peek(), route);
-      const tabTarget = route.view === "conversation" ? this.arrangementState.peek() : undefined;
-      if (tabTarget) {
-        if (current.view === "conversation" && current.threadId === route.threadId) return true;
-      } else if (id && !this.activateThread(id)) return false;
+      const tabbed = route.view === "conversation" && this.arrangementState.peek();
+      if (tabbed && current.view === "conversation" && current.threadId === route.threadId) return true;
+      const id = route.view === "conversation" ? route.threadId : undefined;
+      // Without tabs an explicit refused open leaves the previous route and binding intact.
+      if (!tabbed && id && !this.slots.peek().get(id)?.ok) {
+        const opened = this.openBinding(id, false);
+        if (!opened.ok) {
+          this.selection.value = { ...this.selection.peek(), error: opened.error };
+          return false;
+        }
+      }
       const next = applySelectionRoute(this.selection.peek(), route);
       if (next.clearFocus) {
         this.pendingSettingFocus.value = undefined;
@@ -1126,10 +1133,7 @@ export class AppModel {
       }
       this.pending.keepHandoff?.(route.view === "inbox" ? route.messageId : undefined);
       this.selection.value = next.state;
-      if (tabTarget && id) {
-        const active = next.state.active?.handle.threadId;
-        this.retireActiveConversation(active !== undefined && arrangementIds(tabTarget).includes(active) && !this.tabDeleted(active));
-      }
+      if (next.clearFocus && current.threadId !== route.threadId && route.view === "conversation") this.resetConversationPanel();
       return true;
     });
   }
@@ -1147,6 +1151,7 @@ export class AppModel {
       }
       for (const thread of deleted) {
         this.pageDrafts.clear({ thread });
+        this.retireBinding(thread, false);
         forgetReadingPlace(this.source.reads, thread);
       }
       const tabs = this.arrangementState.peek();
@@ -1158,7 +1163,7 @@ export class AppModel {
         const known = new Set([...this.deletedTabIds.peek(), ...matched]);
         this.deletedTabIds.value = known;
         if (idsInArrangement.length === 1) this.leaveDeletedArrangement(selected, new Set([...known, ...deleted]));
-        else if (known.has(selected)) this.retireActiveConversation(false);
+        else if (known.has(selected)) this.resetConversationPanel();
         return;
       }
       if (active && deleted.has(active)) this.applyDeletionFallback(active, deleted);
@@ -1167,7 +1172,7 @@ export class AppModel {
 
   private leaveDeletedArrangement(thread: string, deleted: ReadonlySet<string>): void {
     this.setArrangement(undefined);
-    this.retireActiveConversation(false);
+    this.resetConversationPanel();
     this.applyDeletionFallback(thread, deleted);
   }
 
@@ -1225,66 +1230,75 @@ export class AppModel {
       && this.source.capabilities.peek().includes("events.thread_execution")) this.source.selectExecution(threadId, true);
   }
 
-  private syncWindow(): void {
-    const surface = this.surface.value;
-    if (surface.kind !== "admitted") return;
-    const binding = surface.binding;
-    binding.syncHistory();
+  private syncBindings(visible: readonly string[], showing: boolean, deleted: ReadonlySet<string>, tabbed: boolean, legacyError: boolean): void {
+    batch(() => {
+      const wanted = new Set(visible.filter(id => !deleted.has(id)));
+      for (const [id, slot] of this.slots.peek()) {
+        if (deleted.has(id) || (showing && !wanted.has(id))) {
+          this.retireBinding(id, !deleted.has(id), tabbed);
+        } else if (slot.ok && showing !== slot.value.mounted.peek()) {
+          if (showing) slot.value.resume();
+          else slot.value.pause();
+        }
+      }
+      if (!showing || legacyError) return;
+      for (const id of wanted) if (!this.slots.peek().has(id)) this.openBinding(id, true);
+      const id = this.selectedId.peek();
+      if (id && this.slots.peek().get(id)?.ok && this.selection.peek().last !== id)
+        this.selection.value = { ...this.selection.peek(), last: id };
+    });
   }
 
-  private syncOpenThread(): void {
-    const id = this.selectedId.value;
-    this.route.value;
-    if (this.selectedTabDeleted.value || (this.arrangementState.peek() && this.selection.peek().error)) return;
-    const next = syncSelection(this.selection.peek(), id);
-    switch (next.kind) {
-      case "pause":
-        this.selection.value = next.state;
-        next.handle.pause();
-        break;
-      case "resume":
-        this.selection.value = next.state;
-        next.handle.resume();
-        break;
-      case "open": this.activateThread(next.id); break;
-      case "remember": this.selection.value = next.state; break;
+  private retireBinding(id: string, remember: boolean, invalidate = !remember): void {
+    const slot = this.slots.peek().get(id);
+    if (!slot) return;
+    const next = new Map(this.slots.peek());
+    next.delete(id);
+    this.slots.value = next;
+    if (slot.ok) {
+      slot.value.dispose(remember);
+      if (invalidate) slot.value.handle.readCache.invalidate(id);
     }
   }
 
-  private retireActiveConversation(remember: boolean): void {
-    const selected = this.selection.peek();
-    if (!selected.active) return;
-    this.clearConversationBinding(selected.active.handle, remember);
-    selected.active.handle.handle.readCache.invalidate(selected.active.handle.threadId);
-    this.selection.value = { ...selected, active: undefined };
-  }
-
-  private clearConversationBinding(binding: ConversationBinding | undefined, remember: boolean): void {
-    binding?.dispose(remember);
+  private resetConversationPanel(): void {
     this.panel.reset();
     this.panelOperations.value = new Map();
   }
 
-  private activateThread(id: string): boolean {
+  private openBinding(id: string, keepRefusal: boolean): Outcome<ConversationBinding> {
     let ordinal = 0;
-    const nextOrdinal = () => ++ordinal;
-    const opened = this.source.openThread(this.source.threadContext(id), nextOrdinal);
-    const settled = settleOpen(this.selection.peek(), !opened.ok ? opened : { ...opened, value: new ConversationBinding(opened.value, {
+    const opened = this.source.openThread(this.source.threadContext(id), () => ++ordinal);
+    const slot = !opened.ok ? opened : { ...opened, value: new ConversationBinding(opened.value, {
       data: this.source, scheduler: this.scheduler, bodies: this.retainedBodies,
       translate: () => this.t.peek(), historySupported: () => this.historySupport === "supported",
       sends: () => this.shownSends.value.filter(row => row.thread === id),
       connection: this.connection,
       retainedShellOutputs: this.retainedShellOutputs, shellSummary: () => this.t.value("output.shellSummary"),
       commit: (snapshot, current) => this.applyCommittedOwnRegion(id, snapshot, current),
-    }) });
-    if (settled.kind === "refused") {
-      this.selection.value = settled.state;
-      return false;
+    }) };
+    if (slot.ok || keepRefusal) this.slots.value = new Map(this.slots.peek()).set(id, slot);
+    if (slot.ok) {
+      const binding = slot.value, handle = binding.handle;
+      binding.start();
+      binding.own(effect(() => {
+        if (binding.mounted.value) {
+          untracked(() => handle.setWorkActive(true));
+          return () => untracked(() => handle.setWorkActive(false));
+        }
+      }));
+      binding.own(effect(() => {
+        if (this.conversationSurface(id).kind === "admitted") binding.syncHistory();
+      }));
+      binding.own(effect(() => {
+        if (!this.arrangementState.value) return;
+        const error = handle.detail.value.error;
+        if (error?.kind === "owner" && error.code === "thread_not_found") untracked(() => this.onThreadSetDeleted([id]));
+      }));
+      binding.own(this.observeOwnHolds(binding));
+      binding.own(this.observeOwnSendCancellation(binding));
     }
-    this.clearConversationBinding(settled.previous, true);
-    this.selection.value = settled.state;
-    settled.state.active.handle.start();
-    return true;
+    return slot;
   }
 
   // ---- actions (state changes arrive through hints and re-reads) ----
@@ -1318,9 +1332,9 @@ export class AppModel {
     return rows.find(row => row.thread === thread && isOpenSend(row))
       ?? [...rows].reverse().find(row => row.thread === thread && row.state !== "accepted");
   }
-  /** Whether the conversation of this Thread is the one shown. */
+  /** Whether this Thread still has a visible slot. */
   private threadShown(thread: string): boolean {
-    return this.route.peek().view === "conversation" && this.selectedId.peek() === thread;
+    return this.visibleThreadIds.peek().includes(thread);
   }
   private setSend(previous: OwnSendEntry, next: OwnSendEntry | undefined): boolean {
     const rows = this.ownSends.peek();
@@ -1439,13 +1453,13 @@ export class AppModel {
 
   replayPathSend(record: OwnSend | undefined, binding: ConversationBinding | undefined): Promise<boolean> {
     if (!record || !this.canReplayPathSend(record, binding)) return Promise.resolve(false);
-    return binding?.threadId === record.thread ? this.deliver(binding, record.text, record, { thread: record.thread }) : Promise.resolve(false);
+    return binding ? this.deliver(binding, record.text, record, { thread: record.thread }) : Promise.resolve(false);
   }
 
   /** A plain send again: unconfirmed with its own ID, refused with a new one, both with its exact arguments (#618). */
-  async resend(record = this.openSend(), binding = this.binding.peek()): Promise<boolean> {
+  async resend(record: OwnSend | undefined, binding: ConversationBinding | undefined): Promise<boolean> {
     if (!record || !this.canResend(record, binding)) return false;
-    return binding?.threadId === record.thread ? this.deliver(binding, record.text, record) : false;
+    return binding ? this.deliver(binding, record.text, record) : false;
   }
 
   /** Discard is the person's word and always ends the record (#618): plain text is dropped, never put back. */
@@ -1480,7 +1494,7 @@ export class AppModel {
     return binding?.mounted.value && this.source.owner.value.state === "connected"
       ? this.sendAdmission(binding.threadId, text) : "unavailable" as const;
   }
-  canResend(record = this.openSendShown(), binding = this.binding.value): boolean {
+  canResend(record: OwnSend | undefined, binding: ConversationBinding | undefined): boolean {
     const owner = this.source.owner.value;
     if (!record || !binding?.mounted.value || binding.threadId !== record.thread || !this.ownSends.value.includes(record) || record.kind !== "plain" || owner.state !== "connected") return false;
     const sendable = record.state === "unconfirmed" ? owner.info.instance_id === record.instance : record.state === "refused";
@@ -1492,11 +1506,6 @@ export class AppModel {
     const rows = this.ownSends.value.filter(row => row.thread === thread);
     const admission = localSendAdmission(rows.some(isOpenSend), rows.filter(shownSend).length, [], "", () => true);
     return admission === "pendingphase" || admission === "slotsfull";
-  }
-  /** The shown Thread's open send, read reactively. */
-  private openSendShown(): OwnSend | undefined {
-    const thread = this.selectedId.value;
-    return this.ownSends.value.find((row): row is OwnSend => row.thread === thread && isOpenSend(row));
   }
   /**
    * The one local admission of a send in a Thread (#618): its open send, its count, then the page's bytes, both the
@@ -1673,7 +1682,7 @@ export class AppModel {
 
   /** The mounted history publication can retire only its own Thread's queued identities. */
   acceptedSavedMessageIds(context: import("../../data/src").ThreadContext): ReadonlySet<string> {
-    const binding = this.binding.value;
+    const binding = this.bindingFor(context.threadId);
     return binding?.context.owner === context.owner && binding.threadId === context.threadId ? binding.savedMessageIds.value : new Set();
   }
 

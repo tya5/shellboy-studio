@@ -953,12 +953,11 @@ export class ShellboyData {
     };
   }
 
-  private pendingHoldObserver?: { threadId: string; publish: (cut: PendingHoldCut | undefined) => void };
+  private readonly pendingHoldObservers = new Map<string, (cut: PendingHoldCut | undefined) => void>();
 
   observePendingHold(threadId: string, publish: (cut: PendingHoldCut | undefined) => void): () => void {
-    const observer = { threadId, publish };
-    this.pendingHoldObserver = observer;
-    return () => { if (this.pendingHoldObserver === observer) this.pendingHoldObserver = undefined; };
+    this.pendingHoldObservers.set(threadId, publish);
+    return () => { if (this.pendingHoldObservers.get(threadId) === publish) this.pendingHoldObservers.delete(threadId); };
   }
 
   private readonly enrolledQuestionHints = new Set<() => void>();
@@ -1552,16 +1551,14 @@ export class ShellboyData {
         break;
       }
       case "pending_hold": {
-        const observer = this.pendingHoldObserver;
-        if (observer) {
-          const hold = pendingHoldEnvelope(f, observer.threadId);
-          if (hold) observer.publish(hold.cut);
+        if (typeof f.thread_id === "string") {
+          const hold = pendingHoldEnvelope(f, f.thread_id);
+          if (hold) this.pendingHoldObservers.get(f.thread_id)?.(hold.cut);
         }
         break;
       }
       case "pending_hold_lost": {
-        const observer = this.pendingHoldObserver;
-        if (observer && Array.isArray(f.thread_ids) && f.thread_ids.includes(observer.threadId)) observer.publish(undefined);
+        if (Array.isArray(f.thread_ids)) for (const id of new Set(f.thread_ids)) this.pendingHoldObservers.get(id)?.(undefined);
         break;
       }
       case "changed": {
@@ -1712,7 +1709,7 @@ export class ShellboyData {
           this.discardSessionPreviews("resync");
           this.trimChange.value = {};
         });
-        this.pendingHoldObserver?.publish(undefined);
+        for (const publish of this.pendingHoldObservers.values()) publish(undefined);
         this.listHint.value++;
         this.notifyAwaiting();
         for (const target of this.indexEntries()) target.hint.value++;

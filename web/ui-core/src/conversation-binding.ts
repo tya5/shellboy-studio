@@ -84,6 +84,8 @@ export class ConversationBinding {
       holds: () => [...(this.holdFacts.value?.values() ?? [])].flatMap(hold => hold?.kind === "foreground_shell" ? [hold.execution_id] : []), threadCancel: () => this.threadReads });
   }
 
+  own(stop: () => void): void { if (this.disposed) stop(); else this.stops.push(stop); }
+
   start(): void {
     this.shellActivity.bind(this.stops);
   }

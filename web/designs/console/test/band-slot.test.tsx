@@ -13,7 +13,7 @@ import { App } from '../screens/App';
 import { bandNotice } from '../screens/app-connection-state';
 
 type Fixture = Awaited<ReturnType<typeof fixtureModel>>;
-/** The refused-open state the model's own settleOpen writes; the fixture owner opens every Thread, so it is assigned here. */
+/** The legacy route's refused-open state; the fixture owner opens every Thread, so it is assigned here. */
 const refuseOpen = (f: Fixture) => {
   const model = f.model as unknown as { selection: { value: { error?: string } } };
   model.selection.value = { ...model.selection.value, error: 'Fixture open refusal' };

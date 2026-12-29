@@ -102,7 +102,7 @@ it("brings back an open plain-text send Unconfirmed under its original ID beside
   expect(sends(second)).toHaveLength(0);
   // Send again is the person's: the same ID and the same arguments.
   const sent = second.t.request("message.send", () => true);
-  const again = second.model.resend();
+  const again = second.model.resend(second.model.ownSends.peek().find((row): row is import("../../../ui-core/src/model").OwnSend => row.state === "unconfirmed"), second.model.binding.peek());
   const resent = await sent;
   expect(resent.operation_id).toBe(call.operation_id);
   expect(resent.args).toEqual(call.args);
@@ -186,7 +186,7 @@ it("shows a refused send again as the page showed it: Not sent beside a newer dr
   const retried = second.t.request("message.send", () => true);
   const row = second.model.ownSendIn("lead");
   if (!row || row.state !== "refused") throw new Error("Expected a retained refusal");
-  void second.model.resend(row);
+  void second.model.resend(row, second.model.binding.peek());
   const retry = await retried;
   expect(retry.operation_id).not.toBe(refusedId);
   expect(retry.args).toMatchObject({ thread_id: "lead", text: "Refused beside B" });

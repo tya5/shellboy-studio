@@ -1,3 +1,4 @@
+import { contextFacts } from "../../../ui-core/src/usage";
 import { currentPane } from "../../../ui-core/src/arrangement";
 import { MountedConversation, ConversationComposerFocus } from "./conversation-host";
 import { questionActable, type PendingItem } from "../../../data/src/human-inbox";
@@ -1880,8 +1881,8 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
   const panelView: ConversationPanel = suppliedPanel ?? { kind: handle ? "docked" : "absent" };
   const phonePanel = panelView.kind === "sheet-open";
 
-  const details = model.details.value;
-  const context = model.context.value;
+  const details = handle?.detail.value.value;
+  const context = contextFacts(details, details && model.config.connectionKind(details.connection));
   const root = useRef<HTMLDivElement>(null);
   const focusComposer = () => root.current?.querySelector<HTMLElement>("[data-conversation-composer]") ?? null;
   const revealHistory = useRef<(node: HTMLElement) => void>();
