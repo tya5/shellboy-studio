@@ -37,3 +37,5 @@ same draft; there is no held answer, Try again or Discard. `draft.edit` returns
 false when the caller refuses the edit (no room for another draft): the editor
 stays as it was before the key press, and `draft.refused` shows on this card
 until an edit is accepted.
+
+The Decisions detail reads the Inbox-owned draft and action for the exact question ID; it does not start a second draft or send path.

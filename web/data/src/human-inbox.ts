@@ -83,7 +83,7 @@ export interface PendingAdapter {
  * read runs; `error`: its last read failed without a definite answer. Once shown, or after a failed first read, the
  * question keeps its item.
  */
-type ExactQuestion = ({ id: string; status: "loading" | "unavailable" } | { id: string; item: PendingItem })
+type ExactQuestion = ({ id: string; status: "loading" } | { id: string; status: "unavailable"; disposition?: "replied" | "cancelled" } | { id: string; item: PendingItem })
   & { unconfirmed?: true; reading?: true; error?: OpError };
 
 /** The question and its confirmation, without its read state. */
@@ -299,7 +299,11 @@ export class HumanInbox implements PendingAdapter {
       if (held.read !== cancel || this.held.get(id) !== held || this.scope !== scope) return;
       held.read = undefined;
       const pending = out.ok && out.value.named_recipient === "human" && out.value.receivedAsk?.reply_state === "pending";
-      if (!pending && (out.ok || out.error.kind === "owner" && out.error.code === "target_unavailable")) { this.forget(question => question === id); return; }
+      if (!pending && (out.ok || out.error.kind === "owner" && out.error.code === "target_unavailable")) {
+        const disposition = out.ok && out.value.named_recipient === "human" ? out.value.receivedAsk?.reply_state : undefined;
+        this.forget(question => question === id, () => disposition === "replied" || disposition === "cancelled" ? disposition : undefined);
+        return;
+      }
       if (this.shown === id) this.exactSig.value = out.ok ? { id, item: held.item } : { id, item: held.item, unconfirmed: true, error: out.error };
       if (pending) this.free(id);
     });
@@ -368,8 +372,11 @@ export class HumanInbox implements PendingAdapter {
   private applyUnits(units: readonly NamedUnit<ExactRow>[]): void {
     batch(() => {
       // The owner's terminal fact closes a question, being sent, waiting or not; a pending fact frees nothing.
-      const closed = new Set(units.flatMap(unit => unit.facts.flatMap(fact => fact.disposition !== "pending" ? [fact.message_id] : [])));
-      if (closed.size) this.forget(id => closed.has(id));
+      const closed = new Map(units.flatMap(unit => unit.facts.flatMap(fact => fact.disposition !== "pending" ? [[fact.message_id, fact.disposition] as const] : [])));
+      if (closed.size) this.forget(id => closed.has(id), id => {
+        const disposition = closed.get(id);
+        return disposition === "replied" || disposition === "cancelled" ? disposition : undefined;
+      });
       this.pages.applyExact(items => {
         let rows = items as readonly ExactRow[];
         for (const unit of units) rows = applyNamedUnit(rows, unit.facts);
@@ -421,13 +428,17 @@ export class HumanInbox implements PendingAdapter {
    * The owner said these questions are closed: drafts, sends, waits, failures and held items go, and the shown one says
    * it is unavailable. A reply in flight then finds nothing to wait for.
    */
-  private forget(gone: (id: string) => boolean): void {
+  private forget(gone: (id: string) => boolean, dispositionOf?: (id: string) => "replied" | "cancelled" | undefined): void {
     batch(() => {
       const drafts = this.draftsSig.peek(), actions = this.actionsSig.peek();
       if ([...drafts.keys()].some(gone)) this.draftsSig.value = new Map([...drafts].filter(([id]) => !gone(id)));
       if ([...actions.keys()].some(gone)) this.actionsSig.value = new Map([...actions].filter(([id]) => !gone(id)));
       for (const [id, held] of [...this.held]) if (gone(id)) { held.read?.cancel(); this.held.delete(id); }
-      if (this.shown !== undefined && gone(this.shown)) this.exactSig.value = { id: this.shown, status: "unavailable" };
+      if (this.shown !== undefined && gone(this.shown)) {
+        const current = this.exactSig.peek();
+        const disposition = dispositionOf?.(this.shown) ?? (current && "status" in current && current.status === "unavailable" ? current.disposition : undefined);
+        this.exactSig.value = { id: this.shown, status: "unavailable", ...disposition && { disposition } };
+      }
     });
   }
   private setAction(id: string, action: QuestionAction | undefined): void {

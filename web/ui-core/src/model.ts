@@ -715,6 +715,15 @@ export class AppModel {
       const handle = replyHandle.value;
       if (handle) return untracked(() => handle.panelReads.replies.observe(handle.context));
     }));
+    this.disposers.push(effect(() => {
+      const detail = this.panelDetail.value;
+      const route = this.route.value;
+      if (route.view !== "conversation" || detail?.kind !== "human-question") return;
+      untracked(() => this.pending.handoff?.(detail.id));
+      return () => {
+        if (this.route.peek().view !== "inbox" && this.pending.exact?.peek()?.id === detail.id) this.pending.keepHandoff?.(undefined);
+      };
+    }));
     this.disposers.push(effect(() => this.settlePanelOperations()));
     this.disposers.push(effect(() => this.syncWindow()));
     this.observeOwnHolds();

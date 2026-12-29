@@ -246,6 +246,130 @@ it('keeps an emptied For you card unchanged while the human list re-reads (#530)
  } finally { f.model.dispose(); f.data.stop(); }
 });
 
+it.each(['replied', 'cancelled', 'deleted'] as const)('keeps the scoped answer open when Core closes it (%s)', async disposition => {
+ const question = pendingReply('child-question', 'child', { kind: 'name', name: 'human' }, 'Choose the lunch count');
+ const f = await setupExposedPanel({ realPending: true, ownerResponds: call => call.command !== 'message.reply', configure(db) {
+  db.threads.lead = summary('lead', { has_children: true });
+  db.threads.child = summary('child', { parent_thread_id: 'lead', title: 'Lunch orders' });
+  db.threads.far = summary('far');
+  db.replies = [question, pendingReply('out-of-scope', 'far', { kind: 'name', name: 'human' }, 'Other question')];
+ } });
+ const t = f.model.t.value;
+ const row = () => f.host.querySelector<HTMLButtonElement>('[data-panel-row-id="child-question"] [data-panel-row-trigger]');
+ const detail = () => f.host.querySelector('[data-panel-detail]');
+ const textarea = () => detail()?.querySelector('textarea');
+ const answer = () => [...detail()?.querySelectorAll('button') ?? []].find(b => buttonAccessibleName(b) === t('inbox.answerResume'));
+ const back = () => detail()?.querySelector<HTMLButtonElement>('.panel-detail-head button');
+ const publish = async (outcome: () => boolean, change: () => void) => {
+  const seen = domPublication(f.host, outcome);
+  try { await act(async () => change()); await seen.promise; } finally { seen.dispose(); }
+ };
+ const open = () => publish(() => textarea()?.value === 'Seven' && answer()?.getAttribute('aria-disabled') !== 'true', () => row()!.click());
+ try {
+  await publish(() => !!row(), () => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
+  expect(f.host.querySelector('[data-panel-row-id="out-of-scope"]')).toBeNull();
+  await act(() => { f.model.pending.editDraft?.(question.message_id, { text: 'Seven' }); });
+  await open();
+  expect(f.model.route.value).toMatchObject({ view: 'conversation', threadId: 'lead' });
+  expect(detail()?.textContent).toContain('Lunch orders');
+  await publish(() => !detail() && document.activeElement === row(), () => back()!.click());
+  await open();
+  const sent = f.t.request('message.reply', ({ args }) => (args as { message_id?: string }).message_id === question.message_id);
+  await act(() => answer()!.click());
+  const call = await sent;
+  await observePublication(f.host, () => answer()?.getAttribute('aria-disabled') === 'true');
+  await publish(() => detail()?.textContent?.includes(t('inbox.answerNotAccepted')) === true, () => f.t.ownerError(call.id, 'busy'));
+  expect(textarea()?.value).toBe('Seven');
+  const declined = () => detail()?.textContent?.includes(t('inbox.answerNotAccepted')) === true;
+  expect(declined()).toBe(true);
+  // The next send's read cannot settle this question from a partial list; it must read the exact receipt.
+  const retried = f.t.request('message.reply', ({ args }) => (args as { message_id?: string }).message_id === question.message_id);
+  await act(() => answer()!.click());
+  const next = await retried;
+  f.db.replies = Array.from({ length: 25 }, (_, n) => pendingReply(`other-${n}`, 'far', { kind: 'name', name: 'human' }, `Other question ${n}`));
+  if (disposition !== 'deleted') {
+   f.db.messages[question.message_id] = { message_id: question.message_id, thread_id: 'child', delivery_status: 'applied', named_recipient: 'human', expect_reply: true, reply: { state: disposition, ...(disposition === 'replied' && { node_id: 'answer-node' }) } };
+  }
+  const receipt = f.t.request('message.get', ({ args }) => (args as { message_id?: string }).message_id === question.message_id);
+  await act(() => f.t.ownerError(next.id, 'busy'));
+  const read = await receipt;
+  const status = t(disposition === 'replied' ? 'convo.relation.replied' : disposition === 'cancelled' ? 'convo.relation.cancelled' : 'refusal.questionClosed');
+  await publish(() => detail()?.textContent?.includes(status) === true, () => {
+   if (disposition === 'deleted') f.t.ownerError(read.id, 'target_unavailable');
+   else replyFromFixture(f, read);
+  });
+  expect(textarea()).toBeNull();
+  expect(detail()?.textContent).toContain(question.excerpt);
+  const heading = () => namedRegion(f.host, t('panel.forYou'))?.querySelector('h2,h3');
+  await publish(() => !detail() && document.activeElement === heading(), () => back()!.click());
+  expect(row()).toBeNull();
+ } finally { f.model.dispose(); f.data.stop(); }
+});
+
+it('keeps an archived child question editable but blocks submission when the connection is lost', async () => {
+ const question = pendingReply('archived-question', 'child', { kind: 'name', name: 'human' }, 'Confirm the order');
+ const f = await setupExposedPanel({ realPending: true, configure(db) {
+  db.threads.lead = summary('lead', { has_children: false });
+  db.threads.child = summary('child', { parent_thread_id: 'lead', archived_at: '2026-11-07T10:00:00Z' });
+  db.replies = [question];
+ } });
+ const row = () => f.host.querySelector<HTMLButtonElement>('[data-panel-row-id="archived-question"] [data-panel-row-trigger]');
+ const detail = () => f.host.querySelector('[data-panel-detail]');
+ const field = () => detail()?.querySelector('textarea');
+ const send = () => [...detail()?.querySelectorAll('button') ?? []].find(button => button.textContent === f.model.t.value('inbox.answerResume'));
+ try {
+  await act(() => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
+  await observePublication(f.host, () => !!row());
+  await act(() => row()!.click());
+  await observePublication(f.host, () => !!field());
+  await act(() => {
+   field()!.value = 'Six';
+   field()!.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(send()?.getAttribute('aria-disabled')).not.toBe('true');
+  await act(() => f.t.drop());
+  await observePublication(f.host, () => send()?.getAttribute('aria-disabled') === 'true');
+  expect(field()?.value).toBe('Six');
+  expect(field()?.disabled).toBe(false);
+  expect(f.t.calls('message.reply')).toHaveLength(0);
+ } finally { f.model.dispose(); f.data.stop(); }
+});
+
+it('shares the edited answer with Inbox and does not carry the detail to another Thread', async () => {
+ const question = pendingReply('question-to-share', 'lead', { kind: 'name', name: 'human' }, 'Confirm your choice');
+ const f = await setupExposedPanel({ realPending: true, configure(db) {
+  db.threads.far = summary('far', { title: 'Another conversation' });
+  db.details.far = details('far', { title: 'Another conversation' });
+  db.replies = [question];
+ } });
+ const decisions = () => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]');
+ const row = () => f.host.querySelector<HTMLButtonElement>('[data-panel-row-id="question-to-share"] [data-panel-row-trigger]');
+ const field = () => f.host.querySelector<HTMLTextAreaElement>('[data-panel-detail] textarea');
+ const open = async () => {
+  await act(() => decisions()!.click());
+  await observePublication(f.host, () => !!row());
+  await act(() => row()!.click());
+  await observePublication(f.host, () => !!field());
+ };
+ try {
+  await open();
+  await act(() => {
+   field()!.value = 'My choice';
+   field()!.dispatchEvent(new Event('input', { bubbles: true }));
+   f.model.openInboxQuestion(question.message_id);
+  });
+  await observePublication(f.host, () => f.host.querySelector<HTMLTextAreaElement>('.inbox textarea')?.value === 'My choice');
+  await act(() => f.model.navigate({ view: 'conversation', threadId: 'lead' }));
+  await observePublication(f.host, () => !!decisions());
+  await open();
+  expect(field()?.value).toBe('My choice');
+  await act(() => f.model.navigate({ view: 'conversation', threadId: 'far' }));
+  await observePublication(f.host, () => f.model.handle.value?.threadId === 'far' && !f.host.querySelector('[data-panel-detail]'));
+  expect(f.host.textContent).not.toContain(question.excerpt);
+  expect(f.t.calls('message.reply')).toHaveLength(0);
+ } finally { f.model.dispose(); f.data.stop(); }
+});
+
 it.each(['pending', 'replied', 'different-recipient', 'retired', 'later-complete'] as const)('qualifies a Decisions request outside the loaded human Inbox page (%s)', async outcome => {
  const target = pendingReply('outside-human', 'lead', { kind: 'name', name: 'human' }, 'The exact older question');
  const newer = Array.from({ length: 16 }, (_, i) => pendingReply(`new-${i}`, 'other', { kind: 'name', name: 'human' }, `Newer question ${i}`));

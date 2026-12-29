@@ -26,10 +26,11 @@ export function SidePanelBack({ t, tabLabel, onBack }: { t: Translate; tabLabel:
 }
 
 export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, panelCollapsed, phone, onSheetActiveLabel,
-  onSelect, onCloseDetail, renderList, renderDetail, layout, layoutTab, onLayoutTab, renderApp, appsAvailable }: {
+  onSelect, onCloseDetail, forYouHeading, renderList, renderDetail, layout, layoutTab, onLayoutTab, renderApp, appsAvailable }: {
   root: RefObject<HTMLElement>; t: Translate; tabs: readonly PanelTabItem[]; selected: RightPanelTab;
   tab: ReadonlySignal<RightPanelTab>; detailInput: ReadonlySignal<RightPanelDetail | undefined>;
   panelCollapsed: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void;
+  forYouHeading?: RefObject<HTMLHeadingElement>;
   onSelect: (tab: RightPanelTab) => void; onCloseDetail: () => void;
   layout?: ConsoleLayout["rightSidebar"];
   layoutTab?: string;
@@ -50,7 +51,7 @@ export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, pa
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, [detail, panelCollapsed, tab, detailInput]);
-  const focusAfterBack = useRef<PanelFocusTarget & { restore?: () => boolean }>();
+  const focusAfterBack = useRef<PanelFocusTarget & { restore?: () => boolean; question?: boolean }>();
   useLayoutEffect(() => {
     const focus = focusAfterBack.current;
     focusAfterBack.current = undefined;
@@ -59,6 +60,7 @@ export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, pa
         .find(candidate => candidate.dataset.panelRowId === focus.rowId);
       if (row && panelFocusReturn(row.querySelector<HTMLElement>('[data-panel-row-trigger]'))?.()) return;
       if (focus.restore?.()) return;
+      if (focus.question && panelFocusReturn(forYouHeading?.current)?.()) return;
       root.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
     }
   }, [detail, panelCollapsed, tab, detailInput]);
@@ -68,7 +70,7 @@ export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, pa
     if (effect.kind === "select") {
       onSelect(effect.tab);
     } else {
-      focusAfterBack.current = { ...effect.focus, restore: effect.focus.rowId ? undefined : target?.opener };
+      focusAfterBack.current = { ...effect.focus, restore: effect.focus.rowId ? undefined : target?.opener, question: target?.kind === "human-question" };
       onCloseDetail();
     }
   };
