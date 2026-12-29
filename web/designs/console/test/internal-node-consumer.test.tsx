@@ -182,9 +182,9 @@ it('shows the saved settings effect only on the notification that owns it', asyn
   try {
    act(() => { group()!.open = true; group()!.dispatchEvent(new Event('toggle')); });
    await rows.promise;
-   expect(content(0)?.textContent).toContain('バックグラウンド');
-   expect(content(0)?.textContent).toContain('終了');
-   expect(content(1)?.textContent).not.toContain('バックグラウンド');
+   const effect = f.model.t.value('work.settingsChangedBackgroundEnded');
+   expect(content(0)?.textContent).toBe(effect);
+   expect(content(1)?.textContent).not.toContain(effect);
    expect(group()?.textContent).not.toContain('Untrusted notification body');
   } finally { rows.dispose(); }
  } finally { heading.dispose(); act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
