@@ -27,5 +27,5 @@ Closing the Conversation document strip to one tab can focus this heading
 programmatically. It is not an added Tab stop (#696).
 
 The local Conversation places its page-wide return-to-one-column command first
-in the header menu while multiple columns exist, including when folded on desktop. The command is not offered on the phone. Thread
+in the header menu while multiple panes exist, including when folded on desktop. The command is not offered on the phone. Thread
 row menus only carry actions on their own Thread.

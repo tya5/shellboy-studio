@@ -1124,7 +1124,7 @@ export class AppModel {
       }
       this.setArrangement(after);
       if (split || selected !== id) this.conversationComposerFocus.value = split ? selected : undefined;
-      if (selected === id && !split) return;
+      if (selected === id) return;
       const route: Route = { view: "conversation", threadId: selected };
       this.tryRoute(route);
       this.onNavigate?.(formatRoute(route), route, (act.kind === "close" || act.kind === "focus") ? "replace" : "push");

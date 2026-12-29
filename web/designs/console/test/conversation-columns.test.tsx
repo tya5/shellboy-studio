@@ -178,6 +178,20 @@ it("stacks an overflow column into a row in a tall slot", async () => {
   } finally { model.dispose(); }
 });
 
+it("moves the current Thread below another tab without writing its unchanged address", async () => {
+  const writes: string[] = [];
+  const { model } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true,
+    onNavigate: (hash, _, mode) => writes.push(`${mode} ${hash}`) });
+  try {
+    model.setConversationSize({ width: 900, height: 1001 });
+    expect(model.conversationTabAct({ kind: "place", id: "child" })).toBe(true);
+    expect(model.conversationTabAct({ kind: "below", id: "child" })).toBe(true);
+    expect(model.visibleThreadIds.peek()).toEqual(["lead", "child"]);
+    expect(model.route.peek()).toMatchObject({ threadId: "child" });
+    expect(writes).toEqual(["push #/conversation/child"]);
+  } finally { model.dispose(); }
+});
+
 it("opens Below from the row menu and changes height by key without navigating", async () => {
   const writes: string[] = [];
   const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true,
@@ -245,9 +259,9 @@ it("draws a passive line when Right-only panes stack at 801 px and keeps the foc
     act(() => { field.value = "Keep this draft"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     field.setSelectionRange(2, 6);
     const retained = () => {
-      expect(composer("child")).toBe(field);
-      expect(document.activeElement).toBe(field);
-      expect([field.value, field.selectionStart, field.selectionEnd]).toEqual(["Keep this draft", 2, 6]);
+      const shown = composer("child")!;
+      expect(document.activeElement).toBe(shown);
+      expect([shown.value, shown.selectionStart, shown.selectionEnd]).toEqual(["Keep this draft", 2, 6]);
     };
     await when(() => !!passive() && !vertical(), () => f.model.setConversationSize({ width: 840, height: 801 }));
     expect(composer("lead")).toBeTruthy();

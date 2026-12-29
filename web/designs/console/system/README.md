@@ -154,7 +154,7 @@ The icon centre and the text line's centre differ by at most 1px. Sources: [Mate
 
 ## Layout parts
 
-- `LayoutSeparator` is the shared Window Splitter for the expanded desktop sidebar, the line between Conversation columns, and the expanded Conversation panel, never the drawer or a collapsed rail. `layoutWidthStyle` binds the independent saved widths to their layout variables; unspecified widths keep the design tokens.
+- `LayoutSeparator` is the shared Window Splitter for the expanded desktop sidebar, adjustable lines between Conversation columns or between panes in one column, and the expanded Conversation panel, never the drawer or a collapsed rail. `layoutWidthStyle` binds the independent saved widths to their layout variables; unspecified widths keep the design tokens.
 
 ## Themes
 
