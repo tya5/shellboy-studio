@@ -124,8 +124,9 @@ A Thread that already has a tab is selected, not duplicated. Ordinary links,
 sidebar selections, Back and Forward select the Thread's tab if it exists;
 otherwise they replace the selected tab's Thread. The same selections work at
 phone width, where the strip is hidden.
-When you return to a conversation, with or without tabs, it restores your
-reading place if it can find it; otherwise it opens at the newest message.
+When you return to a conversation, with or without tabs, it opens where you
+were reading, or at the nearest message that is still there. If neither can
+be found, it opens at the newest message.
 
 Use Left, Right, Home or End when a tab has focus. Hover or focus a tab to reveal
 its close button; Delete closes a focused tab. On touch, open **Open Conversation
@@ -468,7 +469,7 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 
 デスクトップ幅では、別のスレッドの行メニューから **タブで開く** を選びます。
 既にタブがあるスレッドは、そのタブを選びます。通常のリンクや一覧からの移動、ブラウザーの戻る・進むでは、既存のタブを選ぶか、選択中のタブを置き換えます。スマートフォン幅ではタブ列だけが非表示になります。
-タブの有無にかかわらず、会話に戻ると前に読んでいた位置が復元されます。位置が見つからない場合は最新のメッセージが表示されます。
+タブの有無にかかわらず、会話に戻ると前に読んでいた位置が表示されます。その位置のメッセージが残っていない場合は、最も近い位置に残っているメッセージが表示されます。どちらも見つからない場合は、最新のメッセージが表示されます。
 
 タブにフォーカスして左右矢印、Home、End で移動し、Delete で閉じます。
 タッチ操作では **開いている会話の一覧** の各行メニューから **タブを閉じる** を選びます。
