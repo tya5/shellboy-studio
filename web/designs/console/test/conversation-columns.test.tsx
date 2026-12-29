@@ -160,7 +160,7 @@ it("rechecks the captured direction and keeps an anchor that only moved", async 
     expect(model.conversationProjection.peek()?.panes.map(pane => pane.tabs)).toEqual([["child", "lead", "agenda"]]);
     expect(writes).toEqual(["push #/conversation/child", "push #/conversation/lead", "push #/conversation/agenda"]);
     expect(model.conversationTabAct({ kind: "close", id: "lead" })).toBe(true);
-    expect(writes.at(-1)).toBe("push #/conversation/agenda");
+    expect(writes).toEqual(["push #/conversation/child", "push #/conversation/lead", "push #/conversation/agenda"]);
   } finally { model.dispose(); }
 });
 
