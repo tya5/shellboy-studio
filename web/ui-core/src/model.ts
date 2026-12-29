@@ -332,9 +332,10 @@ export class AppModel {
     const before = this.conversationSize.peek();
     if (before.width !== size.width || before.height !== size.height) this.conversationSize.value = size;
   }
+  // Landing (a) still has the one-row renderer. Landing (b) removes this cap.
   readonly conversationProjection = computed(() => {
     const state = this.arrangement.value;
-    return state && project(state, this.conversationSize.value);
+    return state && project(state, this.conversationSize.value, 1);
   });
   readonly visibleThreadIds = computed(() => {
     if (this.route.value.view !== "conversation") return [];
@@ -1102,7 +1103,7 @@ export class AppModel {
     after = reduceArrangement(before, thread, act)): boolean {
     if (!after || act.kind === "place" || !thread) return false;
     const original = before ?? oneColumn([thread], thread);
-    return offersSplit(original, after, act.anchor ?? original.current, act.kind, size);
+    return offersSplit(original, after, act.anchor ?? original.current, act.kind, size, act.kind === "right" ? 1 : undefined);
   }
 
   conversationTabAct(act: ArrangementAct): boolean {
