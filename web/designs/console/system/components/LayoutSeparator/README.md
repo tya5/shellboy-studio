@@ -24,3 +24,6 @@ commits once, while Escape, lost capture, or a changed layout cancels. Arrow
 keys commit directly. IME and overlay keys belong to the input or overlay.
 Sidebar and inspector callers preview in the shell and commit their width
 preferences only on release or a handled key.
+
+Between Conversation columns the coarse-pointer target is `size-touch` wide
+and starts below the document tabs. The drawn line remains 1 px.

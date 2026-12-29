@@ -66,7 +66,7 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
   };
   useImperativeHandle(renameRef ?? null, () => admit => open("title", undefined, admit));
   const settingsEntry = useThreadSettingsEntry(t, id);
-  const merge = trimModel && conversationMergeEntry(trimModel);
+  const merge = !phone && trimModel ? conversationMergeEntry(trimModel) : undefined;
   const entries: MenuEntry[] = [...(merge ? [merge] : []), ...(id ? [
     ...(settingsEntry ? [settingsEntry] : []),
     ...(row && trimInstance ? [{ key: "trim", modalHandoff: true, icon: "analytics.compaction" as const, label: t("thread.trim"),

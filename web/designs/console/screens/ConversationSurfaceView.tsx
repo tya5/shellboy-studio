@@ -3,7 +3,7 @@ import { ConversationHistory, type HistorySource } from "./Conversation";
 import { useShellExtent } from "../system/shell-extent";
 import type { WidthBounds } from "../system/layout";
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
-import type { ComponentChildren, ComponentProps, Ref, RefObject } from "preact";
+import type { ComponentChildren, ComponentProps, JSX, Ref, RefObject } from "preact";
 import { formatRoute, type AppModel } from "../../../ui-core/src";
 import { visibleFocusTarget } from "../system/focus";
 import { signal } from "@preact/signals-core";
@@ -111,6 +111,35 @@ export function ConversationSurfaceView({ t, language, root, thread, paneId, wid
         {admitted ? <>{status}{held}{composer && <div class="dock">{composer}</div>}</> : null}
       </div>
   </>;
+  const tabPress = useRef<{ tab: HTMLElement; listeners: AbortController }>();
+  useLayoutEffect(() => () => tabPress.current?.listeners.abort(), []);
+  const enterByPress = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
+    if (!activate || !event.isPrimary || event.button !== 0) return;
+    const pane = event.currentTarget;
+    const tab = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-conversation-tab]") : null;
+    tabPress.current?.listeners.abort();
+    tabPress.current = undefined;
+    if (!tab) { activate(); return; }
+    // Let the native click own tab selection; only a canceled press falls back to focus entry.
+    const listeners = new AbortController();
+    tabPress.current = { tab, listeners };
+    const finish = (end: PointerEvent) => {
+      if (end.pointerId !== event.pointerId) return;
+      listeners.abort();
+      const doc = pane.ownerDocument;
+      const selects = end.type === "pointerup" && tab.getAttribute("aria-disabled") !== "true" &&
+        tab.contains(doc.elementFromPoint(end.clientX, end.clientY));
+      if (selects) return; // Touch can focus the tab between pointerup and click.
+      tabPress.current = undefined;
+      if (pane.contains(doc.activeElement)) activate();
+    };
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const)
+      pane.ownerDocument.addEventListener(type, finish, { capture: true, signal: listeners.signal });
+  };
+  const clearTabPress = () => {
+    tabPress.current?.listeners.abort();
+    tabPress.current = undefined;
+  };
   const side = <div ref={inspector} class="conversation-inspector" data-conversation-panel={panelView.kind}>
     {panelView.kind === "docked" && resizePanel && panelBounds ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
       width={panelBounds.width} min={panelBounds.min} max={panelBounds.max}
@@ -122,7 +151,8 @@ export function ConversationSurfaceView({ t, language, root, thread, paneId, wid
     </div>;
   return <>
     <div ref={root} id={paneId} class="convo" data-conversation-thread={thread} data-conversation-panel={panelView.kind} style={width === undefined ? undefined : { flexGrow: width }}
-      onFocusCapture={activate} onPointerDownCapture={activate}>
+      onFocusCapture={activate && (event => { if (event.target !== tabPress.current?.tab) activate(); })} onPointerDownCapture={enterByPress}
+      onClickCapture={clearTabPress} onBlurCapture={event => { if (event.target === tabPress.current?.tab) clearTabPress(); }}>
       {tabStrip}
       {thread || tabPanel ? <DocumentTabPanel {...tabPanel}>{body}</DocumentTabPanel> : body}
     </div>
