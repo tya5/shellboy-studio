@@ -8,7 +8,7 @@ import { HELD, UNAVAILABLE } from "../../connection-status";
 import { PathText } from "../LocationPath";
 
 /** `path`: a path that appears in `label`; the row shortens that part from its start when it is too narrow (Studio issue 643). */
-type Item = { key: string; label: string; path?: string; onSelect?: (focusReturn: HTMLElement | null, placementAnchor: HTMLElement | null) => void; destructive?: boolean; establish?: (opener: HTMLElement | null) => boolean; focusAfterSelect?: (opener: HTMLElement | null) => void; modalHandoff?: boolean; disabled?: boolean; disabledReason?: string; keepOpen?: boolean };
+type Item = { key: string; label: string; path?: string; capture?: () => MenuItem | undefined; onSelect?: (focusReturn: HTMLElement | null, placementAnchor: HTMLElement | null) => void; destructive?: boolean; establish?: (opener: HTMLElement | null) => boolean; focusAfterSelect?: (opener: HTMLElement | null) => void; modalHandoff?: boolean; disabled?: boolean; disabledReason?: string; keepOpen?: boolean };
 export type ActionMenuItem = Item & { icon: IconRole; checked?: never; href?: string };
 export type MenuItem = ActionMenuItem | (Item & { checked: boolean; icon?: never; href?: never });
 export type MenuEntry = MenuItem | { key: string; separator: true };

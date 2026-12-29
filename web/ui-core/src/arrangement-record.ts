@@ -39,13 +39,13 @@ export class ArrangementRecord {
       const arrangement: Arrangement = { columns, current: value.current, activation: value.activation, nextKey: value.nextKey,
         ...(value.split === true || columns.length > 1 ? { split: true } : {}) };
       const ids = arrangementIds(arrangement);
-      if (ids.length >= 2 && new Set(ids).size === ids.length) return arrangement;
+      if ((ids.length >= 2 || arrangement.split && ids.length === 1) && new Set(ids).size === ids.length) return arrangement;
     } catch { /* The address stands on its own if this browser cannot read the record. */ }
   }
 
   write(directory: string, state: Arrangement | undefined): void {
     try {
-      if (!state || arrangementIds(state).length < 2) this.storage().removeItem(recordKey);
+      if (!state || !state.split && arrangementIds(state).length < 2) this.storage().removeItem(recordKey);
       else this.storage().setItem(recordKey, JSON.stringify({ version: 2, directory, ...state }));
     } catch { /* Page state remains authoritative. */ }
   }

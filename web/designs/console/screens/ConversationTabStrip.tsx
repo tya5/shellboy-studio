@@ -1,3 +1,4 @@
+import { conversationArrangementMenu } from "./conversation-arrangement-menu";
 import type { AppModel } from "../../../ui-core/src";
 import { currentPane, type Pane } from "../../../ui-core/src/arrangement";
 import { projectConversationTab } from "../../../ui-core/src/conversation-tab-presentation";
@@ -10,7 +11,7 @@ export function ConversationTabStrip({ model, tabs, panel, identify, focus }: { 
   const projected = tabs.tabs.map(id => projectConversationTab(id, rows.get(id), model.tabDeleted(id), t, model.lang.value));
   return <DocumentTabs tabs={projected} selected={tabs.selected} panel={panel} identify={identify}
     label={t("convo.openTabs")} closeLabel={t("convo.closeTab")} closeName={name => t("convo.closeNamedTab", { name })} rowMenuLabel={t("thread.rowMenu")}
-    select={id => model.conversationTabAct({ kind: "select", id })} focus={focus} close={id => {
+    rowEntries={id => conversationArrangementMenu(model, id)} select={id => model.conversationTabAct({ kind: "select", id })} focus={focus} close={id => {
       model.conversationTabAct({ kind: "close", id });
       const arrangement = model.arrangement.peek();
       const selected = arrangement && currentPane(arrangement).selected;

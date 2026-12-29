@@ -1,6 +1,6 @@
 import { Button, IconButton } from "../Button";
 import { DetailActionMenu } from "../DetailActionMenu";
-import { MenuSurface } from "../Menu";
+import { MenuSurface, type MenuEntry } from "../Menu";
 import { revealDocumentTab } from "../../owned-scrollport";
 import type { ComponentChildren, JSX } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -17,7 +17,7 @@ function Face({ tab, current, panel, identify, select, close, end }: { tab: Docu
   const tip = useTooltip({ measure: truncatedText });
   const label = tab.description ? `${tab.name}, ${tab.description}` : tab.name;
   return <div class="document-tab" data-selected={current}>
-    <button type="button" {...tip.handlers} role="tab" aria-selected={current} aria-controls={current ? panel : undefined}
+    <button type="button" {...tip.handlers} role="tab" data-conversation-tab={tab.id} aria-selected={current} aria-controls={current ? panel : undefined}
       aria-label={label} aria-disabled={tab.deleted || undefined} tabIndex={current ? 0 : -1} id={identify(tab.id)} onKeyDown={event => {
         if (event.key !== "Delete" || modifiedKey(event)) return;
         event.preventDefault();
@@ -34,8 +34,8 @@ function Face({ tab, current, panel, identify, select, close, end }: { tab: Docu
   </div>;
 }
 
-export function DocumentTabs({ tabs, selected, label, panel, identify, select, close, focus, closeLabel, rowMenuLabel, closeName }: { tabs: readonly DocumentTab[]; selected: string;
-  label: string; panel: string; identify(id: string): string; select(id: string): void; close(id: string): void; focus(id: string): void; closeLabel: string; rowMenuLabel: string; closeName(name: string): string }) {
+export function DocumentTabs({ tabs, selected, label, panel, identify, select, close, focus, closeLabel, rowMenuLabel, closeName, rowEntries }: { tabs: readonly DocumentTab[]; selected: string;
+  label: string; panel: string; identify(id: string): string; select(id: string): void; close(id: string): void; focus(id: string): void; closeLabel: string; rowMenuLabel: string; closeName(name: string): string; rowEntries?(id: string): MenuEntry[] }) {
   const lane = useRef<HTMLDivElement>(null);
   const anchor = useRef<HTMLButtonElement>(null);
   const [list, setList] = useState(false);
@@ -78,7 +78,7 @@ export function DocumentTabs({ tabs, selected, label, panel, identify, select, c
       {list && tabs.map(tab => <div class="document-tab-list-row" key={tab.id}>
         <Button class="document-tab-option" variant="plain" state={tab.deleted ? { kind: "unavailable" } : undefined} aria-current={tab.id === selected || undefined}
           label={tab.description ? `${tab.name}, ${tab.description}` : tab.name} onClick={() => { select(tab.id); setList(false); focus(tab.id); }}><span class="document-tab-option-label">{tab.name}</span></Button>
-        <DetailActionMenu label={rowMenuLabel} entries={[{ key: "close", icon: "tab.close", label: closeLabel, onSelect: () => closeTab(tab.id) }]} />
+        <DetailActionMenu label={rowMenuLabel} entries={[...(rowEntries?.(tab.id) ?? []), { key: "close", icon: "tab.close", label: closeLabel, onSelect: () => closeTab(tab.id) }]} />
       </div>)}
     </MenuSurface>
   </div>;

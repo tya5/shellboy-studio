@@ -31,3 +31,6 @@ Styles: style.css in this directory
 Use captureIntent for scoped Settings menu destinations. Live labels and disabled reasons still come from the current owner.
 
 An action owner can withdraw the menu while it is open. This discards its open state so a later menu must be opened again; the surviving owner decides where to move focus.
+
+Conversation commands can capture an item at open time. Recheck admission on
+selection; a stale anchor closes without moving the Thread.

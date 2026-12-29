@@ -1,3 +1,4 @@
+import { focusConversationTab } from "./conversation-arrangement-menu";
 import { contextFacts } from "../../../ui-core/src/usage";
 import { MountedConversation, ConversationComposerFocus } from "./conversation-host";
 import { questionActable, type PendingItem } from "../../../data/src/human-inbox";
@@ -1928,11 +1929,6 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
     ? { tabs: group.tabs, selected: group.selected.selected } : undefined;
   const panelId = useId();
   const identify = (id: string) => `${panelId}-${encodeURIComponent(id)}`;
-  const focusTab = (id: string) => requestAnimationFrame(() => {
-    const heading = root.current?.closest(".main")?.querySelector<HTMLElement>("[data-conversation-header] h1");
-    const target = root.current?.querySelector<HTMLElement>(`#${CSS.escape(identify(id))}`) ?? heading;
-    target?.focus({ preventScroll: true });
-  });
   const shellStopReturnFocus = useRef<HTMLElement | null>(null);
   const requestShellStop = (target: ShellStopTarget) => {
     shellStopReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -1972,7 +1968,7 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
   return <ConversationComposerFocus.Provider value={focusComposer}><RequestShellStop.Provider value={requestShellStop}>
     <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
     <ConversationSurfaceView t={t} language={model.lang.value} root={root} thread={hostThread} width={group?.width} inspector={inspector}
-      activate={group && (() => model.conversationTabAct({ kind: "focus", pane: group.selected.key }))} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} panel={panelId} identify={identify} focus={focusTab} />}
+      activate={group && (() => model.conversationTabAct({ kind: "focus", pane: group.selected.key }))} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} panel={panelId} identify={identify} focus={focusConversationTab} />}
       tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? surface.retry : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
       history={binding && !historyFallback ? {kind:"window", window:{model, binding, win, t, openThreadSettings:openSettings, reveal:revealHistory}} : undefined}
