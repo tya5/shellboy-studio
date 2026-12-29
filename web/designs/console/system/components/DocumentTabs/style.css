@@ -4,7 +4,7 @@
 .document-tab{--document-left:var(--space-2);--document-text-inset:var(--space-12);display:grid;grid-template-columns:auto var(--size-control);position:relative;isolation:isolate;align-items:stretch;flex:0 1 auto;min-inline-size:var(--size-document-tab-min);max-inline-size:var(--size-document-tab-max);padding-block-start:var(--document-top)}
 .document-tab:first-child{--document-left:var(--space-8);--document-text-inset:var(--space-24)}
 .document-tab::before{content:"";position:absolute;inset:var(--document-top) var(--space-2) 0 var(--document-left);z-index:-1;pointer-events:none;border:1px solid var(--line-strong);border-block-end:0;border-radius:var(--radius-m) var(--radius-m) 0 0;background:var(--inset)}
-:root[data-ds=console] .document-tab::before{background:var(--stage)}
+:root[data-ds=console] .document-tab[data-selected=false]::before{background:var(--stage)}
 .document-tab[data-selected=true]{z-index:3}
 .document-tab[data-selected=true]::before{background:var(--bg)}
 .document-tab > [role=tab]{grid-area:1/1;display:flex;align-items:center;min-inline-size:0;border:0;background:none;color:var(--muted);padding:0 0 0 var(--document-text-inset);text-align:start;font:var(--type-label);cursor:pointer}
@@ -15,13 +15,15 @@
 .document-tab [role=tab]:focus-visible{outline:var(--space-2) solid var(--accent);outline-offset:calc(-1 * var(--space-2))}
 .document-tab-end{display:grid;grid-area:1/2;place-items:center}
 .document-tab-end > *{grid-area:1/1}
+/* Keep the inline StatusMark out of a baseline-aligned text line box. */
+.document-tab-mark{display:grid;place-items:center}
 @media (hover:hover){
   .document-tab[data-selected=false]:hover::before{background:var(--raised)}
   :root[data-ds=console] .document-tab[data-selected=false]:hover::before{background:color-mix(in srgb,var(--stage),var(--bg))}
 }
 @media (any-pointer:coarse){.document-tabs{--document-row:max(var(--size-document-tab),var(--size-touch))}}
 .conversation-tab-content{display:contents}
-.document-tabs .document-tab-list{flex:none;align-self:end;block-size:min(var(--document-face),var(--size-control));margin-block-end:max(0px,calc((var(--document-face) - var(--size-control)) / 2))}
+.document-tabs .document-tab-list{flex:none;align-self:end;min-block-size:0;block-size:min(var(--document-face),var(--size-control));margin-block-end:max(0px,calc((var(--document-face) - var(--size-control)) / 2))}
 .document-tab-end .document-tab-close{inline-size:var(--space-24);min-inline-size:0;block-size:min(var(--document-face),var(--size-control));min-block-size:0;opacity:0;pointer-events:none}
 .document-tab:has(:focus-visible) .document-tab-close{opacity:1;pointer-events:auto}
 .document-tab:has(:focus-visible) .document-tab-mark{visibility:hidden}
@@ -29,7 +31,7 @@
   .document-tab:hover .document-tab-close{opacity:1;pointer-events:auto}
   .document-tab:hover .document-tab-mark{visibility:hidden}
 }
-@media (any-pointer:coarse){.document-tabs .document-tab-list{min-inline-size:var(--size-touch);block-size:var(--size-touch);margin-block-end:0}}
+@media (any-pointer:coarse){.document-tabs .document-tab-list{min-inline-size:var(--size-touch);min-block-size:var(--size-touch);block-size:var(--size-touch);margin-block-end:0}}
 .document-tab-list-row{display:flex;align-items:center;min-inline-size:0}
 .document-tab-list-row>.btn{flex:1;min-inline-size:0;justify-content:start}
 .document-tab-list-row>.btn>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
