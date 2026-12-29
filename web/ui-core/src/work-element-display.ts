@@ -3,6 +3,7 @@ import { CANONICAL_CASES, workDisplayMetadata, type NormalizedSavedItem, type Wo
 export type WorkTypeIconRole = NonNullable<CanonicalCase["iconRole"]>;
 export interface WorkElementDisplay {
   readonly iconRole: WorkTypeIconRole;
+  readonly agentBackgroundEnded?: true;
   readonly typeAccessibleLabel: string;
   readonly contentLabel: { readonly text: string; readonly context: readonly { readonly name: string; readonly value: string }[] };
   readonly state: { readonly source: "wire" | "client"; readonly value: string; readonly executionStatus?: ShellStatusKey; readonly exitCode?: number | null } | null;
@@ -47,6 +48,7 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
   if (facts.nodeKind) context.push({ name: "kind", value: facts.nodeKind });
   if (facts.createdAt) context.push({ name: "created_at", value: facts.createdAt });
   let text: string, label: string;
+  let agentBackgroundEnded: true | undefined;
   const iconRole: WorkTypeIconRole = c.iconRole;
   let state: WorkElementDisplay["state"] = facts.publicState ? { source: "wire", value: facts.publicState } : null, detail: WorkElementDisplay["detailPolicy"] = "unavailable";
   switch (c.displayPolicy) {
@@ -99,6 +101,7 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
           break;
         case "thread_settings_changed":
           text = "Thread settings changed";
+          agentBackgroundEnded = notification.agent_background_ended;
           for (const field of notification.changed_fields) context.push({ name: "changed_field", value: field });
           break;
         case "shell_ended":
@@ -120,5 +123,5 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
     }
     case "unknown-problem": label = "Unsupported item"; text = facts.nodeKind ? "Item details are not supported" : "The item kind was not provided"; break;
   }
-  return Object.freeze({ iconRole, typeAccessibleLabel: label, contentLabel: Object.freeze({ text, context: Object.freeze(context.map(value => Object.freeze(value))) }), state: state ? Object.freeze(state) : null, detailPolicy: detail });
+  return Object.freeze({ iconRole, ...agentBackgroundEnded && { agentBackgroundEnded }, typeAccessibleLabel: label, contentLabel: Object.freeze({ text, context: Object.freeze(context.map(value => Object.freeze(value))) }), state: state ? Object.freeze(state) : null, detailPolicy: detail });
 }

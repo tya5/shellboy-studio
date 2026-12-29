@@ -135,6 +135,10 @@ A row in **Decisions > Requests received** is captioned Asked back only when its
 list; Studio never derives that state. The sender is shown from the saved
 identity. Answer a duty with `message.reply` and its exact message ID. A count
 marked with `+` is a lower bound. A recovery wait does not clear a duty.
+An accepted answer cannot be withdrawn; send a correction as a new message.
+The saved settings notification names ended agent background work only when
+Core reports that effect. A known agent startup failure names the step and
+cause; it does not prove that a previous process has stopped.
 For a question addressed to the person, **Decisions > For you** opens its exact
 request in the right panel without leaving the conversation. It uses the same
 draft and answer state as Inbox. A sent request to `human` also offers **Open in Inbox**

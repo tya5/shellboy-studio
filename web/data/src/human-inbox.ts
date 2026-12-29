@@ -473,10 +473,10 @@ export class HumanInbox implements PendingAdapter {
     // Closed meanwhile (the owner's terminal fact, another data directory): nothing waits.
     if (this.actionsSig.peek().get(id)?.sending === action) {
       this.stopRead(id);
-      this.setAction(id, { waiting: true, ...!accepted && { failure: { action, error: out.ok ? { kind: "invalid_response", diagnosticText: refusal! } : out.error } } });
+      this.setAction(id, { waiting: true, ...!accepted && { failure: { action, error: out.ok ? refusal! : out.error } } });
       this.pages.rereadKept();
     }
-    return refusal !== undefined ? fail(refusal) : out;
+    return refusal !== undefined ? { ok: false, error: refusal } : out;
   }
 
   /**

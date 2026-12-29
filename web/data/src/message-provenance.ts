@@ -51,7 +51,8 @@ export function admitNotificationDescriptor(value:unknown):NotificationDescripto
    if(!['first_seen','updated','removed'].includes(value.observation as string))return;
    break;
   case 'thread_settings_changed':
-   allowed=['kind','changed_fields'];
+   allowed=['kind','changed_fields','agent_background_ended'];
+   if(Object.hasOwn(value,'agent_background_ended')&&value.agent_background_ended!==true)return;
    if(!Array.isArray(value.changed_fields)||value.changed_fields.length===0||value.changed_fields.length>4)return;
    if(!value.changed_fields.every(field=>typeof field==='string'&&['cwd','connection','model','effort'].includes(field))||new Set(value.changed_fields).size!==value.changed_fields.length)return;
    break;

@@ -66,3 +66,7 @@ The local arrangement lays out projected pane rectangles and dividers as direct
 siblings in column order. Retained Threads keep their host while a column
 stacks or a strip folds. The current pane supplies the inspector and
 split opening focuses the new composer or its selected tab while it loads.
+
+A known startup failure uses the existing status text and Work detail (#710).
+The exact cancel target keeps its ordinary refusal slot; an accepted-answer
+outcome does not replace the History message or add a notice.
