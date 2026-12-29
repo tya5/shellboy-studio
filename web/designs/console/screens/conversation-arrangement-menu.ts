@@ -2,12 +2,10 @@ import type { AppModel } from "../../../ui-core/src/model";
 import { currentPane } from "../../../ui-core/src/arrangement";
 import type { MenuEntry, MenuItem } from "../system/components/Menu";
 
-export function focusConversationTab(id: string, composer = false): void {
-  requestAnimationFrame(() => {
-    const selector = composer ? `[data-conversation-thread="${CSS.escape(id)}"] [data-conversation-composer]` : `[data-conversation-tab="${CSS.escape(id)}"]`;
-    const element = document.querySelector<HTMLElement>(selector);
-    const target = composer ? element?.querySelector<HTMLElement>("textarea, [contenteditable=true]") : element;
-    (target ?? document.querySelector<HTMLElement>("[data-conversation-header] h1"))?.focus({ preventScroll: true });
+export function focusConversationTab(id: string): void {
+  queueMicrotask(() => {
+    const tab = document.querySelector<HTMLElement>(`[data-conversation-tab="${CSS.escape(id)}"]`);
+    (tab ?? document.querySelector<HTMLElement>("[data-conversation-header] h1"))?.focus({ preventScroll: true });
   });
 }
 
@@ -19,7 +17,7 @@ export function conversationArrangementMenu(model: AppModel, id: string, admit: 
     return { ...row, capture: () => {
       const select = model.captureConversationPlacement(id, kind);
       if (!select || kind === "place" && model.selectedId.peek() === id) return;
-      return { ...row, onSelect: () => admit(() => { if (select() && kind === "right") focusConversationTab(id, true); }) };
+      return { ...row, onSelect: () => admit(() => { select(); }) };
     } };
   };
   const merge: MenuItem = { key: "merge-columns", icon: "document.mergeColumns", label: t("convo.mergeColumns") };

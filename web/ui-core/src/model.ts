@@ -325,6 +325,7 @@ export class AppModel {
 
 
   private readonly slots = signal<ReadonlyMap<string, Outcome<ConversationBinding>>>(new Map());
+  readonly conversationComposerFocus = signal<string>();
   private readonly conversationWidth = signal(0);
   setConversationWidth(width: number): void { this.conversationWidth.value = width; }
   readonly conversationColumns = computed(() => {
@@ -1070,6 +1071,7 @@ export class AppModel {
 
   private changeRoute(route: Route): boolean {
     return batch(() => {
+      this.conversationComposerFocus.value = undefined;
       const next = revealArrangementAddress(this.arrangementState.peek(), route);
       this.setArrangement(next.state);
       return this.tryRoute(next.route);
@@ -1115,6 +1117,7 @@ export class AppModel {
         return;
       }
       this.setArrangement(after);
+      if (act.kind === "right" || selected !== id) this.conversationComposerFocus.value = act.kind === "right" ? selected : undefined;
       if (selected === id) return;
       const route: Route = { view: "conversation", threadId: selected };
       this.tryRoute(route);
