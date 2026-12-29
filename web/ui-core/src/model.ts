@@ -318,11 +318,11 @@ export class AppModel {
 
   /** The Thread the conversation shows: from the route, else the last one, else the sidebar's first. */
   readonly selectedThreadContext = computed(() => {
-    const id = selectedThread(this.selection.value) ?? firstSidebarThread(this.source) ?? undefined;
+    const id = selectedThread(this.selection.value) ?? firstSidebarThread(this.source, this.selection.value.deletedFallback) ?? undefined;
     return id === undefined ? undefined : this.source.threadContext(id);
   });
   /** No Thread is chosen yet and the sidebar cannot answer its first one yet (Studio issue 587): the main area loads. */
-  readonly firstThreadPending = computed(() => selectedThread(this.selection.value) === undefined && firstSidebarThread(this.source) === undefined);
+  readonly firstThreadPending = computed(() => selectedThread(this.selection.value) === undefined && firstSidebarThread(this.source, this.selection.value.deletedFallback) === undefined);
   readonly selectedId = computed(() => this.selectedThreadContext.value?.threadId);
   /** The selected Thread's row and its ancestors in the row cache, nearest first: the sidebar's reveal (Studio issue 587). */
   // Membership only, so a content commit of an ancestor does not publish a new ancestry (Studio issue 593).
@@ -681,6 +681,7 @@ export class AppModel {
       if (directory === undefined || directory === this.tabDirectory) return;
       untracked(() => batch(() => {
         this.tabDirectory = directory;
+        if (this.selection.peek().deletedFallback) this.selection.value = { ...this.selection.peek(), deletedFallback: undefined };
         this.deletedTabIds.value = new Set();
         const saved = this.conversationTabRecord?.read(directory);
         this.tabs.value = saved;
@@ -689,7 +690,7 @@ export class AppModel {
     }));
     this.disposers.push(effect(() => this.syncOpenThread()));
     this.disposers.push(effect(() => {
-      if (!this.tabs.value || this.route.value.view !== "conversation") return;
+      if (!this.tabs.value) return;
       const handle = this.handle.value;
       const error = handle?.detail.value.error;
       if (handle && error?.kind === "owner" && error.code === "thread_not_found")
@@ -1127,6 +1128,10 @@ export class AppModel {
     const after = reduceConversationTabs(before, id, act);
     if (!after || before === after) return;
     batch(() => {
+      if (after.ids.length === 1 && this.tabDeleted(after.selected)) {
+        this.leaveDeletedArrangement(after.selected, this.deletedTabIds.peek());
+        return;
+      }
       this.setTabs(after);
       if (after.selected === id) return;
       const route: Route = { view: "conversation", threadId: after.selected };
@@ -1148,7 +1153,7 @@ export class AppModel {
       const current = this.selection.peek().route;
       if (route.view === "enrolled" && current.view === "enrolled" && route.threadId === current.threadId && route.endpoint === current.endpoint) return true;
       const id = requestedOpen(this.selection.peek(), route);
-      const tabTarget = this.tabs.peek() && route.view === "conversation";
+      const tabTarget = route.view === "conversation" ? this.tabs.peek() : undefined;
       if (tabTarget) {
         if (current.view === "conversation" && current.threadId === route.threadId) return true;
       } else if (id && !this.activateThread(id)) return false;
@@ -1159,7 +1164,10 @@ export class AppModel {
       }
       this.pending.keepHandoff?.(route.view === "inbox" ? route.messageId : undefined);
       this.selection.value = next.state;
-      if (this.tabs.peek() && (id || route.view !== "conversation")) this.retireActiveConversation();
+      if (tabTarget && id) {
+        const active = next.state.active?.handle.threadId;
+        this.retireActiveConversation(active !== undefined && tabTarget.ids.includes(active) && !this.tabDeleted(active));
+      }
       return true;
     });
   }
@@ -1175,19 +1183,33 @@ export class AppModel {
         this.releaseOwnSends(gone.map(ownSendKey));
         this.ownSends.value = this.ownSends.peek().filter(row => !gone.includes(row));
       }
-      for (const thread of deleted) this.pageDrafts.clear({ thread });
+      for (const thread of deleted) {
+        this.pageDrafts.clear({ thread });
+        forgetReadingPlace(this.source.reads, thread);
+      }
+      const tabs = this.tabs.peek();
+      if (tabs) {
+        const matched = tabs.ids.filter(id => deleted.has(id));
+        if (!matched.length) return;
+        const known = new Set([...this.deletedTabIds.peek(), ...matched]);
+        this.deletedTabIds.value = known;
+        if (tabs.ids.length === 1) this.leaveDeletedArrangement(tabs.selected, new Set([...known, ...deleted]));
+        else if (known.has(tabs.selected)) this.retireActiveConversation(false);
+        return;
+      }
+      if (active && deleted.has(active)) this.applyDeletionFallback(active, deleted);
     });
-    const tabs = this.tabs.peek();
-    if (tabs) {
-      const matched = tabs.ids.filter(id => deleted.has(id));
-      this.deletedTabIds.value = new Set([...this.deletedTabIds.peek(), ...matched]);
-      for (const id of matched) forgetReadingPlace(this.source.reads, id);
-      if (tabs.selected === active && active && deleted.has(active) && this.route.peek().view === "conversation") this.retireActiveConversation();
-      if (active && active === tabs.selected) return;
-    }
-    if (!active || !deleted.has(active)) return;
+  }
+
+  private leaveDeletedArrangement(thread: string, deleted: ReadonlySet<string>): void {
+    this.setTabs(undefined);
+    this.retireActiveConversation(false);
+    this.applyDeletionFallback(thread, deleted);
+  }
+
+  private applyDeletionFallback(thread: string, deleted: ReadonlySet<string>): void {
     const fallback = untracked(() => firstSidebarThread(this.data, deleted) ?? undefined);
-    const next = deleteSelection(this.selection.peek(), active, deleted, fallback)!;
+    const next = deleteSelection(this.selection.peek(), thread, deleted, fallback)!;
     this.selection.value = next.state;
     if (next.route) this.navigate(next.route);
   }
@@ -1394,22 +1416,26 @@ export class AppModel {
     }
   }
 
-  private retireActiveConversation(): void {
+  private retireActiveConversation(remember: boolean): void {
     const selected = this.selection.peek();
-    const handle = selected.active?.handle;
-    if (!handle) return;
+    if (!selected.active) return;
+    this.clearConversationBinding(selected.active.handle, remember);
+    selected.active.handle.readCache.invalidate(selected.active.handle.threadId);
+    this.selection.value = { ...selected, active: undefined };
+  }
+
+  private clearConversationBinding(handle: ThreadHandle | undefined, remember: boolean): void {
     this.cancelThreadReads();
-    const keepPlace = this.tabs.peek()?.ids.includes(handle.threadId) === true && !this.deletedTabIds.peek().has(handle.threadId);
-    this.releaseConversationReader(keepPlace);
-    handle.close();
-    handle.readCache.invalidate(handle.threadId);
+    if (handle) {
+      this.releaseConversationReader(remember);
+      handle.close();
+    }
     this.shellActivity.resetFacts();
     this.panel.reset();
     this.panelOperations.value = new Map();
     this.shellActivity.releaseOutputWatches();
     this.openToolGroups.value = new Set();
     this.toolStepChoices.value = new Map();
-    this.selection.value = { ...selected, active: undefined };
   }
 
   private activateThread(id: string): boolean {
@@ -1420,15 +1446,7 @@ export class AppModel {
       this.selection.value = settled.state;
       return false;
     }
-    this.cancelThreadReads();
-    if (settled.previous) this.releaseConversationReader();
-    settled.previous?.close();
-    this.shellActivity.resetFacts();
-    this.panel.reset();
-    this.panelOperations.value = new Map();
-    this.shellActivity.releaseOutputWatches();
-    this.openToolGroups.value = new Set();
-    this.toolStepChoices.value = new Map();
+    this.clearConversationBinding(settled.previous, true);
     this.selection.value = settled.state;
     return true;
   }

@@ -33,8 +33,8 @@
 }
 @media (any-pointer:coarse){.document-tabs .document-tab-list{min-inline-size:var(--size-touch);min-block-size:var(--size-touch);block-size:var(--size-touch);margin-block-end:0}}
 .document-tab-list-row{display:flex;align-items:center;min-inline-size:0}
-.document-tab-list-row>.btn{flex:1;min-inline-size:0;justify-content:start}
-.document-tab-list-row>.btn>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.document-tab-list-row>.btn[aria-current=true]{background:var(--accent-bg)}
+.document-tab-list-row>.document-tab-option{flex:1;min-inline-size:0;justify-content:start}
+.document-tab-list-row>.document-tab-option>.document-tab-option-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.document-tab-list-row>.document-tab-option[aria-current=true]{background:var(--accent-bg)}
 /* Clear the Console's existing coarse dock separator hit area. */
 @media (any-pointer:coarse){.document-tabs .document-tab-list{margin-inline-end:var(--space-8)}}

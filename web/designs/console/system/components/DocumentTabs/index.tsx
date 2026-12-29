@@ -2,20 +2,27 @@ import { Button, IconButton } from "../Button";
 import { DetailActionMenu } from "../DetailActionMenu";
 import { MenuSurface } from "../Menu";
 import { revealDocumentTab } from "../../owned-scrollport";
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { StatusMark } from "../StatusMark";
 import { TooltipBubble, truncatedText, useTooltip } from "../Tooltip";
 
 export type DocumentTab = { id: string; name: string; description?: string; mark?: "running" | "awaiting" | "error"; deleted?: boolean };
 
-function Face({ tab, current, panel, identify, select, end }: { tab: DocumentTab; current: boolean; panel: string;
-  identify: (id: string) => string; select(id: string): void; end?: ComponentChildren }) {
+const modifiedKey = (event: JSX.TargetedKeyboardEvent<HTMLElement>) =>
+  event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey;
+
+function Face({ tab, current, panel, identify, select, close, end }: { tab: DocumentTab; current: boolean; panel: string;
+  identify: (id: string) => string; select(id: string): void; close(id: string): void; end?: ComponentChildren }) {
   const tip = useTooltip({ measure: truncatedText });
   const label = tab.description ? `${tab.name}, ${tab.description}` : tab.name;
   return <div class="document-tab" data-selected={current}>
     <button type="button" {...tip.handlers} role="tab" aria-selected={current} aria-controls={current ? panel : undefined}
-      aria-label={label} aria-disabled={tab.deleted || undefined} tabIndex={current ? 0 : -1} id={identify(tab.id)} onClick={() => { if (!tab.deleted) select(tab.id); }}>
+      aria-label={label} aria-disabled={tab.deleted || undefined} tabIndex={current ? 0 : -1} id={identify(tab.id)} onKeyDown={event => {
+        if (event.key !== "Delete" || modifiedKey(event)) return;
+        event.preventDefault();
+        close(tab.id);
+      }} onClick={() => { if (!tab.deleted) select(tab.id); }}>
       <span data-truncatable="">{tab.name}</span>
     </button>
     <span class="document-tab-weight" aria-hidden="true">{tab.name}</span>
@@ -48,9 +55,8 @@ export function DocumentTabs({ tabs, selected, label, panel, identify, select, c
   }, [selected, tabs]);
   return <div class="document-tabs">
     <div class="document-tab-lane" ref={lane} role="tablist" data-document-tab-lane aria-label={label} onKeyDown={event => {
-      if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey ||
+      if (modifiedKey(event) ||
           !(event.target instanceof HTMLElement) || event.target.getAttribute("role") !== "tab") return;
-      if (event.key === "Delete") { event.preventDefault(); closeTab(selected); return; }
       const available = tabs.filter(tab => !tab.deleted);
       if (!available.length) return;
       const current = tabs.findIndex(tab => tab.id === selected);
@@ -65,13 +71,13 @@ export function DocumentTabs({ tabs, selected, label, panel, identify, select, c
       select(target.id);
       focus(target.id);
     }}>
-      {tabs.map(tab => <Face key={tab.id} tab={tab} current={tab.id === selected} panel={panel} identify={identify} select={select} end={<IconButton class="document-tab-close" glyph="tab.close" label={closeName(tab.name)} onClick={() => closeTab(tab.id)} />} />)}
+      {tabs.map(tab => <Face key={tab.id} tab={tab} current={tab.id === selected} panel={panel} identify={identify} select={select} close={closeTab} end={<IconButton class="document-tab-close" glyph="tab.close" label={closeName(tab.name)} onClick={() => closeTab(tab.id)} />} />)}
     </div>
     <IconButton class="document-tab-list" glyph="document.openTabs" buttonRef={anchor} label={label} aria-haspopup="dialog" aria-expanded={list} onClick={() => setList(!list)} />
     <MenuSurface open={list} anchor={anchor.current} onClose={() => setList(false)} className="document-tab-popover" dialogLabel={label} focusOnOpen>
       {list && tabs.map(tab => <div class="document-tab-list-row" key={tab.id}>
-        <Button variant="plain" state={tab.deleted ? { kind: "unavailable" } : undefined} aria-current={tab.id === selected || undefined}
-          label={tab.description ? `${tab.name}, ${tab.description}` : tab.name} onClick={() => { select(tab.id); setList(false); focus(tab.id); }}><span>{tab.name}</span></Button>
+        <Button class="document-tab-option" variant="plain" state={tab.deleted ? { kind: "unavailable" } : undefined} aria-current={tab.id === selected || undefined}
+          label={tab.description ? `${tab.name}, ${tab.description}` : tab.name} onClick={() => { select(tab.id); setList(false); focus(tab.id); }}><span class="document-tab-option-label">{tab.name}</span></Button>
         <DetailActionMenu label={rowMenuLabel} entries={[{ key: "close", icon: "tab.close", label: closeLabel, onSelect: () => closeTab(tab.id) }]} />
       </div>)}
     </MenuSurface>
