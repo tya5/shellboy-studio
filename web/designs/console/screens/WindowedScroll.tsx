@@ -77,7 +77,7 @@ function useMountedViewport(inputs: Omit<import("./conversationViewport").Conver
   return useMemo(() => ({ ...inputs, mount, commit }), [inputs.planner, inputs.scope, inputs.measurementContext, inputs.publication, inputs.fallback, inputs.focusedKey, inputs.anchor]);
 }
 
-export type WindowScrollModel = Pick<AppModel,'t'|'shells'|'handle'|'senderPageSelected'|'bodyState'>;
+export type WindowScrollModel = Pick<AppModel,'t'|'senderPageSelected'>;
 
 /** The shared History scrollport; only a measured window supplies viewport handlers. */
 export function HistoryViewport({ scrollRef, bindings, footer, children }: {
@@ -189,7 +189,7 @@ export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onV
       if (entry?.item.source.nodeId !== node || entry.item.source.kind !== "text" || entry.body.kind !== "typed-canonical") return;
       // Do not transfer on stale plan text if a full-body result has overridden it.
       const canonical = entry.body.text;
-      if ([model.bodyState(node)?.text, model.bodyState(node, entry.item.source.itemIdentity)?.text].some(text => text !== undefined && text !== canonical)) return;
+      if ([win.bodies.get(node)?.text, win.bodies.get(node, entry.item.source.itemIdentity)?.text].some(text => text !== undefined && text !== canonical)) return;
       return canonical;
     },
     isCurrent,

@@ -58,7 +58,7 @@ it("copies exact saved Markdown and fence contents, and uses the full read for m
     expect(buttonsNamed(second, messageCopy)).toHaveLength(0);
     const [show] = buttonsNamed(first, translate("convo.fullMessage"));
     expect(show).toBeDefined();
-    const loadBody = vi.spyOn(model, 'loadBody');
+    const loadBody = vi.spyOn(model.binding.peek()!, 'loadBody');
     const body = t.request('history.read', call => (call.args as { node_id: string }).node_id === 'multipart');
     act(() => show!.click());
     const read = await body;

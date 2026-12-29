@@ -19,7 +19,7 @@ import type { MessageHeldBy, MessageProvenance, MessageSendArgs, ReceivedAsk } f
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import { CopyMirror, type SessionCopy } from "../../data/src/session-copy";
 import { localCopyScope, localCopyValues, restoredEntry } from "./reload-copy";
-import { RetainedBodies, type BodyState } from "./history-bodies";
+import { RetainedBodies } from "./history-bodies";
 export type { BodyState } from "./history-bodies";
 import { readThreadSettings } from "./resources";
 import { localDateKey } from "./format";
@@ -361,9 +361,6 @@ export class AppModel {
 
   watchOutput(id: string): () => void { return this.binding.peek()?.shellActivity.watchOutput(id) ?? (() => {}); }
 
-  bodyState(nodeId: string, itemIdentity?: string): BodyState | undefined {
-    return this.longReader.value?.bodies.get(nodeId, itemIdentity);
-  }
   get attachmentSection() { return (this.handle.value?.panelReads ?? this.emptyPanelReads).attachments; }
   get contextCommands() { return (this.handle.value?.panelReads ?? this.emptyPanelReads).commands; }
   get artifacts() { return (this.handle.value?.panelReads ?? this.emptyPanelReads).artifacts; }
@@ -1326,13 +1323,6 @@ export class AppModel {
     this.selection.value = settled.state;
     settled.state.active.handle.start();
     return true;
-  }
-
-  // ---- reads on demand ----
-
-  /** Read one message beyond its excerpt. On request only. */
-  loadBody(...args: Parameters<ConversationBinding["loadBody"]>): Promise<void> {
-    return this.binding.peek()?.loadBody(...args) ?? Promise.resolve();
   }
 
   // ---- actions (state changes arrive through hints and re-reads) ----
