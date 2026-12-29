@@ -12,7 +12,8 @@ import { domPublication } from "../../../test-support/dom-publication";
 import { loadPrefs, translator, type DesignContext } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
-import { Conversation } from "../screens/Conversation";
+import { StepView } from "../screens/Conversation";
+import { signalArrival } from "../../../test-support/signal-arrival";
 for (const saved of ["", "Synthetic saved body"]) it(`keeps validated ${saved === "" ? "empty" : "body"} output during held refreshes and unchanged results`, async () => {
   const { model, t, db } = await fixtureModel({ configure(db) { db.outputs["exec-1"] = saved; db.history.lead=[{node_id:"actual-tool",kind:"assistant_response",items:[{kind:"tool_call",item_identity:"call",execution_ids:["exec-1"]}],executions:[{execution_id:"exec-1",kind:"shell",state:"running",started_at:"2026-01-01T00:00:00Z"}]}]; db.shells.lead = [{ execution_id: "exec-1", state: "running", started_at: "2026-01-01T00:00:00Z" }]; } });
   model.binding.peek()!.openToolGroups.value = new Set(["step:exec-1"]);
@@ -337,4 +338,41 @@ it('does not reread saved shell facts for live frames or a History hint with unc
     host.remove();
     model.dispose();
   }
+});
+
+
+it("acquires a new output lease when the mounted binding changes under the same execution row", async () => {
+  const id = "shared-execution";
+  const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: call => call.command !== "shell.read", configure(db) {
+    for (const thread of ["lead", "broken"]) db.history[thread] = [{ node_id: `${thread}-call`, kind: "assistant_response",
+      items: [{ kind:"tool_call", item_identity:"call", execution_ids:[id] }], executions: [{ execution_id:id, kind:"shell", state:"exited" }] }];
+  } });
+  const host = document.body.appendChild(document.createElement("div"));
+  const step = { executionId:id, command:"printf output", commandTruncated:false, state:"exited", status:"completed" as const,
+    exitCode:0, startedAt:undefined, endedAt:undefined, durationMs:undefined, cwd:undefined };
+  const View = () => <StepView model={model} binding={model.binding.value} step={step}
+    display={{ iconRole:"work.tool", typeAccessibleLabel:"Shell", contentLabel:{text:"Shell",context:[]}, state:null, detailPolicy:"existing-shell-output" }} />;
+  const request = () => t.request("shell.read", call => (call.args as { execution_id?: string }).execution_id === id);
+  const history = (thread: string) => signalArrival(() => {
+    const binding = model.binding.value;
+    return binding?.threadId === thread && binding.longReader.value?.acceptedView.current.rows.some(row => row.node_id === `${thread}-call`) ? binding : undefined;
+  });
+  try {
+    const lead = history("lead");
+    (await lead.promise.finally(lead.dispose)).toolStepChoices.value = new Map([[id, true]]);
+    const fromLead = request();
+    await act(async () => render(<View />, host));
+    const first = await fromLead;
+    const fromBroken = request();
+    const admitted = history("broken");
+    try { await act(async () => { model.openThread("broken"); (await admitted.promise).toolStepChoices.value = new Map([[id, true]]); }); }
+    finally { admitted.dispose(); }
+    const second = await fromBroken;
+    expect(t.sent).toContainEqual({ t:"cancel", id:first.id });
+    const published = domPublication(host, () => host.querySelector(".output-log")?.textContent?.includes("Replacement output") === true);
+    try {
+      await act(async () => { t.ok(second.id, { execution_id:id, text:"Replacement output", output_complete:true }); });
+      await published.promise;
+    } finally { published.dispose(); }
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
