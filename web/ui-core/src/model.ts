@@ -1,4 +1,5 @@
-import { reduceConversationTabs, revealConversationAddress, type ConversationTabRecord, type ConversationTabs, type TabAct } from "./conversation-tabs";
+import { arrangementIds, currentPane, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct } from "./arrangement";
+import type { ArrangementRecord, ArrangementScope } from "./arrangement-record";
 import { refusalDiagnostic, refusalWords, type RefusalOperation } from "./refusal-words";
 import type { PendingHoldCut } from "../../data/src/pending-hold";
 import { ConversationBinding } from "./conversation-binding";
@@ -168,7 +169,7 @@ export interface AppModelOptions {
   offsetMinutes?: () => number;
   /** Writes the route to wherever the location lives (the fragment in a browser). */
   onNavigate?: (hash: string, route: Route, mode: "push" | "replace") => void;
-  conversationTabRecord?: ConversationTabRecord;
+  arrangementRecord?: ArrangementRecord;
 }
 
 type RetainedReceivedAsk = { fact: ReceivedAsk; exact?: boolean };
@@ -255,13 +256,13 @@ export class AppModel {
   private readonly emptyPanelReads: ThreadPanelReads;
   get replyPages() { return (this.binding.value?.handle?.panelReads ?? this.emptyPanelReads).replies; }
   private readonly selection = signal(initialSelection<ConversationBinding>());
-  private readonly tabs = signal<ConversationTabs>();
+  private readonly arrangementState = signal<Arrangement>();
   private readonly deletedTabIds = signal<ReadonlySet<string>>(new Set());
-  readonly conversationTabs = computed(() => this.tabs.value);
+  readonly arrangement = computed(() => this.arrangementState.value);
   readonly conversationTabRows: ReadonlySignal<ReadonlyMap<string, ThreadPresentation>> = (() => {
     // Construct lazily: the data source is assigned by the constructor.
     let rows: ReturnType<typeof rowsOf> | undefined;
-    return computed(() => (rows ??= rowsOf(this.source, () => this.tabs.value?.ids ?? [])).value);
+    return computed(() => (rows ??= rowsOf(this.source, () => arrangementIds(this.arrangementState.value))).value);
   })();
   tabDeleted(id: string): boolean { return this.deletedTabIds.value.has(id); }
   canPlaceConversationTab(id: string): boolean {
@@ -269,7 +270,7 @@ export class AppModel {
     return this.route.value.view === "conversation" && !!current && !!this.source.ownerDataDir.value &&
       !this.rescueConversation && current !== id && !this.tabDeleted(id);
   }
-  readonly selectedTabDeleted = computed(() => this.route.value.view === "conversation" && this.tabs.value !== undefined && this.deletedTabIds.value.has(this.tabs.value.selected));
+  readonly selectedTabDeleted = computed(() => this.route.value.view === "conversation" && this.arrangementState.value !== undefined && this.deletedTabIds.value.has(currentPane(this.arrangementState.value).selected));
   readonly route = computed(() => this.selection.value.route);
   /** Analytics, Resources and Settings reads. Nothing runs until one of those views opens. */
   readonly insights: Insights;
@@ -382,7 +383,7 @@ export class AppModel {
   readonly surface = computed(() => {
     const selection = this.selection.value;
     const binding = this.binding.value;
-    const tabbed = !!this.tabs.value;
+    const tabbed = !!this.arrangementState.value;
     if (selection.route.view !== "conversation") return { kind: "empty" } as const;
     if (this.selectedTabDeleted.value) return { kind: "deleted" } as const;
     const refuse = (error: OpError, retry?: () => void) => ({ kind: "refused", error, retry } as const);
@@ -409,8 +410,8 @@ export class AppModel {
   }
   private readonly nowMs: () => number;
   private readonly onNavigate: AppModelOptions["onNavigate"];
-  private readonly conversationTabRecord: AppModelOptions["conversationTabRecord"];
-  private tabDirectory?: string;
+  private readonly arrangementRecord: AppModelOptions["arrangementRecord"];
+  private arrangementScope?: ArrangementScope;
   private listHandle: Handle | undefined;
   private disposers: (() => void)[] = [];
 
@@ -506,7 +507,7 @@ export class AppModel {
     this.localDate = computed(() => localDateKey(this.now.value));
     this.coarseNow = signal(this.now.peek());
     this.onNavigate = options.onNavigate;
-    this.conversationTabRecord = options.conversationTabRecord;
+    this.arrangementRecord = options.arrangementRecord;
     this.insights = new Insights(this.ops, {
       observeUsageTransport: notify => this.data.observePageTransport(notify),
       nowMs: this.nowMs,
@@ -631,19 +632,21 @@ export class AppModel {
     this.listHandle = this.source.trackThreadList();
     this.disposers.push(effect(() => {
       const directory = this.source.ownerDataDir.value;
-      if (directory === undefined || directory === this.tabDirectory) return;
+      const owner = this.source.sidebarOwner.value;
+      if (directory === undefined || owner == null || (directory === this.arrangementScope?.directory && owner === this.arrangementScope.owner)) return;
       untracked(() => batch(() => {
-        this.tabDirectory = directory;
+        const scope = { owner, directory };
+        this.arrangementScope = scope;
         if (this.selection.peek().deletedFallback) this.selection.value = { ...this.selection.peek(), deletedFallback: undefined };
         this.deletedTabIds.value = new Set();
-        const saved = this.conversationTabRecord?.read(directory);
-        this.tabs.value = saved;
+        const saved = this.arrangementRecord?.read(scope);
+        this.arrangementState.value = saved;
         if (saved) this.changeRoute(this.route.peek());
       }));
     }));
     this.disposers.push(effect(() => this.syncOpenThread()));
     this.disposers.push(effect(() => {
-      if (!this.tabs.value) return;
+      if (!this.arrangementState.value) return;
       const handle = this.binding.value?.handle;
       const error = handle?.detail.value.error;
       if (handle && error?.kind === "owner" && error.code === "thread_not_found")
@@ -1068,39 +1071,42 @@ export class AppModel {
     this.changeRoute(route);
   }
 
-  private setTabs(tabs: ConversationTabs | undefined): void {
-    const before = this.tabs.peek();
-    if (before === tabs) return;
-    this.tabs.value = tabs;
-    for (const id of before?.ids ?? []) if (!tabs?.ids.includes(id)) forgetReadingPlace(this.source.reads, id);
+  private setArrangement(state: Arrangement | undefined): void {
+    const before = this.arrangementState.peek();
+    if (before === state) return;
+    this.arrangementState.value = state;
+    const ids = arrangementIds(state);
+    for (const id of arrangementIds(before)) if (!ids.includes(id)) forgetReadingPlace(this.source.reads, id);
     const deleted = this.deletedTabIds.peek();
-    const retained = new Set([...deleted].filter(id => tabs?.ids.includes(id)));
+    const retained = new Set([...deleted].filter(id => ids.includes(id)));
     if (retained.size !== deleted.size) this.deletedTabIds.value = retained;
-    if (this.tabDirectory !== undefined) this.conversationTabRecord?.write(this.tabDirectory, tabs);
+    if (this.arrangementScope) this.arrangementRecord?.write(this.arrangementScope, state);
   }
 
   private changeRoute(route: Route): boolean {
     return batch(() => {
-      const next = revealConversationAddress(this.tabs.peek(), route);
-      this.setTabs(next.tabs);
+      const next = revealArrangementAddress(this.arrangementState.peek(), route);
+      this.setArrangement(next.state);
       return this.tryRoute(next.route);
     });
   }
 
-  conversationTabAct(act: TabAct): void {
+  conversationTabAct(act: Extract<ArrangementAct, { id: string }>): void {
     if (this.route.peek().view !== "conversation" || (act.kind === "place" && !this.canPlaceConversationTab(act.id)) ||
-      (act.kind === "reveal" && this.deletedTabIds.peek().has(act.id))) return;
-    const before = this.tabs.peek(), id = this.selectedId.peek();
-    const after = reduceConversationTabs(before, id, act);
+      ((act.kind === "reveal" || act.kind === "select") && this.deletedTabIds.peek().has(act.id))) return;
+    if (act.kind === "right") return;
+    const before = this.arrangementState.peek(), id = this.selectedId.peek();
+    const after = reduceArrangement(before, id, act);
     if (!after || before === after) return;
+    const selected = currentPane(after).selected;
     batch(() => {
-      if (after.ids.length === 1 && this.tabDeleted(after.selected)) {
-        this.leaveDeletedArrangement(after.selected, this.deletedTabIds.peek());
+      if (arrangementIds(after).length === 1 && this.tabDeleted(selected)) {
+        this.leaveDeletedArrangement(selected, this.deletedTabIds.peek());
         return;
       }
-      this.setTabs(after);
-      if (after.selected === id) return;
-      const route: Route = { view: "conversation", threadId: after.selected };
+      this.setArrangement(after);
+      if (selected === id) return;
+      const route: Route = { view: "conversation", threadId: selected };
       this.tryRoute(route);
       this.onNavigate?.(formatRoute(route), route, act.kind === "close" ? "replace" : "push");
     });
@@ -1111,7 +1117,7 @@ export class AppModel {
       const current = this.selection.peek().route;
       if (route.view === "enrolled" && current.view === "enrolled" && route.threadId === current.threadId && route.endpoint === current.endpoint) return true;
       const id = requestedOpen(this.selection.peek(), route);
-      const tabTarget = route.view === "conversation" ? this.tabs.peek() : undefined;
+      const tabTarget = route.view === "conversation" ? this.arrangementState.peek() : undefined;
       if (tabTarget) {
         if (current.view === "conversation" && current.threadId === route.threadId) return true;
       } else if (id && !this.activateThread(id)) return false;
@@ -1124,7 +1130,7 @@ export class AppModel {
       this.selection.value = next.state;
       if (tabTarget && id) {
         const active = next.state.active?.handle.threadId;
-        this.retireActiveConversation(active !== undefined && tabTarget.ids.includes(active) && !this.tabDeleted(active));
+        this.retireActiveConversation(active !== undefined && arrangementIds(tabTarget).includes(active) && !this.tabDeleted(active));
       }
       return true;
     });
@@ -1145,14 +1151,16 @@ export class AppModel {
         this.pageDrafts.clear({ thread });
         forgetReadingPlace(this.source.reads, thread);
       }
-      const tabs = this.tabs.peek();
+      const tabs = this.arrangementState.peek();
       if (tabs) {
-        const matched = tabs.ids.filter(id => deleted.has(id));
+        const idsInArrangement = arrangementIds(tabs);
+        const selected = currentPane(tabs).selected;
+        const matched = idsInArrangement.filter(id => deleted.has(id));
         if (!matched.length) return;
         const known = new Set([...this.deletedTabIds.peek(), ...matched]);
         this.deletedTabIds.value = known;
-        if (tabs.ids.length === 1) this.leaveDeletedArrangement(tabs.selected, new Set([...known, ...deleted]));
-        else if (known.has(tabs.selected)) this.retireActiveConversation(false);
+        if (idsInArrangement.length === 1) this.leaveDeletedArrangement(selected, new Set([...known, ...deleted]));
+        else if (known.has(selected)) this.retireActiveConversation(false);
         return;
       }
       if (active && deleted.has(active)) this.applyDeletionFallback(active, deleted);
@@ -1160,7 +1168,7 @@ export class AppModel {
   }
 
   private leaveDeletedArrangement(thread: string, deleted: ReadonlySet<string>): void {
-    this.setTabs(undefined);
+    this.setArrangement(undefined);
     this.retireActiveConversation(false);
     this.applyDeletionFallback(thread, deleted);
   }
@@ -1229,7 +1237,7 @@ export class AppModel {
   private syncOpenThread(): void {
     const id = this.selectedId.value;
     this.route.value;
-    if (this.selectedTabDeleted.value || (this.tabs.peek() && this.selection.peek().error)) return;
+    if (this.selectedTabDeleted.value || (this.arrangementState.peek() && this.selection.peek().error)) return;
     const next = syncSelection(this.selection.peek(), id);
     switch (next.kind) {
       case "pause":

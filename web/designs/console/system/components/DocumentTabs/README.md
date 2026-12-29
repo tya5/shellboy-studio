@@ -3,7 +3,7 @@
 Use above one desktop local Conversation when there is more than one open
 Thread. Do not use for inspector choices (`PanelTabs`), phone navigation, or
 another Conversation reader. The caller owns selection, the address, and the
-one active tab panel. Status and deletion are inputs, never inferred by the
+one active tab panel. In the local Conversation, the strip reads the current pane of the Arrangement; it does not keep its own tab order or selection. Status and deletion are inputs, never inferred by the
 component. Use the [APG Tabs pattern](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/)
 and the approved [connected C2 faces](https://github.com/tya5/shellboy-studio/issues/560#issuecomment-8167156440).
 

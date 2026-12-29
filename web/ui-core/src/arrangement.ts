@@ -1,3 +1,6 @@
+import type { Route } from "./route";
+
+
 export type Pane = Readonly<{ key: number; tabs: readonly string[]; selected: string }>;
 export type Column = Readonly<{ panes: readonly [Pane]; share: number }>;
 export type Arrangement = Readonly<{
@@ -134,4 +137,11 @@ export function project(state: Arrangement, size: number) {
     const selected = state.activation.map(key => panes.find(pane => pane.key === key)).find(Boolean) ?? panes[0]!;
     return { panes, tabs: panes.flatMap(pane => pane.tabs), selected, width: widths[i]! };
   });
+}
+
+/** A bare Conversation keeps its current pane; other views leave the arrangement parked. */
+export function revealArrangementAddress(state: Arrangement | undefined, route: Route) {
+  if (!state || route.view !== "conversation") return { state, route };
+  if (!route.threadId) return { state, route: { ...route, threadId: currentPane(state).selected } };
+  return { state: reduceArrangement(state, undefined, { kind: "reveal", id: route.threadId }), route };
 }
