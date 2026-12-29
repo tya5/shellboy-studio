@@ -1,3 +1,4 @@
+import { conversationArrangementMenu } from "./conversation-arrangement-menu";
 import type { EnrolledRoute } from "../../../ui-core/src/route";
 import { ConsoleRegion, sidebarAppSlots } from "../layout/console-regions";
 import { useInstalledLayoutApps } from "../layout/installed-apps";
@@ -417,10 +418,8 @@ function AppThreadList({ sidebar }: { sidebar: AppSidebarFacts }) {
         state: model.connection.value !== "connected" ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : data.pinnedRetryPending.value ? running(t("common.loading")) : undefined } : undefined },
     navigation: { kind: "route", after: () => setDrawer(false) },
     selection: threadSelection, unread: row => model.sidebarUnread(row),
-    menu: (live, occurrence, unread) => [...(!sidebar.narrow && model.canPlaceConversationTab(live.thread_id) ? [{
-      key: "open-in-tab", icon: "document.openInTab" as const, label: t("convo.openInTab"),
-      onSelect: () => actions.scope.admit(() => model.conversationTabAct({ kind: "place", id: live.thread_id })),
-    }] : []), { key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => actions.scope.admit(() => model.markSidebarUnread(live, !unread)) }, ...threadMenuEntries(model, live,
+    menu: (live, occurrence, unread) => [...(!sidebar.narrow && model.route.value.view === "conversation"
+      ? conversationArrangementMenu(model, live.thread_id, run => actions.scope.admit(run)) : []), { key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => actions.scope.admit(() => model.markSidebarUnread(live, !unread)) }, ...threadMenuEntries(model, live,
       (target, opener) => { actions.deletion.value = { threadId: target.thread_id, title: target.title, rowKey: occurrence, opener }; }, actions, { listFeedback: actions.deleteOutcome, ...(canTag ? { onEditTags: opener => editThreadTags(live.thread_id, opener, "list") } : {}), ...(data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => moveThread(live.thread_id, live.title, live.parent_thread_id, opener, "list") } : {}) })],
     tree: { scope: data, instance, requestPage: ({ parent, archiveMode }, action) => data.loadMoreParentChildren(data.threadContext(parent), archiveMode, action),
       fold: (occurrence, open) => setFold("sidebarOpenParents", occurrence, open) },

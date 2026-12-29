@@ -27,7 +27,10 @@ export function useRowMenu(options: RowMenuOptions | undefined): RowMenuState {
   const available = options !== undefined;
   useLayoutEffect(() => { if (!available && open) setOpen(false); }, [available, open]);
   const show = (placement: HTMLElement, returnTo: HTMLElement | null) => {
-    setOpening(options?.captureIntent ? options.entries : undefined);
+    setOpening(options?.entries.flatMap(entry => {
+      if ("capture" in entry && entry.capture) { const captured = entry.capture(); return captured ? [captured] : []; }
+      return options.captureIntent ? [entry] : [];
+    }));
     setAnchor(placement);
     setReturnFocusTo(returnTo);
     setOpen(true);
@@ -49,9 +52,10 @@ export function useRowMenu(options: RowMenuOptions | undefined): RowMenuState {
     rowHandlers,
     control: options ? {
       label: options.label, triggerId, menuId, anchor, returnFocusTo, openMethod, pointerPosition, tabExit,
-      entries: open && opening ? options.entries.map(entry => {
+      entries: open && opening ? options.entries.flatMap(entry => {
         const old = opening.find(candidate => candidate.key === entry.key);
-        return "establish" in entry ? { ...entry, establish: old && "establish" in old && old.establish ? old.establish : () => false } : entry;
+        if ("capture" in entry && entry.capture) return old ? [old] : [];
+        return options.captureIntent && "establish" in entry ? [{ ...entry, establish: old && "establish" in old && old.establish ? old.establish : () => false }] : [entry];
       }) : options.entries,
       toggle: (event) => {
         if (open) setOpen(false);

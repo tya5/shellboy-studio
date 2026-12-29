@@ -263,10 +263,10 @@ export class AppModel {
     return computed(() => (rows ??= rowsOf(this.source, () => arrangementIds(this.arrangementState.value))).value);
   })();
   tabDeleted(id: string): boolean { return this.deletedTabIds.value.has(id); }
-  canPlaceConversationTab(id: string): boolean {
+  canPlaceConversationTab(id: string, anchor?: number): boolean {
     const current = this.selectedId.value;
     return this.route.value.view === "conversation" && !!current && !!this.source.ownerDataDir.value &&
-      !this.rescueConversation && current !== id && !this.tabDeleted(id);
+      !this.rescueConversation && (anchor === undefined || !!this.arrangement.value?.columns.some(column => column.panes[0].key === anchor)) && !this.tabDeleted(id);
   }
   readonly route = computed(() => this.selection.value.route);
   /** Analytics, Resources and Settings reads. Nothing runs until one of those views opens. */
@@ -1076,16 +1076,41 @@ export class AppModel {
     });
   }
 
-  conversationTabAct(act: ArrangementAct): void {
-    if (this.route.peek().view !== "conversation" || (act.kind === "place" && !this.canPlaceConversationTab(act.id)) ||
-      ((act.kind === "reveal" || act.kind === "select") && this.deletedTabIds.peek().has(act.id))) return;
-    if (act.kind === "right") return;
+  captureConversationPlacement(id: string, kind: "place" | "right"): (() => boolean) | undefined {
+    const anchor = this.arrangement.value?.current;
+    const thread = this.selectedId.value;
+    const directory = this.source.ownerDataDir.value;
+    const act = { kind, id, anchor } as const;
+    const valid = () => this.source.ownerDataDir.value === directory &&
+      (anchor !== undefined || (!this.arrangement.peek() && this.selectedId.peek() === thread)) &&
+      this.canPlaceConversationTab(id, anchor);
+    if (!valid() || (kind === "right" && !this.canOpenRight(act))) return;
+    return () => valid() && this.conversationTabAct(act);
+  }
+
+  private canOpenRight(act: { id: string; anchor?: number }): boolean {
+    const before = this.arrangementState.peek();
+    const size = this.conversationWidth.peek();
+    const after = reduceArrangement(before, this.selectedId.peek(), { ...act, kind: "right" });
+    if (!after || after === before || after.current < (before?.nextKey ?? 1)) return false;
+    const anchor = act.anchor ?? before?.current ?? 0;
+    const separate = (state: Arrangement) => project(state, size).flatMap(group => group.panes.length === 1 ? [group.selected.key] : []);
+    const next = separate(after);
+    return next.includes(anchor) && next.includes(after.current) && (!before || separate(before).every(key =>
+      !after.columns.some(column => column.panes[0].key === key) || next.includes(key)));
+  }
+
+  conversationTabAct(act: ArrangementAct): boolean {
+    if (this.route.peek().view !== "conversation" ||
+      ((act.kind === "place" || act.kind === "right") && !this.canPlaceConversationTab(act.id, act.anchor)) ||
+      (act.kind === "right" && !this.canOpenRight(act)) ||
+      ((act.kind === "reveal" || act.kind === "select") && this.tabDeleted(act.id))) return false;
     const before = this.arrangementState.peek(), id = this.selectedId.peek();
     const after = reduceArrangement(before, id, act);
-    if (!after || before === after) return;
+    if (!after || before === after) return false;
     const selected = currentPane(after).selected;
     batch(() => {
-      if (arrangementIds(after).length === 1 && this.tabDeleted(selected)) {
+      if (!after.split && arrangementIds(after).length === 1 && this.tabDeleted(selected)) {
         this.leaveDeletedArrangement(selected, this.deletedTabIds.peek());
         return;
       }
@@ -1095,6 +1120,7 @@ export class AppModel {
       this.tryRoute(route);
       this.onNavigate?.(formatRoute(route), route, (act.kind === "close" || act.kind === "focus") ? "replace" : "push");
     });
+    return true;
   }
 
   private tryRoute(route: Route): boolean {
@@ -1147,7 +1173,7 @@ export class AppModel {
         if (!matched.length) return;
         const known = new Set([...this.deletedTabIds.peek(), ...matched]);
         this.deletedTabIds.value = known;
-        if (idsInArrangement.length === 1) this.leaveDeletedArrangement(selected, new Set([...known, ...deleted]));
+        if (!tabs.split && idsInArrangement.length === 1) this.leaveDeletedArrangement(selected, new Set([...known, ...deleted]));
         else if (known.has(selected)) this.resetConversationPanel();
         return;
       }
