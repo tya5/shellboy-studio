@@ -242,13 +242,16 @@ impl Owner for MockOwner {
         operation_id: Option<String>,
         announce: Option<&mut (dyn FnMut(&str) + Send)>,
     ) -> Reply {
-        let selected = matches!(
-            command,
-            Command::ThreadList(_) | Command::ThreadArchive(_) | Command::ThreadSize(_)
-        );
+        let selected = instance == "inst1"
+            && matches!(
+                command,
+                Command::ThreadList(_) | Command::ThreadArchive(_) | Command::ThreadSize(_)
+            );
         #[cfg(feature = "next-shellboy")]
-        let selected = selected || matches!(command, Command::DraftImage(_));
-        if instance != "inst1" || !selected {
+        let selected = selected
+            || (matches!(instance, "inst1" | "inst2")
+                && matches!(&command, Command::DraftImage(args) if args.instance_id == instance));
+        if !selected {
             return Err(ApiError::new(
                 shellboy::protocol::ErrorCode::InvalidState,
                 "fixture selected call refused",

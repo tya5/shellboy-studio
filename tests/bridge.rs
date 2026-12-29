@@ -1908,9 +1908,10 @@ async fn attachment_transfer_requires_local_ipc_and_the_current_instance_not_a_l
     use shellboy::protocol::Command;
     for local in [true, false] {
         let (owner, events_tx) = mock_transport(local, |command| match command {
-            Command::DraftImage(_) => {
-                Some(ok("inst1", json!({"type":"begun","upload_id":"fixture"})))
-            }
+            Command::DraftImage(args) => Some(ok(
+                &args.instance_id,
+                json!({"type":"begun","upload_id":args.instance_id}),
+            )),
             _ => list_handler(command).map(|value| ok("inst1", value)),
         });
         let (addr, state, cancel) = start(owner, false).await;
@@ -1957,6 +1958,15 @@ async fn attachment_transfer_requires_local_ipc_and_the_current_instance_not_a_l
             let result = next_t(&mut socket, "result").await;
             assert_eq!(result["id"], 3);
             assert_eq!(result["error"]["code"], "not_allowed", "{result}");
+            put(&mut socket, json!({"t":"call","id":4,"command":"draft.image","args":{
+                "instance_id":"inst2","draft_id":uuid::Uuid::new_v4().to_string(),"action":{"type":"begin","encoded_bytes":70}
+            }})).await;
+            let result = next_t(&mut socket, "result").await;
+            assert_eq!(result["id"], 4);
+            assert_eq!(
+                result["response"]["result"]["upload_id"], "inst2",
+                "{result}"
+            );
         }
         socket.close(None).await.unwrap();
         cancel.cancel();

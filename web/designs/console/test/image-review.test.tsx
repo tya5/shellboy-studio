@@ -8,6 +8,7 @@ import { expect, it, vi } from "vitest";
 import { render as drawFixture } from "../../../test/mounted-render";
 import { translator } from "../../../ui-core/src";
 import { PageDrafts, draftMessageText } from "../../../ui-core/src/page-drafts";
+import { ownerInfo } from "../../../ui-core/src/owner-connection";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { Markdown } from "../system/components/Message";
 import { createRenderer } from "../system/components/Message/markdown";
@@ -18,6 +19,8 @@ import { Conversation } from "../screens/Conversation";
 import { artifactAction, ArtifactDetailView } from "../screens/ArtifactPanel";
 import { respondAsOwner } from "../../../data/test/harness";
 import { fixtureModel } from "../../../ui-core/test/fixture";
+import { domPublication } from "../../../test-support/dom-publication";
+import { signalArrival } from "../../../test-support/signal-arrival";
 
 const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node == null ? null : <OverlayHost>{node}</OverlayHost>, host);
 const t = translator("en");
@@ -58,7 +61,7 @@ it("reports note bounds as whole percentages of the full image", () => {
 function viewerModel(editable = true) {
   const pageDrafts = new PageDrafts();
   const target = { thread: "lead" };
-  return { model: { t: signal(t), connection: signal("connected" as const), selectedId: signal<string | undefined>("lead"), composerTarget: () => editable ? target : undefined, pageDrafts, data: { canAttach: signal(true) } }, target };
+  return { model: { t: signal(t), connection: signal<"connected" | "ownerDown">("connected"), selectedId: signal<string | undefined>("lead"), composerTarget: () => editable ? target : undefined, pageDrafts, data: { canAttach: signal(true) } }, target };
 }
 
 it("opens the viewer at the clicked thumbnail, moves through the message's images, and returns focus on Escape", async () => {
@@ -183,54 +186,94 @@ it("adds area notes with percentage bounds in note order, using Pointer Events a
 
 it.each(["connects after Hello", "is replaced"] as const)("enables attachments and both image note actions when the owner %s, without another Hello", async transition => {
   const delayed = transition === "connects after Hello";
-  const { model, t: transport, data } = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true,
+  const { model, t: transport, data, db } = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true,
     ownerResponds: () => true, ...(delayed ? { initialOwner: { state: "unreachable" as const } } : {}) });
   const host = document.body.appendChild(document.createElement("div"));
   const enabled = (action?: HTMLButtonElement) => !!action && !action.disabled && action.getAttribute("aria-disabled") !== "true";
   const attach = () => button(host, t("composer.images.attach"));
-  const note = (name: "viewer.markArea" | "viewer.noteWhole") => { const dialog = sheet(); return dialog ? button(dialog, t(name)) : undefined; };
+  const mark = () => button(sheet()!, t("viewer.markArea"));
+  const whole = () => button(sheet()!, t("viewer.noteWhole"));
+  const expectActions = (allowed: boolean) => {
+    for (const action of [attach(), mark(), whole()]) {
+      expect(action).toBeDefined();
+      expect(enabled(action)).toBe(allowed);
+    }
+  };
+  const shown = domPublication(document.body, () => sheet()?.open === true);
+  const instance = delayed ? "i1" : "i2";
+  const title = `Diagram review from ${instance}`;
+  const binding = signalArrival(() => ownerInfo(data)?.instance_id === instance && model.details.value?.title === title ? true : undefined);
+  const form = domPublication(document.body, () => !!sheet()?.querySelector("textarea"));
   try {
     act(() => render(<ConversationImageViewer model={model}>
       <Opener images={[{ src: "/diagram.png", alt: "Local diagram", path: "diagram.png" }]} />
       <ConversationComposer model={model} allowImages />
     </ConversationImageViewer>, host));
     act(() => host.querySelector<HTMLButtonElement>("#open-viewer")!.click());
-    await vi.waitFor(() => expect(sheet()?.open).toBe(true));
-    const expectActions = (allowed: boolean) => {
-      expect(attach()).toBeDefined();
-      expect(enabled(attach())).toBe(allowed);
-      for (const name of ["viewer.markArea", "viewer.noteWhole"] as const) {
-        expect(note(name)).toBeDefined();
-        expect(enabled(note(name))).toBe(allowed);
-      }
-    };
-    await vi.waitFor(() => expectActions(!delayed));
-    const instance = delayed ? "i1" : "i2";
+    await shown.promise;
+    expectActions(!delayed);
+    const read = transport.request("thread.get", call => (call.args as { thread_id: string }).thread_id === "lead");
     act(() => transport.push({ t: "owner", event: delayed ? "connected" : "restarted", owner: { state: "connected", info: {
       protocol_version: 5, instance_id: instance, operation_epoch: `${instance}.0`, capabilities: ["history.window", "events.named_request_fence"],
     } } }));
-    await vi.waitFor(() => expect(enabled(attach())).toBe(true));
-    if (!sheet()) act(() => host.querySelector<HTMLButtonElement>("#open-viewer")!.click());
-    await vi.waitFor(() => expectActions(true));
-    // Exercise the action, not just the fact that it is enabled.
-    act(() => note("viewer.noteWhole")!.click());
-    await vi.waitFor(() => expect(sheet()?.querySelector("textarea")).toBeTruthy());
-  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
+    const call = await read;
+    await act(async () => { transport.ok(call.id, { ...db.details.lead, title }); await binding.promise; });
+    if (!sheet()) {
+      const reopened = domPublication(document.body, () => sheet()?.open === true);
+      try {
+        act(() => host.querySelector<HTMLButtonElement>("#open-viewer")!.click());
+        await reopened.promise;
+      } finally { reopened.dispose(); }
+    }
+    expectActions(true);
+    act(() => whole()!.click());
+    await form.promise;
+    expect(sheet()?.querySelector("textarea")).toBeTruthy();
+  } finally { shown.dispose(); binding.dispose(); form.dispose(); act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
+});
+
+it("keeps the open note and its selection while Add note is unavailable during disconnect", async () => {
+  const { model } = viewerModel();
+  const host = document.body.appendChild(document.createElement("div"));
+  const shown = domPublication(document.body, () => sheet()?.open === true);
+  try {
+    act(() => render(<ConversationImageViewer model={model}><Opener images={[{ src: "/diagram.png", alt: "Local diagram", path: "diagram.png" }]} /></ConversationImageViewer>, host));
+    act(() => host.querySelector<HTMLButtonElement>("#open-viewer")!.click());
+    await shown.promise;
+    const dialog = sheet()!;
+    act(() => button(dialog, t("viewer.noteWhole"))!.click());
+    const text = dialog.querySelector("textarea")!;
+    const box = dialog.querySelector(".image-viewer-box");
+    expect(box).not.toBeNull();
+    act(() => { text.value = "Keep this note."; text.dispatchEvent(new Event("input", { bubbles: true })); });
+    const add = button(dialog, t("viewer.addNote"))!;
+    expect(add.disabled).toBe(false);
+    act(() => { model.connection.value = "ownerDown"; });
+    expect(add.disabled).toBe(true);
+    expect(dialog.querySelector("textarea")?.value).toBe("Keep this note.");
+    expect(dialog.querySelector(".image-viewer-box")).toBe(box);
+    act(() => { model.connection.value = "connected"; });
+    expect(add.disabled).toBe(false);
+    expect(dialog.querySelector("textarea")?.value).toBe("Keep this note.");
+    expect(dialog.querySelector(".image-viewer-box")).toBe(box);
+  } finally { shown.dispose(); act(() => render(null, host)); host.remove(); }
 });
 
 it("explains why a web image cannot take a note", async () => {
   const { model } = viewerModel();
   const host = document.body.appendChild(document.createElement("div"));
+  const shown = domPublication(document.body, () => sheet()?.open === true);
   try {
     act(() => render(<ConversationImageViewer model={model}><Opener images={[{ src: "https://example.com/chart.png", alt: "Chart" }]} /></ConversationImageViewer>, host));
     act(() => host.querySelector<HTMLButtonElement>("#open-viewer")!.click());
-    const dialog = await vi.waitFor(() => { expect(sheet()?.open).toBe(true); return sheet()!; });
+    await shown.promise;
+    const dialog = sheet()!;
     for (const label of [t("viewer.markArea"), t("viewer.noteWhole")]) {
       const action = button(dialog, label)!;
       expect(action.getAttribute("aria-disabled")).toBe("true");
       expect(document.getElementById(action.getAttribute("aria-describedby")!)?.textContent).toBe(t("viewer.noLocalFile"));
     }
-  } finally { act(() => render(null, host)); host.remove(); }
+  } finally { shown.dispose(); act(() => render(null, host)); host.remove(); }
 });
 
 it("ends the viewer when another Thread is chosen and does not reopen it on return", async () => {
