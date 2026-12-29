@@ -1942,6 +1942,14 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
   const focusComposer = () => root.current?.querySelector<HTMLElement>("[data-conversation-composer]") ?? null;
   const revealHistory = useRef<(node: HTMLElement) => void>();
   const hasComposer = !!handle;
+  const focusRequested = hostThread !== undefined && model.conversationComposerFocus.value === hostThread;
+  useLayoutEffect(() => {
+    if (!hasComposer || !focusRequested) return;
+    const field = focusComposer();
+    if (!field) return;
+    model.conversationComposerFocus.value = undefined;
+    field.focus({ preventScroll: true });
+  }, [hasComposer, focusRequested]);
   const tabs = group && (group.tabs.length > 1 || (model.conversationColumns.value?.length ?? 0) > 1)
     ? { tabs: group.tabs, selected: group.selected.selected } : undefined;
   const panelId = useId();
