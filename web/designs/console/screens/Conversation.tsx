@@ -1980,7 +1980,7 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
       if (model.conversationComposerFocus.peek() === hostThread) model.conversationComposerFocus.value = undefined;
     };
     const field = focusComposer();
-    if (field) {
+    if (field && !field.matches(":disabled")) {
       cancel();
       field.focus({ preventScroll: true });
       return;
