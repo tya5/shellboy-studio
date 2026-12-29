@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, writeFile, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, symlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import { compareBoxes } from './geometry.mjs';
+import { removeBrowserScratch } from '../test-support/remove-browser-scratch.mjs';
 
 const catalogueRoot = dirname(fileURLToPath(import.meta.url));
 const web = dirname(catalogueRoot);
@@ -156,5 +157,5 @@ try {
   for (const difference of differences) console.log(JSON.stringify(difference));
   console.log(`Compared ${before.size} before / ${after.size} after captures; ${differences.length} differences (${blockingCaptureIds.length} blocking). ${join(out, 'comparison.json')}`);
 } finally {
-  try { await browser?.close(); } finally { await rm(scratch, { recursive: true, force: true }); }
+  try { await browser?.close(); } finally { await removeBrowserScratch(scratch); }
 }

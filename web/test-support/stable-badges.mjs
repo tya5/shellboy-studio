@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { access, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build, preview } from 'vite';
 import { launchChrome } from '../../tools/chrome-pipe.mjs';
+import { removeBrowserScratch } from './remove-browser-scratch.mjs';
 
 const work = await mkdtemp(join(tmpdir(), 'studio-stable-badges-'));
 const candidates = process.env.CHROME_BIN ? [process.env.CHROME_BIN] : process.platform === 'darwin'
@@ -285,5 +286,5 @@ try {
 } finally {
   if (browser) await browser.close();
   if (server) await new Promise((resolve, reject) => server.httpServer.close(error => error ? reject(error) : resolve()));
-  await rm(work, { recursive: true, force: true });
+  await removeBrowserScratch(work);
 }
