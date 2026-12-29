@@ -446,7 +446,11 @@ export class ShellActivity {
           reservation.release();
           if (this.loadingOutputs.peek().has(id)) this.writeOutput(id);
           const finalBytes = outputBytes(id, text, ranges ?? []) + (error ? retainedStringBytes(typeof error === "string" ? error : JSON.stringify(error)) : 0);
-          this.retainedOutputs.set(key, { state: next, completeAt }, finalBytes);
+          const prior = this.retainedOutputs.peek(key);
+          if (prior && prior.state === cur && cur.text === text && cur.error === error && cur.expired === next.expired &&
+              cur.stderr?.length === ranges?.length && (!ranges || ranges.every(({ start, end }, i) => cur.stderr?.[i]?.start === start && cur.stderr?.[i]?.end === end))) {
+            prior.completeAt = completeAt;
+          } else this.retainedOutputs.set(key, { state: next, completeAt }, finalBytes);
           return false;
         });
         if (!more) return;
