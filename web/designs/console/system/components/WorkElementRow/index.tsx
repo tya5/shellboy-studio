@@ -1,3 +1,4 @@
+import { TooltipBubble, useTooltip } from "../Tooltip";
 import { StableValue } from "../StableValue";
 import { useComputed, type ReadonlySignal } from "@preact/signals";
 import { activityStatusLabel, formatDuration, parseTime } from "../../../../../ui-core/src";
@@ -39,6 +40,7 @@ export function formatWorkElementDisplay(source: WorkElementDisplay, t: Translat
 export type ExecutionFacts = {
   readonly title: string;
   readonly command?: string;
+  readonly commandExcerptTruncated?: boolean;
   readonly qualifiedHome?: string;
   readonly icon: IconRole;
   readonly status?: ShellStatusKey;
@@ -74,7 +76,7 @@ export function ExecutionLine({ facts, t, clock, statusWord = true }: ExecutionL
     {facts.placement === "foreground" && <span class="execution-line__placement-label" data-section-slot="placement" role="img" aria-label={t("work.foreground")} />}
     {statusWord && <StableValue kind="elapsed" className="execution-line__time" value={facts.time?.kind === "duration" ? formatDuration(facts.time.ms) : clock && start !== undefined && <ExecutionElapsed clock={clock} start={start} />} />}
     {(facts.command || facts.placement === "background" || (!statusWord)) && <span class="execution-line__facts" data-section-slot="line2">
-      <code data-truncatable="">{facts.command && displayExecutionCommand(facts.command, facts.qualifiedHome)}</code>
+      <code data-truncatable="" data-command-cut={facts.commandExcerptTruncated || undefined}>{facts.command && displayExecutionCommand(facts.command, facts.qualifiedHome)}{facts.commandExcerptTruncated ? "…" : null}</code>
       {facts.placement === "background" && <span data-section-slot="placement" role="img" aria-label={t("work.background")}>
         <Icon role="work.backgroundPlacement" size="small" />
       </span>}
@@ -88,6 +90,7 @@ type DisplayFacts = {
   display: FormattedWorkElementDisplay;
   anchorKey: string;
   execution?: ExecutionLineProps;
+  toolBubble?: { command: (visible: string) => string | Promise<string | undefined> };
 };
 
 export type WorkElementRowProps = DisplayFacts & (
@@ -105,8 +108,23 @@ export type WorkElementRowProps = DisplayFacts & (
     }
 );
 
+const toolRestMs = 300;
+
 /** Caller owns CASE selection, safe content, identity, and bounded detail lifetime. */
 export function WorkElementRow(props: WorkElementRowProps) {
+  const { handlers, bubble } = useTooltip({
+    restMs: toolRestMs,
+    revision: props.toolBubble ? !!props.open : undefined,
+    measure: props.toolBubble ? anchor => {
+      const title = anchor.querySelector<HTMLElement>("[data-row-title]");
+      const command = anchor.querySelector<HTMLElement>("code[data-truncatable]");
+      const cutTitle = title && title.scrollWidth > title.clientWidth ? title.textContent || undefined : undefined;
+      const content = (code?: string) => cutTitle || code ? { title: cutTitle, code } : undefined;
+      if (!command || (!command.hasAttribute("data-command-cut") && command.scrollWidth <= command.clientWidth)) return content();
+      const full = props.toolBubble!.command(command.textContent ?? "");
+      return full instanceof Promise ? full.then(content) : content(full);
+    } : undefined,
+  });
   const { display } = props;
   if (display.detailPolicy !== props.detailPolicy) throw new Error("WorkElementRow detail policy mismatch");
   if (!display.contentLabel.trim()) throw new Error("WorkElementRow requires factual contentLabel");
@@ -131,13 +149,13 @@ export function WorkElementRow(props: WorkElementRowProps) {
     throw new Error("WorkElementRow disclosure requires actual detail");
   }
   return (
-    <details class="work-element-row" data-work-element-key={props.anchorKey} data-state-source={display.source.state?.source} data-state-value={display.source.state?.value} data-exit-code={display.source.state?.exitCode ?? undefined} data-detail-policy={props.detailPolicy}
+    <details class="work-element-row" data-tool-bubble={!!props.toolBubble || undefined} data-work-element-key={props.anchorKey} data-state-source={display.source.state?.source} data-state-value={display.source.state?.value} data-exit-code={display.source.state?.exitCode ?? undefined} data-detail-policy={props.detailPolicy}
       open={props.open} onToggle={event => {
         const next = event.currentTarget.open;
         // Native toggle also fires after controlled open synchronization.
         if (next !== props.open) props.onToggle(next, event.currentTarget.querySelector<HTMLElement>("summary") ?? undefined);
       }}>
-      <summary class="work-element-row__line" aria-label={accessibleLabel} title={display.typeAccessibleLabel}>{line}</summary>
+      <summary class="work-element-row__line" aria-label={accessibleLabel} title={props.toolBubble ? undefined : display.typeAccessibleLabel} {...(props.toolBubble ? handlers : {})}>{line}{props.toolBubble && <TooltipBubble {...bubble} />}</summary>
       <div class="work-element-row__detail">{props.children}</div>
     </details>
   );

@@ -693,7 +693,7 @@ const PanelFailure = createContext<ClaimPanelFailure | undefined>(undefined);
 export function StepView({ model, binding, step, display, readOnly = false, openPolicy = CANONICAL_CASES.toolCall.openPolicy }: { model: AppModel; binding?: ConversationBinding; step: Step; display: WorkElementDisplay; readOnly?: boolean; openPolicy?: CanonicalCase["openPolicy"] | "open" }) {
   const openPhonePanelIfHidden = useContext(OpenPhonePanelIfHidden);
   const t = model.t.value;
-  const [full, setFull] = useState<{ binding: ConversationBinding; id: string; command?: string }>();
+
   const choice = binding?.toolStepChoices.value.get(step.executionId);
   const open = !readOnly && (choice ?? (openPolicy !== "closed"));
   useEffect(() => {
@@ -705,28 +705,48 @@ export function StepView({ model, binding, step, display, readOnly = false, open
   const threadContext = binding?.context;
   // A shell's full command comes from shell.get; a delegated call's from Core's display outline of its saved call.
   const needCommand = step.commandTruncated || !step.command;
-  const settled = full?.binding === binding && full?.id === step.executionId;
-  const fullCommand = settled ? full?.command : undefined;
   const callNode = step.savedCall?.nodeId, callId = step.savedCall?.callId;
-  useEffect(() => {
-    if (!binding || !open || !readable || !needCommand || settled || !threadContext) return;
-    const cancel = new Cancel();
-    const read = callNode && callId
-      ? model.ops.savedCallCommand(threadContext, callNode, callId, { cancel })
-      : model.ops.shellCommand(threadContext, step.executionId, { cancel });
-    const current = binding.capture(() => !cancel.cancelled);
-    void read.then(out => {
-      if (current()) setFull({ binding, id: step.executionId, command: out.ok ? out.value : undefined });
+  const owner = useMemo(() => ({ cancel: new Cancel(), read: undefined as Promise<string | undefined> | undefined, command: undefined as string | undefined }),
+    [model, binding, threadContext, step.executionId, callNode, callId]);
+  const [commandSettled, setCommandSettled] = useState<typeof owner>();
+  useLayoutEffect(() => () => owner.cancel.cancel(), [owner]);
+  const fullCommand = owner.command;
+  const settled = commandSettled === owner || fullCommand !== undefined;
+  const readCommand = () => {
+    if (!binding || !threadContext || !readable || owner.cancel.cancelled) return undefined;
+    if (owner.command !== undefined) return owner.command;
+    if (!owner.read) {
+      const current = binding.capture(() => !owner.cancel.cancelled);
+      const read = callNode && callId
+        ? model.ops.savedCallCommand(threadContext, callNode, callId, { cancel: owner.cancel })
+        : model.ops.shellCommand(threadContext, step.executionId, { cancel: owner.cancel });
+      owner.read = read.then(out => {
+        owner.read = undefined;
+        if (!current()) return undefined;
+        if (out.ok) owner.command = out.value;
+        return owner.command;
+      });
+    }
+    return owner.read;
+  };
+  useLayoutEffect(() => {
+    if (!binding || !open || !needCommand || !readable || !threadContext || owner.command !== undefined) return;
+    setCommandSettled(undefined);
+    let wanted = true;
+    const current = binding.capture(() => wanted && !owner.cancel.cancelled);
+    void Promise.resolve(readCommand()).then(() => {
+      if (current()) setCommandSettled(owner);
     });
-    return () => cancel.cancel();
-  }, [model, binding, open, readable, needCommand, settled, step.executionId, callNode, callId, threadContext]);
+    return () => { wanted = false; };
+  }, [owner, open, needCommand, readable]);
   // History links carry no exit code; the shell.list fact merged into the step does.
   const merged:WorkElementDisplay=display.state&&display.state.source==="wire"&&step.exitCode!==undefined&&step.status!==undefined?{...display,state:{...display.state,executionStatus:step.status,exitCode:step.exitCode}}:display;
   const formatted=formatWorkElementDisplay(merged, t);
   const shell = readOnly ? undefined : binding?.shellActivity.shells.value.get(step.executionId);
   const shellDisplay = shell ? { ...formatted, iconRole: "work.terminal" as const } : formatted;
   const execution = (title: string) => ({ t, clock: open ? model.now : undefined, facts: {
-    title, command: open || title === step.command ? undefined : step.command, icon: shellDisplay.iconRole, status: step.status ?? shellDisplay.executionStatus,
+    title, command: open || title === step.command ? undefined : step.command,
+    commandExcerptTruncated: !open && title !== step.command && step.commandExcerptTruncated, icon: shellDisplay.iconRole, status: step.status ?? shellDisplay.executionStatus,
     placement: shell?.foreground === undefined ? undefined : shell.foreground ? "foreground" as const : "background" as const,
     time: step.durationMs !== undefined ? { kind: "duration" as const, ms: step.durationMs }
       : step.status === "running" && step.startedAt ? { kind: "elapsed" as const, start: step.startedAt } : undefined,
@@ -737,9 +757,9 @@ export function StepView({ model, binding, step, display, readOnly = false, open
   const command = fullCommand ?? step.command;
   // The full command fills its slot in place; the excerpt and its note show only once the read has failed.
   const commandPending = needCommand && readable && !!threadContext && !settled;
-  const summary = [step.description, formatted.contentLabel].find(candidate => candidate?.trim() && candidate.trim() !== step.command.trim() && candidate.trim() !== command.trim())?.trim() ?? step.toolName ?? t("output.shellSummary");
+  const summary = [step.description, formatted.contentLabel].find(candidate => candidate?.trim() && candidate.trim() !== step.command.trim() && (!open || candidate.trim() !== command.trim()))?.trim() ?? step.toolName ?? t("output.shellSummary");
   const duration = elapsed && step.status === "running" ? t("output.durationSoFar", { duration: elapsed }) : elapsed;
-  return <HistoryWork execution={execution(summary)} display={{...shellDisplay, contentLabel: summary, visibleContext: []}} anchorKey={step.executionId} detailPolicy={display.detailPolicy} open={open} onToggle={next => {
+  return <HistoryWork toolBubble={{ command: visible => needCommand ? readCommand() ?? Promise.resolve(undefined) : visible }} execution={execution(summary)} display={{...shellDisplay, contentLabel: summary, visibleContext: []}} anchorKey={step.executionId} detailPolicy={display.detailPolicy} open={open} onToggle={next => {
     if (binding && next !== open) binding.toolStepChoices.value = new Map(binding.toolStepChoices.peek()).set(step.executionId, next);
   }}>
     {open ? <div class="shell-step-content">

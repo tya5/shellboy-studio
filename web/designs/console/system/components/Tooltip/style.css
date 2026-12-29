@@ -1,3 +1,8 @@
 .tooltip-anchor{display:inline-flex;flex:none}
 .tooltip-bubble{position:fixed;box-sizing:border-box;inline-size:max-content;max-inline-size:calc(100% - 2 * var(--space-12));inset:auto;margin:0;padding:var(--space-4) var(--space-8);border:thin solid var(--line-strong);border-radius:var(--radius-s);background:var(--raised);color:var(--fg);font:var(--type-caption);white-space:pre-line;overflow-wrap:anywhere}
 @supports not selector(:popover-open){.tooltip-bubble{display:none}}
+
+.tooltip-bubble[data-structured]{max-inline-size:min(var(--size-tooltip-work),calc(100% - 2 * var(--space-12)))}
+.tooltip-bubble__title{display:block;font:var(--type-body)}
+.tooltip-bubble__title + .tooltip-bubble__code{margin-block-start:var(--space-4)}
+.tooltip-bubble__code{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;overflow:hidden;white-space:pre-wrap;font:var(--type-code)}
