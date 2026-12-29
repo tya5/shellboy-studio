@@ -3,7 +3,7 @@ import { currentPane, type Pane } from "../../../ui-core/src/arrangement";
 import { projectConversationTab } from "../../../ui-core/src/conversation-tab-presentation";
 import { DocumentTabs } from "../system/components/DocumentTabs";
 
-export function ConversationTabStrip({ model, tabs, panel, identify, focus }: { model: AppModel; tabs: Pane;
+export function ConversationTabStrip({ model, tabs, panel, identify, focus }: { model: AppModel; tabs: Pick<Pane, "tabs" | "selected">;
   panel: string; identify(id: string): string; focus(id: string): void }) {
   const t = model.t.value;
   const rows = model.conversationTabRows.value;

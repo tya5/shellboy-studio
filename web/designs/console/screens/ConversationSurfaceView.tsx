@@ -1,3 +1,4 @@
+import { createPortal } from "preact/compat";
 import { DocumentTabPanel } from "../system/components/DocumentTabs";
 import { ConversationHistory, type HistorySource } from "./Conversation";
 import { useShellExtent } from "../system/shell-extent";
@@ -81,10 +82,10 @@ export function PanelToggle({ t, opener }: { t: AppModel["t"]["value"]; opener: 
 
 type Reader = NonNullable<NonNullable<AppModel["binding"]["value"]>["longReader"]["value"]>;
 
-export function ConversationSurfaceView({ t, language, root, tabStrip, tabPanel, admitted: handleAdmitted, openError, retryOpen, deleted, pending, diagnostic, createThread, history, historyFallback, status, held, composer,
+export function ConversationSurfaceView({ t, language, root, thread, width, activate, inspector, tabStrip, tabPanel, admitted: handleAdmitted, openError, retryOpen, deleted, pending, diagnostic, createThread, history, historyFallback, status, held, composer,
   panel, panelView, panelCollapsed, panelBounds, resizePanel, sheetLabel, focusSheetClose,
   shellStop, closeShellStop, returnShellFocus, confirmShellStop }: {
-  t: AppModel["t"]["value"]; language: string; root?: Ref<HTMLDivElement>; tabStrip?: ComponentChildren; tabPanel?: { id: string; label: string }; admitted: boolean; openError?: string | undefined; retryOpen?(): void; deleted?: boolean;
+  t: AppModel["t"]["value"]; language: string; root?: Ref<HTMLDivElement>; thread?: string; width?: number; activate?(): void; inspector?: HTMLElement | null; tabStrip?: ComponentChildren; tabPanel?: { id: string; label: string }; admitted: boolean; openError?: string | undefined; retryOpen?(): void; deleted?: boolean;
   /** No Thread is chosen and the sidebar cannot answer its first one yet: the History's loading blocks, not the empty state (Studio issue 587). */
   pending?: boolean | undefined;
   diagnostic?: Reader["diagnostic"]["value"];
@@ -111,11 +112,7 @@ export function ConversationSurfaceView({ t, language, root, tabStrip, tabPanel,
         {admitted ? <>{status}{held}{composer && <div class="dock">{composer}</div>}</> : null}
       </div>
   </>;
-  return <>
-    <div ref={root} class="convo" data-conversation-panel={panelView.kind}>
-      {tabStrip}
-      {tabPanel ? <DocumentTabPanel {...tabPanel}>{body}</DocumentTabPanel> : body}
-    </div>
+  const side = <div class="conversation-inspector" data-conversation-panel={panelView.kind}>
     {panelView.kind === "docked" && resizePanel && panelBounds ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
       width={panelBounds.width} min={panelBounds.min} max={panelBounds.max}
       disabled={panelCollapsed} onWidth={resizePanel} /> : null}
@@ -123,6 +120,14 @@ export function ConversationSurfaceView({ t, language, root, tabStrip, tabPanel,
     {panelView.kind === "sheet-open" ? <WorkSheet t={t} open title={sheetLabel ? `${t("panel.title")}: ${sheetLabel}` : t("panel.title")}
       close={{ focus: focusSheetClose ? "initial" : undefined }} onClose={panelView.close} outcome={panelView.outcome}
       getReturnFocusTarget={panelView.returnFocus}>{panel}</WorkSheet> : null}
+    </div>;
+  return <>
+    <div ref={root} class="convo" data-conversation-thread={thread} data-conversation-panel={panelView.kind} style={width === undefined ? undefined : { flexGrow: width }}
+      onFocusCapture={activate} onPointerDownCapture={activate}>
+      {tabStrip}
+      {thread || tabPanel ? <DocumentTabPanel {...tabPanel}>{body}</DocumentTabPanel> : body}
+    </div>
+    {inspector === undefined ? side : inspector && panelView.kind !== "absent" ? createPortal(side, inspector) : null}
     {shellStop && closeShellStop && returnShellFocus && confirmShellStop ? <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} title={t("sheet.title.stopShell")}
       close={{ placement: "compact-footer", focus: "initial", cancel: { label: t("core.cancel") } }} describedBy="shell-stop-description" onClose={closeShellStop} getReturnFocusTarget={returnShellFocus}
       confirmation={{ label: t("sheet.title.stopShell"), visible: true, activate: () => confirmShellStop(shellStop.executionId) }}>

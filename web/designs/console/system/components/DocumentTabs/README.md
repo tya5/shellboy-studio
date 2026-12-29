@@ -30,3 +30,5 @@ The coarse list trigger is inset from the dock separator's hit area; neither
 control changes the other one's target size.
 
 Styles: style.css in this directory.
+
+A tab panel can remain mounted without tab semantics when the strip is absent.

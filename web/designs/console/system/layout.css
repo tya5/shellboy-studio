@@ -99,6 +99,9 @@
 .panel :is(h2,h3){margin:0;font:var(--type-label);font-weight:600}
 .panel .opts{display:flex;flex-wrap:wrap;gap:var(--space-8)}
 
+.conversation-columns{display:flex;flex:1;min-width:0;min-height:0}
+.conversation-columns[data-multiple]{gap:1px}
+.conversation-inspector-place,.conversation-inspector{display:contents}
 .convo{flex:1;min-width:0;display:flex;flex-direction:column}
 /* Fixed chrome owns every in-flow Conversation block except the History viewport. */
 .conversation-column-chrome{display:flex;flex:none;flex-direction:column;min-width:0}
@@ -277,7 +280,7 @@
 @container app (width < 1180px){
   .shell{--conversation-panel-mode:compact}
 }
-.convo[data-conversation-panel="sheet-closed"] ~ .details{display:none}
+.conversation-inspector[data-conversation-panel="sheet-closed"] > .details{display:none}
 .work-sheet{flex-direction:column;border:1px solid var(--line-strong);border-radius:var(--radius);background:var(--panel);color:var(--fg);width:min(100%,var(--size-work-sheet-width));max-height:80dvh;padding:var(--space-16)}
 .work-sheet[open]{display:flex}
 .work-sheet:not([open]){display:none}
