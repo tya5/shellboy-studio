@@ -10,7 +10,8 @@ export type ReplyAction = "answer" | "withdraw";
  * it now, so it was not accepted. If Core provided a typed refusal, use its localized words.
  */
 export function openFailureKey(action: ReplyAction, error: OpError): MessageKey {
-  if (action === "withdraw") return "inbox.withdrawNotAccepted";
+  if (action === "withdraw") return error.kind === "owner" && error.code === "already_answered"
+    ? "inbox.withdrawAlreadyAnswered" : "inbox.withdrawNotAccepted";
   return error.kind === "owner" ? ownerRefusalKey("message.reply", error) ?? "inbox.answerNotAccepted" : "inbox.answerNotAccepted";
 }
 

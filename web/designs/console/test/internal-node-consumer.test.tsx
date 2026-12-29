@@ -155,3 +155,37 @@ it('counts only the disclosed notice at an older cut edge', async () => {
     expect([...findDisclosure()!.querySelectorAll('.conversation-row[data-node]')].map(row => row.getAttribute('data-node'))).toEqual(['admitted']);
   } finally { heading.dispose(); admitted?.dispose(); render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
+
+
+it('shows the saved settings effect only on the notification that owns it', async () => {
+ const nodes = [true, undefined].map((ended, index) => ({
+  node_id: `settings-${index}`, kind: 'notification', selection: { ordinal: index },
+  provenance: { notification: { kind: 'thread_settings_changed', changed_fields: ['cwd'],
+    ...(ended === true ? { agent_background_ended: true } : {}) } },
+  items: typedText('Untrusted notification body'),
+ }));
+ const f = await fixtureModel({ lang: 'ja', capabilities: ['history.window'], ownerResponds: () => true, configure(db) {
+  db.threads = { t: summary('t') }; db.details.t = details('t');
+  const base = db.answer.bind(db);
+  db.answer = call => call.command === 'history.window'
+    ? { ok: true, result: { thread_id: 't', revision: 1, total: nodes.length, items: nodes } } : base(call);
+ } });
+ const host = document.body.appendChild(document.createElement('div'));
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), updatePrefs: () => {}, designs: [], submitToken: async () => false };
+ const group = () => host.querySelector<HTMLDetailsElement>('[data-work-group]');
+ const content = (i: number) => host.querySelector(`[data-node="settings-${i}"] .work-element-row__content`);
+ const heading = domPublication(host, () => !!group());
+ try {
+  act(() => render(<App context={context} />, host));
+  await heading.promise;
+  const rows = domPublication(host, () => !!content(0) && !!content(1));
+  try {
+   act(() => { group()!.open = true; group()!.dispatchEvent(new Event('toggle')); });
+   await rows.promise;
+   expect(content(0)?.textContent).toContain('バックグラウンド');
+   expect(content(0)?.textContent).toContain('終了');
+   expect(content(1)?.textContent).not.toContain('バックグラウンド');
+   expect(group()?.textContent).not.toContain('Untrusted notification body');
+  } finally { rows.dispose(); }
+ } finally { heading.dispose(); act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
+});

@@ -5,7 +5,7 @@ import { hasMultiplePanes, MIN_COLUMN, MIN_ROW, project, reduceArrangement, type
 import type { JSX } from "preact";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { focusConversationTab } from "./conversation-arrangement-menu";
-import { contextFacts } from "../../../ui-core/src/usage";
+import { recoveryMessage, contextFacts } from "../../../ui-core/src/usage";
 import { MountedConversation, ConversationComposerFocus } from "./conversation-host";
 import { questionActable, type PendingItem } from "../../../data/src/human-inbox";
 import { answerErrorPointer } from "../../../data/src/typed-answer";
@@ -282,7 +282,8 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
   const workRow = (item: ConversationItem) => {
     const bundle=capturedWorkElementDisplay(item, planByKey.get(item.key)?.entry.work);
     if(!bundle)return <div data-work-display-unavailable="">{t("work.textUnavailable")}</div>;
-    const display=formatWorkElementDisplay(bundle);
+    const formatted=formatWorkElementDisplay(bundle);
+    const display = bundle.agentBackgroundEnded ? { ...formatted, contentLabel: t("work.settingsChangedBackgroundEnded") } : formatted;
     if(bundle.detailPolicy!=="none"&&bundle.detailPolicy!=="unavailable")return null;
     return <HistoryWork display={display} anchorKey={item.key} detailPolicy={bundle.detailPolicy}/>;
   };
@@ -502,7 +503,7 @@ export function ConversationStatus({ model, openWork }: { model: AppModel; openW
   return <>
     <ConversationStatusView t={t} lang={model.lang.value} activity={row?.summary.activity} status={row?.status}
       interruptedByShutdown={row?.summary.latest_run_stop_reason === "app_shutdown"} work={binding?.work.value ?? emptyStatusWork} clock={model.now}
-      recovery={recovery && binding ? { reason: recovery.agentFailureReason ? t(`recovery.agentFailure.${recovery.agentFailureReason}`) : recovery.message ?? "",
+      recovery={recovery && binding ? { reason: recoveryMessage(t, recovery) ?? "",
         actions: recoveryActions(model, binding, recovery, composer, setStopTarget), open: openWork } : undefined} openWork={openWork} />
     {stopTarget && stop && stopFor === stopKey
       ? <RunStopConfirmation model={model} target={stopTarget} close={() => setStopTarget(undefined)} confirm={() => void model.stopRecovery(stopTarget.binding, stopTarget.stop)} /> : null}
@@ -1583,7 +1584,7 @@ function useInspectorRecovery(context: ThreadContext) {
   return { t, subject: "recovery", language: model.lang.value, spec: { title: t("status.recovery"), state: "ready",
     headingAction: recovery.configuration ? { kind: "action" as const, label: t("setup.openConnection"), href: formatRoute({ view: "setup" }) } : undefined,
     view: { kind: "diagnostic", code: recovery.code, hint: recovery.hint,
-      message: recovery.agentFailureReason ? t(`recovery.agentFailure.${recovery.agentFailureReason}`) : recovery.message,
+      message: recoveryMessage(t, recovery),
       // Distinct sentences only: a refusal's Retry reason is the continue note itself (#566).
       notes: [...new Set(["reason" in retry ? t(retry.reason) : t("recovery.body"), t("recovery.continue")])] } } } as const;
 }

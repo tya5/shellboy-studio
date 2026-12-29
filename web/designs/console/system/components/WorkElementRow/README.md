@@ -47,3 +47,7 @@ The accepted Conversation group publishes heading facts; Console formats them. A
 The status word and elapsed use reserved lanes in History, and the Inspector line-two elapsed uses a fixed trailing lane. An absent value does not change the command or title box.
 
 At narrow History widths (#665), the title gets the full content line before the optional command and execution facts. The Inspector leading-status form is unchanged.
+
+A saved settings notification (#710) describes ended agent background work
+in its existing text when the issued fact is present. Do not infer it from
+the changed fields or add a second row.

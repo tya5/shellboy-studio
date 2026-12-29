@@ -6,6 +6,7 @@ import { signal } from "@preact/signals-core";
 import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { domPublication } from "../../../test-support/dom-publication";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { settle, summary, type FakeOwnerDb } from "../../../data/test/harness";
 import { translator } from "../../../ui-core/src/i18n";
@@ -160,6 +161,34 @@ describe("Open Thread facts (#103)", () => {
       await act(async () => { retryButtons(el)[0]!.click(); await settle(t, db); });
       expect(t.calls("run.retry").map(call => call.args)).toEqual([expect.objectContaining({ run_id: "run-2" })]);
     } finally { model.dispose(); }
+  });
+
+  it.each(["program", "future_step"])("shows the saved startup failure in the existing recovery places (%s)", async step => {
+    const coreMessage = "The agent program could not be started (OS error 2).";
+    const f = await fixtureModel({ route: "conversation", threadId: "broken", lang: "ja", ownerResponds: () => true, configure(db) {
+      db.details.broken!.recovery_reason = JSON.stringify({ message: coreMessage,
+        details: { agent_failure_reason: { start_failed: { step, cause: { os_error: { code: 2 } } } } },
+      });
+    } });
+    const el = draw(f.model);
+    const tr = f.model.t.value;
+    const matches = (text: string) => step === "program"
+      ? text.includes(tr("recovery.startStep.program")) && text.includes(tr("recovery.startCause.os_error"))
+        && text.includes(tr("recovery.startCode", { code: 2 })) && !text.includes(coreMessage)
+      : text.includes(coreMessage);
+    const shown = domPublication(el, () => matches(statusText(el)));
+    try {
+      await shown.promise;
+      const retry = Array.from(footer(el).querySelectorAll<HTMLButtonElement>("button"))
+        .find(button => button.textContent?.trim() === tr("action.retry"))!;
+      expect(retry.getAttribute("aria-disabled")).toBeNull();
+      expect(matches(recoveryDetail(el, tr("status.recovery")).querySelector("[data-owner-diagnostic]")?.textContent ?? "")).toBe(true);
+      if (step === "program") {
+        const request = f.t.request("run.retry", call => (call.args as { run_id?: string }).run_id === "run-2");
+        act(() => retry.click());
+        expect((await request).args).toMatchObject({ run_id: "run-2" });
+      }
+    } finally { shown.dispose(); f.model.dispose(); f.data.stop(); }
   });
 
   // A Turn saved before Core 135 keeps the plain `selection_refused`; a newer one has the object without `accepted`.

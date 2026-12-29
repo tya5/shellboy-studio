@@ -2086,6 +2086,29 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();}
  });
 
+ it('keeps the accepted answer at the exact target after Core refuses cancel', async () => {
+  const f = await setup(undefined, { ownerResponds: call => call.command !== 'message.cancel' });
+  try {
+   act(() => f.model.setPanelTab('decisions'));
+   const id = 'asked-remote';
+   const row = () => f.host.querySelector<HTMLButtonElement>(`[data-panel-row-id="${id}"] button`);
+   await observePublication(f.host, () => !!row());
+   act(() => row()!.click());
+   const panel = () => f.host.querySelector('[data-panel-detail]');
+   const cancel = () => Array.from(panel()?.querySelectorAll('button') ?? []).find(button => button.textContent === f.model.t.value('work.cancel'));
+   await observePublication(f.host, () => !!cancel());
+   const request = f.t.request('message.cancel', call => (call.args as { message_ids: string[] }).message_ids[0] === id);
+   act(() => cancel()!.click());
+   const call = await request;
+   act(() => f.t.ok(call.id, { items: [{ message_id: id, outcome: 'already_answered' }] }));
+   await observePublication(f.host, () => panel()?.querySelector('[role=alert]')?.textContent === f.model.t.value('inbox.withdrawAlreadyAnswered'));
+   expect(cancel()).toBeDefined();
+   expect(panel()?.textContent).not.toContain(f.model.t.value('inbox.withdrawNotAccepted'));
+   act(() => panel()!.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
+   await observePublication(f.host, () => !!row());
+  } finally { f.model.dispose(); f.data.stop(); }
+ });
+
  it.each([390, 1179])('opens Activity details by Alt+9 below the dock threshold at %ipx', async width => {
   const f=await setup(undefined, undefined, width === 390 ? "header" : "band");
   const shortcut=()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'9',code:'Digit9',altKey:true,bubbles:true,cancelable:true}));

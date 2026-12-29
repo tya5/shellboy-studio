@@ -39,3 +39,7 @@ stays as it was before the key press, and `draft.refused` shows on this card
 until an edit is accepted.
 
 The Decisions detail reads the Inbox-owned draft and action for the exact question ID; it does not start a second draft or send path. The Decisions projection must still confirm the sender is in scope before the card offers Answer; an unconfirmed scope keeps the detail read-only.
+
+When cancel is refused because the answer was already accepted (#710),
+keep the existing refusal placement and explain that the answer stays and
+a correction is a new message. Do not offer another control.

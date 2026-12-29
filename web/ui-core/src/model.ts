@@ -45,7 +45,7 @@ import { threadWork, type ThreadWork } from "./work";
 import { forgetReadingPlace, type WindowAcceptedSnapshot } from "./window";
 import { collectExecutionSteps, type ConversationRow, type StepRow } from "./conversation";
 import { translator, type Lang, type MessageKey, type Translate } from "./i18n";
-import { pressFailureKey } from "./reply-failure";
+import { openFailureKey, pressFailureKey } from "./reply-failure";
 import { AppsModel } from "./apps";
 import { Branches, branchScope, ThreadActions } from "./branching"
 import { ThreadDeleteOutcome } from "./thread-delete-outcome";
@@ -1826,7 +1826,7 @@ export class AppModel {
     const out = await this.ops.messageCancel(messageId);
     if (!out.ok) return this.panelFailure(out.error, true);
     const failure = messageCancelFailure(out.value, messageId, kind);
-    if (failure !== undefined) return { disposition: "failed", error: { key: "inbox.withdrawNotAccepted" } };
+    if (failure !== undefined) return { disposition: "failed", error: { key: openFailureKey("withdraw", failure) } };
   }
 
   async stopModel(binding: ConversationBinding | undefined, turnId: string): Promise<void> {

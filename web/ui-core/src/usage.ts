@@ -2,6 +2,7 @@
 // absent here; nothing is estimated. Field shapes observed on the pinned revision.
 import type { ThreadDetails } from "../../data/src";
 import { usageCache, readTokenParts, terminalUsage, type TokenParts } from "./analytics";
+import type { Translate } from "./i18n";
 import type { ConnectionKind } from "./config";
 
 const obj = (v: unknown): Record<string, unknown> | undefined =>
@@ -106,7 +107,43 @@ function agentFailureReason(reason: unknown, stop: AgentStopReason | undefined) 
   return AGENT_FAILURE_KEYS.find(known => known === name);
 }
 
+const START_STEPS = ["program", "handshake", "new_session", "load_session", "option", "prompt"] as const;
+const PLAIN_START_CAUSES = ["closed", "invalid_reply", "unsupported_version", "invalid_setup"] as const;
+type StartFailure = { step: typeof START_STEPS[number] } & (
+  { cause: typeof PLAIN_START_CAUSES[number] }
+  | { cause: "os_error" | "agent_error" | "exited"; code?: number; signal?: number }
+);
+
+function agentStartFailure(reason: unknown): StartFailure | undefined {
+  const failure = obj(obj(reason)?.start_failed);
+  const step = START_STEPS.find(step => step === failure?.step);
+  if (!step) return;
+  const cause = reasonName(failure?.cause);
+  const plain = PLAIN_START_CAUSES.find(known => known === cause);
+  if (plain && failure?.cause === plain) return { step, cause: plain };
+  if (cause !== "os_error" && cause !== "agent_error" && cause !== "exited") return;
+  const detail = obj(obj(failure?.cause)?.[cause]);
+  if (!detail || Object.keys(detail).length > 1) return;
+  if (typeof detail.code === "number" && Number.isInteger(detail.code)) return { step, cause, code: detail.code };
+  if (cause === "exited" && typeof detail.signal === "number" && Number.isInteger(detail.signal)) return { step, cause, signal: detail.signal };
+  if (cause !== "agent_error" && Object.keys(detail).length === 0) return { step, cause };
+}
+
+export function recoveryMessage(t: Translate, facts: RecoveryFacts): string | undefined {
+  const start = facts.agentStartFailure;
+  if (start) {
+    const code = "code" in start ? start.code : undefined;
+    const signal = "signal" in start ? start.signal : undefined;
+    const cause = code !== undefined ? t(`recovery.startCause.${start.cause}`)
+      + t("recovery.startCode", { code }) : signal !== undefined ? t("recovery.startSignal", { signal })
+      : t(`recovery.startCause.${start.cause}`);
+    return t("recovery.startFailed", { step: t(`recovery.startStep.${start.step}`), cause });
+  }
+  return facts.agentFailureReason ? t(`recovery.agentFailure.${facts.agentFailureReason}`) : facts.message;
+}
+
 export interface RecoveryFacts {
+  agentStartFailure?: StartFailure;
   agentFailureReason?: typeof AGENT_FAILURE_KEYS[number];
   agentStopReason?: AgentStopReason;
   code?: string;
@@ -123,6 +160,8 @@ export function recoveryFacts(d: ThreadDetails | import("../../data/src/protocol
     const parsed = obj(JSON.parse(reason));
     if (parsed) {
       const typedReason = obj(parsed.details)?.agent_failure_reason;
+      const start = agentStartFailure(typedReason);
+      if (start) return { agentStartFailure: start, message: undefined, hint: undefined };
       const stop = agentStopReason(typedReason);
       const typed = stop ? { agentStopReason: stop } : {};
       const failure = agentFailureReason(typedReason, stop);
