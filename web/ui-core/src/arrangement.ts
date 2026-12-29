@@ -32,6 +32,7 @@ const panesOf = (state: Arrangement) => state.columns.flatMap(column => column.p
 const columnFor = (state: Arrangement, key: number) => state.columns.find(column => column.panes.some(pane => pane.key === key));
 export const paneFor = (state: Arrangement | undefined, key: number) => state && columnFor(state, key)?.panes.find(pane => pane.key === key);
 export const currentPane = (state: Arrangement) => paneFor(state, state.current)!;
+export const hasMultiplePanes = (state: Arrangement | undefined) => !!state && (state.columns.length > 1 || (state.columns[0]?.panes.length ?? 0) > 1);
 export const arrangementIds = (state: Arrangement | undefined) => state ? panesOf(state).flatMap(pane => pane.tabs) : [];
 const totalShare = (items: readonly { share: number }[]) => items.reduce((sum, item) => sum + item.share, 0);
 const insertAfter = <T>(items: readonly T[], anchor: T, value: T) => {
@@ -173,7 +174,7 @@ const fold = <T>(items: readonly T[], size: number, min: number) => {
 };
 const keysOf = (panes: readonly Pane[]) => panes.map(pane => pane.key);
 
-export function project(state: Arrangement, size: ArrangementSize, rowLimit = Infinity) {
+export function project(state: Arrangement, size: ArrangementSize) {
   const groups = fold(state.columns, size.width, MIN_COLUMN);
   const widths = fit(groups.map(totalShare), size.width - groups.length + 1);
   const columns = groups.map((columns, i) => ({ columns, width: widths[i]!, keys: keysOf(columns.flatMap(column => column.panes)) }));
@@ -183,7 +184,7 @@ export function project(state: Arrangement, size: ArrangementSize, rowLimit = In
     const { width } = group;
     const stacked = group.columns.length > 1;
     const shares = new Map(group.columns.flatMap(column => column.panes.map(pane => [pane.key, stacked ? pane.share / totalShare(column.panes) : pane.share] as const)));
-    const rows = fold(group.columns.flatMap(column => column.panes), Math.min(size.height, rowLimit * (MIN_ROW + 1) - 1), MIN_ROW);
+    const rows = fold(group.columns.flatMap(column => column.panes), size.height, MIN_ROW);
     const heights = fit(rows.map(row => row.reduce((sum, pane) => sum + shares.get(pane.key)!, 0)), size.height - rows.length + 1, MIN_ROW);
     let y = 0;
     for (const [i, row] of rows.entries()) {
@@ -203,9 +204,9 @@ export function project(state: Arrangement, size: ArrangementSize, rowLimit = In
   return { size, panes, lines, columns };
 }
 
-export function offersSplit(before: Arrangement, after: Arrangement, anchor: number, direction: SplitDirection, size: ArrangementSize, rowLimit = Infinity): boolean {
+export function offersSplit(before: Arrangement, after: Arrangement, anchor: number, direction: SplitDirection, size: ArrangementSize): boolean {
   if (after.current < before.nextKey) return false;
-  const separate = (view: Arrangement) => project(view, size, rowLimit).panes.filter(rect => rect.panes.length === 1);
+  const separate = (view: Arrangement) => project(view, size).panes.filter(rect => rect.panes.length === 1);
   const next = separate(after);
   const a = next.find(rect => rect.selected.key === anchor), b = next.find(rect => rect.selected.key === after.current);
   return !!a && !!b && (direction === "right" ? b.column > a.column : b.column === a.column && b.y > a.y) &&

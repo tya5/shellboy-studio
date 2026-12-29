@@ -156,8 +156,8 @@ it("rechecks the captured direction and keeps an anchor that only moved", async 
     const move = model.captureConversationPlacement("lead", "place");
     expect(move?.()).toBe(true);
     expect(captured()).toBe(true);
-    expect(model.visibleThreadIds.peek()).toEqual(["agenda"]);
-    expect(model.conversationProjection.peek()?.panes.map(pane => pane.tabs)).toEqual([["child", "lead", "agenda"]]);
+    expect(model.visibleThreadIds.peek()).toEqual(["lead", "agenda"]);
+    expect(model.conversationProjection.peek()?.panes.map(pane => pane.tabs)).toEqual([["child", "lead"], ["agenda"]]);
     expect(writes).toEqual(["push #/conversation/child", "push #/conversation/lead", "push #/conversation/agenda"]);
     expect(model.conversationTabAct({ kind: "close", id: "lead" })).toBe(true);
     expect(writes).toEqual(["push #/conversation/child", "push #/conversation/lead", "push #/conversation/agenda"]);
@@ -165,7 +165,7 @@ it("rechecks the captured direction and keeps an anchor that only moved", async 
 });
 
 
-it("keeps the one-row picture when a tall slot narrows from three columns to two", async () => {
+it("stacks an overflow column into a row in a tall slot", async () => {
   const { model } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true });
   try {
     model.setConversationSize({ width: 1262, height: 1080 });
@@ -173,7 +173,7 @@ it("keeps the one-row picture when a tall slot narrows from three columns to two
     expect(model.conversationTabAct({ kind: "right", id: "agenda" })).toBe(true);
     expect(model.visibleThreadIds.peek()).toEqual(["lead", "child", "agenda"]);
     model.setConversationSize({ width: 1050, height: 900 });
-    expect(model.visibleThreadIds.peek()).toEqual(["lead", "agenda"]);
-    expect(model.conversationProjection.peek()?.panes.map(pane => pane.tabs)).toEqual([["lead"], ["child", "agenda"]]);
+    expect(model.visibleThreadIds.peek()).toEqual(["lead", "child", "agenda"]);
+    expect(model.conversationProjection.peek()?.panes.map(pane => pane.tabs)).toEqual([["lead"], ["child"], ["agenda"]]);
   } finally { model.dispose(); }
 });

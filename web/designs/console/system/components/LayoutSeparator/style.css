@@ -17,3 +17,7 @@
   .layout-separator[data-edge="column"]{pointer-events:none}
   .layout-separator[data-edge="column"]::before{pointer-events:auto;inset-block-start:max(var(--size-document-tab),var(--size-touch));inset-inline:calc((1px - var(--size-touch)) / 2)}
 }
+.layout-separator[data-edge="row"]{display:block;cursor:row-resize;touch-action:none}
+.layout-separator[data-edge="row"] span{width:100%;height:1px}
+.layout-separator[data-edge="row"]::before{content:"";position:absolute;inset:0 0 -4px}
+.layout-separator[data-edge="row"][data-composer-above]::before{inset-block-start:calc(-1 * var(--conversation-composer-clearance))}

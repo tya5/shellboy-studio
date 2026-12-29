@@ -1,4 +1,4 @@
-import { arrangementIds, currentPane, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection } from "./arrangement";
+import { arrangementIds, currentPane, hasMultiplePanes, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection } from "./arrangement";
 import type { ArrangementRecord } from "./arrangement-record";
 import { refusalDiagnostic, refusalWords, type RefusalOperation } from "./refusal-words";
 import type { PendingHoldCut } from "../../data/src/pending-hold";
@@ -332,10 +332,9 @@ export class AppModel {
     const before = this.conversationSize.peek();
     if (before.width !== size.width || before.height !== size.height) this.conversationSize.value = size;
   }
-  // Landing (a) still has the one-row renderer. Landing (b) removes this cap.
   readonly conversationProjection = computed(() => {
     const state = this.arrangement.value;
-    return state && project(state, this.conversationSize.value, 1);
+    return state && project(state, this.conversationSize.value);
   });
   readonly visibleThreadIds = computed(() => {
     if (this.route.value.view !== "conversation") return [];
@@ -647,6 +646,7 @@ export class AppModel {
         if (moved || selection.deletedFallback) this.selection.value = { ...selection, deletedFallback: undefined, error: moved ? undefined : selection.error };
         this.deletedTabIds.value = new Set();
         const saved = this.arrangementRecord?.read(directory);
+        this.conversationComposerFocus.value = undefined;
         this.arrangementLifetime++;
         this.arrangementState.value = saved;
         if (saved) this.changeRoute(this.route.peek());
@@ -1103,7 +1103,7 @@ export class AppModel {
     after = reduceArrangement(before, thread, act)): boolean {
     if (!after || act.kind === "place" || !thread) return false;
     const original = before ?? oneColumn([thread], thread);
-    return offersSplit(original, after, act.anchor ?? original.current, act.kind, size, act.kind === "right" ? 1 : undefined);
+    return offersSplit(original, after, act.anchor ?? original.current, act.kind, size);
   }
 
   conversationTabAct(act: ArrangementAct): boolean {
@@ -1124,7 +1124,7 @@ export class AppModel {
       }
       this.setArrangement(after);
       if (split || selected !== id) this.conversationComposerFocus.value = split ? selected : undefined;
-      if (selected === id) return;
+      if (selected === id && !split) return;
       const route: Route = { view: "conversation", threadId: selected };
       this.tryRoute(route);
       this.onNavigate?.(formatRoute(route), route, (act.kind === "close" || act.kind === "focus") ? "replace" : "push");
@@ -1154,7 +1154,7 @@ export class AppModel {
       }
       this.pending.keepHandoff?.(route.view === "inbox" ? route.messageId : undefined);
       this.selection.value = next.state;
-      if (next.clearFocus && current.threadId !== route.threadId && route.view === "conversation") this.resetConversationPanel(Boolean(tabbed && tabbed.columns.length > 1));
+      if (next.clearFocus && current.threadId !== route.threadId && route.view === "conversation") this.resetConversationPanel(hasMultiplePanes(tabbed || undefined));
       return true;
     });
   }
@@ -1183,7 +1183,7 @@ export class AppModel {
         const known = new Set([...this.deletedTabIds.peek(), ...matched]);
         this.deletedTabIds.value = known;
         if (!tabs.split && idsInArrangement.length === 1) this.leaveDeletedArrangement(selected, new Set([...known, ...deleted]));
-        else if (known.has(selected)) this.resetConversationPanel(tabs.columns.length > 1);
+        else if (known.has(selected)) this.resetConversationPanel(hasMultiplePanes(tabs));
         return;
       }
       if (active && deleted.has(active)) this.applyDeletionFallback(active, deleted);

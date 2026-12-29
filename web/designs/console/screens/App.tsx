@@ -1,3 +1,4 @@
+import { hasMultiplePanes } from "../../../ui-core/src/arrangement";
 import { conversationArrangementMenu } from "./conversation-arrangement-menu";
 import type { EnrolledRoute } from "../../../ui-core/src/route";
 import { ConsoleRegion, sidebarAppSlots } from "../layout/console-regions";
@@ -168,7 +169,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const panelView = useConversationPanel({ placement: panelPlacement, admittedThread: openThread, requestedThread: route.view === "conversation" ? phonePanel : undefined,
     band: model.bandFeedback.peek(), owner: model.data.ownerDataDir.value, open: openPanelSheet, close: closePanelSheet });
   const holdDock = !remote && route.view === "conversation" && panelPlacement === "dock" &&
-    (model.arrangement.value?.columns.length ?? 0) > 1;
+    hasMultiplePanes(model.arrangement.value);
   const activePanel = holdDock ? { kind: "docked" as const } : panelView;
   const panelKind = activePanel.kind;
   const dialog = useWorkSheetDialog({ open: drawerOpen, onClose: closeDrawer,

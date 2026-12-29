@@ -1,7 +1,9 @@
 import { signal } from "@preact/signals-core";
 import { LoadingRows } from "../system/components/LoadingRows";
 
-import { MIN_COLUMN, type ArrangementLine, type ProjectedPane } from "../../../ui-core/src/arrangement";
+import { hasMultiplePanes, MIN_COLUMN, MIN_ROW, project, reduceArrangement, type ArrangementLine, type ProjectedPane } from "../../../ui-core/src/arrangement";
+import type { JSX } from "preact";
+import { preservePaneFocus } from "./conversation-pane-order";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { focusConversationTab } from "./conversation-arrangement-menu";
 import { contextFacts } from "../../../ui-core/src/usage";
@@ -1846,7 +1848,7 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
   const { model, surface, panelView } = props;
   const layout = useContext(SectionLayoutContext);
   const slot = useRef<HTMLDivElement>(null);
-  const [preview, setPreview] = useState<{ index: number; width: number }>();
+  const [preview, setPreview] = useState<{ line: ArrangementLine; beforeSize: number }>();
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const directory = model.data.ownerDataDir.value;
   useLayoutEffect(() => {
@@ -1863,20 +1865,18 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
     if (dock) observer.observe(dock);
     return () => observer.disconnect();
   }, [model, layout?.narrow, dock]);
+  useLayoutEffect(() => slot.current ? preservePaneFocus(slot.current) : undefined, []);
   const projected = layout?.narrow ? undefined : model.conversationProjection.value;
-  const columnLines = projected?.lines.filter(line => line.dimension === "column");
   const arrangement = model.arrangement.value;
   const current = arrangement?.current;
+  const moved = projected && preview && reduceArrangement(arrangement, undefined,
+    { kind: "resize", size: projected.size, ...preview });
+  const shown = projected && moved && moved !== arrangement ? project(moved, projected.size) : projected;
+  const positioned = !!shown && shown.panes.length > 1;
   const singleHost = useRef<string>();
   if (!arrangement?.split) singleHost.current = model.selectedId.value;
-  const width = (group: ProjectedPane) => {
-    if (preview?.index === group.column) return preview.width;
-    if (preview?.index === group.column - 1) {
-      const line = columnLines?.[preview.index];
-      if (line) return line.beforeSize + line.afterSize - preview.width;
-    }
-    return group.width;
-  };
+  const position = ({ x, y, width, height }: ProjectedPane | ArrangementLine): JSX.CSSProperties =>
+    ({ position: "absolute", left: x, top: y, width, height });
   const host = (group?: ProjectedPane) => {
     const thread = group?.selected.selected ?? model.selectedId.value;
     const active = !group || group.selected.key === current;
@@ -1884,21 +1884,29 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
     const binding = paneSurface.kind === "admitted" ? paneSurface.binding : undefined;
     // Preserve the legacy host through owner announcements; additional panes follow their Thread.
     return <ConversationHost key={!arrangement?.split || thread === singleHost.current ? "single" : JSON.stringify([directory, thread])} model={model} binding={binding}>
-      <ConversationContent {...props} surface={paneSurface} hostThread={thread} group={group} shownWidth={group && width(group)} inspector={active ? setDock : undefined}
+      <ConversationContent {...props} surface={paneSurface} hostThread={thread} group={group} geometry={group && positioned ? position(group) : undefined} inspector={active ? setDock : undefined}
         panelView={active ? panelView : { kind: "absent" }} />
     </ConversationHost>;
   };
-  const separator = (line: ArrangementLine, group: ProjectedPane) => {
+  const separator = (line: ArrangementLine, displayed: ArrangementLine, group: ProjectedPane) => {
+    const side = line.dimension;
+    const key = `line-${side}-${line.before[0]}`;
+    if (!line.adjustable) return <div key={key} class="conversation-passive-line" style={position(displayed)} aria-hidden="true" />;
     const total = line.beforeSize + line.afterSize;
-    return <LayoutSeparator key={`line-${line.before[0]}`} side="column" label={model.t.value("convo.resizeColumns")}
-      controls={`conversation-pane-${group.selected.key}`} width={line.beforeSize} min={MIN_COLUMN} max={Math.max(MIN_COLUMN, total - MIN_COLUMN)}
-      cut={projected} onPreview={value => setPreview(value === undefined ? undefined : { index: group.column, width: value })}
-      onWidth={value => model.conversationTabAct({ kind: "resize", size: projected!.size, line, beforeSize: value })} />;
+    const min = side === "row" ? MIN_ROW : MIN_COLUMN;
+    const surface = side === "row" && model.conversationSurface(group.selected.selected);
+    return <LayoutSeparator key={key} side={side} label={model.t.value(side === "row" ? "convo.resizeRows" : "convo.resizeColumns")}
+      controls={`conversation-pane-${group.selected.key}`} width={line.beforeSize} min={min} max={Math.max(min, total - min)}
+      style={position(displayed)} composerAbove={!!surface && surface.kind === "admitted" && !surface.error}
+      cut={projected} onPreview={beforeSize => setPreview(beforeSize === undefined ? undefined : { line, beforeSize })}
+      onWidth={beforeSize => model.conversationTabAct({ kind: "resize", size: projected!.size, line, beforeSize })} />;
   };
-  return <div class="conversation-columns" ref={slot}>
-    {projected ? projected.panes.flatMap((group, i) => {
-      const line = columnLines?.[group.column];
-      return line && projected.panes[i + 1]?.column !== group.column ? [host(group), separator(line, group)] : [host(group)];
+  return <div class="conversation-columns" data-positioned={positioned || undefined} ref={slot}>
+    {shown ? shown.panes.flatMap((group, i) => {
+      const next = shown.panes[i + 1];
+      const side = next?.column === group.column ? "row" : "column";
+      const line = next && shown.lines.findIndex(line => line.dimension === side && line.before.includes(group.selected.key));
+      return line !== undefined && line >= 0 ? [host(group), separator(projected!.lines[line]!, shown.lines[line]!, group)] : [host(group)];
     }) : host()}
   </div>;
 }
@@ -1948,7 +1956,7 @@ function EnrolledConversationBinding({ model, route, owners }: { model: AppModel
     history={{ kind: "slice", model, scope, nodes, state, total: publication?.total, failure }} />;
 }
 
-function ConversationContent({ model, surface, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false, rightPanel, onPanelWidth, previewPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel, hostThread, group, shownWidth, inspector }: { shownWidth?: number; previewPanelWidth?: (width: number | undefined) => void; hostThread?: string; group?: ProjectedPane; inspector?: Ref<HTMLDivElement>; surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; onExpandDockedPanel?: () => void; model: AppModel; panelCollapsed?: boolean; rightPanel?: WidthBounds; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
+function ConversationContent({ model, surface, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false, rightPanel, onPanelWidth, previewPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel, hostThread, group, geometry, inspector }: { geometry?: JSX.CSSProperties; previewPanelWidth?: (width: number | undefined) => void; hostThread?: string; group?: ProjectedPane; inspector?: Ref<HTMLDivElement>; surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; onExpandDockedPanel?: () => void; model: AppModel; panelCollapsed?: boolean; rightPanel?: WidthBounds; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
   const binding = surface.kind === "admitted" ? surface.binding : undefined;
@@ -1966,12 +1974,22 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
   const hasComposer = !!handle;
   const focusRequested = hostThread !== undefined && model.conversationComposerFocus.value === hostThread;
   useLayoutEffect(() => {
-    if (!hasComposer || !focusRequested) return;
+    if (!focusRequested) return;
+    const tab = root.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    const cancel = () => {
+      if (model.conversationComposerFocus.peek() === hostThread) model.conversationComposerFocus.value = undefined;
+    };
     const field = focusComposer();
-    if (!field) return;
-    model.conversationComposerFocus.value = undefined;
-    field.focus({ preventScroll: true });
-  }, [hasComposer, focusRequested]);
+    if (field) {
+      cancel();
+      field.focus({ preventScroll: true });
+      return;
+    }
+    tab?.focus({ preventScroll: true });
+    const moved = (event: FocusEvent) => { if (event.target !== tab) cancel(); };
+    document.addEventListener("focusin", moved);
+    return () => document.removeEventListener("focusin", moved);
+  }, [hasComposer, focusRequested, hostThread, model]);
   const several = (model.conversationProjection.value?.panes.length ?? 0) > 1;
   const tabs = group && (group.tabs.length > 1 || several)
     ? { tabs: group.tabs, selected: group.selected.selected } : undefined;
@@ -2015,9 +2033,9 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
   const closeShellStop = () => dispatch({ type: "shell-stop", target: undefined });
   return <ConversationComposerFocus.Provider value={focusComposer}><RequestShellStop.Provider value={requestShellStop}>
     <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
-    <ConversationSurfaceView t={t} language={model.lang.value} root={root} thread={hostThread} paneId={group && `conversation-pane-${group.selected.key}`} width={shownWidth} inspector={inspector}
+    <ConversationSurfaceView t={t} language={model.lang.value} root={root} thread={hostThread} paneId={group && `conversation-pane-${group.selected.key}`} geometry={geometry} inspector={inspector}
       activate={group && (() => model.conversationTabAct({ kind: "focus", pane: group.selected.key }))} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} currentStrip={several ? group?.selected.key === model.arrangement.value?.current : undefined} panel={panelId} identify={identify} focus={focusConversationTab} />}
-      tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? surface.retry : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
+      tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? () => { model.conversationComposerFocus.value = undefined; surface.retry?.(); } : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
       history={binding && !historyFallback ? {kind:"window", window:{model, binding, win, t, openThreadSettings:openSettings, reveal:revealHistory}} : undefined}
       historyFallback={historyFallback}
@@ -2029,7 +2047,7 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
         context={<>{ownerLabel && <span class="caption muted" data-composer-owner="">{ownerLabel}</span>}{context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={context.state === "agent" ? undefined : t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}</>}
       />}
       panel={panelView.kind === "absent" ? null : binding ? <PanelFailure.Provider value={panelView.kind === "sheet-open" ? panelView.claimFailure : undefined}><RightPanel key={binding.threadId} model={model} binding={binding} context={binding.context} layout={inspectorLayout} layoutContext={layoutContext} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
-        jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} /></PanelFailure.Provider> : panelView.kind === "docked" && (model.arrangement.value?.columns.length ?? 0) > 1 ? <UnboundInspector model={model} layout={inspectorLayout} collapsed={panelCollapsed} opening={surface.kind === "pending"} /> : null}
+        jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} /></PanelFailure.Provider> : panelView.kind === "docked" && hasMultiplePanes(model.arrangement.value) ? <UnboundInspector model={model} layout={inspectorLayout} collapsed={panelCollapsed} opening={surface.kind === "pending"} /> : null}
       panelCollapsed={panelCollapsed} panelBounds={rightPanel} resizePanel={onPanelWidth} previewPanel={previewPanelWidth}
       panelView={panelView} sheetLabel={sheetLabel} focusSheetClose={!!(handle && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
       shellStop={shellStop} closeShellStop={closeShellStop} returnShellFocus={() => shellStopReturnFocus.current}

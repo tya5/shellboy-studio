@@ -61,3 +61,9 @@ to pass only the space available to the Conversation columns to the reducer.
 A pointer press starting on a tab does not enter the pane. Only the tab
 click selects it; a press without a click leaves the current pane and address
 unchanged. Keyboard focus and presses on other controls still enter the pane.
+
+The local arrangement lays out projected pane rectangles and dividers as direct
+siblings in column order. Retained Threads keep their host while a column
+stacks or a strip folds; reordering moves surrounding elements rather than
+moving the focused Conversation. The current pane supplies the inspector and
+split opening focuses the new composer or its selected tab while it loads.

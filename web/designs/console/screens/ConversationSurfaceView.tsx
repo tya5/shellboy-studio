@@ -1,3 +1,4 @@
+import type { JSX } from "preact";
 import { DocumentTabPanel } from "../system/components/DocumentTabs";
 import { ConversationHistory, type HistorySource } from "./Conversation";
 import { useShellExtent } from "../system/shell-extent";
@@ -81,10 +82,10 @@ export function PanelToggle({ t, opener }: { t: AppModel["t"]["value"]; opener: 
 
 type Reader = NonNullable<NonNullable<AppModel["binding"]["value"]>["longReader"]["value"]>;
 
-export function ConversationSurfaceView({ t, language, root, thread, paneId, width, activate, inspector, tabStrip, tabPanel, admitted: handleAdmitted, openError, retryOpen, deleted, pending, diagnostic, createThread, history, historyFallback, status, held, composer,
+export function ConversationSurfaceView({ t, language, root, thread, paneId, geometry, activate, inspector, tabStrip, tabPanel, admitted: handleAdmitted, openError, retryOpen, deleted, pending, diagnostic, createThread, history, historyFallback, status, held, composer,
   panel, panelView, panelCollapsed, panelBounds, resizePanel, previewPanel, sheetLabel, focusSheetClose,
   shellStop, closeShellStop, returnShellFocus, confirmShellStop }: {
-  t: AppModel["t"]["value"]; language: string; root?: Ref<HTMLDivElement>; thread?: string; paneId?: string; width?: number; activate?(): void; inspector?: Ref<HTMLDivElement>; tabStrip?: ComponentChildren; tabPanel?: { id: string; label: string }; admitted: boolean; openError?: string | undefined; retryOpen?(): void; deleted?: boolean;
+  t: AppModel["t"]["value"]; language: string; root?: Ref<HTMLDivElement>; thread?: string; paneId?: string; geometry?: JSX.CSSProperties; activate?(): void; inspector?: Ref<HTMLDivElement>; tabStrip?: ComponentChildren; tabPanel?: { id: string; label: string }; admitted: boolean; openError?: string | undefined; retryOpen?(): void; deleted?: boolean;
   /** No Thread is chosen and the sidebar cannot answer its first one yet: the History's loading blocks, not the empty state (Studio issue 587). */
   pending?: boolean | undefined;
   diagnostic?: Reader["diagnostic"]["value"];
@@ -122,7 +123,7 @@ export function ConversationSurfaceView({ t, language, root, thread, paneId, wid
       getReturnFocusTarget={panelView.returnFocus}>{panel}</WorkSheet> : null}
     </div>;
   return <>
-    <div ref={root} id={paneId} class="convo" data-conversation-thread={thread} data-conversation-panel={panelView.kind} style={width === undefined ? undefined : { flexGrow: width }}
+    <div ref={root} id={paneId} class="convo" data-conversation-thread={thread} data-conversation-panel={panelView.kind} style={geometry}
       onPointerDownCapture={activate && (event => {
         pressedTab.current = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-conversation-tab]") : null;
         if (!pressedTab.current) activate();
