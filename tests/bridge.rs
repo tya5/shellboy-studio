@@ -1938,7 +1938,7 @@ async fn attachment_transfer_requires_local_ipc_and_the_current_instance_not_a_l
             assert_eq!(result["id"], id);
             if local && instance == "inst1" {
                 assert_eq!(
-                    result["response"]["result"]["upload_id"], "fixture",
+                    result["response"]["result"]["upload_id"], "inst1",
                     "{result}"
                 );
             } else {
