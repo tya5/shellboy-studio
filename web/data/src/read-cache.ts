@@ -43,7 +43,7 @@ export class ReadLease {
 export const LIST_READ_SCOPE = Symbol("Thread list hints");
 export type ReadScope = string | symbol;
 
-type Scope = { id: ReadScope; watch?: HintWatch; slots: Map<string, Slot> };
+type Scope = { id: ReadScope; local?: boolean; watch?: HintWatch; slots: Map<string, Slot> };
 type Slot = { scope: Scope; key: string; users: number; valid: boolean; listeners?: Set<() => void> };
 
 export interface ReadRef<T> {
@@ -98,6 +98,14 @@ export class ReadCache {
     return { ref: this.reference<T>(slot), release };
   }
 
+  /** Page-local locators have no owner read or hint subscription. The same budget can evict them. */
+  storeLocal<T>(scope: symbol, key: string, value: T): void {
+    const slot = this.slot(scope, key, true);
+    const release = this.pin(slot);
+    this.values.set(slot, value, retainedStringBytes(key) + valueBytes(value));
+    release();
+  }
+
   find<T>(scope: ReadScope, key: string): ReadRef<T> | undefined {
     const slot = this.scopes.get(scope)?.slots.get(key);
     if (slot && this.values.peek(slot) !== undefined) return this.reference<T>(slot);
@@ -114,11 +122,11 @@ export class ReadCache {
     };
   }
 
-  private slot(scope: ReadScope, key: string): Slot {
+  private slot(scope: ReadScope, key: string, local = false): Slot {
     let group = this.scopes.get(scope);
     if (!group) {
-      group = { id: scope, slots: new Map() };
-      group.watch = this.watch(scope, () => this.invalidate(scope));
+      group = { id: scope, slots: new Map(), local };
+      if (!local) group.watch = this.watch(scope, () => this.invalidate(scope));
       group.watch?.cool();
       this.scopes.set(scope, group);
     }
@@ -132,7 +140,7 @@ export class ReadCache {
     const release = this.values.pin(slot);
     return () => {
       release();
-      if (--slot.users === 0 && (!slot.valid || !slot.scope.watch || this.values.peek(slot) === undefined)) this.unlink(slot);
+      if (--slot.users === 0 && (!slot.valid || (!slot.scope.local && !slot.scope.watch) || this.values.peek(slot) === undefined)) this.unlink(slot);
     };
   }
 

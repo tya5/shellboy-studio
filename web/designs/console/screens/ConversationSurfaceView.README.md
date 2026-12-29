@@ -42,3 +42,6 @@ Do not poll `message.get` or infer holds from running shells.
 
 At desktop width the optional DocumentTabs strip sits above History inside
 the Conversation column; the inspector is outside the one tab panel.
+
+A tab waits for the first accepted Thread detail before publishing History,
+Composer, or inspector. An initial detail refusal retries just that detail.

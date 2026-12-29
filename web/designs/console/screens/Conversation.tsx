@@ -1784,7 +1784,7 @@ function EnrolledConversationBinding({ model, route, owners }: { model: AppModel
 function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false, rightPanel, onPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel }: { ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; onExpandDockedPanel?: () => void; model: AppModel; panelCollapsed?: boolean; rightPanel?: WidthBounds; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
-  const handle = model.handle.value;
+  const handle = model.conversationTabs.value ? model.admittedConversation.value : model.handle.value;
   const win = model.longReader.value;
   const panelView: ConversationPanel = suppliedPanel ?? { kind: handle ? "docked" : "absent" };
   const phonePanel = panelView.kind === "sheet-open";
@@ -1844,7 +1844,7 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
   return <RequestShellStop.Provider value={requestShellStop}>
     <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
     <ConversationSurfaceView t={t} language={model.lang.value} root={root} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} panel={panelId} identify={identify} focus={focusTab} />}
-      tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={model.threadOpenError.value} retryOpen={model.conversationTabs.value ? () => model.retryConversationOpen() : undefined} deleted={model.selectedTabDeleted.value} pending={model.firstThreadPending.value} diagnostic={diagnostic}
+      tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={model.threadOpenError.value} retryOpen={model.conversationTabs.value ? () => model.retryConversationOpen() : undefined} deleted={model.selectedTabDeleted.value} pending={model.firstThreadPending.value || model.conversationOpen.value.kind === "pending"} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
       history={handle && !historyFallback ? {kind:"window", window:{model, handle, win, t, openThreadSettings:openSettings, reveal:revealHistory}} : undefined}
       historyFallback={historyFallback}

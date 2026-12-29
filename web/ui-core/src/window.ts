@@ -2,7 +2,7 @@ import type { HistoryOffer } from "../../data/src/history-image";
 import { mayFollowEdge } from "./scroll-intent";
 import { coversSelectedTail, planReplyRows, replyCommitted, ViewportPlanner, type PlannedReplyRow } from "./viewport-planner";
 import type { ReadCache, ReadRef } from "../../data/src/read-cache";
-import { RetainedMap, retainedStringBytes, type RetainedBudget } from "../../data/src/retained-budget";
+import type { RetainedBudget } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies } from "./history-bodies";
 import { MAX_HISTORY_ROWS, type HistoryWindowInput } from '../../data/src/history-input';
 import { conversationIdentityEqual, savedAttemptIds, type ConversationIdentity, type ConversationSemanticInput } from "./conversation-input";
@@ -36,7 +36,6 @@ export interface WindowOptions {
   scope: string;
   deferInitialRead?: boolean;
   ownerPlacement?: () => boolean;
-  readingPlaces?: ConversationReadingPlaces;
   /** Schedules the viewport pause and returns its canceller. */
   setTimer: (fn: () => void, ms: number) => () => void;
 }
@@ -122,23 +121,11 @@ type SavedTail = { revision: number; total: number };
 type SavedViewport = SavedTail & { anchor: Anchor; range: { first: number; last: number } };
 
 
-export class ConversationReadingPlaces {
-  private readonly places: RetainedMap<string, SavedViewport>;
-  constructor(budget: RetainedBudget) { this.places = new RetainedMap(budget); }
-  save(thread: string, place: SavedViewport): void {
-    this.places.set(thread, place, retainedStringBytes(JSON.stringify([thread, place])));
-  }
-  take(thread: string): SavedViewport | undefined {
-    const place = this.places.peek(thread);
-    this.places.delete(thread);
-    return place;
-  }
-  forget(thread: string): void { this.places.delete(thread); }
-  clear(): void { this.places.clear(); }
-}
+const viewportScope = Symbol("history.viewport");
+export const savedReadingPlace = (cache: ReadCache, thread: string) => cache.find<SavedViewport>(viewportScope, thread);
+export const forgetReadingPlace = (cache: ReadCache, thread: string) => cache.invalidateKey(viewportScope, thread);
 
 export class ConversationWindow {
-  private readonly readingPlaces?: ConversationReadingPlaces;
   readonly bodies: HistoryBodies;
   private reader: WindowReader;
   private readonly setTimer: (fn: () => void, ms: number) => () => void;
@@ -225,7 +212,6 @@ export class ConversationWindow {
     this.ownerPlacement = options.ownerPlacement;
     this.budget = options.budget;
     this.cache = options.cache;
-    this.readingPlaces = options.readingPlaces;
     this.scope = options.scope;
     this.bodies = new HistoryBodies(options.bodyStore ?? new RetainedBodies(this.budget));
     this.reader = { read: async (args, cancel) => {
@@ -481,6 +467,7 @@ export class ConversationWindow {
     this.wanted.clear();
     for (const read of this.inflight.values()) read.cancel.cancel();
     this.inflight.clear();
+    forgetReadingPlace(this.cache, this.scope);
     this.viewportPlanner.submit("jump");
     this.jumping = true;
     if (this.restoringViewport) {
@@ -507,15 +494,12 @@ export class ConversationWindow {
   }
 
   /** Retire the reader and its borrowers before any late callback can use the old view. */
-  dispose(remember = true, places = this.readingPlaces): void {
+  dispose(remember = true): void {
     if (this.disposed) return;
-    if (remember && this.revision !== undefined && this.lastAnchor && !this.following.peek()) {
+    if (!remember || (this.revision !== undefined && this.following.peek() && !this.restoringViewport)) forgetReadingPlace(this.cache, this.scope);
+    else if (!this.restoringViewport && this.revision !== undefined && this.lastAnchor && !this.following.peek()) {
       const range = this.renderRange();
-      if (range) {
-        const place = { anchor: this.lastAnchor, range, revision: this.revision, total: this.total };
-        if (places) places.save(this.scope, place);
-        else this.cache.store(this.scope, "history.viewport", place, 0).release();
-      }
+      if (range) this.cache.storeLocal(viewportScope, this.scope, { anchor: this.lastAnchor, range, revision: this.revision, total: this.total });
     }
     this.disposed = true;
     batch(() => {
@@ -885,6 +869,15 @@ export class ConversationWindow {
         let out = anchor?.nodeId && !(follow && this.ownerNeedsCut) ? await read({ node_id: anchor.nodeId }) : await read({});
         if (!out) return;
         if (!out.ok && anchor?.nodeId && !(follow && this.ownerNeedsCut) && out.error.kind === "owner" && out.error.code === "cursor_expired") {
+          if (restore) {
+            forgetReadingPlace(this.cache, this.scope);
+            this.restoringViewport = undefined;
+            this.lastAnchor = undefined;
+            this.tailCancel = undefined;
+            this.tailAgain = false;
+            this.jumpToEnd();
+            return;
+          }
           anchorLost = true;
           const details = out.error.details as { total?: unknown; revision?: unknown } | undefined;
           const count = details?.total;
@@ -993,7 +986,10 @@ export class ConversationWindow {
       }
       if (!this.commitSelectedPublication(staged,replacement,positions,commitExpected,capability,()=>{
         this.ownerNeedsCut = false;
-        if (this.restoringViewport === restore) this.restoringViewport = undefined;
+        if (restore && this.restoringViewport === restore) {
+          forgetReadingPlace(this.cache, this.scope);
+          this.restoringViewport = undefined;
+        }
         this.heights=nextHeights; this.tailKnown=nextTailKnown; this.lastAnchor=nextLastAnchor;
         this.scrollRequest = follow ? Number.MAX_SAFE_INTEGER : rewrite && nextLastAnchor ? this.scrollFor(nextLastAnchor) : old.scroll;
         if (rewrite && !follow && this.scrollRequest !== undefined) this.viewTop = this.scrollRequest;
@@ -1134,7 +1130,7 @@ export class ConversationWindow {
     const known = this.tailKnown;
     // The hint can evict the manifest while its replacement request is held.
     if (this.revision === undefined && !this.jumping && !this.restoringViewport) {
-      const saved = this.readingPlaces ? this.readingPlaces.take(this.scope) : this.cache.find<SavedViewport>(this.scope, "history.viewport")?.peek();
+      const saved = savedReadingPlace(this.cache, this.scope)?.peek();
       if (saved) this.restoringViewport = { ...saved };
     }
     const viewport = this.restoringViewport;
@@ -1158,12 +1154,6 @@ export class ConversationWindow {
     this.tailCancel = undefined;
     if (!out.ok) {
       if (out.error.kind === "owner" && (out.error.code === "cursor_expired" || out.error.code === "path_changed")) {
-        if (viewport && this.readingPlaces) {
-          this.restoringViewport = undefined;
-          this.lastAnchor = undefined;
-          void this.readTail(true);
-          return;
-        }
         if (viewport) viewport.recovery = true;
         void this.refreshSelection(this.revision ?? 0, "rewrite"); return;
       }
@@ -1195,6 +1185,7 @@ export class ConversationWindow {
     const atTail = out.value.total === 0 || (last && ordinalOf(last) === out.value.total - 1);
     if (!this.install(out.value, capability, viewport ? () => {
       if (this.restoringViewport !== viewport) return;
+      forgetReadingPlace(this.cache, this.scope);
       this.restoringViewport = undefined;
       if (this.lastAnchor) this.scrollRequest = this.viewTop = this.scrollFor(this.lastAnchor);
     } : undefined, atTail ? adopted : undefined)) {

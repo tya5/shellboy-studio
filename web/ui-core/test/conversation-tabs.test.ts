@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
-import { ConversationTabRecord, reduceConversationTabs as apply, revealConversationAddress } from "../src/conversation-tabs";
+import { ConversationTabRecord, projectConversationTab, reduceConversationTabs as apply, revealConversationAddress } from "../src/conversation-tabs";
+
+import { translator } from "../src/i18n";
 
 const open = () => apply(apply(undefined, "a", { kind: "place", id: "b" }), "b", { kind: "place", id: "c" })!;
 
@@ -43,7 +45,7 @@ test("only a matching confirmed directory restores a multi-tab record; closing t
 
 test.each(["{", "null", "[]", '{}', ...[
   { ids: "ab" }, { version: 2 }, { ids: ["a"] }, { ids: ["a", "a"] }, { ids: ["a", 1] },
-  { ids: ["a", " "] }, { selected: "missing" }, { selected: null },
+  { ids: ["a", " "] }, { ids: ["a", "\ud800"] }, { ids: ["a", "\udc00"] }, { selected: "missing" }, { selected: null },
 ].map(bad => JSON.stringify({ version: 1, directory: "/one", ids: ["a", "b"], selected: "a", ...bad }))])("rejects invalid record %s", raw => {
   const disk = storage(); disk.setItem("", raw);
   expect(new ConversationTabRecord(() => disk).read("/one")).toBeUndefined();
@@ -55,4 +57,11 @@ test("denied storage does not block address replay or the in-memory arrangement"
   const tabs = open();
   expect(() => inaccessible.write("/one", tabs)).not.toThrow();
   expect(revealConversationAddress(tabs, { view: "conversation" }).route.threadId).toBe("c");
+});
+
+
+test("a missing row is not deleted; a confirmed deletion is in the displayed name", () => {
+  const t = translator("en");
+  expect(projectConversationTab("missing", undefined, false, t, "en")).toMatchObject({ name: "missing", deleted: false, mark: undefined });
+  expect(projectConversationTab("missing", undefined, true, t, "en")).toMatchObject({ name: "Deleted: missing", deleted: true, mark: undefined });
 });

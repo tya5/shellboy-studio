@@ -44,7 +44,7 @@ import { batch, computed, effect, signal, untracked, type ReadonlySignal, type S
 import { Cancel, messageCancelFailure, type Handle, type ArchiveResult, type MessageAccepted, type Operations, type OpError, type Outcome, type ShellboyData, type ThreadContext, type ThreadDetails, type ThreadSummary, type ThreadHandle } from "../../data/src";
 import { ThreadPanelReads, CAPABILITY_HISTORY_WINDOW, CAPABILITY_HISTORY_WINDOW_PLACEMENT, type ReplySide } from "../../data/src";
 import { threadWork, type ThreadWork } from "./work";
-import { ConversationReadingPlaces, ConversationWindow, type WindowAcceptedSnapshot } from "./window";
+import { forgetReadingPlace, ConversationWindow, type WindowAcceptedSnapshot } from "./window";
 import { collectExecutionSteps, materializeHistoryPresentation, type ConversationRow, type StepRow } from "./conversation";
 import { translator, type Lang, type MessageKey, type Translate } from "./i18n";
 import { pressFailureKey } from "./reply-failure";
@@ -404,7 +404,26 @@ export class AppModel {
   private readonly reloadCopy: CopyMirror | undefined;
   /** The receipt question in flight per connection and operation. */
   private readonly receiptQuestions = new Map<string, Promise<boolean>>();
-  readonly threadOpenError = computed(() => { const error = this.selection.value.error; return error && refusalWords(this.t.value, "read", error); });
+  /** The tab's first detail admission is distinct from obtaining the watch. A refresh refusal does not revoke accepted content. */
+  readonly conversationOpen = computed(() => {
+    const handle = this.handle.value;
+    const watchError = this.selection.value.error;
+    if (watchError) return { kind: "watch-refused", error: watchError } as const;
+    if (!handle || this.selectedTabDeleted.value) return { kind: "absent" } as const;
+    if (this.tabs.value && this.route.value.view === "conversation") {
+      const detail = handle.detail.value;
+      if (!detail.value) return detail.error ? { kind: "detail-refused", error: detail.error, handle } as const : { kind: "pending" } as const;
+    }
+    return { kind: "admitted", handle } as const;
+  });
+  readonly admittedConversation = computed(() => {
+    const open = this.conversationOpen.value;
+    return open.kind === "admitted" ? open.handle : undefined;
+  });
+  readonly threadOpenError = computed(() => {
+    const open = this.conversationOpen.value;
+    return open.kind === "watch-refused" || open.kind === "detail-refused" ? refusalWords(this.t.value, "read", open.error) : undefined;
+  });
   readonly storageConsult: AppRequests;
   private readonly appRequests: AppRequests;
   readonly appRequestState: AppRequests["view"];
@@ -419,7 +438,6 @@ export class AppModel {
   private readonly onNavigate: AppModelOptions["onNavigate"];
   private readonly conversationTabRecord: AppModelOptions["conversationTabRecord"];
   private tabDirectory?: string;
-  private readonly tabReadingPlaces: ConversationReadingPlaces;
   private listHandle: Handle | undefined;
   private readerThread: string | undefined;
   private readerTick = 0;
@@ -487,7 +505,6 @@ export class AppModel {
     this.scheduler = options.scheduler;
     this.unreadPreferences = options.unreadPreferences;
     this.source = options.data;
-    this.tabReadingPlaces = new ConversationReadingPlaces(this.source.retainedBudget);
     this.data = options.data;
     this.enrolledAnswers = options.enrolledAnswers;
     this.sessionCopy = options.copy;
@@ -664,7 +681,6 @@ export class AppModel {
       if (directory === undefined || directory === this.tabDirectory) return;
       untracked(() => batch(() => {
         this.tabDirectory = directory;
-        this.tabReadingPlaces.clear();
         this.deletedTabIds.value = new Set();
         const saved = this.conversationTabRecord?.read(directory);
         this.tabs.value = saved;
@@ -1061,7 +1077,6 @@ export class AppModel {
     for (const d of this.disposers) d();
     this.disposers = [];
     this.releaseConversationReader(false);
-    this.tabReadingPlaces.clear();
     this.cancelThreadReads();
     this.apps.leaveCatalogue();
     this.listHandle?.close();
@@ -1090,7 +1105,10 @@ export class AppModel {
     const before = this.tabs.peek();
     if (before === tabs) return;
     this.tabs.value = tabs;
-    for (const id of before?.ids ?? []) if (!tabs?.ids.includes(id)) this.tabReadingPlaces.forget(id);
+    for (const id of before?.ids ?? []) if (!tabs?.ids.includes(id)) forgetReadingPlace(this.source.reads, id);
+    const deleted = this.deletedTabIds.peek();
+    const retained = new Set([...deleted].filter(id => tabs?.ids.includes(id)));
+    if (retained.size !== deleted.size) this.deletedTabIds.value = retained;
     if (this.tabDirectory !== undefined) this.conversationTabRecord?.write(this.tabDirectory, tabs);
   }
 
@@ -1119,9 +1137,10 @@ export class AppModel {
 
   retryConversationOpen(): void {
     const route = this.route.peek();
-    if (route.view !== "conversation" || !this.tabs.peek() || !this.selection.peek().error || this.selectedTabDeleted.peek()) return;
-    const id = this.selectedId.peek();
-    if (id) this.activateThread(id);
+    if (route.view !== "conversation" || !this.tabs.peek() || this.selectedTabDeleted.peek()) return;
+    const open = this.conversationOpen.peek();
+    if (open.kind === "detail-refused") open.handle.retryRead("thread");
+    else if (open.kind === "watch-refused" && route.threadId) this.activateThread(route.threadId);
   }
 
   private tryRoute(route: Route): boolean {
@@ -1160,7 +1179,9 @@ export class AppModel {
     });
     const tabs = this.tabs.peek();
     if (tabs) {
-      this.deletedTabIds.value = new Set([...this.deletedTabIds.peek(), ...tabs.ids.filter(id => deleted.has(id))]);
+      const matched = tabs.ids.filter(id => deleted.has(id));
+      this.deletedTabIds.value = new Set([...this.deletedTabIds.peek(), ...matched]);
+      for (const id of matched) forgetReadingPlace(this.source.reads, id);
       if (tabs.selected === active && active && deleted.has(active) && this.route.peek().view === "conversation") this.retireActiveConversation();
       if (active && active === tabs.selected) return;
     }
@@ -1224,13 +1245,13 @@ export class AppModel {
       this.readerThread = undefined;
       this.shellScan = undefined;
       this.longReader.value = undefined;
-      reader?.dispose(remember, this.tabs.peek() ? this.tabReadingPlaces : undefined);
+      reader?.dispose(remember);
     });
   }
 
   /** One reader per open Thread while the Conversation shows and the owner has the positional read. */
   private syncWindow(): void {
-    const h = this.handle.value;
+    const h = this.tabs.value ? this.admittedConversation.value : this.handle.value;
     const selected = this.route.value.view === "conversation" && h !== undefined;
     const cur = this.longReader.peek();
     if (cur && (!selected || this.readerThread !== h?.threadId)) this.releaseConversationReader();
@@ -1259,7 +1280,7 @@ export class AppModel {
       } }, {
         ownerPlacement: () => this.source.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT),
         historyImages: () => this.source.capabilities.peek().includes(HISTORY_IMAGE_CAPABILITY),
-        bodyStore: this.retainedBodies, budget: this.source.retainedBudget, cache: h.readCache, scope: h.threadId, readingPlaces: this.tabs.peek() ? this.tabReadingPlaces : undefined,
+        bodyStore: this.retainedBodies, budget: this.source.retainedBudget, cache: h.readCache, scope: h.threadId,
         setTimer: (callback, ms) => scheduler.timeout(callback, ms),
       });
       reader.bindCurrentThread(h);

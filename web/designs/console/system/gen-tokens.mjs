@@ -46,6 +46,7 @@ function headerFit(header) {
 export function tokenCss(tokens, themeId, isDefault) {
   const lines = [];
   declarations(tokens, themeId, (name, value) => lines.push(`  --${name}: ${value};`), usage => lines.push(`  /* ${usage} */`));
+  for (const token of tokens.layout.fixed) lines.push(`  --${token.name}: ${token.value}${token.unit};`);
   lines.push(...headerFit(tokens.layout.customHeader));
   const scheme = themeId === "light" ? "light" : "dark";
   const selector = isDefault ? `:root, :root[data-ds="${themeId}"]` : `:root[data-ds="${themeId}"]`;

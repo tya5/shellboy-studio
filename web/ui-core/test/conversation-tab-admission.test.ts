@@ -69,3 +69,55 @@ test("route replay and hidden close write nothing; close of selected replaces", 
     expect(writes).toEqual([["#/conversation/child", "push"], ["#/conversation/broken", "push"], ["#/conversation/broken", "replace"]]);
   } finally { model.dispose(); }
 });
+
+
+test("a first-detail refusal owns the tab until the same handle accepts Retry", async () => {
+  const writes: string[] = [];
+  const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true,
+    onNavigate: hash => writes.push(hash) });
+  try {
+    const target = () => t.request("thread.get", matchesThread("broken"));
+    const first = target();
+    model.conversationTabAct({ kind: "place", id: "broken" });
+    expect(writes).toEqual(["#/conversation/broken"]);
+    expect(model.conversationOpen.value.kind).toBe("pending");
+    expect(model.longReader.value).toBeUndefined();
+    const refused = signalArrival(() => model.conversationOpen.value.kind === "detail-refused" ? true : undefined);
+    try {
+      t.ownerError((await first).id, "busy", "Fixture detail refusal");
+      await refused.promise;
+    } finally { refused.dispose(); }
+    expect(model.threadOpenError.value).toBeTruthy();
+    expect(model.admittedConversation.value).toBeUndefined();
+    const binding = model.handle.value;
+    const retry = target();
+    const admitted = signalArrival(() => model.admittedConversation.value?.threadId === "broken" ? true : undefined);
+    try {
+      model.retryConversationOpen();
+      t.ok((await retry).id, db.details.broken);
+      await admitted.promise;
+    } finally { admitted.dispose(); }
+    expect(model.admittedConversation.value).toBe(binding);
+    expect(model.threadOpenError.value).toBeUndefined();
+    expect(writes).toEqual(["#/conversation/broken"]);
+  } finally { model.dispose(); }
+});
+
+test("confirmed deletion remains a fact of its tab only until that tab is closed or replaced", async () => {
+  const { model } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true });
+  try {
+    model.conversationTabAct({ kind: "place", id: "broken" });
+    model.onThreadSetDeleted(["lead"]);
+    expect(model.tabDeleted("lead")).toBe(true);
+    expect(model.selectedTabDeleted.value).toBe(false);
+    model.conversationTabAct({ kind: "close", id: "lead" });
+    expect(model.tabDeleted("lead")).toBe(false);
+    model.onThreadSetDeleted(["broken"]);
+    expect(model.selectedTabDeleted.value).toBe(true);
+    expect(model.handle.value).toBeUndefined();
+    model.applyRoute({ view: "conversation", threadId: "done" });
+    expect(model.tabDeleted("broken")).toBe(false);
+    expect(model.selectedTabDeleted.value).toBe(false);
+    expect(model.selectedId.value).toBe("done");
+  } finally { model.dispose(); }
+});
