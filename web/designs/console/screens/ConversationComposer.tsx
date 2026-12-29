@@ -29,7 +29,7 @@ export function ConversationComposer({ model, start, context, allowStop = false,
   const interrupt = model.controls.value?.interruptTurn;
   const turn = interrupt && "turnId" in interrupt ? interrupt.turnId : undefined;
   return <ConversationComposerView t={model.t.value} connectionStatus={useContext(ConnectionStatus)} turn={turn} allowStop={allowStop} canStop={turn !== undefined}
-    stopModel={turnId => void model.stopModel(turnId)} record={model.ownSendIn(model.handle.value?.threadId)}
+    stopModel={turnId => void model.stopModel(binding, turnId)} record={model.ownSendIn(model.handle.value?.threadId)}
     connected={connected} attachmentOwner={model.data.canAttach.value} ownSendBlocked={connected && model.ownSendBlocked()}
     enabled={enabled} hasTarget={!!target} draft={model.pageDrafts.get(target)} local={!!local} coreBrowseReason={pathBrowseUnavailable(model.data)}
     corePicker={(close, returnFocus) => <CorePathPicker model={model} kind="file" {...(model.details.value?.cwd ? { initial: model.details.value.cwd } : {})}

@@ -471,6 +471,7 @@ function ConnectionRecovery({ model }: { model: AppModel }) {
 }
 
 export function ConversationStatus({ model, openWork }: { model: AppModel; openWork?: () => void }) {
+  const binding = model.binding.value;
   const row = model.selectedRow.value;
   const recovery = model.recovery.value;
   const t = model.t.value;
@@ -484,10 +485,10 @@ export function ConversationStatus({ model, openWork }: { model: AppModel; openW
   return <>
     <ConversationStatusView t={t} lang={model.lang.value} activity={row?.summary.activity} status={row?.status}
       interruptedByShutdown={row?.summary.latest_run_stop_reason === "app_shutdown"} work={model.work.value} clock={model.now}
-      recovery={recovery ? { reason: recovery.agentFailureReason ? t(`recovery.agentFailure.${recovery.agentFailureReason}`) : recovery.message ?? "",
-        actions: recoveryActions(model, recovery, setStopTarget), open: openWork } : undefined} openWork={openWork} />
-    {stopTarget && stop && stopFor === stopKey
-      ? <RunStopConfirmation model={model} target={stopTarget} close={() => setStopTarget(undefined)} confirm={() => void model.stopRecovery(stop)} /> : null}
+      recovery={recovery && binding ? { reason: recovery.agentFailureReason ? t(`recovery.agentFailure.${recovery.agentFailureReason}`) : recovery.message ?? "",
+        actions: recoveryActions(model, binding, recovery, setStopTarget), open: openWork } : undefined} openWork={openWork} />
+    {binding && stopTarget && stop && stopFor === stopKey
+      ? <RunStopConfirmation model={model} target={stopTarget} close={() => setStopTarget(undefined)} confirm={() => void model.stopRecovery(binding, stop)} /> : null}
   </>;
 }
 
@@ -505,7 +506,7 @@ function ConversationHeld({ model, openWork }: { model: AppModel; openWork: () =
     unconfirmedActions={record?.state === "unconfirmed" ? unconfirmedSendActions(model, record) : undefined} />;
 }
 
-type RunStopTarget = { runId: string; opener: HTMLElement | null; report?: FeedbackClaim };
+type RunStopTarget = { runId: string; opener: HTMLElement | null; report?: FeedbackClaim; binding?: ConversationBinding };
 
 function RunStopConfirmation({ model, target, close, confirm }: { model: AppModel; target: RunStopTarget; close: () => void; confirm: (runId: string) => void }) {
   const t = model.t.value;
@@ -523,11 +524,11 @@ function RunStopConfirmation({ model, target, close, confirm }: { model: AppMode
  * The recovery wait's actions in the status row (#631): Retry (a blocked one keeps its reason in the shared Tooltip),
  * Stop, which opens its confirmation from the control the person used, and Change model.
  */
-function recoveryActions(model: AppModel, recovery: NonNullable<AppModel["recovery"]["value"]>, requestStop: (target: RunStopTarget) => void): RowActions {
+function recoveryActions(model: AppModel, binding: ConversationBinding, recovery: NonNullable<AppModel["recovery"]["value"]>, requestStop: (target: RunStopTarget) => void): RowActions {
   const t = model.t.value;
   const { retry, stop, changeModel } = recovery;
   const list: RowAction[] = [
-    "target" in retry ? { key: "retry", label: t("action.retry"), icon: "action.retry", variant: "retry", run: () => void model.retryRecovery(retry.target) }
+    "target" in retry ? { key: "retry", label: t("action.retry"), icon: "action.retry", variant: "retry", run: () => void model.retryRecovery(binding, retry.target) }
       : { key: "retry", label: t("action.retry"), icon: "action.retry", variant: "retry", run: () => {}, state: { kind: "unavailable" }, reason: t(retry.reason) },
     ...(stop ? [{ key: "stop", label: t("action.stop"), icon: "action.stop" as const, variant: "stop" as const, run: (opener: HTMLElement | null) => requestStop({ runId: stop.runId, opener }) }] : []),
     ...(changeModel ? [{ key: "changeModel", label: t("recovery.changeModel"), icon: "panel.threadSettings" as const, variant: "ghost" as const, run: () => model.changeRecoveryModel(changeModel) }] : []),
@@ -1387,6 +1388,7 @@ function PublishedInspectorParts({ context, sections, runtime }: {
 }) {
   const claim = useContext(PanelFailure);
   const [confirmation, setConfirmation] = useState<{ context: ThreadContext; target: RunStopTarget }>();
+  const binding = runtime.model.binding.value;
   const sameOwner = runtime.model.data.ownerContext === context.owner;
   const removal = useAttachmentRemoval(runtime.model, sameOwner && runtime.actions === context && sections.includes("outputs"));
   const showAutomation = sameOwner && sections.includes("automation");
@@ -1410,7 +1412,7 @@ function PublishedInspectorParts({ context, sections, runtime }: {
   if (runtime.model.data.ownerContext !== context.owner) return null;
   const confirmationTarget = confirmation?.context === context && runtime.actions === context && sections.includes("work") ? confirmation.target : undefined;
   const bound = { ...runtime, definitions, removal: removal.controls, attachmentHeading: removal.attachmentHeading,
-    requestRunStop: (target: RunStopTarget) => setConfirmation({ context, target: { ...target, report: claim?.("run.stop", target.runId) } }),
+    requestRunStop: (target: RunStopTarget) => setConfirmation({ context, target: { ...target, binding: binding?.context === context ? binding : undefined, report: claim?.("run.stop", target.runId) } }),
   };
   const settings = runtime.publication?.thread.settings;
   const owner = ownerScope(model.data);
@@ -1424,7 +1426,7 @@ function PublishedInspectorParts({ context, sections, runtime }: {
     <AttachmentRemovalOverlay {...removal.overlay} />
     <DefinitionListOverlay notices={service.overlay} /><DefinitionListOverlay notices={schedule.overlay} />
     {confirmationTarget && <RunStopConfirmation model={runtime.model} target={confirmationTarget}
-      close={() => setConfirmation(undefined)} confirm={id => void runtime.model.stopRun(id, confirmationTarget.report)} />}
+      close={() => setConfirmation(undefined)} confirm={id => void runtime.model.stopRun(confirmationTarget.binding, id, confirmationTarget.report)} />}
   </>;
 }
 
