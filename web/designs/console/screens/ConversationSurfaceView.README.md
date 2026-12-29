@@ -53,3 +53,7 @@ The current slot keeps the docked inspector's width while it loads or cannot
 admit a Thread in a multi-column arrangement. Opening shows loading rows;
 deletion or refusal keeps usable inspector tabs and an empty body, without
 any Thread actions or previous Thread data.
+
+Keep the shared dock in the Conversation render tree: its descriptions and
+controls share the page's ID namespace. Measure the flex row minus the dock
+to pass only the space available to the Conversation columns to the reducer.
