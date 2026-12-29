@@ -215,3 +215,48 @@ it("opens Below from the row menu and changes height by key without navigating",
     expect(writes).toEqual(["push #/conversation/child"]);
   } finally { act(() => render(null, root)); root.remove(); f.model.dispose(); }
 });
+
+it("draws a passive line when Right-only panes stack at 801 px and keeps the focused composer", async () => {
+  const writes: string[] = [];
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true,
+    onNavigate: (hash, _, mode) => writes.push(`${mode} ${hash}`), configure(db) {
+      db.threads = { lead: summary("lead"), child: summary("child") };
+      db.details.lead = details("lead"); db.details.child = details("child");
+    } });
+  const root = document.body.appendChild(document.createElement("div"));
+  const prefs = signal<Prefs>({ design: "console", theme: "light", lang: "en", panelCollapsed: false, weights: { cached: 0.1, output: 5 } });
+  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs: () => {}, submitToken: async () => true };
+  const when = async (predicate: () => boolean, action: () => void) => {
+    const outcome = domPublication(root, predicate);
+    try { act(action); await outcome.promise; } finally { outcome.dispose(); }
+  };
+  const composer = (id: string) => root.querySelector<HTMLTextAreaElement>(`[data-conversation-thread="${id}"] [data-conversation-composer]`);
+  const trigger = () => root.querySelector('a[href="#/conversation/child"]')?.closest('[data-thread-row]')?.querySelector<HTMLElement>('button[aria-haspopup=menu]');
+  const right = () => Array.from(root.querySelectorAll<HTMLElement>('[role=menuitem]')).find(item => item.textContent?.trim() === "Open to the right");
+  const vertical = () => root.querySelector('.conversation-columns > [role=separator][aria-orientation=vertical]');
+  const passive = () => root.querySelector<HTMLElement>('.conversation-columns > .conversation-passive-line');
+  const click = (node: HTMLElement) => node.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  try {
+    f.model.setConversationSize({ width: 841, height: 801 });
+    await when(() => !!composer("lead") && !!trigger(), () => render(<App context={context} />, root));
+    await when(() => !!right(), () => { click(trigger()!); });
+    await when(() => !!vertical() && !!composer("child") && composer("child") === document.activeElement, () => { click(right()!); });
+    const field = composer("child")!;
+    act(() => { field.value = "Keep this draft"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    field.setSelectionRange(2, 6);
+    const retained = () => {
+      expect(composer("child")).toBe(field);
+      expect(document.activeElement).toBe(field);
+      expect([field.value, field.selectionStart, field.selectionEnd]).toEqual(["Keep this draft", 2, 6]);
+    };
+    await when(() => !!passive() && !vertical(), () => f.model.setConversationSize({ width: 840, height: 801 }));
+    expect(composer("lead")).toBeTruthy();
+    expect(passive()?.getAttribute("aria-hidden")).toBe("true");
+    expect(passive()?.hasAttribute("tabindex")).toBe(false);
+    expect(root.querySelector('[role=separator][aria-orientation=horizontal]')).toBeNull();
+    retained();
+    await when(() => !!vertical() && !passive(), () => f.model.setConversationSize({ width: 841, height: 801 }));
+    retained();
+    expect(writes).toEqual(["push #/conversation/child"]);
+  } finally { act(() => render(null, root)); root.remove(); f.model.dispose(); }
+});
